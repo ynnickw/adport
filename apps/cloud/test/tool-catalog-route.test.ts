@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { toolSelectionFromForm } from '@/lib/mcp-tool-selection';
+import { narrowToolSelectionFromUrl } from '@/lib/mcp-tool-url-filter';
 const mocks = vi.hoisted(() => ({ session: vi.fn(), grants: vi.fn(), save: vi.fn(), sql: vi.fn() }));
 vi.mock('@/lib/cloud/auth', () => ({ sessionPrincipal: mocks.session }));
 vi.mock('@/lib/cloud/mcp-oauth-repository', () => ({ listMcpOAuthGrants: mocks.grants }));
@@ -47,5 +49,46 @@ describe('assistant catalog settings authorization', () => {
     expect((await patch({ organization_id: project, connection, selection: { ...selection, providers: ['unknown'] } })).status).toBe(400);
     expect((await patch({ organization_id: project, connection: { type: 'key', id: user }, selection })).status).toBe(404);
     expect(mocks.save).not.toHaveBeenCalled();
+  });
+  it('persists specialist category toolsets and parses them from consent forms', async () => {
+    const withCats = { ...selection, categories: ['audiences', 'measurement'] };
+    expect((await patch({ organization_id: project, connection, selection: withCats })).status).toBe(200);
+    expect(mocks.save).toHaveBeenCalledWith(expect.anything(), withCats);
+    const form = new FormData();
+    form.set('tool_profile', 'standard');
+    form.set('tool_platform_mode', 'selected');
+    form.append('tool_providers', 'meta');
+    form.append('tool_categories', 'audiences');
+    form.append('tool_categories', 'audiences');
+    expect(toolSelectionFromForm(form)).toEqual({ profile: 'standard', providers: ['meta'], categories: ['audiences'] });
+  });
+});
+
+describe('narrowToolSelectionFromUrl', () => {
+  it('narrows full grants by profile, providers, and categories', () => {
+    const base = { profile: 'full' as const, providers: null };
+    expect(narrowToolSelectionFromUrl(base, new URL('https://app.adport.test/mcp?profile=standard&providers=google,meta&categories=audiences')))
+      .toEqual({ profile: 'standard', providers: ['google', 'meta'], categories: ['audiences'] });
+    expect(narrowToolSelectionFromUrl(base, new URL('https://app.adport.test/mcp?categories=reporting,campaigns')))
+      .toEqual({ profile: 'full', providers: null, categories: ['reporting', 'campaigns'] });
+  });
+
+  it('never escalates profile, providers, or categories beyond the stored grant', () => {
+    expect(narrowToolSelectionFromUrl(
+      { profile: 'reporting', providers: ['meta'] },
+      new URL('https://app.adport.test/mcp?profile=full&providers=google,meta&categories=audiences'),
+    )).toEqual({ profile: 'reporting', providers: ['meta'] });
+
+    expect(narrowToolSelectionFromUrl(
+      { profile: 'standard', providers: ['google', 'meta'], categories: ['audiences'] },
+      new URL('https://app.adport.test/mcp?categories=audiences,experiments'),
+    )).toEqual({ profile: 'standard', providers: ['google', 'meta'], categories: ['audiences'] });
+  });
+
+  it('rejects unknown profile, provider, or category filters with HTTP 400', () => {
+    const base = { profile: 'full' as const, providers: null };
+    for (const query of ['?profile=admin', '?providers=unknown', '?categories=bogus', '?categories=']) {
+      expect(() => narrowToolSelectionFromUrl(base, new URL(`https://app.adport.test/mcp${query}`))).toThrow();
+    }
   });
 });

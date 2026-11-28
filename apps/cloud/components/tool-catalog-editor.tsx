@@ -12,11 +12,17 @@ import { DashboardLink } from './dashboard-navigation';
 export function toolAccessSummary(selection: ToolSelection) {
   const profile = TOOL_PROFILE_OPTIONS.find(option => option.value === selection.profile)!.label;
   const count = selection.providers?.length;
-  return `${profile} · ${count === undefined ? 'All platforms' : count === 0 ? 'No platforms' : count === 1 ? '1 platform' : `${count} platforms`}`;
+  const cats = selection.categories?.length;
+  const categoryLabel = cats ? ` · +${cats} ${cats === 1 ? 'category' : 'categories'}` : '';
+  return `${profile} · ${count === undefined ? 'All platforms' : count === 0 ? 'No platforms' : count === 1 ? '1 platform' : `${count} platforms`}${categoryLabel}`;
 }
 
 function selectionKey(selection: ToolSelection) {
-  return JSON.stringify([selection.profile, selection.providers === null ? null : [...selection.providers].sort()]);
+  return JSON.stringify([
+    selection.profile,
+    selection.providers === null ? null : [...selection.providers].sort(),
+    selection.categories?.length ? [...selection.categories].sort() : null,
+  ]);
 }
 
 export function ToolCatalogEditor({ organizationId, connection, initialSelection, catalogCounts, scopes, suggestedProviders, onSaved, name, openOnLoad }: {

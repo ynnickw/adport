@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createContext, selectRuntimeCatalog } from '../src/context.js';
 import { MockProvider } from '../src/testing/mock-provider.js';
-import { classifyTool } from '../src/tools/catalog.js';
+import { classifyTool, toolInSelection } from '../src/tools/catalog.js';
 import { MEDIA_PREPARATION_TOOLS, MEDIA_UPLOAD_TOOLS } from '../src/tools/media-distribution.js';
+import { defineTool } from '../src/tools/registry.js';
 import { guardedWriteTool } from '../src/tools/write.js';
 import { z } from 'zod';
 
@@ -44,5 +45,48 @@ describe('catalog runtime boundaries', () => {
     expect(tool.catalog).toEqual({ category: 'measurement', exposure: 'specialist' });
     expect(tool.input.shape.pending_operation_id).toBeDefined();
     expect(tool.annotations.readOnly).toBe(false);
+  });
+  it('keeps reporting lean, separates GTM authoring from core reads, and supports category toolsets across profiles', async () => {
+    const meta = new MockProvider();
+    Object.defineProperty(meta, 'id', { value: 'meta' });
+    const gtm = new MockProvider();
+    Object.defineProperty(gtm, 'id', { value: 'gtm' });
+    const noop = async () => ({});
+    const tools = [
+      defineTool({ name: 'meta_list_campaigns', namespace: 'meta', description: 'list', input: z.object({}), annotations: { readOnly: true }, handler: noop }),
+      defineTool({ name: 'meta_insights', namespace: 'meta', description: 'insights', input: z.object({}), annotations: { readOnly: true }, handler: noop }),
+      defineTool({ name: 'google_set_budget', namespace: 'google', description: 'budget', input: z.object({}), annotations: { readOnly: false }, handler: noop }),
+      defineTool({ name: 'meta_get_custom_audience', namespace: 'meta', description: 'read audience', input: z.object({}), annotations: { readOnly: true }, handler: noop }),
+      defineTool({ name: 'meta_create_lookalike_audience', namespace: 'meta', description: 'create audience', input: z.object({}), annotations: { readOnly: false }, handler: noop }),
+      defineTool({ name: 'gtm_list_containers', namespace: 'gtm', description: 'containers', input: z.object({}), annotations: { readOnly: true }, handler: noop }),
+      defineTool({ name: 'gtm_create_tag', namespace: 'gtm', description: 'create tag', input: z.object({}), annotations: { readOnly: false }, handler: noop }),
+      defineTool({ name: 'apple_create_keyword', namespace: 'apple', description: 'single keyword', input: z.object({}), annotations: { readOnly: false }, handler: noop }),
+      defineTool({ name: 'spotify_set_budget', namespace: 'spotify', description: 'spotify ad set budget', input: z.object({}), annotations: { readOnly: false }, handler: noop }),
+    ];
+    const byName = new Map(tools.map(t => [t.name, t]));
+    expect(classifyTool('gtm_list_containers', 'gtm').exposure).toBe('standard');
+    expect(classifyTool('gtm_create_tag', 'gtm')).toEqual({ category: 'measurement', exposure: 'specialist' });
+    expect(classifyTool('apple_create_keyword', 'apple').exposure).toBe('specialist');
+    expect(classifyTool('google_set_budget', 'google').exposure).toBe('specialist');
+    // meta_set_budget also owns ad-set budgets, so it stays in Standard beside campaign_set_budget.
+    expect(classifyTool('meta_set_budget', 'meta').exposure).toBe('standard');
+    expect(classifyTool('spotify_set_budget', 'spotify').exposure).toBe('standard');
+
+    // Reporting stays lean (core + reporting + campaigns_list), excluding specialist reads unless requested.
+    expect(toolInSelection(byName.get('meta_insights')!, { profile: 'reporting', providers: null })).toBe(true);
+    expect(toolInSelection(byName.get('meta_list_campaigns')!, { profile: 'reporting', providers: null })).toBe(false);
+    expect(toolInSelection(byName.get('meta_get_custom_audience')!, { profile: 'reporting', providers: null })).toBe(false);
+    expect(toolInSelection(byName.get('meta_get_custom_audience')!, { profile: 'reporting', providers: null, categories: ['audiences'] })).toBe(true);
+    expect(toolInSelection(byName.get('meta_create_lookalike_audience')!, { profile: 'reporting', providers: null, categories: ['audiences'] })).toBe(false);
+
+    // Standard + categories unlocks only the selected specialist category without restoring duplicate campaign replacements.
+    expect(toolInSelection(byName.get('meta_create_lookalike_audience')!, { profile: 'standard', providers: null })).toBe(false);
+    expect(toolInSelection(byName.get('meta_create_lookalike_audience')!, { profile: 'standard', providers: null, categories: ['audiences'] })).toBe(true);
+    expect(toolInSelection(byName.get('gtm_create_tag')!, { profile: 'standard', providers: null, categories: ['audiences'] })).toBe(false);
+    expect(toolInSelection(byName.get('google_set_budget')!, { profile: 'standard', providers: null, categories: ['campaigns'] })).toBe(false);
+
+    // Full + categories scopes down to core + selected categories.
+    expect(toolInSelection(byName.get('gtm_create_tag')!, { profile: 'full', providers: null, categories: ['measurement'] })).toBe(true);
+    expect(toolInSelection(byName.get('meta_create_lookalike_audience')!, { profile: 'full', providers: null, categories: ['measurement'] })).toBe(false);
   });
 });

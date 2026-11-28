@@ -23,7 +23,7 @@ describe('capability discovery without expanding access', () => {
   it('finds a hidden workflow with enablement steps, but cannot execute it', async () => {
     const { runtime, execute } = await fixture();
     const result = await runtime.registry.call('capabilities_list', { provider: 'meta', query: 'lookalike' }, runtime.ctx);
-    expect(result).toMatchObject({ profile: 'standard', tools: [{ name: 'meta_create_lookalike_audience', enabled: false, blockers: ['profile_disabled'], next_steps: [expect.stringContaining('Full')] }], manage_access_url: expect.stringContaining('/dashboard/agents') });
+    expect(result).toMatchObject({ profile: 'standard', selected_categories: null, tools: [{ name: 'meta_create_lookalike_audience', enabled: false, blockers: ['profile_disabled'], next_steps: [expect.stringContaining('audiences')] }], manage_access_url: expect.stringContaining('/dashboard/agents') });
     expect(runtime.registry.get('capabilities_list').output!.safeParse(result).success).toBe(true);
     await expect(runtime.registry.call('meta_create_lookalike_audience', {}, runtime.ctx)).rejects.toMatchObject({ code: 'UNKNOWN_TOOL' });
     expect(execute).not.toHaveBeenCalled();
@@ -59,5 +59,25 @@ describe('capability discovery without expanding access', () => {
     } });
     await expect(routed.registry.call('capabilities_list', {}, routed.ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
     expect(await routed.registry.call('capabilities_list', { project_id: ids[1], query: 'lookalike' }, routed.ctx)).toMatchObject({ tools: [{ blockers: ['profile_disabled', 'write_permission_required'] }] });
+  });
+  it('surfaces category guidance for specialist reads under reporting and reflects selected categories', async () => {
+    const execute = vi.fn();
+    const provider = new MockProvider();
+    Object.defineProperty(provider, 'id', { value: 'meta' });
+    const runtime = await createContext({ providerModules: [{ provider, tools: [
+      defineTool({ name: 'meta_get_custom_audience', namespace: 'meta', description: 'Inspect a custom audience', input: z.object({}), annotations: { readOnly: true }, handler: execute }),
+    ] }] });
+    const reporting = selectRuntimeCatalog(runtime, { profile: 'reporting', providers: ['meta'] });
+    expect(await reporting.registry.call('capabilities_list', { provider: 'meta', query: 'audience' }, reporting.ctx)).toMatchObject({
+      profile: 'reporting',
+      selected_categories: null,
+      tools: [{ name: 'meta_get_custom_audience', enabled: false, blockers: ['profile_disabled'], next_steps: [expect.stringContaining('Reporting')] }],
+    });
+    const withAudiences = selectRuntimeCatalog(runtime, { profile: 'reporting', providers: ['meta'], categories: ['audiences'] });
+    expect(await withAudiences.registry.call('capabilities_list', { provider: 'meta', query: 'audience' }, withAudiences.ctx)).toMatchObject({
+      profile: 'reporting',
+      selected_categories: ['audiences'],
+      tools: [{ name: 'meta_get_custom_audience', enabled: true, blockers: [] }],
+    });
   });
 });
