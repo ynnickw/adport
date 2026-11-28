@@ -47,8 +47,7 @@ export async function deliverProductEvent(principal: Pick<TenantPrincipal, 'user
       from private.product_analytics_preferences preference
       join private.project_memberships membership on membership.user_id = preference.user_id
       join public.organizations project on project.id = membership.organization_id
-      join public.organization_groups company on company.id = project.organization_group_id
-      join public.organization_subscriptions subscription on subscription.organization_id = company.default_project_id
+      join public.organization_subscriptions subscription on subscription.organization_id = project.organization_group_id
       where preference.user_id = ${principal.userId} and preference.enabled
         and project.id = ${principal.organizationId} and project.archived_at is null
       limit 1`;

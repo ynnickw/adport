@@ -97,14 +97,10 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "organization_groups_default_project_id_fkey"
-            columns: [
-              "default_project_id"
-            ]
-            isOneToOne: true
+            columns: ["default_project_id", "id"]
+            isOneToOne: false
             referencedRelation: "organizations"
-            referencedColumns: [
-              "id"
-            ]
+            referencedColumns: ["id", "organization_group_id"]
           }
         ]
       }
@@ -616,7 +612,7 @@ export type Database = {
             foreignKeyName: "organization_subscriptions_organization_id_fkey"
             columns: ["organization_id"]
             isOneToOne: true
-            referencedRelation: "organizations"
+            referencedRelation: "organization_groups"
             referencedColumns: ["id"]
           },
         ]

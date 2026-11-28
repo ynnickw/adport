@@ -112,18 +112,25 @@ export async function sendMemberInvitation(input: InvitationRequest): Promise<bo
       insert into private.member_invitations (token_hash, organization_group_id, project_id, project_ids, email, role, invited_by, recipient_user_id, previous_role)
       values (${digestState(token)}, ${scope.organizationGroupId}, ${scope.projectId}, ${projectIds}, ${email}, ${input.role},
         ${input.actorUserId}, ${recipientUserId}, ${previousRole}) returning id`;
-    return { id: record!.id, email, recipientUserId, auditProjectId: scope.auditProjectId };
+    return { id: record!.id, email, recipientUserId };
   });
   if (!staged) return false;
 
   try {
     const recipient = await sendMemberInvitationEmail(staged.email, token, staged.recipientUserId);
     await db().begin(async sql => {
+      let auditProjectId = input.targetId;
+      if (input.scope === 'organization') {
+        const [company] = await sql<Array<{ defaultProjectId: string }>>`
+          select default_project_id from public.organization_groups where id = ${input.targetId} for update`;
+        if (!company) throw new HttpError('The invitation was canceled.', 409);
+        auditProjectId = company.defaultProjectId;
+      }
       const sent = await sql`update private.member_invitations set sent_at = now(), recipient_user_id = ${recipient}
         where id = ${staged.id} and canceled_at is null returning id`;
       if (!sent.length) throw new HttpError('The invitation was canceled.', 409);
       await sql`insert into public.audit_events (organization_id, actor_user_id, event, provider, tool, account_id, summary)
-        values (${staged.auditProjectId}, ${input.actorUserId}, 'member_invited', 'cloud', 'member_invite',
+        values (${auditProjectId}, ${input.actorUserId}, 'member_invited', 'cloud', 'member_invite',
           ${staged.id}, ${`Sent ${input.role} invitation awaiting acceptance`})`;
     });
   } catch (error) {

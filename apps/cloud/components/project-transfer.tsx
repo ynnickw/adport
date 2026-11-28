@@ -11,9 +11,8 @@ export interface ProjectTransferOptions {
   destinations: Array<{ id: string; name: string }>;
 }
 
-export function ProjectTransfer({ project, defaultProject, sourceName, options }: {
+export function ProjectTransfer({ project, sourceName, options }: {
   project: { id: string; name: string };
-  defaultProject: boolean;
   sourceName: string;
   options: ProjectTransferOptions;
 }) {
@@ -22,8 +21,7 @@ export function ProjectTransfer({ project, defaultProject, sourceName, options }
   const destination = options.destinations.find(organization => organization.id === destinationId);
   return <section className="project-settings-section">
     <h3 className="settings-inline-label">Transfer project <InfoTooltip label="About transferring projects">Connections, settings, and history move with the project. The destination’s plan and retention limits apply, its owners and admins gain access, and pending approvals are canceled.</InfoTooltip></h3>
-    {defaultProject ? <p className="settings-note">The default project stays with this organization’s billing.</p>
-      : options.destinations.length === 0 ? <p className="settings-note">You need to own another organization to transfer this project.</p>
+    {options.destinations.length === 0 ? <p className="settings-note">You need to own another organization to transfer this project.</p>
       : <WorkspaceForm action={transferProjectAction} label="Review transfer" pendingLabel="Transferring…" disabled={!destination}
           confirmation={destination ? {
             title: `Transfer ${project.name}?`,

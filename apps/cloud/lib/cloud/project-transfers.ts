@@ -32,7 +32,7 @@ export async function transferProject({ actorUserId, projectId, sourceOrganizati
       select name, archived_at from public.organizations
       where id = ${projectId} and organization_group_id = ${source.id} for no key update`;
     if (!project) throw new HttpError('This project is no longer in the source organization.', 409);
-    if (projectId === source.defaultProjectId) throw new HttpError('The default project is tied to organization billing and cannot be transferred.', 409);
+    if (projectId === source.defaultProjectId) throw new HttpError('Choose a different default project before transferring this one.', 409);
 
     const { plan } = await getOrganizationEntitlement(destination.defaultProjectId, sql);
     if (!project.archivedAt && plan.maxActiveAccounts !== null) {

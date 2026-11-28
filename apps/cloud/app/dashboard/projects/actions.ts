@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
 import { PROJECT_COOKIE } from '@/lib/cloud/auth';
 import { resolveMembership, enforceRateLimit } from '@/lib/cloud/repository';
-import { createOrganization, createProject, updateProject, renameCompany, saveOrganizationMember, removeCompanyMember } from '@/lib/cloud/workspaces';
+import { changeDefaultProject, createOrganization, createProject, updateProject, renameCompany, saveOrganizationMember, removeCompanyMember } from '@/lib/cloud/workspaces';
 import { HttpError } from '@/lib/http';
 import { PlanLimitError, type PlanLimitDetails } from '@/lib/cloud/plan-limit';
 import { safeProjectSwitchReturnPath } from '@/lib/return-path';
@@ -82,6 +82,19 @@ export async function updateProjectAction(_state: WorkspaceActionState, form: Fo
     name: form.has('name') ? name.parse(form.get('name')) : undefined,
     archived: form.has('archived') ? z.enum(['true', 'false']).parse(form.get('archived')) === 'true' : undefined,
   }));
+}
+
+export async function changeDefaultProjectAction(_state: WorkspaceActionState, form: FormData): Promise<WorkspaceActionState> {
+  const input = z.object({ organizationId: uuid, currentDefaultProjectId: uuid, newDefaultProjectId: uuid }).safeParse({
+    organizationId: form.get('organizationId'),
+    currentDefaultProjectId: form.get('currentDefaultProjectId'),
+    newDefaultProjectId: form.get('newDefaultProjectId'),
+  });
+  if (!input.success) return { error: 'Choose a new default project.' };
+  return mutation(async actorUserId => {
+    const projectName = await changeDefaultProject({ actorUserId, ...input.data });
+    return `${projectName} is now the default project.`;
+  });
 }
 
 export async function transferProjectAction(_state: WorkspaceActionState, form: FormData): Promise<WorkspaceActionState> {

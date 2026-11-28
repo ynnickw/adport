@@ -30,7 +30,7 @@ export async function listProjectAccess(userId: string): Promise<ProjectAccess[]
     join public.organization_groups company on company.id = project.organization_group_id
     join public.organization_group_memberships member on member.organization_group_id = company.id and member.user_id = access.user_id
     where access.user_id = ${userId}
-    order by company.created_at, project.created_at, project.id
+    order by company.created_at, company.id, (project.id = company.default_project_id) desc, project.created_at, project.id
   `;
 }
 
@@ -94,6 +94,55 @@ export async function updateProject(userId: string, projectId: string, input: { 
     await sql`insert into public.audit_events (organization_id, actor_user_id, event, provider, tool, account_id, summary)
       values (${projectId}, ${userId}, 'settings_updated', 'cloud', 'project_update', '*',
         ${input.archived === true ? 'Archived project and suspended agent access' : input.archived === false ? 'Restored project' : 'Renamed project'})`;
+  });
+}
+
+export async function changeDefaultProject({ actorUserId, organizationId, currentDefaultProjectId, newDefaultProjectId }: {
+  actorUserId: string;
+  organizationId: string;
+  currentDefaultProjectId: string;
+  newDefaultProjectId: string;
+}): Promise<string> {
+  return db().begin(async sql => {
+    await sql`select id from public.organization_groups where id = ${organizationId} for update`;
+    const organization = await requireOrganizationAdmin(actorUserId, organizationId, sql);
+    if (organization.role !== 'owner') throw new HttpError('Only organization owners can change the default project.', 403);
+    const alreadyDefault = organization.defaultProjectId === newDefaultProjectId;
+    if (!alreadyDefault && organization.defaultProjectId !== currentDefaultProjectId) {
+      throw new HttpError('The default project changed. Refresh Projects and try again.', 409);
+    }
+    const [project] = await sql<Array<{ name: string }>>`
+      select name from public.organizations where id = ${newDefaultProjectId}
+        and organization_group_id = ${organizationId} and archived_at is null for no key update`;
+    if (!project) throw new HttpError('Choose an active project in this organization.', 400);
+    if (alreadyDefault) return project.name;
+
+    await sql`update public.organization_groups set default_project_id = ${newDefaultProjectId} where id = ${organizationId}`;
+    // Keep organization-wide connections anchored to this organization even if
+    // the previous default is later transferred or deleted.
+    await sql`update private.mcp_oauth_authorization_codes set organization_id = ${newDefaultProjectId}
+      where organization_group_id = ${organizationId}`;
+    await sql`update private.mcp_oauth_refresh_tokens set organization_id = ${newDefaultProjectId}
+      where organization_group_id = ${organizationId}`;
+    await sql`update private.mcp_oauth_access_tokens
+      set signed_organization_id = coalesce(signed_organization_id, organization_id), organization_id = ${newDefaultProjectId}
+      where organization_group_id = ${organizationId}`;
+    // Keep organization activity in its own history when the old project moves.
+    await sql`update public.audit_events audit set organization_id = ${newDefaultProjectId}
+      where audit.organization_id = ${currentDefaultProjectId} and audit.provider = 'cloud' and (
+        audit.event = 'subscription_updated'
+        or audit.tool in ('organization_create', 'organization_rename', 'organization_logo_update', 'organization_member_save',
+          'organization_member_remove', 'organization_invitation_accept', 'setup_workspace_names', 'default_project_change')
+        or (audit.tool = 'project_transfer' and audit.account_id <> audit.organization_id::text)
+        or (audit.tool in ('member_invite', 'member_invitation_cancel') and exists (
+          select 1 from private.member_invitations invitation where invitation.id::text = audit.account_id
+            and invitation.organization_group_id = ${organizationId} and invitation.project_id is null
+        ))
+      )`;
+    await sql`insert into public.audit_events (organization_id, actor_user_id, event, provider, tool, account_id, summary, details)
+      values (${newDefaultProjectId}, ${actorUserId}, 'settings_updated', 'cloud', 'default_project_change', '*',
+        'Changed the organization default project', ${sql.json({ previousProjectId: currentDefaultProjectId, defaultProjectId: newDefaultProjectId })})`;
+    return project.name;
   });
 }
 

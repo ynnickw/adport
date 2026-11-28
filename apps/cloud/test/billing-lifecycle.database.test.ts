@@ -18,6 +18,7 @@ import { getOrganizationEntitlement, applyPlanToPrincipal } from '@/lib/cloud/pl
 import { resolveMembership, upsertGoogleConnection } from '@/lib/cloud/repository';
 import { resetEnvForTests } from '@/lib/env';
 import { endComplimentaryPlan } from '@/lib/cloud/billing-plan-changes';
+import { changeDefaultProject, createProject } from '@/lib/cloud/workspaces';
 
 const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
 describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
@@ -106,6 +107,25 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
     expect(accounts?.count).toBe(3);
     const [settings] = await db()<Array<{ dataRetentionDays: number }>>`select data_retention_days from public.organization_settings where organization_id = ${organization}`;
     expect(settings?.dataRetentionDays).toBe(30);
+  });
+  it('routes existing Stripe subscriptions and plan limits to the organization after changing the default', async () => {
+    const replacement = await createProject(owner, organization, 'New billing fixture default');
+    const change = { actorUserId: owner, organizationId: organization, currentDefaultProjectId: organization, newDefaultProjectId: replacement };
+    try {
+      await changeDefaultProject(change);
+      current = [snapshot({ status: 'canceled', ended_at: 200 })];
+      expect(await processStripeEvent(event('default_changed', current[0], 'customer.subscription.deleted'))).toBe('processed');
+      expect(await getOrganizationEntitlement(replacement)).toMatchObject({
+        billingOrganizationId: organization, providerCustomerId: customer, plan: { id: 'reader' },
+      });
+      const settings = await db()`select data_retention_days from public.organization_settings where organization_id in ${db()([organization, replacement])}`;
+      expect(settings).toEqual([{ dataRetentionDays: 30 }, { dataRetentionDays: 30 }]);
+      expect(await db()`select organization_id from public.audit_events where organization_id = ${replacement} and event = 'subscription_updated'`)
+        .toEqual([{ organizationId: replacement }]);
+    } finally {
+      await changeDefaultProject({ ...change, currentDefaultProjectId: replacement, newDefaultProjectId: organization });
+      await db()`delete from public.organizations where id = ${replacement}`;
+    }
   });
   it('uses current Stripe state when an old active snapshot follows cancellation', async () => {
     current = [snapshot({ status: 'canceled', ended_at: 200 })];
