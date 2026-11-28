@@ -212,7 +212,9 @@ describeDatabase('all-project MCP authorization and HTTP routing', () => {
     expect(await call(grant.accessToken, 'accounts_list', { project_id: second, provider: 'google' }))
       .toMatchObject({ accounts: [{ id: '1234567890' }] });
     expect((await getAssistantConnectionStatus({ userId: owner, organizationId: separate, scopes: [] })).verified).toBe(true);
-    expect(await call(grant.accessToken, 'google_set_budget', { project_id: separate, account_id: '1234567890', campaign_id: '1', daily_budget_micros: 1_000_000 }))
+    expect(await call(grant.accessToken, 'campaign_set_budget', {
+      project_id: separate, provider: 'google', account_id: '1234567890', campaign_id: '1', daily_budget: 1,
+    }))
       .toMatchObject({ error: 'PLAN_LIMIT', planLimit: { projectId: separate } });
     expect((await listMcpOAuthGrants(separate)).find(connection => connection.organizationGrantId === scope.oauthOrganizationGrantId)?.toolSelection).toEqual(target.selection);
     await saveToolSelection(scope, { profile: 'reporting', providers: ['google'] });
