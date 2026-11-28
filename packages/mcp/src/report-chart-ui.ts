@@ -40,12 +40,13 @@ export const REPORT_CHART_SCRIPT = String.raw`
       const decimal=nativeReportDecimal(value);return decimal!==null&&Number.isFinite(Number(decimal))?Number(decimal):null;
     }
     const reportMoneyFormats = new Map();
-    function reportAmount(amount, currency) {
-      const locale = state.host.locale || 'en', key = locale + '/' + (currency || '');
+    function reportAmount(amount, currency, {showCurrency=false}={}) {
+      const locale = state.host.locale || 'en', key = locale + '/' + (currency || '') + '/' + showCurrency;
       if (!reportMoneyFormats.has(key)) {
-        const digits = currency ? new Intl.NumberFormat(locale, {style:'currency', currency}).resolvedOptions().maximumFractionDigits : 2;
+        const moneyFormat = currency && new Intl.NumberFormat(locale, {style:'currency', currency});
+        const digits = moneyFormat ? moneyFormat.resolvedOptions().maximumFractionDigits : 2;
         reportMoneyFormats.set(key, {
-          format: new Intl.NumberFormat(locale, {minimumFractionDigits:digits, maximumFractionDigits:digits}),
+          format: showCurrency && moneyFormat ? moneyFormat : new Intl.NumberFormat(locale, {minimumFractionDigits:digits, maximumFractionDigits:digits}),
           unit: 10 ** -digits
         });
       }

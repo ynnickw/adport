@@ -2,9 +2,22 @@
 export const PLANNING_UI = String.raw`
     const forecastNames=new Set(['meta_delivery_estimate','pinterest_audience_estimate','snapchat_audience_size','spotify_audience_estimate','spotify_bid_estimate']);
 
-    function planningMicros(value) {
-      const amount=nativeReportDecimal(value,6);
-      return amount===null?null:amount+' account units';
+    function planningAmount(value,currency,scale=0) {
+      const amount=nativeReportDecimal(value,scale);
+      return amount===null?null:reportAmount(amount,currency,{showCurrency:true});
+    }
+
+    function planningBidRange(metrics,currency) {
+      const low=planningAmount(metrics.lowTopOfPageBidMicros,currency,6);
+      const high=planningAmount(metrics.highTopOfPageBidMicros,currency,6);
+      if(low===high)return low;
+      if(low===null)return 'High '+high;
+      if(high===null)return 'Low '+low;
+      return low+'–'+high;
+    }
+
+    function planningCurrencyNotes(currency,rows,key) {
+      return !currency&&rows.some(row=>row[key]!==null)?['Account currency unavailable for these estimates.']:[];
     }
 
     function monthlyHistory(months) {
@@ -41,25 +54,29 @@ export const PLANNING_UI = String.raw`
     function planningProjection(data,meta) {
       const tool=meta.tool;
       if(/^google_keyword_(?:ideas|historical_metrics)$/.test(tool)) {
-        return {title:'Keyword research',columns:[
-          {key:'keyword',label:'Keyword'},{key:'volume',label:'Average monthly searches'},{key:'competition',label:'Competition'},
-          {key:'low',label:'Low top-of-page bid'},{key:'high',label:'High top-of-page bid'},{key:'history',label:'Monthly history'}
-        ],rows:workflowRows(data.results).map(row=>{
+        const currency=currencyOf(data),counts=new Intl.NumberFormat(state.host.locale||'en');
+        const rows=workflowRows(data.results).map(row=>{
           const metrics=row.keywordIdeaMetrics??row.keywordMetrics??{};
-          return {keyword:row.text,volume:nativeReportDecimal(metrics.avgMonthlySearches),competition:workflowLabel(metrics.competition),
-            low:planningMicros(metrics.lowTopOfPageBidMicros),high:planningMicros(metrics.highTopOfPageBidMicros),
-            history:monthlyHistory(metrics.monthlySearchVolumes)};
-        }),notes:['Historical estimates. Google groups close variants in historical results.']};
+          const volume=nativeReportDecimal(metrics.avgMonthlySearches);
+          return {keyword:row.text,volume:volume===null?null:counts.format(volume),competition:workflowLabel(metrics.competition),
+            bid:planningBidRange(metrics,currency),history:monthlyHistory(metrics.monthlySearchVolumes)};
+        });
+        const notes=[...planningCurrencyNotes(currency,rows,'bid'),'Historical estimates. Google groups close variants in historical results.'];
+        return {title:'Keyword research',columns:[
+          {key:'keyword',label:'Keyword'},{key:'volume',label:'Avg. monthly searches',numeric:true},{key:'competition',label:'Competition'},
+          {key:'bid',label:'Top-of-page bid',numeric:true},{key:'history',label:'Monthly history'}
+        ],rows,notes};
       }
       if(/^microsoft_keyword_(?:ideas|historical_metrics)$/.test(tool)) {
-        return {title:'Keyword research',columns:[
-          {key:'keyword',label:'Keyword'},{key:'competition',label:'Competition'},{key:'bid',label:'Suggested bid'},
-          {key:'history',label:'Monthly counts (newest first)'}
-        ],rows:workflowRows(data.rows).map(row=>({
-          keyword:row.Keyword,competition:workflowLabel(row.Competition),
-          bid:nativeReportDecimal(row.SuggestedBid)===null?null:nativeReportDecimal(row.SuggestedBid)+' '+(currencyOf(data)||'account units'),
+        const currency=currencyOf(data);
+        const rows=workflowRows(data.rows).map(row=>({
+          keyword:row.Keyword,competition:workflowLabel(row.Competition),bid:planningAmount(row.SuggestedBid,currency),
           history:arr(row.MonthlySearchCounts).slice(0,24).map(item=>nativeReportDecimal(item)??'—').join(' · ')
-        })),notes:data.notes};
+        }));
+        return {title:'Keyword research',columns:[
+          {key:'keyword',label:'Keyword'},{key:'competition',label:'Competition'},{key:'bid',label:'Suggested bid',numeric:true},
+          {key:'history',label:'Monthly counts (newest first)'}
+        ],rows,notes:[...planningCurrencyNotes(currency,rows,'bid'),...arr(data.notes)]};
       }
       if(/^apple_(?:search_)?suggestions$/.test(tool)) {
         const rows=workflowRows(data.result).map(row=>({
@@ -71,16 +88,17 @@ export const PLANNING_UI = String.raw`
         return {title:'Keyword suggestions',columns:[{key:'term',label:'Term or category'},{key:'popularity',label:'Native popularity'},{key:'position',label:'Native rank'}],rows};
       }
       if(tool==='microsoft_keyword_traffic_estimates') {
+        const currency=currencyOf(data);
         const rows=workflowRows(data.rows).flatMap(campaign=>workflowRows(campaign.AdGroupEstimates).flatMap(group=>workflowRows(group.KeywordEstimates))).flatMap(item=>{
           const term=object(item.Keyword)?item.Keyword.Text:item.Keyword;
           return Object.entries({Minimum:item.Minimum,Maximum:item.Maximum}).filter(([,value])=>object(value)).map(([bound,value])=>({
             row:[term,bound].filter(workflowText).join(' · '),clicks:value.Clicks,impressions:value.Impressions,
-            cost:nativeReportDecimal(value.TotalCost)===null?null:nativeReportDecimal(value.TotalCost)+' '+(currencyOf(data)||'account units')
+            cost:planningAmount(value.TotalCost,currency)
           }));
         });
         if(!rows.length&&arr(data.rows).length)return null;
         return {title:'Weekly traffic estimates',columns:[{key:'row',label:'Keyword and bound'},{key:'clicks',label:'Clicks'},
-          {key:'impressions',label:'Impressions'},{key:'cost',label:'Total cost'}],rows,notes:data.notes};
+          {key:'impressions',label:'Impressions'},{key:'cost',label:'Total cost',numeric:true}],rows,notes:[...planningCurrencyNotes(currency,rows,'cost'),...arr(data.notes)]};
       }
       if(forecastNames.has(tool)) {
         const values=tool==='meta_delivery_estimate'?workflowRows(data.estimates):[object(data.value)?data.value:data];
@@ -109,7 +127,7 @@ export const PLANNING_UI = String.raw`
       const detailRows=shown.map(row=>'<tr'+(projected?' role="row"':'')+'>'+columns.map((column,i)=>{
         const value=row&&Object.hasOwn(row,column.key)?row[column.key]:null;
         const html=column.key==='history'&&Array.isArray(value)&&projected?monthlySparkline(value):esc(value==null?'—':value);
-        return projected?workflowCell(column.label,html,i===0):'<td>'+html+'</td>';
+        return projected?workflowCell(column.label,column.numeric?'<span class="planning-number">'+html+'</span>':html,i===0):'<td>'+html+'</td>';
       }).join('')+'</tr>').join('');
       const table=columns.length&&shown.length?'<div class="planning-scroll" tabindex="0" role="region" aria-label="Planning estimate table">'+
         (projected?'<table class="planning-table workflow-stack" role="table">':'<table class="planning-table">')+detailHeader+

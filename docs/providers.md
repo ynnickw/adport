@@ -57,6 +57,8 @@ Google refresh tokens are stored locally. If consent is still in testing mode, G
 
 Idea results contain one native page. Continue with `next_page_token` as `page_token` and the same seed and targeting. A short or empty page can still have a continuation token. Native metrics retain their original names and integer strings, including monetary values in micros; unavailable values remain absent. Google can merge close variants, so historical results need not have one row per supplied keyword. These are historical estimates, not forecasts or delivery guarantees.
 
+When a page contains a bid or CPC estimate, Adport looks up the selected customer's currency. The optional `currency` field holds its ISO code. The widget rounds the bid range for display and keeps Google's original micros in Details. If the lookup fails, the widget labels the currency as unavailable.
+
 The REST paths, seed variants and limits follow Google's [v25 keyword planning protocol](https://github.com/googleapis/googleapis/blob/master/google/ads/googleads/v25/services/keyword_plan_idea_service.proto). Provider authorization, API quotas and account eligibility still apply.
 
 ### Keyword landing pages

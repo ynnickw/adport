@@ -16,7 +16,7 @@ import { PLANNING_UI } from './planning-ui.js';
 import { READ_PAGE_UI } from './read-page-ui.js';
 import { REPORT_CHART_SCRIPT, REPORT_CHART_STYLES } from './report-chart-ui.js';
 
-export const ADPORT_UI_VERSION = 42;
+export const ADPORT_UI_VERSION = 43;
 export const ADPORT_UI_URI = `ui://adport/insight-card-v${ADPORT_UI_VERSION}.html`;
 export const ADPORT_SUMMARY_UI_URI = `ui://adport/summary-card-v${ADPORT_UI_VERSION}.html`;
 export const ADPORT_UI_DOMAIN = 'https://app.adport.dev';
@@ -204,8 +204,9 @@ export const ADPORT_UI_HTML = String.raw`<!doctype html>
     .comparison .changed { color:var(--orange) }
     .planning-scroll { max-height:440px; overflow:auto; margin-bottom:12px }
     .planning-table { width:100%; border-collapse:collapse; font-size:11px }
-    .planning-table th { position:sticky; top:0; background:var(--paper); padding:8px; text-align:left; color:var(--muted) }
-    .planning-table td { border-top:1px solid var(--line); padding:9px 8px; overflow-wrap:anywhere }
+    .planning-table thead th { position:sticky; top:0; background:var(--paper); padding:8px; text-align:left; color:var(--muted) }
+    .planning-table tbody :is(th,td) { border-top:1px solid var(--line); padding:9px 8px; overflow-wrap:anywhere; text-align:start }
+    .planning-number { white-space:nowrap; font-variant-numeric:tabular-nums }
     .planning-pages { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px }
     .planning-pages button { cursor:pointer; padding:7px 10px; border:1px solid var(--line); border-radius:9px; color:var(--ink); background:var(--paper) }
     .planning-pages button:disabled { cursor:default; opacity:.45 }
