@@ -189,9 +189,9 @@ export async function createMcpAuthorizationCode(
       const selection = toolSelectionSchema.parse(target.selection);
       const scopeKey = digestState(JSON.stringify([userId, request.clientId, request.resource, organizationIds, [...scopes].sort()]));
       const [grant] = await sql<Array<{ id: string }>>`insert into private.mcp_oauth_organization_grants
-          (scope_key, user_id, client_id, resource, organization_group_ids, profile, providers)
-        values (${scopeKey}, ${userId}, ${request.clientId}, ${request.resource}, ${organizationIds}, ${selection.profile}, ${selection.providers})
-        on conflict (scope_key) do update set profile = excluded.profile, providers = excluded.providers returning id`;
+          (scope_key, user_id, client_id, resource, organization_group_ids, profile, providers, categories)
+        values (${scopeKey}, ${userId}, ${request.clientId}, ${request.resource}, ${organizationIds}, ${selection.profile}, ${selection.providers}, ${selection.categories ?? null})
+        on conflict (scope_key) do update set profile = excluded.profile, providers = excluded.providers, categories = excluded.categories returning id`;
       organizationGrantId = grant!.id;
       organizationId = null;
     } else if (organizationGroupId) {

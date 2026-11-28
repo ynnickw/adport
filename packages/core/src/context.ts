@@ -106,7 +106,12 @@ export function createToolRegistry(options: Pick<CreateContextOptions, 'provider
     const module = modules.find(entry => entry.provider.id === id);
     return !module || module.tools.some(tool => tool.name === id + '_set_campaign_status' && tool.annotations.readOnly === false);
   });
-  registry.register(campaignTools(registry, campaignSources, writableCampaignSources));
+  const budgetCampaignSources = campaignSources.filter(id => {
+    if (!campaignMapping(id).budget) return false;
+    const module = modules.find(entry => entry.provider.id === id);
+    return !module || module.tools.some(tool => tool.name === id + '_set_budget' && tool.annotations.readOnly === false);
+  });
+  registry.register(campaignTools(registry, campaignSources, writableCampaignSources, budgetCampaignSources));
   if (options.includeMock) registry.register(mockTools());
   return registry;
 }

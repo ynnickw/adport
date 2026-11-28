@@ -18,6 +18,7 @@ export function capabilityTools(providers: readonly ToolProvider[] = TOOL_PROVID
     }),
     output: z.object({
       profile: z.enum(['standard', 'reporting', 'full']), selected_providers: z.array(z.string()).nullable(),
+      selected_categories: z.array(z.enum(categories)).nullable(),
       platforms: z.array(z.object({ id: z.string(), selected: z.boolean(), connected: z.boolean() })),
       categories: z.array(z.object({ id: z.string(), label: z.string(), enabled_tools: z.number().int(), disabled_tools: z.number().int() })),
       tools: z.array(z.object({
@@ -64,13 +65,19 @@ export function capabilityTools(providers: readonly ToolProvider[] = TOOL_PROVID
         }
         if (!toolInSelection(tool, { ...selection, providers: null }, catalog?.includeRawTools)) {
           blockers.push('profile_disabled');
-          const shared = selection.profile === 'standard' && standardCampaignReplacement(tool.name);
+          const shared = selection.profile !== 'full' && standardCampaignReplacement(tool.name);
           if (shared && source.some(candidate => candidate.name === shared
             && candidate.sourceProviders?.some(id => id === tool.namespace)
             && toolInSelection(candidate, selection, catalog?.includeRawTools))) {
             next_steps.push('Use ' + shared + ' with provider ' + tool.namespace + ' for the shared campaign workflow.');
           }
-          next_steps.push(`Choose ${tool.annotations.readOnly ? 'Reporting (read-only) or Full' : metadata.exposure === 'standard' ? 'Standard or Full' : 'Full'} under Tool access for this connection.`);
+          if (selection.profile === 'standard' && !shared) {
+            next_steps.push(`Enable the ${TOOL_CATEGORIES[metadata.category]} (${metadata.category}) category or choose Full under Tool access for this connection.`);
+          } else if (selection.profile === 'reporting' && tool.annotations.readOnly && !shared) {
+            next_steps.push(`Enable the ${TOOL_CATEGORIES[metadata.category]} (${metadata.category}) category under Reporting, or choose Standard or Full under Tool access for this connection.`);
+          } else {
+            next_steps.push(`Choose ${tool.annotations.readOnly ? 'Reporting (read-only) or Full' : metadata.exposure === 'standard' ? 'Standard or Full' : 'Full'} under Tool access for this connection.`);
+          }
         }
         if (!tool.annotations.readOnly && catalog?.canWrite === false) {
           blockers.push('write_permission_required'); next_steps.push('Ask a project owner to review this connection’s write permissions, your role and plan. Changing the tool profile alone does not grant write access.');
@@ -80,6 +87,7 @@ export function capabilityTools(providers: readonly ToolProvider[] = TOOL_PROVID
       });
       return {
         profile: selection.profile, selected_providers: selection.providers,
+        selected_categories: selection.categories ?? null,
         platforms: providers.map(id => ({ id, selected: selection.providers === null || selection.providers.includes(id), connected: connected.has(id) })),
         categories: categories.map(id => {
           const group = tools.filter(tool => tool.category === id);

@@ -34,6 +34,40 @@ function campaignRead(provider: CampaignProvider, accountId: string, limit: numb
   return { account_id: accountId, ...(provider === 'apple' || provider === 'meta' ? { limit: limit + 1 } : {}) };
 }
 
+function nativeDelegatedProvider(provider: AdProvider, toolName: string, payload: Record<string, unknown>,
+  check: () => Promise<void> = async () => {}): AdProvider {
+  // The policy engine signs and audits the shared operation. The provider plans
+  // the exact native action under the same account and approval.
+  const native = (operation: WriteOperation): WriteOperation => ({ ...operation, tool: toolName, payload });
+  return {
+    id: provider.id,
+    capabilities: () => provider.capabilities(),
+    listAccounts: () => provider.listAccounts(),
+    report: query => provider.report(query),
+    previewWrite: async (operation, guard) => { await check(); return provider.previewWrite(native(operation), guard); },
+    applyWrite: async (operation, guard) => { await check(); return provider.applyWrite(native(operation), guard); },
+  };
+}
+
+// Meta budgets use the currency's minimum unit. These currencies have offset 1,
+// so "whole units x 100" would set a budget 100x too high.
+const META_OFFSET_ONE_CURRENCIES = new Set(['CLP', 'COP', 'CRC', 'HUF', 'IDR', 'ISK', 'JPY', 'KRW', 'PYG', 'TWD', 'VND']);
+
+async function assertCentCurrency(provider: AdProvider, accountId: string): Promise<void> {
+  const normalized = accountId.replace(/^act_/, '');
+  const account = (await provider.listAccounts()).find(entry => entry.id.replace(/^act_/, '') === normalized);
+  const currency = account?.currency?.toUpperCase();
+  let decimals: number | undefined;
+  try {
+    decimals = currency ? new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits : undefined;
+  } catch { decimals = undefined; }
+  if (!currency || decimals !== 2 || META_OFFSET_ONE_CURRENCIES.has(currency)) {
+    throw new AdportError('INVALID_INPUT', `campaign_set_budget cannot convert Meta budgets for account ${accountId}`
+      + (currency ? ` (currency ${currency})` : ' (currency unknown)')
+      + '. Use meta_set_budget with daily_budget_cents in the currency\'s minimum unit.');
+  }
+}
+
 function nativeStatusProvider(registry: ToolRegistry, provider: AdProvider, source: CampaignProvider,
   accountId: string, campaignId: string, status: 'active' | 'paused'): AdProvider {
   if (source === 'linkedin' && status === 'active') {
@@ -50,21 +84,54 @@ function nativeStatusProvider(registry: ToolRegistry, provider: AdProvider, sour
     throw new AdportError('INVALID_INPUT', 'Invalid account or campaign ID for ' + source + '.');
   }
   const { account_id: _accountId, pending_operation_id: _pending, ...payload } = nativeInput.data;
-  // The policy engine signs and audits the shared operation. The provider plans
-  // the exact native action under the same account and approval.
-  const native = (operation: WriteOperation): WriteOperation => ({ ...operation, tool: action.tool, payload });
-  return {
-    id: provider.id,
-    capabilities: () => provider.capabilities(),
-    listAccounts: () => provider.listAccounts(),
-    report: query => provider.report(query),
-    previewWrite: (operation, guard) => provider.previewWrite(native(operation), guard),
-    applyWrite: (operation, guard) => provider.applyWrite(native(operation), guard),
-  };
+  return nativeDelegatedProvider(provider, action.tool, payload);
+}
+
+function convertDailyBudget(amount: number, unit: 'whole' | 'cents' | 'micros', source: CampaignProvider): number {
+  if (unit === 'whole') return amount;
+  if (unit === 'cents') {
+    const scaled = amount * 100;
+    const rounded = Math.round(scaled);
+    if (Math.abs(scaled - rounded) > 1e-6 || !Number.isSafeInteger(rounded) || rounded < 1) {
+      throw new AdportError('INVALID_INPUT', `${source} daily_budget must be in whole cents (e.g. 25.50).`);
+    }
+    return rounded;
+  }
+  const scaled = amount * 1_000_000;
+  const rounded = Math.round(scaled);
+  if (Math.abs(scaled - rounded) > 1e-3 || !Number.isSafeInteger(rounded) || rounded < 1) {
+    throw new AdportError('INVALID_INPUT', `${source} daily_budget must convert cleanly to positive integer micros.`);
+  }
+  return rounded;
+}
+
+function nativeBudgetProvider(registry: ToolRegistry, provider: AdProvider, source: CampaignProvider,
+  accountId: string, campaignId: string, dailyBudget: number): AdProvider {
+  const budget = campaignMapping(source).budget;
+  if (!budget) {
+    throw new AdportError('INVALID_INPUT', `Shared campaign budget updates are unavailable for ${source}.`);
+  }
+  const toolName = source + '_set_budget';
+  const definition = registry.get(toolName);
+  const converted = convertDailyBudget(dailyBudget, budget.unit, source);
+  const nativeInput = definition.input.safeParse({
+    account_id: accountId,
+    [budget.idField]: campaignId,
+    [budget.amountField]: converted,
+    ...budget.extra,
+  });
+  if (!nativeInput.success || nativeInput.data.account_id !== accountId || definition.namespace !== source || definition.annotations.readOnly !== false) {
+    const reason = nativeInput.success ? '' : ` ${nativeInput.error.issues[0]?.message ?? ''}`;
+    throw new AdportError('INVALID_INPUT', `Invalid campaign budget input for ${source}.${reason}`);
+  }
+  const { account_id: _accountId, pending_operation_id: _pending, ...payload } = nativeInput.data;
+  return nativeDelegatedProvider(provider, toolName, payload,
+    budget.unit === 'cents' ? () => assertCentCurrency(provider, accountId) : undefined);
 }
 
 export function campaignTools(registry: ToolRegistry, sources: readonly CampaignProvider[],
-  writeSources: readonly CampaignProvider[]): AnyToolDefinition[] {
+  writeSources: readonly CampaignProvider[],
+  budgetSources: readonly CampaignProvider[] = writeSources.filter(id => Boolean(campaignMapping(id).budget))): AnyToolDefinition[] {
   if (!sources.length) return [];
 
   const tools = [defineTool({
@@ -116,6 +183,21 @@ export function campaignTools(registry: ToolRegistry, sources: readonly Campaign
     contextTarget(ctx, input) {
       return { accountId: input.account_id, provider: nativeStatusProvider(registry, ctx.providers.get(input.provider),
         input.provider, input.account_id, input.campaign_id, input.status) };
+    },
+  }));
+  if (budgetSources.length) tools.push(guardedWriteTool({
+    name: 'campaign_set_budget', namespace: 'campaigns', sourceProviders: budgetSources, catalog,
+    description: 'Update a campaign’s daily budget in whole account currency units (converted automatically to provider units). For Meta ad-set or lifetime budgets and Spotify ad-set budgets, use the provider tool.',
+    provider: 'campaigns', kind: 'update', openWorld: true,
+    payload: z.strictObject({
+      provider: z.enum(budgetSources),
+      account_id: id,
+      campaign_id: id,
+      daily_budget: z.number().positive().finite().describe('Daily budget in whole account currency units (e.g. 50 for 50.00).'),
+    }),
+    contextTarget(ctx, input) {
+      return { accountId: input.account_id, provider: nativeBudgetProvider(registry, ctx.providers.get(input.provider),
+        input.provider, input.account_id, input.campaign_id, input.daily_budget) };
     },
   }));
   return tools;

@@ -86,9 +86,11 @@ it('counts the advertised Standard catalog and keeps the native campaign tools i
   const standardResult = await listCatalog(standard, false);
   const fullResult = await listCatalog(full, false);
   const names = standardResult.tools.map(tool => tool.name);
-  expect(names).toEqual(expect.arrayContaining(['campaigns_list', 'campaign_set_status', 'google_gaql', 'linkedin_set_campaign_status']));
+  expect(names).toEqual(expect.arrayContaining(['campaigns_list', 'campaign_set_status', 'campaign_set_budget', 'google_gaql', 'linkedin_set_campaign_status']));
   expect(names).not.toContain('meta_list_campaigns');
   expect(names).not.toContain('meta_set_campaign_status');
+  expect(names).toContain('meta_set_budget');
+  expect(names).not.toContain('google_set_budget');
   expect(standardResult.tools.find(tool => tool.name === 'campaign_set_status')?.inputSchema.properties?.provider).toEqual({
     type: 'string', enum: expect.arrayContaining([...providers]),
   });
@@ -99,6 +101,16 @@ it('counts the advertised Standard catalog and keeps the native campaign tools i
   expect(fullResult.tools.map(tool => tool.name)).toEqual(expect.arrayContaining(['meta_list_campaigns', 'meta_set_campaign_status']));
   expect(catalogToolCount(catalog, standard, scopes, true)).toBe(standardResult.tools.length);
   expect(catalogToolCount(catalog, full, scopes, true)).toBe(fullResult.tools.length);
+
+  for (const extra of [
+    { profile: 'reporting', providers } as const,
+    { profile: 'reporting', providers, categories: ['audiences'] } as const,
+    { profile: 'standard', providers, categories: ['audiences', 'experiments'] } as const,
+    { profile: 'full', providers, categories: ['reporting', 'campaigns'] } as const,
+  ]) {
+    const listed = await listCatalog(extra, false);
+    expect(catalogToolCount(catalog, extra, scopes, true), JSON.stringify(extra)).toBe(listed.tools.length);
+  }
 });
 
 it('keeps the full hosted tools/list response within its wire budget on both transports', async () => {
