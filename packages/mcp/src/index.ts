@@ -620,7 +620,9 @@ export async function runStdioServer(
     dynamicToolsets: opts.dynamicToolsets,
     compactOutputSchemas,
   }));
-  const count = opts.dynamicToolsets ? DYNAMIC_BOOT_TOOLS.size + 3 : runtime.registry.list().length;
+  const count = opts.dynamicToolsets
+    ? runtime.registry.list().filter(tool => DYNAMIC_BOOT_TOOLS.has(tool.name)).length + 3
+    : runtime.registry.list().length;
   // stdout is the protocol channel; stderr is for humans.
   console.error(`adport MCP server on stdio (${count} tools${opts.dynamicToolsets ? ' at boot (dynamic toolsets)' : ''}, profile: ${catalog.profile}, policy: ${runtime.policySource})`);
   if (runtime.ctx.providers.list().length === 0) {
