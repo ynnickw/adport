@@ -1,3 +1,16 @@
+import currencyReference from './currency-minor-units.json';
+
+// Use the published accounting units for current currencies and Google's retired
+// reporting codes. Let Intl handle an unfamiliar code or a unit not defined by ISO.
+const currencyFractionDigits: Record<string, number> = {};
+for (const group of [currencyReference.isoMinorUnits, currencyReference.additionalGoogleCodes]) {
+  for (const [digits, codes] of Object.entries(group)) {
+    if (digits !== 'N.A.') {
+      for (const code of codes.split(' ')) currencyFractionDigits[code] = Number(digits);
+    }
+  }
+}
+
 export const REPORT_CHART_STYLES = String.raw`
     .report-overview { display:flex; align-items:flex-end; gap:26px; margin:4px 0 24px; min-width:0 }
     .report-overview small { display:block; color:var(--muted); font-size:10px; margin-bottom:6px }
@@ -40,13 +53,15 @@ export const REPORT_CHART_SCRIPT = String.raw`
       const decimal=nativeReportDecimal(value);return decimal!==null&&Number.isFinite(Number(decimal))?Number(decimal):null;
     }
     const reportMoneyFormats = new Map();
+    const currencyFractionDigits = ${JSON.stringify(currencyFractionDigits)};
     function reportAmount(amount, currency, {showCurrency=false}={}) {
       const locale = state.host.locale || 'en', key = locale + '/' + (currency || '') + '/' + showCurrency;
       if (!reportMoneyFormats.has(key)) {
-        const moneyFormat = currency && new Intl.NumberFormat(locale, {style:'currency', currency});
-        const digits = moneyFormat ? moneyFormat.resolvedOptions().maximumFractionDigits : 2;
+        const digits = currencyFractionDigits[currency] ?? (currency
+          ? new Intl.NumberFormat(locale, {style:'currency', currency}).resolvedOptions().maximumFractionDigits : 2);
+        const style = showCurrency && currency ? {style:'currency', currency} : {};
         reportMoneyFormats.set(key, {
-          format: showCurrency && moneyFormat ? moneyFormat : new Intl.NumberFormat(locale, {minimumFractionDigits:digits, maximumFractionDigits:digits}),
+          format: new Intl.NumberFormat(locale, {...style, minimumFractionDigits:digits, maximumFractionDigits:digits}),
           unit: 10 ** -digits
         });
       }

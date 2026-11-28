@@ -280,14 +280,21 @@ ${TREND_UI_STYLES}
   <script>
   (() => {
     const app = document.getElementById('app');
-    const state = { host: {}, result: null, reportGroup: null, reportMetric: 'spend', planningPage: 0, hasLocalResult: false };
+    function widgetLocale(value) {
+      if(typeof value!=='string')return undefined;
+      try { return Intl.getCanonicalLocales(value.trim().replaceAll('_','-'))[0]; }
+      catch { return undefined; }
+    }
+    const state = { host: {locale:widgetLocale(window.navigator?.language)||'en'}, result: null, reportGroup: null, reportMetric: 'spend', planningPage: 0, hasLocalResult: false };
     const hostResults=new Set();
     const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const arr = (value) => Array.isArray(value) ? value : [];
     const num = (value) => Number.isFinite(Number(value)) ? Number(value) : 0;
-    const money = (value, currency, maximumFractionDigits=2) => currency
-      ? new Intl.NumberFormat(state.host.locale || 'en', { style:'currency', currency, maximumFractionDigits }).format(num(value))
-      : new Intl.NumberFormat(state.host.locale || 'en', { maximumFractionDigits }).format(num(value));
+    const money = (value, currency, maximumFractionDigits) => {
+      if(currency&&maximumFractionDigits===undefined)return reportAmount(value,currency,{showCurrency:true});
+      const style=currency?{style:'currency',currency}:{};
+      return new Intl.NumberFormat(state.host.locale,{...style,maximumFractionDigits:maximumFractionDigits??2}).format(num(value));
+    };
     const compact = (value) => new Intl.NumberFormat(state.host.locale || 'en', { notation:'compact', maximumFractionDigits:1 }).format(num(value));
     const available = (value) => typeof value === 'number' && Number.isFinite(value);
     const total = (rows, key) => rows.length && rows.every(r => available(r.metrics?.[key])) ? rows.reduce((sum,r) => sum+r.metrics[key],0) : null;
@@ -299,7 +306,10 @@ ${TREND_UI_STYLES}
       const value=available(m.spend) && m.spend>0 && available(m.roas) ? m.spend*m.roas : null;
       return available(value) ? value : null;
     };
-    const currencyOf = (row) => typeof row.currency === 'string' && /^[A-Z]{3}$/.test(row.currency) ? row.currency : null;
+    const currencyOf = (row) => {
+      const code=typeof row?.currency==='string'?row.currency.trim():'';
+      return /^[a-zA-Z]{3}$/.test(code)&&code.toUpperCase()!=='XXX'?code.toUpperCase():null;
+    };
     const statusOf = (status) => !status || /unknown|unspecified/i.test(status) ? {label:'Status unavailable',tone:'neutral'} : /disabled|removed|inactive|closed|suspended/i.test(status) ? {label:status,tone:'danger'} : /paused|disable$/i.test(status) ? {label:status,tone:'warn'} : /^(enabled|active|approved|ready)$/i.test(status) ? {label:status,tone:''} : {label:status,tone:'neutral'};
     const noticeText=(value,fallback)=>typeof value==='string'?value:typeof value?.message==='string'?value.message:typeof value?.reason==='string'?value.reason:fallback;
     const notices = data => [...arr(data.errors).map(error=>(error?.provider || 'Provider')+': '+noticeText(error,'Read failed')), ...arr(data.warnings).map(warning=>noticeText(warning,'Some metadata is unavailable')), ...arr(data.notes).filter(note=>typeof note==='string'), ...(typeof data.note==='string'?[data.note]:[]), ...(data.truncated ? ['Partial result: row limit reached. Totals and charts cover returned rows only.'] : [])].map(text => '<p class="notice">'+esc(text)+'</p>').join('');
@@ -504,9 +514,24 @@ ${PLANNING_UI}
     }
     function receiveGlobals(globals) {
       if (!globals) return;
+      if (globals.locale!==undefined) updateHostContext({locale:globals.locale});
       const metadata = globals.toolResponseMetadata;
       const envelope = metadata?.mcp_tool_result || metadata?.call_tool_result;
       acceptResult(object(envelope)?envelope:globals.toolOutput,false,metadata?.adport);
+    }
+    function updateHostContext(update,initialize=false) {
+      const previousHost=state.host;
+      state.host={...previousHost,...update,locale:widgetLocale(update?.locale)||previousHost.locale};
+      document.documentElement.dataset.theme=state.host.theme||'';
+      // A size or theme notification can follow opening Details. Only rebuild
+      // the result when its formatting or tool identity changes.
+      if(state.result && (initialize || previousHost.locale!==state.host.locale ||
+        !resultData(state.result)._adport && previousHost.toolInfo?.tool?.name!==state.host.toolInfo?.tool?.name)) {
+        const expanded=app.querySelector('details')?.open||false;
+        render(state.result);
+        const details=app.querySelector('details');
+        if(details)details.open=expanded;
+      }
     }
     // Some hosts mount an error result's resource but never relay its payload.
     // This is a delivery fallback, not a claim about tool execution or success.
@@ -531,27 +556,13 @@ ${PLANNING_UI}
         return;
       }
       if (message.id === 1 && message.result) {
-        state.host = message.result.hostContext || {};
-        document.documentElement.dataset.theme = state.host.theme || '';
+        updateHostContext(message.result.hostContext,true);
         send({jsonrpc:'2.0',method:'ui/notifications/initialized'});
         resize?.observe(document.body);
-        if (state.result) render(state.result);
       }
       if (message.method === 'ui/notifications/tool-result') acceptResult(message.params);
       if (message.method === 'ui/notifications/tool-cancelled') acceptResult({structuredContent:{cancelled:true,message:message.params?.reason}});
-      if (message.method === 'ui/notifications/host-context-changed') {
-        const previousHost = state.host;
-        state.host = {...state.host,...message.params};
-        document.documentElement.dataset.theme = state.host.theme || '';
-        // Size/theme updates must not rebuild the DOM: opening Details changes
-        // the iframe height, which some hosts echo back as a context update.
-        if (state.result && (previousHost.locale!==state.host.locale || !resultData(state.result)._adport && previousHost.toolInfo?.tool?.name!==state.host.toolInfo?.tool?.name)) {
-          const expanded = app.querySelector('details')?.open || false;
-          render(state.result);
-          const details = app.querySelector('details');
-          if (details) details.open = expanded;
-        }
-      }
+      if (message.method === 'ui/notifications/host-context-changed') updateHostContext(message.params);
     });
     // The compatibility bridge can hydrate after the iframe has mounted,
     // including full error envelopes in toolResponseMetadata.

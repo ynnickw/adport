@@ -1,15 +1,16 @@
 /** Presentation adapters retain native counts, bounds, dates, and units. */
 export const PLANNING_UI = String.raw`
     const forecastNames=new Set(['meta_delivery_estimate','pinterest_audience_estimate','snapchat_audience_size','spotify_audience_estimate','spotify_bid_estimate']);
+    const unavailableEstimateCurrency='Account currency unavailable for these estimates.';
 
     function planningAmount(value,currency,scale=0) {
-      const amount=nativeReportDecimal(value,scale);
+      const amount=scale===0&&typeof value==='number'&&Number.isFinite(value)?value:nativeReportDecimal(value,scale);
       return amount===null?null:reportAmount(amount,currency,{showCurrency:true});
     }
 
-    function planningBidRange(metrics,currency) {
-      const low=planningAmount(metrics.lowTopOfPageBidMicros,currency,6);
-      const high=planningAmount(metrics.highTopOfPageBidMicros,currency,6);
+    function planningBidRange(lowMicros,highMicros,currency) {
+      const low=planningAmount(lowMicros,currency,6);
+      const high=planningAmount(highMicros,currency,6);
       if(low===high)return low;
       if(low===null)return 'High '+high;
       if(high===null)return 'Low '+low;
@@ -17,7 +18,7 @@ export const PLANNING_UI = String.raw`
     }
 
     function planningCurrencyNotes(currency,rows,key) {
-      return !currency&&rows.some(row=>row[key]!==null)?['Account currency unavailable for these estimates.']:[];
+      return !currency&&rows.some(row=>row[key]!==null)?[unavailableEstimateCurrency]:[];
     }
 
     function monthlyHistory(months) {
@@ -59,7 +60,7 @@ export const PLANNING_UI = String.raw`
           const metrics=row.keywordIdeaMetrics??row.keywordMetrics??{};
           const volume=nativeReportDecimal(metrics.avgMonthlySearches);
           return {keyword:row.text,volume:volume===null?null:counts.format(volume),competition:workflowLabel(metrics.competition),
-            bid:planningBidRange(metrics,currency),history:monthlyHistory(metrics.monthlySearchVolumes)};
+            bid:planningBidRange(metrics.lowTopOfPageBidMicros,metrics.highTopOfPageBidMicros,currency),history:monthlyHistory(metrics.monthlySearchVolumes)};
         });
         const notes=[...planningCurrencyNotes(currency,rows,'bid'),'Historical estimates. Google groups close variants in historical results.'];
         return {title:'Keyword research',columns:[
@@ -102,15 +103,29 @@ export const PLANNING_UI = String.raw`
       }
       if(forecastNames.has(tool)) {
         const values=tool==='meta_delivery_estimate'?workflowRows(data.estimates):[object(data.value)?data.value:data];
-        const rows=values.flatMap((value,index)=>dataFields(value)
-          .filter(field=>/audience|size|estimate|bound|minimum|maximum|lower|upper|reach|bid|impression|dau|mau|ready|status|currency/i.test(field.label)&&workflowText(field.after))
-          .map(field=>({estimate:(values.length>1?'Estimate '+(index+1)+' · ':'')+field.label,value:/(^|\s)micros?$/i.test(field.label)?
-            (nativeReportDecimal(field.after,6)??'—')+' '+(currencyOf(value)||'account units'):field.after}))
-        );
+        const first=values[0];
+        if(tool==='spotify_bid_estimate' && (Object.hasOwn(first,'bid_estimate_min')||Object.hasOwn(first,'bid_estimate_max'))) {
+          const currency=currencyOf(first)||currencyOf(data);
+          const rows=[{bid:planningBidRange(first.bid_estimate_min,first.bid_estimate_max,currency),model:first.cost_model}];
+          return {title:'Bid estimate',columns:[{key:'bid',label:'Estimated bid',numeric:true},{key:'model',label:'Cost model'}],rows,
+            notes:planningCurrencyNotes(currency,rows,'bid')};
+        }
+        let missingCurrency=false;
+        const rows=values.flatMap((value,index)=>{
+          const currency=currencyOf(value)||currencyOf(data);
+          return dataFields(value)
+            .filter(field=>/audience|size|estimate|bound|minimum|maximum|lower|upper|reach|bid|impression|dau|mau|ready|status|currency/i.test(field.label)&&workflowText(field.after))
+            .map(field=>{
+              const monetary=/(^|\s)micros?$/i.test(field.label);
+              const shown=monetary?planningAmount(field.after,currency,6):field.after;
+              if(monetary && shown!==null && !currency)missingCurrency=true;
+              return {estimate:(values.length>1?'Estimate '+(index+1)+' · ':'')+field.label,value:shown};
+            });
+        });
         if(!rows.length && values.length)return null;
         return {title:tool==='spotify_bid_estimate'?'Bid estimate':tool==='meta_delivery_estimate'?'Delivery estimates':'Audience estimate',
           columns:[{key:'estimate',label:'Native measure'},{key:'value',label:'Estimate'}],rows,
-          notes:['Estimates reflect the selected targeting and provider assumptions.']};
+          notes:[...(missingCurrency?[unavailableEstimateCurrency]:[]),'Estimates reflect the selected targeting and provider assumptions.']};
       }
       return null;
     }
