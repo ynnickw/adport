@@ -46,7 +46,7 @@ export async function resolveMembership(userId: string, requestedOrganizationId?
         join public.organizations project on project.id = access.organization_id
         join public.organization_groups company on company.id = project.organization_group_id
         where access.user_id = ${userId}
-        order by company.created_at, project.created_at, project.id
+        order by company.created_at, company.id, (project.id = company.default_project_id) desc, project.created_at, project.id
         limit 1
       `;
   const membership = rows[0];

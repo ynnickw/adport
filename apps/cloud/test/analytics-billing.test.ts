@@ -16,7 +16,7 @@ beforeEach(() => {
   mocks.sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const query = strings.join('?');
     if (query.includes('insert into private.billing_events')) { const id = String(values[0]); if (seen.has(id)) return []; seen.add(id); return [{ eventId: id }]; }
-    if (query.includes('select id from public.organization_groups')) return [{ id: 'company' }];
+    if (query.includes('select default_project_id from public.organization_groups')) return [{ defaultProjectId: 'current-default-project' }];
     if (query.includes('select billing_provider, plan, status')) return [{ billingProvider: 'stripe', plan: 'operator', status, providerCustomerId: 'cus_test', providerSubscriptionId: 'sub_test' }];
     if (query.includes('select status')) return [{ status }];
     if (query.includes('update public.organization_subscriptions')) status = String(values[1]);
@@ -28,14 +28,14 @@ beforeEach(() => {
 
 const event = (id: string, state: string, actor: string | undefined = 'checkout-initiator') => { const result = ({
   id, type: 'customer.subscription.updated', data: { object: { id: 'sub_test', customer: 'cus_test', status: state,
-    metadata: { organizationId: 'billing-project', analyticsActorUserId: actor },
+    metadata: { organizationId: 'billing-organization', analyticsActorUserId: actor },
     items: { data: [{ price: { id: 'price_operator_test' } }] }, cancel_at_period_end: false,
   } },
 }) as unknown as Stripe.Event; mocks.list.mockResolvedValue({ data: [result.data.object], has_more: false }); return result; };
 
 it('tracks committed trial and active transitions for the checkout initiator, with Stripe deduplication', async () => {
   await expect(processStripeEvent(event('evt_trial', 'trialing'))).resolves.toBe('processed');
-  expect(mocks.capture).toHaveBeenLastCalledWith({ organizationId: 'billing-project', userId: 'checkout-initiator' }, { event: 'subscription_status_changed', subscription_status: 'trialing', target_plan: 'operator' }, 'evt_trial');
+  expect(mocks.capture).toHaveBeenLastCalledWith({ organizationId: 'current-default-project', userId: 'checkout-initiator' }, { event: 'subscription_status_changed', subscription_status: 'trialing', target_plan: 'operator' }, 'evt_trial');
   await expect(processStripeEvent(event('evt_trial', 'trialing'))).resolves.toBe('duplicate');
   expect(mocks.capture).toHaveBeenCalledTimes(1);
   await processStripeEvent(event('evt_active', 'active'));

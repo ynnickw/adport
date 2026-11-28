@@ -66,10 +66,9 @@ export async function getOrganizationEntitlement(organizationId: string, sql: po
   }>>`
     select subscription.plan, subscription.status, subscription.billing_provider, subscription.provider_customer_id, subscription.provider_subscription_id,
       subscription.current_period_end, subscription.cancel_at_period_end, subscription.cancel_at,
-      subscription.canceled_at, subscription.cancellation_reason, company.default_project_id as billing_organization_id
+      subscription.canceled_at, subscription.cancellation_reason, project.organization_group_id as billing_organization_id
     from public.organizations project
-    join public.organization_groups company on company.id = project.organization_group_id
-    join public.organization_subscriptions subscription on subscription.organization_id = company.default_project_id
+    join public.organization_subscriptions subscription on subscription.organization_id = project.organization_group_id
     where project.id = ${organizationId} and project.archived_at is null
     limit 1
   `;

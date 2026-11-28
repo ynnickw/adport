@@ -32,7 +32,8 @@ async function sessionForAttempt(sql: postgres.TransactionSql, organizationId: s
 }
 
 async function guardExistingSubscription(sql: postgres.TransactionSql, organizationId: string) {
-  const entitlement = await getOrganizationEntitlement(organizationId, sql);
+  const defaultProjectId = await lockBillingOrganization(sql, organizationId);
+  const entitlement = await getOrganizationEntitlement(defaultProjectId, sql);
   if (entitlement.providerCustomerId) {
     const current = await currentStripeSubscription(entitlement.providerCustomerId, organizationId, entitlement.providerSubscriptionId);
     if (current && !subscriptionEnded(current.status)) throw new Error('Your Stripe subscription already exists. Refresh billing or open the billing portal.');
@@ -57,7 +58,6 @@ export async function subscriptionCheckoutUrl(organizationId: string, userId: st
   // Allocate and commit the attempt before creating a payable session. If the
   // following transaction fails after Stripe responds, the same key survives.
   const prepared = await db().begin(async sql => {
-    await lockBillingOrganization(sql, organizationId);
     const entitlement = await guardExistingSubscription(sql, organizationId);
     const previous = await loadAttempt(sql, organizationId);
     if (!previous) await expireLegacyCheckouts(organizationId, entitlement.providerCustomerId);
@@ -111,7 +111,6 @@ export async function subscriptionCheckoutUrl(organizationId: string, userId: st
   });
   if (prepared.url) return prepared.url;
   return db().begin(async sql => {
-    await lockBillingOrganization(sql, organizationId);
     await guardExistingSubscription(sql, organizationId);
     const attempt = await loadAttempt(sql, organizationId);
     if (!attempt || attempt.id !== prepared.attemptId) throw new Error('Your checkout selection changed. Please try again.');
