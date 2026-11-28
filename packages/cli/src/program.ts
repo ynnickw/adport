@@ -31,9 +31,9 @@ function table(rows: Array<Record<string, unknown>>): string {
   return [line(keys), line(widths.map((w) => '-'.repeat(w))), ...rows.map((r) => line(keys.map((k) => String(r[k] ?? ''))))].join('\n');
 }
 
-async function runtime(includeMock?: boolean, includeRawTools = false): Promise<AdportRuntime> {
+async function runtime(includeMock?: boolean, includeRawTools = false, catalog?: import('@adport/core').ToolSelection): Promise<AdportRuntime> {
   const { assembleRuntime } = await import('@adport/mcp');
-  return assembleRuntime({ includeMock, includeRawTools });
+  return assembleRuntime({ includeMock, includeRawTools, catalog });
 }
 
 export function buildProgram(io: ProgramIO = defaultIO): Command {
@@ -437,9 +437,22 @@ export function buildProgram(io: ProgramIO = defaultIO): Command {
   program
     .command('mcp')
     .description('Start the adport MCP server on stdio')
-    .action(async () => {
-      const { runStdioServer } = await import('@adport/mcp');
-      await runStdioServer(await commandRuntime(), undefined, program.opts<{ rawApiTools?: boolean }>().rawApiTools === true);
+    .option('--profile <profile>', 'Tool profile: reporting, standard, or full (default: standard)')
+    .option('--providers <providers>', 'Comma-separated provider IDs to expose (e.g. google,meta)')
+    .option('--categories <categories>', 'Comma-separated categories to unlock or filter (e.g. audiences,measurement)')
+    .option('--dynamic-toolsets', 'Start with core tools only and load toolsets on demand')
+    .action(async (opts: { profile?: string; providers?: string; categories?: string; dynamicToolsets?: boolean }) => {
+      const { parseStdioCatalogOptions, runStdioServer } = await import('@adport/mcp');
+      const argv: string[] = [];
+      if (opts.profile) argv.push('--profile', opts.profile);
+      if (opts.providers) argv.push('--providers', opts.providers);
+      if (opts.categories) argv.push('--categories', opts.categories);
+      if (opts.dynamicToolsets) argv.push('--dynamic-toolsets');
+      const rawApiTools = program.opts<{ rawApiTools?: boolean }>().rawApiTools === true;
+      const includeMock = program.opts<{ demo?: boolean }>().demo === true ? true : undefined;
+      const parsed = parseStdioCatalogOptions(argv, process.env);
+      const rt = await runtime(includeMock, rawApiTools, parsed.catalog);
+      await runStdioServer(rt, { includeRawTools: rawApiTools, catalog: parsed.catalog, dynamicToolsets: parsed.dynamicToolsets, compactOutputSchemas: true });
     });
 
   return program;

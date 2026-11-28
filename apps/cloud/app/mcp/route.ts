@@ -9,6 +9,7 @@ import { adWritePlanLimit } from '@/lib/cloud/write-plan-limit';
 import { env } from '@/lib/env';
 import { routeMcpProjects } from '@/lib/cloud/mcp-projects';
 import { principalToolSelection } from '@/lib/cloud/tool-catalog';
+import { narrowToolSelectionFromUrl } from '@/lib/mcp-tool-url-filter';
 import { diagnoseMcpRejection, recordMcpUiResponse } from '@/lib/mcp-transport-diagnostics';
 import { inspectMcpRequest, type McpDiscoveryMethod } from '@/lib/mcp-ui-request';
 import { mcpPostOnlyResponse, serveMcpHttp } from '@/lib/mcp-http';
@@ -50,7 +51,7 @@ async function handle(request: Request): Promise<Response> {
     let server: ReturnType<typeof createMcpServer>;
     if (uiOnly) server = createMcpUiServer(uiOptions);
     else {
-      const catalog = await principalToolSelection(principal);
+      const catalog = narrowToolSelectionFromUrl(await principalToolSelection(principal), new URL(request.url));
       const tenantRuntime = await createTenantRuntime(principal, { surface: 'mcp', catalog, discoveryProjectIds: principal.oauthProjectIds });
       const runtime = principal.oauthTokenId ? routeMcpProjects(tenantRuntime, principal, catalog) : tenantRuntime;
       server = createMcpServer({

@@ -2,7 +2,26 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { z } from 'zod';
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
-import { TOOL_PROVIDERS, AdportError, CredentialStore, createContext, selectRuntimeCatalog, nextPageArguments, toolProvider, writeOutput, type ToolSelection, type AdportRuntime, type ProviderModule } from '@adport/core';
+import {
+  TOOL_PROVIDERS,
+  TOOL_CATEGORIES,
+  TOOL_CATEGORY_IDS,
+  classifyTool,
+  AdportError,
+  CredentialStore,
+  createContext,
+  selectRuntimeCatalog,
+  nextPageArguments,
+  toolProvider,
+  writeOutput,
+  type ToolCatalogMetadata,
+  type ToolCategory,
+  type ToolProfile,
+  type ToolProvider,
+  type ToolSelection,
+  type AdportRuntime,
+  type ProviderModule,
+} from '@adport/core';
 import { createGa4Module, createGscModule } from '@adport/provider-analytics';
 import { createGtmModule } from '@adport/provider-gtm';
 import { createGoogleModule } from '@adport/provider-google';
@@ -58,6 +77,7 @@ const DEFAULT_MCP_ICONS = [{
 export interface AssembleRuntimeOptions {
   includeMock?: boolean;
   includeRawTools?: boolean;
+  catalog?: ToolSelection;
 }
 
 export async function assembleRuntime(options: AssembleRuntimeOptions = {}): Promise<AdportRuntime> {
@@ -71,7 +91,7 @@ export async function assembleRuntime(options: AssembleRuntimeOptions = {}): Pro
     }
   }
   const runtime = await createContext({ providerModules: modules, includeMock });
-  return selectRuntimeCatalog(runtime, { profile: 'full', providers: null }, options.includeRawTools ?? false);
+  return selectRuntimeCatalog(runtime, options.catalog ?? { profile: 'full', providers: null }, options.includeRawTools ?? false);
 }
 
 export interface CreateServerOptions {
@@ -96,6 +116,10 @@ export interface CreateServerOptions {
   notConnectedMessage?: string;
   /** Hosted production must never serve synthetic results or demo tool definitions. */
   productionOnly?: boolean;
+  /** Emit compact write/widget output schemas in tools/list while keeping full runtime payloads. */
+  compactOutputSchemas?: boolean;
+  /** Stateful local session mode: start with core tools and unlock toolsets on demand. */
+  dynamicToolsets?: boolean;
   /** Host-specific sandbox domain; null lets the host choose its default origin. */
   uiDomain?: string | null;
   uiResourceDomains?: readonly string[];
@@ -182,11 +206,97 @@ const reviewedPublisherResources = new Map([
   ['x_get_preroll_cta', 'ui://adport/insight-card-v36.html'],
 ]);
 
+const DYNAMIC_BOOT_TOOLS = new Set([
+  'accounts_list',
+  'report',
+  'capabilities_list',
+  'audit_preview',
+  'recommendations_list',
+  'campaigns_list',
+  'campaign_set_status',
+  'campaign_set_budget',
+]);
+
+interface DynamicToolHandle {
+  enabled: boolean;
+  enable(): void;
+  disable(): void;
+}
+
+interface DynamicToolEntry {
+  name: string;
+  namespace: string;
+  sourceProviders?: readonly ToolProvider[];
+  category: ToolCategory;
+  exposure: ToolCatalogMetadata['exposure'];
+  isBoot: boolean;
+  handle: DynamicToolHandle;
+}
+
+export interface StdioCatalogOptions {
+  catalog: ToolSelection;
+  dynamicToolsets: boolean;
+}
+
+function readFlagValue(argv: readonly string[], flag: string): string | undefined {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (arg === flag) return argv[i + 1];
+    if (arg.startsWith(`${flag}=`)) return arg.slice(flag.length + 1);
+  }
+  return undefined;
+}
+
+function parseCsvEnum<T extends string>(raw: string | undefined, allowed: readonly T[], label: string): T[] | null {
+  if (raw === undefined) return null;
+  const items = raw.split(',').map(part => part.trim()).filter(Boolean);
+  for (const item of items) {
+    if (!allowed.includes(item as T)) {
+      throw new AdportError('INVALID_INPUT', `Unknown ${label}: ${item}`);
+    }
+  }
+  return [...new Set(items)] as T[];
+}
+
+export function parseStdioCatalogOptions(
+  argv: readonly string[],
+  env: Record<string, string | undefined> = process.env,
+): StdioCatalogOptions {
+  const dynamicToolsets = argv.includes('--dynamic-toolsets')
+    || env.ADPORT_MCP_DYNAMIC_TOOLSETS === 'true'
+    || env.ADPORT_MCP_DYNAMIC_TOOLSETS === '1';
+  const rawProfile = readFlagValue(argv, '--profile') ?? env.ADPORT_MCP_PROFILE;
+  let profile: ToolProfile = dynamicToolsets ? 'full' : 'standard';
+  if (rawProfile !== undefined) {
+    if (!['reporting', 'standard', 'full'].includes(rawProfile)) {
+      throw new AdportError('INVALID_INPUT', `Unknown MCP profile: ${rawProfile}`);
+    }
+    profile = rawProfile as ToolProfile;
+  }
+  const providers = parseCsvEnum(
+    readFlagValue(argv, '--providers') ?? env.ADPORT_MCP_PROVIDERS,
+    TOOL_PROVIDERS,
+    'provider',
+  );
+  const categories = parseCsvEnum(
+    readFlagValue(argv, '--categories') ?? env.ADPORT_MCP_CATEGORIES,
+    TOOL_CATEGORY_IDS,
+    'category',
+  );
+  return {
+    catalog: { profile, providers, ...(categories ? { categories } : {}) },
+    dynamicToolsets,
+  };
+}
+
 /**
  * Thin adapter: every tool in the shared registry becomes an MCP tool.
  * No tool logic lives here — see the "one tool-definition layer" principle.
  */
-export function createMcpServer({ runtime, catalog = { profile: 'full', providers: null }, includeRawTools = false, instructions, name = 'adport', version = packageJson.version, icons = DEFAULT_MCP_ICONS, scopes, scopeDenials, notConnectedMessage, productionOnly = false, uiDomain = ADPORT_UI_DOMAIN, uiResourceDomains = ADPORT_UI_RESOURCE_DOMAINS, uiConnectDomains = [] }: CreateServerOptions): McpServer {
+export function createMcpServer({ runtime, catalog = { profile: 'full', providers: null }, includeRawTools = false, instructions, name = 'adport', version = packageJson.version, icons = DEFAULT_MCP_ICONS, scopes, scopeDenials, notConnectedMessage, productionOnly = false, compactOutputSchemas = productionOnly, dynamicToolsets = false, uiDomain = ADPORT_UI_DOMAIN, uiResourceDomains = ADPORT_UI_RESOURCE_DOMAINS, uiConnectDomains = [] }: CreateServerOptions): McpServer {
+  if (productionOnly && dynamicToolsets) {
+    throw new AdportError('POLICY_VIOLATION', 'Dynamic toolsets are only available on stateful local MCP sessions, not on the hosted production connector.');
+  }
   if (productionOnly && (runtime.dataSource === 'synthetic'
     || runtime.ctx.providers.list().some(provider => !PROVIDER_IDS.includes(provider.id as typeof PROVIDER_IDS[number]))
     || runtime.registry.list().some(tool => /^(demo|mock|synthetic)(_|$)/.test(tool.name) || /^(demo|mock|synthetic)$/.test(tool.namespace)))) {
@@ -196,9 +306,13 @@ export function createMcpServer({ runtime, catalog = { profile: 'full', provider
   const provenance = (value: unknown): unknown => runtime.dataSource === 'synthetic'
     ? { ...(value && typeof value === 'object' && !Array.isArray(value) ? value : { value }), data_source: 'synthetic' }
     : value;
-  const server = new McpServer({ name, version, ...(icons ? { icons } : {}) }, { instructions });
+  const server = new McpServer(
+    { name, version, ...(icons ? { icons } : {}) },
+    { instructions, ...(dynamicToolsets ? { capabilities: { tools: { listChanged: true } } } : {}) },
+  );
   registerUiResources(server, uiDomain, uiResourceDomains, uiConnectDomains);
   const widgetArguments = z.object({ arguments: z.record(z.string(), z.unknown()) }).optional();
+  const dynamicEntries: DynamicToolEntry[] = [];
   for (const tool of runtime.registry.list()) {
     // Hosted directory tools must expose each operation explicitly. Keep generic
     // dispatchers in the local CLI/stdio registry, never as a hosted escape hatch.
@@ -215,7 +329,7 @@ export function createMcpServer({ runtime, catalog = { profile: 'full', provider
     // MCP structuredContent must be an object. Preserve legacy raw arrays in
     // text/CLI results, exposing their declared schema under a value envelope.
     const wrapOutput = !!tool.output && !(tool.output instanceof z.ZodObject);
-    const output = productionOnly && tool.output === writeOutput
+    const output = compactOutputSchemas && tool.output === writeOutput
       ? (reviewedCampaign ? reviewedCampaignWriteOutput : hostedWriteOutput) : tool.output;
     const objectOutput = output
       ? output instanceof z.ZodObject ? output : z.object({ value: output })
@@ -243,7 +357,7 @@ export function createMcpServer({ runtime, catalog = { profile: 'full', provider
         : description,
       inputSchema,
       ...(objectOutput ? { outputSchema: objectOutput.extend({
-        ...(view ? { _adport: productionOnly ? z.looseObject({}) : z.object({
+        ...(view ? { _adport: compactOutputSchemas ? z.looseObject({}) : z.object({
           tool: z.literal(tool.name), view: z.literal(view), providerNames: z.record(z.string(), z.string()),
           provider: z.string().optional(), accountId: z.string().optional(),
           ...(tool.pagination ? { pagination: z.object({ cursorInput: z.string() }).optional() } : {}),
@@ -338,34 +452,179 @@ export function createMcpServer({ runtime, catalog = { profile: 'full', provider
         };
       }
     };
-    if (view) {
-      const labels = toolInvocationLabels(view);
-      registerAppTool(server, tool.name, {
-        ...config,
-        _meta: {
-          ...config._meta,
-          ui: !productionOnly || explicitHostedUiVisibility.has(tool.name)
-            ? { resourceUri, visibility: ['model', 'app'] }
-            : { resourceUri },
-          'openai/widgetAccessible': true,
-          'openai/outputTemplate': resourceUri,
-          ...(!productionOnly ? {
-            'openai/toolInvocation/invoking': labels.invoking,
-            'openai/toolInvocation/invoked': labels.invoked,
-          } : {}),
-        },
-      }, callback);
-    } else {
-      server.registerTool(tool.name, config, callback);
+    const handle: DynamicToolHandle = view
+      ? (() => {
+        const labels = toolInvocationLabels(view);
+        return registerAppTool(server, tool.name, {
+          ...config,
+          _meta: {
+            ...config._meta,
+            ui: !productionOnly || explicitHostedUiVisibility.has(tool.name)
+              ? { resourceUri, visibility: ['model', 'app'] }
+              : { resourceUri },
+            'openai/widgetAccessible': true,
+            'openai/outputTemplate': resourceUri,
+            ...(!productionOnly ? {
+              'openai/toolInvocation/invoking': labels.invoking,
+              'openai/toolInvocation/invoked': labels.invoked,
+            } : {}),
+          },
+        }, callback);
+      })()
+      : server.registerTool(tool.name, config, callback);
+    if (dynamicToolsets) {
+      const metadata = tool.catalog ?? classifyTool(tool.name, tool.namespace);
+      const isBoot = DYNAMIC_BOOT_TOOLS.has(tool.name);
+      if (!isBoot) handle.disable();
+      dynamicEntries.push({
+        name: tool.name,
+        namespace: tool.namespace,
+        sourceProviders: tool.sourceProviders,
+        category: metadata.category,
+        exposure: metadata.exposure,
+        isBoot,
+        handle,
+      });
     }
+  }
+  if (dynamicToolsets) {
+    registerDynamicToolsetControls(server, dynamicEntries);
   }
   return server;
 }
 
-export async function runStdioServer(runtime: AdportRuntime, version?: string, includeRawTools = false): Promise<void> {
-  serveStdio(() => createMcpServer({ runtime, version, includeRawTools }));
+function registerDynamicToolsetControls(server: McpServer, entries: readonly DynamicToolEntry[]): void {
+  const activeCount = () => entries.filter(entry => entry.handle.enabled).length + 3;
+  const matchEntries = (provider?: ToolProvider, category?: ToolCategory) => entries.filter(entry =>
+    (!provider || entry.namespace === provider || entry.sourceProviders?.includes(provider))
+    && (!category || entry.category === category));
+  const toolsetInput = z.strictObject({
+    provider: z.enum(TOOL_PROVIDERS).optional().describe('Platform namespace to target, e.g. "google" or "meta".'),
+    category: z.enum(TOOL_CATEGORY_IDS).optional().describe('Category to target, e.g. "audiences", "creatives", or "measurement".'),
+  });
+
+  server.registerTool('toolsets_list', {
+    title: 'List available toolsets',
+    description: 'List local Adport toolsets grouped by provider and category, showing which toolsets are currently enabled.',
+    inputSchema: z.strictObject({
+      provider: z.enum(TOOL_PROVIDERS).optional(),
+      category: z.enum(TOOL_CATEGORY_IDS).optional(),
+    }),
+    annotations: { title: 'List available toolsets', readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async (input) => {
+    const groups = new Map<string, { provider: string; category: ToolCategory; label: string; tool_count: number; enabled_count: number; sample_tools: string[] }>();
+    for (const entry of matchEntries(input.provider, input.category)) {
+      const key = `${entry.namespace}:${entry.category}`;
+      let group = groups.get(key);
+      if (!group) {
+        group = {
+          provider: entry.namespace,
+          category: entry.category,
+          label: TOOL_CATEGORIES[entry.category],
+          tool_count: 0,
+          enabled_count: 0,
+          sample_tools: [],
+        };
+        groups.set(key, group);
+      }
+      group.tool_count++;
+      if (entry.handle.enabled) group.enabled_count++;
+      if (group.sample_tools.length < 5) group.sample_tools.push(entry.name);
+    }
+    const toolsets = [...groups.values()]
+      .map(group => ({ ...group, enabled: group.enabled_count === group.tool_count }))
+      .sort((a, b) => a.provider.localeCompare(b.provider) || a.category.localeCompare(b.category));
+    const payload = { toolsets, active_tools: activeCount(), total_tools: entries.length + 3 };
+    return { content: [{ type: 'text' as const, text: JSON.stringify(payload, null, 2) }], structuredContent: payload };
+  });
+
+  server.registerTool('toolset_enable', {
+    title: 'Enable toolset',
+    description: 'Enable tools matching a provider and/or category for this local MCP session and notify the client.',
+    inputSchema: toolsetInput,
+    annotations: { title: 'Enable toolset', readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  }, async (input) => {
+    if (!input.provider && !input.category) {
+      const errPayload = { error: 'INVALID_INPUT', message: 'Specify at least one of provider or category.' };
+      return { content: [{ type: 'text' as const, text: JSON.stringify(errPayload, null, 2) }], isError: true };
+    }
+    const matched = matchEntries(input.provider, input.category);
+    const newlyEnabled: string[] = [];
+    for (const entry of matched) {
+      if (!entry.handle.enabled) {
+        entry.handle.enable();
+        newlyEnabled.push(entry.name);
+      }
+    }
+    if (newlyEnabled.length > 0) server.sendToolListChanged();
+    const payload = {
+      enabled_tools: newlyEnabled,
+      newly_enabled_count: newlyEnabled.length,
+      matched_tools: matched.length,
+      active_tools: activeCount(),
+    };
+    return { content: [{ type: 'text' as const, text: JSON.stringify(payload, null, 2) }], structuredContent: payload };
+  });
+
+  server.registerTool('toolset_disable', {
+    title: 'Disable toolset',
+    description: 'Disable non-core tools matching a provider and/or category for this local MCP session and notify the client.',
+    inputSchema: toolsetInput,
+    annotations: { title: 'Disable toolset', readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  }, async (input) => {
+    if (!input.provider && !input.category) {
+      const errPayload = { error: 'INVALID_INPUT', message: 'Specify at least one of provider or category.' };
+      return { content: [{ type: 'text' as const, text: JSON.stringify(errPayload, null, 2) }], isError: true };
+    }
+    const disabled: string[] = [];
+    for (const entry of matchEntries(input.provider, input.category)) {
+      if (!entry.isBoot && entry.handle.enabled) {
+        entry.handle.disable();
+        disabled.push(entry.name);
+      }
+    }
+    if (disabled.length > 0) server.sendToolListChanged();
+    const payload = {
+      disabled_tools: disabled,
+      disabled_count: disabled.length,
+      active_tools: activeCount(),
+    };
+    return { content: [{ type: 'text' as const, text: JSON.stringify(payload, null, 2) }], structuredContent: payload };
+  });
+}
+
+export interface RunStdioOptions {
+  version?: string;
+  includeRawTools?: boolean;
+  catalog?: ToolSelection;
+  dynamicToolsets?: boolean;
+  compactOutputSchemas?: boolean;
+}
+
+export async function runStdioServer(
+  runtime: AdportRuntime,
+  versionOrOptions?: string | RunStdioOptions,
+  includeRawTools = false,
+): Promise<void> {
+  const opts: RunStdioOptions = typeof versionOrOptions === 'object' && versionOrOptions !== null
+    ? versionOrOptions
+    : { version: versionOrOptions, includeRawTools };
+  const catalog = opts.catalog ?? { profile: 'full', providers: null };
+  const compactOutputSchemas = opts.compactOutputSchemas ?? true;
+  const rawTools = opts.includeRawTools ?? includeRawTools;
+  serveStdio(() => createMcpServer({
+    runtime,
+    version: opts.version,
+    includeRawTools: rawTools,
+    catalog,
+    dynamicToolsets: opts.dynamicToolsets,
+    compactOutputSchemas,
+  }));
+  const count = opts.dynamicToolsets
+    ? runtime.registry.list().filter(tool => DYNAMIC_BOOT_TOOLS.has(tool.name)).length + 3
+    : runtime.registry.list().length;
   // stdout is the protocol channel; stderr is for humans.
-  console.error(`adport MCP server on stdio (${runtime.registry.list().length} tools, policy: ${runtime.policySource})`);
+  console.error(`adport MCP server on stdio (${count} tools${opts.dynamicToolsets ? ' at boot (dynamic toolsets)' : ''}, profile: ${catalog.profile}, policy: ${runtime.policySource})`);
   if (runtime.ctx.providers.list().length === 0) {
     console.error('No ad providers connected. Run `adport connect <provider>` or restart with `--demo` for synthetic mock data.');
   }
