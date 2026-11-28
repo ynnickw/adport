@@ -1,6 +1,6 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
-import type { ToolSelection, ToolProvider } from '@adport/core';
+import type { ToolCategory, ToolSelection, ToolProvider } from '@adport/core';
 import { db } from '@/lib/db';
 import { HttpError } from '@/lib/http';
 import { mcpResourceUrl } from '@/lib/mcp-oauth';
@@ -29,15 +29,15 @@ export function catalogConnectionKey(connection: CatalogConnection): string {
 
 export async function loadToolSelection(connection: CatalogConnection): Promise<ToolSelection> {
   if (connection.oauthOrganizationGrantId) {
-    const [selection] = await db()<Array<{ profile: string; providers: ToolProvider[] | null }>>`
-      select profile, providers from private.mcp_oauth_organization_grants where id = ${connection.oauthOrganizationGrantId}
+    const [selection] = await db()<Array<{ profile: string; providers: ToolProvider[] | null; categories: ToolCategory[] | null }>>`
+      select profile, providers, categories from private.mcp_oauth_organization_grants where id = ${connection.oauthOrganizationGrantId}
         and user_id = ${connection.userId ?? null} and client_id = ${connection.clientId ?? null}
         and resource = ${connection.resource ?? mcpResourceUrl()}`;
     if (!selection) throw new HttpError('This assistant connection is no longer available.', 403);
     return toolSelectionSchema.parse(selection);
   }
-  const rows = await db()<Array<{ profile: string; providers: ToolProvider[] | null }>>`
-    select profile, providers from private.mcp_tool_catalog_settings
+  const rows = await db()<Array<{ profile: string; providers: ToolProvider[] | null; categories: ToolCategory[] | null }>>`
+    select profile, providers, categories from private.mcp_tool_catalog_settings
     where connection_key = ${catalogConnectionKey(connection)}
   `;
   return rows[0] ? toolSelectionSchema.parse(rows[0]) : LEGACY_TOOL_SELECTION;
@@ -45,8 +45,10 @@ export async function loadToolSelection(connection: CatalogConnection): Promise<
 
 export async function saveToolSelection(connection: CatalogConnection, selection: ToolSelection): Promise<void> {
   const parsed = toolSelectionSchema.parse(selection);
+  const categories = parsed.categories ?? null;
   if (connection.oauthOrganizationGrantId) {
-    const updated = await db()`update private.mcp_oauth_organization_grants set profile = ${parsed.profile}, providers = ${parsed.providers}
+    const updated = await db()`update private.mcp_oauth_organization_grants
+      set profile = ${parsed.profile}, providers = ${parsed.providers}, categories = ${categories}
       where id = ${connection.oauthOrganizationGrantId} and user_id = ${connection.userId ?? null}
         and client_id = ${connection.clientId ?? null} and resource = ${connection.resource ?? mcpResourceUrl()}`;
     if (!updated.count) throw new HttpError('This assistant connection is no longer available.', 403);
@@ -54,10 +56,10 @@ export async function saveToolSelection(connection: CatalogConnection, selection
   }
   await db()`
     insert into private.mcp_tool_catalog_settings
-      (connection_key, organization_id, organization_group_id, user_id, client_id, api_key_id, profile, providers)
+      (connection_key, organization_id, organization_group_id, user_id, client_id, api_key_id, profile, providers, categories)
     values (${catalogConnectionKey(connection)}, ${connection.oauthOrganizationGroupId ? null : connection.organizationId}, ${connection.oauthOrganizationGroupId ?? null},
-      ${connection.userId ?? null}, ${connection.clientId ?? null}, ${connection.apiKeyId ?? null}, ${parsed.profile}, ${parsed.providers})
-    on conflict (connection_key) do update set profile = excluded.profile, providers = excluded.providers, updated_at = now()
+      ${connection.userId ?? null}, ${connection.clientId ?? null}, ${connection.apiKeyId ?? null}, ${parsed.profile}, ${parsed.providers}, ${categories})
+    on conflict (connection_key) do update set profile = excluded.profile, providers = excluded.providers, categories = excluded.categories, updated_at = now()
   `;
 }
 

@@ -150,3 +150,90 @@ it('normalizes campaign inventory through the scoped native reads, including GAQ
     campaigns: [{ id: '3', name: 'Meta', status: 'ACTIVE' }], truncated: false,
   });
 });
+
+const budgetCases = [
+  ['apple', 'campaign_id', 'daily_budget', 50, {}],
+  ['google', 'campaign_id', 'daily_budget_micros', 50_000_000, {}],
+  ['gravity', 'campaign_id', 'budget_micros', 50_000_000, { field: 'daily_budget' }],
+  ['linkedin', 'campaign_id', 'budget_micros', 50_000_000, { budget_type: 'DAILY' }],
+  ['meta', 'object_id', 'daily_budget_cents', 5000, {}],
+  ['microsoft', 'campaign_id', 'daily_budget', 50, {}],
+  ['openai', 'campaign_id', 'budget_micros', 50_000_000, { field: 'daily_spend_limit_micros' }],
+  ['pinterest', 'campaign_id', 'budget_micros', 50_000_000, {}],
+  ['reddit', 'campaign_id', 'budget_micros', 50_000_000, { budget_type: 'DAILY_SPEND' }],
+  ['snapchat', 'campaign_id', 'budget_micros', 50_000_000, { field: 'daily_budget_micro' }],
+  ['tiktok', 'campaign_id', 'budget', 50, {}],
+  ['x', 'campaign_id', 'budget_micros', 50_000_000, { budget_type: 'DAILY' }],
+] as const;
+
+it.each(budgetCases)('translates shared campaign_set_budget into the real %s budget schema before preview', async (provider, idField, amountField, converted, extra) => {
+  const context = await runtime();
+  const selected = selectRuntimeCatalog(context, { profile: 'standard', providers: [provider] });
+  const adapter = context.ctx.providers.get(provider);
+  const call = vi.spyOn(adapter, 'previewWrite').mockResolvedValue(preview);
+  const apply = vi.spyOn(adapter, 'applyWrite');
+  const id = '1234567890';
+  if (provider === 'meta') vi.spyOn(adapter, 'listAccounts').mockResolvedValue([{ provider: 'meta', id, name: 'EUR', currency: 'EUR' }]);
+  await expect(selected.registry.call('campaign_set_budget', {
+    provider, account_id: id, campaign_id: id, daily_budget: 50,
+  }, selected.ctx)).resolves.toMatchObject({ status: 'pending_validation' });
+  expect(call).toHaveBeenLastCalledWith(expect.objectContaining({
+    tool: provider + '_set_budget',
+    accountId: id,
+    payload: { [idField]: id, [amountField]: converted, ...extra },
+  }), expect.any(Object));
+  expect(apply).not.toHaveBeenCalled();
+});
+
+it('rejects sub-cent precision on cent/whole-cent providers and binds budget approvals strictly', async () => {
+  const context = await runtime();
+  const meta = context.ctx.providers.get('meta');
+  vi.spyOn(meta, 'previewWrite').mockResolvedValue(preview);
+  vi.spyOn(meta, 'listAccounts').mockResolvedValue([{ provider: 'meta', id: '1234567890', name: 'EUR', currency: 'EUR' }]);
+  const apply = vi.spyOn(meta, 'applyWrite').mockResolvedValue({ applied: true, resourceIds: ['1234'] });
+
+  await expect(context.registry.call('campaign_set_budget', {
+    provider: 'meta', account_id: '1234567890', campaign_id: '1234', daily_budget: 10.005,
+  }, context.ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  await expect(context.registry.call('campaign_set_budget', {
+    provider: 'gravity', account_id: '1234567890', campaign_id: '1234', daily_budget: 10.005,
+  }, context.ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+
+  const args = { provider: 'meta', account_id: '1234567890', campaign_id: '1234', daily_budget: 25.5 };
+  const result = await context.registry.call('campaign_set_budget', args, context.ctx) as { pending_operation_id: string };
+  const approved = { ...args, pending_operation_id: result.pending_operation_id };
+  for (const change of [{ provider: 'google' }, { account_id: '1111111111' }, { campaign_id: '9999' }, { daily_budget: 26 }]) {
+    await expect(context.registry.call('campaign_set_budget', { ...approved, ...change }, context.ctx)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });
+  }
+  await expect(context.registry.call('meta_set_budget', {
+    account_id: args.account_id, object_id: args.campaign_id, daily_budget_cents: 2550, pending_operation_id: result.pending_operation_id,
+  }, context.ctx)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });
+  expect(apply).not.toHaveBeenCalled();
+  await expect(context.registry.call('campaign_set_budget', approved, context.ctx)).resolves.toMatchObject({ status: 'applied' });
+  expect(apply).toHaveBeenCalledTimes(1);
+
+  // Spotify budgets live on ad sets and remain on spotify_set_budget in Standard.
+  const spotifyStandard = selectRuntimeCatalog(context, { profile: 'standard', providers: ['spotify'] });
+  expect(spotifyStandard.registry.list().map(t => t.name)).toContain('spotify_set_budget');
+  expect(spotifyStandard.registry.list().map(t => t.name)).not.toContain('campaign_set_budget');
+});
+
+it('refuses Meta shared budgets when the account currency has no cent minor unit', async () => {
+  const context = await runtime();
+  const meta = context.ctx.providers.get('meta');
+  const call = vi.spyOn(meta, 'previewWrite').mockResolvedValue(preview);
+  for (const accounts of [
+    [{ provider: 'meta', id: '1234567890', name: 'JPY', currency: 'JPY' }],
+    [{ provider: 'meta', id: '1234567890', name: 'HUF', currency: 'HUF' }],
+    [{ provider: 'meta', id: '1234567890', name: 'Unknown' }],
+    [],
+  ]) {
+    vi.spyOn(meta, 'listAccounts').mockResolvedValue(accounts);
+    await expect(context.registry.call('campaign_set_budget', {
+      provider: 'meta', account_id: 'act_1234567890', campaign_id: '1234', daily_budget: 5000,
+    }, context.ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT', message: expect.stringContaining('meta_set_budget') });
+  }
+  expect(call).not.toHaveBeenCalled();
+  const standard = selectRuntimeCatalog(context, { profile: 'standard', providers: ['meta'] });
+  expect(standard.registry.list().map(t => t.name)).toEqual(expect.arrayContaining(['campaign_set_budget', 'meta_set_budget']));
+});
