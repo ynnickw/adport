@@ -19,7 +19,10 @@ function setup(callTool = vi.fn()) {
   const send = (data: unknown) => dom.window.dispatchEvent(new dom.window.MessageEvent('message', {
     source: dom.window.parent, data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: data } },
   }));
-  return { document, send, callTool, close: () => dom.window.close() };
+  const setLocale = (locale: string) => dom.window.dispatchEvent(new dom.window.MessageEvent('message', {
+    source: dom.window.parent, data: { jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { locale } },
+  }));
+  return { document, send, setLocale, callTool, close: () => dom.window.close() };
 }
 
 function mount(tool: string, data: object, provider?: string, view: AdportView = 'data') {
@@ -121,15 +124,44 @@ describe('specialized read widgets', () => {
     } finally { fixture.close(); }
   });
 
-  it('shows keyword estimates at exact precision and leaves a gap between nonadjacent monthly observations', () => {
-    const fixture = mount('google_keyword_ideas', { results: [{ text: 'app launch', keywordIdeaMetrics: {
-      avgMonthlySearches: '9007199254740993', lowTopOfPageBidMicros: '1200001',
+  it('shows a localized bid range, retains raw micros in Details and leaves gaps in monthly history', () => {
+    const fixture = mount('google_keyword_ideas', { currency: 'EUR', results: [{ text: 'app launch', keywordIdeaMetrics: {
+      avgMonthlySearches: '9007199254740993', lowTopOfPageBidMicros: '1387085', highTopOfPageBidMicros: '5080555',
       monthlySearchVolumes: [{ year: '2026', month: 'JANUARY', monthlySearches: '5' }, { year: '2026', month: 'MARCH', monthlySearches: '9' }],
     } }] }, 'google');
     try {
-      expect(fixture.document.querySelector('.planning-table')?.textContent).toContain('9007199254740993');
-      expect(fixture.document.querySelector('.planning-table')?.textContent).toContain('1.200001 account units');
+      const numbers = () => [...fixture.document.querySelectorAll('.planning-number')].map(cell => cell.textContent);
+      expect(numbers()).toEqual(['9,007,199,254,740,993', '€1.39–€5.08']);
+      fixture.setLocale('de-DE');
+      expect(numbers()).toEqual(['9.007.199.254.740.993', '1,39\u00a0€–5,08\u00a0€']);
+      expect(fixture.document.querySelector('details pre')?.textContent).toContain('"lowTopOfPageBidMicros": "1387085"');
+      expect(fixture.document.querySelector('.notice')?.textContent).not.toContain('unavailable');
       expect(fixture.document.querySelector('.planning-table path')?.getAttribute('d')?.match(/M/g)).toHaveLength(2);
+    } finally { fixture.close(); }
+  });
+
+  it.each([
+    ['JPY', '¥1–¥5', 'High ¥0', 'Low <¥1'],
+    ['KWD', 'KWD\u00a01.387–KWD\u00a05.081', 'High KWD\u00a00.000', 'Low <KWD\u00a00.001'],
+    [undefined, '1.39–5.08', 'High 0.00', 'Low <0.01'],
+  ])('uses the minor units of %s and distinguishes missing, zero and subunit historical bids', (currency, range, high, low) => {
+    const fixture = mount('google_keyword_historical_metrics', { currency, results: [
+      { keywordMetrics: { lowTopOfPageBidMicros: '1387085', highTopOfPageBidMicros: '5080555' } },
+      { keywordMetrics: { highTopOfPageBidMicros: '0' } }, { keywordMetrics: { lowTopOfPageBidMicros: '1' } }, {},
+    ] }, 'google');
+    try {
+      const bids = [...fixture.document.querySelectorAll('.planning-table tbody tr')].map(row => row.querySelectorAll('td')[2]?.textContent);
+      expect(bids).toEqual([range, high, low, '—']);
+      const warnings = [...fixture.document.querySelectorAll('.notice')].filter(note => note.textContent?.includes('Account currency unavailable'));
+      expect(warnings).toHaveLength(currency ? 0 : 1);
+      expect(fixture.document.querySelector('.planning-table')?.textContent).not.toContain('account units');
+    } finally { fixture.close(); }
+  });
+
+  it('formats Microsoft keyword estimates in major currency units', () => {
+    const fixture = mount('microsoft_keyword_ideas', { currency: 'USD', rows: [{ Keyword: 'app', SuggestedBid: '2.301851' }] }, 'microsoft');
+    try {
+      expect(fixture.document.querySelector('.planning-number')?.textContent).toBe('$2.30');
     } finally { fixture.close(); }
   });
 

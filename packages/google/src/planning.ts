@@ -20,6 +20,7 @@ const targeting = {
 const nativeResult = z.record(z.string(), z.unknown());
 const output = z.object({
   results: z.array(nativeResult),
+  currency: z.string().regex(/^[A-Z]{3}$/).optional(),
   aggregate_metric_results: nativeResult.optional(),
   next_page_token: z.string().optional(),
   total_size: z.string().regex(/^\d+$/).optional(),
@@ -66,6 +67,31 @@ function result(data: Record<string, unknown>) {
 }
 
 export function googlePlanningTools(provider: GoogleAdsProvider): AnyToolDefinition[] {
+  const currencies = new Map<string, string>();
+
+  async function readPlan(customer: string, method: Parameters<GoogleAdsProvider['keywordPlanning']>[1], body: Record<string, unknown>) {
+    const account = normalizeCustomerId(customer);
+    const page = result(await provider.keywordPlanning(account, method, body));
+    const hasPrices = page.results.some(row => {
+      const metrics = row.keywordIdeaMetrics ?? row.keywordMetrics;
+      return metrics && typeof metrics === 'object' &&
+        ('lowTopOfPageBidMicros' in metrics || 'highTopOfPageBidMicros' in metrics || 'averageCpcMicros' in metrics);
+    });
+    if (!hasPrices) return page;
+
+    let currency = currencies.get(account);
+    if (!currency) {
+      // Google omits currency from planning responses. The customer currency is immutable.
+      const [row] = await provider.gaqlSearch({ customer_id: account, resource: 'customer', fields: ['customer.currency_code'], limit: 1 }).catch(() => []);
+      const code = (row?.customer as { currencyCode?: unknown } | undefined)?.currencyCode;
+      if (typeof code === 'string' && /^[A-Z]{3}$/.test(code)) {
+        currency = code;
+        currencies.set(account, code);
+      }
+    }
+    return currency ? { ...page, currency } : page;
+  }
+
   return [
     defineTool({
       name: 'google_keyword_ideas', namespace: 'google',
@@ -81,14 +107,14 @@ export function googlePlanningTools(provider: GoogleAdsProvider): AnyToolDefinit
               : seed.type === 'keywords_and_url' ? { keywordAndUrlSeed: { keywords: seed.keywords, url: seed.url } }
                 : { siteSeed: { site: seed.url } }),
         };
-        return result(await provider.keywordPlanning(normalizeCustomerId(input.account_id), 'generateKeywordIdeas', body));
+        return readPlan(input.account_id, 'generateKeywordIdeas', body);
       },
     }),
     defineTool({
       name: 'google_keyword_historical_metrics', namespace: 'google',
       description: 'Read native historical search volume, competition and bid estimates for up to 10,000 keywords. Google merges close variants; missing values stay unavailable and monetary int64 values remain native micros strings. Does not create a keyword plan or campaign.',
       input: historicalInput, output, annotations: { readOnly: true },
-      handler: async input => result(await provider.keywordPlanning(normalizeCustomerId(input.account_id), 'generateKeywordHistoricalMetrics', { ...target(input), keywords: input.keywords })),
+      handler: input => readPlan(input.account_id, 'generateKeywordHistoricalMetrics', { ...target(input), keywords: input.keywords }),
     }),
   ];
 }
