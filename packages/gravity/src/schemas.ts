@@ -88,7 +88,7 @@ export const conversionStatsInput = z.object({
   return Boolean(!input.days && input.start_date && input.end_date && input.start_date <= input.end_date);
 }, 'Supply days or an ordered start_date and end_date pair');
 export const conversionStatsSchema = z.object({
-  time_series: z.array(z.object({ date: z.string(), conversions: z.number().int().nonnegative() })),
+  time_series: z.array(z.object({ date: z.union([z.iso.date(), z.iso.datetime({ local: true, offset: true })]), conversions: z.number().int().nonnegative() })),
   total: z.number().int().nonnegative(),
   by_event_type: z.array(z.object({ event_type: z.string(), total: z.number().int().nonnegative() })),
 });

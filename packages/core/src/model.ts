@@ -42,7 +42,7 @@ export interface ReportRow {
   date?: string;
   /** Account currency; absent when the provider cannot supply it. Never infer FX. */
   currency?: string;
-  entity: { level: EntityLevel; id: string; name: string; status?: string };
+  entity: { level: EntityLevel; id: string; name: string; status?: string; campaignId?: string };
   metrics: Partial<Record<MetricName, number>>;
 }
 

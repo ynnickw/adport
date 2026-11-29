@@ -121,7 +121,9 @@ export class GravityProvider implements AdProvider {
       for (const group of page.ad_groups) {
         if (seen.has(group.ad_group_id)) throw new AdportError('PROVIDER_ERROR', 'gravity: ad group metrics returned overlapping rows');
         seen.add(group.ad_group_id);
-        rows.push(row('ad_group', group.ad_group_id, group.name, group.status, group));
+        const entry = row('ad_group', group.ad_group_id, group.name, group.status, group);
+        entry.entity.campaignId = group.campaign_id;
+        rows.push(entry);
       }
       if (rows.length > limit || (rows.length === limit && page.truncated)) return { rows: rows.slice(0, limit), truncated: true };
       if (!page.truncated) return { rows };

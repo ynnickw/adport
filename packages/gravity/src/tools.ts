@@ -27,13 +27,29 @@ export async function listConversions(provider: GravityProvider, input: z.infer<
     }
     for (const key of totalKeys) if (page[key] !== undefined) totals[key] ??= page[key];
     if (items.length > input.limit || (items.length === input.limit && page.has_more)) return { items: items.slice(0, input.limit), truncated: true, ...totals };
-    if (!page.has_more) return { items, ...totals };
+    if (!page.has_more) return { items, ...totals, ...(!items.length ? {
+      notes: ['Gravity returned no recent conversion rows for this request. Use gravity_conversion_stats for counts over a date range.'],
+    } : {}) };
     if (!page.conversions.length) throw new AdportError('PROVIDER_ERROR', 'gravity: conversion pagination returned an empty intermediate page');
     const next = page.next_cursor ?? undefined;
     if (!next || seen.has(next) || seen.size >= 1000) throw new AdportError('PROVIDER_ERROR', 'gravity: pagination did not terminate; refusing incomplete results');
     seen.add(next);
     cursor = next;
   }
+}
+
+function dailyConversionStats(stats: z.infer<typeof conversionStatsSchema>) {
+  const daily = new Map<string, number>(), seen = new Set<string>();
+  for (const point of stats.time_series) {
+    const day = point.date.slice(0, 10);
+    if (seen.has(point.date) || (daily.has(day) && (point.date === day || seen.has(day)))) {
+      throw new AdportError('PROVIDER_ERROR', 'Gravity returned overlapping conversion statistic buckets.');
+    }
+    seen.add(point.date);
+    daily.set(day, (daily.get(day) ?? 0) + point.conversions);
+  }
+  const time_series = [...daily.keys()].sort().map(date => ({ date, conversions: daily.get(date)! }));
+  return { ...stats, time_series };
 }
 
 export function gravityTools(provider: GravityProvider): AnyToolDefinition[] {
@@ -68,9 +84,10 @@ export function gravityTools(provider: GravityProvider): AnyToolDefinition[] {
     defineTool({ name: 'gravity_conversion_stats', namespace: 'gravity', description: 'Read conversion totals by day and event type for a lookback or date range.',
       input: conversionStatsInput, annotations: { readOnly: true }, handler: async input => {
         await provider.assertAccount(input.account_id);
-        return provider.api.get('events/conversion-stats', conversionStatsSchema, {
+        const stats = await provider.api.get('events/conversion-stats', conversionStatsSchema, {
           days: input.days?.toString(), start_date: input.start_date, end_date: input.end_date, event_type: input.event_type,
         });
+        return dailyConversionStats(stats);
       } }),
     defineTool({ name: 'gravity_conversions', namespace: 'gravity', description: 'List recent Gravity conversions (event type, value in cents, source, click- or view-through attribution) to check that pixel or server tracking arrives.',
       input: listConversionsSchema, annotations: { readOnly: true }, handler: input => listConversions(provider, input) }),

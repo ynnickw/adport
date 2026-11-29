@@ -118,16 +118,21 @@ describe('Gravity reporting', () => {
     expect(limited).toMatchObject({ rows: [expect.anything()], truncated: true });
   });
   it('pages ad group metrics by offset while truncated', async () => {
-    const group = (id: string) => ({ ad_group_id: id, campaign_id: 'camp-456', name: id, status: 'active', group_type: 'generative', total_impressions: 10, total_clicks: 1, total_spend: 0.5, total_conversions: 0, total_revenue: null, data: [] });
+    const group = (id: string, campaignId = 'camp-456') => ({ ad_group_id: id, campaign_id: campaignId, name: 'Shared group name', status: 'active', group_type: 'generative', total_impressions: 10, total_clicks: 1, total_spend: 0.5, total_conversions: 0, total_revenue: null, data: [] });
     const pages = [
-      { ad_groups: [group('adg-1'), group('adg-2')], total_ad_groups: 3, offset: 0, truncated: true },
+      { ad_groups: [group('adg-1'), group('adg-2', 'camp-789')], total_ad_groups: 3, offset: 0, truncated: true },
       { ad_groups: [group('adg-3')], total_ad_groups: 3, offset: 2, truncated: false },
     ];
     const { provider, calls } = fixture([infoRoute, { path: 'ad-group-metrics', reply: () => pages.shift() }]);
-    const report = await provider.report({ level: 'ad_group', metrics: ['spend', 'conversions', 'cpa'], dateRange: range });
+    const runtime = await createContext({ providerModules: [{ provider, tools: gravityTools(provider) }] });
+    const report = await runtime.registry.call('report', { provider: 'gravity', level: 'ad_group',
+      metrics: ['spend', 'conversions', 'cpa'], date_range: range }, runtime.ctx);
     expect(calls.filter(c => c.url.pathname.endsWith('/ad-group-metrics')).map(c => c.url.searchParams.get('offset'))).toEqual(['0', '2']);
-    expect(report.rows.map(r => r.entity.id)).toEqual(['adg-1', 'adg-2', 'adg-3']);
-    expect(report.rows[0]!.metrics).toEqual({ spend: 0.5, conversions: 0 });
+    expect(report).toMatchObject({ rows: [
+      { entity: { id: 'adg-1', name: 'Shared group name', campaignId: 'camp-456' }, metrics: { spend: 0.5, conversions: 0 } },
+      { entity: { id: 'adg-2', name: 'Shared group name', campaignId: 'camp-789' } },
+      { entity: { id: 'adg-3', campaignId: 'camp-456' } },
+    ] });
     const first = { ad_groups: [group('adg-1')], total_ad_groups: 2, offset: 0, truncated: true };
     const capped = fixture([infoRoute, { path: 'ad-group-metrics', reply: first }]);
     await expect(capped.provider.report({ level: 'ad_group', metrics: ['spend'], dateRange: range, limit: 1 })).resolves.toMatchObject({ truncated: true });
@@ -167,6 +172,30 @@ describe('Gravity conversions and billing', () => {
     const loop = fixture([infoRoute, { path: 'conversions', reply: { conversions: [conversion('conv-2')], has_more: true, next_cursor: 'conv-1' } }]);
     await expect(listConversions(loop.provider, { account_id: 'abc-123', limit: 500 })).rejects.toThrow(/pagination/);
   });
+  it('distinguishes an empty recent list from aggregate conversion counts', async () => {
+    const { provider, calls } = fixture([infoRoute, { path: 'conversions', reply: { conversions: [], has_more: false } }]);
+    await expect(listConversions(provider, { account_id: 'abc-123', limit: 100 })).resolves.toEqual({
+      items: [],
+      notes: [expect.stringContaining('gravity_conversion_stats')],
+    });
+    expect(Object.fromEntries(calls.at(-1)!.url.searchParams)).toEqual({ limit: '100' });
+  });
+  it('rolls Gravity conversion buckets up by their reported date and retains the native totals', async () => {
+    const stats = {
+      time_series: [{ date: '2026-11-02T23:00:00-05:00', conversions: 4 }, { date: '2026-11-03', conversions: 2 },
+        { date: '2026-11-02T00:00:00', conversions: 5 }],
+      total: 42, by_event_type: [{ event_type: 'purchase', total: 42 }],
+    };
+    const { provider } = fixture([infoRoute, { path: 'events/conversion-stats', reply: stats }]);
+    const runtime = await createContext({ providerModules: [{ provider, tools: gravityTools(provider) }] });
+    await expect(runtime.registry.call('gravity_conversion_stats', { account_id: 'abc-123', days: 7 }, runtime.ctx)).resolves.toEqual({
+      ...stats, time_series: [{ date: '2026-11-02', conversions: 9 }, { date: '2026-11-03', conversions: 2 }],
+    });
+    const overlapping = fixture([infoRoute, { path: 'events/conversion-stats', reply: { ...stats,
+      time_series: [...stats.time_series, { date: '2026-11-02', conversions: 9 }] } }]);
+    const other = await createContext({ providerModules: [{ provider: overlapping.provider, tools: gravityTools(overlapping.provider) }] });
+    await expect(other.registry.call('gravity_conversion_stats', { account_id: 'abc-123', days: 7 }, other.ctx)).rejects.toThrow(/overlapping conversion statistic buckets/);
+  });
   it('reads the billing summary for the key advertiser only', async () => {
     const { provider } = fixture([infoRoute, { path: 'billing', reply: { total_spend_dollars: 875.5, total_billed_dollars: 800, unbilled_dollars: 75.5, credits_dollars: 0, billing_enabled: true } }]);
     const billing = gravityTools(provider).find(tool => tool.name === 'gravity_billing')!;
@@ -195,9 +224,10 @@ describe('Gravity conversions and billing', () => {
   it('reads a specific ad, pixel health and dated conversion totals using the advertiser API contracts', async () => {
     const ad = { id: 'ad-901', source: 'manual', status: 'paused', review_status: 'pending', headline: 'Trail shoes' };
     const pixel = { pixel_id: 'pix-123', name: 'Shop', url: 'https://example.org', is_active: true, is_functional: null };
-    const stats = { total: 12, time_series: [{ date: '2026-11-02T00:00:00', conversions: 12 }], by_event_type: [{ event_type: 'lead', total: 12 }] };
+    const stats = { total: 12, time_series: [{ date: '2026-11-02', conversions: 12 }], by_event_type: [{ event_type: 'lead', total: 12 }] };
+    const nativeStats = { ...stats, time_series: [{ date: '2026-11-02T00:00:00', conversions: 12 }] };
     const { provider, calls } = fixture([infoRoute, { path: 'ads/ad-901', reply: ad }, { path: 'pixels', reply: [{ ...pixel, internal: 'private' }] },
-      { path: 'events/conversion-stats', reply: stats }]);
+      { path: 'events/conversion-stats', reply: nativeStats }]);
     const runtime = await createContext({ providerModules: [{ provider, tools: gravityTools(provider) }] });
     const read = (name: string, fields: object) => runtime.registry.call(name, { account_id: info.advertiser_id, ...fields }, runtime.ctx);
     expect(await read('gravity_get_ad', { ad_id: ad.id })).toEqual(ad);
