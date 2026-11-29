@@ -35,9 +35,8 @@ for (const file of files) {
   }
   if (!stat.isFile()) continue;
   const bytes = readFileSync(file);
-  if (bytes.includes(0)) continue;
   const content = bytes.toString('utf8');
-  if (content.includes(emDash) || encodedEmDash.test(content)) {
+  if (!bytes.includes(0) && (content.includes(emDash) || encodedEmDash.test(content))) {
     violations.push(`${file} (em dash)`);
   }
   if (/-----BEGIN (?:EC |RSA |OPENSSH )?PRIVATE KEY-----/.test(content)) {
