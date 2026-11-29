@@ -1,4 +1,4 @@
-import { AdportError, type AcquisitionQuery, type AcquisitionReport, type AcquisitionRow } from '@adport/core';
+import { AdportError, rangeDayCount, type AcquisitionQuery, type AcquisitionReport, type AcquisitionRow } from '@adport/core';
 import type { MatomoClient } from './client.js';
 import type { MatomoSite } from './provider.js';
 
@@ -15,8 +15,80 @@ function table(raw: unknown): Row[] {
   if (rows.length > maxRows) throw new AdportError('PROVIDER_ERROR', 'This Matomo archive exceeds the report limit. Choose a shorter date range.');
   return rows;
 }
-const summary = (r: Row) => r.label === 'Others' || r.label === '-1' || Boolean(Number(r.is_summary));
+const summary = (r: Row) => r.label === 'Others' || r.label === '-1' || r.label === -1 || Boolean(Number(r.is_summary));
 const numeric = (v: unknown): number | null => (typeof v === 'number' || typeof v === 'string' && v.trim()) && Number.isFinite(Number(v)) ? Number(v) : null;
+
+function archiveLabel(row: Row): string | undefined {
+  if (!summary(row) && typeof row.label === 'string' && row.label) return row.label;
+}
+
+function labels(rows: Row[]) {
+  const values = new Set<string>();
+  let complete = true;
+  for (const row of rows) {
+    const label = archiveLabel(row);
+    if (label) values.add(label);
+    else complete = false;
+  }
+  return { values, complete };
+}
+
+function visits(rows: Row[]): number | undefined {
+  let total = 0;
+  for (const row of rows) {
+    const count = numeric(row.nb_visits);
+    if (count === null || !Number.isSafeInteger(count) || count < 0) return;
+    total += count;
+  }
+  return total;
+}
+
+async function campaignLabels(client: MatomoClient, method: 'getSource' | 'getMedium', params: Record<string, string>, rows: Row[]) {
+  const rangeLabels = labels(rows);
+  if (rangeLabels.complete || params.period !== 'range') return rangeLabels;
+  const [start, end] = params.date!.split(',') as [string, string];
+  const days = rangeDayCount({ start, end });
+  const rangeVisits = visits(rows);
+  if (days > 31 || rangeVisits === undefined) return rangeLabels;
+  try {
+    // Use daily archives only to resolve labels. The range archive supplies all reported metrics.
+    const archives = await client.call('MarketingCampaignsReporting.' + method, { ...params, period: 'day' });
+    if (!object(archives)) return rangeLabels;
+    const values = new Set<string>();
+    let dailyVisits = 0;
+    const startTime = Date.parse(start + 'T00:00:00Z');
+    for (let offset = 0; offset < days; offset++) {
+      const date = new Date(startTime + offset * 86_400_000).toISOString().slice(0, 10);
+      if (!Object.hasOwn(archives, date)) return rangeLabels;
+      const day = table(archives[date]);
+      const index = labels(day), dayVisits = visits(day);
+      if (!index.complete || dayVisits === undefined) return rangeLabels;
+      for (const label of index.values) values.add(label);
+      if (values.size > maxRows) return rangeLabels;
+      dailyVisits += dayVisits;
+    }
+    return dailyVisits === rangeVisits && [...rangeLabels.values].every(label => values.has(label))
+      ? { values, complete: true } : rangeLabels;
+  } catch (error) {
+    if (!(error instanceof AdportError && error.code === 'PROVIDER_ERROR')) throw error;
+    return rangeLabels;
+  }
+}
+
+function sourceMedium(label: string, sources: ReturnType<typeof labels>, media: ReturnType<typeof labels>) {
+  const candidates: Array<[string | null, string | null]> = [];
+  if (!sources.complete || sources.values.has(label)) candidates.push([label, null]);
+  if (!media.complete || media.values.has(label)) candidates.push([null, label]);
+  // Matomo joins dimensions with a separator that is also legal inside a tag.
+  for (let pos = label.indexOf(' - '); pos >= 0; pos = label.indexOf(' - ', pos + 1)) {
+    const source = label.slice(0, pos), medium = label.slice(pos + 3);
+    if (source && medium && (!sources.complete || sources.values.has(source)) && (!media.complete || media.values.has(medium))) {
+      candidates.push([source, medium]);
+    }
+  }
+  const match = candidates.length === 1 ? candidates[0] : undefined;
+  if (match && (match[0] === null || sources.values.has(match[0])) && (match[1] === null || media.values.has(match[1]))) return match;
+}
 
 type Measures = { sessions: number | null; conversions: number | null; revenue: number | null; [key: string]: number | null };
 function measures(r: Row, site: MatomoSite, ids: string[]): Measures {
@@ -73,23 +145,17 @@ async function groups(client: MatomoClient, params: Record<string, string>, site
   let siteTotal = zero, namedTotal = zero;
   for (const channel of channels) siteTotal = combine(siteTotal, measuresFor(channel));
   const namedChildren = new Map<string, Measures>(), rows: AcquisitionRow[] = [];
-  const sourceLabels = new Set(sources.map(r => r.label)), mediumLabels = new Set(media.map(r => r.label));
-  const archivedLabels = sources.some(summary) || media.some(summary);
+  const [sourceLabels, mediumLabels] = pairs.some(archiveLabel) ? await Promise.all([
+    campaignLabels(client, 'getSource', params, sources), campaignLabels(client, 'getMedium', params, media),
+  ]) : [labels(sources), labels(media)];
   for (const pair of pairs) {
-    if (summary(pair)) continue;
-    const label = String(pair.label), candidates: Array<[string | null, string | null]> = [];
-    // Matomo omits empty components and joins the others with a literal separator, also legal inside a UTM value.
-    if (sourceLabels.has(label)) candidates.push([label, null]);
-    if (mediumLabels.has(label)) candidates.push([null, label]);
-    for (let pos = label.indexOf(' - '); pos >= 0; pos = label.indexOf(' - ', pos + 1)) {
-      const source = label.slice(0, pos), medium = label.slice(pos + 3);
-      if (sourceLabels.has(source) && mediumLabels.has(medium)) candidates.push([source, medium]);
-    }
-    if (candidates.length !== 1 || archivedLabels) {
-      notes.add('Matomo returned an ambiguous or archived source/medium label. Its traffic stays in the unresolved dimensions.');
+    const label = archiveLabel(pair);
+    const dimensions = label ? sourceMedium(label, sourceLabels, mediumLabels) : undefined;
+    if (!dimensions) {
+      notes.add('Some Matomo source and medium labels remain unresolved. Their counts appear in the campaign or site totals.');
       continue;
     }
-    const [source, medium] = candidates[0]!;
+    const [source, medium] = dimensions;
     let children = zero;
     const parent = measuresFor(pair);
     for (const child of table(pair.subtable ?? [])) {
