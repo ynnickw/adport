@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { createContext } from '@adport/core';
+import { GravityProvider, gravityTools } from '@adport/provider-gravity';
 import { GravityMcpTransport } from '@/lib/cloud/gravity-mcp';
 
 const f = vi.hoisted(() => ({ discover: vi.fn(), call: vi.fn(), transport: vi.fn(), close: vi.fn() }));
@@ -20,6 +22,27 @@ it('discovers the scoped tool across pages and returns a validated receipt', asy
   expect(f.call).toHaveBeenCalledWith({ name: descriptor.name, arguments: { campaign_id: 'c', body: { status: 'paused' } } });
   expect(f.transport.mock.calls[0]![0].href).toBe('https://platform.trygravity.ai/mcp');
   expect(f.transport.mock.calls[0]![1].requestInit).toEqual({ headers: { authorization: 'Bearer access' }, redirect: 'error' });
+});
+
+it('returns a separate 30-day count for empty recent conversions through read-only OAuth', async () => {
+  f.discover.mockResolvedValue({ tools: [
+    { name: 'advertiser_get_info', inputSchema: { type: 'object', properties: {} } },
+    { name: 'advertiser_get_conversions', inputSchema: { type: 'object', properties: { limit: { type: 'integer' } } } },
+    { name: 'advertiser_get_conversion_stats', inputSchema: { type: 'object', properties: { days: { type: 'integer' } } } },
+  ] });
+  f.call
+    .mockResolvedValueOnce({ content: [], structuredContent: { advertiser_id: 'test-advertiser' } })
+    .mockResolvedValueOnce({ content: [], structuredContent: { conversions: [], has_more: false } })
+    .mockResolvedValueOnce({ content: [], structuredContent: { result: { total: 25 } } });
+  const provider = new GravityProvider(client(), ['read']);
+  const runtime = await createContext({ providerModules: [{ provider, tools: gravityTools(provider) }] });
+  await expect(runtime.registry.call('gravity_conversions', { account_id: 'test-advertiser', limit: 10 }, runtime.ctx))
+    .resolves.toMatchObject({ items: [], conversion_stats: { days: 30, total: 25 } });
+  expect(f.call.mock.calls.map(([call]) => call)).toEqual([
+    { name: 'advertiser_get_info', arguments: {} },
+    { name: 'advertiser_get_conversions', arguments: { limit: 10 } },
+    { name: 'advertiser_get_conversion_stats', arguments: { days: 30 } },
+  ]);
 });
 
 it('never dispatches an unknown or incompatible operation and never treats an approval plan as a receipt', async () => {

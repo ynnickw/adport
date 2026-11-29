@@ -19,7 +19,7 @@ export const reportOutput = z.object({
   rows: z.array(z.object({
     provider: z.string(), accountId: z.string(), currency: z.string().optional(),
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-    entity: entity.extend({ level: z.enum(ENTITY_LEVELS) }), metrics,
+    entity: entity.extend({ level: z.enum(ENTITY_LEVELS), campaignId: z.string().optional() }), metrics,
   })),
   summary: z.object({
     scope: z.literal('returned_rows'), complete: z.boolean(),

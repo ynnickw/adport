@@ -117,6 +117,19 @@ describe('shipped MCP iframe', () => {
     expect(ui.app.innerHTML).toContain('<small>ROAS</small><strong>—</strong>');
   });
 
+  it('shows the parent campaigns of same-named ad groups in charts and returned rows', () => {
+    const ui = widget();
+    const group = (id: string, campaignId: string) => ({
+      ...row('account', 20, 'USD'), provider: 'gravity', entity: { level: 'ad_group', id, name: 'Prospecting', campaignId },
+    });
+    ui.render('report', { rows: [group('group-a', 'a'), group('group-b', 'b')] });
+    for (const campaign of ['a', 'b']) {
+      const label = 'Prospecting · Campaign ' + campaign;
+      expect(ui.app.innerHTML).toContain('title="' + label + '"');
+      expect(ui.app.innerHTML).toContain('<span>' + label + '</span></th>');
+    }
+  });
+
   it('labels synthetic results explicitly and clears the label for real results', () => {
     const ui = widget();
     ui.render('report', { data_source: 'synthetic', rows: [row('demo-eur', 100, 'EUR')] });
