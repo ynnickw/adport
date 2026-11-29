@@ -80,4 +80,27 @@ describe('capability discovery without expanding access', () => {
       tools: [{ name: 'meta_get_custom_audience', enabled: true, blockers: [] }],
     });
   });
+  it('omits deduplicated campaign writes from discovery while retaining native campaign reads', async () => {
+    const execute = vi.fn();
+    const provider = new MockProvider();
+    Object.defineProperty(provider, 'id', { value: 'meta' });
+    const runtime = await createContext({ providerModules: [{ provider, tools: [
+      defineTool({ name: 'meta_list_campaigns', namespace: 'meta', description: 'List Meta campaigns', input: z.object({}), annotations: { readOnly: true }, handler: execute }),
+      defineTool({ name: 'meta_set_campaign_status', namespace: 'meta', description: 'Pause Meta campaign', input: z.object({}), annotations: { readOnly: false }, handler: execute }),
+      defineTool({ name: 'meta_set_budget', namespace: 'meta', description: 'Set Meta budget', input: z.object({}), annotations: { readOnly: false }, handler: execute }),
+    ] }] });
+    const standard = selectRuntimeCatalog(runtime, { profile: 'standard', providers: ['meta'] });
+    const statusResult = await standard.registry.call('capabilities_list', { provider: 'meta', query: 'campaign' }, standard.ctx) as { tools: Array<{ name: string; blockers: string[]; next_steps: string[] }> };
+    expect(statusResult.tools.map(t => t.name)).toContain('meta_list_campaigns');
+    expect(statusResult.tools.map(t => t.name)).not.toContain('meta_set_campaign_status');
+    expect(statusResult.tools.find(t => t.name === 'meta_list_campaigns')?.next_steps).toEqual(expect.arrayContaining([
+      expect.stringContaining('campaigns_list'),
+      expect.stringContaining('Full'),
+    ]));
+    const full = selectRuntimeCatalog(runtime, { profile: 'full', providers: ['meta'] });
+    const fullResult = await full.registry.call('capabilities_list', { provider: 'meta', limit: 30 }, full.ctx) as { tools: Array<{ name: string; enabled: boolean }> };
+    expect(fullResult.tools.map(t => t.name)).not.toContain('meta_set_campaign_status');
+    expect(fullResult.tools.find(t => t.name === 'meta_list_campaigns')?.enabled).toBe(true);
+    expect(fullResult.tools.find(t => t.name === 'meta_set_budget')?.enabled).toBe(true);
+  });
 });

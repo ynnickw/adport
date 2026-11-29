@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createContext, withProjectRouting, type PolicyEngine } from '@adport/core';
+import { createContext, fullCampaignReplacement, withProjectRouting, type PolicyEngine } from '@adport/core';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { expect, it } from 'vitest';
 import { createMcpServer } from '../src/index.js';
@@ -22,7 +22,8 @@ it('maps every registered tool to a branded view and supplies a structured revie
   try {
     await Promise.all([server.connect(st), client.connect(ct)]);
     const scanned = (await client.listTools()).tools;
-    expect(scanned).toHaveLength(runtime.registry.list().length);
+    const exposed = runtime.registry.list().filter(source => !fullCampaignReplacement(source.name));
+    expect(scanned).toHaveLength(exposed.length);
     // Names originate in the 2026-11-04 connected catalog; view expectations
     // include intentional widget upgrades. Also verify newer registered tools.
     for (const entry of connectedCatalog) {
@@ -31,7 +32,7 @@ it('maps every registered tool to a branded view and supplies a structured revie
       if (entry.view) expect(view, entry.name).toBe(entry.view);
       if (entry.guarded) expect(source.input.shape.pending_operation_id, entry.name).toBeDefined();
     }
-    for (const source of runtime.registry.list()) {
+    for (const source of exposed) {
       const tool = scanned.find(item => item.name === source.name)!;
       expect(tool._meta, source.name).toMatchObject({ ui: { resourceUri: ADPORT_UI_URI } });
       expect(tool._meta?.['openai/outputTemplate'], source.name).toBe(ADPORT_UI_URI);

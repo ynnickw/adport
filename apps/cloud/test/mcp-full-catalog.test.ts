@@ -98,7 +98,9 @@ it('counts the advertised Standard catalog and keeps the native campaign tools i
     .toMatchObject({ readOnlyHint: false, destructiveHint: true, openWorldHint: true });
   expect(standardResult.tools.find(tool => tool.name === 'campaigns_list')?.annotations)
     .toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: true });
-  expect(fullResult.tools.map(tool => tool.name)).toEqual(expect.arrayContaining(['meta_list_campaigns', 'meta_set_campaign_status']));
+  expect(fullResult.tools.map(tool => tool.name)).toEqual(expect.arrayContaining(['meta_list_campaigns', 'meta_set_budget', 'linkedin_set_campaign_status', 'campaign_set_status', 'campaign_set_budget']));
+  expect(fullResult.tools.map(tool => tool.name)).not.toContain('meta_set_campaign_status');
+  expect(fullResult.tools.map(tool => tool.name)).not.toContain('google_set_budget');
   expect(catalogToolCount(catalog, standard, scopes, true)).toBe(standardResult.tools.length);
   expect(catalogToolCount(catalog, full, scopes, true)).toBe(fullResult.tools.length);
 
@@ -128,7 +130,7 @@ it('keeps the full hosted tools/list response within its wire budget on both tra
       const names = result.tools.map(tool => tool.name);
       for (const tool of result.tools) expect(tool.annotations?.title).toEqual(expect.any(String));
       expect(new Set(names).size).toBe(names.length);
-      for (const [prefix, count] of [['analytics', 2], ['ga4', 0], ['gsc', 4], ['gtm', 24], ['matomo', 0], ['gravity', 16]] as const) {
+      for (const [prefix, count] of [['analytics', 2], ['ga4', 0], ['gsc', 4], ['gtm', 24], ['matomo', 0], ['gravity', 14]] as const) {
         expect(names.filter(name => name.startsWith(prefix + '_'))).toHaveLength(count);
       }
       expect(names).toContain('projects_list');
@@ -141,7 +143,7 @@ it('keeps the full hosted tools/list response within its wire budget on both tra
       expect(result.tools.find(tool => tool.name === 'media_upload')?.inputSchema).toMatchObject({ properties: { content_type: { enum: expect.arrayContaining(['text/csv']) } } });
       expect(result.tools.find(tool => tool.name === 'media_inspect_file')?.outputSchema).toMatchObject({ properties: { metadata: { properties: { content_type: { enum: expect.arrayContaining(['text/csv']) } } } } });
       expect(names.length).toBeGreaterThanOrEqual(871);
-      expect(result.tools.find(tool => tool.name === 'google_set_budget')?.outputSchema).toMatchObject({
+      expect(result.tools.find(tool => tool.name === 'campaign_set_budget')?.outputSchema).toMatchObject({
         required: expect.arrayContaining(['status', 'applied', 'preview', '_adport']),
         properties: {
           preview: { type: 'object', properties: { summary: { type: 'string' } }, additionalProperties: {} },
@@ -193,7 +195,7 @@ it('keeps the expanded publisher catalog below the metadata limit with GTM and S
     expect(names.some(name => name.startsWith('ga4_'))).toBe(false);
     expect(names.filter(name => name.startsWith('matomo_'))).toHaveLength(0);
     expect(names.filter(name => name.startsWith('analytics_')).sort()).toEqual(['analytics_acquisition_report', 'analytics_goals']);
-    expect(names.filter(name => name.startsWith('gravity_'))).toHaveLength(16);
+    expect(names.filter(name => name.startsWith('gravity_'))).toHaveLength(14);
     for (const name of ['spotify_update_pixel', 'spotify_update_capi_integration', 'spotify_update_dataset', 'spotify_update_mobile_app']) {
       expect(toolsByName.get(name)?.annotations, name).toMatchObject({ readOnlyHint: false, destructiveHint: true });
     }
