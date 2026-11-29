@@ -182,6 +182,8 @@ export async function createMcpAuthorizationCode(
     if (target && typeof target !== 'string') {
       const organizationIds = [...new Set(target.organizationIds)].sort();
       if (organizationIds.length < 2) throw new Error('Select at least two organizations for this connection.');
+      // Serialize grant issuance with membership removal in each selected organization.
+      await sql`select id from public.organization_groups where id = any(${organizationIds}::uuid[]) order by id for share`;
       const access = await sql`select distinct project.organization_group_id from private.project_memberships membership
         join public.organizations project on project.id = membership.organization_id
         where membership.user_id = ${userId} and project.organization_group_id = any(${organizationIds}::uuid[])`;
@@ -275,6 +277,10 @@ export async function exchangeMcpAuthorizationCode(input: {
     await sql`select company.id from public.organization_groups company
       join private.mcp_oauth_authorization_codes code on code.organization_group_id = company.id
       where code.code_hash = ${codeHash} for share of company`;
+    await sql`select company.id from private.mcp_oauth_authorization_codes code
+      join private.mcp_oauth_organization_grants grant_row on grant_row.id = code.organization_grant_id
+      join public.organization_groups company on company.id = any(grant_row.organization_group_ids)
+      where code.code_hash = ${codeHash} order by company.id for share of company`;
     // Take the project lock before the credential lock, matching transfers.
     await sql`select project.id from public.organizations project
       join private.mcp_oauth_authorization_codes code on code.organization_id = project.id
@@ -324,6 +330,10 @@ export async function exchangeMcpRefreshToken(input: {
     await sql`select company.id from public.organization_groups company
       join private.mcp_oauth_refresh_tokens refresh on refresh.organization_group_id = company.id
       where refresh.token_hash = ${tokenHash} for share of company`;
+    await sql`select company.id from private.mcp_oauth_refresh_tokens refresh
+      join private.mcp_oauth_organization_grants grant_row on grant_row.id = refresh.organization_grant_id
+      join public.organization_groups company on company.id = any(grant_row.organization_group_ids)
+      where refresh.token_hash = ${tokenHash} order by company.id for share of company`;
     await sql`select project.id from public.organizations project
       join private.mcp_oauth_refresh_tokens refresh on refresh.organization_id = project.id
       where refresh.token_hash = ${tokenHash} and refresh.organization_group_id is null for share of project`;

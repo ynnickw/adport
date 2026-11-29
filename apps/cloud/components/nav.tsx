@@ -70,7 +70,7 @@ export function UtilityNav({ canManageOrganization }: { canManageOrganization: b
   );
 }
 
-export function ContextNav({ canManage = false, canManageOrganization = canManage }: { canManage?: boolean; canManageOrganization?: boolean }) {
+export function ContextNav({ canManage = false }: { canManage?: boolean }) {
   const pathname = useDashboardPath(usePathname());
   const navigation = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -88,8 +88,8 @@ export function ContextNav({ canManage = false, canManageOrganization = canManag
     reveal();
     return () => observer.disconnect();
   }, [pathname]);
-  const tabs = SETTINGS_ITEMS.some(item => isActive(item, pathname)) ? SETTINGS_ITEMS.filter(item =>
-    (canManage || item.href !== '/dashboard/developer') && (canManageOrganization || item.href !== '/dashboard/organization'))
+  const tabs = SETTINGS_ITEMS.some(item => isActive(item, pathname))
+    ? SETTINGS_ITEMS.filter(item => canManage || item.href !== '/dashboard/developer')
     : ['/dashboard/accounts', '/dashboard/connections', '/dashboard/analytics'].includes(pathname)
       ? [{ label: 'Ad accounts', href: '/dashboard/accounts' }, { label: 'Ad platforms', href: '/dashboard/connections' }, { label: 'Analytics & tracking', href: '/dashboard/analytics' }]
       : ['/dashboard/approvals', '/dashboard/audit'].includes(pathname)

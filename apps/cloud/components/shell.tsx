@@ -41,7 +41,7 @@ export function Shell({ tenant, pendingApprovals = 0, children }: { tenant: Shel
           </form>
         </div>
       </SidebarFrame>
-      <div className="main"><ContextNav canManage={['owner', 'admin'].includes(tenant.role)} canManageOrganization={canManageOrganization} /><DashboardContent>{children}</DashboardContent></div>
+      <div className="main"><ContextNav canManage={['owner', 'admin'].includes(tenant.role)} /><DashboardContent>{children}</DashboardContent></div>
       <SupportWidget />
     </div></DashboardNavigation>
   );

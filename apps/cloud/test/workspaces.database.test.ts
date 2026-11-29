@@ -3,7 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { db, closeDbForTests } from '@/lib/db';
-import { createOrganization, createProject, listOrganizationTeam, listProjectAccess, saveOrganizationMember, removeCompanyMember, updateProject, renameCompany, saveSetupWorkspaceNames } from '@/lib/cloud/workspaces';
+import { createOrganization, createProject, leaveCompany, listOrganizationTeam, listProjectAccess, saveOrganizationMember, removeCompanyMember, updateProject, renameCompany, saveSetupWorkspaceNames } from '@/lib/cloud/workspaces';
 import { listOrganizationMembers, removeOrganizationMember } from '@/lib/cloud/tenant-admin';
 import { resolveMembership, createApiKey, authenticateApiKey, upsertGoogleConnection, setOrganizationAdAccountEnabled, PostgresPendingStore, listConnections } from '@/lib/cloud/repository';
 import { stageAccountSelection } from '@/lib/cloud/account-selection';
@@ -351,5 +351,52 @@ describeDatabase('company organizations and isolated projects', () => {
     const owners = await db()<Array<{ count: number }>>`select count(*)::int as count from public.organization_group_memberships
       where organization_group_id = ${company} and role = 'owner'`;
     expect(owners[0]?.count).toBe(1);
+  });
+
+  it('lets a viewer leave and permanently revokes only their affected personal grants', async () => {
+    const organization = await createOrganization(owner, 'Departing viewer fixture');
+    const project = await createProject(owner, organization, 'Departing viewer project');
+    const personal = await createOrganization(client, 'Retained viewer fixture');
+    const invite = () => saveOrganizationMember({ actorUserId: owner, organizationId: organization, userId: client, role: 'viewer', projectIds: [project] });
+    await invite();
+    const authorization = {
+      clientId: oauthClientId, clientName: 'Departure test', redirectUri, scopes: ['tools:read' as const],
+      codeChallenge: pkceChallenge(verifier), resource: mcpResourceUrl(), state: 'organization-departure-test',
+    };
+    const exchange = (code: string) => exchangeMcpAuthorizationCode({ clientId: oauthClientId, code, codeVerifier: verifier, redirectUri, resource: mcpResourceUrl() });
+    const principal = { organizationId: project, userId: client, role: 'viewer' as const, scopes: ['tools:read'] };
+    const departingProject = await exchange(await createMcpAuthorizationCode(principal, authorization));
+    const departingOrganization = await exchange(await createMcpAuthorizationCode(principal, authorization, organization));
+    const bundled = await exchange(await createMcpAuthorizationCode(principal, authorization, {
+      organizationIds: [personal, organization], selection: { profile: 'reporting', providers: null },
+    }));
+    const personalGrant = await exchange(await createMcpAuthorizationCode({ ...principal, organizationId: personal }, authorization));
+    const pendingCode = await createMcpAuthorizationCode(principal, authorization);
+    await expect(leaveCompany(outsider, organization)).rejects.toThrow('not a member');
+    expect(await leaveCompany(client, organization)).toEqual(expect.arrayContaining([organization, project]));
+    expect((await listProjectAccess(client)).map(access => access.id)).toContain(personal);
+    await expect(resolveMembership(client, project)).rejects.toThrow('access');
+    expect((await resolveMembership(owner, project)).role).toBe('owner');
+    expect(await db()`select 1 from public.audit_events where organization_id = ${organization}
+      and actor_user_id = ${client} and tool = 'organization_leave'`).toHaveLength(1);
+
+    await invite(); // Rejoining must not resurrect credentials from before departure.
+    for (const old of [departingProject, departingOrganization, bundled]) {
+      expect(await authenticateMcpOAuthAccessToken(old.accessToken)).toBeUndefined();
+      await expect(exchangeMcpRefreshToken({ clientId: oauthClientId, refreshToken: old.refreshToken, resource: mcpResourceUrl() })).rejects.toThrow('revoked');
+    }
+    await expect(exchange(pendingCode)).rejects.toThrow();
+    expect(await authenticateMcpOAuthAccessToken(personalGrant.accessToken)).toMatchObject({ organizationId: personal });
+  });
+
+  it('allows one of two owners to leave, even when both try at the same time', async () => {
+    const organization = await createOrganization(owner, 'Concurrent departures fixture');
+    await db()`update public.organization_subscriptions set plan = 'operator', status = 'active' where organization_id = ${organization}`;
+    await saveOrganizationMember({ actorUserId: owner, organizationId: organization, userId: client, role: 'owner', projectIds: [] });
+    const results = await Promise.allSettled([leaveCompany(owner, organization), leaveCompany(client, organization)]);
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+    expect(results.find(result => result.status === 'rejected')).toMatchObject({ reason: { message: expect.stringContaining('last organization owner') } });
+    const owners = await db()`select user_id from public.organization_group_memberships where organization_group_id = ${organization} and role = 'owner'`;
+    expect(owners).toHaveLength(1);
   });
 });

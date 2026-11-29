@@ -56,6 +56,19 @@ the organization's logo.
 
 Apply `20261102134510_workspace_logos.sql` before deploying this feature.
 
+## Leave an organization
+
+Open **Settings → Organization → Your membership → Leave organization**.
+Leaving removes your membership and access to its projects without deleting
+any organization data. Personal assistant connections that include the
+organization are revoked; reconnect with only the organizations you still
+want the assistant to use. Separate connections and project-owned API keys
+are unchanged.
+
+The last owner must add another owner before leaving. Adport opens another
+accessible project if you have one, or offers to create an organization if
+you have no remaining project access.
+
 ## Compatibility
 
 The existing `public.organizations` rows remain the project tenancy boundary.
