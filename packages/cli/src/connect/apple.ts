@@ -9,7 +9,7 @@ import { printLocalConnectionIntro, printLocalConnectionSaved } from './local.js
 
 /**
  * Apple Ads is fully self-serve for your own org: create an API user, generate
- * an EC key pair locally, upload the public key — no Apple approval involved.
+ * an EC key pair locally and upload the public key without waiting for Apple approval.
  */
 export async function connectApple({ io }: { io: ProgramIO }): Promise<void> {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
@@ -32,7 +32,7 @@ export async function connectApple({ io }: { io: ProgramIO }): Promise<void> {
     const keyId = (await rl.question('keyId: ')).trim();
     const keyPath = (await rl.question('Path to private-key.pem: ')).trim();
     if (!clientId || !keyId || !keyPath) {
-      io.err('Missing values — aborting.');
+      io.err('Missing values. Aborting.');
       process.exitCode = 1;
       return;
     }

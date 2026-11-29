@@ -10,7 +10,7 @@ export type FindingStatus = 'open' | 'dismissed' | 'applied';
  * (Google's optimization score reaches 100% by dismissing everything).
  */
 export interface AuditFinding {
-  /** Deterministic: ruleId:provider:accountId:entityId — reruns update, not duplicate. */
+  /** Deterministic: ruleId:provider:accountId:entityId. Reruns update the existing finding. */
   id: string;
   ruleId: string;
   severity: FindingSeverity;

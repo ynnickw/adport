@@ -582,7 +582,7 @@ export class MetaAdsProvider implements AdProvider {
     };
   }
 
-  /** Works for both campaigns (CBO) and ad sets — daily_budget lives on either. */
+  /** Works for both campaigns (CBO) and ad sets. Either can own daily_budget. */
   private async planSetBudget(act: string, payload: { object_id: string; daily_budget_cents: number }): Promise<WritePlan> {
     const current = await this.client.get<{ account_id?: string; name?: string; daily_budget?: string }>(payload.object_id, {
       fields: 'account_id,name,daily_budget',
@@ -592,8 +592,8 @@ export class MetaAdsProvider implements AdProvider {
     if (fromCents === undefined) {
       throw new AdportError(
         'PROVIDER_ERROR',
-        `meta: object ${payload.object_id} ("${current.name ?? '?'}") has no daily_budget — ` +
-          'the budget may live on the other level (campaign vs ad set) or be a lifetime budget.',
+        `meta: object ${payload.object_id} ("${current.name ?? '?'}") has no daily_budget. ` +
+          'The budget may live on the other level (campaign vs ad set) or be a lifetime budget.',
       );
     }
     return {

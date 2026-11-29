@@ -58,8 +58,8 @@ export function LiveData({ organizationId, connected, initialRange = 'last_7_day
   const totals = group?.metrics;
   const loading = connected && !summary && !error;
   const partial = Boolean(summary?.warnings?.length || summary?.truncated || summary?.summary?.complete === false);
-  const number = (value: number | null | undefined) => loading ? '…' : value == null ? '—' : formatNumber(value);
-  const spend = totals?.spend == null ? '—' : group?.currency ? formatMoney(totals.spend, group.currency) : formatNumber(totals.spend);
+  const number = (value: number | null | undefined) => loading ? '…' : value == null ? 'N/A' : formatNumber(value);
+  const spend = totals?.spend == null ? 'N/A' : group?.currency ? formatMoney(totals.spend, group.currency) : formatNumber(totals.spend);
 
   return <>
     {error ? <Notice tone="error">{error}</Notice> : null}
@@ -71,7 +71,7 @@ export function LiveData({ organizationId, connected, initialRange = 'last_7_day
       <Metric label="Spend" value={loading ? '…' : spend} foot="Spend in the selected currency. Unlabelled currencies stay separate by account; no exchange-rate conversion is applied." />
       <Metric label="Clicks" value={number(totals?.clicks)} foot={`${number(totals?.impressions)} impressions in this group. Figures cover ${overviewRangeLabel(range).toLowerCase()}.`} />
       <Metric label="Conversions" value={number(totals?.conversions)} foot="Reported by each advertising platform. Conversion definitions and attribution can differ; this is not a deduplicated customer count." />
-      <Metric label="ROAS" value={totals?.roas == null ? loading ? '…' : '—' : `${formatNumber(totals.roas)}×`} foot="Conversion value divided by spend in this currency group. Uses spend-weighted reported ROAS when conversion value is unavailable. A dash means the ratio cannot be calculated." />
+      <Metric label="ROAS" value={totals?.roas == null ? loading ? '…' : 'N/A' : `${formatNumber(totals.roas)}×`} foot="Conversion value divided by spend in this currency group. Uses spend-weighted reported ROAS when conversion value is unavailable. A dash means the ratio cannot be calculated." />
     </section>
     <section className="card">
       <div className="card-head"><h2>Campaign activity</h2><div className="report-links"><Link href={'/dashboard/reports?' + rangeQuery}>Campaign report</Link><Link href="/dashboard/findings">Findings</Link></div></div>

@@ -15,7 +15,7 @@ export interface Account {
 export type WriteKind = 'create' | 'update' | 'remove';
 
 export interface WriteOperation {
-  /** Tool name that produced this operation — part of the audit trail. */
+  /** Tool name that produced this operation for the audit trail. */
   tool: string;
   provider: string;
   accountId: string;

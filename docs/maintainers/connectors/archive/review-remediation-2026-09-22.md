@@ -1,4 +1,4 @@
-# OpenAI review remediation — 2026-09-22
+# OpenAI review remediation (2026-09-22)
 
 Status: in progress; not resubmitted or approved.
 

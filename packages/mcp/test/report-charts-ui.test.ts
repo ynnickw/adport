@@ -124,7 +124,7 @@ describe('chart-first provider reports', () => {
       expect(document.querySelector('.report-bars')).toBeNull();
       expect(document.querySelector('.operation-heading p')?.textContent).toBe('Ad group 1 · Currency unavailable');
       expect([...document.querySelectorAll('tbody th')].map(el => el.textContent)).toEqual(['1', '2', '3', '4']);
-      expect([...document.querySelectorAll('tbody td')].map(el => el.textContent)).toEqual(['17.26', '0.00', '—', '<0.01']);
+      expect([...document.querySelectorAll('tbody td')].map(el => el.textContent)).toEqual(['17.26', '0.00', 'N/A', '<0.01']);
       expect(document.querySelector('[data-native-report] .operation-note')?.textContent).toContain('Include a more specific name, ID or segment');
       expect(document.querySelector('table')?.textContent).not.toMatch(/€|\$/);
     } finally { dom.window.close(); }
@@ -186,7 +186,7 @@ describe('chart-first provider reports', () => {
     try {
       expect([...document.querySelectorAll('.report-chart-head > span')].map(el => el.textContent)).toEqual(['EUR', 'USD', 'Account units']);
       expect(document.querySelector('[data-chart-value="0"] strong')?.textContent).toBe('€0.00');
-      expect(document.querySelector('[data-chart-value=""] strong')?.textContent).toBe('—');
+      expect(document.querySelector('[data-chart-value=""] strong')?.textContent).toBe('N/A');
       expect(document.querySelector('.report-overview')).toBeNull();
     } finally { dom.window.close(); }
   });

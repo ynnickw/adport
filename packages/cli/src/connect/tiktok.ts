@@ -5,7 +5,7 @@ import type { ProgramIO } from '../program.js';
 import { printLocalConnectionIntro, printLocalConnectionSaved } from './local.js';
 
 /**
- * TikTok requires app review before production access (2 days–2 weeks) — but
+ * TikTok requires app review before production access (2 days–2 weeks), but
  * the sandbox works the same day. The wizard supports both.
  */
 export async function connectTikTok({ io }: { io: ProgramIO }): Promise<void> {
@@ -27,7 +27,7 @@ export async function connectTikTok({ io }: { io: ProgramIO }): Promise<void> {
     const secret = (await rl.question('App secret: ')).trim();
     const accessToken = (await rl.question('Access token: ')).trim();
     if (!appId || !secret || !accessToken) {
-      io.err('Missing values — aborting.');
+      io.err('Missing values. Aborting.');
       process.exitCode = 1;
       return;
     }

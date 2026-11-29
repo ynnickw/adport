@@ -102,7 +102,7 @@ export class AppleAdsProvider implements AdProvider {
   }
 
   capabilities(): ProviderCapabilities {
-    // The Platform API has no validate-only mode — previews remain client-side.
+    // The Platform API has no validate-only mode. Previews remain client-side.
     return { serverDryRun: false };
   }
 
@@ -422,7 +422,7 @@ export class AppleAdsProvider implements AdProvider {
       status,
     };
     return {
-      summary: `Create Apple Ads campaign "${payload.name}" (${status}) — daily budget ${payload.daily_budget} ${payload.currency}`,
+      summary: `Create Apple Ads campaign "${payload.name}" (${status}), daily budget ${payload.daily_budget} ${payload.currency}`,
       changes: [
         `+ campaign "${payload.name}" app=${payload.adam_id} regions=[${payload.countries_or_regions.join(', ')}] status=${status}`,
       ],
@@ -498,7 +498,7 @@ export class AppleAdsProvider implements AdProvider {
       ...(payload.end_time ? { endTime: payload.end_time.replace(/Z$/, '') } : {}),
     };
     return {
-      summary: `Create Apple Ads ad group "${payload.name}" (${status}) — bid ${payload.bid} ${payload.currency}`,
+      summary: `Create Apple Ads ad group "${payload.name}" (${status}), bid ${payload.bid} ${payload.currency}`,
       changes: [`+ ad group "${payload.name}" campaign=${payload.campaign_id} status=${status}`],
       coercions,
       budgetDeltas: [{

@@ -35,7 +35,7 @@ export const PLANNING_UI = String.raw`
 
     function monthlySparkline(points) {
       const valid=points.filter(point=>point.value!==null && Number.isFinite(Number(point.value)) && Number(point.value)>=0);
-      if(!valid.length)return '—';
+      if(!valid.length)return 'N/A';
       const width=96,height=22,start=points[0].index,span=Math.max(1,points.at(-1).index-start),max=Math.max(1,...valid.map(point=>Number(point.value)));
       let path='',previous=null;
       const dots=[];
@@ -72,7 +72,7 @@ export const PLANNING_UI = String.raw`
         const currency=currencyOf(data);
         const rows=workflowRows(data.rows).map(row=>({
           keyword:row.Keyword,competition:workflowLabel(row.Competition),bid:planningAmount(row.SuggestedBid,currency),
-          history:arr(row.MonthlySearchCounts).slice(0,24).map(item=>nativeReportDecimal(item)??'—').join(' · ')
+          history:arr(row.MonthlySearchCounts).slice(0,24).map(item=>nativeReportDecimal(item)??'N/A').join(' · ')
         }));
         return {title:'Keyword research',columns:[
           {key:'keyword',label:'Keyword'},{key:'competition',label:'Competition'},{key:'bid',label:'Suggested bid',numeric:true},
@@ -141,7 +141,7 @@ export const PLANNING_UI = String.raw`
         '<thead><tr>'+columns.map(column=>'<th scope="col">'+esc(column.label)+'</th>').join('')+'</tr></thead>';
       const detailRows=shown.map(row=>'<tr'+(projected?' role="row"':'')+'>'+columns.map((column,i)=>{
         const value=row&&Object.hasOwn(row,column.key)?row[column.key]:null;
-        const html=column.key==='history'&&Array.isArray(value)&&projected?monthlySparkline(value):esc(value==null?'—':value);
+        const html=column.key==='history'&&Array.isArray(value)&&projected?monthlySparkline(value):esc(value==null?'N/A':value);
         return projected?workflowCell(column.label,column.numeric?'<span class="planning-number">'+html+'</span>':html,i===0):'<td>'+html+'</td>';
       }).join('')+'</tr>').join('');
       const table=columns.length&&shown.length?'<div class="planning-scroll" tabindex="0" role="region" aria-label="Planning estimate table">'+

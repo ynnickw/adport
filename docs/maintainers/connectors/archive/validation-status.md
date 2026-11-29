@@ -2,7 +2,7 @@
 
 This is an evidence log, not a public approval claim. No customer identifiers, credentials, private chat links, or production account screenshots belong here.
 
-## Native owner test and submission correction — September 7, 2026
+## Native owner test and submission correction (September 7, 2026)
 
 - PR #65 is merged as `db1922e219f53e402f238c7fddd805abb83cb772` after
   green Node 22/24 CI. Production deployment
@@ -31,7 +31,7 @@ This is an evidence log, not a public approval claim. No customer identifiers, c
 
 Earlier entries below are historical evidence, not the current access state.
 
-## Production-only release audit — September 7, 2026
+## Production-only release audit (September 7, 2026)
 
 - PR #64 merged after green Node 22/24 CI as
   `f1c7b48bfc484abc7299fd86d1ae0a4002192a61`. Its GitHub commit deployment
@@ -95,7 +95,7 @@ Earlier entries below are historical evidence, not the current access state.
   This is a visible capability warning, not evidence that the portal rejected
   the application. No enterprise-domain support is claimed.
 
-## Submission preparation — September 6, 2026
+## Submission preparation (September 6, 2026)
 
 ### Production retest after PR #62
 
@@ -288,7 +288,7 @@ explain unavailable entitlements without promoting an upgrade or directing a
 user into a digital-subscription transaction. This targeted correction is not a
 claim that all submission requirements have been satisfied.
 
-## Current production host evidence — PR #56
+## Current production host evidence (PR #56)
 
 PR #56 merged as `c1f93a0c04d7f4105c7a20b1e462653d58343314`. The cloud
 deployment `dpl_4aQXEHUvKeVhJNHkU41fye1AQErj` reached Ready and owns

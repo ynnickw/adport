@@ -10,7 +10,7 @@ describe('browser-safe provider errors', () => {
     expect(text).not.toContain('secret-token');
   });
   it('never echoes tokens or CLI instructions', () => {
-    const raw = new AdportError('PROVIDER_ERROR', 'Meta Marketing API error (HTTP 401, code 190): Malformed access token EAAB-secret-token The access token is invalid or expired — re-run `adport connect meta`.');
+    const raw = new AdportError('PROVIDER_ERROR', 'Meta Marketing API error (HTTP 401, code 190): Malformed access token EAAB-secret-token The access token is invalid or expired. Run `adport connect meta`.');
     const text = describeProviderError(raw);
     expect(text).not.toContain('EAAB-secret-token');
     expect(text).not.toContain('adport connect');

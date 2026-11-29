@@ -34,7 +34,7 @@ All 11 provider modules support hosted authorization. The app never asks a tenan
 pnpm --filter @adport/cloud dev
 ```
 
-The app root `/` is the sign-in screen (signed-in users are redirected to `/dashboard`); there is no marketing landing page in the cloud app — that lives on adport.dev. The dashboard is a sidebar shell with Overview, Connections, Accounts, Reports, Approvals, Audit log, Policies, Team, and Agent access.
+The app root `/` is the sign-in screen (signed-in users are redirected to `/dashboard`); there is no marketing landing page in the cloud app. The marketing site lives on adport.dev. The dashboard is a sidebar shell with Overview, Connections, Accounts, Reports, Approvals, Audit log, Policies, Team, and Agent access.
 
 ### Google and GitHub sign-in
 

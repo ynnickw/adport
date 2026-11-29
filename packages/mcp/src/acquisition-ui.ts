@@ -9,9 +9,9 @@ export const ACQUISITION_UI = String.raw`
       const landing=rows.some(row=>Object.hasOwn(row.dimensions||{},'landing_page'));
       const labels=goals?['Goal','ID','Counting method']:['Source','Medium','Campaign',...(landing?['Landing page']:[]),'Sessions','Conversions','Revenue'+(data.currency?' · '+data.currency:'')];
       const format=new Intl.NumberFormat(state.host.locale||'en',{maximumFractionDigits:4});
-      const amount=value=>typeof value==='number'&&Number.isFinite(value)?format.format(value):'—';
+      const amount=value=>typeof value==='number'&&Number.isFinite(value)?format.format(value):'N/A';
       const values=rows.map(row=>{
-        if(goals)return [row.name,row.id,row.counting_method?human(row.counting_method.toLowerCase()):'—'];
+        if(goals)return [row.name,row.id,row.counting_method?human(row.counting_method.toLowerCase()):'N/A'];
         const d=row.dimensions||{},m=row.metrics||{};
         return [d.source,d.medium,d.campaign,...(landing?[d.landing_page]:[]),amount(m.sessions),amount(m.conversions),amount(m.revenue)];
       });

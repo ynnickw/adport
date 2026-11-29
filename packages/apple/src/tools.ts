@@ -114,7 +114,7 @@ export function appleTools(provider: AppleAdsProvider): AnyToolDefinition[] {
       description:
         'Create an Apple Ads Platform API v1 App Store campaign (search results, TAPS billing). ' +
         'daily_budget is a float in whole currency units; adam_id is the App Store app id. ' +
-        'Apple has no dry run — previews are client-side diffs.',
+        'Apple has no dry run. Previews are client-side diffs.',
       provider: 'apple',
       kind: 'create',
       payload: z.object({

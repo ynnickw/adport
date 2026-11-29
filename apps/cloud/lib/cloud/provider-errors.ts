@@ -19,13 +19,13 @@ export function describeProviderError(error: unknown, fallbackProvider?: string)
   const status = raw.match(HTTP_PATTERN);
   const code = status?.[1] ?? status?.[2];
   if (provider === 'google' && GOOGLE_ACCOUNT_ACCESS_PATTERN.test(raw)) {
-    return `${label} account access failed${code ? ` (HTTP ${code})` : ''}. The selected customer is not reachable through its Google Ads manager account — reconnect to refresh the account hierarchy.`;
+    return `${label} account access failed${code ? ` (HTTP ${code})` : ''}. The selected customer is not reachable through its Google Ads manager account. Reconnect to refresh the account hierarchy.`;
   }
   if (code === '403') {
     return `${label} denied this request (HTTP 403). Check API application approval, advertising permissions, and account access. Reauthorization alone may not resolve it.`;
   }
   if (AUTH_PATTERN.test(raw)) {
-    return `${label} rejected the stored grant${code ? ` (HTTP ${code})` : ''}. It is invalid, expired, or revoked — open Connections and re-authorize ${label}.`;
+    return `${label} rejected the stored grant${code ? ` (HTTP ${code})` : ''}. It is invalid, expired, or revoked. Open Connections and re-authorize ${label}.`;
   }
   if (error instanceof AdportError && error.code === 'PROVIDER_ERROR') {
     return `${label} request failed${code ? ` (HTTP ${code})` : ''}. Retry in a moment; if it persists, re-authorize ${label} in Connections.`;

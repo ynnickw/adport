@@ -144,7 +144,7 @@ ${RECORD_COLLECTION_UI}
     function recordEntryMarkup(row,index,meta,table) {
       if(!table)return recordRow(row,index,meta);
       return '<tr role="row">'+entityFields(row,meta).map((value,i)=>
-        workflowCell(entityHeaders[i],esc(workflowText(value)||(i===0?'Record '+(index+1):'—')),i===0)).join('')+'</tr>';
+        workflowCell(entityHeaders[i],esc(workflowText(value)||(i===0?'Record '+(index+1):'N/A')),i===0)).join('')+'</tr>';
     }
 
     function campaignGoalSettings(data) {

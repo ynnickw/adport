@@ -94,7 +94,7 @@ This template covers the earlier Ads-only review. For the GTM extension, include
 >
 > Reviewer login URL: [URL]
 >
-> Navigation: sign in → Connections → Google Ads → Connect Google Ads. Reviewer credentials and test-account details are provided below/private in this submission: [CREDENTIALS — DO NOT PLACE IN A PUBLIC LINK]
+> Navigation: sign in → Connections → Google Ads → Connect Google Ads. Reviewer credentials and test-account details are provided below/private in this submission: [CREDENTIALS (DO NOT PLACE IN A PUBLIC LINK)]
 >
 > The video shows the complete expanded English consent screen, exact scope, account/report functionality, the two-step preview and apply flow, the resulting change in the Google Ads source account, audit history, and disconnect/revocation.
 >

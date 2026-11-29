@@ -20,14 +20,14 @@ export const APPLE_REPORT_UI_SCRIPT = String.raw`
     }
     function appleReportMoney(value) {
       const amount=object(value)?appleReportNumber(value.amount):null;
-      if(amount===null)return '—';
+      if(amount===null)return 'N/A';
       const currency=currencyOf(value);
       return currency?money(amount,currency):money(amount,null)+' (currency unavailable)';
     }
     function appleReportMetrics(value) {
       const metrics=object(value)?value:{},taps=appleReportNumber(metrics.taps),installs=appleReportNumber(metrics.totalInstalls);
       // Apple's zero CPI for zero installs is undefined, not a free acquisition.
-      const fields=[['Spend',appleReportMoney(metrics.localSpend)],['Taps',taps===null?'—':taps.toLocaleString(state.host.locale||'en')],['Installs',installs===null?'—':installs.toLocaleString(state.host.locale||'en')],['CPI',installs===0?'—':appleReportMoney(metrics.totalAvgCPI)]];
+      const fields=[['Spend',appleReportMoney(metrics.localSpend)],['Taps',taps===null?'N/A':taps.toLocaleString(state.host.locale||'en')],['Installs',installs===null?'N/A':installs.toLocaleString(state.host.locale||'en')],['CPI',installs===0?'N/A':appleReportMoney(metrics.totalAvgCPI)]];
       return '<dl class="record-fields apple-report-metrics">'+fields.map(([label,value])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>').join('')+'</dl>';
     }
     function appleEntityName(metadata) {
@@ -48,10 +48,10 @@ export const APPLE_REPORT_UI_SCRIPT = String.raw`
       const metadata=object(row?.metadata)?row.metadata:{};
       const name=appleEntityName(metadata) || 'Unnamed result '+(index+1);
       const context=['countryOrRegion','countryCode','deviceClass','ageRange','gender'].flatMap(key=>typeof metadata[key]==='string'?[metadata[key]]:[]);
-      const fields=[['spend','Spend',metrics?.localSpend?.amount,appleReportMoney(metrics?.localSpend),currencyOf(metrics?.localSpend||{})||'Account units'],['taps','Taps',metrics?.taps,appleReportNumber(metrics?.taps)===null?'—':String(metrics.taps),''],['installs','Installs',metrics?.totalInstalls,appleReportNumber(metrics?.totalInstalls)===null?'—':String(metrics.totalInstalls),'']].map(([key,label,raw,display,unit])=>({key,label,value:appleReportNumber(raw),display,unit}));
+      const fields=[['spend','Spend',metrics?.localSpend?.amount,appleReportMoney(metrics?.localSpend),currencyOf(metrics?.localSpend||{})||'Account units'],['taps','Taps',metrics?.taps,appleReportNumber(metrics?.taps)===null?'N/A':String(metrics.taps),''],['installs','Installs',metrics?.totalInstalls,appleReportNumber(metrics?.totalInstalls)===null?'N/A':String(metrics.totalInstalls),'']].map(([key,label,raw,display,unit])=>({key,label,value:appleReportNumber(raw),display,unit}));
       for(const [key,raw] of Object.entries(metrics||{}))if(!['localSpend','taps','totalInstalls','date'].includes(key)) {
         const monetary=object(raw),value=key==='totalAvgCPI'&&metrics.totalInstalls===0?null:appleReportNumber(monetary?raw.amount:raw);
-        fields.push({key,label:key==='totalAvgCPI'?'CPI':human(key),value,display:value===null?'—':monetary?appleReportMoney(raw):String(raw),unit:monetary?currencyOf(raw)||'Account units':''});
+        fields.push({key,label:key==='totalAvgCPI'?'CPI':human(key),value,display:value===null?'N/A':monetary?appleReportMoney(raw):String(raw),unit:monetary?currencyOf(raw)||'Account units':''});
       }
       return {name,context:typeof metrics?.date==='string'&&!reportDate(metrics.date)?[...context,metrics.date]:context,series:[name,...context].join(' · '),date:reportDate(metrics?.date),fields};
     }
@@ -61,7 +61,7 @@ export const APPLE_REPORT_UI_SCRIPT = String.raw`
       if(taps===null && installs===null && appleReportNumber(metrics.localSpend?.amount)===null)return '';
       const grandTotal=entityName===undefined,label=grandTotal?'Report total':'Returned row metrics';
       const spend=grandTotal?'Total spend':entityName?'Spend · '+entityName:'Spend for this row';
-      return '<div class="report-overview'+(grandTotal?' apple-report-total':'')+'" aria-label="'+label+'"><div><small>'+esc(spend)+'</small><strong>'+esc(appleReportMoney(metrics.localSpend))+'</strong></div><dl><div><dt>Taps</dt><dd>'+esc(taps??'—')+'</dd></div><div><dt>Installs</dt><dd>'+esc(installs??'—')+'</dd></div>'+(installs>0&&object(metrics.totalAvgCPI)?'<div><dt>CPI</dt><dd>'+esc(appleReportMoney(metrics.totalAvgCPI))+'</dd></div>':'')+'</dl></div>';
+      return '<div class="report-overview'+(grandTotal?' apple-report-total':'')+'" aria-label="'+label+'"><div><small>'+esc(spend)+'</small><strong>'+esc(appleReportMoney(metrics.localSpend))+'</strong></div><dl><div><dt>Taps</dt><dd>'+esc(taps??'N/A')+'</dd></div><div><dt>Installs</dt><dd>'+esc(installs??'N/A')+'</dd></div>'+(installs>0&&object(metrics.totalAvgCPI)?'<div><dt>CPI</dt><dd>'+esc(appleReportMoney(metrics.totalAvgCPI))+'</dd></div>':'')+'</dl></div>';
     }
     function renderAppleReport(data,meta) {
       const payload=recordPayload(data),hasRows=object(payload)&&Array.isArray(payload.rows),rows=hasRows?payload.rows:[];

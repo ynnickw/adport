@@ -34,7 +34,7 @@ export interface RequestScope {
 }
 
 /**
- * Microsoft Advertising REST v13 client. Public-client refresh tokens rotate —
+ * Microsoft Advertising REST v13 client. Public-client refresh tokens rotate.
  * onRefreshTokenRotated lets the credential store persist the replacement.
  */
 export class MicrosoftAdsClient {
@@ -71,7 +71,7 @@ export class MicrosoftAdsClient {
     if (!response.ok) {
       throw new AdportError(
         'PROVIDER_ERROR',
-        `Microsoft OAuth refresh failed (${response.status}). Public-client refresh tokens expire after ~90 days — re-run \`adport connect microsoft\`.`,
+        `Microsoft OAuth refresh failed (${response.status}). Public-client refresh tokens expire after ~90 days. Run \`adport connect microsoft\`.`,
         safeJson(raw),
       );
     }

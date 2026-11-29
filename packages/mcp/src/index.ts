@@ -291,7 +291,7 @@ export function parseStdioCatalogOptions(
 
 /**
  * Thin adapter: every tool in the shared registry becomes an MCP tool.
- * No tool logic lives here — see the "one tool-definition layer" principle.
+ * No tool logic lives here. See the "one tool-definition layer" principle.
  */
 export function createMcpServer({ runtime, catalog = { profile: 'full', providers: null }, includeRawTools = false, instructions, name = 'adport', version = packageJson.version, icons = DEFAULT_MCP_ICONS, scopes, scopeDenials, notConnectedMessage, productionOnly = false, compactOutputSchemas = productionOnly, dynamicToolsets = false, uiDomain = ADPORT_UI_DOMAIN, uiResourceDomains = ADPORT_UI_RESOURCE_DOMAINS, uiConnectDomains = [] }: CreateServerOptions): McpServer {
   if (productionOnly && dynamicToolsets) {

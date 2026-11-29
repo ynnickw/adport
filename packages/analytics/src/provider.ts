@@ -25,7 +25,7 @@ export class Ga4Provider extends ReadOnlyAnalytics {
       for (const account of (result.accountSummaries ?? []) as Array<{ displayName?: string; propertySummaries?: Array<{ property: string; displayName?: string }> }>) {
         for (const property of account.propertySummaries ?? []) {
           const id = propertyId(property.property.replace(/^properties\//, ''));
-          accounts.set(id, { provider: this.id, id, name: [property.displayName ?? id, account.displayName].filter(Boolean).join(' — ') });
+          accounts.set(id, { provider: this.id, id, name: [property.displayName ?? id, account.displayName].filter(Boolean).join(' / ') });
         }
       }
       pageToken = result.nextPageToken as string | undefined;

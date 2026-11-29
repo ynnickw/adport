@@ -64,7 +64,7 @@ export const META_INSIGHTS_UI = String.raw`
       add('Period', periods);
 
       const varying = dimensions.filter(dimension => !dimension.shared), scope = dimensions.filter(dimension => dimension.shared).map(dimension => dimension.values[0]);
-      const joined = (columns, i) => columns.map(column => column.values[i] || '—').join(' · ');
+      const joined = (columns, i) => columns.map(column => column.values[i] || 'N/A').join(' · ');
       const label = varying.map(dimension => dimension.label).join(' / ');
       const title = varying.length ? 'Performance by ' + varying.map(dimension => dimension.label.toLowerCase()).join(' and ') : 'Meta ad performance';
       const currencies = new Set(records.map(record => record?.currency || ''));
@@ -94,7 +94,7 @@ export const META_INSIGHTS_UI = String.raw`
       const metricHeader = key => metaMetricLabel(key) + (currency && isMoney(key) ? ' · ' + currency : '');
       const cell = (i, key) => {
         const field = fieldsByRow[i].get(key);
-        if (!field) return '—';
+        if (!field) return 'N/A';
         return field.shortDisplay + (field.value !== null && isMoney(key) && currencies.size > 1 ? ' ' + (records[i]?.currency || '(unknown currency)') : '');
       };
       const extra = keys.length > shown.length ? workflowNote((keys.length - shown.length) + ' more metrics in Details.') : '';

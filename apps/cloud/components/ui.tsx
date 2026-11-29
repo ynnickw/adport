@@ -70,7 +70,7 @@ export function formatMoney(value = 0, currency = 'EUR'): string {
   catch { return `${formatNumber(value)} ${currency}`; }
 }
 export function formatDate(value: string | Date | null | undefined): string {
-  if (!value) return '—';
+  if (!value) return 'N/A';
   return new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(new Date(value)) + ' UTC';
 }
 /** "3 minutes ago" style for scanning recent activity; pair it with formatDate in a title. */

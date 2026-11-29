@@ -43,7 +43,7 @@ export function normalizeCustomerId(id: string): string {
 
 /**
  * Minimal Google Ads REST client: OAuth token refresh + search + mutate.
- * Deliberately dependency-free — the REST interface is stable and we control
+ * Deliberately dependency-free because the REST interface is stable and we control
  * exactly what goes over the wire.
  */
 export class GoogleAdsRestClient {

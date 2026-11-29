@@ -85,8 +85,8 @@ describe('shared record presentation', () => {
       { item: { id: '2', displayName: 'Chair', active: true, stock: null, finish: 'Oak' } },
     ], 'pinterest_catalog_lookup', { warnings: ['Only active stores were queried.'] });
     expect(headers).toEqual(['Display name', 'Active', 'Stock', 'Finish', 'ID']);
-    expect(visible()[0]).toEqual(['Lamp <desk>', 'No', '0', '—', '9007199254740993123']);
-    expect(visible()[1]).toEqual(['Chair', 'Yes', '—', 'Oak', '2']);
+    expect(visible()[0]).toEqual(['Lamp <desk>', 'No', '0', 'N/A', '9007199254740993123']);
+    expect(visible()[1]).toEqual(['Chair', 'Yes', 'N/A', 'Oak', '2']);
     expect(document.querySelector('table')?.textContent).not.toMatch(/private-token|Secret/);
     expect(document.querySelector('desk')).toBeNull();
     expect(document.querySelector('.notice')?.textContent).toBe('Only active stores were queried.');

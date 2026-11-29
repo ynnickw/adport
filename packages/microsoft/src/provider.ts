@@ -434,7 +434,7 @@ export class MicrosoftAdsProvider implements AdProvider {
     const scope = await this.scopeFor(accountId);
     const result = await this.client.request<Record<string, unknown>>('campaign', method, resource, body, scope);
     const partial = formatPartialErrors(result.PartialErrors as Parameters<typeof formatPartialErrors>[0]);
-    if (partial) throw new AdportError('PROVIDER_ERROR', `microsoft: ${resource} partial errors — ${partial}`);
+    if (partial) throw new AdportError('PROVIDER_ERROR', `microsoft: ${resource} partial errors: ${partial}`);
     return extractMicrosoftIds(result);
   }
 
@@ -472,7 +472,7 @@ export class MicrosoftAdsProvider implements AdProvider {
           PartialErrors?: Array<{ Index?: number; Code?: number; ErrorCode?: string; Message?: string; FieldPath?: string }>;
         }>('campaign', 'POST', 'Campaigns', { AccountId: accountId, Campaigns: [campaign] }, scope);
         const partial = formatPartialErrors(result.PartialErrors);
-        if (partial) throw new AdportError('PROVIDER_ERROR', `microsoft: AddCampaigns partial errors — ${partial}`);
+        if (partial) throw new AdportError('PROVIDER_ERROR', `microsoft: AddCampaigns partial errors: ${partial}`);
         return (result.CampaignIds ?? []).filter((id): id is number | string => id !== null).map(String);
       },
     };
@@ -497,7 +497,7 @@ export class MicrosoftAdsProvider implements AdProvider {
       PartialErrors?: Array<{ Index?: number; Code?: number; ErrorCode?: string; Message?: string }>;
     }>('campaign', 'PUT', 'Campaigns', { AccountId: accountId, Campaigns: [fields] }, scope);
     const partial = formatPartialErrors(result.PartialErrors);
-    if (partial) throw new AdportError('PROVIDER_ERROR', `microsoft: UpdateCampaigns partial errors — ${partial}`);
+    if (partial) throw new AdportError('PROVIDER_ERROR', `microsoft: UpdateCampaigns partial errors: ${partial}`);
   }
 
   private async planSetStatus(
@@ -528,8 +528,8 @@ export class MicrosoftAdsProvider implements AdProvider {
     if (current.BudgetId && Number(current.BudgetId) > 0) {
       throw new AdportError(
         'PROVIDER_ERROR',
-        `microsoft: campaign "${current.Name}" uses a SHARED budget (BudgetId ${current.BudgetId}) — ` +
-          'its DailyBudget cannot be changed per-campaign (CampaignServiceCannotUpdateSharedBudget).',
+        `microsoft: campaign "${current.Name}" uses a SHARED budget (BudgetId ${current.BudgetId}). ` +
+          'Its DailyBudget cannot be changed per-campaign (CampaignServiceCannotUpdateSharedBudget).',
       );
     }
     return {

@@ -19,6 +19,8 @@ const forbiddenPath = [
   { test: (file) => /(^|\/)\.DS_Store$/.test(file), reason: 'OS metadata' },
 ];
 
+const emDash = String.fromCodePoint(0x2014);
+const encodedEmDash = /&(?:mdash;|#(?:0*8212|x0*2014);?)|\\(?:u(?:2014|\{0*2014\})|0{0,2}2014(?![0-9a-f]))|[%]e2%80%94/i;
 const violations = [];
 for (const file of files) {
   for (const rule of forbiddenPath) {
@@ -31,15 +33,19 @@ for (const file of files) {
   } catch {
     continue;
   }
-  if (!stat.isFile() || stat.size > 2_000_000) continue;
-  const content = readFileSync(file, 'utf8');
+  if (!stat.isFile()) continue;
+  const bytes = readFileSync(file);
+  const content = bytes.toString('utf8');
+  if (!bytes.includes(0) && (content.includes(emDash) || encodedEmDash.test(content))) {
+    violations.push(`${file} (em dash)`);
+  }
   if (/-----BEGIN (?:EC |RSA |OPENSSH )?PRIVATE KEY-----/.test(content)) {
     violations.push(`${file} (embedded private key material)`);
   }
 }
 
 if (violations.length > 0) {
-  console.error('Public-tree check failed. Remove or ignore these files before publishing:');
+  console.error('Public-tree check failed. Resolve these violations before publishing:');
   for (const violation of [...new Set(violations)].sort()) console.error(`  - ${violation}`);
   process.exit(1);
 }

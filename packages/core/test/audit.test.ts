@@ -116,13 +116,13 @@ describe('recommendation tools', () => {
     };
     const finding = listed.findings.find((f) => f.ruleId === 'zero-conversion-spend')!;
 
-    // Step 1: validate — returns the dry-run preview + pending token.
+    // Step 1: validate to get the dry-run preview + pending token.
     const first = (await registry.call('recommendation_apply', { finding_id: finding.id }, ctx)) as {
       result: { status: string; pending_operation_id: string };
     };
     expect(first.result.status).toBe('pending_validation');
 
-    // Step 2: apply with the token — campaign pauses, finding flips to applied.
+    // Step 2: apply with the token. The campaign pauses, finding flips to applied.
     const second = (await registry.call(
       'recommendation_apply',
       { finding_id: finding.id, pending_operation_id: first.result.pending_operation_id },

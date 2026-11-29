@@ -85,7 +85,7 @@ describe('shipped MCP iframe', () => {
   it('renders exact planning amounts, unavailable values and native units without approval controls', () => {
     const ui = widget();
     ui.render('planning', { planning: { title: 'LinkedIn pricing', columns: [{ key: 'amount', label: 'Native amount' }, { key: 'missing', label: 'Unavailable' }, { key: 'unit', label: 'Unit' }], rows: [{ amount: '7.12345678', missing: null, unit: 'EUR per 1,000,000 clicks' }], notes: ['Estimates, not observed results.'] }, truncated: true });
-    expect(ui.app.innerHTML).toContain('7.12345678'); expect(ui.app.innerHTML).toContain('<td>—</td>'); expect(ui.app.innerHTML).toContain('EUR per 1,000,000 clicks');
+    expect(ui.app.innerHTML).toContain('7.12345678'); expect(ui.app.innerHTML).toContain('<td>N/A</td>'); expect(ui.app.innerHTML).toContain('EUR per 1,000,000 clicks');
     expect(ui.app.innerHTML).toContain('Partial native response'); expect(ui.app.innerHTML).toContain('Read-only estimates'); expect(ui.app.innerHTML).not.toContain('data-approve');
   });
   it('pages planning rows locally and resets for new results without making a tool call', () => {
@@ -100,7 +100,7 @@ describe('shipped MCP iframe', () => {
   });
   it('escapes native planning content and never reads an inherited row value', () => {
     const ui = widget(); ui.render('planning', { planning: { title: '<img src=x onerror=alert(1)>', columns: [{ key: 'constructor', label: '<script>unsafe</script>' }], rows: [{}], notes: ['<button>not an action</button>'] } });
-    expect(ui.app.innerHTML).toContain('&lt;img'); expect(ui.app.innerHTML).toContain('&lt;script&gt;'); expect(ui.app.innerHTML).toContain('<td>—</td>'); expect(ui.app.innerHTML).not.toContain('function Object'); expect(ui.app.innerHTML).not.toContain('<img src=x');
+    expect(ui.app.innerHTML).toContain('&lt;img'); expect(ui.app.innerHTML).toContain('&lt;script&gt;'); expect(ui.app.innerHTML).toContain('<td>N/A</td>'); expect(ui.app.innerHTML).not.toContain('function Object'); expect(ui.app.innerHTML).not.toContain('<img src=x');
   });
   it('uses the same server summary as the agent and preserves explicit unavailable ratios', () => {
     const ui = widget();
@@ -114,7 +114,7 @@ describe('shipped MCP iframe', () => {
     expect(ui.app.innerHTML).toContain('<small>ROAS</small><strong>2.00×</strong>');
     ui.buttons[1]!.click();
     expect(ui.app.innerHTML).toContain('$50.00');
-    expect(ui.app.innerHTML).toContain('<small>ROAS</small><strong>—</strong>');
+    expect(ui.app.innerHTML).toContain('<small>ROAS</small><strong>N/A</strong>');
   });
 
   it('shows the parent campaigns of same-named ad groups in charts and returned rows', () => {
@@ -216,7 +216,7 @@ describe('shipped MCP iframe', () => {
     expect(ui.app.innerHTML).toContain('<small>ROAS</small><strong>4.00×</strong>');
     for (const metrics of [{ roas: 4 }, { spend: 0, roas: 4 }, { spend: 100, roas: null }, { spend: 100, roas: Infinity }]) {
       ui.render('report', { rows: [{ ...row('eu', 100, 'EUR'), metrics }] });
-      expect(ui.app.innerHTML).toContain('<small>ROAS</small><strong>—</strong>');
+      expect(ui.app.innerHTML).toContain('<small>ROAS</small><strong>N/A</strong>');
     }
   });
 
@@ -226,7 +226,7 @@ describe('shipped MCP iframe', () => {
     expect(ui.buttons).toHaveLength(2);
     expect(ui.app.innerHTML).toContain('Currency unavailable');
     expect(ui.app.innerHTML).not.toContain('1,000');
-    expect(ui.app.innerHTML).toContain('<small>ROAS</small><strong>—</strong>');
+    expect(ui.app.innerHTML).toContain('<small>ROAS</small><strong>N/A</strong>');
   });
 
   it('does not treat missing values, empty data or zero spend as zero ROAS', () => {

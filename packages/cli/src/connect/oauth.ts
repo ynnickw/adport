@@ -79,7 +79,7 @@ export interface LoopbackServer {
   close: () => void;
 }
 
-/** Loopback listener for the OAuth redirect — the desktop-app flow's return path. */
+/** Loopback listener for the OAuth redirect, the desktop-app flow's return path. */
 export async function startLoopbackServer(
   redirectHostname: '127.0.0.1' | 'localhost' = '127.0.0.1',
   expectedState?: string,

@@ -130,7 +130,7 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
               {connection && settings ? <InfoTooltip label={'Connection details for ' + platform}>Last verified {formatDate(connection.lastVerifiedAt ?? connection.connectedAt)}.</InfoTooltip> : null}
             </div>
             <div className="connection-accounts">
-              {healthy ? accountSummary(provider.id, connection?.externalLabel ?? null) : '—'}
+              {healthy ? accountSummary(provider.id, connection?.externalLabel ?? null) : 'N/A'}
             </div>
             <div className="connection-actions">
             {canManage ? mainAction : healthy ? <Link className="button secondary" href={providerAccountsPath(provider.id)}>View {resources}</Link> : null}
@@ -160,7 +160,7 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
 
 function accountSummary(provider: string, label: string | null): string {
   const count = label?.match(/^(\d+) (?:accessible|added) .+ account\(s\)$/)?.[1];
-  return count ? `${count} ${providerResourceName(provider, Number(count))}` : label ?? '—';
+  return count ? `${count} ${providerResourceName(provider, Number(count))}` : label ?? 'N/A';
 }
 
 function shortLabel(provider: string): string {

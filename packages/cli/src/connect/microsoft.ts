@@ -38,7 +38,7 @@ export async function connectMicrosoft({ openBrowser, io }: { openBrowser: boole
       ? SANDBOX_DEVELOPER_TOKEN
       : (await rl.question('Developer token: ')).trim();
     if (!clientId || !developerToken) {
-      io.err('Missing values — aborting.');
+      io.err('Missing values. Aborting.');
       process.exitCode = 1;
       return;
     }

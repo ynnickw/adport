@@ -43,7 +43,7 @@ const lowCtr: Rule = {
         entity: row.entity,
         severity: 'warn' as const,
         title: `"${row.entity.name}" CTR ${row.metrics.ctr}% over ${row.metrics.impressions} impressions`,
-        detail: `CTR is below ${threshold}% despite meaningful reach — the ad or audience likely needs work.`,
+        detail: `CTR is below ${threshold}% despite meaningful reach. The ad or audience likely needs work.`,
         recommendation: 'Review creative and audience targeting; test new headlines/assets before touching budgets.',
         metrics: row.metrics,
       }));

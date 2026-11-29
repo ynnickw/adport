@@ -32,7 +32,7 @@ export interface LoadedPolicy {
 /**
  * Resolution order: explicit path → $ADPORT_POLICY → ./adport.policy.yaml →
  * ${ADPORT_HOME}/policy.yaml → built-in defaults.
- * A file that exists but fails validation is a hard error — never silently
+ * A file that exists but fails validation is a hard error. Never silently
  * fall back to weaker rails.
  */
 export async function loadPolicy(explicitPath?: string): Promise<LoadedPolicy> {

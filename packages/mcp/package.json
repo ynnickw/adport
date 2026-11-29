@@ -1,7 +1,7 @@
 {
   "name": "@adport/mcp",
   "version": "0.17.0",
-  "description": "adport MCP server — the open control plane for paid media",
+  "description": "MCP server for the adport paid-media control plane",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",

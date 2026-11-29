@@ -2,7 +2,7 @@
 
 Current release notes are maintained in [GitHub Releases](https://github.com/ynnickw/adport/releases). This file preserves the historical changelog through v0.5.2; v0.6.0 and later are recorded on GitHub. See the [release process](docs/maintainers/releasing.md) for preparing a new version.
 
-## 0.5.2 — 2026-08-15
+## 0.5.2 (2026-08-15)
 
 ### Fixed
 - Apple Ads Platform API v1 ad-group creation now uses the documented `pricingModel` and `bidStrategy.bid` shape instead of legacy bid fields.
@@ -15,12 +15,12 @@ Current release notes are maintained in [GitHub Releases](https://github.com/ynn
 ### Tested
 - Apple v1 wire contracts now have 19 provider tests; the complete 147-test workspace, build, and typecheck gates pass.
 
-## 0.5.1 — 2026-08-15
+## 0.5.1 (2026-08-15)
 
 ### Fixed
 - Apple App Store campaign creation now sends `APPSTORE_SEARCH_RESULTS` as the `supplyPlacement` and includes the required `MANUAL_CPT`/`TAP` bid strategy, matching Apple Ads Platform API v1.
 
-## 0.5.0 — 2026-08-15
+## 0.5.0 (2026-08-15)
 
 ### Added
 - Complete Apple Ads Platform API v1 operation coverage, including App Store and Apple Maps resources, reports, insights, suggestions, recommendations, shared budgets, bulk keyword operations, and creative asset uploads.
@@ -33,7 +33,7 @@ Current release notes are maintained in [GitHub Releases](https://github.com/ynn
 ### Tested
 - Apple v1 request and response contracts are covered by 17 provider tests and live read-only account, campaign, and report checks.
 
-## 0.4.0 — 2026-08-13
+## 0.4.0 (2026-08-13)
 
 ### Added
 - Reddit Ads API v3 provider with local OAuth, account discovery, normalized reporting, campaign creation, status controls, budget updates, and advanced API tools.
@@ -46,7 +46,7 @@ Current release notes are maintained in [GitHub Releases](https://github.com/ynn
 ### Security
 - Google user-data handling, retention, sharing, and revocation disclosures are documented explicitly.
 
-## 0.3.0 — 2026-08-09
+## 0.3.0 (2026-08-09)
 
 ### Added
 - Explicit `--demo` and `ADPORT_DEMO=true` modes for isolated synthetic accounts and `mock_*` tools.
@@ -62,7 +62,7 @@ Current release notes are maintained in [GitHub Releases](https://github.com/ynn
 - Microsoft OAuth retains PKCE and now validates state on the localhost callback.
 - Demo mode never loads configured real providers.
 
-## 0.2.0 — 2026-08-08
+## 0.2.0 (2026-08-08)
 
 ### Added
 - Public `adport.dev` landing page with privacy and terms pages.
@@ -78,7 +78,7 @@ Current release notes are maintained in [GitHub Releases](https://github.com/ynn
 - Internal launch plans, research, agent context, and generated marketing material are excluded from the public tree.
 - Security reports now use `yannick@adport.dev`.
 
-## 0.1.0 — 2026-08-07
+## 0.1.0 (2026-08-07)
 
 ### Added
 - **Five providers**, all with doc-faithful mocked test suites:

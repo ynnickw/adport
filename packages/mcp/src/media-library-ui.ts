@@ -95,7 +95,7 @@ export const MEDIA_LIBRARY_UI = String.raw`
         if(response?.isError || value.error || value._adport?.tool!=='media_get' || value._adport?.context?.project_id!==project || fresh?.id!==asset.id || fresh.sha256!==asset.sha256 || fresh.byte_length!==asset.byte_length || fresh.content_type!==asset.content_type || fresh.status!=='READY') throw new Error('Preview could not be confirmed.');
         if(!libraryPreviewActive(scope,card,asset)) return;
         const creative=arr(mediaLibrary.data.creatives).find(item=>item.id===asset.id),kind=fresh.content_type.split('/')[0];
-        const media=fresh.preview_cover_url && fresh.preview_url?[{type:'image',url:fresh.preview_cover_url,open_url:fresh.preview_url,alt:creative.name+' — first page'}]:fresh.preview_url && ['image','video','audio'].includes(kind)?[{type:kind,url:fresh.preview_url,alt:creative.name}]:[];
+        const media=fresh.preview_cover_url && fresh.preview_url?[{type:'image',url:fresh.preview_cover_url,open_url:fresh.preview_url,alt:creative.name+' (first page)'}]:fresh.preview_url && ['image','video','audio'].includes(kind)?[{type:kind,url:fresh.preview_url,alt:creative.name}]:[];
         const updated={...creative,media},template=document.createElement('template');template.innerHTML=creativeCards([updated]);
         const preview=template.content.querySelector('.creative-media');if(!preview || !preview.querySelector('img,video,audio')) throw new Error('Preview unavailable.');
         card.querySelector('.creative-media').replaceWith(preview);bindLibraryPreviews(card);
@@ -145,7 +145,7 @@ export const MEDIA_LIBRARY_UI = String.raw`
       if(!mediaLibrary || mediaLibrary.project!==item.context.project) return;
       const args=mediaLibrary.meta.refresh?.arguments || {},kind=['application/pdf','text/csv'].includes(asset.content_type)?'document':asset.content_type.split('/')[0];
       if(args.kind && args.kind!==kind || args.query && !asset.name.toLowerCase().includes(args.query.toLowerCase()) || args.tag && !arr(asset.tags).includes(args.tag) || args.platform && !arr(asset.platforms).includes(args.platform)) return;
-      const creative={id:asset.id,name:asset.name,provider:'media',type:asset.content_type,status:asset.status,headlines:[],descriptions:[uploadBytes(asset.byte_length)],media:asset.preview_cover_url && asset.preview_url?[{type:'image',url:asset.preview_cover_url,open_url:asset.preview_url,alt:asset.name+' — first page'}]:asset.preview_url && ['image','video','audio'].includes(kind)?[{type:kind,url:asset.preview_url,alt:asset.name}]:[]};
+      const creative={id:asset.id,name:asset.name,provider:'media',type:asset.content_type,status:asset.status,headlines:[],descriptions:[uploadBytes(asset.byte_length)],media:asset.preview_cover_url && asset.preview_url?[{type:'image',url:asset.preview_cover_url,open_url:asset.preview_url,alt:asset.name+' (first page)'}]:asset.preview_url && ['image','video','audio'].includes(kind)?[{type:kind,url:asset.preview_url,alt:asset.name}]:[]};
       const data={...mediaLibrary.data,creatives:[creative,...arr(mediaLibrary.data.creatives).filter(value=>value.id!==asset.id)],assets:[asset,...arr(mediaLibrary.data.assets).filter(value=>value.id!==asset.id)]};
       const gallery=app.querySelector('[data-media-gallery]'),template=document.createElement('template');template.innerHTML=creativeCards([creative]);
       gallery.querySelector('.empty')?.remove();
