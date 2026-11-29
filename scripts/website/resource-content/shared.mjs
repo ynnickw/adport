@@ -1,4 +1,7 @@
 export const sources = {
+  keywordIdeas: { title: 'Google Ads API guide to generating keyword ideas', url: 'https://developers.google.com/google-ads/api/docs/keyword-planning/generate-keyword-ideas' },
+  keywordHistory: { title: 'Google Ads historical keyword metrics and close variants', url: 'https://developers.google.com/google-ads/api/docs/keyword-planning/generate-historical-metrics' },
+  keywordStatistics: { title: 'How Google defines Keyword Planner statistics', url: 'https://support.google.com/google-ads/answer/3022575?hl=en' },
   matomoTags: { title: 'Matomo campaign tracking parameters', url: 'https://matomo.org/faq/reports/what-is-campaign-tracking-and-why-it-is-important/' },
   adportCatalog: { title: 'Adport campaign tools and hosted access profiles', url: 'https://github.com/ynnickw/adport/blob/main/docs/releases/v0.15.0.md' },
   matomoOAuth: { title: 'Matomo OAuth authorization code flow', url: 'https://developer.matomo.org/guides/oauth2/authorization-code' },
