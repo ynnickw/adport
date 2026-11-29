@@ -132,7 +132,7 @@ export async function changeDefaultProject({ actorUserId, organizationId, curren
       where audit.organization_id = ${currentDefaultProjectId} and audit.provider = 'cloud' and (
         audit.event = 'subscription_updated'
         or audit.tool in ('organization_create', 'organization_rename', 'organization_logo_update', 'organization_member_save',
-          'organization_member_remove', 'organization_invitation_accept', 'setup_workspace_names', 'default_project_change')
+          'organization_member_remove', 'organization_leave', 'organization_invitation_accept', 'setup_workspace_names', 'default_project_change')
         or (audit.tool = 'project_transfer' and audit.account_id <> audit.organization_id::text)
         or (audit.tool in ('member_invite', 'member_invitation_cancel') and exists (
           select 1 from private.member_invitations invitation where invitation.id::text = audit.account_id
@@ -286,27 +286,56 @@ export async function saveOrganizationMember(input: {
 }
 
 export async function removeCompanyMember(actorUserId: string, organizationId: string, targetUserId: string): Promise<void> {
-  await db().begin(async sql => {
-    await sql`select id from public.organization_groups where id = ${organizationId} for update`;
-    const organization = await requireOrganizationAdmin(actorUserId, organizationId, sql);
-    const members = await sql<Array<{ userId: string; role: OrganizationRole }>>`select user_id, role
-      from public.organization_group_memberships where organization_group_id = ${organizationId}`;
-    const target = members.find(member => member.userId === targetUserId);
-    if (!target) throw new HttpError('Member not found.', 404);
-    if (organization.role !== 'owner' && ['owner', 'admin'].includes(target.role)) throw new HttpError('Only an owner can remove owners or admins.', 403);
-    if (target.role === 'owner' && members.filter(member => member.role === 'owner').length <= 1) throw new HttpError('The last organization owner cannot be removed.', 409);
+  await removeCompanyMembership(actorUserId, organizationId, targetUserId, 'admin');
+}
+
+export function leaveCompany(actorUserId: string, organizationId: string): Promise<string[]> {
+  // Self-service never takes an editable target user ID.
+  return removeCompanyMembership(actorUserId, organizationId, actorUserId, 'self');
+}
+
+async function removeCompanyMembership(actorUserId: string, organizationId: string, targetUserId: string, source: 'admin' | 'self'): Promise<string[]> {
+  return db().begin(async sql => {
+    // Serialize with invitations, role changes, project transfers and other departures.
+    const [organization] = await sql<Array<{ defaultProjectId: string }>>`
+      select default_project_id from public.organization_groups where id = ${organizationId} for update`;
+    const admin = source === 'admin' ? await requireOrganizationAdmin(actorUserId, organizationId, sql) : undefined;
+    const [target] = await sql<Array<{ role: OrganizationRole }>>`
+      select role from public.organization_group_memberships
+      where organization_group_id = ${organizationId} and user_id = ${targetUserId}`;
+    if (!organization || !target) throw new HttpError(source === 'self' ? 'You are not a member of this organization.' : 'Member not found.', 404);
+    if (admin && admin.role !== 'owner' && ['owner', 'admin'].includes(target.role)) throw new HttpError('Only an owner can remove owners or admins.', 403);
+    if (target.role === 'owner') {
+      const [otherOwner] = await sql`select 1 from public.organization_group_memberships
+        where organization_group_id = ${organizationId} and role = 'owner' and user_id <> ${targetUserId} limit 1`;
+      if (!otherOwner) throw new HttpError(source === 'self'
+        ? 'The last organization owner cannot leave. Add another owner first.'
+        : 'The last organization owner cannot be removed.', 409);
+    }
+    // Project-only consent and token exchanges lock the project row.
+    const projectIds = (await sql<Array<{ id: string }>>`
+      select id from public.organizations where organization_group_id = ${organizationId} order by id for no key update`).map(project => project.id);
+    // A grant can bundle several organizations. Revoke that grant's tokens
+    // rather than allowing access to return silently after a later rejoin.
+    const grantIds = (await sql<Array<{ id: string }>>`
+      select id from private.mcp_oauth_organization_grants
+      where user_id = ${targetUserId} and organization_group_ids @> array[${organizationId}::uuid]`).map(grant => grant.id);
+    const accessScope = sql`user_id = ${targetUserId} and (
+      organization_id = any(${projectIds}::uuid[]) or organization_group_id = ${organizationId}
+      or organization_grant_id = any(${grantIds}::uuid[]))`;
+
     await sql`update private.member_invitations set canceled_at = now() where organization_group_id = ${organizationId}
       and recipient_user_id = ${targetUserId} and canceled_at is null and accepted_at is null`;
     await sql`delete from public.organization_memberships where user_id = ${targetUserId}
-      and organization_id in (select id from public.organizations where organization_group_id = ${organizationId})`;
+      and organization_id = any(${projectIds}::uuid[])`;
     await sql`delete from public.organization_group_memberships where organization_group_id = ${organizationId} and user_id = ${targetUserId}`;
-    await sql`update private.mcp_oauth_access_tokens set revoked_at = now() where user_id = ${targetUserId}
-      and organization_id in (select id from public.organizations where organization_group_id = ${organizationId})`;
-    await sql`update private.mcp_oauth_refresh_tokens set revoked_at = now() where user_id = ${targetUserId}
-      and organization_id in (select id from public.organizations where organization_group_id = ${organizationId})`;
-    await sql`update private.mcp_oauth_authorization_codes set consumed_at = coalesce(consumed_at, now()) where user_id = ${targetUserId}
-      and organization_id in (select id from public.organizations where organization_group_id = ${organizationId})`;
+    await sql`update private.mcp_oauth_access_tokens set revoked_at = now() where ${accessScope} and revoked_at is null`;
+    await sql`update private.mcp_oauth_refresh_tokens set revoked_at = now() where ${accessScope} and revoked_at is null`;
+    await sql`update private.mcp_oauth_authorization_codes set consumed_at = now() where ${accessScope} and consumed_at is null`;
     await sql`insert into public.audit_events (organization_id, actor_user_id, event, provider, tool, account_id, summary)
-      values (${organization.defaultProjectId}, ${actorUserId}, 'member_removed', 'cloud', 'organization_member_remove', ${targetUserId}, 'Removed member and revoked project access')`;
+      values (${organization.defaultProjectId}, ${actorUserId}, 'member_removed', 'cloud',
+        ${source === 'self' ? 'organization_leave' : 'organization_member_remove'}, ${targetUserId},
+        ${source === 'self' ? 'Left organization and revoked project access' : 'Removed member and revoked project access'})`;
+    return projectIds;
   });
 }

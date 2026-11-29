@@ -39,7 +39,7 @@ export const requireDashboardTenant = cache(async (): Promise<DashboardTenant> =
   const projects = await listProjectAccess(auth.user.id);
   const selected = (await cookies()).get(PROJECT_COOKIE)?.value;
   const project = projects.find(project => project.id === selected) ?? projects[0];
-  if (!project) throw new Error('No project membership found for this account.');
+  if (!project) redirect('/workspaces/new');
   const memberships = await db()<Array<{
     organizationId: string;
     role: DashboardTenant['role'];
@@ -61,7 +61,9 @@ export const requireDashboardTenant = cache(async (): Promise<DashboardTenant> =
     limit 1
   `;
   const membership = memberships[0];
-  if (!membership) throw new Error('No organization membership found for this account.');
+  // Access may have changed since the switcher data was read. Select again
+  // with fresh membership data instead of showing the departed project.
+  if (!membership) redirect('/dashboard');
   return {
     userId: auth.user.id,
     userName: membership.userName?.trim() || auth.user.email?.split('@')[0] || 'Member',
