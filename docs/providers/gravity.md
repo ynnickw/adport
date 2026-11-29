@@ -36,7 +36,7 @@ login email; Adport never surfaces it.
 | `gravity_conversions` | read | Recent conversions (event type, value in cents, source, click- or view-through), to check that pixel or server tracking arrives; follows the cursor up to `limit` (max 500) |
 | `gravity_ads` | read | Ads within one selected ad group, including the native total and whether the group response is truncated when Gravity supplies that total |
 | `gravity_get_ad` | read | Fetch one generated or manual ad, including creative content and review status |
-| `gravity_pixels` | read | Sites with registered pixels, activation and installation check status |
+| `gravity_pixels` | read | Sites with registered pixels, activation and installation check status; `url` is null for a pixel Gravity lists without a site URL |
 | `gravity_conversion_stats` | read | Daily conversion counts and totals by event type over a date range or lookback |
 | `gravity_billing` | read | Total spend, billed, unbilled and credits in dollars |
 | `gravity_create_campaign` | guarded create | Draft by default; `active` is forced to paused by policy. Exactly one daily or total budget in micros (whole cents); a total budget needs `end_time`; a `conversions` objective needs `conversion_type`. Creates one generative ad group from a target `context` (optional negative context and brand name); optional schedule, countries, devices and English-only |

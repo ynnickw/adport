@@ -2,7 +2,7 @@ import { AdportError, defineTool, guardedWriteTool, type AnyToolDefinition } fro
 import { z } from 'zod';
 import {
   billingInputSchema, billingSchema, conversionPageSchema, createCampaignSchema, listAdGroupsSchema, listCampaignsSchema, listConversionsSchema,
-  adGroupSchema, adSchema, gravityId, conversionStatsInput, conversionStatsSchema, createAdGroupSchema, createAdSchema, createPixelSchema, getAdSchema, pixelSchema,
+  adGroupSchema, adSchema, gravityId, conversionStatsInput, conversionStatsSchema, createAdGroupSchema, createAdSchema, createPixelSchema, getAdSchema, listedPixelSchema,
   setAdGroupStatusSchema, setAdStatusSchema, setBudgetSchema, setCampaignStatusSchema,
 } from './schemas.js';
 import type { GravityProvider } from './provider.js';
@@ -63,7 +63,7 @@ export function gravityTools(provider: GravityProvider): AnyToolDefinition[] {
     defineTool({ name: 'gravity_pixels', namespace: 'gravity', description: 'List conversion pixels and their installation status. A null status means verification is pending or unavailable.',
       input: billingInputSchema, annotations: { readOnly: true }, handler: async input => {
         await provider.assertAccount(input.account_id);
-        return { items: await provider.api.get('pixels', z.array(pixelSchema)) };
+        return { items: await provider.api.get('pixels', z.array(listedPixelSchema)) };
       } }),
     defineTool({ name: 'gravity_conversion_stats', namespace: 'gravity', description: 'Read conversion totals by day and event type for a lookback or date range.',
       input: conversionStatsInput, annotations: { readOnly: true }, handler: async input => {

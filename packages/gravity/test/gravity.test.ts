@@ -173,6 +173,13 @@ describe('Gravity conversions and billing', () => {
     await expect(billing.handler({ account_id: 'abc-123' } as never, {} as never)).resolves.toMatchObject({ unbilled_dollars: 75.5 });
     await expect(billing.handler({ account_id: 'nope' } as never, {} as never)).rejects.toThrow(/does not match/);
   });
+  it('rejects a non-HTTP(S) URL from the pixel list', async () => {
+    const pixel = { pixel_id: 'pix-123', name: 'Shop', url: 'ftp://example.org', is_active: true, is_functional: null };
+    const { provider } = fixture([infoRoute, { path: 'pixels', reply: [pixel] }]);
+    const runtime = await createContext({ providerModules: [{ provider, tools: gravityTools(provider) }] });
+    await expect(runtime.registry.call('gravity_pixels', { account_id: info.advertiser_id }, runtime.ctx))
+      .rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
+  });
   it('reads only the selected group and reports the native ad count and truncation', async () => {
     const ad = { id: 'ad-1', ad_group_id: 'group-1', status: 'paused', headline: 'Test' };
     const group = { id: 'group-1', campaign_id: 'camp-456', name: 'Manual group', status: 'paused', ads: [ad], ads_total: 4 };
@@ -195,6 +202,11 @@ describe('Gravity conversions and billing', () => {
     const read = (name: string, fields: object) => runtime.registry.call(name, { account_id: info.advertiser_id, ...fields }, runtime.ctx);
     expect(await read('gravity_get_ad', { ad_id: ad.id })).toEqual(ad);
     expect(await read('gravity_pixels', {})).toEqual({ items: [pixel] });
+    const legacy = { pixel_id: 'pix-old', name: 'Untitled Pixel', is_active: true, is_functional: null };
+    const listed = fixture([infoRoute, { path: 'pixels', reply: [pixel, { ...legacy, url: null }, legacy] }]);
+    const listing = await createContext({ providerModules: [{ provider: listed.provider, tools: gravityTools(listed.provider) }] });
+    expect(await listing.registry.call('gravity_pixels', { account_id: info.advertiser_id }, listing.ctx))
+      .toEqual({ items: [pixel, { ...legacy, url: null }, { ...legacy, url: null }] });
     expect(await read('gravity_conversion_stats', { start_date: '2026-11-01', end_date: '2026-11-03', event_type: 'lead' })).toEqual(stats);
     expect(Object.fromEntries(calls.at(-1)!.url.searchParams)).toEqual({ start_date: '2026-11-01', end_date: '2026-11-03', event_type: 'lead' });
     await expect(read('gravity_conversion_stats', { days: 2, start_date: '2026-11-01' })).rejects.toThrow();
