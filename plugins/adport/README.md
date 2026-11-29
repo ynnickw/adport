@@ -12,7 +12,7 @@ Load this repository package directly:
 claude --plugin-dir ./plugins/adport
 ```
 
-Then run `claude plugin validate ./plugins/adport --strict` before publishing. Third-party public submissions use Anthropic's Console submission form and, after review, the `anthropics/claude-plugins-community` marketplace.
+Then run `claude plugin validate ./plugins/adport --profile directory --strict`. Validate and manage the listing in the [Claude Directory developer portal](https://claude.ai/directory/manage).
 
 ## Example prompts
 

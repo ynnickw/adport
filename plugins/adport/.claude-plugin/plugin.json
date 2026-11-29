@@ -1,6 +1,6 @@
 {
   "name": "adport",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "icon": "./assets/icon.svg",
   "description": "Safely analyze and manage paid media across connected advertising platforms.",
   "author": {
