@@ -154,7 +154,7 @@ export function buildProgram(io: ProgramIO = defaultIO): Command {
           })),
         ),
       );
-      if (result.truncated) io.err('(truncated — raise --limit for more rows)');
+      if (result.truncated) io.err('(truncated, raise --limit for more rows)');
     });
 
   program
@@ -426,9 +426,9 @@ export function buildProgram(io: ProgramIO = defaultIO): Command {
         }
         try {
           const accounts = await provider.listAccounts();
-          io.out(`${id}: OK — ${accounts.length} accessible account(s)`);
+          io.out(`${id}: OK, ${accounts.length} accessible account(s)`);
         } catch (err) {
-          io.err(`${id}: FAILED — ${err instanceof Error ? err.message : String(err)}`);
+          io.err(`${id}: FAILED: ${err instanceof Error ? err.message : String(err)}`);
           process.exitCode = 1;
         }
       }

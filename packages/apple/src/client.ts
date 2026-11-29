@@ -38,7 +38,7 @@ export class AppleAdsClient {
     if (this.accessToken && this.accessToken.expiresAt > Date.now()) {
       return this.accessToken.token;
     }
-    // Mint a fresh short-lived client secret per request — no stored client-secret rotation.
+    // Mint a fresh short-lived client secret per request to avoid storing and rotating a client secret.
     const clientSecret = createClientSecret(this.credentials);
     const tokenParams = new URLSearchParams(this.credentials.refreshToken
       ? {
@@ -119,6 +119,6 @@ export function formatAppleError(status: number, raw: string): string {
     error.code || error.message ? `${error.code ?? '?'}: ${error.message ?? ''}` : undefined,
     ...(error.details ?? []).map((detail) => `${detail.code ?? '?'}: ${detail.message ?? ''}`),
   ].filter((line): line is string => Boolean(line));
-  const hint = status === 401 ? '\n  Token or ad-account access problem — check credentials and account roles.' : '';
+  const hint = status === 401 ? '\n  Token or ad-account access problem. Check credentials and account roles.' : '';
   return lines.length > 0 ? `${head}\n  ${lines.join('\n  ')}${hint}` : `${head}${hint}`;
 }

@@ -33,7 +33,7 @@ export async function connectReddit(input: { openBrowser: boolean; conversions?:
       `Honest User-Agent${existing?.data.user_agent ? ' (Enter to reuse stored)' : ' (e.g. desktop:dev.adport.local:v0.5.2 (by /u/yourname))'}: `,
     )).trim() || existing?.data.user_agent || '';
     if (!clientId || !clientSecret || !userAgent) {
-      input.io.err('Missing app id, app secret, or User-Agent — aborting.');
+      input.io.err('Missing app id, app secret, or User-Agent. Aborting.');
       process.exitCode = 1;
       return;
     }

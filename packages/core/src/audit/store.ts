@@ -11,7 +11,7 @@ export interface FindingsRepository {
 }
 
 /**
- * Findings persist on disk with their approval lifecycle — the durable side of
+ * Findings persist on disk with their approval lifecycle, the durable side of
  * the recommendation harness: a recommendation can wait for a human decision
  * across restarts, indefinitely, at zero cost.
  */

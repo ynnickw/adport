@@ -158,7 +158,7 @@ export function metaTools(provider: MetaAdsProvider): AnyToolDefinition[] {
           .int()
           .positive()
           .optional()
-          .describe('Minor currency units (cents for EUR/USD) — campaign-level CBO budget'),
+          .describe('Minor currency units (cents for EUR/USD) for a campaign-level CBO budget'),
         is_adset_budget_sharing_enabled: z
           .boolean()
           .optional()
@@ -191,7 +191,7 @@ export function metaTools(provider: MetaAdsProvider): AnyToolDefinition[] {
       name: 'meta_set_budget',
       namespace: 'meta',
       description:
-        'Change the daily budget of a Meta campaign (CBO) or ad set — pass the object id that owns the budget. ' +
+        'Change the daily budget of a Meta campaign (CBO) or ad set. Pass the object id that owns the budget. ' +
         'The preview shows the current value and fails clearly when the object has no daily budget.',
       provider: 'meta',
       kind: 'update',

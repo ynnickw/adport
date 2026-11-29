@@ -338,7 +338,7 @@ export class GoogleAdsProvider implements AdProvider {
 
   async previewWrite(op: WriteOperation, guard: WriteGuard): Promise<WritePreview> {
     const plan = await this.plan(op, guard);
-    await plan.execute(true); // server-side dry run — throws on invalid operations
+    await plan.execute(true); // server-side dry run that throws on invalid operations
     return {
       summary: plan.summary,
       changes: plan.changes,
@@ -606,7 +606,7 @@ export class GoogleAdsProvider implements AdProvider {
       `~ campaign_budget ${current.budgetResource} amount ${current.budgetMicros} → ${payload.daily_budget_micros}`,
     ];
     if (current.budgetShared) {
-      changes.push('! this budget is SHARED — the change affects every campaign using it');
+      changes.push('! this budget is SHARED. The change affects every campaign using it');
     }
     return {
       summary: `Change "${current.name}" daily budget ${current.budgetMicros} → ${payload.daily_budget_micros} micros`,
@@ -653,7 +653,7 @@ export class GoogleAdsProvider implements AdProvider {
     if (payload.cpc_bid_micros) create.cpcBidMicros = String(payload.cpc_bid_micros);
     return {
       summary: `Create ad group "${payload.name}" in campaign "${campaign.name}"`,
-      changes: [`+ ad_group "${payload.name}" in campaign ${payload.campaign_id} (ENABLED — inherits campaign state)`],
+      changes: [`+ ad_group "${payload.name}" in campaign ${payload.campaign_id} (ENABLED, inherits campaign state)`],
       coercions: [],
       budgetDeltas: [],
       execute: async (validateOnly) => {
@@ -899,7 +899,7 @@ export class GoogleAdsProvider implements AdProvider {
           'Use google_set_bidding_strategy to switch strategy (e.g. MAXIMIZE_CLICKS supports a ceiling).',
       );
     }
-    // Note: bid ceilings are deliberately NOT reported as budgetDeltas — the
+    // Note: bid ceilings are deliberately NOT reported as budgetDeltas because the
     // budget-delta policy cap targets budgets; bid tuning routinely moves >25%.
     return {
       summary:

@@ -21,10 +21,10 @@ export function CampaignTable({ rows, includeImpressions = false, responsive = f
     {rows.map(row => <tr key={`${row.provider}:${row.accountId}:${row.entity.id}`}>
       <DataCell label="Campaign" className="campaign-name"><strong>{row.entity.name || row.entity.id}</strong><div className="cell-sub">{accountPrefix}{row.accountId}</div></DataCell>
       <DataCell label="Platform" className="campaign-platform"><Provider name={row.provider} /></DataCell>
-      <DataCell label="Status" className="campaign-status">{row.entity.status ? <span className={`status ${/paused|disabled|removed/i.test(row.entity.status) ? 'neutral' : ''}`}>{row.entity.status}</span> : '—'}</DataCell>
+      <DataCell label="Status" className="campaign-status">{row.entity.status ? <span className={`status ${/paused|disabled|removed/i.test(row.entity.status) ? 'neutral' : ''}`}>{row.entity.status}</span> : 'N/A'}</DataCell>
       {displayed.map(({ key, label }) => {
         const value = row.metrics[key];
-        return <DataCell key={key} label={label} numeric>{value == null ? '—'
+        return <DataCell key={key} label={label} numeric>{value == null ? 'N/A'
           : key === 'spend' ? row.currency ? formatMoney(value, row.currency) : <span>{formatNumber(value)}<span className="cell-sub">Currency unavailable</span></span>
           : key === 'roas' ? `${formatNumber(value)}×` : formatNumber(value)}</DataCell>;
       })}

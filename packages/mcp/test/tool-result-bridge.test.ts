@@ -44,7 +44,7 @@ describe('forwarded MCP tool results', () => {
     expect(report?.querySelector('[data-report-chart]')?.textContent).toContain('€21.65');
     const overview = report?.querySelector('[aria-label="Returned row metrics"]');
     expect(overview?.textContent).toBe('Spend · Brand search€21.65Taps63Installs12');
-    expect([...report!.querySelectorAll('.record-row dd')].map(cell => cell.textContent)).toEqual(['€21.65', '63', '12', '—']);
+    expect([...report!.querySelectorAll('.record-row dd')].map(cell => cell.textContent)).toEqual(['€21.65', '63', '12', 'N/A']);
     expect(report?.querySelector('.apple-report-total')).toBeNull();
     const details = report!.querySelector('details')!;
     expect(JSON.parse(details.querySelector('pre')!.textContent!)).toEqual(apple);

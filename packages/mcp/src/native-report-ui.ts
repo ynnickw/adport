@@ -45,19 +45,19 @@ export const NATIVE_REPORT_UI_SCRIPT = String.raw`
     function nativeReportMetric(key,value,provider,currency,moneyFields=[],percentFields=[],durationFields=[]) {
       if(key==='costInUsd')currency='USD';
       const lower=key.toLowerCase(),decimal=nativeReportDecimal(value);
-      if(value===null||value===undefined||value===''||value==='-'||value==='--')return '—';
+      if(value===null||value===undefined||value===''||value==='-'||value==='--')return 'N/A';
       if(provider==='spotify'&&decimal==='-5')return 'Suppressed';
       if(nativeReportRatio(key,provider,percentFields)&&decimal!==null)return new Intl.NumberFormat(state.host.locale||'en',{style:'percent',maximumFractionDigits:2}).format(Number(decimal));
       if(durationFields.includes(key)&&decimal!==null)return nativeReportDuration(Number(decimal));
       const moneyField=nativeReportMoneyField(key,provider,moneyFields);
       if(moneyField) {
-        if(decimal===null)return '—';
+        if(decimal===null)return 'N/A';
         const scale=nativeReportScale(key,provider);
         const amount=nativeReportDecimal(value,scale);
         // Decimal shifting is exact even for provider counts/amounts beyond 2^53.
         return amount+' '+(currency||'account units');
       }
-      return typeof value==='string'||typeof value==='number'||typeof value==='boolean'?String(value):'—';
+      return typeof value==='string'||typeof value==='number'||typeof value==='boolean'?String(value):'N/A';
     }
     function nativeReportDuration(seconds) {
       const total=Math.round(Math.abs(seconds)),h=Math.floor(total/3600),m=Math.floor(total%3600/60),s=total%60;
@@ -94,7 +94,7 @@ export const NATIVE_REPORT_UI_SCRIPT = String.raw`
       const ignored=new Set([...names,...ids,...dimensionKeys,'currency','account_currency','currency_code','entity_type','status','entity_status','report_type','FileUrlExpiryTimeUtc','file_available','timezone']);
       let fields=provider==='spotify'?arr(row.stats).filter(stat=>typeof stat?.field_type==='string').map(stat=>[stat.field_type,stat.field_value]):Object.entries(metrics).filter(([key,value])=>!ignored.has(key)&&!/(?:_id$|Id$|hash|token|secret|url|password)/i.test(key)&&!object(value)&&!Array.isArray(value));
       if(meta.tool==='apple_impression_share'&&(Object.hasOwn(row,'lowImpressionShare')||Object.hasOwn(row,'highImpressionShare'))) {
-        const bound=value=>typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=1?new Intl.NumberFormat(state.host.locale||'en',{style:'percent',maximumFractionDigits:2}).format(value):'—';
+        const bound=value=>typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=1?new Intl.NumberFormat(state.host.locale||'en',{style:'percent',maximumFractionDigits:2}).format(value):'N/A';
         const low=bound(row.lowImpressionShare),high=bound(row.highImpressionShare);
         fields=fields.filter(([key])=>!['lowImpressionShare','highImpressionShare'].includes(key));
         fields.unshift(['Impression share',low===high?low:low+'–'+high]);

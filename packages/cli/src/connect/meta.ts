@@ -20,11 +20,11 @@ export async function connectMeta({ io }: ConnectMetaOptions): Promise<void> {
     io.out('Connecting Meta Ads. One-time setup (~20-30 min, no review for your own accounts):');
     io.out('  1. Create a Business-type app (dev mode is fine): https://developers.facebook.com/apps/');
     io.out('     Add the "Marketing API" product to it.');
-    io.out('  2. RECOMMENDED token — system user (never expires):');
+    io.out('  2. RECOMMENDED system-user token (never expires):');
     io.out('     Business Settings → Users → System users → Add → generate token');
     io.out('     with ads_read + ads_management, and assign your ad account(s) to it.');
     io.out('     https://business.facebook.com/settings/system-users');
-    io.out('  3. Alternative — a user token from Graph API Explorer (expires after ~60 days');
+    io.out('  3. Alternative token from Graph API Explorer (expires after ~60 days');
     io.out('     when extended; adport will warn you, but system-user tokens avoid this).');
     io.out('  Meta App Review/business verification can be required for assets owned by');
     io.out('  other businesses; your local Adport installation does not bypass that.');
@@ -32,11 +32,11 @@ export async function connectMeta({ io }: ConnectMetaOptions): Promise<void> {
 
     const accessToken = (await rl.question('Paste your access token: ')).trim();
     if (!accessToken) {
-      io.err('No token provided — aborting.');
+      io.err('No token provided. Aborting.');
       process.exitCode = 1;
       return;
     }
-    const appId = (await rl.question('App id (optional, enables token-expiry checks — Enter to skip): ')).trim();
+    const appId = (await rl.question('App id (optional, enables token-expiry checks). Press Enter to skip: ')).trim();
     const appSecret = appId
       ? (await rl.question('App secret (optional, stored locally with mode 0600): ')).trim()
       : '';
@@ -74,10 +74,10 @@ export async function connectMeta({ io }: ConnectMetaOptions): Promise<void> {
       io.out(
         days > 0
           ? `⚠ This token expires in ~${days} days. Switch to a system-user token to avoid silent breakage.`
-          : '⚠ This token is expired or expiring — generate a system-user token.',
+          : '⚠ This token is expired or expiring. Generate a system-user token.',
       );
     } else if (debug) {
-      io.out('Token has no expiry (system-user token) — ideal.');
+      io.out('Token has no expiry (system-user token).');
     }
     io.out('');
     io.out('Try:  adport accounts   ·   adport report --provider meta   ·   adport mcp');

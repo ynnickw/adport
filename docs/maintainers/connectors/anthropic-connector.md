@@ -1,8 +1,8 @@
-# Anthropic connector directory submission — Adport
+# Anthropic connector directory submission for Adport
 
 This file is the copy-and-checklist source for the Claude Connector Directory submission. Keep reviewer credentials and customer data out of the repository.
 
-**Submission hold — production only:** Follow the [production release gate](production-readiness.md).
+**Submission hold (production only):** Follow the [production release gate](production-readiness.md).
 Synthetic tests/media below are historical regression evidence, not final
 native-provider acceptance. Do not list demo tools as the production connector.
 

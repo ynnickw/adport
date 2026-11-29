@@ -16,10 +16,10 @@ const SANDBOX_BASE = 'https://sandbox-ads.tiktok.com/open_api';
 
 /** Business-error codes worth a targeted hint. */
 const CODE_HINTS: Record<number, string> = {
-  40105: 'The access token is invalid — re-run `adport connect tiktok`.',
-  40102: 'The access token expired or was revoked — re-run `adport connect tiktok`.',
-  40100: 'Rate limited (app level) — back off and retry.',
-  40133: 'Rate limited (advertiser level) — back off and retry.',
+  40105: 'The access token is invalid. Run `adport connect tiktok`.',
+  40102: 'The access token expired or was revoked. Run `adport connect tiktok`.',
+  40100: 'Rate limited (app level). Back off and retry.',
+  40133: 'Rate limited (advertiser level). Back off and retry.',
 };
 
 /**

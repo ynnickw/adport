@@ -1,7 +1,7 @@
 {
   "name": "@adport/provider-reddit",
   "version": "0.17.0",
-  "description": "Reddit Ads provider for adport — Reddit Ads API v3",
+  "description": "Reddit Ads provider for adport using Reddit Ads API v3",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",

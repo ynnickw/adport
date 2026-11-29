@@ -143,7 +143,7 @@ export function auditTools(): AnyToolDefinition[] {
         if (!finding.proposedAction) {
           throw new AdportError(
             'INVALID_INPUT',
-            `Finding ${input.finding_id} has no proposed action — it needs human judgment (${finding.recommendation})`,
+            `Finding ${input.finding_id} has no proposed action. It needs human judgment (${finding.recommendation})`,
           );
         }
         const result = (await ctx.registry.call(

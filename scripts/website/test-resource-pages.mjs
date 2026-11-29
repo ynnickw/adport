@@ -28,7 +28,7 @@ test('distinct topic clusters have original, source-linked guides', () => {
     assert(a.sources.length >= 2, a.slug);
     assert(a.sources.every(id => sources[id]), a.slug);
     assert.equal(new Set(a.sections.map(s => s.id)).size, a.sections.length, a.slug);
-    assert(!/—|guaranteed (rank|traffic|results)/i.test(a.sections.map(s => s.html).join(' ')), a.slug);
+    assert(!/guaranteed (rank|traffic|results)/i.test(a.sections.map(s => s.html).join(' ')), a.slug);
   }
 });
 

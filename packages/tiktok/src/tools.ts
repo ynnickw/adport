@@ -87,7 +87,7 @@ export function tiktokTools(provider: TikTokAdsProvider, options: { catalogAcces
       namespace: 'tiktok',
       description:
         'Create a TikTok campaign. Budget is a float in whole account-currency units (min ~20 USD-equivalent for ' +
-        'DAY/TOTAL modes). TikTok has no server-side dry run — the preview is a client-side diff.',
+        'DAY/TOTAL modes). TikTok has no server-side dry run. The preview is a client-side diff.',
       provider: 'tiktok',
       kind: 'create',
       payload: z.object({

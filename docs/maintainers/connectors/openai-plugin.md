@@ -1,8 +1,8 @@
-# OpenAI plugin submission — Adport
+# OpenAI plugin submission for Adport
 
 This file is the copy-and-checklist source for the OpenAI Apps Management submission. Do not place reviewer credentials, access tokens, or customer data in this repository.
 
-**Submission hold — production only:** The owner requires real, production-ready
+**Submission hold (production only):** The owner requires real, production-ready
 provider workflows. The saved portal draft now contains native tools and no
 demo tools after PR #65 and a real-owner rescan. Follow the
 [production release gate](production-readiness.md) before submission: that scan

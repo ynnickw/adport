@@ -93,7 +93,7 @@ export class TikTokAdsProvider implements AdProvider {
   }
 
   capabilities(): ProviderCapabilities {
-    // No server-side dry run in the Marketing API — previews are client-side diffs.
+    // No server-side dry run in the Marketing API. Previews are client-side diffs.
     return { serverDryRun: false };
   }
 
@@ -253,7 +253,7 @@ export class TikTokAdsProvider implements AdProvider {
 
   async previewWrite(op: WriteOperation, guard: WriteGuard): Promise<WritePreview> {
     const plan = await this.plan(op, guard);
-    // No validate_only equivalent — the preview is a client-side diff from live lookups.
+    // No validate_only equivalent. The preview is a client-side diff from live lookups.
     const { execute: _execute, ...preview } = plan;
     return { ...preview, serverValidated: false };
   }

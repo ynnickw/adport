@@ -63,7 +63,7 @@ export class LinkedInMediaService {
     const result = await this.page(account, input.start, input.count, input.library_status);
     return { items: result.items.map(v => ({ ...v, library_snapshot_hash: libraryHash(v) })), truncated: result.next, ...(result.next ? { next_start: input.start + result.items.length } : {}), creatives: result.items.map(v => {
       const library = v.mediaLibraryMetadata!, video = v.status === 'AVAILABLE' ? safeMediaUrl(v.downloadUrl) : undefined, thumbnail = safeMediaUrl(v.thumbnail);
-      return { id: v.id, provider: 'linkedin', account_id: account, name: library.assetName, type: 'VIDEO_ASSET', status: v.status, headlines: [], descriptions: [`Media library: ${library.mediaLibraryStatus}; processing: ${v.status}${typeof v.processingFailureReason === 'string' ? ` — ${v.processingFailureReason}` : ''}`], landing_urls: [], media: video ? [{ type: 'video', url: video, ...(thumbnail ? { poster_url: thumbnail } : {}) }] : thumbnail ? [{ type: 'image', url: thumbnail }] : [] };
+      return { id: v.id, provider: 'linkedin', account_id: account, name: library.assetName, type: 'VIDEO_ASSET', status: v.status, headlines: [], descriptions: [`Media library: ${library.mediaLibraryStatus}; processing: ${v.status}${typeof v.processingFailureReason === 'string' ? `: ${v.processingFailureReason}` : ''}`], landing_urls: [], media: video ? [{ type: 'video', url: video, ...(thumbnail ? { poster_url: thumbnail } : {}) }] : thumbnail ? [{ type: 'image', url: thumbnail }] : [] };
     }) };
   }
   async document(account: string, resource: string) {

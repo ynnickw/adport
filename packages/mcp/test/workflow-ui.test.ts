@@ -151,7 +151,7 @@ describe('specialized read widgets', () => {
     ] }, 'google');
     try {
       const bids = [...fixture.document.querySelectorAll('.planning-table tbody tr')].map(row => row.querySelectorAll('td')[2]?.textContent);
-      expect(bids).toEqual([range, high, low, '—']);
+      expect(bids).toEqual([range, high, low, 'N/A']);
       const warnings = [...fixture.document.querySelectorAll('.notice')].filter(note => note.textContent?.includes('Account currency unavailable'));
       expect(warnings).toHaveLength(currency ? 0 : 1);
       expect(fixture.document.querySelector('.planning-table')?.textContent).not.toContain('account units');
@@ -185,7 +185,7 @@ describe('specialized read widgets', () => {
     ] }, undefined, 'report');
     try {
       expect(fixture.document.querySelector('.notice')?.textContent).toContain('only the returned rows');
-      expect(fixture.document.querySelector('.workflow-table tbody tr')?.textContent).toContain('BrandGoogle Ads—$5.0010—');
+      expect(fixture.document.querySelector('.workflow-table tbody tr')?.textContent).toContain('BrandGoogle AdsN/A$5.0010N/A');
     } finally { fixture.close(); }
   });
 });

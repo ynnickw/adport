@@ -1,4 +1,4 @@
-# Pinterest Ads — local connection
+# Pinterest Ads local connection
 
 Register your own app at [Pinterest Developers](https://developers.pinterest.com/apps/). Trial access is intended for testing; obtain Standard access before onboarding external users. Adport does not bundle a shared client secret or bypass Pinterest review.
 

@@ -3,7 +3,7 @@ import { AdportError } from '@adport/core';
 export interface MetaCredentials {
   /** Long-lived user token or (preferred) a system-user token. */
   accessToken: string;
-  /** Optional app id+secret — enables token expiry checks via /debug_token. */
+  /** Optional app id and secret for token expiry checks via /debug_token. */
   appId?: string;
   appSecret?: string;
 }
@@ -178,7 +178,7 @@ export function formatMetaError(status: number, raw: string): string {
   if (error.error_subcode) parts.push(`subcode ${error.error_subcode}`);
   let message = `${parts.join(', ')}): ${error.message ?? 'request failed'}`;
   if (error.error_user_msg) message += `\n  ${error.error_user_title ? `${error.error_user_title}: ` : ''}${error.error_user_msg}`;
-  if (error.code === 190) message += '\n  The access token is invalid or expired — re-run `adport connect meta`.';
+  if (error.code === 190) message += '\n  The access token is invalid or expired. Run `adport connect meta`.';
   if (error.fbtrace_id) message += ` [fbtrace_id: ${error.fbtrace_id}]`;
   return message;
 }

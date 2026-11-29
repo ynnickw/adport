@@ -83,7 +83,7 @@ export const REPORT_CHART_SCRIPT = String.raw`
       if(!key)return {html:'<p class="operation-note">No chartable metrics were returned.</p>',mount:()=>{}};
       const field=all.flatMap(row=>row.fields).find(field=>field.key===key),groups=new Map();
       const seriesPoints=arr(options.periods).length?options.periods:records;
-      const points=seriesPoints.map(row=>{const metric=row.fields.find(field=>field.key===key);return {...row,...metric,value:metric?.value??null,display:metric?.display||'—',unit:metric?.unit||field?.unit||''};});
+      const points=seriesPoints.map(row=>{const metric=row.fields.find(field=>field.key===key);return {...row,...metric,value:metric?.value??null,display:metric?.display||'N/A',unit:metric?.unit||field?.unit||''};});
       for(const point of points){const unit=point.unit||'';if(!groups.has(unit))groups.set(unit,[]);groups.get(unit).push(point);}
       const models=[...groups.entries()].slice(0,4).map(([unit,returned])=>{
         const points=returned.slice(0,366);

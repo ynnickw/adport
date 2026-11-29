@@ -1,4 +1,4 @@
-# LinkedIn Ads — local connection
+# LinkedIn Ads local connection
 
 Use your own [LinkedIn developer app](https://www.linkedin.com/developers/apps) with Advertising API approval and an authorized ad-account member. App creation requires association with a real LinkedIn Company Page; a member profile is not a substitute.
 

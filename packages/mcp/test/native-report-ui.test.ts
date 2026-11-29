@@ -129,7 +129,7 @@ describe('native report renderers', () => {
     try {
       expect(document.querySelector('h2')?.textContent).toContain('postback sequence index');
       expect([...document.querySelectorAll('.report-bar-label span')].map(node => node.textContent)).toEqual(['1','0','2']);
-      expect([...document.querySelectorAll('.report-bar-label strong')].map(node => node.textContent)).toEqual(['<0.01','0.00','—']);
+      expect([...document.querySelectorAll('.report-bar-label strong')].map(node => node.textContent)).toEqual(['<0.01','0.00','N/A']);
       expect(document.querySelector('main')?.textContent?.match(/Currency unavailable/g)).toHaveLength(1);
       expect(document.querySelector('.report-chart')?.textContent).not.toMatch(/account units|[$€]/i);
     } finally { dom.window.close(); }

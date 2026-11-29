@@ -37,8 +37,8 @@ describe('native Apple report presentation', () => {
     try {
       const rows = document.querySelectorAll('[data-apple-report] .record-list > .record-row');
       expect(rows[0]?.querySelectorAll('dd')?.length).toBe(4);
-      expect([...rows[0]!.querySelectorAll('dd')].map(el => el.textContent)).toEqual(['—', '—', '—', '—']);
-      expect([...rows[1]!.querySelectorAll('dd')].map(el => el.textContent)).toEqual(['€0.00', '0', '0', '—']);
+      expect([...rows[0]!.querySelectorAll('dd')].map(el => el.textContent)).toEqual(['N/A', 'N/A', 'N/A', 'N/A']);
+      expect([...rows[1]!.querySelectorAll('dd')].map(el => el.textContent)).toEqual(['€0.00', '0', '0', 'N/A']);
       expect(document.querySelector('.apple-report-total')).toBeNull();
     } finally { dom.window.close(); }
   });

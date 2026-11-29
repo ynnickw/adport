@@ -17,7 +17,7 @@ const content = z.discriminatedUnion('extension_type', [
 ]);
 const fields: Record<string, string> = { text: 'Text', display_text: 'DisplayText', final_urls: 'FinalUrls', description1: 'Description1', description2: 'Description2', header: 'Header', values: 'Values', alternative_text: 'AlternativeText', image_ids: 'ImageMediaIds', description: 'Description' };
 const labels: Record<string, string> = { Text: 'Callout text', DisplayText: 'Link text', FinalUrls: 'Landing pages', Description1: 'Description 1', Description2: 'Description 2', Header: 'Localized header', Values: 'Snippet values', AlternativeText: 'Alternative text', ImageMediaIds: 'Source images', Description: 'Internal description' };
-const reviewValue = (value: unknown): string => value === null || value === undefined ? '—' : typeof value === 'string' ? value : JSON.stringify(value);
+const reviewValue = (value: unknown): string => value === null || value === undefined ? 'N/A' : typeof value === 'string' ? value : JSON.stringify(value);
 const reference = z.object({ extension_id: id, extension_type: extensionType });
 const versioned = reference.extend({ expected_version: z.number().int().positive() });
 const update = versioned.extend({

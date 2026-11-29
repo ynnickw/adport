@@ -103,7 +103,7 @@ export async function connectGoogle({ openBrowser, dataManager = false, io }: Co
       }
 
       if (!clientId || !clientSecret) {
-        io.err('Missing OAuth client credentials — aborting.');
+        io.err('Missing OAuth client credentials. Aborting.');
         process.exitCode = 1;
         return;
       }
@@ -180,7 +180,7 @@ async function verifyAndSave(creds: GoogleCredentials, store: CredentialStore, i
   printLocalConnectionSaved(io);
   io.out('');
   io.out('If this token expires again in ~7 days: your OAuth consent screen is in "Testing"');
-  io.out('status — set it to "In production" at console.cloud.google.com/apis/credentials/consent');
+  io.out('status. Set it to "In production" at console.cloud.google.com/apis/credentials/consent');
   io.out('(no verification needed for your own use; refresh tokens then stop expiring weekly).');
   io.out('');
   io.out('Try:  adport accounts   ·   adport report --provider google   ·   adport mcp');
@@ -206,7 +206,7 @@ async function tryImportGoogleAdsYaml(
     const clientSecret = str(parsed?.client_secret);
     const refreshToken = str(parsed?.refresh_token);
     if (!clientId || !clientSecret || !refreshToken) continue;
-    const answer = (await rl.question(`Found ${candidate} — import it? [Y/n] `)).trim().toLowerCase();
+    const answer = (await rl.question(`Found ${candidate}. Import it? [Y/n] `)).trim().toLowerCase();
     if (answer === 'n' || answer === 'no') continue;
     io.out(`Importing credentials from ${candidate}.`);
     return {

@@ -11,7 +11,7 @@ const sizeLabel = (bytes: number) => bytes >= 1024 * 1024 ? `${(bytes / (1024 * 
 
 function mediaCreative(asset: MediaAsset): Creative {
   const ready = asset.status === undefined || asset.status === 'READY';
-  const preview = creativeSchema.shape.media.safeParse(ready && asset.preview_cover_url && asset.preview_url ? [{ type: 'image', url: asset.preview_cover_url, open_url: asset.preview_url, alt: asset.name + ' — first page' }] : ready && asset.preview_url && /^(image|video|audio)\//.test(asset.content_type) ? [{ type: asset.content_type.startsWith('image/') ? 'image' : asset.content_type.startsWith('video/') ? 'video' : 'audio', url: asset.preview_url, alt: asset.name }] : []);
+  const preview = creativeSchema.shape.media.safeParse(ready && asset.preview_cover_url && asset.preview_url ? [{ type: 'image', url: asset.preview_cover_url, open_url: asset.preview_url, alt: asset.name + ' (first page)' }] : ready && asset.preview_url && /^(image|video|audio)\//.test(asset.content_type) ? [{ type: asset.content_type.startsWith('image/') ? 'image' : asset.content_type.startsWith('video/') ? 'video' : 'audio', url: asset.preview_url, alt: asset.name }] : []);
   return {
     id: asset.id, name: asset.name, provider: 'media', account_id: '', type: asset.content_type, ...(asset.status ? { status: asset.status } : {}),
     headlines: [], descriptions: [`${sizeLabel(asset.byte_length)}${asset.width && asset.height ? ` · ${asset.width} × ${asset.height}` : ''}`, ...(asset.tags?.length ? [`Tags: ${asset.tags.join(', ')}`] : []), ...(asset.platforms?.length ? [`Platforms: ${asset.platforms.join(', ')}`] : [])], landing_urls: [], actions: [],

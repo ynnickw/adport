@@ -108,7 +108,7 @@ export function ProviderAccountPicker({ organizationId, selectionId, provider, a
             ? <><strong>{account.name.slice('sc-domain:'.length)}</strong><div className="cell-sub">Domain property</div></>
             : <><strong>{account.name}</strong>{account.id !== account.name ? <div className="cell-sub">{account.id}</div> : null}</>}
         </DataCell>
-        {showCurrency ? <DataCell label="Currency">{account.currency ?? '—'}</DataCell> : null}<DataCell label="Platform status"><span className="status neutral">{account.status ?? 'available'}</span></DataCell>
+        {showCurrency ? <DataCell label="Currency">{account.currency ?? 'N/A'}</DataCell> : null}<DataCell label="Platform status"><span className="status neutral">{account.status ?? 'available'}</span></DataCell>
       </tr>)}
     </DataTable> : <div className="empty"><h3>{accounts.length ? `No matching ${resource}` : `No ${resource} returned`}</h3><p>{accounts.length ? 'Try another name or ID.' : `This connection returned no ${resource}. Continue without adding any, or reconnect later.`}</p></div>}
     {provider === 'meta' && pages !== undefined ? <section aria-labelledby="meta-pages-heading">
@@ -118,7 +118,7 @@ export function ProviderAccountPicker({ organizationId, selectionId, provider, a
         {pages.map(page => <tr key={page.id}>
           <DataCell label="Allow"><Checkbox aria-label={`Allow Page ${page.name} (${page.id})`} checked={selectedPages.has(page.id)} disabled={pending}
             onChange={event => { const checked = event.target.checked; setSelectedPages(current => { const next = new Set(current); if (checked) next.add(page.id); else next.delete(page.id); return next; }); }} /></DataCell>
-          <DataCell label="Page"><strong>{page.name}</strong><div className="cell-sub">{page.id}</div></DataCell><DataCell label="Category">{page.category ?? '—'}</DataCell>
+          <DataCell label="Page"><strong>{page.name}</strong><div className="cell-sub">{page.id}</div></DataCell><DataCell label="Category">{page.category ?? 'N/A'}</DataCell>
         </tr>)}
       </DataTable> : <p className="inline-note" style={{ padding: '0 1.5rem' }}>Meta returned no Pages. To grant a Page, re-authorize Meta and use Edit settings in Facebook to review Page access.</p>}
     </section> : null}

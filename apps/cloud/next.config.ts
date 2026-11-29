@@ -24,6 +24,8 @@ export function buildContentSecurityPolicy(supabaseOrigin: string, allowOAuthRed
 }
 
 const config: NextConfig = {
+  // Keep our checked-in Next.js guidance instead of regenerating its punctuation.
+  agentRules: false,
   output: process.env.VERCEL ? undefined : 'standalone',
   outputFileTracingRoot: path.join(import.meta.dirname, '../..'),
   outputFileTracingIncludes: {

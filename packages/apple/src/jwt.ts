@@ -3,7 +3,7 @@ import { createPrivateKey, sign } from 'node:crypto';
 export interface ClientSecretInput {
   /** SEARCHADS.<uuid> */
   clientId: string;
-  /** SEARCHADS.<uuid> — equals clientId for self-managed orgs. */
+  /** SEARCHADS.<uuid> equals clientId for self-managed orgs. */
   teamId: string;
   /** keyId of the public key uploaded in the Apple Ads UI. */
   keyId: string;

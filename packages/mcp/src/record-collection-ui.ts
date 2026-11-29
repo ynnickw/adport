@@ -140,7 +140,7 @@ export const RECORD_COLLECTION_UI = String.raw`
         const currency = recordCurrency(currencyPaths.map(path => cells.get(path)),meta);
         return '<tr role="row">' + paths.map((path,i) => {
           const value = cells.get(path);
-          return workflowCell(headers[i], value == null || value === '' ? '—' : recordValue(value,path,currency,scales[i]), i === 0);
+          return workflowCell(headers[i], value == null || value === '' ? 'N/A' : recordValue(value,path,currency,scales[i]), i === 0);
         }).join('') + '</tr>';
       });
       return '<div class="collection-scroll" role="region" aria-label="Returned records" tabindex="0"><table class="workflow-table' +

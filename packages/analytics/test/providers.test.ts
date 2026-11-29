@@ -15,7 +15,7 @@ afterEach(() => vi.restoreAllMocks());
 describe('read-only analytics providers', () => {
   it('discovers GA4 properties, follows account pages and caches the OAuth token', async () => {
     const { client, fetchMock } = setup({ accountSummaries: [{ displayName: 'Company', propertySummaries: [{ property: 'properties/123', displayName: 'Website' }] }], nextPageToken: 'next' }, { accountSummaries: [] });
-    expect(await new Ga4Provider(client).listAccounts()).toEqual([{ provider: 'ga4', id: '123', name: 'Website — Company' }]);
+    expect(await new Ga4Provider(client).listAccounts()).toEqual([{ provider: 'ga4', id: '123', name: 'Website / Company' }]);
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(url).toBe('https://oauth2.googleapis.com/token'); expect(init.redirect).toBe('error');
     expect(new URLSearchParams(init.body as URLSearchParams).get('refresh_token')).toBe('refresh');

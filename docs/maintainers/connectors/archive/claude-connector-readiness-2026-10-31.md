@@ -1,4 +1,4 @@
-# Claude connector readiness — 2026-10-31
+# Claude connector readiness (2026-10-31)
 
 ## Verified
 

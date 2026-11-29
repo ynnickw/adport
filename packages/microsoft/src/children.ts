@@ -16,7 +16,7 @@ export class MicrosoftChildService {
   private async request(account: string, path: string, body: Row, method: 'POST' | 'PUT' | 'DELETE' = 'POST'): Promise<Row> {
     const result = await this.client.request<Row>('campaign', method, path, body, await this.scope(account));
     const partial = formatPartialErrors(result.PartialErrors as Parameters<typeof formatPartialErrors>[0]);
-    if (partial) throw new AdportError('PROVIDER_ERROR', `microsoft: ${path} partial errors — ${partial}. Check successful resource IDs before retrying.`, {
+    if (partial) throw new AdportError('PROVIDER_ERROR', `microsoft: ${path} partial errors: ${partial}. Check successful resource IDs before retrying.`, {
       resourceIds: Object.entries(result).filter(([key]) => /Ids$/.test(key)).flatMap(([, value]) => Array.isArray(value) ? value.filter(id => id !== null).map(String) : []), partialErrors: result.PartialErrors,
     });
     return result;

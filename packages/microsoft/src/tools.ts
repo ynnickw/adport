@@ -74,7 +74,7 @@ export function microsoftTools(provider: MicrosoftAdsProvider): AnyToolDefinitio
       namespace: 'microsoft',
       description:
         'Create a Microsoft Advertising Search campaign. daily_budget is a float in account currency. ' +
-        "The API's own default status is Paused. No server dry-run — previews are client-side diffs.",
+        "The API's own default status is Paused. No server dry-run. Previews are client-side diffs.",
       provider: 'microsoft',
       kind: 'create',
       payload: z.object({

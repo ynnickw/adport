@@ -114,7 +114,7 @@ function document({ title, description, pathname, content, name }) {
   <meta property="og:image" content="https://www.adport.dev/og-image.png?v=8" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
-  <meta property="og:image:alt" content="Adport — Your agent proposes. You see the diff. Then it runs." />
+  <meta property="og:image:alt" content="Your agent proposes. You see the diff. Then it runs." />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${escape(title)}" />
   <meta name="twitter:description" content="${escape(description)}" />
