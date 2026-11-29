@@ -9,10 +9,18 @@ import { gravityArticles } from './resource-content/gravity-advertising.mjs';
 import { metaReportingArticles } from './resource-content/meta-reporting.mjs';
 import { paidSearchArticles } from './resource-content/paid-search.mjs';
 import { appleAcquisitionArticles } from './resource-content/apple-acquisition.mjs';
+import { keywordResearchArticles } from './resource-content/keyword-research.mjs';
 export { sources } from './resource-content/shared.mjs';
 
 export const published = '2026-11-01';
 export const workflowClusters = [
+  {
+    slug: 'keyword-research', title: 'Keyword research for SEO and paid search',
+    audience: 'For SEO and paid search teams', task: 'Find keywords worth a landing page', providers: ['google'],
+    description: 'Compare Google Keyword Planner estimates with the queries and pages already earning impressions in Search Console. Choose which page to improve or create.',
+    intro: 'A search estimate tells you how often people look for something. Your Search Console property tells you which of those searches already bring your site into view. Put both reports beside the page a visitor needs, then decide whether to improve a guide, send buyers to a product page or leave the term alone.',
+    firstReport: 'Connect Google Ads and a Search Console property to your Adport project, then ask your assistant to map a shortlist of keywords to pages.',
+  },
   {
     slug: 'meta-ads-reporting', title: 'Meta Ads creative reporting',
     audience: 'For paid social teams', task: 'Decide which Meta ad to refresh', providers: ['meta'],
@@ -58,5 +66,5 @@ export const clusters = [
   { slug: 'marketing-analytics', title: 'Marketing analytics with MCP', description: 'Connect Matomo, GA4 or Google Search Console to your AI assistant. Find which campaigns bring visitors and what they do on your site.', intro: 'Measure what happens before and after someone reaches your site. Use Search Console for organic queries and clicks, Matomo or GA4 for visits and conversions, and your ad platform for campaign spend. Choose the guide for the property and the question you want to investigate.' },
   { slug: 'agency-operations', title: 'Agency operations', description: 'Keep clients separate, give people the right access, and report numbers they can use.', intro: 'A repeatable agency process needs clear client boundaries as much as useful reports. Organize projects, assign the right people, and keep commercial approval alongside exact advertising previews. These guides connect the permission model to the day-to-day work of client reporting and decision-making.', keywords: ['agency ad management', 'Google Ads read only access', 'CPA vs ROAS'] },
 ];
-export const articles = [...metaReportingArticles, ...paidSearchArticles, ...appleAcquisitionArticles, ...claudeArticles, ...chatgptArticles, ...aiArticles, ...optimizationArticles, ...marketingAnalyticsArticles, ...agencyArticles, ...matomoArticles, ...gravityArticles];
+export const articles = [...keywordResearchArticles, ...metaReportingArticles, ...paidSearchArticles, ...appleAcquisitionArticles, ...claudeArticles, ...chatgptArticles, ...aiArticles, ...optimizationArticles, ...marketingAnalyticsArticles, ...agencyArticles, ...matomoArticles, ...gravityArticles];
 export const articlesInCluster = slug => articles.filter(article => article.cluster === slug || article.relatedClusters?.includes(slug));

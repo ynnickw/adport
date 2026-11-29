@@ -4,6 +4,19 @@ import { agentSetups, CHATGPT_PLUGIN_URL, mcpBaseUrl } from '../website-agent-se
 export const topicContentDate = '2026-11-28';
 
 export const topicGuides = {
+  'keyword-research': {
+    title: 'Google Keyword Planner for SEO and paid search with Search Console',
+    marks: ['google', 'gsc'],
+    sections: [
+      section('demand', 'Start with the question behind the keyword', `<p>Imagine a coffee shop that sells grinders and publishes brewing guides. A customer asking “what grind size for espresso?” needs a setting to try. Someone searching “buy espresso grinder” needs a selection of grinders. Give those searches different destinations, even though both contain “espresso” and “grind”.</p>
+        <p>In ChatGPT or Claude, ask Adport for keyword ideas from a product, a page URL or both. Set the target market and network before comparing terms. In a US English Google Search lookup, “espresso grind size” averaged 880 monthly searches and “buy espresso grinder” averaged 10, from November 2025 through October 2026. The smaller term still has a clear commercial destination. See the <a href="/resources/google-keyword-planner-mcp">Keyword Planner MCP guide</a> for the bid ranges, monthly history and exact prompt. ${cite('keywordHistory')}.</p>`),
+      section('coverage', 'Look up the queries and pages your site already shows for', `<p>Choose the matching site in <a href="/resources/google-search-console-mcp">Google Search Console MCP</a>. Read the last 28 finalized days of web search by query and page, with a country filter for the market you researched. For a grind-size query, open the URL Google showed. Does it give the reader a setting for their brewing method? Could they find that answer before reaching the product recommendations?</p>
+        <p>Planner averages searches across its historical window. Search Console counts appearances and clicks for your property within the dates you select. Dividing clicks from one by searches from the other cannot give you organic CTR. Compute CTR from the clicks and impressions in the same Search Console report. ${cite('searchConsolePerformance')}.</p>`),
+      section('destination', 'Give each search intent one destination', `<p>If a brewing guide already appears for both “espresso grind size” and “fine grind for espresso”, add a specific espresso setting, a photo reference or a troubleshooting step to that guide. If buyers already reach an in-stock grinder collection, keep that as the destination for purchase searches. Commission a new page when the intent is distinct and your existing pages cannot satisfy it.</p>
+        ${prompt('Use Google Ads keyword ideas and my enabled Search Console property to research espresso grinders. Use English, US, Google Search for Planner and US web search over 28 finalized days for Search Console. For each intent, show Planner demand, actual site queries and URLs, proposed destination, and one reason to update, create or skip. Label estimates and missing data.')}
+        <p>The <a href="/resources/seo-keyword-mapping">SEO keyword mapping guide</a> works through a query-to-page decision and shows how to measure the edit.</p>`),
+    ],
+  },
   'matomo-analytics': {
     title: 'Matomo campaign analytics and goal tracking for marketing teams',
     marks: ['matomo'],
