@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { AdportError } from '../errors.js';
 import { DATE_PRESETS } from '../model.js';
 import { defineTool, type AnyToolDefinition, type ToolContext } from '../tools/registry.js';
-import { standardCampaignReplacement } from '../tools/campaign-mappings.js';
+import { fullCampaignReplacement } from '../tools/campaign-mappings.js';
 import { AuditRunner } from './runner.js';
 import { FindingsStore } from './store.js';
 import type { AuditFinding } from './types.js';
@@ -17,12 +17,13 @@ const dateRangeSchema = z.union([
 ]);
 
 function visibleFindings(findings: AuditFinding[], ctx: ToolContext): AuditFinding[] {
-  if (ctx.catalog?.selection.profile !== 'standard') return findings;
+  const profile = ctx.catalog?.selection.profile;
+  if (profile !== 'standard' && profile !== 'full') return findings;
   const sources = ctx.registry?.list().find(tool => tool.name === 'campaign_set_status')?.sourceProviders;
   return findings.map(finding => {
     const action = finding.proposedAction;
     if (!action || action.tool !== finding.provider + '_set_campaign_status'
-      || standardCampaignReplacement(action.tool) !== 'campaign_set_status'
+      || fullCampaignReplacement(action.tool) !== 'campaign_set_status'
       || !sources?.some(provider => provider === finding.provider)) return finding;
     const { account_id, campaign_id, campaign_ids, status, operation_status, configured_status } = action.input;
     const paused = status === 'PAUSED' || status === 'Paused' || status === 'paused'

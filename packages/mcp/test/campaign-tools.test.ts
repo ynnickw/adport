@@ -218,6 +218,93 @@ it('rejects sub-cent precision on cent/whole-cent providers and binds budget app
   expect(spotifyStandard.registry.list().map(t => t.name)).not.toContain('campaign_set_budget');
 });
 
+const totalBudgetCases = [
+  ['gravity', 'campaign_id', 'budget_micros', 75_000_000, { field: 'total_budget' }],
+  ['linkedin', 'campaign_id', 'budget_micros', 75_000_000, { budget_type: 'TOTAL' }],
+  ['openai', 'campaign_id', 'budget_micros', 75_000_000, { field: 'lifetime_spend_limit_micros' }],
+  ['reddit', 'campaign_id', 'budget_micros', 75_000_000, { budget_type: 'LIFETIME_SPEND' }],
+  ['snapchat', 'campaign_id', 'budget_micros', 75_000_000, { field: 'lifetime_spend_cap_micro' }],
+  ['x', 'campaign_id', 'budget_micros', 75_000_000, { budget_type: 'TOTAL' }],
+] as const;
+
+it.each(totalBudgetCases)('translates shared campaign_set_budget total_budget into the real %s schema before preview', async (provider, idField, amountField, converted, extra) => {
+  const context = await runtime();
+  const selected = selectRuntimeCatalog(context, { profile: 'full', providers: [provider] });
+  expect(selected.registry.list().map(t => t.name)).not.toContain(provider + '_set_budget');
+  const adapter = context.ctx.providers.get(provider);
+  const call = vi.spyOn(adapter, 'previewWrite').mockResolvedValue(preview);
+  const apply = vi.spyOn(adapter, 'applyWrite');
+  const id = '1234567890';
+  await expect(selected.registry.call('campaign_set_budget', {
+    provider, account_id: id, campaign_id: id, total_budget: 75,
+  }, selected.ctx)).resolves.toMatchObject({ status: 'pending_validation' });
+  expect(call).toHaveBeenLastCalledWith(expect.objectContaining({
+    tool: provider + '_set_budget',
+    accountId: id,
+    payload: { [idField]: id, [amountField]: converted, ...extra },
+  }), expect.any(Object));
+  expect(apply).not.toHaveBeenCalled();
+});
+
+it('validates daily_budget vs total_budget exclusivity, rejects unsupported total budgets, and binds total vs daily approvals', async () => {
+  const context = await runtime();
+  const reddit = context.ctx.providers.get('reddit');
+  vi.spyOn(reddit, 'previewWrite').mockResolvedValue(preview);
+  const apply = vi.spyOn(reddit, 'applyWrite').mockResolvedValue({ applied: true, resourceIds: ['1234'] });
+
+  await expect(context.registry.call('campaign_set_budget', {
+    provider: 'reddit', account_id: '1234567890', campaign_id: '1234',
+  }, context.ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  await expect(context.registry.call('campaign_set_budget', {
+    provider: 'reddit', account_id: '1234567890', campaign_id: '1234', daily_budget: 10, total_budget: 50,
+  }, context.ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  for (const provider of ['apple', 'google', 'microsoft', 'pinterest', 'tiktok'] as const) {
+    await expect(context.registry.call('campaign_set_budget', {
+      provider, account_id: '1234567890', campaign_id: '1234', total_budget: 50,
+    }, context.ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT', message: expect.stringContaining('daily_budget') });
+  }
+  await expect(context.registry.call('campaign_set_budget', {
+    provider: 'meta', account_id: '1234567890', campaign_id: '1234', total_budget: 50,
+  }, context.ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT', message: expect.stringContaining('meta_set_lifetime_budget') });
+
+  const args = { provider: 'reddit', account_id: '1234567890', campaign_id: '1234', total_budget: 50 };
+  const result = await context.registry.call('campaign_set_budget', args, context.ctx) as { pending_operation_id: string };
+  await expect(context.registry.call('campaign_set_budget', {
+    provider: 'reddit', account_id: '1234567890', campaign_id: '1234', daily_budget: 50, pending_operation_id: result.pending_operation_id,
+  }, context.ctx)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });
+  expect(apply).not.toHaveBeenCalled();
+  await expect(context.registry.call('campaign_set_budget', { ...args, pending_operation_id: result.pending_operation_id }, context.ctx))
+    .resolves.toMatchObject({ status: 'applied' });
+  expect(apply).toHaveBeenCalledTimes(1);
+
+  // Full profile excludes duplicate native status/budget writes while delegating shared calls cleanly.
+  const full = selectRuntimeCatalog(context, { profile: 'full', providers: null });
+  const fullNames = full.registry.list().map(t => t.name);
+  expect(fullNames).toEqual(expect.arrayContaining([
+    'campaigns_list', 'campaign_set_status', 'campaign_set_budget',
+    'meta_list_campaigns', 'meta_set_budget', 'meta_set_lifetime_budget',
+    'linkedin_set_campaign_status', 'spotify_set_budget',
+  ]));
+  expect(fullNames).not.toContain('google_set_budget');
+  expect(fullNames).not.toContain('meta_set_campaign_status');
+  await expect(full.registry.call('campaign_set_budget', {
+    provider: 'reddit', account_id: '1234567890', campaign_id: '1234', total_budget: 75,
+  }, full.ctx)).resolves.toMatchObject({ status: 'pending_validation' });
+
+  const google = context.ctx.providers.get('google');
+  vi.spyOn(google, 'report').mockResolvedValue({ rows: [{
+    provider: 'google',
+    accountId: '1234567890',
+    entity: { level: 'campaign', id: 'c1', name: 'Zero Conv', status: 'ENABLED' },
+    metrics: { spend: 500, conversions: 0, impressions: 1000, clicks: 50 },
+  }] });
+  for (const profile of ['standard', 'full'] as const) {
+    const scoped = selectRuntimeCatalog(context, { profile, providers: ['google'] });
+    const audited = await scoped.registry.call('audit_preview', { provider: 'google' }, scoped.ctx) as { findings: Array<{ proposedAction?: { tool: string } }> };
+    expect(audited.findings[0]?.proposedAction).toMatchObject({ tool: 'campaign_set_status' });
+  }
+});
+
 it('refuses Meta shared budgets when the account currency has no cent minor unit', async () => {
   const context = await runtime();
   const meta = context.ctx.providers.get('meta');

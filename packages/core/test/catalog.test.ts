@@ -54,7 +54,10 @@ describe('catalog runtime boundaries', () => {
     const noop = async () => ({});
     const tools = [
       defineTool({ name: 'meta_list_campaigns', namespace: 'meta', description: 'list', input: z.object({}), annotations: { readOnly: true }, handler: noop }),
+      defineTool({ name: 'meta_set_campaign_status', namespace: 'meta', description: 'meta campaign status', input: z.object({}), annotations: { readOnly: false }, handler: noop }),
+      defineTool({ name: 'linkedin_set_campaign_status', namespace: 'linkedin', description: 'linkedin campaign status', input: z.object({}), annotations: { readOnly: false }, handler: noop }),
       defineTool({ name: 'meta_insights', namespace: 'meta', description: 'insights', input: z.object({}), annotations: { readOnly: true }, handler: noop }),
+      defineTool({ name: 'meta_set_budget', namespace: 'meta', description: 'meta budget', input: z.object({}), annotations: { readOnly: false }, handler: noop }),
       defineTool({ name: 'google_set_budget', namespace: 'google', description: 'budget', input: z.object({}), annotations: { readOnly: false }, handler: noop }),
       defineTool({ name: 'meta_get_custom_audience', namespace: 'meta', description: 'read audience', input: z.object({}), annotations: { readOnly: true }, handler: noop }),
       defineTool({ name: 'meta_create_lookalike_audience', namespace: 'meta', description: 'create audience', input: z.object({}), annotations: { readOnly: false }, handler: noop }),
@@ -85,8 +88,13 @@ describe('catalog runtime boundaries', () => {
     expect(toolInSelection(byName.get('gtm_create_tag')!, { profile: 'standard', providers: null, categories: ['audiences'] })).toBe(false);
     expect(toolInSelection(byName.get('google_set_budget')!, { profile: 'standard', providers: null, categories: ['campaigns'] })).toBe(false);
 
-    // Full + categories scopes down to core + selected categories.
+    // Full + categories scopes down to core + selected categories, and always deduplicates replaced campaign writes.
     expect(toolInSelection(byName.get('gtm_create_tag')!, { profile: 'full', providers: null, categories: ['measurement'] })).toBe(true);
     expect(toolInSelection(byName.get('meta_create_lookalike_audience')!, { profile: 'full', providers: null, categories: ['measurement'] })).toBe(false);
+    expect(toolInSelection(byName.get('google_set_budget')!, { profile: 'full', providers: null })).toBe(false);
+    expect(toolInSelection(byName.get('meta_set_campaign_status')!, { profile: 'full', providers: null })).toBe(false);
+    expect(toolInSelection(byName.get('meta_list_campaigns')!, { profile: 'full', providers: null })).toBe(true);
+    expect(toolInSelection(byName.get('meta_set_budget')!, { profile: 'full', providers: null })).toBe(true);
+    expect(toolInSelection(byName.get('linkedin_set_campaign_status')!, { profile: 'full', providers: null })).toBe(true);
   });
 });

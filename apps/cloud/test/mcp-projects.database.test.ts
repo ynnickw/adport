@@ -159,7 +159,7 @@ describeDatabase('all-project MCP authorization and HTTP routing', () => {
   it('returns the current pricing explanation for the selected project after a downgrade', async () => {
     await db()`update public.organization_subscriptions set plan = 'reader' where organization_id = ${company}`;
     try {
-      expect(await call(all.accessToken, 'google_set_budget', { project_id: second, account_id: '1234567890', campaign_id: '1', daily_budget_micros: 1_000_000 })).toMatchObject({
+      expect(await call(all.accessToken, 'campaign_set_budget', { project_id: second, provider: 'google', account_id: '1234567890', campaign_id: '1', daily_budget: 1 })).toMatchObject({
         error: 'PLAN_LIMIT', code: 'PLAN_LIMIT',
         planLimit: { kind: 'write_access', projectId: second, canManageBilling: true, recommendedPlan: 'operator' },
         message: expect.stringContaining('Pro (€19/month)'),
@@ -173,7 +173,7 @@ describeDatabase('all-project MCP authorization and HTTP routing', () => {
     await saveOrganizationMember({ actorUserId: owner, organizationId: company, userId: viewer, role: 'viewer', projectIds: [second] });
     const grant = await authorize(viewer, second, company);
     expect((await call(grant.accessToken, 'projects_list')).projects.map((project: { id: string }) => project.id)).toEqual([second]);
-    expect(await call(grant.accessToken, 'google_set_budget', { project_id: second, account_id: '1234567890', campaign_id: '1', daily_budget_micros: 1_000_000 })).toMatchObject({ error: 'POLICY_VIOLATION' });
+    expect(await call(grant.accessToken, 'campaign_set_budget', { project_id: second, provider: 'google', account_id: '1234567890', campaign_id: '1', daily_budget: 1 })).toMatchObject({ error: 'POLICY_VIOLATION' });
     expect(await call(grant.accessToken, 'accounts_list', { project_id: company })).toMatchObject({ error: 'POLICY_VIOLATION' });
     const third = await createProject(owner, company, 'Reassigned client');
     await saveOrganizationMember({ actorUserId: owner, organizationId: company, userId: viewer, role: 'viewer', projectIds: [third] });

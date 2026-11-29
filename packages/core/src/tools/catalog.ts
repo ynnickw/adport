@@ -1,5 +1,5 @@
 import type { AnyToolDefinition } from './registry.js';
-import { standardCampaignReplacement } from './campaign-mappings.js';
+import { fullCampaignReplacement, standardCampaignReplacement } from './campaign-mappings.js';
 
 export const ANALYTICS_PROVIDERS = ['ga4', 'matomo'] as const;
 export const TOOL_PROVIDERS = [...ANALYTICS_PROVIDERS, 'gsc', 'gtm', 'google', 'meta', 'tiktok', 'apple', 'microsoft', 'reddit', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x', 'openai', 'gravity'] as const;
@@ -101,5 +101,6 @@ export function toolInSelection(tool: AnyToolDefinition, selection: ToolSelectio
     return catalog.exposure === 'standard'
       || (categories !== null && categories.includes(catalog.category) && !standardCampaignReplacement(tool.name));
   }
+  if (fullCampaignReplacement(tool.name)) return false;
   return categories === null || catalog.category === 'core' || categories.includes(catalog.category);
 }

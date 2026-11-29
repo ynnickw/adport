@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { classifyTool, isTrackingSource, TOOL_CATEGORIES, TOOL_PROVIDERS, toolInSelection, type ToolCatalogMetadata, type ToolProvider } from './catalog.js';
-import { standardCampaignReplacement } from './campaign-mappings.js';
+import { fullCampaignReplacement, standardCampaignReplacement } from './campaign-mappings.js';
 import { defineTool, type AnyToolDefinition } from './registry.js';
 
 const categories = Object.keys(TOOL_CATEGORIES) as [ToolCatalogMetadata['category'], ...ToolCatalogMetadata['category'][]];
@@ -33,7 +33,9 @@ export function capabilityTools(providers: readonly ToolProvider[] = TOOL_PROVID
       const selection = catalog?.selection ?? { profile: 'full' as const, providers: null };
       const connected = new Set(catalog?.connectedProviders ?? ctx.providers.list().map(provider => provider.id));
       const source = (catalog?.tools ?? ctx.registry?.list() ?? []).filter(tool =>
-        !catalog?.excludedTools?.includes(tool.name) && ((tool.catalog ?? classifyTool(tool.name, tool.namespace)).exposure !== 'raw' || catalog?.includeRawTools));
+        !catalog?.excludedTools?.includes(tool.name)
+        && !fullCampaignReplacement(tool.name)
+        && ((tool.catalog ?? classifyTool(tool.name, tool.namespace)).exposure !== 'raw' || catalog?.includeRawTools));
       const tokens = (input.query?.toLowerCase().match(/[a-z0-9]+/g) ?? [])
         .filter(word => !['a', 'an', 'the', 'to', 'for', 'and', 'with', 'my', 'how', 'can', 'i'].includes(word))
         .map(word => word.length > 4 && word.endsWith('s') ? word.slice(0, -1) : word);

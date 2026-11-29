@@ -87,38 +87,52 @@ function nativeStatusProvider(registry: ToolRegistry, provider: AdProvider, sour
   return nativeDelegatedProvider(provider, action.tool, payload);
 }
 
-function convertDailyBudget(amount: number, unit: 'whole' | 'cents' | 'micros', source: CampaignProvider): number {
+function convertBudgetAmount(amount: number, unit: 'whole' | 'cents' | 'micros', source: CampaignProvider,
+  fieldName: 'daily_budget' | 'total_budget'): number {
   if (unit === 'whole') return amount;
   if (unit === 'cents') {
     const scaled = amount * 100;
     const rounded = Math.round(scaled);
     if (Math.abs(scaled - rounded) > 1e-6 || !Number.isSafeInteger(rounded) || rounded < 1) {
-      throw new AdportError('INVALID_INPUT', `${source} daily_budget must be in whole cents (e.g. 25.50).`);
+      throw new AdportError('INVALID_INPUT', `${source} ${fieldName} must be in whole cents (e.g. 25.50).`);
     }
     return rounded;
   }
   const scaled = amount * 1_000_000;
   const rounded = Math.round(scaled);
   if (Math.abs(scaled - rounded) > 1e-3 || !Number.isSafeInteger(rounded) || rounded < 1) {
-    throw new AdportError('INVALID_INPUT', `${source} daily_budget must convert cleanly to positive integer micros.`);
+    throw new AdportError('INVALID_INPUT', `${source} ${fieldName} must convert cleanly to positive integer micros.`);
   }
   return rounded;
 }
 
 function nativeBudgetProvider(registry: ToolRegistry, provider: AdProvider, source: CampaignProvider,
-  accountId: string, campaignId: string, dailyBudget: number): AdProvider {
+  accountId: string, campaignId: string, input: { daily_budget?: number; total_budget?: number }): AdProvider {
   const budget = campaignMapping(source).budget;
   if (!budget) {
     throw new AdportError('INVALID_INPUT', `Shared campaign budget updates are unavailable for ${source}.`);
   }
+  const hasDaily = input.daily_budget !== undefined;
+  const hasTotal = input.total_budget !== undefined;
+  if (hasDaily === hasTotal) {
+    throw new AdportError('INVALID_INPUT', 'Provide exactly one of daily_budget or total_budget.');
+  }
+  const extra = hasTotal ? budget.totalExtra : budget.extra;
+  if (hasTotal && !extra) {
+    throw new AdportError('INVALID_INPUT', source === 'meta'
+      ? 'Use meta_set_lifetime_budget to update Meta lifetime campaign budgets.'
+      : `Total/lifetime campaign budgets are unavailable via campaign_set_budget for ${source}; provide daily_budget instead.`);
+  }
+  const amount = hasTotal ? input.total_budget! : input.daily_budget!;
+  const fieldName = hasTotal ? 'total_budget' : 'daily_budget';
   const toolName = source + '_set_budget';
   const definition = registry.get(toolName);
-  const converted = convertDailyBudget(dailyBudget, budget.unit, source);
+  const converted = convertBudgetAmount(amount, budget.unit, source, fieldName);
   const nativeInput = definition.input.safeParse({
     account_id: accountId,
     [budget.idField]: campaignId,
     [budget.amountField]: converted,
-    ...budget.extra,
+    ...extra,
   });
   if (!nativeInput.success || nativeInput.data.account_id !== accountId || definition.namespace !== source || definition.annotations.readOnly !== false) {
     const reason = nativeInput.success ? '' : ` ${nativeInput.error.issues[0]?.message ?? ''}`;
@@ -187,17 +201,18 @@ export function campaignTools(registry: ToolRegistry, sources: readonly Campaign
   }));
   if (budgetSources.length) tools.push(guardedWriteTool({
     name: 'campaign_set_budget', namespace: 'campaigns', sourceProviders: budgetSources, catalog,
-    description: 'Update a campaign’s daily budget in whole account currency units (converted automatically to provider units). For Meta ad-set or lifetime budgets and Spotify ad-set budgets, use the provider tool.',
+    description: 'Update a campaign’s daily budget (or total_budget on Gravity, LinkedIn, OpenAI, Reddit, Snapchat, X) in whole account currency units. For Meta ad-set or lifetime budgets and Spotify ad-set budgets, use the provider tool.',
     provider: 'campaigns', kind: 'update', openWorld: true,
     payload: z.strictObject({
       provider: z.enum(budgetSources),
       account_id: id,
       campaign_id: id,
-      daily_budget: z.number().positive().finite().describe('Daily budget in whole account currency units (e.g. 50 for 50.00).'),
+      daily_budget: z.number().positive().finite().optional().describe('Daily budget in whole account currency units (e.g. 50 for 50.00). Provide either daily_budget or total_budget.'),
+      total_budget: z.number().positive().finite().optional().describe('Total/lifetime budget in whole account currency units (Gravity, LinkedIn, OpenAI, Reddit, Snapchat, X). Provide either daily_budget or total_budget.'),
     }),
     contextTarget(ctx, input) {
       return { accountId: input.account_id, provider: nativeBudgetProvider(registry, ctx.providers.get(input.provider),
-        input.provider, input.account_id, input.campaign_id, input.daily_budget) };
+        input.provider, input.account_id, input.campaign_id, input) };
     },
   }));
   return tools;

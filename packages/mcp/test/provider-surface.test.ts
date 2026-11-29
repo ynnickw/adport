@@ -1,4 +1,4 @@
-import { createContext, selectRuntimeCatalog, withProjectRouting } from '@adport/core';
+import { createContext, fullCampaignReplacement, selectRuntimeCatalog, withProjectRouting } from '@adport/core';
 import { AppleAdsClient, AppleAdsProvider, appleTools } from '@adport/provider-apple';
 import { GoogleAdsProvider, GoogleAdsRestClient, googleTools } from '@adport/provider-google';
 import { MetaAdsProvider, MetaGraphClient, metaTools } from '@adport/provider-meta';
@@ -126,7 +126,7 @@ describe('all-provider shared tool surface', () => {
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
     try {
       const scanned = (await client.listTools()).tools;
-      expect(scanned.map(tool => tool.name).sort()).toEqual([...names].sort());
+      expect(scanned.map(tool => tool.name).sort()).toEqual(names.filter(name => !fullCampaignReplacement(name)).sort());
       const reportName = scanned.find(tool => tool.name === 'spotify_create_report')!.inputSchema.properties!.name;
       expect(reportName).toMatchObject({ type: 'string', minLength: 2, maxLength: 120 });
       expect(reportName).not.toHaveProperty('pattern');
@@ -143,7 +143,10 @@ describe('all-provider shared tool surface', () => {
         expect(scanned.find(tool => tool.name === name)?.annotations?.openWorldHint, name).toBe(false);
       }
       // Delivery-affecting operations retain the more conservative external-action hint.
-      expect(scanned.find(tool => tool.name === 'meta_set_campaign_status')?.annotations).toMatchObject({
+      expect(scanned.find(tool => tool.name === 'campaign_set_status')?.annotations).toMatchObject({
+        readOnlyHint: false, destructiveHint: true, openWorldHint: true,
+      });
+      expect(scanned.find(tool => tool.name === 'meta_set_ad_set_status')?.annotations).toMatchObject({
         readOnlyHint: false, destructiveHint: true, openWorldHint: true,
       });
       // Unattached audience creation is additive; it still requires the write policy gate.
@@ -181,7 +184,10 @@ describe('all-provider shared tool surface', () => {
       const hostedNames = (await hostedClient.listTools()).tools.map(tool => tool.name);
       expect(hostedNames).toContain('meta_get_campaign');
       expect(hostedNames).toContain('meta_list_campaigns');
-      expect(hostedNames).toContain('meta_set_campaign_status');
+      expect(hostedNames).toContain('campaign_set_status');
+      expect(hostedNames).toContain('campaign_set_budget');
+      expect(hostedNames).not.toContain('meta_set_campaign_status');
+      expect(hostedNames).not.toContain('google_set_budget');
       expect(hostedNames).toEqual(expect.arrayContaining([
         'google_experiments', 'google_experiment_context', 'google_experiment_async_errors', 'google_experiment_operation', 'google_create_experiment', 'google_update_experiment', 'google_add_experiment_arms', 'google_update_experiment_arms', 'google_remove_experiment_arms', 'google_remove_experiment', 'google_schedule_experiment', 'google_end_experiment', 'google_promote_experiment', 'google_graduate_experiment',
         'google_create_text_asset', 'google_performance_max_context', 'google_asset_groups', 'google_asset_group_context', 'google_asset_group_creatives', 'google_create_performance_max_campaign', 'google_create_asset_group', 'google_update_asset_group', 'google_set_asset_group_status', 'google_remove_asset_group', 'google_update_asset_group_assets', 'google_update_asset_group_copy', 'google_update_performance_max_brand_assets', 'google_add_asset_group_signals', 'google_remove_asset_group_signals', 'google_replace_asset_group_listing_filters',
@@ -208,7 +214,7 @@ describe('all-provider shared tool surface', () => {
     try {
       await modernClient.connect(new StreamableHTTPClientTransport(new URL('https://adport.test/mcp'), { fetch: (url, init) => modern.fetch(new Request(url, init)) }));
       const modernTools = (await modernClient.listTools()).tools;
-      expect(modernTools.map(tool => tool.name).sort()).toEqual(names.filter(name => name !== 'recommendation_apply' && !/_api_(read|create|update|delete|remove)$/.test(name)).sort());
+      expect(modernTools.map(tool => tool.name).sort()).toEqual(names.filter(name => name !== 'recommendation_apply' && !/_api_(read|create|update|delete|remove)$/.test(name) && !fullCampaignReplacement(name)).sort());
       expect(modernTools.find(tool => tool.name === 'google_assets')?._meta).toMatchObject({ ui: { resourceUri: ADPORT_UI_URI } });
     } finally { await modernClient.close(); await modern.close(); }
   });
