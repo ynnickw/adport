@@ -173,6 +173,13 @@ describe('Gravity conversions and billing', () => {
     await expect(billing.handler({ account_id: 'abc-123' } as never, {} as never)).resolves.toMatchObject({ unbilled_dollars: 75.5 });
     await expect(billing.handler({ account_id: 'nope' } as never, {} as never)).rejects.toThrow(/does not match/);
   });
+  it('rejects a non-HTTP(S) URL from the pixel list', async () => {
+    const pixel = { pixel_id: 'pix-123', name: 'Shop', url: 'ftp://example.org', is_active: true, is_functional: null };
+    const { provider } = fixture([infoRoute, { path: 'pixels', reply: [pixel] }]);
+    const runtime = await createContext({ providerModules: [{ provider, tools: gravityTools(provider) }] });
+    await expect(runtime.registry.call('gravity_pixels', { account_id: info.advertiser_id }, runtime.ctx))
+      .rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
+  });
   it('reads only the selected group and reports the native ad count and truncation', async () => {
     const ad = { id: 'ad-1', ad_group_id: 'group-1', status: 'paused', headline: 'Test' };
     const group = { id: 'group-1', campaign_id: 'camp-456', name: 'Manual group', status: 'paused', ads: [ad], ads_total: 4 };

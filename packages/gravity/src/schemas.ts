@@ -78,7 +78,7 @@ export const pixelSchema = z.object({
   pixel_id: gravityId, name: z.string(), url: webUrl, is_active: z.boolean(), is_functional: z.boolean().nullable(),
 });
 /** Live accounts list pixels without a site URL; a list read keeps them instead of failing every pixel. */
-export const listedPixelSchema = pixelSchema.extend({ url: z.string().max(2000).nullable().optional().transform(url => url ?? null) });
+export const listedPixelSchema = pixelSchema.extend({ url: webUrl.nullish().transform(url => url ?? null) });
 export const createPixelSchema = z.object({ url: webUrl, name: z.string().trim().min(1).max(255).optional() }).strict();
 export const conversionStatsInput = z.object({
   account_id: gravityId, days: z.number().int().min(1).max(365).optional(),
