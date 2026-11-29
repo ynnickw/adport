@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
 import { PROJECT_COOKIE } from '@/lib/cloud/auth';
 import { resolveMembership, enforceRateLimit } from '@/lib/cloud/repository';
-import { createOrganization, createProject, updateProject, renameCompany, saveOrganizationMember, removeCompanyMember } from '@/lib/cloud/workspaces';
+import { changeDefaultProject, createOrganization, createProject, updateProject, renameCompany, saveOrganizationMember, removeCompanyMember, leaveCompany } from '@/lib/cloud/workspaces';
 import { HttpError } from '@/lib/http';
 import { PlanLimitError, type PlanLimitDetails } from '@/lib/cloud/plan-limit';
 import { safeProjectSwitchReturnPath } from '@/lib/return-path';
@@ -84,6 +84,19 @@ export async function updateProjectAction(_state: WorkspaceActionState, form: Fo
   }));
 }
 
+export async function changeDefaultProjectAction(_state: WorkspaceActionState, form: FormData): Promise<WorkspaceActionState> {
+  const input = z.object({ organizationId: uuid, currentDefaultProjectId: uuid, newDefaultProjectId: uuid }).safeParse({
+    organizationId: form.get('organizationId'),
+    currentDefaultProjectId: form.get('currentDefaultProjectId'),
+    newDefaultProjectId: form.get('newDefaultProjectId'),
+  });
+  if (!input.success) return { error: 'Choose a new default project.' };
+  return mutation(async actorUserId => {
+    const projectName = await changeDefaultProject({ actorUserId, ...input.data });
+    return `${projectName} is now the default project.`;
+  });
+}
+
 export async function transferProjectAction(_state: WorkspaceActionState, form: FormData): Promise<WorkspaceActionState> {
   const input = z.object({ projectId: uuid, sourceOrganizationId: uuid, destinationOrganizationId: uuid }).safeParse({
     projectId: form.get('projectId'),
@@ -132,4 +145,17 @@ export async function cancelMemberInvitationAction(_state: WorkspaceActionState,
 
 export async function removeMemberAction(_state: WorkspaceActionState, form: FormData): Promise<WorkspaceActionState> {
   return mutation(actor => removeCompanyMember(actor, uuid.parse(form.get('organizationId')), uuid.parse(form.get('userId'))));
+}
+
+export async function leaveOrganizationAction(_state: WorkspaceActionState, form: FormData): Promise<WorkspaceActionState> {
+  const organizationId = uuid.safeParse(form.get('organizationId'));
+  if (!organizationId.success) return { error: 'Choose an organization to leave.' };
+  const result = await mutation(async actor => {
+    const jar = await cookies();
+    const selected = jar.get(PROJECT_COOKIE)?.value;
+    const departedProjects = await leaveCompany(actor, organizationId.data);
+    if (selected && departedProjects.includes(selected)) jar.delete(PROJECT_COOKIE);
+  });
+  if (result.error) return result;
+  redirect('/dashboard');
 }

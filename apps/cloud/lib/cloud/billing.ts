@@ -60,11 +60,12 @@ export function planForPrice(priceId: string | undefined): PlanId | undefined {
 
 type BillingSql = postgres.Sql | postgres.TransactionSql;
 
-export async function lockBillingOrganization(sql: BillingSql, organizationId: string): Promise<void> {
-  const rows = await sql<Array<{ id: string }>>`
-    select id from public.organization_groups where default_project_id = ${organizationId} for update
+export async function lockBillingOrganization(sql: BillingSql, organizationId: string): Promise<string> {
+  const [company] = await sql<Array<{ defaultProjectId: string }>>`
+    select default_project_id from public.organization_groups where id = ${organizationId} for update
   `;
-  if (!rows.length) throw new Error('Billing organization not found.');
+  if (!company) throw new Error('Billing organization not found.');
+  return company.defaultProjectId;
 }
 
 /** Read under the organization lock. Event snapshots can arrive in any order. */
@@ -105,7 +106,7 @@ interface StoredSubscription {
 const date = (seconds: number | null | undefined) => seconds ? new Date(seconds * 1000) : null;
 const time = (value: Date | null | undefined) => value?.getTime() ?? null;
 
-async function syncLockedSubscription(sql: BillingSql, organizationId: string, customerId: string, eventId?: string) {
+async function syncLockedSubscription(sql: BillingSql, organizationId: string, defaultProjectId: string, customerId: string, eventId?: string) {
   const [previous] = await sql<StoredSubscription[]>`
     select billing_provider, plan, status, provider_customer_id, provider_subscription_id, current_period_end,
       cancel_at_period_end, cancel_at, canceled_at, cancellation_reason
@@ -150,7 +151,7 @@ async function syncLockedSubscription(sql: BillingSql, organizationId: string, c
   const maxActiveAccounts = await applyOrganizationPlanLimits(sql, organizationId, effectivePlan);
   await sql`
     insert into public.audit_events (organization_id, event, provider, tool, account_id, summary, details)
-    values (${organizationId}, 'subscription_updated', 'cloud', ${eventId ? 'stripe_webhook' : 'stripe_reconcile'}, '*',
+    values (${defaultProjectId}, 'subscription_updated', 'cloud', ${eventId ? 'stripe_webhook' : 'stripe_reconcile'}, '*',
       ${`Subscription changed to ${effectivePlan} (${status})`}, ${sql.json({ plan: effectivePlan, status, maxActiveAccounts, cancellationReason } as never)})
   `;
   return { updated: true, analytics: previous.status !== status && subscription.metadata.analyticsActorUserId
@@ -160,15 +161,14 @@ async function syncLockedSubscription(sql: BillingSql, organizationId: string, c
 export async function applyOrganizationPlanLimits(sql: BillingSql, organizationId: string, effectivePlan: PlanId): Promise<number | null> {
   await sql`update public.organization_settings setting
     set data_retention_days = least(setting.data_retention_days, ${PLANS[effectivePlan].maxRetentionDays})
-    from public.organizations project join public.organization_groups company on company.id = project.organization_group_id
-    where setting.organization_id = project.id and company.default_project_id = ${organizationId}`;
+    from public.organizations project
+    where setting.organization_id = project.id and project.organization_group_id = ${organizationId}`;
   const maxActiveAccounts = PLANS[effectivePlan].maxActiveAccounts;
   if (maxActiveAccounts !== null) {
     const accounts = await sql<Array<{ organizationId: string; provider: string; accountId: string }>>`
       select account.organization_id, account.provider, account.account_id from public.organization_ad_accounts account
       join public.organizations project on project.id = account.organization_id
-      join public.organization_groups company on company.id = project.organization_group_id
-      where company.default_project_id = ${organizationId} and project.archived_at is null and account.enabled = true
+      where project.organization_group_id = ${organizationId} and project.archived_at is null and account.enabled = true
         and private.provider_uses_ad_account_slot(account.provider)
       order by account.discovered_at, account.provider, account.account_id, account.organization_id for update of account
     `;
@@ -182,8 +182,8 @@ export async function applyOrganizationPlanLimits(sql: BillingSql, organizationI
 
 export async function reconcileOrganizationSubscription(organizationId: string, customerId: string): Promise<boolean> {
   return db().begin(async sql => {
-    await lockBillingOrganization(sql, organizationId);
-    return (await syncLockedSubscription(sql, organizationId, customerId)).updated;
+    const defaultProjectId = await lockBillingOrganization(sql, organizationId);
+    return (await syncLockedSubscription(sql, organizationId, defaultProjectId, customerId)).updated;
   });
 }
 
@@ -206,11 +206,11 @@ export async function processStripeEvent(event: Stripe.Event): Promise<'processe
       `;
     const organizationId = targets[0]?.organizationId;
     if (!organizationId) throw new Error('Stripe subscription is not bound to an Adport organization.');
-    await lockBillingOrganization(sql, organizationId);
-    const synced = await syncLockedSubscription(sql, organizationId, customerId, event.id);
-    return { result: 'processed' as const, organizationId, analytics: synced.analytics };
+    const defaultProjectId = await lockBillingOrganization(sql, organizationId);
+    const synced = await syncLockedSubscription(sql, organizationId, defaultProjectId, customerId, event.id);
+    return { result: 'processed' as const, defaultProjectId, analytics: synced.analytics };
   });
-  if ('analytics' in outcome && outcome.analytics) captureProductEvent({ organizationId: outcome.organizationId, userId: outcome.analytics.userId }, {
+  if ('analytics' in outcome && outcome.analytics) captureProductEvent({ organizationId: outcome.defaultProjectId, userId: outcome.analytics.userId }, {
     event: 'subscription_status_changed', subscription_status: outcome.analytics.status, target_plan: outcome.analytics.plan,
   }, event.id);
   return outcome.result;
@@ -219,7 +219,6 @@ export async function processStripeEvent(event: Stripe.Event): Promise<'processe
 export async function reconcileBillingSubscriptions() {
   const organizations = await db()<Array<{ organizationId: string; providerCustomerId: string }>>`
     select subscription.organization_id, subscription.provider_customer_id from public.organization_subscriptions subscription
-    join public.organization_groups company on company.default_project_id = subscription.organization_id
     where subscription.billing_provider = 'stripe' and subscription.provider_customer_id is not null
     order by subscription.last_reconciliation_attempt_at nulls first, subscription.organization_id limit 50
   `;

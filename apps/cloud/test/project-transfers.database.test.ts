@@ -8,13 +8,15 @@ import { authenticateMcpOAuthAccessToken, createMcpAuthorizationCode, exchangeMc
 import { getOrganizationEntitlement } from '@/lib/cloud/plans';
 import { transferProject } from '@/lib/cloud/project-transfers';
 import { authenticateApiKey, createApiKey, loadEnabledAccountIds, loadGoogleCredential, resolveMembership, upsertGoogleConnection, upsertProviderConnection } from '@/lib/cloud/repository';
-import { createOrganization, createProject, saveOrganizationMember, updateProject } from '@/lib/cloud/workspaces';
+import { changeDefaultProject, createOrganization, createProject, saveOrganizationMember, updateProject } from '@/lib/cloud/workspaces';
 
 const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
 
 describeDatabase('project transfers between organizations', () => {
   const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false } });
   const users: string[] = [];
+  const emails: string[] = [];
+  const password = 'Local-Project-Transfer-Fixture-123!';
   const verifier = 'v'.repeat(64);
   const redirectUri = 'http://127.0.0.1:45899/callback';
   let owner: string, sourceOwner: string, destinationOwner: string, sourceOnly: string, viewer: string;
@@ -41,11 +43,23 @@ describeDatabase('project transfers between organizations', () => {
 
   const request = (projectId: string) => ({ actorUserId: owner, projectId, sourceOrganizationId: source, destinationOrganizationId: destination });
 
+  async function billingRowsFor(userId: string, organizationId: string) {
+    const client = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, { auth: { persistSession: false } });
+    const signedIn = await client.auth.signInWithPassword({ email: emails[users.indexOf(userId)]!, password });
+    if (signedIn.error) throw signedIn.error;
+    const { data, error } = await client.from('organization_subscriptions').select('plan').eq('organization_id', organizationId);
+    if (error) throw error;
+    return data;
+  }
+
   beforeAll(async () => {
+    if (!['localhost', '127.0.0.1'].includes(new URL(process.env.SUPABASE_DB_URL!).hostname)) throw new Error('Project transfer tests require a local database.');
     for (let index = 0; index < 5; index++) {
-      const created = await admin.auth.admin.createUser({ email: `project-transfer-${randomUUID()}@example.test`, email_confirm: true });
+      const email = `project-transfer-${randomUUID()}@example.test`;
+      const created = await admin.auth.admin.createUser({ email, password, email_confirm: true });
       if (created.error || !created.data.user) throw created.error ?? new Error('Could not create test user.');
       users.push(created.data.user.id);
+      emails.push(email);
     }
     [owner, sourceOwner, destinationOwner, sourceOnly, viewer] = users as [string, string, string, string, string];
     source = await createOrganization(owner, 'Source team');
@@ -65,22 +79,81 @@ describeDatabase('project transfers between organizations', () => {
   afterAll(async () => {
     if (clientId) await db()`delete from private.mcp_oauth_clients where client_id = ${clientId}`;
     if (users.length) {
-      await db()`delete from public.organizations where created_by in ${db()(users)} and id <> organization_group_id`;
+      await db()`delete from public.organizations project using public.organization_groups company
+        where project.organization_group_id = company.id and project.id <> company.default_project_id
+          and project.created_by in ${db()(users)}`;
       await db()`delete from public.organizations where created_by in ${db()(users)}`;
       for (const user of users) await admin.auth.admin.deleteUser(user);
     }
     await closeDbForTests();
   });
 
-  it('requires ownership in both organizations and protects the billing anchor', async () => {
+  it('requires ownership in both organizations and protects the current default', async () => {
     const projectId = await createProject(owner, source, 'Restricted transfer');
     for (const actorUserId of [sourceOwner, destinationOwner, sourceOnly]) {
       await expect(transferProject({ ...request(projectId), actorUserId })).rejects.toMatchObject({ status: 403 });
     }
-    await expect(transferProject(request(source))).rejects.toThrow('tied to organization billing');
+    await expect(transferProject(request(source))).rejects.toThrow('Choose a different default project');
     await expect(db()`update public.organizations set organization_group_id = ${destination} where id = ${source}`)
       .rejects.toThrow('default project cannot be transferred');
     await expect(transferProject({ ...request(projectId), destinationOrganizationId: source })).rejects.toThrow('different organization');
+  });
+
+  it('lets an owner replace and transfer the former default while retaining source billing and assistant access', async () => {
+    const original = await createOrganization(owner, 'Separate billing organization');
+    const replacement = await createProject(owner, original, 'Replacement');
+    const archived = await createProject(owner, original, 'Archived replacement');
+    const customerId = `cus_default_${randomUUID()}`;
+    const checkoutId = `cs_default_${randomUUID()}`;
+    await db()`update public.organization_subscriptions set plan = 'agency', billing_provider = 'stripe',
+      provider_customer_id = ${customerId} where organization_id = ${original}`;
+    await db()`insert into private.billing_checkout_attempts (organization_id, plan, interval, parameters, session_id)
+      values (${original}, 'agency', 'monthly', '{}', ${checkoutId})`;
+    await updateProject(owner, archived, { archived: true });
+    await saveOrganizationMember({ actorUserId: owner, organizationId: original, userId: sourceOnly, role: 'owner', projectIds: [] });
+    await saveOrganizationMember({ actorUserId: owner, organizationId: original, userId: sourceOwner, role: 'admin', projectIds: [] });
+    await updateProject(owner, original, { name: 'Original project' });
+    await db()`insert into public.audit_events (organization_id, event, provider, tool, account_id, summary)
+      values (${original}, 'subscription_updated', 'cloud', 'stripe_reconcile', '*', 'Previous subscription change')`;
+
+    const organizationGrant = await exchange(await authorizationCode(original, original));
+    const pendingCode = await authorizationCode(original, original);
+    const projectGrant = await exchange(await authorizationCode(original));
+    const change = { actorUserId: owner, organizationId: original, currentDefaultProjectId: original, newDefaultProjectId: replacement };
+    await expect(changeDefaultProject({ ...change, actorUserId: sourceOwner })).rejects.toMatchObject({ status: 403 });
+    for (const newDefaultProjectId of [archived, destination]) {
+      await expect(changeDefaultProject({ ...change, newDefaultProjectId })).rejects.toMatchObject({ status: 400 });
+      await expect(db()`update public.organization_groups set default_project_id = ${newDefaultProjectId} where id = ${original}`)
+        .rejects.toThrow('The default project must be an active project in this organization');
+    }
+    await expect(changeDefaultProject(change)).resolves.toBe('Replacement');
+    await expect(changeDefaultProject(change)).resolves.toBe('Replacement');
+    await expect(changeDefaultProject({ ...change, newDefaultProjectId: original })).rejects.toMatchObject({ status: 409 });
+    await expect(updateProject(owner, replacement, { archived: true })).rejects.toThrow('default project cannot be archived');
+    expect(await db()`select id from public.audit_events where organization_id = ${replacement} and tool = 'default_project_change'`).toHaveLength(1);
+    expect(await authenticateMcpOAuthAccessToken(projectGrant.accessToken)).toMatchObject({ organizationId: original });
+
+    await expect(transferProject({ ...request(original), sourceOrganizationId: original }))
+      .resolves.toEqual({ archived: false, destinationProjectId: destination });
+    expect(await getOrganizationEntitlement(original)).toMatchObject({ billingOrganizationId: destination, plan: { id: 'premium' } });
+    expect(await billingRowsFor(destinationOwner, original)).toEqual([]);
+    expect(await billingRowsFor(sourceOnly, original)).toEqual([{ plan: 'agency' }]);
+    expect(await authenticateMcpOAuthAccessToken(projectGrant.accessToken)).toBeUndefined();
+    expect(await db()`select tool from public.audit_events where organization_id = ${original} order by id`)
+      .toEqual([{ tool: 'project_update' }, { tool: 'project_transfer' }]);
+    expect(await db()`select tool from public.audit_events where organization_id = ${replacement} and tool in ('stripe_reconcile', 'organization_member_save') order by id`)
+      .toEqual([{ tool: 'organization_member_save' }, { tool: 'organization_member_save' }, { tool: 'stripe_reconcile' }]);
+
+    await db()`delete from public.organizations where id = ${original}`;
+    expect(await getOrganizationEntitlement(replacement)).toMatchObject({ billingOrganizationId: original, plan: { id: 'agency' }, providerCustomerId: customerId });
+    expect(await db()`select session_id from private.billing_checkout_attempts where organization_id = ${original}`).toEqual([{ sessionId: checkoutId }]);
+    const principal = await authenticateMcpOAuthAccessToken(organizationGrant.accessToken);
+    expect(principal).toMatchObject({ organizationId: replacement, oauthOrganizationGroupId: original });
+    expect((await listMcpProjects(principal!)).map(project => project.id)).toEqual([replacement]);
+    const refreshed = await exchangeMcpRefreshToken({ clientId, refreshToken: organizationGrant.refreshToken, resource: mcpResourceUrl() });
+    expect(await authenticateMcpOAuthAccessToken(refreshed.accessToken)).toMatchObject({ organizationId: replacement, oauthOrganizationGroupId: original });
+    const exchanged = await exchange(pendingCode);
+    expect(await authenticateMcpOAuthAccessToken(exchanged.accessToken)).toMatchObject({ organizationId: replacement, oauthOrganizationGroupId: original });
   });
 
   it('moves the project in place and replaces source access with destination access', async () => {

@@ -182,6 +182,8 @@ export async function createMcpAuthorizationCode(
     if (target && typeof target !== 'string') {
       const organizationIds = [...new Set(target.organizationIds)].sort();
       if (organizationIds.length < 2) throw new Error('Select at least two organizations for this connection.');
+      // Serialize grant issuance with membership removal in each selected organization.
+      await sql`select id from public.organization_groups where id = any(${organizationIds}::uuid[]) order by id for share`;
       const access = await sql`select distinct project.organization_group_id from private.project_memberships membership
         join public.organizations project on project.id = membership.organization_id
         where membership.user_id = ${userId} and project.organization_group_id = any(${organizationIds}::uuid[])`;
@@ -189,9 +191,9 @@ export async function createMcpAuthorizationCode(
       const selection = toolSelectionSchema.parse(target.selection);
       const scopeKey = digestState(JSON.stringify([userId, request.clientId, request.resource, organizationIds, [...scopes].sort()]));
       const [grant] = await sql<Array<{ id: string }>>`insert into private.mcp_oauth_organization_grants
-          (scope_key, user_id, client_id, resource, organization_group_ids, profile, providers)
-        values (${scopeKey}, ${userId}, ${request.clientId}, ${request.resource}, ${organizationIds}, ${selection.profile}, ${selection.providers})
-        on conflict (scope_key) do update set profile = excluded.profile, providers = excluded.providers returning id`;
+          (scope_key, user_id, client_id, resource, organization_group_ids, profile, providers, categories)
+        values (${scopeKey}, ${userId}, ${request.clientId}, ${request.resource}, ${organizationIds}, ${selection.profile}, ${selection.providers}, ${selection.categories ?? null})
+        on conflict (scope_key) do update set profile = excluded.profile, providers = excluded.providers, categories = excluded.categories returning id`;
       organizationGrantId = grant!.id;
       organizationId = null;
     } else if (organizationGroupId) {
@@ -199,7 +201,8 @@ export async function createMcpAuthorizationCode(
         select company.default_project_id from public.organization_groups company
         join public.organizations project on project.organization_group_id = company.id
         join private.project_memberships access on access.organization_id = project.id
-        where company.id = ${organizationGroupId} and project.id = ${principal.organizationId} and access.user_id = ${userId}`;
+        where company.id = ${organizationGroupId} and project.id = ${principal.organizationId} and access.user_id = ${userId}
+        for share of company`;
       if (!company) throw new Error('You do not have access to this organization.');
       organizationId = company.defaultProjectId;
     } else {
@@ -271,6 +274,13 @@ export async function exchangeMcpAuthorizationCode(input: {
 }): Promise<McpOAuthTokenPair> {
   const codeHash = digestState(input.code);
   return db().begin(async (sql) => {
+    await sql`select company.id from public.organization_groups company
+      join private.mcp_oauth_authorization_codes code on code.organization_group_id = company.id
+      where code.code_hash = ${codeHash} for share of company`;
+    await sql`select company.id from private.mcp_oauth_authorization_codes code
+      join private.mcp_oauth_organization_grants grant_row on grant_row.id = code.organization_grant_id
+      join public.organization_groups company on company.id = any(grant_row.organization_group_ids)
+      where code.code_hash = ${codeHash} order by company.id for share of company`;
     // Take the project lock before the credential lock, matching transfers.
     await sql`select project.id from public.organizations project
       join private.mcp_oauth_authorization_codes code on code.organization_id = project.id
@@ -317,6 +327,13 @@ export async function exchangeMcpRefreshToken(input: {
 }): Promise<McpOAuthTokenPair> {
   const tokenHash = digestState(input.refreshToken);
   return db().begin(async (sql) => {
+    await sql`select company.id from public.organization_groups company
+      join private.mcp_oauth_refresh_tokens refresh on refresh.organization_group_id = company.id
+      where refresh.token_hash = ${tokenHash} for share of company`;
+    await sql`select company.id from private.mcp_oauth_refresh_tokens refresh
+      join private.mcp_oauth_organization_grants grant_row on grant_row.id = refresh.organization_grant_id
+      join public.organization_groups company on company.id = any(grant_row.organization_group_ids)
+      where refresh.token_hash = ${tokenHash} order by company.id for share of company`;
     await sql`select project.id from public.organizations project
       join private.mcp_oauth_refresh_tokens refresh on refresh.organization_id = project.id
       where refresh.token_hash = ${tokenHash} and refresh.organization_group_id is null for share of project`;
@@ -374,6 +391,7 @@ export async function authenticateMcpOAuthAccessToken(token: string): Promise<Te
   const rows = await db()<Array<{
     tokenId: string;
     organizationId: string | null;
+    signedOrganizationId: string | null;
     organizationGroupId: string | null;
     organizationGrantId: string | null;
     organizationGroupIds: string[] | null;
@@ -384,7 +402,7 @@ export async function authenticateMcpOAuthAccessToken(token: string): Promise<Te
     expiresAt: Date;
     revokedAt: Date | null;
   }>>`
-    select access.token_id, access.organization_id, access.organization_group_id, access.organization_grant_id,
+    select access.token_id, access.organization_id, access.signed_organization_id, access.organization_group_id, access.organization_grant_id,
       grant_row.organization_group_ids, access.user_id, access.client_id, access.scopes, access.resource, access.expires_at, access.revoked_at
     from private.mcp_oauth_access_tokens access
     left join private.mcp_oauth_organization_grants grant_row on grant_row.id = access.organization_grant_id
@@ -394,7 +412,8 @@ export async function authenticateMcpOAuthAccessToken(token: string): Promise<Te
   `;
   const found = rows[0];
   if (!found || found.revokedAt || found.expiresAt.getTime() <= Date.now()) return undefined;
-  if (found.organizationId !== claims.organization_id || (found.organizationGrantId ?? null) !== (claims.organization_grant_id ?? null) || found.userId !== claims.sub
+  if ((found.signedOrganizationId ?? found.organizationId) !== claims.organization_id
+    || (found.organizationGrantId ?? null) !== (claims.organization_grant_id ?? null) || found.userId !== claims.sub
     || found.clientId !== claims.client_id || found.resource !== claims.aud
     || found.scopes.join(' ') !== claims.scope) return undefined;
   let organizationId = found.organizationId;

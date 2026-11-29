@@ -15,18 +15,24 @@ function requireOwner(role: string | undefined): void {
   if (role !== 'owner') throw new Error('Only the workspace owner can manage billing.');
 }
 
+async function requireBillingOwner(projectId?: string) {
+  const principal = await sessionPrincipal(projectId);
+  requireOwner(principal.role);
+  const entitlement = await getOrganizationEntitlement(principal.organizationId);
+  const { billingOrganizationId } = entitlement;
+  if (!billingOrganizationId) throw new Error('Billing organization not found.');
+  const organization = await requireOrganizationAdmin(principal.userId!, billingOrganizationId);
+  requireOwner(organization.role);
+  return { principal, entitlement, billingOrganizationId };
+}
+
 export interface BillingActionState { error?: string; }
 
 export async function changeProjectSubscriptionForm(projectId: string | undefined, plan: PlanId, interval: BillingInterval, _state: BillingActionState, _form: FormData): Promise<BillingActionState> {
   let url: string;
   try {
     if (!['reader', 'operator', 'premium', 'agency'].includes(plan) || !['monthly', 'annual'].includes(interval)) throw new Error('Invalid billing option.');
-    const principal = await sessionPrincipal(projectId);
-    requireOwner(principal.role);
-    const entitlement = await getOrganizationEntitlement(principal.organizationId);
-    const billingOrganizationId = entitlement.billingOrganizationId ?? principal.organizationId;
-    const organization = await requireOrganizationAdmin(principal.userId!, billingOrganizationId);
-    requireOwner(organization.role);
+    const { principal, entitlement, billingOrganizationId } = await requireBillingOwner(projectId);
     if (plan === 'reader' && !entitlement.providerSubscriptionId && !entitlement.providerCustomerId) {
       await endComplimentaryPlan(billingOrganizationId, principal.userId!);
       revalidatePath('/dashboard', 'layout');
@@ -42,12 +48,7 @@ export async function changeProjectSubscriptionForm(projectId: string | undefine
 async function checkoutUrl(plan: PlanId, interval: BillingInterval, projectId?: string): Promise<string> {
   if (plan !== 'operator' && plan !== 'premium' && plan !== 'agency') throw new Error('Choose Pro, Growth, or Business.');
   if (interval !== 'monthly' && interval !== 'annual') throw new Error('Choose monthly or annual billing.');
-  const principal = await sessionPrincipal(projectId);
-  requireOwner(principal.role);
-  const entitlement = await getOrganizationEntitlement(principal.organizationId);
-  const billingOrganizationId = entitlement.billingOrganizationId ?? principal.organizationId;
-  const organization = await requireOrganizationAdmin(principal.userId!, billingOrganizationId);
-  requireOwner(organization.role);
+  const { principal, billingOrganizationId } = await requireBillingOwner(projectId);
   const url = await subscriptionCheckoutUrl(billingOrganizationId, principal.userId!, plan, interval);
   captureProductEvent(principal, { event: 'checkout_started', target_plan: plan, interval });
   return url;
@@ -69,11 +70,7 @@ export async function startProjectSubscriptionForm(projectId: string | undefined
 }
 
 async function billingPortalUrl(projectId?: string): Promise<string> {
-  const principal = await sessionPrincipal(projectId);
-  requireOwner(principal.role);
-  const entitlement = await getOrganizationEntitlement(principal.organizationId);
-  const organization = await requireOrganizationAdmin(principal.userId!, entitlement.billingOrganizationId ?? principal.organizationId);
-  requireOwner(organization.role);
+  const { entitlement } = await requireBillingOwner(projectId);
   if (!entitlement.providerCustomerId) throw new Error('No billing customer exists for this workspace.');
   const portal = await stripeClient().billingPortal.sessions.create({
     customer: entitlement.providerCustomerId,

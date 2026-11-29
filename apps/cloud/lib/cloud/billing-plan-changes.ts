@@ -9,8 +9,8 @@ type TargetPlan = Extract<PlanId, 'reader' | 'operator' | 'premium' | 'agency'>;
 
 export async function endComplimentaryPlan(organizationId: string, userId: string): Promise<void> {
   await db().begin(async sql => {
-    await lockBillingOrganization(sql, organizationId);
-    const current = await getOrganizationEntitlement(organizationId, sql);
+    const defaultProjectId = await lockBillingOrganization(sql, organizationId);
+    const current = await getOrganizationEntitlement(defaultProjectId, sql);
     if (current.billingProvider === 'stripe' || current.providerCustomerId || current.providerSubscriptionId) throw new Error('Stripe billing must be managed in the billing portal.');
     if (current.plan.id === 'reader') return;
     await sql`update public.organization_subscriptions set plan = 'reader', status = 'active', current_period_end = null,
@@ -18,7 +18,7 @@ export async function endComplimentaryPlan(organizationId: string, userId: strin
       where organization_id = ${organizationId}`;
     await applyOrganizationPlanLimits(sql, organizationId, 'reader');
     await sql`insert into public.audit_events (organization_id, actor_user_id, event, provider, tool, account_id, summary, details)
-      values (${organizationId}, ${userId}, 'subscription_updated', 'cloud', 'end_complimentary_plan', '*', 'Owner switched complimentary access to Free', ${sql.json({ previousPlan: current.plan.id, plan: 'reader' } as never)})`;
+      values (${defaultProjectId}, ${userId}, 'subscription_updated', 'cloud', 'end_complimentary_plan', '*', 'Owner switched complimentary access to Free', ${sql.json({ previousPlan: current.plan.id, plan: 'reader' } as never)})`;
   });
 }
 

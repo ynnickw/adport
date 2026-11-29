@@ -43,7 +43,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   const trialEligible = canStartTrial(entitlement.plan.id, entitlement.providerSubscriptionId);
   const complimentary = entitlement.plan.id !== 'reader' && !entitlement.providerSubscriptionId;
   const details = canManage && configured && hasSubscription
-    ? await currentBillingDetails(entitlement, entitlement.billingOrganizationId ?? tenant.organizationId).catch(() => null) : null;
+    ? await currentBillingDetails(entitlement, tenant.organizationGroupId).catch(() => null) : null;
   const subscriptionInterval = details?.interval;
   const interval: BillingInterval = query.billing === 'annual' ? 'annual' : query.billing === 'monthly' ? 'monthly' : subscriptionInterval ?? 'monthly';
   const intent = query.intent && Object.hasOwn(PLAN_LIMIT_TITLES, query.intent) ? query.intent as PlanLimitKind : undefined;

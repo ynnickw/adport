@@ -9,7 +9,7 @@ import { PageHeader } from '@/components/ui';
 import { WorkspaceForm } from '@/components/workspace-form';
 import { requireDashboardTenant } from '@/lib/cloud/dashboard';
 import { listOrganizationProjects, listOrganizationTeam } from '@/lib/cloud/workspaces';
-import { renameCompanyAction, saveMemberAction, removeMemberAction } from '../projects/actions';
+import { leaveOrganizationAction, renameCompanyAction, saveMemberAction, removeMemberAction } from '../projects/actions';
 import { WorkspaceLogoEditor } from '@/components/workspace-logo-editor';
 import { workspaceLogoUrl } from '@/lib/workspace-logos';
 import { PeopleTable } from '@/components/people-table';
@@ -18,10 +18,30 @@ import { listPendingInvitations } from '@/lib/cloud/member-invitations';
 
 export const metadata = { title: 'Organization' };
 
+function OrganizationMembership({ id, name, canLeave }: { id: string; name: string; canLeave: boolean }) {
+  return <section className="settings-section" aria-labelledby="organization-membership">
+    <div className="settings-section-head">
+      <h2 id="organization-membership">Your membership</h2>
+      <p className="card-note">{name}</p>
+    </div>
+    {canLeave ? <WorkspaceForm action={leaveOrganizationAction} label="Leave organization" danger pendingLabel="Leaving…" confirmation={{
+      title: `Leave ${name}?`,
+      description: 'You’ll lose access to every project in this organization. Personal assistant connections that include it will be disconnected. The organization and its data will stay intact.',
+      confirmLabel: 'Leave organization',
+    }}>
+      <input type="hidden" name="organizationId" value={id} />
+    </WorkspaceForm> : <p className="settings-note">You’re the only owner. Add another owner before leaving.</p>}
+  </section>;
+}
+
 export default async function OrganizationPage() {
   const tenant = await requireDashboardTenant();
   const canManage = ['owner', 'admin'].includes(tenant.organizationRole);
-  if (!canManage) return <main className="page"><PageHeader title="Organization" /><p>Only organization owners and admins can manage people and settings.</p></main>;
+  const membership = { id: tenant.organizationGroupId, name: tenant.organizationGroupName };
+  if (!canManage) return <main className="page settings-page">
+    <PageHeader title="Organization" />
+    <OrganizationMembership {...membership} canLeave />
+  </main>;
   const [members, projects, usage, entitlement, invitations] = await Promise.all([
     listOrganizationTeam(tenant.userId, tenant.organizationGroupId),
     listOrganizationProjects(tenant.userId, tenant.organizationGroupId),
@@ -98,5 +118,6 @@ export default async function OrganizationPage() {
       })} />
     </section>
     <PendingMemberInvitations invitations={invitations} />
+    <OrganizationMembership {...membership} canLeave={!isOwner || members.some(member => member.userId !== tenant.userId && member.role === 'owner')} />
   </main>;
 }

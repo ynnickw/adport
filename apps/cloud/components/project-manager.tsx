@@ -1,11 +1,12 @@
 'use client';
 
-import { useState } from 'react';
-import { updateProjectAction } from '@/app/dashboard/projects/actions';
+import { useId, useState } from 'react';
+import { changeDefaultProjectAction, updateProjectAction } from '@/app/dashboard/projects/actions';
 import { Button, Input } from './controls';
 import { FilterButtons, ListToolbar, SearchField } from './list-controls';
 import { Dialog } from './dialog';
 import { InfoTooltip } from './info-tooltip';
+import { Select } from './select';
 import { WorkspaceForm } from './workspace-form';
 import { WorkspaceLogo } from './workspace-logo';
 import { WorkspaceLogoEditor } from './workspace-logo-editor';
@@ -14,7 +15,8 @@ import { workspaceLogoUrl } from '@/lib/workspace-logos';
 
 interface ManagedProject { id: string; name: string; logoPath?: string | null; archivedAt: Date | null; enabledAccounts?: number; }
 
-export function ProjectManager({ projects, currentProjectId, defaultProjectId, organizationName, canManage, dangerZone, transfer, initialStatus = 'active' }: {
+export function ProjectManager({ projects, currentProjectId, defaultProjectId, organizationName, canManage, dangerZone, transfer,
+  defaultProjectOrganizationId, initialStatus = 'active' }: {
   projects: ManagedProject[];
   currentProjectId: string;
   defaultProjectId: string;
@@ -22,12 +24,14 @@ export function ProjectManager({ projects, currentProjectId, defaultProjectId, o
   canManage: boolean;
   dangerZone?: React.ReactNode;
   transfer?: ProjectTransferOptions;
+  defaultProjectOrganizationId?: string;
   initialStatus?: 'active' | 'archived';
 }) {
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState(initialStatus);
   const [editingId, setEditingId] = useState<string | null>(null);
   const editing = projects.find(project => project.id === editingId);
+  const editingDefault = editing?.id === defaultProjectId;
   const search = query.trim().toLocaleLowerCase();
   const visible = projects.filter(project => Boolean(project.archivedAt) === (status === 'archived') && project.name.toLocaleLowerCase().includes(search));
   const activeCount = projects.filter(project => !project.archivedAt).length;
@@ -51,24 +55,53 @@ export function ProjectManager({ projects, currentProjectId, defaultProjectId, o
           : status === 'archived' ? <p>Projects you archive can be restored here.</p> : null}
       </div> : null}
     </section>
-    {editing ? <Dialog title={`Settings for ${editing.name}`} onClose={() => setEditingId(null)}><div className="stack">
+    {editing ? <Dialog key={editing.id} title={`Settings for ${editing.name}`} onClose={() => setEditingId(null)}><div className="stack">
       {canManage ? <>
-      <WorkspaceLogoEditor key={editing.id} kind="project" id={editing.id} name={editing.name} logoUrl={workspaceLogoUrl('project', editing.id, editing.logoPath)} />
-      <WorkspaceForm action={updateProjectAction} label="Save name"><input type="hidden" name="projectId" value={editing.id} /><label>Project name<Input data-autofocus name="name" defaultValue={editing.name} required maxLength={120} /></label></WorkspaceForm>
-      <div className="settings-row project-settings-row">
-        <div className="settings-row-copy">
-          <h3 className="settings-inline-label">Availability <InfoTooltip label="About archiving projects">Archiving suspends access for your team and connected assistants. Campaigns keep running. You can restore the project and enable its ad accounts again.</InfoTooltip></h3>
-          <p className="settings-note">{editing.id === defaultProjectId ? 'The default project is always available.' : editing.archivedAt ? 'Archived' : 'Active'}</p>
-        </div>
-        {editing.id !== defaultProjectId ? <WorkspaceForm action={updateProjectAction} label={editing.archivedAt ? 'Restore project' : 'Archive project'} secondary
-          confirmation={!editing.archivedAt ? { title: `Archive ${editing.name}?`, description: 'Adport will disable this project’s account access. Connected assistants cannot use it while archived. Campaigns keep running. You can restore the project later, then enable the accounts you need.', confirmLabel: 'Archive project' } : undefined}>
-          <input type="hidden" name="projectId" value={editing.id} />
-          <input type="hidden" name="archived" value={String(!editing.archivedAt)} />
-        </WorkspaceForm> : null}
-      </div></> : null}
-      {transfer ? <ProjectTransfer project={editing} defaultProject={editing.id === defaultProjectId}
+        <WorkspaceLogoEditor kind="project" id={editing.id} name={editing.name} logoUrl={workspaceLogoUrl('project', editing.id, editing.logoPath)} />
+        <WorkspaceForm action={updateProjectAction} label="Save name"><input type="hidden" name="projectId" value={editing.id} /><label>Project name<Input data-autofocus name="name" defaultValue={editing.name} required maxLength={120} /></label></WorkspaceForm>
+        {editingDefault ? <DefaultProjectSetting organizationId={defaultProjectOrganizationId}
+          currentDefault={editing} candidates={projects.filter(project => project.id !== defaultProjectId && !project.archivedAt)} /> :
+          <div className="settings-row project-settings-row">
+            <div className="settings-row-copy">
+              <h3 className="settings-inline-label">Availability <InfoTooltip label="About archiving projects">Archiving suspends access for your team and connected assistants. Campaigns keep running. You can restore the project and enable its ad accounts again.</InfoTooltip></h3>
+              <p className="settings-note">{editing.archivedAt ? 'Archived' : 'Active'}</p>
+            </div>
+            <WorkspaceForm action={updateProjectAction} label={editing.archivedAt ? 'Restore project' : 'Archive project'} secondary
+              confirmation={!editing.archivedAt ? { title: `Archive ${editing.name}?`, description: 'Adport will disable this project’s account access. Connected assistants cannot use it while archived. Campaigns keep running. You can restore the project later, then enable the accounts you need.', confirmLabel: 'Archive project' } : undefined}>
+              <input type="hidden" name="projectId" value={editing.id} />
+              <input type="hidden" name="archived" value={String(!editing.archivedAt)} />
+            </WorkspaceForm>
+          </div>}
+      </> : null}
+      {transfer && !editingDefault ? <ProjectTransfer project={editing}
         sourceName={organizationName} options={transfer} /> : null}
       {editing.id === currentProjectId ? dangerZone : null}
     </div></Dialog> : null}
   </>;
+}
+
+function DefaultProjectSetting({ organizationId, currentDefault, candidates }: {
+  organizationId?: string;
+  currentDefault: ManagedProject;
+  candidates: ManagedProject[];
+}) {
+  const id = useId();
+  const [selected, setSelected] = useState('');
+  return <section className="project-settings-section">
+    <h3 className="settings-inline-label">Default project <InfoTooltip label="About the default project">Adport prefers this project when you open the organization. Your organization keeps its subscription when you change the default.</InfoTooltip></h3>
+    {!organizationId ? <p className="settings-note">Only organization owners can change the default project.</p>
+      : candidates.length ? <>
+      <p className="settings-note">Choose another active project before archiving or transferring {currentDefault.name}.</p>
+      <WorkspaceForm action={changeDefaultProjectAction} label="Change default project" pendingLabel="Changing default…" secondary
+        disabled={!candidates.some(project => project.id === selected)}>
+        <input type="hidden" name="organizationId" value={organizationId} />
+        <input type="hidden" name="currentDefaultProjectId" value={currentDefault.id} />
+        <div className="field">
+          <label className="field-label" htmlFor={id}>New default project</label>
+          <Select id={id} name="newDefaultProjectId" aria-label="New default project" required value={selected} onValueChange={setSelected}
+            options={candidates.map(project => ({ value: project.id, label: project.name }))} />
+        </div>
+      </WorkspaceForm>
+    </> : <p className="settings-note">Create another active project to change the default.</p>}
+  </section>;
 }

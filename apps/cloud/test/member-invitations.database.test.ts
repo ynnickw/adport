@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { closeDbForTests, db } from '@/lib/db';
 import { acceptMemberInvitation, cancelMemberInvitation, listPendingInvitations, previewMemberInvitation, sendMemberInvitation } from '@/lib/cloud/member-invitations';
 import { resolveMembership } from '@/lib/cloud/repository';
-import { saveOrganizationMember } from '@/lib/cloud/workspaces';
+import { changeDefaultProject, createProject, saveOrganizationMember } from '@/lib/cloud/workspaces';
 
 const send = vi.hoisted(() => vi.fn(async (_email: string, _token: string, userId: string | null) => userId!));
 vi.mock('@/lib/cloud/invitation-email', () => ({ sendMemberInvitationEmail: send }));
@@ -95,5 +95,26 @@ describeDatabase('member invitation acceptance', () => {
     await sendMemberInvitation(invitation);
     await expect(acceptMemberInvitation(token(), recipient)).resolves.toBe(targetId);
     expect((await resolveMembership(recipient.userId, targetId)).role).toBe('viewer');
+  });
+
+  it('records an organization invitation on the new default if the default changes during delivery', async () => {
+    const actorUserId = users[0]!.userId;
+    const recipient = users[3]!;
+    const newDefaultProjectId = await createProject(actorUserId, targetId, 'Replacement while inviting');
+    const change = { actorUserId, organizationId: targetId, currentDefaultProjectId: targetId, newDefaultProjectId };
+    send.mockImplementationOnce(async (_email, _token, recipientId) => {
+      await changeDefaultProject(change);
+      return recipientId!;
+    });
+    try {
+      await expect(sendMemberInvitation({ ...request(), email: recipient.email, role: 'admin' })).resolves.toBe(true);
+      const [invitation] = await listPendingInvitations(actorUserId, target());
+      expect(await db()`select organization_id from public.audit_events where tool = 'member_invite' and account_id = ${invitation!.id}`)
+        .toEqual([{ organizationId: newDefaultProjectId }]);
+      await cancelMemberInvitation(actorUserId, invitation!.id);
+    } finally {
+      await changeDefaultProject({ ...change, currentDefaultProjectId: newDefaultProjectId, newDefaultProjectId: targetId });
+      await db()`delete from public.organizations where id = ${newDefaultProjectId}`;
+    }
   });
 });
