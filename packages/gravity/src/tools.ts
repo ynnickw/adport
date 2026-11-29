@@ -7,6 +7,8 @@ import {
 } from './schemas.js';
 import type { GravityProvider } from './provider.js';
 
+const conversionTotalSchema = conversionStatsSchema.pick({ total: true });
+
 /** Follows `next_cursor` until `has_more` is false or `limit` rows were read. */
 export async function listConversions(provider: GravityProvider, input: z.infer<typeof listConversionsSchema>) {
   await provider.assertAccount(input.account_id);
@@ -27,9 +29,24 @@ export async function listConversions(provider: GravityProvider, input: z.infer<
     }
     for (const key of totalKeys) if (page[key] !== undefined) totals[key] ??= page[key];
     if (items.length > input.limit || (items.length === input.limit && page.has_more)) return { items: items.slice(0, input.limit), truncated: true, ...totals };
-    if (!page.has_more) return { items, ...totals, ...(!items.length ? {
-      notes: ['Gravity returned no recent conversion rows for this request. Use gravity_conversion_stats for counts over a date range.'],
-    } : {}) };
+    if (!page.has_more) {
+      if (items.length) return { items, ...totals };
+      const empty = 'Gravity returned no recent conversion rows for this request.';
+      const result = { items, ...totals, notes: [empty + ' Use gravity_conversion_stats for counts over a date range.'] };
+      // The stats endpoint can match an event filter, but has no campaign or attribution filter.
+      if (input.campaign_id || input.attribution_type) return result;
+      const days = 30;
+      try {
+        const { total } = await provider.api.get('events/conversion-stats', conversionTotalSchema, {
+          days: String(days), event_type: input.event_type,
+        });
+        return { ...result, conversion_stats: { days, total },
+          notes: [empty + ` Gravity reports ${total} matching conversions over the last ${days} days.`] };
+      } catch (error) {
+        if (!(error instanceof AdportError && error.code === 'PROVIDER_ERROR')) throw error;
+        return result;
+      }
+    }
     if (!page.conversions.length) throw new AdportError('PROVIDER_ERROR', 'gravity: conversion pagination returned an empty intermediate page');
     const next = page.next_cursor ?? undefined;
     if (!next || seen.has(next) || seen.size >= 1000) throw new AdportError('PROVIDER_ERROR', 'gravity: pagination did not terminate; refusing incomplete results');

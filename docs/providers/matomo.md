@@ -48,7 +48,7 @@ refused and requests time out after 30 seconds.
 
 The free Marketing Campaigns Reporting plugin archives source and medium together, with campaign names in a subtable. Enable the plugin before collecting campaign traffic. A core-only installation can report campaign names and goals. For missing or ambiguous source and medium tags, Adport keeps the counts and returns unresolved dimensions. Adport never combines independent source and medium totals to invent campaign rows.
 
-When a range of up to 31 days has an `Others` row in its source or medium archive, Adport checks the daily labels for that field. It uses them only when every daily archive is complete and their visits add up to the range total. The original range archive supplies the metrics.
+When a range of up to 31 days has an `Others` row in its source or medium archive, Adport checks the daily labels for that field. It uses them when every daily archive is complete and the visits reconcile for retained labels and the total. The range archive supplies the reported metrics.
 
 Landing-page breakdowns use exact entry-URL segments and require Matomo to serve those segmented archives. Adport checks the segment against the recorded entry visits. An incomplete archive results in an actionable error. Landing URLs in the output omit query strings and fragments.
 

@@ -314,6 +314,10 @@ ${TREND_UI_STYLES}
     const noticeText=(value,fallback)=>typeof value==='string'?value:typeof value?.message==='string'?value.message:typeof value?.reason==='string'?value.reason:fallback;
     const notices = data => [...arr(data.errors).map(error=>(error?.provider || 'Provider')+': '+noticeText(error,'Read failed')), ...arr(data.warnings).map(warning=>noticeText(warning,'Some metadata is unavailable')), ...arr(data.notes).filter(note=>typeof note==='string'), ...(typeof data.note==='string'?[data.note]:[]), ...(data.truncated ? ['Partial result: row limit reached. Totals and charts cover returned rows only.'] : [])].map(text => '<p class="notice">'+esc(text)+'</p>').join('');
     const providerName = (id, names) => names?.[id] || String(id || 'Provider');
+    const reportEntityLabel = (row) => {
+      const name = row.entity?.name || row.entity?.id || 'Entity';
+      return row.entity?.campaignId ? name+' · Campaign '+row.entity.campaignId : name;
+    };
     const initials = (id) => ({snapchat:'S',spotify:'S',pinterest:'P',linkedin:'in',x:'X',openai:'AI',gravity:'G'}[id] || String(id || '?').slice(0,2).toUpperCase());
     const providerSvg = ${JSON.stringify(PROVIDER_LOGOS)};
     const logo = (id) => '<span class="logo '+esc(id)+'" aria-hidden="true">'+(providerSvg[id] || esc(initials(id)))+'</span>';
@@ -346,7 +350,10 @@ ${TREND_UI_STYLES}
       const metricValue=r=>metric==='roas' ? (available(r.metrics?.conversion_value) && r.metrics?.spend>0 ? r.metrics.conversion_value/r.metrics.spend : r.metrics?.roas) : r.metrics?.[metric];
       const format=value=>metric==='spend'?money(value,currency):metric==='roas'?value.toFixed(2)+'×':compact(value);
       const ranked=[...rows].filter(r=>available(metricValue(r))).sort((a,b)=>metricValue(b)-metricValue(a)).slice(0,6), max=Math.max(1,...ranked.map(metricValue));
-      const bars=ranked.length ? ranked.map(r=>'<div class="bar-row"><span class="bar-name" title="'+esc(r.entity?.name || r.entity?.id)+'">'+logo(r.provider)+'<span>'+esc(r.entity?.name || r.entity?.id || 'Entity')+'</span></span><span class="track" aria-hidden="true"><span class="fill" style="display:block;width:'+Math.max(0,metricValue(r)/max*100).toFixed(1)+'%"></span></span><span class="bar-value">'+esc(format(metricValue(r)))+'</span></div>').join('') : '<div class="empty">No '+esc(labels[metric])+' values were returned.</div>';
+      const bars=ranked.length ? ranked.map(r=>{
+        const name=esc(reportEntityLabel(r));
+        return '<div class="bar-row"><span class="bar-name" title="'+name+'">'+logo(r.provider)+'<span>'+name+'</span></span><span class="track" aria-hidden="true"><span class="fill" style="display:block;width:'+Math.max(0,metricValue(r)/max*100).toFixed(1)+'%"></span></span><span class="bar-value">'+esc(format(metricValue(r)))+'</span></div>';
+      }).join('') : '<div class="empty">No '+esc(labels[metric])+' values were returned.</div>';
       const kpi=(key,label,value)=>'<button class="kpi" data-metric="'+key+'" aria-pressed="'+(metric===key)+'" aria-label="Chart '+esc(label)+'"><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></button>';
       const period=typeof data.date_range==='string' ? data.date_range.replaceAll('_',' ') : data.date_range ? data.date_range.start+' – '+data.date_range.end : 'Selected period';
       const dated=rows.some(row=>typeof row.date==='string');
@@ -355,7 +362,7 @@ ${TREND_UI_STYLES}
       const table=rows.length?'<details class="report-data"><summary>Returned rows · '+rows.length+'</summary>'+
         workflowTable(['Entity','Platform','Date','Spend','Clicks','Conversions','ROAS'],rows.map(row=>{
           const metrics=row.metrics||{},revenue=rowReturn(row);
-          return [row.entity?.name||row.entity?.id,providerName(row.provider,meta.providerNames),row.date,
+          return [reportEntityLabel(row),providerName(row.provider,meta.providerNames),row.date,
             available(metrics.spend)?money(metrics.spend,currency,6):null,metrics.clicks,metrics.conversions,
             available(revenue)&&metrics.spend>0?(revenue/metrics.spend).toFixed(2)+'×':available(metrics.roas)?metrics.roas+'×':null];
         }),'Returned performance rows')+'</details>':'';

@@ -33,14 +33,17 @@ function labels(rows: Row[]) {
   return { values, complete };
 }
 
-function visits(rows: Row[]): number | undefined {
+function archiveVisits(rows: Row[]) {
+  const byLabel = new Map<string, number>();
   let total = 0;
   for (const row of rows) {
     const count = numeric(row.nb_visits);
     if (count === null || !Number.isSafeInteger(count) || count < 0) return;
     total += count;
+    const label = archiveLabel(row);
+    if (label) byLabel.set(label, (byLabel.get(label) ?? 0) + count);
   }
-  return total;
+  if (Number.isSafeInteger(total)) return { total, byLabel };
 }
 
 async function campaignLabels(client: MatomoClient, method: 'getSource' | 'getMedium', params: Record<string, string>, rows: Row[]) {
@@ -48,27 +51,27 @@ async function campaignLabels(client: MatomoClient, method: 'getSource' | 'getMe
   if (rangeLabels.complete || params.period !== 'range') return rangeLabels;
   const [start, end] = params.date!.split(',') as [string, string];
   const days = rangeDayCount({ start, end });
-  const rangeVisits = visits(rows);
-  if (days > 31 || rangeVisits === undefined) return rangeLabels;
+  const range = archiveVisits(rows);
+  if (days > 31 || !range) return rangeLabels;
   try {
     // Use daily archives only to resolve labels. The range archive supplies all reported metrics.
     const archives = await client.call('MarketingCampaignsReporting.' + method, { ...params, period: 'day' });
     if (!object(archives)) return rangeLabels;
-    const values = new Set<string>();
+    const daily = new Map<string, number>();
     let dailyVisits = 0;
     const startTime = Date.parse(start + 'T00:00:00Z');
     for (let offset = 0; offset < days; offset++) {
       const date = new Date(startTime + offset * 86_400_000).toISOString().slice(0, 10);
       if (!Object.hasOwn(archives, date)) return rangeLabels;
       const day = table(archives[date]);
-      const index = labels(day), dayVisits = visits(day);
-      if (!index.complete || dayVisits === undefined) return rangeLabels;
-      for (const label of index.values) values.add(label);
-      if (values.size > maxRows) return rangeLabels;
-      dailyVisits += dayVisits;
+      const counts = archiveVisits(day);
+      if (!counts || counts.byLabel.size !== day.length) return rangeLabels;
+      for (const [label, count] of counts.byLabel) daily.set(label, (daily.get(label) ?? 0) + count);
+      if (daily.size > maxRows) return rangeLabels;
+      dailyVisits += counts.total;
     }
-    return dailyVisits === rangeVisits && [...rangeLabels.values].every(label => values.has(label))
-      ? { values, complete: true } : rangeLabels;
+    return dailyVisits === range.total && [...range.byLabel].every(([label, count]) => daily.get(label) === count)
+      ? { values: new Set(daily.keys()), complete: true } : rangeLabels;
   } catch (error) {
     if (!(error instanceof AdportError && error.code === 'PROVIDER_ERROR')) throw error;
     return rangeLabels;

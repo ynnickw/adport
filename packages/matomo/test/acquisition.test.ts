@@ -63,6 +63,7 @@ it('recovers truncated range labels from complete daily archives and keeps the r
 it.each([
   { reason: 'an Others row', rows: [{ label: 'search', nb_visits: 8 }, { label: 'Others', nb_visits: 2 }] },
   { reason: 'a visit count mismatch', rows: [{ label: 'search', nb_visits: 8 }, { label: 'newsletter', nb_visits: 1 }] },
+  { reason: 'a retained label with a changed count', rows: [{ label: 'search', nb_visits: 8 }, { label: 'newsletter', nb_visits: 2 }] },
   { reason: 'a literal separator in a tag', rows: [{ label: 'search', nb_visits: 7 }, { label: 'newsletter', nb_visits: 2 }, { label: 'search - cpc', nb_visits: 1 }] },
 ])('retains verified tags when the daily archive contains $reason', async ({ rows }) => {
   const { call } = await fixture({

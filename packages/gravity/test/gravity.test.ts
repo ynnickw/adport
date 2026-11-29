@@ -173,12 +173,36 @@ describe('Gravity conversions and billing', () => {
     await expect(listConversions(loop.provider, { account_id: 'abc-123', limit: 500 })).rejects.toThrow(/pagination/);
   });
   it('distinguishes an empty recent list from aggregate conversion counts', async () => {
-    const { provider, calls } = fixture([infoRoute, { path: 'conversions', reply: { conversions: [], has_more: false } }]);
-    await expect(listConversions(provider, { account_id: 'abc-123', limit: 100 })).resolves.toEqual({
-      items: [],
-      notes: [expect.stringContaining('gravity_conversion_stats')],
+    const { provider, calls } = fixture([infoRoute,
+      { path: 'conversions', reply: { conversions: [], has_more: false, total_conversions: 0 } },
+      { path: 'events/conversion-stats', reply: { total: 5013 } },
+    ]);
+    await expect(listConversions(provider, { account_id: 'abc-123', limit: 100, event_type: 'purchase' })).resolves.toEqual({
+      items: [], total_conversions: 0, conversion_stats: { days: 30, total: 5013 },
+      notes: [expect.stringContaining('5013 matching conversions over the last 30 days')],
     });
-    expect(Object.fromEntries(calls.at(-1)!.url.searchParams)).toEqual({ limit: '100' });
+    expect(Object.fromEntries(calls[1]!.url.searchParams)).toEqual({ limit: '100', event_type: 'purchase' });
+    expect(Object.fromEntries(calls[2]!.url.searchParams)).toEqual({ days: '30', event_type: 'purchase' });
+  });
+  it.each([{ campaign_id: 'camp-456' }, { attribution_type: 'click_through' as const }])(
+    'keeps an empty filtered list scoped to %j', async filter => {
+      const { provider, calls } = fixture([infoRoute, { path: 'conversions', reply: { conversions: [], has_more: false } }]);
+      await expect(listConversions(provider, { account_id: 'abc-123', limit: 100, ...filter })).resolves.toEqual({
+        items: [], notes: [expect.stringContaining('gravity_conversion_stats')],
+      });
+      expect(calls).toHaveLength(2);
+      expect(Object.fromEntries(calls[1]!.url.searchParams)).toEqual({ limit: '100', ...filter });
+    },
+  );
+  it('keeps the empty recent result when Gravity cannot supply range counts', async () => {
+    const { provider, calls } = fixture([infoRoute,
+      { path: 'conversions', reply: { conversions: [], has_more: false } },
+      { path: 'events/conversion-stats', status: 503, reply: { detail: 'Unavailable' } },
+    ]);
+    await expect(listConversions(provider, { account_id: 'abc-123', limit: 100 })).resolves.toEqual({
+      items: [], notes: [expect.stringContaining('gravity_conversion_stats')],
+    });
+    expect(calls.at(-1)!.url.searchParams.get('days')).toBe('30');
   });
   it('rolls Gravity conversion buckets up by their reported date and retains the native totals', async () => {
     const stats = {

@@ -33,7 +33,7 @@ login email; Adport never surfaces it.
 | --- | --- | --- |
 | `gravity_list_campaigns` | read | Every campaign with status, delivery status, budgets in dollars and lifetime totals; optional `status` filter |
 | `gravity_ad_groups` | read | Generative or manual ad groups with up to 100 ads each; optional `campaign_id` filter and `include_archived` |
-| `gravity_conversions` | read | Recent conversion records with event type, value in cents, source, and attribution. Follows the cursor up to `limit` (max 500). Use `gravity_conversion_stats` for counts over a date range. |
+| `gravity_conversions` | read | Recent conversion records with event type, value in cents, source, and attribution. Follows the cursor up to `limit` (max 500). |
 | `gravity_ads` | read | Ads within one selected ad group, including the native total and whether the group response is truncated when Gravity supplies that total |
 | `gravity_get_ad` | read | Fetch one generated or manual ad, including creative content and review status |
 | `gravity_pixels` | read | Sites with registered pixels, activation and installation check status; `url` is null for a pixel Gravity lists without a site URL |
@@ -64,6 +64,7 @@ after Gravity accepted it, a retry can create a second campaign; check
   `offset`); ad uses `GET /ad-unit-metrics`.
 - Ad-group rows include `entity.campaignId` so you can distinguish groups with the same name.
 - Conversion stats sum finer buckets by the calendar date Gravity returns and keep its aggregate totals.
+- When Gravity returns an empty recent conversion list, Adport includes the available 30-day aggregate as `conversion_stats`. The aggregate uses the same event type filter. Campaign and attribution filters apply only to the recent list, so filtered lists omit the aggregate.
 - Report days are cut in UTC: `tz=UTC` is sent explicitly and the account timezone
   is reported as UTC. `end_date` is inclusive.
 - Spend and revenue are US dollars (major units, not micros). Gravity documents no
