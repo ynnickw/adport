@@ -1,6 +1,6 @@
-# Claude Code community marketplace submission
+# Claude Directory plugin submission
 
-Public third-party submission target: `claude-community`, Anthropic's reviewed community marketplace. Individual authors submit through https://platform.claude.com/plugins/submit; approved plugins are pinned to a commit in `anthropics/claude-plugins-community`. The separately curated `claude-plugins-official` marketplace has no application process.
+Manage the Adport plugin bundle in the [Claude Directory developer portal](https://claude.ai/directory/manage). The hosted Adport MCP connector has its own submission.
 
 ## Listing
 
@@ -14,7 +14,7 @@ Public third-party submission target: `claude-community`, Anthropic's reviewed c
 ## Gate
 
 1. Run `claude --plugin-dir ./plugins/adport` and exercise account listing, reporting, preview, explicit approval, and apply.
-2. Run `claude plugin validate ./plugins/adport --strict` and resolve every warning.
+2. Run `claude plugin validate ./plugins/adport --profile directory --strict`.
 3. Confirm the remote OAuth flow returns to Claude Code and grants Reader workspaces read-only tools.
 4. Confirm approved paid workspaces receive write tools and every mutation still uses the two-call policy gate.
-5. Submit through Anthropic's Console form and verify the pinned source commit in `anthropics/claude-plugins-community` after approval and catalog sync.
+5. Push the fix to the tracked branch and check for new commits in the existing plugin submission. Verify the scanned commit and its result in the Versions tab before requesting publication.
