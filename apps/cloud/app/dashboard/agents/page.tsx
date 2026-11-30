@@ -26,10 +26,13 @@ export default async function AgentsPage({ searchParams }: { searchParams?: Prom
   const canManage = canAdminister(tenant);
   const grants = canManage ? await listAssistantGrants(tenant.organizationId, tenant.userId) : [];
   const initialGrants = grants.map(grant => ({ ...grant, createdAt: grant.createdAt.toISOString(), expiresAt: grant.expiresAt.toISOString(), lastUsedAt: grant.lastUsedAt?.toISOString() ?? null }));
+  const connect = <ConnectAssistantButton key={tenant.organizationId} baseUrl={baseUrl} projectName={tenant.organizationName} listings={getAssistantListings()} canManageAccounts={canManage} />;
+  // With nothing connected yet, the empty list carries the one action instead of repeating it in the header.
+  const showEmptyAction = canManage && !initialGrants.some(grant => grant.status === 'active');
   return (
     <main className="page">
-      <PageHeader title="AI assistants" action={<ConnectAssistantButton key={tenant.organizationId} baseUrl={baseUrl} projectName={tenant.organizationName} listings={getAssistantListings()} canManageAccounts={canManage} />} />
-      {canManage ? <AssistantConnections key={tenant.organizationId} organizationId={tenant.organizationId} currentUserId={tenant.userId} initialGrants={initialGrants} initialCheckedAt={Date.now()}
+      <PageHeader title="AI assistants" action={showEmptyAction ? undefined : connect} />
+      {canManage ? <AssistantConnections key={tenant.organizationId} organizationId={tenant.organizationId} currentUserId={tenant.userId} initialGrants={initialGrants} initialCheckedAt={Date.now()} emptyAction={showEmptyAction ? connect : undefined}
         requestedConnection={query.kind === 'oauth' && query.connection ? { clientId: query.connection, scope: query.scope } : undefined} /> : <p className="inline-note">Owners and admins manage project connections.</p>}
     </main>
   );

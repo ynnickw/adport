@@ -4,7 +4,7 @@ import { DashboardLink as Link } from '@/components/dashboard-navigation';
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import type { Account } from '@adport/core';
-import { Provider } from '@/components/ui';
+import { Provider, sentenceCase } from '@/components/ui';
 import { accountSelectionSavedPath } from '@/lib/account-selection-path';
 import { Button, Checkbox } from '@/components/controls';
 import { ConnectionSteps } from '@/components/connection-steps';
@@ -108,7 +108,7 @@ export function ProviderAccountPicker({ organizationId, selectionId, provider, a
             ? <><strong>{account.name.slice('sc-domain:'.length)}</strong><div className="cell-sub">Domain property</div></>
             : <><strong>{account.name}</strong>{account.id !== account.name ? <div className="cell-sub">{account.id}</div> : null}</>}
         </DataCell>
-        {showCurrency ? <DataCell label="Currency">{account.currency ?? 'N/A'}</DataCell> : null}<DataCell label="Platform status"><span className="status neutral">{account.status ?? 'available'}</span></DataCell>
+        {showCurrency ? <DataCell label="Currency">{account.currency ?? 'N/A'}</DataCell> : null}<DataCell label="Platform status"><span className="status neutral">{sentenceCase(account.status ?? 'available')}</span></DataCell>
       </tr>)}
     </DataTable> : <div className="empty"><h3>{accounts.length ? `No matching ${resource}` : `No ${resource} returned`}</h3><p>{accounts.length ? 'Try another name or ID.' : `This connection returned no ${resource}. Continue without adding any, or reconnect later.`}</p></div>}
     {provider === 'meta' && pages !== undefined ? <section aria-labelledby="meta-pages-heading">

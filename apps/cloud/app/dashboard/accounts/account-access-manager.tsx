@@ -11,7 +11,7 @@ import { useToast } from '@/components/toast';
 import { DataCell, DataTable } from '@/components/data-table';
 import { Notice } from '@/components/feedback';
 import { InfoTooltip } from '@/components/info-tooltip';
-import { Empty, Provider } from '@/components/ui';
+import { Empty, Provider, sentenceCase } from '@/components/ui';
 import { PlanLimitModal } from '@/components/plan-limit-modal';
 import { UpgradeButton } from '@/components/upgrade-button';
 import { planLimitFromResponse, type PlanLimitDetails } from '@/lib/cloud/plan-limit';
@@ -123,9 +123,9 @@ export function AccountAccessManager({ organizationId, accounts, canManage, maxA
           <DataCell label="Adport access"><div className="account-access-state">
             {canManage ? <Switch checked={account.enabled} aria-label={'Adport access for ' + account.name} disabled={Boolean(busy) || refreshing || (!account.enabled && (needsSelection || needsReconnect))} onClick={() => void setEnabled(account, !account.enabled)} /> : <span className={'access-dot' + (account.enabled ? ' enabled' : '')} aria-hidden="true" />}
             <span>{busy === key ? 'Updating…' : { enabled: 'Enabled', disabled: 'Disabled', unavailable: 'Unavailable' }[accessState(account)]}</span>
-            <InfoTooltip label={'Platform status for ' + account.name}>{account.status ?? 'Available at the platform'}. Adport access is managed separately from the account's status at {providerLabel(account.provider)}.</InfoTooltip>
+            <InfoTooltip label={'Platform status for ' + account.name}>Status at {providerLabel(account.provider)}: {account.status ? sentenceCase(account.status) : 'available'}. Adport access is managed separately.</InfoTooltip>
           </div>
-          {recovery ? canManage ? <Link className="account-access-fix" href={needsReconnect || needsRestart ? providerConnectionsPath(account.provider) : pendingSelectionPath(account.accountSelectionId!, account.provider, setupReturnTo)}>{recovery} ↗</Link> : <span className="cell-sub">{needsReconnect ? 'Connection needs attention' : 'Selection incomplete'}</span> : null}</DataCell>
+          {recovery ? canManage ? <Link className="account-access-fix" href={needsReconnect || needsRestart ? providerConnectionsPath(account.provider) : pendingSelectionPath(account.accountSelectionId!, account.provider, setupReturnTo)}>{recovery}</Link> : <span className="cell-sub">{needsReconnect ? 'Connection needs attention' : 'Selection incomplete'}</span> : null}</DataCell>
         </tr>;
       })}
     </DataTable> : <Empty heading="h3" title={providerAccounts.length ? `No matching ${noun}` : `No ${noun} added yet`}
