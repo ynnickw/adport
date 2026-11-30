@@ -14,8 +14,8 @@ export function platformOptions(projectId: string, category: ProviderCategory): 
 }
 
 export function connectionView(connection: ConnectionSummary): ConnectionView {
-  const { provider, status, accountSelectionId, accountSelectionUnavailable, externalLabel, lastError, scopes } = connection;
-  return { provider, status, accountSelectionId, accountSelectionUnavailable, externalLabel, lastError,
+  const { provider, status, accountSelectionId, pendingReconnectId, accountSelectionUnavailable, externalLabel, lastError, scopes } = connection;
+  return { provider, status, accountSelectionId, pendingReconnectId, accountSelectionUnavailable, externalLabel, lastError,
     connectedAt: connection.connectedAt.toISOString(), lastVerifiedAt: connection.lastVerifiedAt?.toISOString() ?? null,
     dataManagerEnabled: provider === 'google' && scopes.includes(GOOGLE_DATA_MANAGER_SCOPE),
     redditConversionsEnabled: provider === 'reddit' && scopes.includes(REDDIT_CONVERSIONS_SCOPE),

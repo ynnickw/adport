@@ -7,13 +7,20 @@ import { rejectUnavailableGtm } from '@/lib/cloud/gtm-connection-recovery';
 const { loadCredentials } = vi.hoisted(() => ({ loadCredentials: vi.fn() }));
 vi.mock('@/lib/cloud/gtm-connection-recovery', () => ({ rejectUnavailableGtm: vi.fn(async () => { throw new AdportError('NOT_CONNECTED', 'Finish account selection', { apply_state: 'NOT_STARTED' }); }) }));
 
-vi.mock('@/lib/cloud/repository', () => ({
-  getOrganizationPolicy: async () => DEFAULT_POLICY,
-  loadEnabledAccountIds: async () => ({ gtm: new Set(['1']) }),
-  listOrganizationAdAccounts: async () => [{ provider: 'gtm', accountId: '1', name: 'Selected GTM' }],
-  loadProviderCredentials: loadCredentials,
-  PostgresAuditStore: class {}, PostgresPendingStore: class {}, PostgresFindingsStore: class {},
-}));
+vi.mock('@/lib/cloud/repository', () => {
+  const repository = {
+    getOrganizationPolicy: async () => DEFAULT_POLICY,
+    loadEnabledAccountIds: async () => ({ gtm: new Set(['1']) }),
+    listOrganizationAdAccounts: async () => [{ provider: 'gtm', accountId: '1', name: 'Selected GTM' }],
+    loadProviderCredentials: loadCredentials,
+    PostgresAuditStore: class {}, PostgresPendingStore: class {}, PostgresFindingsStore: class {},
+  };
+  return { ...repository, loadProviderRuntimeState: async () => ({
+    credentials: await repository.loadProviderCredentials(),
+    enabledAccountIds: await repository.loadEnabledAccountIds(),
+    inventory: await repository.listOrganizationAdAccounts(),
+  }) };
+});
 beforeEach(() => {
   loadCredentials.mockResolvedValue({ gtm: { refreshToken: 'tenant-grant', connectionId: 'gtm-connection' } });
   vi.mocked(rejectUnavailableGtm).mockClear();

@@ -34,12 +34,13 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const selectionId = z.string().uuid().safeParse(params.selection_id);
   const selection = canManage && selectionId.success ? await getAccountSelection({ ...tenant, scopes: [] }, selectionId.data) : undefined;
   if (selection && usesAdAccountSlot(selection.provider)) redirect('/dashboard/accounts?selection_id=' + selection.id);
+  const selectionInventory = selection?.replacesInventory ? [] : accounts.filter(account => account.provider === selection?.provider);
   if (selection) return <main className="page">
     <Link className="selection-back" href="/dashboard/analytics">← Analytics & tracking</Link>
     <PageHeader title={`Add ${providerLabel(selection.provider)} ${providerResourceName(selection.provider)}`} showDescription description={`Project: ${tenant.organizationName}`} />
     <ProviderAccountPicker organizationId={tenant.organizationId} selectionId={selection.id} provider={selection.provider}
-      accounts={selection.accounts} initialSelectedIds={accounts.filter(account => account.provider === selection.provider).map(account => account.accountId)}
-      initialEnabledIds={accounts.filter(account => account.provider === selection.provider && account.enabled).map(account => account.accountId)}
+      accounts={selection.accounts} initialSelectedIds={selectionInventory.map(account => account.accountId)}
+      initialEnabledIds={selectionInventory.filter(account => account.enabled).map(account => account.accountId)}
       backHref="/dashboard/analytics" nextPath="/dashboard/analytics" />
   </main>;
   const providers = platformOptions(tenant.organizationId, 'analytics');

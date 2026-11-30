@@ -12,10 +12,9 @@ import {
   loadProviderCredential,
   recordAudit,
   removeProviderConnection,
-  upsertProviderConnection,
-  setConnectionVerification,
+  removeUnactivatedProviderConnection,
 } from '@/lib/cloud/repository';
-import { stageAccountSelection } from '@/lib/cloud/account-selection';
+import { getConnectionRevision, stageAccountSelection } from '@/lib/cloud/account-selection';
 import { providerAllowedForOrganization } from '@/lib/cloud/provider-rollout';
 import { acceptsProviderCredential, isCloudProvider, isOAuthProvider, type CredentialProvider } from '@/lib/cloud/types';
 import { env } from '@/lib/env';
@@ -58,15 +57,13 @@ export async function POST(request: Request, { params }: RouteContext<'/api/conn
     const principal = await sessionPrincipal(input.organization_id);
     if (!['owner', 'admin'].includes(principal.role ?? '')) return noStoreJson({ error: 'Owner or admin access is required.' }, 403);
     if (!providerAllowedForOrganization(provider, principal.organizationId)) return noStoreJson({ error: 'This platform is unavailable for this project.' }, 403);
+    const previous = await getConnectionRevision(principal.organizationId, provider);
     const accounts = await input.listAccounts();
     if (provider === 'matomo' && !accounts.length) return noStoreJson({ error: 'This token has view access to no Matomo sites.' }, 422);
     const selectionId = randomUUID();
-    const label = provider === 'matomo' ? 'Choose sites to finish connecting' : 'Choose accounts to finish connecting';
-    const connectionId = await upsertProviderConnection({ provider, credential: input.credential, organizationId: principal.organizationId, userId: principal.userId!,
-      scopes: [], externalLabel: label, selectionId });
-    await stageAccountSelection({ principal, id: selectionId, connectionId, provider, accounts,
+    await stageAccountSelection({ principal, id: selectionId, provider, accounts, previous,
+      grant: { credential: input.credential, scopes: [] },
       returnPath: input.return_to ?? (provider === 'matomo' ? '/dashboard/analytics' : '/dashboard/connections') });
-    await setConnectionVerification(principal.organizationId, provider, { ok: true, label }, selectionId);
     await recordAudit(principal, { event: 'connected', provider, tool: 'credential_connect', accountId: '*', summary: `Verified ${providerLabel(provider)} credentials; account selection required` });
     return noStoreJson({ redirect: `/account-selection?selection_id=${selectionId}` });
   } catch (error) {
@@ -88,7 +85,17 @@ export async function DELETE(request: Request, { params }: RouteContext<'/api/co
     const principal = await sessionPrincipal(organizationId);
     if (!['owner', 'admin'].includes(principal.role ?? '')) throw new Error('Owner or admin access is required.');
     const stored = await loadProviderCredential(principal.organizationId, provider);
-    if (!stored) return noStoreJson({ disconnected: false });
+    if (!stored) {
+      const disconnected = await removeUnactivatedProviderConnection(principal, provider);
+      if (!disconnected && await loadProviderCredential(principal.organizationId, provider)) {
+        throw new Error('The connection changed while it was being disconnected. Please retry.');
+      }
+      if (disconnected) await recordAudit(principal, {
+        event: 'revoked', provider, tool: 'connection_cancel', accountId: '*',
+        summary: `Removed unactivated ${provider} authorization`,
+      });
+      return noStoreJson({ disconnected, providerRevocationRequired: disconnected });
+    }
 
     let revokedAtProvider = false;
     const dualMethod = provider === 'matomo' || provider === 'gravity';

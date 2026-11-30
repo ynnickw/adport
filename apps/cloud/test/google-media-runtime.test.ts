@@ -3,13 +3,20 @@ import { DEFAULT_POLICY } from '@adport/core';
 import { createTenantRuntime } from '@/lib/cloud/runtime';
 import { resetEnvForTests } from '@/lib/env';
 
-vi.mock('@/lib/cloud/repository', () => ({
-  getOrganizationPolicy: async () => DEFAULT_POLICY,
-  listOrganizationAdAccounts: async () => [{ provider: 'google', accountId: '1234567890', name: 'Selected', enabled: true }],
-  loadEnabledAccountIds: async () => ({ google: new Set(['1234567890']) }),
-  loadProviderCredentials: async () => ({ google: { refreshToken: 'not-a-real-token', loginCustomerIds: {} } }),
-  PostgresAuditStore: class {}, PostgresPendingStore: class {}, PostgresFindingsStore: class {},
-}));
+vi.mock('@/lib/cloud/repository', () => {
+  const repository = {
+    getOrganizationPolicy: async () => DEFAULT_POLICY,
+    listOrganizationAdAccounts: async () => [{ provider: 'google', accountId: '1234567890', name: 'Selected', enabled: true }],
+    loadEnabledAccountIds: async () => ({ google: new Set(['1234567890']) }),
+    loadProviderCredentials: async () => ({ google: { refreshToken: 'not-a-real-token', loginCustomerIds: {} } }),
+    PostgresAuditStore: class {}, PostgresPendingStore: class {}, PostgresFindingsStore: class {},
+  };
+  return { ...repository, loadProviderRuntimeState: async () => ({
+    credentials: await repository.loadProviderCredentials(),
+    enabledAccountIds: await repository.loadEnabledAccountIds(),
+    inventory: await repository.listOrganizationAdAccounts(),
+  }) };
+});
 
 beforeEach(() => {
   vi.stubEnv('GOOGLE_ADS_CLIENT_ID', 'test-client');

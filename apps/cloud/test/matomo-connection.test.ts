@@ -1,11 +1,11 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { createHostedMatomoProvider } from '@/lib/cloud/matomo';
 
-const mocks = vi.hoisted(() => ({ session: vi.fn(), upsert: vi.fn(), stage: vi.fn(), verify: vi.fn(), audit: vi.fn(), request: vi.fn() }));
+const mocks = vi.hoisted(() => ({ session: vi.fn(), stage: vi.fn(), audit: vi.fn(), request: vi.fn() }));
 vi.mock('undici', async importOriginal => ({ ...await importOriginal<typeof import('undici')>(), fetch: mocks.request }));
 vi.mock('@/lib/cloud/auth', () => ({ sessionPrincipal: mocks.session }));
-vi.mock('@/lib/cloud/repository', () => ({ upsertProviderConnection: mocks.upsert, setConnectionVerification: mocks.verify, recordAudit: mocks.audit }));
-vi.mock('@/lib/cloud/account-selection', () => ({ stageAccountSelection: mocks.stage }));
+vi.mock('@/lib/cloud/repository', () => ({ recordAudit: mocks.audit }));
+vi.mock('@/lib/cloud/account-selection', () => ({ stageAccountSelection: mocks.stage, getConnectionRevision: async () => undefined }));
 import { POST } from '@/app/api/connections/[provider]/route';
 
 const project = '11111111-1111-4111-8111-111111111111';
@@ -18,7 +18,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.session.mockResolvedValue({ organizationId: project, userId: 'user', role: 'owner' });
   mocks.request.mockImplementation(async () => Response.json([{ idsite: '21', name: 'Example', currency: 'EUR' }]));
-  mocks.upsert.mockResolvedValue('connection');
 });
 
 it('verifies the token and stages sites for project selection before assistants can use them', async () => {
@@ -26,8 +25,8 @@ it('verifies the token and stages sites for project selection before assistants 
   expect(response.status).toBe(200);
   const url = 'https://analytics.example.org/matomo';
   expect(mocks.request).toHaveBeenCalledWith(url + '/index.php', expect.objectContaining({ method: 'POST', redirect: 'error', dispatcher: expect.anything() }));
-  expect(mocks.request.mock.invocationCallOrder[0]).toBeLessThan(mocks.upsert.mock.invocationCallOrder[0]!);
-  expect(mocks.upsert).toHaveBeenCalledWith(expect.objectContaining({ provider: 'matomo', credential: { url, tokenAuth: input.token_auth } }));
+  expect(mocks.request.mock.invocationCallOrder[0]).toBeLessThan(mocks.stage.mock.invocationCallOrder[0]!);
+  expect(mocks.stage).toHaveBeenCalledWith(expect.objectContaining({ provider: 'matomo', grant: { credential: { url, tokenAuth: input.token_auth }, scopes: [] } }));
   expect(mocks.stage).toHaveBeenCalledWith(expect.objectContaining({ provider: 'matomo', accounts: [{ provider: 'matomo', id: '21', name: 'Example', currency: 'EUR' }], returnPath: '/dashboard/analytics' }));
   expect(JSON.stringify(mocks.audit.mock.calls)).not.toContain(input.token_auth);
 });
@@ -38,7 +37,7 @@ it('preserves existing access on failed or empty discovery', async () => {
   mocks.request.mockRejectedValueOnce(new Error(input.token_auth));
   const failed = await post(input);
   expect(failed.status).toBe(502); expect(await failed.text()).not.toContain(input.token_auth);
-  expect(mocks.upsert).not.toHaveBeenCalled();
+  expect(mocks.stage).not.toHaveBeenCalled();
 });
 
 it('requires a same-origin owner or admin before contacting Matomo', async () => {
