@@ -28,9 +28,9 @@ export interface OAuthGrantSummary {
 
 const WAITING_STATUS_INTERVAL_MS = 10_000;
 
-export function AssistantConnections({ organizationId, currentUserId, initialGrants, initialCheckedAt, requestedConnection }: {
+export function AssistantConnections({ organizationId, currentUserId, initialGrants, initialCheckedAt, requestedConnection, emptyAction }: {
   organizationId: string; currentUserId: string; initialGrants: OAuthGrantSummary[]; initialCheckedAt: number;
-  requestedConnection?: { clientId: string; scope?: string };
+  requestedConnection?: { clientId: string; scope?: string }; emptyAction?: React.ReactNode;
 }) {
   const [snapshot, setSnapshot] = useState<{ grants: OAuthGrantSummary[]; checkedAt: number; source: number }>();
   const [retrying, startRetry] = useTransition();
@@ -121,7 +121,7 @@ export function AssistantConnections({ organizationId, currentUserId, initialGra
       <Button type="button" className="button secondary small" pending={retrying} pendingLabel="Checking…" onClick={() => startRetry(() => load(true))}>Retry</Button>
     </div></div> : null}
     {active.length ? <ul className="assistant-list">{rows(active)}</ul>
-      : <div className="assistant-connections-empty"><strong>{previous.length ? 'No active connections' : 'No assistant connected yet'}</strong><p>Connect an assistant to use this project’s data in chat.</p></div>}
+      : <div className="assistant-connections-empty"><strong>{previous.length ? 'No active connections' : 'No assistant connected yet'}</strong><p>Connect ChatGPT, Claude, Codex, Cursor, or any MCP client to read this project’s accounts and preview changes for your approval.</p>{emptyAction}</div>}
     {previous.length ? <div className="assistant-history">
       <Button type="button" className="link-button" aria-expanded={showHistory} aria-controls="assistant-connection-history" onClick={() => setShowHistory(current => !current)}>
         {showHistory ? 'Hide previous connections' : `Previous connections (${previous.length})`}
