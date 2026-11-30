@@ -4,7 +4,10 @@ import { providerLabel } from '@/components/logos';
 import type { PendingOperationRow } from '@/lib/cloud/repository';
 import { Disclosure } from '@/components/controls';
 
-function expiryLabel(expiresAt: Date): string {
+// Previews live for minutes, so the remaining time is what a reviewer needs; the exact time sits in the tooltip.
+function expiryLabel(expiresAt: Date, now = Date.now()): string {
+  const minutes = Math.max(1, Math.round((expiresAt.getTime() - now) / 60_000));
+  if (minutes < 120) return `in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
   return new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'UTC', timeZoneName: 'short' }).format(expiresAt);
 }
 
@@ -45,9 +48,9 @@ function Ticket({ operation }: { operation: PendingOperationRow }) {
         {preview?.changes.map((line) => <li key={line}>{line}</li>)}
         {preview?.serverValidated ? <li>{providerLabel(operation.provider)} validated the request in dry run</li> : null}
       </ul>
-      {preview?.coercions.length ? <p className="ticket-coercion">Changed by policy: {preview.coercions.join('; ')}</p> : null}
+      {preview?.coercions.length ? <p className="ticket-coercion"><strong>Changed by policy</strong>{preview.coercions.join('; ')}</p> : null}
       <footer className="ticket-stub">
-        <div className="ticket-ttl"><span>Expires</span><time dateTime={operation.expiresAt.toISOString()} title={formatDate(operation.expiresAt)}>{expiryLabel(operation.expiresAt)}</time></div>
+        <p className="ticket-ttl">Expires <time dateTime={operation.expiresAt.toISOString()} title={formatDate(operation.expiresAt)}>{expiryLabel(operation.expiresAt)}</time></p>
         <Disclosure className="ticket-details" label="Technical details"><div className="ticket-token"><span>Operation ID</span><code>{operation.id}</code></div>
           <p className="ticket-note"><code>{operation.operation.tool}</code> must use the same arguments and account {operation.operation.accountId}.</p>
         </Disclosure>

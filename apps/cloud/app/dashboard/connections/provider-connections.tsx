@@ -131,11 +131,11 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
           <li className="connection-row" data-connected={Boolean(connection)} id={'platform-' + provider.id} key={provider.id} aria-label={providerLabel(provider.id)}>
             <Provider name={provider.id} />
             <div className="connection-status">
-              <span className={`status ${healthy ? '' : connection ? 'warn' : 'neutral'}`}>{healthy ? 'Connected' : resumeHref ? 'Selection pending' : connection?.accountSelectionUnavailable && connection.status === 'connected' ? 'Selection expired or unavailable' : connection ? 'Reconnect needed' : 'Not connected'}</span>
+              <span className={`status ${healthy ? '' : connection?.status === 'error' ? 'critical' : connection ? 'warn' : 'neutral'}`}>{healthy ? 'Connected' : resumeHref ? 'Selection pending' : connection?.accountSelectionUnavailable && connection.status === 'connected' ? 'Selection expired or unavailable' : connection ? 'Reconnect needed' : 'Not connected'}</span>
               {connection && settings ? <InfoTooltip label={'Connection details for ' + platform}>Last verified {formatDate(connection.lastVerifiedAt ?? connection.connectedAt)}.</InfoTooltip> : null}
             </div>
             <div className="connection-accounts">
-              {healthy ? accountSummary(provider.id, connection?.externalLabel ?? null) : 'N/A'}
+              {healthy ? accountSummary(provider.id, connection?.externalLabel ?? null) : null}
             </div>
             <div className="connection-actions">
             {canManage ? mainAction : healthy ? <Link className="button secondary" href={providerAccountsPath(provider.id)}>View {resources}</Link> : null}
@@ -166,7 +166,7 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
 
 function accountSummary(provider: string, label: string | null): string {
   const count = label?.match(/^(\d+) (?:accessible|added) .+ account\(s\)$/)?.[1];
-  return count ? `${count} ${providerResourceName(provider, Number(count))}` : label ?? 'N/A';
+  return count ? `${count} ${providerResourceName(provider, Number(count))}` : label ?? '';
 }
 
 function shortLabel(provider: string): string {

@@ -14,7 +14,7 @@ const Severity = {
 } as const;
 const statusLabels = { open: 'Open', dismissed: 'Dismissed', applied: 'Applied' } as const;
 
-type FindingRow = Pick<AuditFinding, 'id' | 'title' | 'detail' | 'recommendation' | 'severity' | 'provider' | 'accountId' | 'entity' | 'status' | 'updatedAt'> & { updatedLabel: string };
+type FindingRow = Pick<AuditFinding, 'id' | 'title' | 'detail' | 'recommendation' | 'severity' | 'provider' | 'accountId' | 'entity' | 'status' | 'updatedAt'> & { updatedLabel: string; updatedTitle?: string };
 
 export function FindingsTable({ findings }: { findings: FindingRow[] }) {
   const [view, setView] = useState<'open' | 'resolved' | 'all'>('open');
@@ -36,7 +36,7 @@ export function FindingsTable({ findings }: { findings: FindingRow[] }) {
         </DataCell>
         <DataCell label="Platform"><Provider name={finding.provider} /><div className="cell-sub">{finding.accountId}</div></DataCell>
         <DataCell label="Status"><span className={`status ${finding.status === 'open' ? 'warn' : 'neutral'}`}>{statusLabels[finding.status]}</span></DataCell>
-        <DataCell label="Updated"><time dateTime={finding.updatedAt}>{finding.updatedLabel}</time></DataCell>
+        <DataCell label="Updated"><time dateTime={finding.updatedAt} title={finding.updatedTitle}>{finding.updatedLabel}</time></DataCell>
       </tr>)}
     </DataTable> : <Empty heading="h3" title={view === 'open' ? 'No open findings' : 'No resolved findings'}
       copy={view === 'open' ? 'Nothing needs attention from the latest audits.' : 'Applied and dismissed findings will appear here.'}>

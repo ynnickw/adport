@@ -11,5 +11,5 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   const position = direction && decodeAuditCursor(params[direction], tenant.organizationId, filter.id);
   const boundary = direction && position ? { direction, position } as const : undefined;
   const result = await listAuditEventPage(tenant.organizationId, filter.id, boundary);
-  return <AuditHistory filter={filter} result={result} paged={Boolean(boundary)} />;
+  return <AuditHistory filter={filter} result={result} paged={Boolean(boundary)} currentUserId={tenant.userId} />;
 }

@@ -1,4 +1,4 @@
-import { Empty, PageHeader, formatDate } from '@/components/ui';
+import { Empty, PageHeader, formatDate, formatRelative } from '@/components/ui';
 import { requireDashboardTenant } from '@/lib/cloud/dashboard';
 import { PostgresFindingsStore } from '@/lib/cloud/repository';
 import { getAssistantConnectionStatus } from '@/lib/cloud/assistant-connection';
@@ -25,7 +25,7 @@ export default async function FindingsPage() {
           </div> : <Empty title="No findings yet" copy={assistant ? 'Connect an assistant to run an audit.' : 'Run an audit in your assistant to see findings.'} href="/dashboard/agents" action={assistant ? 'Connect assistant' : 'View assistants'} />
         ) : (
           <FindingsTable key={tenant.organizationId} findings={findings.map(({ id, title, detail, recommendation, severity, provider, accountId, entity, status, updatedAt }) =>
-            ({ id, title, detail, recommendation, severity, provider, accountId, entity, status, updatedAt, updatedLabel: formatDate(updatedAt) }))} />
+            ({ id, title, detail, recommendation, severity, provider, accountId, entity, status, updatedAt, updatedLabel: formatRelative(updatedAt), updatedTitle: formatDate(updatedAt) }))} />
         )}
       </section>
     </main>
