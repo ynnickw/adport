@@ -103,6 +103,27 @@ describeDatabase('company organizations and isolated projects', () => {
     expect((await getOnboardingState(company)).currentStep).toBe('agent');
   });
 
+  it('creates a single workspace when a self-serve signup confirms its email', async () => {
+    const email = `self-serve-${randomUUID()}@example.test`;
+    const password = 'Local-Agency-Test-Passw0rd!';
+    const link = await admin.auth.admin.generateLink({ type: 'signup', email, password });
+    if (link.error) throw link.error;
+    const userId = link.data.user.id;
+    users.push(userId);
+    expect(await listProjectAccess(userId)).toEqual([]);
+
+    const client = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+      { auth: { persistSession: false, autoRefreshToken: false } });
+    const confirmed = await client.auth.verifyOtp({ type: 'signup', token_hash: link.data.properties.hashed_token });
+    expect(confirmed.error).toBeNull();
+    expect(confirmed.data.user?.id).toBe(userId);
+    const projects = await listProjectAccess(userId);
+    expect(projects).toMatchObject([{ name: 'General', organizationName: 'My organization', role: 'owner' }]);
+    expect(await getOnboardingState(projects[0]!.id)).toMatchObject({ currentStep: 'welcome' });
+    expect((await client.auth.signInWithPassword({ email, password })).error).toBeNull();
+    expect(await listProjectAccess(userId)).toEqual(projects);
+  });
+
   it('limits client members to explicitly selected projects in both backend and RLS reads', async () => {
     await saveOrganizationMember({ actorUserId: owner, organizationId: company, userId: client, role: 'viewer', projectIds: [firstProject] });
     const access = await listProjectAccess(client);

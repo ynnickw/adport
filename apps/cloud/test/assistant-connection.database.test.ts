@@ -36,7 +36,8 @@ suite('verified onboarding through the real hosted MCP transport', () => {
     admin = postgres(process.env.SUPABASE_DB_URL!, { max: 1 });
     for (let i = 0; i < 2; i++) {
       const userId = randomUUID(); users.push(userId);
-      await admin`insert into auth.users (id, email, raw_user_meta_data) values (${userId}, ${`activation-${userId}@example.test`}, '{}'::jsonb)`;
+      await admin`insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data)
+        values (${userId}, ${`activation-${userId}@example.test`}, now(), '{}'::jsonb)`;
       const [member] = await admin`select organization_id from public.organization_memberships where user_id = ${userId}`;
       const principal: TenantPrincipal = { organizationId: member!.organization_id, userId, role: 'owner', scopes: ['tools:read'] };
       projects.push(principal.organizationId);

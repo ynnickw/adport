@@ -27,7 +27,8 @@ suite('one-time provider account selection (local database)', () => {
     admin = postgres(databaseUrl!, { max: 1 });
     for (let i = 0; i < 2; i++) {
       const userId = randomUUID(); users.push(userId);
-      await admin`insert into auth.users (id, email, raw_user_meta_data) values (${userId}, ${`selection-${userId}@example.test`}, '{}'::jsonb)`;
+      await admin`insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data)
+        values (${userId}, ${`selection-${userId}@example.test`}, now(), '{}'::jsonb)`;
       const [membership] = await admin`select organization_id from public.organization_memberships where user_id = ${userId}`;
       const value: TenantPrincipal = { organizationId: membership!.organization_id, userId, role: 'owner', scopes: [] };
       if (i === 0) principal = value; else other = value;
@@ -137,7 +138,7 @@ suite('one-time provider account selection (local database)', () => {
     expect(await getAccountSelection(other, id)).toBeUndefined();
     expect(await getAccountSelection({ ...principal, userId: other.userId }, id)).toBeUndefined();
     await expect(saveAccountSelection(other, id, ['chosen'])).rejects.toThrow(/expired/);
-    await expect(saveAccountSelection({ ...principal, userId: other.userId }, id, ['chosen'])).rejects.toThrow(/expired/);
+    await expect(saveAccountSelection({ ...principal, userId: other.userId }, id, ['chosen'])).rejects.toThrow(/access to this organization/);
     await expect(saveAccountSelection({ ...principal, role: 'member' }, id, ['chosen'])).rejects.toThrow(/Owner or admin/);
     await expect(getAccountSelection({ ...principal, role: 'viewer' }, id)).rejects.toThrow(/Owner or admin/);
     expect(await getAccountSelection(principal, id)).toBeDefined();
