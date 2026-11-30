@@ -111,10 +111,14 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
           ? returnTo?.split('?')[0] === '/onboarding' ? accountSelectionPath(connection.accountSelectionId, returnTo)
             : pendingSelectionPath(connection.accountSelectionId, provider.id) : undefined;
         const startHref = `/api/oauth/${provider.id}/start?organization_id=${organizationId}${returnTo ? `&return_to=${encodeURIComponent(returnTo)}` : ''}${provider.id === 'google' && connection?.dataManagerEnabled ? '&data_manager=1' : ''}${provider.id === 'reddit' && connection?.redditConversionsEnabled ? '&conversions=1' : ''}${provider.id === 'pinterest' ? `${connection?.secretPinsEnabled ? '&secret_pins=1' : connection?.pinManagementEnabled ? '&pin_management=1' : ''}${connection?.catalogManagementEnabled ? '&catalog_management=1' : ''}` : ''}`;
-        const connectLabel = !connection ? 'Connect' : connection.status === 'connected' && connection.accountSelectionUnavailable ? 'Restart selection' : healthy ? `Find ${resources}` : 'Reconnect';
+        const reconnectLabel = connection?.status === 'connected' && connection.accountSelectionUnavailable ? 'Restart selection' : 'Reconnect';
+        const reconnectHref = returnTo ? startHref
+          : `${startHref}&return_to=${encodeURIComponent(settings ? '/dashboard/connections' : providerAccountsPath(provider.id))}`;
         const connect = canManage && provider.available ? acceptsProviderCredential(provider.id)
           ? <CredentialConnectButton organizationId={organizationId} provider={provider.id} connected={Boolean(connection)} returnTo={returnTo} />
-          : <OAuthPopupLink platform={platform} resourceProvider={provider.id} projectName={projectName} className="button secondary" label={`${connectLabel} ${healthy || connectLabel === 'Restart selection' ? 'for ' : ''}${platform}`} href={startHref}>{connectLabel}</OAuthPopupLink> : null;
+          : connection
+            ? <a className="button secondary" aria-label={reconnectLabel === 'Reconnect' ? `Reconnect ${platform}` : `Restart selection for ${platform}`} href={reconnectHref}>{reconnectLabel}</a>
+            : <OAuthPopupLink platform={platform} resourceProvider={provider.id} projectName={projectName} className="button secondary" label={`Connect ${platform}`} href={startHref}>Connect</OAuthPopupLink> : null;
         const mainAction = !canManage ? null : resumeHref
           ? <Link className="button" href={resumeHref}>Choose {resources}</Link>
           : healthy && settings ? <Link className="button secondary" href={providerAccountsPath(provider.id)}>View {resources}</Link> : connect;

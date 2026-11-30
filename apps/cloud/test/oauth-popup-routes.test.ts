@@ -27,6 +27,24 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); resetEnvForTests(); });
 
 describe('shared popup OAuth routes', () => {
+  it('returns a same-tab TikTok reconnect to account selection and recovers start errors on Ad platforms', async () => {
+    const context = { params: Promise.resolve({ provider: 'tiktok' }) };
+    const request = new Request('https://app.adport.test/api/oauth/tiktok/start?organization_id=org&return_to=%2Fdashboard%2Fconnections');
+    const response = await start(request, context);
+    expect(response.headers.get('location')).toBe('https://provider.test/authorize');
+    expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ organizationId: 'org', returnPath: '/dashboard/connections' }));
+
+    mocks.consume.mockResolvedValue({ organizationId: 'org', verifier: 'secret', returnPath: '/dashboard/connections' });
+    const result = await callback(new Request('https://app.adport.test/api/oauth/tiktok/callback?code=code&state=state'), context);
+    expect(new URL(result.headers.get('location')!).pathname).toBe('/account-selection');
+    expect(mocks.stage).toHaveBeenCalledWith(expect.objectContaining({ returnPath: '/dashboard/connections' }));
+
+    mocks.session.mockRejectedValueOnce(new Error('private failure detail'));
+    const failure = new URL((await start(request, context)).headers.get('location')!);
+    expect(failure.pathname).toBe('/dashboard/connections');
+    expect(failure.searchParams.get('error')).toBe('Could not start authorization. Try again from this project.');
+  });
+
   it('binds Pinterest Pin permissions to the one-use transaction and ignores forged callback options', async () => {
     const context = { params: Promise.resolve({ provider: 'pinterest' }) };
     await start(new Request('https://app.adport.test/api/oauth/pinterest/start?pin_management=1'), context);
