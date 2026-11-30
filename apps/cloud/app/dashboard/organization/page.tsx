@@ -5,7 +5,7 @@ import { TeamRolesTooltip } from '@/components/team-access-guide';
 import { InviteProfileField } from '@/components/invite-profile-field';
 import { getOrganizationUsage } from '@/lib/cloud/usage';
 import { getOrganizationEntitlement } from '@/lib/cloud/plans';
-import { PageHeader } from '@/components/ui';
+import { PageHeader, sentenceCase } from '@/components/ui';
 import { WorkspaceForm } from '@/components/workspace-form';
 import { requireDashboardTenant } from '@/lib/cloud/dashboard';
 import { listOrganizationProjects, listOrganizationTeam } from '@/lib/cloud/workspaces';
@@ -94,7 +94,7 @@ export default async function OrganizationPage() {
           .join(', ') || 'No assigned projects';
         return {
           id: member.userId, name: member.displayName, email: member.email, avatarUrl: member.avatarUrl, isSelf,
-          role: <span className="status neutral">{member.role}</span>,
+          role: <span className="status neutral">{sentenceCase(member.role)}</span>,
           access,
           action: isOwner || !allProjects ? <DialogTrigger label="Edit access" title={`Access for ${member.displayName}`} className="button secondary small">
             <div className="stack">

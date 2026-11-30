@@ -49,9 +49,19 @@ export function Provider({ name }: { name: string }) {
   );
 }
 
+const CONNECTION_STATUS: Record<string, string> = { connected: 'Connected', error: 'Reconnect needed', revoked: 'Disconnected' };
+
 export function StatusPill({ status }: { status: string }) {
   const tone = status === 'connected' ? '' : status === 'error' ? 'critical' : status === 'revoked' ? 'neutral' : 'warn';
-  return <span className={`status ${tone}`}>{status}</span>;
+  return <span className={`status ${tone}`}>{CONNECTION_STATUS[status] ?? sentenceCase(status)}</span>;
+}
+
+const ACRONYMS: Record<string, string> = { api: 'API', mcp: 'MCP', id: 'ID', url: 'URL', oauth: 'OAuth' };
+/** Provider and event codes ("ENABLED", "api_key_created") read as plain sentence-case labels. */
+export function sentenceCase(value: string): string {
+  const words = value.replace(/[_-]+/g, ' ').trim().toLowerCase().split(/\s+/).map(word => ACRONYMS[word] ?? word);
+  const text = words.join(' ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 export function AuthFrame({ label, wide, children }: { label: string; wide?: boolean; children: React.ReactNode }) {

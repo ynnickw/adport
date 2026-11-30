@@ -6,6 +6,7 @@ import type { ReportRow } from '@adport/core';
 import type { ReadResult } from '@/lib/cloud/reads';
 import { Empty, PageHeader } from '@/components/ui';
 import { Button } from '@/components/controls';
+import { DashboardLink as Link } from '@/components/dashboard-navigation';
 import { ListToolbar, SearchField } from '@/components/list-controls';
 import { LoadingStatus, Notice } from '@/components/feedback';
 import { CampaignTable } from '@/components/campaign-table';
@@ -45,12 +46,17 @@ export function CampaignReport({ range, rangeWarning, result }: {
     {rangeWarning ? <Notice>{rangeWarning}</Notice> : null}
     <div className="performance-toolbar"><DateRangePicker value={range} onChange={changeRange} />
       {loading ? <LoadingStatus>Updating report…</LoadingStatus> : null}
-      {!result.ok && !loading ? <Button type="button" className="button secondary small" onClick={() => startLoad(() => router.refresh())}>Retry report</Button> : null}
     </div>
-    {!result.ok ? <Notice tone="error">{result.error}</Notice> : null}
     <ReportCoverage warnings={result.warnings} limited={limited} />
     <section className="card" aria-busy={loading}>
-      {!rows.length ? <Empty title={!result.ok ? 'Report unavailable' : result.warnings.length ? 'No rows from available sources' : result.connected ? 'No campaign activity in this range' : 'No connected ad platforms'}
+      {!result.ok && !rows.length ? <div className="empty">
+        <h2>Report unavailable</h2>
+        <p role="alert">{result.error}</p>
+        <div className="empty-actions">
+          <Button type="button" className="button" pending={loading} pendingLabel="Retrying…" onClick={() => startLoad(() => router.refresh())}>Retry report</Button>
+          <Link className="button secondary" href="/dashboard/connections">Manage connections</Link>
+        </div>
+      </div> : !rows.length ? <Empty title={!result.ok ? 'Report unavailable' : result.warnings.length ? 'No rows from available sources' : result.connected ? 'No campaign activity in this range' : 'No connected ad platforms'}
         copy={!result.ok || result.warnings.length ? 'Check your platform connections or retry the report.' : result.connected ? 'Try a different date range or check that your ad accounts are enabled.' : 'Connect a platform to see campaign activity.'}
         href={!result.ok || result.warnings.length || !result.connected ? '/dashboard/connections' : undefined}
         action={!result.ok || result.warnings.length ? 'Manage connections' : 'Connect a platform'} /> : <>

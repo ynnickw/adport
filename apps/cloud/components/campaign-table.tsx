@@ -1,6 +1,6 @@
 import type { ReportRow } from '@adport/core';
 import { DataCell, DataTable } from './data-table';
-import { Provider, formatMoney, formatNumber } from './ui';
+import { Provider, formatMoney, formatNumber, sentenceCase } from './ui';
 
 const metrics = [
   { key: 'spend', label: 'Spend', short: 'Spend' },
@@ -21,7 +21,7 @@ export function CampaignTable({ rows, includeImpressions = false, responsive = f
     {rows.map(row => <tr key={`${row.provider}:${row.accountId}:${row.entity.id}`}>
       <DataCell label="Campaign" className="campaign-name"><strong>{row.entity.name || row.entity.id}</strong><div className="cell-sub">{accountPrefix}{row.accountId}</div></DataCell>
       <DataCell label="Platform" className="campaign-platform"><Provider name={row.provider} /></DataCell>
-      <DataCell label="Status" className="campaign-status">{row.entity.status ? <span className={`status ${/paused|disabled|removed/i.test(row.entity.status) ? 'neutral' : ''}`}>{row.entity.status}</span> : 'N/A'}</DataCell>
+      <DataCell label="Status" className="campaign-status">{row.entity.status ? <span className={`status ${/paused|disabled|removed/i.test(row.entity.status) ? 'neutral' : ''}`}>{sentenceCase(row.entity.status)}</span> : 'N/A'}</DataCell>
       {displayed.map(({ key, label }) => {
         const value = row.metrics[key];
         return <DataCell key={key} label={label} numeric>{value == null ? 'N/A'

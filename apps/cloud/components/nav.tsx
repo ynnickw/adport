@@ -20,6 +20,8 @@ const icon = {
   team: <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.2" /><path d="M3.5 19.5c.4-3.1 2.7-5 5.5-5s5.1 1.9 5.5 5" /><circle cx="16.5" cy="9.5" r="2.4" /><path d="M15.2 14.6c2.6.1 4.6 1.8 5.1 4.6" /></svg>,
   agents: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 9.5 5 12l3.5 2.5" /><path d="m15.5 9.5 3.5 2.5-3.5 2.5" /><path d="m13.2 6.5-2.4 11" /></svg>,
   billing: <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="13" rx="2" /><path d="M3.5 9.5h17" /><path d="M7.5 14.5h3" /></svg>,
+  library: <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="13" height="13" rx="1.8" /><path d="M19.5 8.5v10a2 2 0 0 1-2 2h-10" /><circle cx="8" cy="10" r="1.4" /><path d="m3.8 16.2 3.7-3.4 3 2.6 2.2-1.8 3 2.6" /></svg>,
+  settings: <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M12 3.5v2.2M12 18.3v2.2M20.5 12h-2.2M5.7 12H3.5M18 6l-1.6 1.6M7.6 16.4 6 18M18 18l-1.6-1.6M7.6 7.6 6 6" /></svg>,
   support: <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M8.2 8.2 6 6" /><path d="m15.8 8.2 2.2-2.2" /><path d="m8.2 15.8-2.2 2.2" /><path d="m15.8 15.8 2.2 2.2" /><circle cx="12" cy="12" r="3.4" /></svg>,
 };
 
@@ -27,7 +29,7 @@ const PRIMARY_ITEMS: NavItem[] = [
   { label: 'Overview', href: '/dashboard', icon: icon.overview, exact: true },
   { label: 'AI assistants', href: '/dashboard/agents', icon: icon.agents },
   { label: 'Accounts', href: '/dashboard/accounts', icon: icon.accounts, paths: ['/dashboard/accounts', '/dashboard/connections', '/dashboard/analytics'] },
-  { label: 'Creative library', href: '/dashboard/assets', icon: icon.reports },
+  { label: 'Creative library', href: '/dashboard/assets', icon: icon.library },
   { label: 'Approvals', href: '/dashboard/approvals', icon: icon.approvals, paths: ['/dashboard/approvals', '/dashboard/audit'] },
 ];
 
@@ -65,7 +67,7 @@ export function UtilityNav({ canManageOrganization }: { canManageOrganization: b
   return (
     <nav className="nav utility-nav" aria-label="Workspace and help">
       <NavLinks items={[{ label: 'Settings', href: canManageOrganization ? '/dashboard/organization' : '/dashboard/preferences',
-        icon: icon.policies, paths: SETTINGS_ITEMS.map(item => item.href) }]} />
+        icon: icon.settings, paths: SETTINGS_ITEMS.map(item => item.href) }]} />
     </nav>
   );
 }

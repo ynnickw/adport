@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Empty, PageHeader, Provider, formatDate, formatRelative } from '@/components/ui';
+import { Empty, PageHeader, Provider, formatDate, formatRelative, sentenceCase } from '@/components/ui';
 import { AUDIT_FILTERS, type listAuditEventPage, type AuditFilter } from '@/lib/cloud/audit-history';
 import { Disclosure } from '@/components/controls';
 import { FilterLinks } from '@/components/list-controls';
@@ -16,10 +16,11 @@ function historyHref(filter: AuditFilter, direction?: 'older' | 'newer', cursor?
   return suffix ? '/dashboard/audit?' + suffix : '/dashboard/audit';
 }
 
-export function AuditHistory({ filter, result, paged }: {
+export function AuditHistory({ filter, result, paged, currentUserId }: {
   filter: (typeof AUDIT_FILTERS)[number];
   result: Awaited<ReturnType<typeof listAuditEventPage>>;
   paged: boolean;
+  currentUserId?: string;
 }) {
   const { rows, newerCursor, olderCursor } = result;
   const now = Date.now();
@@ -42,10 +43,10 @@ export function AuditHistory({ filter, result, paged }: {
                 {rows.map((entry) => (
                   <tr key={entry.id}>
                     <DataCell label="Time" className="nowrap"><time dateTime={new Date(entry.createdAt).toISOString()} title={formatDate(entry.createdAt)}>{formatRelative(entry.createdAt, now)}</time></DataCell>
-                    <DataCell label="Event"><span className={`status ${TONE[entry.event] ?? ''}`}>{EVENT_LABEL[entry.event] ?? entry.event.replaceAll('_', ' ')}</span></DataCell>
-                    <DataCell label="Provider">{entry.provider === 'cloud' ? <span className="cell-sub flush">cloud</span> : <Provider name={entry.provider} />}</DataCell>
-                    <DataCell label="Summary">{entry.summary}<Disclosure className="history-details" label="Details"><div className="cell-sub">{entry.tool} · {entry.accountId}<br />{formatDate(entry.createdAt)}</div></Disclosure></DataCell>
-                    <DataCell label="Actor"><span className="cell-sub flush">{entry.apiKeyId ? 'API key' : entry.actorUserId ? 'Member' : 'System'}</span></DataCell>
+                    <DataCell label="Event"><span className={`status ${TONE[entry.event] ?? ''}`}>{EVENT_LABEL[entry.event] ?? sentenceCase(entry.event)}</span></DataCell>
+                    <DataCell label="Provider">{entry.provider === 'cloud' ? <span className="history-actor">Adport</span> : <Provider name={entry.provider} />}</DataCell>
+                    <DataCell label="Summary">{entry.summary}<Disclosure className="history-details" label="Details"><dl className="history-meta"><div><dt>Tool</dt><dd><code>{entry.tool}</code></dd></div><div><dt>Account</dt><dd><code>{entry.accountId}</code></dd></div><div><dt>Time</dt><dd>{formatDate(entry.createdAt)}</dd></div></dl></Disclosure></DataCell>
+                    <DataCell label="Actor"><span className="history-actor">{entry.apiKeyId ? 'API key' : entry.actorUserId ? entry.actorUserId === currentUserId ? 'You' : 'Teammate' : 'Adport'}</span></DataCell>
                   </tr>
                 ))}
             </DataTable>
