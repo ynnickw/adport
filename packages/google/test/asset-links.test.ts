@@ -1,4 +1,9 @@
-import { createContext } from '@adport/core';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, selectRuntimeCatalog, withProjectRouting,
+} from '@adport/core';
 import { describe, expect, it } from 'vitest';
 import { GoogleAdsRestClient } from '../src/client.js';
 import { GoogleAdsProvider } from '../src/provider.js';
@@ -68,6 +73,76 @@ describe('Google shared asset associations', () => {
     await expect(rt.registry.call('google_link_asset', { ...f.args, scope: 'CUSTOMER', parent_id: '11' }, rt.ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
     await expect(rt.registry.call('google_set_asset_link_status', f.args, rt.ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
     expect(f.calls).toEqual([]);
+  });
+
+  it('rejects account-wide and non-extension writes before provider access in Standard', async () => {
+    const f = fixture('CAMPAIGN');
+    const runtime = await createContext({ providerModules: [{ provider: f.provider, tools: googleTools(f.provider) }] });
+    const standard = selectRuntimeCatalog(runtime, { profile: 'standard', providers: ['google'], categories: ['creatives'] });
+    const full = selectRuntimeCatalog(runtime, { profile: 'full', providers: ['google'] });
+    const wideArgs = [
+      { ...f.args, scope: 'CUSTOMER', parent_id: undefined, status: 'PAUSED' },
+      ...['AD_IMAGE', 'BUSINESS_LOGO', 'BUSINESS_NAME'].map(field_type => ({ ...f.args, field_type, status: 'PAUSED' })),
+    ];
+
+    for (const name of ['google_link_asset', 'google_set_asset_link_status', 'google_unlink_asset']) {
+      for (const args of wideArgs) {
+        expect(full.registry.get(name).input.safeParse(args).success).toBe(true);
+        expect(standard.registry.get(name).input.safeParse(args).success).toBe(false);
+        await expect(standard.registry.call(name, args, standard.ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+      }
+    }
+    expect(f.calls).toEqual([]);
+  });
+
+  it('retains the project selector and the two-step gate on the Standard write path', async () => {
+    const f = fixture('AD_GROUP');
+    const dir = await mkdtemp(join(tmpdir(), 'google-extension-links-'));
+    try {
+      const engine = new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(dir, 'pending')), new AuditLog(join(dir, 'audit')));
+      const runtime = await createContext({ engine, providerModules: [{ provider: f.provider, tools: googleTools(f.provider) }] });
+      const selection = { profile: 'standard', providers: ['google'] } as const;
+      const standard = selectRuntimeCatalog(runtime, selection);
+      const projectId = 'd234e3a1-2265-4b35-86b2-493999a1bc1f';
+      const routed = withProjectRouting(standard, {
+        list: async () => { throw new Error('Explicit project ID should be used'); },
+        resolve: async id => { expect(id).toBe(projectId); return standard; },
+      });
+      const mcp = selectRuntimeCatalog(routed, { profile: 'full', providers: null });
+      const name = 'google_link_asset', args = { ...f.args, status: 'ENABLED', project_id: projectId };
+
+      expect(mcp.registry.get(name).hosted?.input.safeParse(args).data).toMatchObject({ project_id: projectId });
+      const preview = await mcp.registry.call(name, args, mcp.ctx) as { pending_operation_id: string };
+      const pending_operation_id = preview.pending_operation_id;
+      expect(preview).toMatchObject({ applied: false, pending_operation_id: expect.any(String) });
+      await expect(mcp.registry.call(name, { ...args, field_type: 'BUSINESS_NAME', pending_operation_id }, mcp.ctx))
+        .rejects.toMatchObject({ code: 'INVALID_INPUT' });
+      expect(f.calls.filter(call => call.url.endsWith(':mutate')).map(call => call.body.validateOnly)).toEqual([true]);
+      await expect(mcp.registry.call(name, { ...args, pending_operation_id }, mcp.ctx)).resolves.toMatchObject({ applied: true });
+      expect(f.calls.filter(call => call.url.endsWith(':mutate')).map(call => call.body.validateOnly)).toEqual([true, true, false]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('filters the native Standard list to the requested search extensions before the limit', async () => {
+    const f = fixture('AD_GROUP', true);
+    const runtime = await createContext({ providerModules: [{ provider: f.provider, tools: googleTools(f.provider) }] });
+    const standard = selectRuntimeCatalog(runtime, { profile: 'standard', providers: ['google'] });
+    const name = 'google_asset_links', args = { account_id: A, scope: 'AD_GROUP', parent_id: '11', limit: 1 };
+
+    await expect(standard.registry.call(name, { ...args, scope: 'CUSTOMER', parent_id: undefined }, standard.ctx))
+      .rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(standard.registry.call(name, { ...args, field_types: ['BUSINESS_LOGO'] }, standard.ctx))
+      .rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    expect(f.calls).toEqual([]);
+    await expect(standard.registry.call(name, args, standard.ctx)).resolves.toMatchObject({
+      links: [{ resourceName: f.link, fieldType: 'SITELINK' }], truncated: false,
+    });
+    expect(f.calls.at(-1)?.body.query).toContain("ad_group_asset.field_type IN ('SITELINK', 'CALLOUT', 'STRUCTURED_SNIPPET') LIMIT 2");
+    await expect(standard.registry.call(name, { ...args, field_types: ['CALLOUT'] }, standard.ctx))
+      .rejects.toThrow('unexpected field type');
+    expect(f.calls.at(-1)?.body.query).toContain("ad_group_asset.field_type IN ('CALLOUT') LIMIT 2");
   });
 
   it('reads only the selected parent and returns raw native association states', async () => {

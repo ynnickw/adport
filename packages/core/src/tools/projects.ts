@@ -39,6 +39,7 @@ export function withProjectRouting(runtime: AdportRuntime, router: ProjectRouter
       ...tool,
       input: tool.input.safeExtend(projectField),
       ...(tool.hosted ? { hosted: { ...tool.hosted, input: tool.hosted.input.safeExtend(projectField) } } : {}),
+      ...(tool.standard ? { standard: { ...tool.standard, input: tool.standard.input.safeExtend(projectField) } } : {}),
       async handler(input) {
         const { project_id, ...args } = input as Record<string, unknown>;
         let projectId = project_id as string | undefined;
