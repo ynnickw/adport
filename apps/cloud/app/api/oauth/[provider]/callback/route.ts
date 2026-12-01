@@ -1,8 +1,6 @@
 import { captureProductEvent } from '@/lib/cloud/product-analytics';
 import { NextResponse } from 'next/server';
 import { randomUUID } from 'node:crypto';
-import { GoogleAdsProvider } from '@adport/provider-google';
-import { MetaAdsProvider } from '@adport/provider-meta';
 import { sessionPrincipal } from '@/lib/cloud/auth';
 import { matomoRedirectUri } from '@/lib/cloud/matomo-oauth';
 import { oauthAdapter } from '@/lib/cloud/provider-oauth';
@@ -11,12 +9,9 @@ import { describeProviderError } from '@/lib/cloud/provider-errors';
 import {
   consumeOAuthTransaction,
   recordAudit,
-  setConnectionVerification,
-  updateProviderCredential,
-  upsertProviderConnection,
 } from '@/lib/cloud/repository';
-import { createTenantRuntime } from '@/lib/cloud/runtime';
-import { stageAccountSelection } from '@/lib/cloud/account-selection';
+import { discoverProviderAccounts } from '@/lib/cloud/runtime';
+import { getConnectionRevision, stageAccountSelection } from '@/lib/cloud/account-selection';
 import { isOAuthProvider, type OAuthProvider } from '@/lib/cloud/types';
 import { providerLabel } from '@/lib/cloud/providers';
 import { env } from '@/lib/env';
@@ -31,9 +26,7 @@ function back(_request: Request, path: string, query: Record<string, string>, po
 
 /**
  * Complete the hosted OAuth flow: validate the one-time state, exchange the
- * code through the Adport-owned application, encrypt the tenant grant, and
- * verify it by listing the accessible ad accounts. Nothing from the provider
- * response is logged.
+ * code, verify account discovery, then stage the encrypted grant and picker.
  */
 export async function GET(request: Request, { params }: RouteContext<'/api/oauth/[provider]/callback'>) {
   const { provider: raw } = await params;
@@ -74,45 +67,24 @@ export async function GET(request: Request, { params }: RouteContext<'/api/oauth
 
     // The optional scope is bound to the consumed encrypted transaction, never callback parameters.
     if (provider === 'gravity' && (url.searchParams.getAll('iss').length !== 1 || url.searchParams.get('iss') !== 'https://platform.trygravity.ai')) throw new Error('Unexpected Gravity authorization issuer.');
+    const previous = await getConnectionRevision(principal.organizationId, provider);
     const exchangeAdapter = oauthAdapter(provider, { gravityAccess: transaction.gravityAccess, matomoApplication: transaction.matomoApplication, googleDataManager: transaction.googleDataManager === true, redditConversions: transaction.redditConversions === true, pinterestPinManagement: transaction.pinterestPinManagement === true, pinterestSecretPins: transaction.pinterestSecretPins === true, pinterestCatalogManagement: transaction.pinterestCatalogManagement === true });
     const credential = await exchangeAdapter.exchange({ code: code!, verifier: transaction.verifier, state });
     const selectionId = randomUUID();
-    const connectionId = await upsertProviderConnection({
-      organizationId: transaction.organizationId,
-      userId: principal.userId!,
-      provider,
-      credential,
-      externalLabel: `${label} grant pending verification`,
-      scopes: provider === 'gravity' && 'scopes' in credential ? credential.scopes : exchangeAdapter.scopes,
-      selectionId,
-    });
-
     try {
-      const runtime = await createTenantRuntime(principal, { enforceAccountScope: false });
-      const connectedProvider = runtime.ctx.providers.get(provider);
-      const accounts = await connectedProvider.listAccounts();
-      const pages = connectedProvider instanceof MetaAdsProvider ? await connectedProvider.listPages() : undefined;
-      if (provider === 'google' && connectedProvider instanceof GoogleAdsProvider) {
-        const googleCredential = credential as { refreshToken: string };
-        await updateProviderCredential(transaction.organizationId, 'google', {
-          refreshToken: googleCredential.refreshToken,
-          loginCustomerIds: connectedProvider.loginCustomerIds(),
-        }, selectionId);
-      }
+      const verified = await discoverProviderAccounts(principal, provider, credential);
       await stageAccountSelection({
         principal,
         id: selectionId,
-        connectionId,
         provider,
-        accounts,
-        pages,
+        accounts: verified.accounts,
+        pages: verified.pages,
+        grant: { credential: verified.credential,
+          scopes: provider === 'gravity' && 'scopes' in verified.credential ? verified.credential.scopes : exchangeAdapter.scopes },
+        previous,
         returnPath,
       });
       captureProductEvent(principal, { event: 'provider_connection_verified', provider });
-      await setConnectionVerification(transaction.organizationId, provider, {
-        ok: true,
-        label: provider === 'matomo' ? 'Choose sites to finish connecting' : 'Choose accounts to finish connecting',
-      }, selectionId);
       await recordAudit(principal, {
         event: 'connected', provider, tool: 'oauth_connect', accountId: '*',
         summary: `Authorized ${label}; account selection required`,
@@ -125,13 +97,9 @@ export async function GET(request: Request, { params }: RouteContext<'/api/oauth
         provider,
         error: describeProviderError(error, provider),
       }));
-      await setConnectionVerification(transaction.organizationId, provider, {
-        ok: false,
-        error: describeProviderError(error, provider),
-      }, selectionId);
       await recordAudit(principal, {
         event: 'note', provider, tool: 'oauth_verification', accountId: '*',
-        summary: `Stored ${label} grant but account verification failed`,
+        summary: `Could not verify and stage the ${label} grant`,
       });
       return back(request, returnPath, { error: `${label} was authorized, but account verification failed. ${describeProviderError(error, provider)}` }, popupId);
     }

@@ -5,12 +5,12 @@ import { oauthAdapter } from '@/lib/cloud/provider-oauth';
 import { resetEnvForTests } from '@/lib/env';
 
 const mocks = vi.hoisted(() => ({
-  session: vi.fn(), create: vi.fn(), consume: vi.fn(), upsert: vi.fn(), audit: vi.fn(), verify: vi.fn(), sync: vi.fn(), list: vi.fn(),
+  session: vi.fn(), create: vi.fn(), consume: vi.fn(), audit: vi.fn(), stage: vi.fn(), list: vi.fn(),
 }));
 vi.mock('@/lib/cloud/auth', () => ({ sessionPrincipal: mocks.session }));
-vi.mock('@/lib/cloud/account-selection', () => ({ stageAccountSelection: mocks.sync }));
-vi.mock('@/lib/cloud/repository', () => ({ createOAuthTransaction: mocks.create, consumeOAuthTransaction: mocks.consume, upsertProviderConnection: mocks.upsert, recordAudit: mocks.audit, setConnectionVerification: mocks.verify, syncDiscoveredAccounts: mocks.sync }));
-vi.mock('@/lib/cloud/runtime', () => ({ createTenantRuntime: async () => ({ ctx: { providers: { get: () => ({ listAccounts: mocks.list }) } } }) }));
+vi.mock('@/lib/cloud/account-selection', () => ({ stageAccountSelection: mocks.stage, getConnectionRevision: async () => undefined }));
+vi.mock('@/lib/cloud/repository', () => ({ createOAuthTransaction: mocks.create, consumeOAuthTransaction: mocks.consume, recordAudit: mocks.audit }));
+vi.mock('@/lib/cloud/runtime', () => ({ discoverProviderAccounts: async (_principal: unknown, _provider: unknown, credential: unknown) => ({ accounts: await mocks.list(), credential }) }));
 vi.mock('@/lib/cloud/plans', () => ({ getOrganizationEntitlement: async () => ({ plan: { id: 'reader', maxActiveAccounts: 3 } }) }));
 const principal = { userId: 'initiator', organizationId: 'org', role: 'owner', scopes: [] };
 const context = () => ({ params: Promise.resolve({ provider: 'x' }) });
@@ -22,8 +22,8 @@ beforeEach(() => {
   vi.stubEnv('X_CONSUMER_KEY', 'app-key'); vi.stubEnv('X_CONSUMER_SECRET', 'app-secret'); vi.stubEnv('X_OAUTH_ENABLED', 'true');
   resetEnvForTests();
   mocks.session.mockResolvedValue(principal);
-  mocks.list.mockResolvedValue([]); mocks.sync.mockResolvedValue([]);
-  mocks.create.mockResolvedValue(undefined); mocks.upsert.mockResolvedValue('connection'); mocks.audit.mockResolvedValue(undefined);
+  mocks.list.mockResolvedValue([]);
+  mocks.create.mockResolvedValue(undefined); mocks.audit.mockResolvedValue(undefined);
   mocks.consume.mockResolvedValue({ organizationId: 'org', verifier: 'temporary-secret', returnPath: '/dashboard/connections' });
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -37,7 +37,7 @@ describe('X hosted onboarding boundaries', () => {
     expect(response.status).toBe(403);
     expect(mocks.create).not.toHaveBeenCalled();
     expect((await callback(returned(), context())).headers.get('location')).toContain('error=');
-    expect(fetchMock).not.toHaveBeenCalled(); expect(mocks.upsert).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled(); expect(mocks.stage).not.toHaveBeenCalled();
   });
 
   it('stores the temporary token and secret before redirecting, without leaking the secret', async () => {
@@ -78,13 +78,11 @@ describe('X hosted onboarding boundaries', () => {
     const response = await callback(returned(), context());
     expect(mocks.consume).toHaveBeenCalledWith('x', 'temporary-token', 'initiator');
     expect(mocks.session.mock.calls).toEqual([[], ['org']]);
-    expect(mocks.upsert).toHaveBeenCalledWith(expect.objectContaining({ provider: 'x', organizationId: 'org', userId: 'initiator',
-      credential: { accessToken: 'tenant-token', accessTokenSecret: 'tenant-secret' },
-    }));
     expect(mocks.consume.mock.invocationCallOrder[0]).toBeLessThan(fetchMock.mock.invocationCallOrder[0]!);
     expect(mocks.session.mock.invocationCallOrder[1]).toBeLessThan(fetchMock.mock.invocationCallOrder[0]!);
     expect(response.headers.get('location')).toMatch(/^https:\/\/app.adport.test\/account-selection\?selection_id=/);
-    expect(mocks.sync).toHaveBeenCalledWith(expect.objectContaining({ principal, provider: 'x', accounts: [], returnPath: '/dashboard/connections' }));
+    expect(mocks.stage).toHaveBeenCalledWith(expect.objectContaining({ principal, provider: 'x', accounts: [], returnPath: '/dashboard/connections',
+      grant: { credential: { accessToken: 'tenant-token', accessTokenSecret: 'tenant-secret' }, scopes: [] } }));
     expect(JSON.stringify(mocks.audit.mock.calls)).not.toContain('tenant-secret');
     expect(JSON.stringify(mocks.audit.mock.calls)).not.toContain('tenant-token');
   });
@@ -94,14 +92,14 @@ describe('X hosted onboarding boundaries', () => {
     mocks.consume.mockRejectedValue(new Error(reason));
     const response = await callback(returned(), context());
     expect(response.headers.get('location')).toContain('error=');
-    expect(fetchMock).not.toHaveBeenCalled(); expect(mocks.upsert).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled(); expect(mocks.stage).not.toHaveBeenCalled();
   });
 
   it('does not exchange after the user loses administrator access during consent', async () => {
     const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock);
     mocks.session.mockResolvedValueOnce(principal).mockResolvedValueOnce({ ...principal, role: 'member' });
     await callback(returned(), context());
-    expect(fetchMock).not.toHaveBeenCalled(); expect(mocks.upsert).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled(); expect(mocks.stage).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -112,7 +110,7 @@ describe('X hosted onboarding boundaries', () => {
   ])('rejects incomplete, denied or ambiguous callbacks: %s', async query => {
     const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock);
     await callback(new Request(`https://app.adport.test/api/oauth/x/callback?${query}`), context());
-    expect(mocks.consume).not.toHaveBeenCalled(); expect(fetchMock).not.toHaveBeenCalled(); expect(mocks.upsert).not.toHaveBeenCalled();
+    expect(mocks.consume).not.toHaveBeenCalled(); expect(fetchMock).not.toHaveBeenCalled(); expect(mocks.stage).not.toHaveBeenCalled();
   });
 
   it('returns denied consent to the initiating popup without exchanging credentials', async () => {
@@ -123,14 +121,14 @@ describe('X hosted onboarding boundaries', () => {
     expect(mocks.consume).toHaveBeenCalledWith('x', 'temporary-token', 'initiator');
     expect(response.headers.get('location')).toContain('/oauth/provider-complete?');
     expect(new URL(response.headers.get('location')!).searchParams.get('next')).toMatch(/^\/onboarding\?error=/);
-    expect(fetchMock).not.toHaveBeenCalled(); expect(mocks.upsert).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled(); expect(mocks.stage).not.toHaveBeenCalled();
   });
 
   it('fails closed if deployment access is disabled while consent is in progress', async () => {
     const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock);
     vi.stubEnv('X_OAUTH_ENABLED', 'false'); resetEnvForTests();
     await callback(returned(), context());
-    expect(fetchMock).not.toHaveBeenCalled(); expect(mocks.upsert).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled(); expect(mocks.stage).not.toHaveBeenCalled();
   });
 
   it('confirms provider-side revocation and propagates transient failures', async () => {

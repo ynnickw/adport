@@ -6,12 +6,19 @@ import { resetEnvForTests } from '@/lib/env';
 
 const mocks = vi.hoisted(() => ({ query: vi.fn(), credentials: vi.fn() }));
 vi.mock('@/lib/db', () => ({ db: () => mocks.query }));
-vi.mock('@/lib/cloud/repository', () => ({
-  getOrganizationPolicy: async () => DEFAULT_POLICY,
-  loadProviderCredentials: mocks.credentials,
-  loadEnabledAccountIds: async () => ({}), listOrganizationAdAccounts: async () => [],
-  PostgresPendingStore: class {}, PostgresAuditStore: class {}, PostgresFindingsStore: class {},
-}));
+vi.mock('@/lib/cloud/repository', () => {
+  const repository = {
+    getOrganizationPolicy: async () => DEFAULT_POLICY,
+    loadProviderCredentials: mocks.credentials,
+    loadEnabledAccountIds: async () => ({}), listOrganizationAdAccounts: async () => [],
+    PostgresPendingStore: class {}, PostgresAuditStore: class {}, PostgresFindingsStore: class {},
+  };
+  return { ...repository, loadProviderRuntimeState: async (organizationId: string) => ({
+    credentials: await repository.loadProviderCredentials(organizationId, false),
+    enabledAccountIds: await repository.loadEnabledAccountIds(),
+    inventory: await repository.listOrganizationAdAccounts(),
+  }) };
+});
 beforeEach(() => {
   vi.stubEnv('ADPORT_SYNTHETIC_REVIEWER_ORGANIZATION_IDS', 'reviewer-org'); resetEnvForTests();
   mocks.query.mockReset();

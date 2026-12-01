@@ -32,15 +32,22 @@ vi.mock('@/lib/cloud/auth', () => ({ apiPrincipal: async () => ({
 }) }));
 vi.mock('@/lib/cloud/mcp-oauth-repository', () => ({ getMcpOAuthClient: oauth.client }));
 vi.mock('@/lib/cloud/tool-catalog', () => ({ principalToolSelection: catalog.selection }));
-vi.mock('@/lib/cloud/repository', () => ({
-  getOrganizationPolicy: async () => DEFAULT_POLICY,
-  listOrganizationAdAccounts: async () => [],
-  loadEnabledAccountIds: async () => ({}),
-  loadProviderCredentials: async () => ({}),
-  PostgresAuditStore: class {},
-  PostgresPendingStore: class {},
-  PostgresFindingsStore: class {},
-}));
+vi.mock('@/lib/cloud/repository', () => {
+  const repository = {
+    getOrganizationPolicy: async () => DEFAULT_POLICY,
+    listOrganizationAdAccounts: async () => [],
+    loadEnabledAccountIds: async () => ({}),
+    loadProviderCredentials: async () => ({}),
+    PostgresAuditStore: class {},
+    PostgresPendingStore: class {},
+    PostgresFindingsStore: class {},
+  };
+  return { ...repository, loadProviderRuntimeState: async () => ({
+    credentials: await repository.loadProviderCredentials(),
+    enabledAccountIds: await repository.loadEnabledAccountIds(),
+    inventory: await repository.listOrganizationAdAccounts(),
+  }) };
+});
 
 async function listCatalog(selection: ToolSelection, modern: boolean, inspectResources = false) {
   catalog.selection.mockResolvedValue(selection);
