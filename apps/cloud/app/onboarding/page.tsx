@@ -73,7 +73,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
         baseUrl={env().ADPORT_CLOUD_BASE_URL.replace(/\/$/, '')}
         listings={getAssistantListings()}
         connectedProvider={selection?.provider ?? params.accounts_saved ?? params.connected}
-        pendingSelection={selection ? { id: selection.id, provider: selection.provider, accounts: selection.accounts, pages: selection.pages } : undefined}
+        pendingSelection={selection ? { id: selection.id, provider: selection.provider, accounts: selection.accounts, pages: selection.pages, replacesInventory: selection.replacesInventory } : undefined}
         accountsSaved={Boolean(params.accounts_saved)}
         accountsEnabled={accountsEnabled}
         oauthError={params.error ?? (selectionUnavailable ? 'This account selection is no longer available. Reconnect the platform to choose accounts again.' : undefined)}

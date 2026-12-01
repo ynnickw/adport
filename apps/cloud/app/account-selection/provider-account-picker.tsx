@@ -19,6 +19,7 @@ import { useConfirm } from '@/components/use-confirm';
 import { providerResourceName, usesAdAccountSlot } from '@/lib/cloud/providers';
 
 export interface ProviderAccountSelection {
+  replacesInventory?: boolean;
   id: string;
   provider: string;
   accounts: Account[];

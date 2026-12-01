@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { fireEvent, render as renderClient } from '@testing-library/react';
+import { fireEvent, render as renderClient, within } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { ProviderConnections, type ConnectionView } from '@/app/dashboard/connections/provider-connections';
+import { MatomoOAuthForm } from '@/app/dashboard/connections/matomo-oauth-form';
 import { OAUTH_PROVIDERS } from '@/lib/cloud/types';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
@@ -36,6 +37,103 @@ function renderManaged(platform: string, options: Options = {}) {
 }
 
 describe('compact provider connection list', () => {
+  it('reconnects a healthy TikTok connection with native same-tab navigation', () => {
+    const view = renderClient(providerList({ connections: [{ ...connection, provider: 'tiktok' }] }));
+    const row = within(view.getByRole('listitem', { name: 'TikTok Ads' }));
+    expect(row.getByRole('link', { name: 'View accounts' }).getAttribute('href')).toBe('/dashboard/accounts?select_provider=tiktok');
+    fireEvent.click(row.getByRole('button', { name: 'Manage TikTok Ads' }));
+    const menu = within(row.getByRole('dialog', { name: 'Manage TikTok Ads' }));
+    const reconnect = menu.getByRole('link', { name: 'Reconnect TikTok Ads' });
+    expect(reconnect.getAttribute('href')).toBe('/api/oauth/tiktok/start?organization_id=org&return_to=%2Fdashboard%2Fconnections');
+    expect(reconnect.getAttribute('target')).toBeNull();
+    const popup = vi.spyOn(window, 'open').mockReturnValue(null);
+    const navigation = vi.fn((event: Event) => {
+      const followsLink = !event.defaultPrevented;
+      event.preventDefault();
+      return followsLink;
+    });
+    document.addEventListener('click', navigation, { once: true });
+    try {
+      fireEvent.click(reconnect);
+      expect(navigation).toHaveReturnedWith(true);
+      expect(popup).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener('click', navigation);
+      popup.mockRestore();
+      view.unmount();
+    }
+  });
+
+  it('continues initial authorization in this tab when the popup is blocked', () => {
+    vi.stubGlobal('BroadcastChannel', class { close() {} });
+    const popup = vi.spyOn(window, 'open').mockReturnValue(null);
+    const view = renderClient(providerList({ connections: [] }));
+    const navigation = vi.fn((event: Event) => {
+      const followsLink = !event.defaultPrevented;
+      event.preventDefault();
+      return followsLink;
+    });
+    document.addEventListener('click', navigation, { once: true });
+    try {
+      const connect = view.getByRole('link', { name: 'Connect TikTok Ads' });
+      expect(connect.getAttribute('href')).toBe('/api/oauth/tiktok/start?organization_id=org&return_to=%2Fdashboard%2Fconnections');
+      fireEvent.click(connect);
+      expect(popup).toHaveBeenCalledOnce();
+      expect(navigation).toHaveReturnedWith(true);
+      expect(view.queryByRole('dialog', { name: 'TikTok Ads setup' })).toBeNull();
+    } finally {
+      document.removeEventListener('click', navigation);
+      popup.mockRestore();
+      vi.unstubAllGlobals();
+      view.unmount();
+    }
+  });
+
+  it('retries a failed Matomo callback lookup and copies the returned URL', async () => {
+    const redirect = 'https://app.adport.test/api/oauth/matomo/callback?instance=test-instance';
+    const request = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ error: 'Temporary failure' }, { status: 503 }))
+      .mockResolvedValue(Response.json({ redirect_uri: redirect }));
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const view = renderClient(<MatomoOAuthForm organizationId="org" />);
+    try {
+      const input = view.getByLabelText('Matomo instance URL');
+      fireEvent.click(view.getByText('Set up this instance for the first time'));
+      fireEvent.change(input, { target: { value: 'https://analytics.example.test' } });
+      expect((await view.findByRole('alert')).textContent).toContain('Could not load the callback URL');
+      expect(view.queryByRole('button', { name: 'Copy callback URL' })).toBeNull();
+      fireEvent.click(view.getByRole('button', { name: 'Retry callback lookup' }));
+      const copy = await view.findByRole('button', { name: 'Copy callback URL' });
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(request).toHaveBeenCalledWith('/api/oauth/matomo/registration?instance=https%3A%2F%2Fanalytics.example.test', expect.anything());
+      fireEvent.click(copy);
+      expect(writeText).toHaveBeenCalledWith(redirect);
+
+      fireEvent.change(input, { target: { value: 'https://other.example.test' } });
+      expect(view.queryByRole('button', { name: 'Copy callback URL' })).toBeNull();
+    } finally {
+      view.unmount();
+      request.mockRestore();
+      if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
+  it('offers to finish a pending reconnect while the current connection stays available', () => {
+    const view = renderClient(providerList({ connections: [{ ...connection, provider: 'tiktok', pendingReconnectId: 'candidate' }] }));
+    try {
+      const row = within(view.getByRole('listitem', { name: 'TikTok Ads' }));
+      expect(row.getByText('Connected')).toBeTruthy();
+      expect(row.getByRole('link', { name: 'View accounts' })).toBeTruthy();
+      fireEvent.click(row.getByRole('button', { name: 'Manage TikTok Ads' }));
+      expect(row.getByRole('link', { name: 'Finish reconnecting' }).getAttribute('href')).toBe('/dashboard/accounts?selection_id=candidate');
+    } finally {
+      view.unmount();
+    }
+  });
+
   it('connects OpenAI through the key dialog and keeps account selection separate', () => {
     const html = renderToStaticMarkup(<ProviderConnections organizationId="org" projectName="Fixture" canManage connections={[]}
       oauthProviders={[{ id: 'openai', available: true }]} />);

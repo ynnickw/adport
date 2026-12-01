@@ -31,15 +31,13 @@ import { AccountScopedProvider, createAccountScopeAuthorizer } from './account-s
 import { hydrateApple, hydrateMeta, hydrateMicrosoft, hydrateReddit, hydrateTikTok } from './provider-oauth';
 import {
   getOrganizationPolicy,
-  loadEnabledAccountIds,
-  listOrganizationAdAccounts,
   loadProviderCredentials,
+  loadProviderRuntimeState,
   PostgresAuditStore,
   PostgresFindingsStore,
   PostgresPendingStore,
-  updateProviderCredential,
 } from './repository';
-import { CLOUD_PROVIDERS, type ProviderCredentialMap, type TenantPrincipal } from './types';
+import { CLOUD_PROVIDERS, type CloudProvider, type HostedOAuthGrant, type ProviderCredentialMap, type StoredProviderCredential, type TenantPrincipal } from './types';
 import { isSyntheticReviewer } from './synthetic-reviewer';
 import { HttpError } from '@/lib/http';
 import { ProjectMediaLibrary } from './media';
@@ -50,7 +48,6 @@ import { PostgresTikTokCatalogAccessStore } from './tiktok-catalog-access';
 import { rejectUnavailableGtm } from './gtm-connection-recovery';
 
 export interface TenantRuntimeOptions {
-  /** Used only immediately after OAuth exchange to discover provider accounts. */
   enforceAccountScope?: boolean;
   surface?: 'dashboard' | 'mcp' | 'api';
   catalog?: ToolSelection;
@@ -63,18 +60,42 @@ export interface TenantRuntimeOptions {
  * Adport-owned application identity for each OAuth provider is injected from
  * server secrets, so no tenant ever holds an application secret.
  */
-export async function createTenantRuntime(principal: TenantPrincipal, options: TenantRuntimeOptions = {}): Promise<AdportRuntime> {
+export function createTenantRuntime(principal: TenantPrincipal, options: TenantRuntimeOptions = {}): Promise<AdportRuntime> {
+  return buildTenantRuntime(principal, options);
+}
+
+/** Discover with a candidate grant without reading or writing the active vault. */
+export async function discoverProviderAccounts<P extends CloudProvider>(principal: TenantPrincipal, provider: P, credential: ProviderCredentialMap[P]) {
+  const discovery = { provider, credential: { ...credential } };
+  const runtime = await buildTenantRuntime(principal, { enforceAccountScope: false }, discovery);
+  const connected = runtime.ctx.providers.get(provider);
+  const accounts = await connected.listAccounts();
+  const pages = connected instanceof MetaAdsProvider ? await connected.listPages() : undefined;
+  if (connected instanceof GoogleAdsProvider && 'refreshToken' in discovery.credential) {
+    Object.assign(discovery.credential, { loginCustomerIds: connected.loginCustomerIds() });
+  }
+  return { accounts, pages, credential: discovery.credential };
+}
+
+type RuntimeCredentials = { [P in CloudProvider]?: ProviderCredentialMap[P] & { connectionId?: string } };
+type RuntimeState = Omit<Awaited<ReturnType<typeof loadProviderRuntimeState>>, 'credentials'> & { credentials: RuntimeCredentials };
+
+async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRuntimeOptions,
+  discovery?: { provider: CloudProvider; credential: StoredProviderCredential }): Promise<AdportRuntime> {
   if (isSyntheticReviewer(principal.organizationId)) {
     throw new HttpError('This demo workspace has been retired. Reconnect with your real Adport account to use connected provider accounts.', 403);
   }
   const enforceAccountScope = options.enforceAccountScope ?? true;
   const media = new ProjectMediaLibrary(principal);
-  const [policy, credentials, enabledAccountIds, inventory] = await Promise.all([
+  const [policy, state]: [Awaited<ReturnType<typeof getOrganizationPolicy>>, RuntimeState] = await Promise.all([
     getOrganizationPolicy(principal.organizationId),
-    loadProviderCredentials(principal.organizationId, !enforceAccountScope),
-    enforceAccountScope ? loadEnabledAccountIds(principal.organizationId) : Promise.resolve({} as Awaited<ReturnType<typeof loadEnabledAccountIds>>),
-    enforceAccountScope ? listOrganizationAdAccounts(principal.organizationId) : Promise.resolve([]),
+    enforceAccountScope ? loadProviderRuntimeState(principal.organizationId) : {
+      credentials: discovery ? { [discovery.provider]: discovery.credential } : await loadProviderCredentials(principal.organizationId, true),
+      enabledAccountIds: {},
+      inventory: [],
+    },
   ]);
+  const { credentials, enabledAccountIds, inventory } = state;
   const modules: ProviderModule[] = [];
   const scopeProvider = <T extends ProviderModule['provider']>(provider: T): ProviderModule['provider'] =>
     enforceAccountScope ? new AccountScopedProvider(provider, enabledAccountIds[provider.id as keyof typeof enabledAccountIds] ?? new Set(),
@@ -85,9 +106,20 @@ export async function createTenantRuntime(principal: TenantPrincipal, options: T
   const persistTokens = (provider: keyof ProviderCredentialMap) => {
     let expected = credentials[provider]!;
     return async (tokens: Parameters<typeof rotateProviderTokens>[0]['tokens']) => {
+      if (discovery) { Object.assign(discovery.credential, tokens); return; }
+      if (!expected.connectionId) throw new Error('The provider connection is unavailable.');
       await rotateProviderTokens({ organizationId: principal.organizationId, provider, connectionId: expected.connectionId, expected, tokens });
       expected = { ...expected, ...tokens } as typeof expected;
     };
+  };
+  const accessToken = (provider: 'gravity' | 'matomo', grant: HostedOAuthGrant & { connectionId?: string },
+    refresh: Parameters<typeof hostedAccessToken>[3]) => {
+    if (discovery) return async () => {
+      if (grant.expiresAt <= Date.now() / 1000 + 30) Object.assign(grant, await refresh(grant.refreshToken));
+      return grant.accessToken;
+    };
+    if (!grant.connectionId) throw new Error('The provider connection is unavailable.');
+    return hostedAccessToken(principal.organizationId, provider, { ...grant, connectionId: grant.connectionId }, refresh);
   };
   if (credentials.snapchat && providerAllowedForOrganization('snapchat', principal.organizationId)) {
     const persist = persistTokens('snapchat');
@@ -158,14 +190,14 @@ export async function createTenantRuntime(principal: TenantPrincipal, options: T
   if (credentials.matomo) {
     const grant = credentials.matomo;
     const provider = createHostedMatomoProvider('grantId' in grant ? { url: grant.url,
-      accessToken: hostedAccessToken(principal.organizationId, 'matomo', grant, refreshToken =>
+      accessToken: accessToken('matomo', grant, refreshToken =>
         matomoTokens(grant, { grant_type: 'refresh_token', refresh_token: refreshToken })),
     } : grant);
     modules.push({ provider: scopeProvider(provider), tools: [] });
   }
   if (credentials.gravity) {
     const grant = credentials.gravity;
-    const provider = 'grantId' in grant ? new GravityProvider(new GravityMcpTransport(hostedAccessToken(principal.organizationId, 'gravity', grant,
+    const provider = 'grantId' in grant ? new GravityProvider(new GravityMcpTransport(accessToken('gravity', grant,
       refreshToken => refreshGravity(refreshToken, grant.scopes))), grant.scopes) : new GravityProvider(new GravityClient(grant));
     const canEdit = !('grantId' in grant) || grant.scopes.includes('write');
     modules.push({ provider: scopeProvider(provider), tools: gravityTools(provider).filter(tool => canEdit || tool.annotations.readOnly) });
@@ -176,21 +208,17 @@ export async function createTenantRuntime(principal: TenantPrincipal, options: T
   }
   if (credentials.microsoft) {
     const stored = credentials.microsoft;
-    const client = new MicrosoftAdsClient(hydrateMicrosoft(stored), async (refreshToken) => {
-      const rotated: ProviderCredentialMap['microsoft'] = { ...stored, refreshToken };
-      await updateProviderCredential(principal.organizationId, 'microsoft', rotated);
-    });
+    const persist = persistTokens('microsoft');
+    const client = new MicrosoftAdsClient(hydrateMicrosoft(stored), refreshToken => persist({ refreshToken }));
     const provider = new MicrosoftAdsProvider(client, {}, media);
     modules.push({ provider: scopeProvider(provider), tools: microsoftTools(provider) });
   }
   if (credentials.reddit) {
     const stored = credentials.reddit;
+    const persist = persistTokens('reddit');
     const client = new RedditAdsClient({
       ...hydrateReddit(stored),
-      onRefreshToken: async (refreshToken) => {
-        const rotated: ProviderCredentialMap['reddit'] = { ...stored, refreshToken };
-        await updateProviderCredential(principal.organizationId, 'reddit', rotated);
-      },
+      onRefreshToken: refreshToken => persist({ refreshToken }),
     });
     const provider = new RedditAdsProvider(client, media, new PostgresRedditCatalogAccessStore(principal, enabledAccountIds.reddit ?? new Set()));
     modules.push({ provider: scopeProvider(provider), tools: redditTools(provider) });

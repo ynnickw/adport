@@ -92,7 +92,7 @@ export class TikTokClient {
     if (envelope.code !== 0) {
       const pixelPermission = ['pixel/list', 'pixel/event/stats'].includes(path?.replace(/^\/|\/$/g, '') ?? '') && envelope.code === 40001;
       const hint = pixelPermission
-        ? 'Pixel access was denied. Check the developer app’s Pixel/measurement permission and this advertiser’s grant. After the app gains approval, reconnect TikTok in Adport Cloud (or run `adport connect tiktok`) and select the same advertiser. Reconnecting alone cannot add an unapproved app permission.'
+        ? 'Pixel access was denied. Check the developer app’s Pixel/measurement permission and this advertiser’s grant. After the app gains approval, reconnect TikTok in Adport Cloud under Ad platforms. Choose Reconnect on the TikTok Ads row or in its Manage menu, then select the same advertiser. For local Adport, run `adport connect tiktok`. Reconnecting alone cannot add an unapproved app permission.'
         : CODE_HINTS[envelope.code];
       throw new AdportError(
         'PROVIDER_ERROR',

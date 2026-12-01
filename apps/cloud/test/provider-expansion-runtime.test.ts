@@ -1,22 +1,29 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_POLICY } from '@adport/core';
-import { createTenantRuntime } from '@/lib/cloud/runtime';
+import { createTenantRuntime, discoverProviderAccounts } from '@/lib/cloud/runtime';
 import { resetEnvForTests } from '@/lib/env';
 import { rotateProviderTokens } from '@/lib/cloud/credential-rotation';
 
 const ids = ['snapchat', 'spotify', 'pinterest', 'linkedin', 'x'];
 vi.mock('@/lib/cloud/credential-rotation', () => ({ rotateProviderTokens: vi.fn(async () => {}) }));
-vi.mock('@/lib/cloud/repository', () => ({
-  getOrganizationPolicy: async () => DEFAULT_POLICY,
-  listOrganizationAdAccounts: async () => ['snapchat', 'spotify', 'pinterest', 'linkedin', 'x'].map(provider => ({ provider, accountId: 'allowed', name: 'Selected', enabled: true })),
-  loadEnabledAccountIds: async () => Object.fromEntries(['snapchat', 'spotify', 'pinterest', 'linkedin', 'x'].map(id => [id, new Set(['allowed'])])),
-  loadProviderCredentials: async () => Object.fromEntries(['snapchat', 'spotify', 'pinterest', 'linkedin', 'x'].map(provider => [provider, {
-    connectionId: `${provider}-connection`,
-    ...(provider === 'x' ? { accessToken: 'access', accessTokenSecret: 'secret' }
-      : provider === 'linkedin' ? { accessToken: 'access' } : { refreshToken: 'refresh' }),
-  }])),
-  PostgresAuditStore: class {}, PostgresPendingStore: class {}, PostgresFindingsStore: class {},
-}));
+vi.mock('@/lib/cloud/repository', () => {
+  const repository = {
+    getOrganizationPolicy: async () => DEFAULT_POLICY,
+    listOrganizationAdAccounts: async () => ['snapchat', 'spotify', 'pinterest', 'linkedin', 'x'].map(provider => ({ provider, accountId: 'allowed', name: 'Selected', enabled: true })),
+    loadEnabledAccountIds: async () => Object.fromEntries(['snapchat', 'spotify', 'pinterest', 'linkedin', 'x'].map(id => [id, new Set(['allowed'])])),
+    loadProviderCredentials: async () => Object.fromEntries(['snapchat', 'spotify', 'pinterest', 'linkedin', 'x'].map(provider => [provider, {
+      connectionId: `${provider}-connection`,
+      ...(provider === 'x' ? { accessToken: 'access', accessTokenSecret: 'secret' }
+        : provider === 'linkedin' ? { accessToken: 'access' } : { refreshToken: 'refresh' }),
+    }])),
+    PostgresAuditStore: class {}, PostgresPendingStore: class {}, PostgresFindingsStore: class {},
+  };
+  return { ...repository, loadProviderRuntimeState: async () => ({
+    credentials: await repository.loadProviderCredentials(),
+    enabledAccountIds: await repository.loadEnabledAccountIds(),
+    inventory: await repository.listOrganizationAdAccounts(),
+  }) };
+});
 
 beforeEach(() => {
   for (const name of ['SNAPCHAT', 'SPOTIFY', 'PINTEREST', 'LINKEDIN']) {
@@ -82,5 +89,17 @@ describe('expanded cloud runtime on production account controls', () => {
     const runtime = await createTenantRuntime({ organizationId: 'org', scopes: [] }, { enforceAccountScope: false });
     await expect(runtime.ctx.providers.get('spotify').listAccounts()).resolves.toEqual([]);
     expect(rotateProviderTokens).toHaveBeenCalledWith(expect.objectContaining({ organizationId: 'org', provider: 'spotify', connectionId: 'spotify-connection', tokens: { refreshToken: 'rotated' } }));
+  });
+
+  it('returns candidate token rotation to the picker without writing the active vault', async () => {
+    vi.mocked(rotateProviderTokens).mockClear();
+    const request = vi.fn()
+      .mockResolvedValueOnce(Response.json({ access_token: 'access', refresh_token: 'candidate-rotated', expires_in: 3600 }))
+      .mockResolvedValueOnce(Response.json({ businesses: [] }));
+    vi.stubGlobal('fetch', request);
+    const candidate = await discoverProviderAccounts({ organizationId: 'org', scopes: [] }, 'spotify', { refreshToken: 'candidate' });
+    expect(candidate).toMatchObject({ accounts: [], credential: { refreshToken: 'candidate-rotated' } });
+    expect(String(request.mock.calls[0]?.[1].body)).toContain('refresh_token=candidate');
+    expect(rotateProviderTokens).not.toHaveBeenCalled();
   });
 });

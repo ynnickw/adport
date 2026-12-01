@@ -224,10 +224,10 @@ export async function loadProviderCredential<P extends CloudProvider>(
   };
 }
 
-export async function loadProviderCredentials(organizationId: string, includePendingSelection = false): Promise<Partial<{
+export async function loadProviderCredentials(organizationId: string, includePendingSelection = false, sql: postgres.Sql | postgres.TransactionSql = db()): Promise<Partial<{
   [P in CloudProvider]: ProviderCredentialMap[P] & { connectionId: string };
 }>> {
-  const rows = await db()<Array<{ connectionId: string; provider: CloudProvider; ciphertext: string }>>`
+  const rows = await sql<Array<{ connectionId: string; provider: CloudProvider; ciphertext: string }>>`
     select credential.connection_id, credential.provider, credential.ciphertext
     from private.provider_credentials credential
     join public.connections connection on connection.id = credential.connection_id
@@ -296,6 +296,19 @@ export async function removeProviderConnection(
     returning id
   `;
   return rows.length === 1;
+}
+
+export async function removeUnactivatedProviderConnection(principal: TenantPrincipal, provider: CloudProvider): Promise<boolean> {
+  return db().begin(async sql => {
+    await lockProjectOrganization(principal.organizationId, sql);
+    await requireProjectAdminAccess(principal.userId, principal.organizationId, sql);
+    const rows = await sql`delete from public.connections connection
+      where connection.organization_id = ${principal.organizationId} and connection.provider = ${provider}
+        and connection.account_selection_id is not null
+        and not exists (select 1 from private.provider_credentials where connection_id = connection.id)
+      returning id`;
+    return rows.length === 1;
+  });
 }
 
 export async function removeGoogleConnection(organizationId: string, connectionId: string): Promise<boolean> {
@@ -562,6 +575,7 @@ export interface ConnectionSummary {
   connectedAt: Date;
   lastVerifiedAt: Date | null;
   accountSelectionId: string | null;
+  pendingReconnectId?: string | null;
   accountSelectionUnavailable?: boolean;
 }
 
@@ -569,6 +583,11 @@ export async function listConnections(organizationId: string, selectionUserId?: 
   return db()<ConnectionSummary[]>`
     select connection.id, connection.provider, connection.status, connection.external_label, connection.last_error,
       connection.scopes, connection.connected_at, connection.last_verified_at, connection.account_selection_id,
+      case when connection.account_selection_id is null then (
+        select selection.id from private.provider_account_selections selection
+        where selection.connection_id = connection.id and selection.expires_at > now()
+          and selection.user_id = ${selectionUserId ?? null}::uuid
+      ) end as pending_reconnect_id,
       connection.account_selection_id is not null and not exists (
         select 1 from private.provider_account_selections selection
         where selection.id = connection.account_selection_id and selection.connection_id = connection.id
@@ -669,8 +688,8 @@ export async function syncDiscoveredAccounts(input: {
   });
 }
 
-export async function listOrganizationAdAccounts(organizationId: string): Promise<OrganizationAdAccount[]> {
-  return db()<OrganizationAdAccount[]>`
+export async function listOrganizationAdAccounts(organizationId: string, sql: postgres.Sql | postgres.TransactionSql = db()): Promise<OrganizationAdAccount[]> {
+  return sql<OrganizationAdAccount[]>`
     select organization_id, connection_id, provider, account_id, name, currency, status,
       enabled, discovered_at, last_seen_at
     from public.organization_ad_accounts
@@ -679,8 +698,8 @@ export async function listOrganizationAdAccounts(organizationId: string): Promis
   `;
 }
 
-export async function loadEnabledAccountIds(organizationId: string): Promise<Partial<Record<CloudProvider, Set<string>>>> {
-  const rows = await db()<Array<{ provider: CloudProvider; accountId: string }>>`
+export async function loadEnabledAccountIds(organizationId: string, sql: postgres.Sql | postgres.TransactionSql = db()): Promise<Partial<Record<CloudProvider, Set<string>>>> {
+  const rows = await sql<Array<{ provider: CloudProvider; accountId: string }>>`
     select account.provider, account.account_id from public.organization_ad_accounts account
     join public.connections connection on connection.id = account.connection_id
     where account.organization_id = ${organizationId} and account.enabled = true
@@ -689,6 +708,18 @@ export async function loadEnabledAccountIds(organizationId: string): Promise<Par
   const result: Partial<Record<CloudProvider, Set<string>>> = {};
   for (const row of rows) (result[row.provider] ??= new Set()).add(row.accountId);
   return result;
+}
+
+/** A tool request must use credentials and account scope from the same side of a reconnect. */
+export async function loadProviderRuntimeState(organizationId: string) {
+  return db().begin('isolation level repeatable read read only', async sql => {
+    const [credentials, enabledAccountIds, inventory] = await Promise.all([
+      loadProviderCredentials(organizationId, false, sql),
+      loadEnabledAccountIds(organizationId, sql),
+      listOrganizationAdAccounts(organizationId, sql),
+    ]);
+    return { credentials, enabledAccountIds, inventory };
+  });
 }
 
 export async function setOrganizationAdAccountEnabled(input: {

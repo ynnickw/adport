@@ -1,3 +1,4 @@
+import { phosphor } from './phosphor-icons.mjs';
 import { withSupport } from './website-support.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -33,7 +34,7 @@ const icon = id => `<span class="pricing-provider-logo" aria-hidden="true">${pro
 const providerStack = (id, planName) => `<div class="provider-stack${planName ? ' provider-stack-card' : ''}" data-provider-tooltip><div class="provider-stack-marks" aria-hidden="true">${providers.slice(0, 4).map(p => icon(p.id)).join('')}</div><button class="provider-more" type="button" aria-label="Show all ${providers.length} ad platforms${planName ? ` included with ${escape(planName)}` : ''}" aria-expanded="false" aria-controls="${id}">+${providers.length - 4}</button><div class="provider-tooltip" id="${id}" role="tooltip" hidden><p>${providers.length} ad platform integrations</p><ul>${providers.map(p => `<li>${icon(p.id)}<span>${escape(p.name)}</span></li>`).join('')}</ul><span class="provider-tooltip-note">Provider access depends on your account and API permissions.</span></div></div>`;
 const connectors = () => `<span class="pricing-connector pricing-connector-chatgpt">${agentLogo('chatgpt')}<span>ChatGPT <small>Plugin</small></span></span><span class="pricing-connector pricing-connector-claude">${agentLogo('claude')}<span>Claude <small>Connector</small></span></span><span class="pricing-connector pricing-connector-mcp">${agentLogo('mcp')}<span>Any MCP client <small>Other AI agents</small></span></span>`;
 const comparisonIntegrations = `<tbody class="comparison-integrations"><tr><th scope="row">Supported ad platforms</th><td colspan="${planIds.length}"><ul class="comparison-platform-list" aria-label="Included in every plan">${providers.map(p => `<li>${icon(p.id)}<span>${escape(p.name)}</span></li>`).join('')}</ul></td></tr><tr><th scope="row">AI agents &amp; MCP clients</th><td colspan="${planIds.length}"><div class="comparison-connectors">${connectors()}<span class="comparison-included">Included in every plan</span></div></td></tr></tbody>`;
-const feature = value => `<span class="comparison-check${value ? '' : ' comparison-no'}" role="img" aria-label="${value ? 'Included' : 'Not included'}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${value ? 'm5 12 4 4L19 6' : 'm7 7 10 10M17 7 7 17'}" /></svg></span>`;
+const feature = value => `<span class="comparison-check${value ? '' : ' comparison-no'}" role="img" aria-label="${value ? 'Included' : 'Not included'}">${phosphor(value ? 'check-bold' : 'x-bold')}</span>`;
 const action = id => `<a class="pricing-action${id === 'premium' ? ' pricing-action-primary' : ''}" href="${cloudSignupUrl}">${id === 'reader' ? 'Start free' : 'Get started'}</a>`;
 const amount = id => `<div class="pricing-amount"><strong data-monthly="${catalog[id].monthlyPriceEur}" data-annual="${money(catalog[id].annualPriceEur / 12)}">€${catalog[id].monthlyPriceEur}</strong><span>${catalog[id].writeAccess ? '/ month' : 'forever'}</span></div>`;
 const billingNote = id => `<p class="pricing-billing-note" data-monthly="${catalog[id].writeAccess ? 'Billed monthly' : 'No card required'}" data-annual="${catalog[id].writeAccess ? `€${catalog[id].annualPriceEur} billed yearly` : 'No card required'}">${catalog[id].writeAccess ? 'Billed monthly' : 'No card required'}</p>`;
@@ -88,7 +89,7 @@ function pricingSection(standalone = false) {
   }).join('\n')}</div>
   <div class="pricing-free"><div><span class="pricing-free-label">Free</span><h3>Start with a read-only view.</h3><p>${catalog.reader.maxActiveAccounts} active ad accounts · ${catalog.reader.maxMembers} member · ${catalog.reader.maxRetentionDays}-day audit history. Unlimited projects and free read-only viewers.</p></div><div>${amount('reader')}${action('reader')}<span class="pricing-trial-note">No card required</span></div></div>
   ${ecosystem}
-  <div class="pricing-next"><a class="pricing-compare-link" href="${standalone ? '#compare-plans' : '/pricing#compare-plans'}">Compare all features <span aria-hidden="true">↓</span></a></div>
+  <div class="pricing-next"><a class="pricing-compare-link" href="${standalone ? '#compare-plans' : '/pricing#compare-plans'}">Compare all features ${phosphor('arrow-down')}</a></div>
   <p class="pricing-shared-note">Prices are per organization. Active accounts and editing members are shared across its projects. Viewers can see results, but cannot change ads.</p>
   ${standalone ? comparison() : ''}
   <div class="pricing-enterprise"><div><p class="pricing-eyebrow">Enterprise</p><h3>A little more room for your team.</h3><p>More than ${catalog.agency.maxActiveAccounts} active accounts or ${catalog.agency.maxMembers} editing members? Let’s put together a plan for your organization.</p></div><a class="pricing-action" href="mailto:yannick@adport.dev?subject=Adport%20custom%20plan">Talk to us</a></div>
@@ -96,6 +97,8 @@ function pricingSection(standalone = false) {
 </section>`.replace(/[ \t]+$/gm, '');
 }
 
+const featuredOn = index.match(/<!-- featured-on:start -->[\s\S]*?<!-- featured-on:end -->/)?.[0];
+if (!featuredOn) throw new Error('Homepage featured-on block is missing.');
 const section = pricingSection();
 const marker = /<!-- pricing:start -->[\s\S]*?<!-- pricing:end -->/;
 if (!marker.test(index)) throw new Error('Landing pricing markers are missing.');
@@ -116,7 +119,7 @@ const page = withSupport(`<!doctype html>
 <details><summary>How does yearly billing work?</summary><p>Pay once for the year: Pro €190, Growth €390, or Business €790. The monthly equivalent is shown with the full annual charge. This saves two monthly payments compared with paying each month.</p></details>
 <details><summary>Does this include ad spend or AI model usage?</summary><p>Ad spend is paid to your advertising platforms. Your AI assistant subscription or model usage is separate. Adport does not charge a percentage of your ad spend.</p></details>
 <details><summary>What happens to existing subscriptions?</summary><p>Your subscription keeps its current price until you choose a change in the billing portal. The new account allowances and free read-only viewers apply to the matching plan.</p></details></section></main>
-<footer class="site-footer"><span>Open source under Apache-2.0.</span><nav aria-label="Legal"><a href="/">Home</a><a href="/pricing">Pricing</a><a href="/resources">Resources</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a></nav></footer></body></html>\n`);
+<footer class="site-footer"><span>Open source under Apache-2.0.</span><nav aria-label="Legal"><a href="/">Home</a><a href="/pricing">Pricing</a><a href="/resources">Resources</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a></nav>${featuredOn}</footer></body></html>\n`);
 
 const outputs = [[indexPath, nextIndex], [resolve(root, 'website/pricing.html'), page]];
 for (const [path, value] of outputs) {

@@ -23,7 +23,8 @@ suite('analytics accounts do not consume advertising capacity', () => {
     if (!['localhost', '127.0.0.1'].includes(url.hostname) || !['55322', '56322', '58322'].includes(url.port)) throw new Error('Analytics capacity tests require a local Adport database.');
     process.env.SUPABASE_DB_URL = databaseUrl; resetEnvForTests();
     admin = postgres(databaseUrl!, { max: 1 });
-    await admin`insert into auth.users (id, email, raw_user_meta_data) values (${userId}, ${`analytics-${userId}@example.test`}, '{}'::jsonb)`;
+    await admin`insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data)
+      values (${userId}, ${`analytics-${userId}@example.test`}, now(), '{}'::jsonb)`;
     const [membership] = await admin`select organization_id from public.organization_memberships where user_id = ${userId}`;
     principal = { organizationId: membership!.organization_id, userId, role: 'owner', scopes: [] };
     sibling = await createProject(userId, principal.organizationId, 'Analytics sibling');

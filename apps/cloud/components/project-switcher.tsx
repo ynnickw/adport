@@ -1,5 +1,6 @@
 'use client';
 
+import { PiArrowRight, PiCheck } from 'react-icons/pi';
 import { useEffect, useId, useRef, useState, useTransition, type KeyboardEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { selectProjectAction } from '@/app/dashboard/projects/actions';
@@ -92,22 +93,22 @@ export function ProjectSwitcher({ projects, currentProjectId }: { projects: Proj
       <div className="workspace-menu-list">
         <p className="workspace-menu-label">{view === 'projects' ? 'Projects' : 'Your organizations'}</p>
         {view === 'projects' ? filteredProjects.map(project => <Button type="button" className="workspace-option" key={project.id} aria-current={project.id === currentProjectId ? 'true' : undefined} onClick={() => choose(project.id)}>
-          <WorkspaceLogo name={project.name} logoUrl={workspaceLogoUrl('project', project.id, project.logoPath)} className="workspace-project-icon" /><span className="workspace-option-copy"><strong>{project.name}</strong><small>{project.id === currentProjectId ? 'Current project' : project.role === 'viewer' ? 'Read-only access' : project.id === project.defaultProjectId ? 'Default project' : 'Project'}</small></span>{project.id === currentProjectId ? <span className="workspace-check" aria-hidden="true">✓</span> : null}
+          <WorkspaceLogo name={project.name} logoUrl={workspaceLogoUrl('project', project.id, project.logoPath)} className="workspace-project-icon" /><span className="workspace-option-copy"><strong>{project.name}</strong><small>{project.id === currentProjectId ? 'Current project' : project.role === 'viewer' ? 'Read-only access' : project.id === project.defaultProjectId ? 'Default project' : 'Project'}</small></span>{project.id === currentProjectId ? <PiCheck className="workspace-check" aria-hidden="true" /> : null}
         </Button>) : filteredOrganizations.map(organization => {
           const available = projects.filter(project => project.organizationId === organization.organizationId);
           // A member may not have access to the organization's default project.
           const destination = available.find(project => project.id === organization.defaultProjectId) ?? available[0]!;
           const selected = organization.organizationId === current?.organizationId;
           return <Button type="button" className="workspace-option" key={organization.organizationId} aria-current={selected ? 'true' : undefined} onClick={() => selected ? changeView('projects') : choose(destination.id)}>
-            <WorkspaceLogo name={organization.organizationName} logoUrl={workspaceLogoUrl('organization', organization.organizationId, organization.organizationLogoPath)} className="workspace-avatar" /><span className="workspace-option-copy"><strong>{organization.organizationName}</strong><small>{available.length} {available.length === 1 ? 'project' : 'projects'} · {organization.organizationRole}</small></span>{selected ? <span className="workspace-check" aria-hidden="true">✓</span> : null}
+            <WorkspaceLogo name={organization.organizationName} logoUrl={workspaceLogoUrl('organization', organization.organizationId, organization.organizationLogoPath)} className="workspace-avatar" /><span className="workspace-option-copy"><strong>{organization.organizationName}</strong><small>{available.length} {available.length === 1 ? 'project' : 'projects'} · {organization.organizationRole}</small></span>{selected ? <PiCheck className="workspace-check" aria-hidden="true" /> : null}
           </Button>;
         })}
         {(view === 'projects' ? filteredProjects : filteredOrganizations).length === 0 ? <p className="workspace-menu-empty">No {view} match “{query}”.</p> : null}
       </div>
       <div className="workspace-menu-actions">{view === 'projects' ? <>
         {canManage ? <Button type="button" className="workspace-menu-action" onClick={() => { close(); setCreating('project'); }}><span aria-hidden="true">+</span> New project</Button> : null}
-        <Button type="button" className="workspace-menu-action" onClick={() => navigate('/dashboard/projects')}>{canManage ? 'Manage projects' : 'View projects'}<span className="workspace-action-arrow" aria-hidden="true">→</span></Button>
-        {canManage ? <Button type="button" className="workspace-menu-action" onClick={() => navigate('/dashboard/organization')}>Organization settings<span className="workspace-action-arrow" aria-hidden="true">→</span></Button> : null}
+        <Button type="button" className="workspace-menu-action" onClick={() => navigate('/dashboard/projects')}>{canManage ? 'Manage projects' : 'View projects'}<PiArrowRight className="workspace-action-arrow" aria-hidden="true" /></Button>
+        {canManage ? <Button type="button" className="workspace-menu-action" onClick={() => navigate('/dashboard/organization')}>Organization settings<PiArrowRight className="workspace-action-arrow" aria-hidden="true" /></Button> : null}
       </> : <Button type="button" className="workspace-menu-action" onClick={() => { close(); setCreating('organization'); }}><span aria-hidden="true">+</span> New organization</Button>}</div>
     </div>
     {creating === 'project' && current && canManage ? <NewProjectDialog organizationId={current.organizationId} organizationName={current.organizationName} onClose={() => setCreating(null)} /> : null}

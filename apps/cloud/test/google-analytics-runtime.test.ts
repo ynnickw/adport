@@ -3,13 +3,20 @@ import { DEFAULT_POLICY } from '@adport/core';
 import { createTenantRuntime } from '@/lib/cloud/runtime';
 import { resetEnvForTests } from '@/lib/env';
 
-vi.mock('@/lib/cloud/repository', () => ({
-  getOrganizationPolicy: async () => DEFAULT_POLICY,
-  loadEnabledAccountIds: async () => ({ ga4: new Set(['123']), gsc: new Set(['sc-domain:example.com']) }),
-  listOrganizationAdAccounts: async () => [{ provider: 'ga4', accountId: '123', name: 'Selected website' }, { provider: 'gsc', accountId: 'sc-domain:example.com', name: 'Selected site' }],
-  loadProviderCredentials: async () => ({ ga4: { refreshToken: 'ga4-grant', connectionId: 'ga4-connection' }, gsc: { refreshToken: 'gsc-grant', connectionId: 'gsc-connection' } }),
-  PostgresAuditStore: class {}, PostgresPendingStore: class {}, PostgresFindingsStore: class {},
-}));
+vi.mock('@/lib/cloud/repository', () => {
+  const repository = {
+    getOrganizationPolicy: async () => DEFAULT_POLICY,
+    loadEnabledAccountIds: async () => ({ ga4: new Set(['123']), gsc: new Set(['sc-domain:example.com']) }),
+    listOrganizationAdAccounts: async () => [{ provider: 'ga4', accountId: '123', name: 'Selected website' }, { provider: 'gsc', accountId: 'sc-domain:example.com', name: 'Selected site' }],
+    loadProviderCredentials: async () => ({ ga4: { refreshToken: 'ga4-grant', connectionId: 'ga4-connection' }, gsc: { refreshToken: 'gsc-grant', connectionId: 'gsc-connection' } }),
+    PostgresAuditStore: class {}, PostgresPendingStore: class {}, PostgresFindingsStore: class {},
+  };
+  return { ...repository, loadProviderRuntimeState: async () => ({
+    credentials: await repository.loadProviderCredentials(),
+    enabledAccountIds: await repository.loadEnabledAccountIds(),
+    inventory: await repository.listOrganizationAdAccounts(),
+  }) };
+});
 beforeEach(() => {
   vi.stubEnv('ANALYTICS_TEST_ORGANIZATION_IDS', 'internal');
   vi.stubEnv('GA4_OAUTH_ENABLED', 'false');

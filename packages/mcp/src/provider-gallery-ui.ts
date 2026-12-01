@@ -1,3 +1,5 @@
+import { phosphor } from './phosphor.js';
+
 export const PROVIDER_GALLERY_STYLES = String.raw`
     .creative-heading .creative-name { flex:1 }
     .creative-menu { position:relative; margin-left:auto; flex:none }
@@ -48,7 +50,7 @@ export const PROVIDER_GALLERY_UI = String.raw`
     }
     function galleryMenu(creative) {
       const actions=galleryActions(creative,providerGallery.meta);
-      return actions.length?'<details class="creative-menu"><summary aria-label="Actions for '+esc(creative.name || 'creative')+'">⋯</summary><div class="creative-menu-items">'+actions.map((action,index)=>'<button type="button" data-creative-action="'+index+'">'+esc(action.label || 'Edit creative')+'</button>').join('')+'</div></details>':'';
+      return actions.length?'<details class="creative-menu"><summary aria-label="Actions for '+esc(creative.name || 'creative')+'">${phosphor('dots-three-bold')}</summary><div class="creative-menu-items">'+actions.map((action,index)=>'<button type="button" data-creative-action="'+index+'">'+esc(action.label || 'Edit creative')+'</button>').join('')+'</div></details>':'';
     }
     function galleryNext(meta) {
       const args=meta.next?.arguments,key=meta.pagination?.cursorInput,base=meta.refresh?.arguments;

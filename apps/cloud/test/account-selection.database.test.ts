@@ -3,8 +3,8 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db, closeDbForTests } from '@/lib/db';
 import { resetEnvForTests } from '@/lib/env';
-import { getAccountSelection, saveAccountSelection, stageAccountSelection } from '@/lib/cloud/account-selection';
-import { listOrganizationAdAccounts, loadEnabledAccountIds, loadProviderCredentials, setOrganizationAdAccountEnabled, upsertProviderConnection } from '@/lib/cloud/repository';
+import { getAccountSelection, getConnectionRevision, saveAccountSelection, stageAccountSelection } from '@/lib/cloud/account-selection';
+import { listConnections, listOrganizationAdAccounts, loadEnabledAccountIds, loadProviderCredentials, removeProviderConnection, removeUnactivatedProviderConnection, setOrganizationAdAccountEnabled, upsertProviderConnection } from '@/lib/cloud/repository';
 import type { TenantPrincipal } from '@/lib/cloud/types';
 import { createProject } from '@/lib/cloud/workspaces';
 
@@ -27,7 +27,8 @@ suite('one-time provider account selection (local database)', () => {
     admin = postgres(databaseUrl!, { max: 1 });
     for (let i = 0; i < 2; i++) {
       const userId = randomUUID(); users.push(userId);
-      await admin`insert into auth.users (id, email, raw_user_meta_data) values (${userId}, ${`selection-${userId}@example.test`}, '{}'::jsonb)`;
+      await admin`insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data)
+        values (${userId}, ${`selection-${userId}@example.test`}, now(), '{}'::jsonb)`;
       const [membership] = await admin`select organization_id from public.organization_memberships where user_id = ${userId}`;
       const value: TenantPrincipal = { organizationId: membership!.organization_id, userId, role: 'owner', scopes: [] };
       if (i === 0) principal = value; else other = value;
@@ -56,6 +57,84 @@ suite('one-time provider account selection (local database)', () => {
     expect((await getAccountSelection(principal, id))?.accounts).toEqual(accounts);
     const [row] = await admin`select ciphertext from private.provider_account_selections where id = ${id}`;
     expect(row!.ciphertext).not.toContain('Do not import');
+  });
+
+  it('keeps a working grant and enabled accounts until a verified replacement is saved', async () => {
+    await saveAccountSelection(principal, id, ['chosen'], undefined,
+      { maxActiveAccounts: 3, currentPlan: 'Free', currentPlanId: 'reader' });
+    const previous = await getConnectionRevision(principal.organizationId, 'google');
+    const replacementId = randomUUID();
+    const replacement = { principal, id: replacementId, provider: 'google' as const, accounts, previous,
+      grant: { credential: { refreshToken: 'replacement-only' }, scopes: ['replacement-scope'] }, returnPath: '/dashboard/connections' };
+    await stageAccountSelection(replacement);
+    await expect(stageAccountSelection({ ...replacement, id: randomUUID() })).rejects.toThrow(/changed during authorization/);
+    expect((await loadProviderCredentials(principal.organizationId)).google?.refreshToken).toBe('fixture-only');
+    expect((await loadEnabledAccountIds(principal.organizationId)).google).toEqual(new Set(['chosen']));
+    expect((await listConnections(principal.organizationId, principal.userId)).find(item => item.provider === 'google'))
+      .toMatchObject({ accountSelectionId: null, pendingReconnectId: replacementId });
+    expect((await listConnections(principal.organizationId, other.userId)).find(item => item.provider === 'google')?.pendingReconnectId).toBeNull();
+    expect(await getAccountSelection(principal, replacementId)).not.toHaveProperty('grant');
+    const [staged] = await admin`select ciphertext from private.provider_account_selections where id = ${replacementId}`;
+    expect(staged!.ciphertext).not.toContain('replacement-only');
+    await expect(saveAccountSelection(principal, replacementId, ['excluded'], undefined,
+      { maxActiveAccounts: 0, currentPlan: 'Free', currentPlanId: 'reader' })).rejects.toThrow(/plan allows/);
+    expect((await loadProviderCredentials(principal.organizationId)).google?.refreshToken).toBe('fixture-only');
+    expect((await loadEnabledAccountIds(principal.organizationId)).google).toEqual(new Set(['chosen']));
+
+    const results = await Promise.allSettled([saveAccountSelection(principal, replacementId, ['chosen']), saveAccountSelection(principal, replacementId, ['chosen'])]);
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+    expect((await loadProviderCredentials(principal.organizationId)).google?.refreshToken).toBe('replacement-only');
+    expect((await loadEnabledAccountIds(principal.organizationId)).google).toEqual(new Set(['chosen']));
+    expect((await listConnections(principal.organizationId, principal.userId)).find(item => item.provider === 'google'))
+      .toMatchObject({ accountSelectionId: null, pendingReconnectId: null, scopes: ['replacement-scope'] });
+  });
+
+  it('keeps an active connection after candidate expiry and rejects a late discovery after disconnect', async () => {
+    await saveAccountSelection(principal, id, ['chosen']);
+    const previous = await getConnectionRevision(principal.organizationId, 'google');
+    const replacementId = randomUUID();
+    const replacement = { principal, id: replacementId, provider: 'google' as const, accounts, previous,
+      grant: { credential: { refreshToken: 'replacement-only' }, scopes: [] }, returnPath: '/dashboard/connections' };
+    await stageAccountSelection(replacement);
+    await admin`update private.provider_account_selections set expires_at = now() - interval '1 minute' where id = ${replacementId}`;
+    expect(await getAccountSelection(principal, replacementId)).toBeUndefined();
+    expect((await loadProviderCredentials(principal.organizationId)).google?.refreshToken).toBe('fixture-only');
+    const disconnected = await getConnectionRevision(principal.organizationId, 'google');
+    await removeProviderConnection(principal.organizationId, 'google', connectionId);
+    await expect(stageAccountSelection({ ...replacement, previous: disconnected })).rejects.toThrow(/changed during authorization/);
+    expect(await getConnectionRevision(principal.organizationId, 'google')).toBeUndefined();
+  });
+
+  it('can remove a first pending connection with no active grant', async () => {
+    const pendingId = randomUUID();
+    await stageAccountSelection({ principal, id: pendingId, provider: 'openai', accounts: [], previous: undefined,
+      grant: { credential: { apiKey: 'unactivated-only' }, scopes: [] }, returnPath: '/dashboard/connections' });
+    expect((await loadProviderCredentials(principal.organizationId, true)).openai).toBeUndefined();
+    expect(await getAccountSelection(principal, pendingId)).toBeDefined();
+    await expect(removeUnactivatedProviderConnection(principal, 'openai')).resolves.toBe(true);
+    expect(await getAccountSelection(principal, pendingId)).toBeUndefined();
+  });
+
+  it('keeps Matomo sites during reconnect and clears prior access for a different instance using the same site ID', async () => {
+    const sites = [{ provider: 'matomo', id: '1', name: 'First site' }];
+    const first = randomUUID();
+    const second = randomUUID();
+    await stageAccountSelection({ principal, id: first, provider: 'matomo', accounts: sites, previous: undefined,
+      grant: { credential: { url: 'https://analytics.example.test', tokenAuth: 'old' }, scopes: [] }, returnPath: '/dashboard/analytics' });
+    await saveAccountSelection(principal, first, ['1'], undefined, { maxActiveAccounts: 0, currentPlan: 'Free', currentPlanId: 'reader' });
+    try {
+      const previous = await getConnectionRevision(principal.organizationId, 'matomo');
+      await stageAccountSelection({ principal, id: second, provider: 'matomo', accounts: sites, previous,
+        grant: { credential: { url: 'https://other.example.test', tokenAuth: 'new' }, scopes: [] }, returnPath: '/dashboard/analytics' });
+      expect((await getAccountSelection(principal, second))?.replacesInventory).toBe(true);
+      expect((await loadEnabledAccountIds(principal.organizationId)).matomo).toEqual(new Set(['1']));
+      expect((await loadProviderCredentials(principal.organizationId)).matomo?.url).toBe('https://analytics.example.test');
+      await saveAccountSelection(principal, second, ['1']);
+      expect((await loadEnabledAccountIds(principal.organizationId)).matomo).toBeUndefined();
+      expect((await loadProviderCredentials(principal.organizationId)).matomo?.url).toBe('https://other.example.test');
+    } finally {
+      await admin`delete from public.connections where organization_id = ${principal.organizationId} and provider = 'matomo'`;
+    }
   });
 
   it('stores a GTM grant with tenant-bound encryption and enables only the chosen GTM account', async () => {
@@ -137,7 +216,7 @@ suite('one-time provider account selection (local database)', () => {
     expect(await getAccountSelection(other, id)).toBeUndefined();
     expect(await getAccountSelection({ ...principal, userId: other.userId }, id)).toBeUndefined();
     await expect(saveAccountSelection(other, id, ['chosen'])).rejects.toThrow(/expired/);
-    await expect(saveAccountSelection({ ...principal, userId: other.userId }, id, ['chosen'])).rejects.toThrow(/expired/);
+    await expect(saveAccountSelection({ ...principal, userId: other.userId }, id, ['chosen'])).rejects.toThrow(/access to this organization/);
     await expect(saveAccountSelection({ ...principal, role: 'member' }, id, ['chosen'])).rejects.toThrow(/Owner or admin/);
     await expect(getAccountSelection({ ...principal, role: 'viewer' }, id)).rejects.toThrow(/Owner or admin/);
     expect(await getAccountSelection(principal, id)).toBeDefined();

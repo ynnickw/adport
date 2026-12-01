@@ -3,13 +3,20 @@ import { DEFAULT_POLICY } from '@adport/core';
 import { createTenantRuntime } from '@/lib/cloud/runtime';
 import { resetEnvForTests } from '@/lib/env';
 
-vi.mock('@/lib/cloud/repository', () => ({
-  getOrganizationPolicy: async () => DEFAULT_POLICY,
-  listOrganizationAdAccounts: async () => [{ provider: 'microsoft', accountId: '777', name: 'Selected', enabled: true }],
-  loadEnabledAccountIds: async () => ({ microsoft: new Set(['777']) }),
-  loadProviderCredentials: async () => ({ microsoft: { refreshToken: 'not-a-real-token' } }),
-  PostgresAuditStore: class {}, PostgresPendingStore: class {}, PostgresFindingsStore: class {},
-}));
+vi.mock('@/lib/cloud/repository', () => {
+  const repository = {
+    getOrganizationPolicy: async () => DEFAULT_POLICY,
+    listOrganizationAdAccounts: async () => [{ provider: 'microsoft', accountId: '777', name: 'Selected', enabled: true }],
+    loadEnabledAccountIds: async () => ({ microsoft: new Set(['777']) }),
+    loadProviderCredentials: async () => ({ microsoft: { refreshToken: 'not-a-real-token' } }),
+    PostgresAuditStore: class {}, PostgresPendingStore: class {}, PostgresFindingsStore: class {},
+  };
+  return { ...repository, loadProviderRuntimeState: async () => ({
+    credentials: await repository.loadProviderCredentials(),
+    enabledAccountIds: await repository.loadEnabledAccountIds(),
+    inventory: await repository.listOrganizationAdAccounts(),
+  }) };
+});
 
 beforeEach(() => {
   vi.stubEnv('MICROSOFT_ADS_CLIENT_ID', 'test-client');

@@ -1,3 +1,4 @@
+import { phosphor } from './phosphor.js';
 import { GAQL_REPORT_UI } from './gaql-report-ui.js';
 import { META_INSIGHTS_UI } from './meta-insights-ui.js';
 
@@ -18,7 +19,7 @@ export const NATIVE_REPORT_UI_STYLES = String.raw`
     .native-report-metrics { grid-template-columns:repeat(auto-fit,minmax(min(110px,100%),1fr)) }
     .meta-insights-table .workflow-table :is(th,td):not(:first-child) { text-align:right; white-space:nowrap }
     .meta-insights-table .workflow-table :is(th,td):first-child { min-width:8rem }
-    .meta-insights-table [aria-sort="descending"]::after { content:' ↓'; color:var(--ink) }
+    .meta-insights-table .sort-icon { display:inline-block; margin-left:3px; color:var(--ink) }
     .meta-insight-kpis .record-fields { display:flex; flex-wrap:wrap; gap:14px 28px }
     .meta-insight-kpis .record-fields dt { color:var(--muted); font-size:11px }
     .meta-insight-kpis .record-fields dd { margin:4px 0 0; font-size:20px; font-weight:600; font-variant-numeric:tabular-nums }

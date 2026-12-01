@@ -27,7 +27,7 @@ The Cloud runtime includes Google, Meta, TikTok, Apple, Microsoft, Reddit, Snapc
 
 ## Tenant and service controls
 
-- Personal organizations are created by an Auth trigger; memberships use owner, admin, member, and viewer roles.
+- Confirmed self-serve signups receive an organization with a default project. Invited users join the organization that invited them. Memberships use owner, admin, member, and viewer roles.
 - Owners and admins can invite members. Only owners can grant admin access, and the final owner cannot be removed or demoted.
 - Hosted MCP uses OAuth 2.1 discovery, dynamic client registration, S256 PKCE, explicit workspace consent, audience-bound one-hour access tokens, and rotating refresh tokens. Manual API keys remain available for REST and legacy MCP clients; only a keyed digest and prefix are stored. Tool discovery is filtered by the grant's read/write scopes.
 - Requests are rate-limited by a keyed subject hash.

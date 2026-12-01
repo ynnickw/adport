@@ -1,5 +1,6 @@
 'use client';
 
+import { PiArrowUpRight } from 'react-icons/pi';
 import { Button, Input, Textarea } from '@/components/controls';
 
 import Image from 'next/image';
@@ -75,7 +76,7 @@ export function SupportWidget() {
               <label className="field"><span>Your message</span><Textarea data-autofocus ref={firstInput} name="message" minLength={10} maxLength={5000} required placeholder="Hi Yannick, I could use a hand with…" /></label>
               <Input className="support-honeypot" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" />
               <div className="modal-actions"><Button className="button" pending={busy} pendingLabel="Sending…">Send to Yannick</Button><Button className="button secondary" type="button" onClick={() => setOpen(false)}>Close</Button></div>
-              <a className="inline-note" href="mailto:yannick@adport.dev?subject=Adport%20support">Prefer email? yannick@adport.dev ↗</a>
+              <a className="inline-note" href="mailto:yannick@adport.dev?subject=Adport%20support">Prefer email? yannick@adport.dev <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a>
             </form>
         </Dialog>
       ) : null}

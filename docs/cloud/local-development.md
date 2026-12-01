@@ -38,7 +38,7 @@ The app root `/` is the sign-in screen (signed-in users are redirected to `/dash
 
 ### Google and GitHub sign-in
 
-The sign-in screen supports email/password plus Google and GitHub through Supabase Auth. Social sign-ins use the same `/auth/callback` PKCE exchange and the same new-user database trigger as email sign-up, so a first-time social user receives a personal organization and owner membership.
+The sign-in screen supports email/password plus Google and GitHub through Supabase Auth. Social sign-ins use the same `/auth/callback` PKCE exchange as email signup. Once Auth confirms the email, a self-serve user receives an organization with a default project and owner membership. Users with an invitation can accept it to join their team.
 
 To enable either provider, create its OAuth application and configure it under **Supabase Dashboard → Authentication → Sign In / Providers**. Use the Supabase project callback shown on that page (`https://<project-ref>.supabase.co/auth/v1/callback`) as the authorized callback URL in Google or GitHub. In Supabase's redirect allow list, include the Adport application callback for each deployed environment, for example:
 

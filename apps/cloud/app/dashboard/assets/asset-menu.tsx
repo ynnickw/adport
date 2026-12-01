@@ -1,5 +1,6 @@
 'use client';
 
+import { PiArrowUpRight, PiDotsThreeBold } from 'react-icons/pi';
 import { useId, useRef, useState } from 'react';
 import type { MediaAsset } from '@adport/core';
 import { ActionPopover } from '@/components/action-popover';
@@ -36,13 +37,13 @@ export function AssetMenu({ asset, projectId, connectedPlatforms, onUpdate, onRe
   return <ActionPopover label={`Actions for ${asset.name}`} panelLabel={`Tags for ${asset.name}`} width={280} iconOnly
     triggerClassName={styles.moreButton} panelClassName={styles.assetMenu} onOpen={() => {
       if (!lock.current) { setTags(asset.tags?.join(', ') ?? ''); setPlatforms([...(asset.platforms ?? [])]); }
-    }} triggerLabel={<svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="4" cy="10" r="1.5" /><circle cx="10" cy="10" r="1.5" /><circle cx="16" cy="10" r="1.5" /></svg>}>
+    }} triggerLabel={<PiDotsThreeBold aria-hidden="true" />}>
     {close => <>
       <form onSubmit={event => { event.preventDefault(); void save(close); }}>
         {connectedPlatforms.length ? <fieldset className={styles.platformTags} disabled={busy || attempted}><legend>Platforms</legend><div>{connectedPlatforms.map(platform => <button type="button" key={platform} aria-pressed={platforms.includes(platform)} onClick={() => setPlatforms(current => current.includes(platform) ? current.filter(value => value !== platform) : [...current, platform])}><span className="provider-logo"><ProviderLogo name={platform} /></span>{providerLabel(platform)}</button>)}</div></fieldset> : null}
         <label htmlFor={`${id}-tags`}>Tags</label><Input data-autofocus id={`${id}-tags`} value={tags} placeholder="launch, testimonial" onChange={event => setTags(event.target.value)} disabled={busy || attempted} aria-describedby={`${id}-hint`} /><small id={`${id}-hint`}>Separate with commas.</small>
         {error ? <p role="alert">{error}</p> : null}<div>{attempted ? <Button type="button" className="button secondary" pending={busy} pendingLabel="Loading…" onClick={() => void reload()}>Reload file</Button> : <Button className="button" type="submit" pending={busy} pendingLabel="Saving…">Save tags</Button>}</div></form>
-      <div className={styles.menuLinks}>{asset.preview_url ? <a href={asset.preview_url} target="_blank" rel="noreferrer">Open original ↗</a> : null}<button type="button" disabled={busy} onClick={() => { close(); onRemove(asset); }}>Remove file</button></div>
+      <div className={styles.menuLinks}>{asset.preview_url ? <a href={asset.preview_url} target="_blank" rel="noreferrer">Open original <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a> : null}<button type="button" disabled={busy} onClick={() => { close(); onRemove(asset); }}>Remove file</button></div>
     </>}
   </ActionPopover>;
 }
