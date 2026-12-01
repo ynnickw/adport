@@ -1,8 +1,8 @@
+import { createMockContext } from '../../core/test/fixtures/mock-provider.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createContext } from '@adport/core';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
@@ -31,7 +31,7 @@ describe('official MCP HTTP protocol entries', () => {
     const home = await mkdtemp(join(tmpdir(), 'adport-protocol-test-'));
     const previousHome = process.env.ADPORT_HOME;
     process.env.ADPORT_HOME = home;
-    const runtime = await createContext({ includeMock: true });
+    const runtime = await createMockContext();
     const handler = createMcpHandler(() => createMcpServer({ runtime }));
     const uiHandler = createMcpHandler(() => createMcpUiServer());
     const wire: Array<{ method: unknown; protocol: string | null }> = [];
@@ -94,7 +94,7 @@ describe('official MCP HTTP protocol entries', () => {
   });
 
   it('keeps read-only grants read-only on the modern protocol', async () => {
-    const runtime = await createContext({ includeMock: true });
+    const runtime = await createMockContext();
     const handler = createMcpHandler(() => createMcpServer({ runtime, scopes: ['tools:read'] }));
     const client = new Client({ name: 'read-only-test', version: '1' }, { versionNegotiation: { mode: { pin: '2026-07-28' } } });
     try {
@@ -112,14 +112,16 @@ describe('stdio protocol selection', () => {
       ? { versionNegotiation: { mode: { pin: '2026-07-28' } } } : {});
     const transport = new StdioClientTransport({
       command: process.execPath,
-      args: [fileURLToPath(new URL('../dist/bin.js', import.meta.url)), '--demo'],
+      args: [fileURLToPath(new URL('../dist/bin.js', import.meta.url))],
       env: { ADPORT_HOME: home },
       stderr: 'pipe',
     });
     try {
       await client.connect(transport);
       expect(client.getProtocolEra()).toBe(era);
-      expect((await client.listTools()).tools.map(tool => tool.name)).toContain('mock_set_campaign_status');
+      const names = (await client.listTools()).tools.map(tool => tool.name);
+      expect(names).toContain('accounts_list');
+      expect(names.some(name => /^(demo|mock|synthetic)_/.test(name))).toBe(false);
     } finally { await client.close(); await rm(home, { recursive: true, force: true }); }
   });
 });

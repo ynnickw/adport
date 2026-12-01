@@ -31,20 +31,19 @@ function table(rows: Array<Record<string, unknown>>): string {
   return [line(keys), line(widths.map((w) => '-'.repeat(w))), ...rows.map((r) => line(keys.map((k) => String(r[k] ?? ''))))].join('\n');
 }
 
-async function runtime(includeMock?: boolean, includeRawTools = false, catalog?: import('@adport/core').ToolSelection): Promise<AdportRuntime> {
+async function runtime(includeRawTools = false, catalog?: import('@adport/core').ToolSelection): Promise<AdportRuntime> {
   const { assembleRuntime } = await import('@adport/mcp');
-  return assembleRuntime({ includeMock, includeRawTools, catalog });
+  return assembleRuntime({ includeRawTools, catalog });
 }
 
 export function buildProgram(io: ProgramIO = defaultIO): Command {
   const program = new Command('adport');
   program
     .description('The open control plane for paid media (MCP + CLI)')
-    .option('--demo', 'Use synthetic mock accounts and tools (never real provider data)')
     .option('--raw-api-tools', 'Enable advanced generic provider API tools locally')
     .version(packageJson.version)
     .configureOutput({ writeOut: (s) => io.out(s.trimEnd()), writeErr: (s) => io.err(s.trimEnd()) });
-  const commandRuntime = () => runtime(program.opts<{ demo?: boolean }>().demo === true ? true : undefined, program.opts<{ rawApiTools?: boolean }>().rawApiTools === true);
+  const commandRuntime = () => runtime(program.opts<{ rawApiTools?: boolean }>().rawApiTools === true);
 
   const tools = program.command('tools').description('Inspect and invoke the shared tool registry');
 
@@ -310,10 +309,6 @@ export function buildProgram(io: ProgramIO = defaultIO): Command {
         await connectLinkedIn({ openBrowser: opts.browser, io });
         return;
       }
-      if (provider === 'mock') {
-        io.out('The mock provider is explicit demo mode, not a connection. Try: adport --demo accounts');
-        return;
-      }
       if (provider === 'x') {
         const { connectX } = await import('./connect/x.js');
         await connectX({ openBrowser: opts.browser, io });
@@ -449,9 +444,8 @@ export function buildProgram(io: ProgramIO = defaultIO): Command {
       if (opts.categories) argv.push('--categories', opts.categories);
       if (opts.dynamicToolsets) argv.push('--dynamic-toolsets');
       const rawApiTools = program.opts<{ rawApiTools?: boolean }>().rawApiTools === true;
-      const includeMock = program.opts<{ demo?: boolean }>().demo === true ? true : undefined;
       const parsed = parseStdioCatalogOptions(argv, process.env);
-      const rt = await runtime(includeMock, rawApiTools, parsed.catalog);
+      const rt = await runtime(rawApiTools, parsed.catalog);
       await runStdioServer(rt, { includeRawTools: rawApiTools, catalog: parsed.catalog, dynamicToolsets: parsed.dynamicToolsets, compactOutputSchemas: true });
     });
 

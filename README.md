@@ -13,12 +13,6 @@
   <p><strong>Connect an AI agent</strong><br /><a href="https://chatgpt.com/plugins/plugin_asdk_app_6ac8e34c80f88191ab5020c82b00e652">ChatGPT</a> · <a href="https://adport.dev/resources/connect-ads-to-claude">Claude</a> · <a href="https://adport.dev/resources/connect-ads-to-claude-code">Claude Code</a> · <a href="https://adport.dev/resources/google-ads-with-codex">Codex</a> · <a href="#connect-an-ai-agent">MCP setup</a></p>
 </div>
 
-## See Adport in action
-
-[![Watch the Adport demo on YouTube](website/media/adport-demo-poster.jpg)](https://www.youtube.com/watch?v=o7HQEG8k_NY)
-
-[Watch on YouTube](https://www.youtube.com/watch?v=o7HQEG8k_NY) · [Watch on adport.dev](https://adport.dev/#video)
-
 ## What you can do
 
 - **Report across ad accounts.** Use provider-native queries or normalized reports with explicit currencies and attribution limits.
@@ -33,7 +27,7 @@ Run the open-source CLI and stdio MCP server on your own machine or infrastructu
 | Area | Open-source CLI and MCP | Adport Cloud |
 | --- | --- | --- |
 | **Cost** | Free under the [Apache 2.0 license](LICENSE). You run and maintain the installation. | Free for read-only use. Paid plans add writes and higher limits. See [Cloud pricing](https://adport.dev/pricing). |
-| **Getting started** | [Install `adport` with npm](#quick-start) and connect an account with `adport connect <provider>`. Use the demo to try reports with synthetic data. | Create an Adport account, connect a provider in the dashboard, and choose which accounts to enable for your project. |
+| **Getting started** | [Install `adport` with npm](#quick-start) and connect an account with `adport connect <provider>`. | Create an Adport account, connect a provider in the dashboard, and choose which accounts to enable for your project. |
 | **Provider authorization** | [Supply your own provider application or API credentials](docs/providers.md). You handle any developer access or approval the platform requires. | Connect through Adport's configured OAuth apps where available. Some integrations, such as [OpenAI Ads](docs/providers/openai.md#connect-in-cloud), use an advertiser API key. Available connections depend on provider access and approval. |
 | **Where you work** | Local CLI and [stdio MCP](#connect-an-ai-agent) in compatible clients such as Claude Code and Codex. | Dashboard, hosted REST API, CLI via the Cloud API, and [remote MCP](plugins/adport/README.md) for ChatGPT, Claude, Codex, and other compatible clients. |
 | **Reporting and findings** | Account inventory, reports, and audit findings for the accounts your credentials can access. | Account inventory, reports, and findings for the accounts enabled in each project. Reporting is available on Free. |
@@ -54,10 +48,6 @@ Requires **Node.js 22.13 or newer**. CI tests Node.js 22 and 24.
 ```sh
 npm install -g adport
 adport --version
-
-# Try synthetic accounts without credentials or network access to ad platforms
-adport --demo accounts
-adport --demo report --range last_7_days
 ```
 
 To use a real account, follow the [provider connection guide](docs/providers.md) to create your own provider application or obtain its required credentials, then connect:
@@ -69,7 +59,7 @@ adport accounts --provider google
 adport report --provider google --metrics spend,clicks,conversions,roas --range last_7_days
 ```
 
-The same `adport connect <provider>` flow supports all providers below. With no credentials, account and report calls return `NOT_CONNECTED`. Synthetic data is available only through explicit `--demo` or `ADPORT_DEMO=true` opt-in.
+The same `adport connect <provider>` flow supports all providers below. With no credentials, account and report calls return `NOT_CONNECTED`.
 
 ## Connect an AI agent
 

@@ -2,9 +2,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuditRunner } from '../src/audit/runner.js';
-import { FindingsStore } from '../src/audit/store.js';
-import { createContext } from '../src/context.js';
+import { AuditRunner, FindingsStore } from '@adport/core';
+import { createMockContext } from './fixtures/mock-provider.js';
 
 let home: string;
 
@@ -23,7 +22,7 @@ describe('AuditRunner + core-performance pack', () => {
     { missing: 'conversions', metrics: { spend: 300 } },
     { missing: 'ROAS', metrics: { spend: 300, conversions: 10, conversion_value: 100 } },
   ])('does not invent a performance finding when $missing is unavailable', async ({ metrics }) => {
-    const { ctx } = await createContext({ includeMock: true });
+    const { ctx } = await createMockContext();
     vi.spyOn(ctx.providers.get('mock'), 'report').mockResolvedValue({ rows: [{
       provider: 'mock', accountId: 'mock-1', entity: { level: 'campaign', id: 'c1', name: 'Incomplete metrics', status: 'ENABLED' }, metrics,
     }] });
@@ -38,7 +37,7 @@ describe('AuditRunner + core-performance pack', () => {
     { roas: 0.5, value: 150, expected: 1 },
     { roas: 1, value: 300, expected: 0 },
   ])('keeps reported ROAS $roas distinct from unavailable ROAS', async ({ roas, value, expected }) => {
-    const { ctx } = await createContext({ includeMock: true });
+    const { ctx } = await createMockContext();
     vi.spyOn(ctx.providers.get('mock'), 'report').mockResolvedValue({ rows: [{
       provider: 'mock', accountId: 'mock-1', entity: { level: 'campaign', id: 'c1', name: 'Reported return', status: 'ENABLED' },
       metrics: { spend: 300, conversions: 10, conversion_value: value, roas },
@@ -48,7 +47,7 @@ describe('AuditRunner + core-performance pack', () => {
   });
 
   it('finds the zero-conversion campaign and proposes a pause action', async () => {
-    const { ctx } = await createContext({ includeMock: true });
+    const { ctx } = await createMockContext();
     const runner = new AuditRunner(ctx.providers);
     const result = await runner.run({ dateRange: 'last_30_days' });
 
@@ -67,7 +66,7 @@ describe('AuditRunner + core-performance pack', () => {
   });
 
   it('does not reopen dismissed findings on later runs', async () => {
-    const { ctx, registry } = await createContext({ includeMock: true });
+    const { ctx, registry } = await createMockContext();
     const first = await new AuditRunner(ctx.providers).run({});
     const finding = first.findings.find((f) => f.ruleId === 'zero-conversion-spend')!;
 
@@ -80,7 +79,7 @@ describe('AuditRunner + core-performance pack', () => {
 
 describe('recommendation tools', () => {
   it('returns an actionable input error for a nonexistent dismissal without writing', async () => {
-    const { ctx, registry } = await createContext({ includeMock: true });
+    const { ctx, registry } = await createMockContext();
     const store = new FindingsStore();
     ctx.findings = store;
     const setStatus = vi.spyOn(store, 'setStatus');
@@ -90,7 +89,7 @@ describe('recommendation tools', () => {
   });
 
   it('declares account-scoped audits closed-world while retaining their distinct write behavior', async () => {
-    const { ctx, registry } = await createContext({ includeMock: true });
+    const { ctx, registry } = await createMockContext();
     const report = vi.spyOn(ctx.providers.get('mock'), 'report');
     for (const name of ['audit_preview', 'audit_run']) {
       expect(registry.get(name).annotations.openWorld).toBe(false);
@@ -101,14 +100,14 @@ describe('recommendation tools', () => {
   });
 
   it('previews audit findings without persisting them', async () => {
-    const { ctx, registry } = await createContext({ includeMock: true });
+    const { ctx, registry } = await createMockContext();
     const result = (await registry.call('audit_preview', {}, ctx)) as { findings: Array<{ id: string }> };
     expect(result.findings.length).toBeGreaterThan(0);
     expect(await new FindingsStore().get(result.findings[0]!.id)).toBeUndefined();
   });
 
   it('applies a proposed action through the two-step policy gate and marks the finding applied', async () => {
-    const { ctx, registry } = await createContext({ includeMock: true });
+    const { ctx, registry } = await createMockContext();
     await registry.call('audit_run', {}, ctx);
 
     const listed = (await registry.call('recommendations_list', {}, ctx)) as {
@@ -138,7 +137,7 @@ describe('recommendation tools', () => {
   });
 
   it('refuses to apply findings without a proposed action', async () => {
-    const { ctx, registry } = await createContext({ includeMock: true });
+    const { ctx, registry } = await createMockContext();
     const store = new FindingsStore();
     await store.save({
       id: 'manual:mock:mock-1:c1',

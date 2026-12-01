@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { createContext, selectRuntimeCatalog } from '../src/context.js';
-import { MockProvider } from '../src/testing/mock-provider.js';
+import { MockProvider } from './fixtures/mock-provider.js';
 import { defineTool } from '../src/tools/registry.js';
 import { withProjectRouting } from '../src/tools/projects.js';
 

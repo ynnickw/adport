@@ -39,7 +39,7 @@ let home: string, runtime: AdportRuntime;
 const nativeFetch = vi.fn(() => Promise.reject(new Error('No external/provider network in HTTP lifecycle tests')));
 beforeAll(async () => {
   home = await mkdtemp(join(tmpdir(), 'adport-http-lifecycle-'));vi.stubEnv('ADPORT_HOME', home);
-  runtime = await createContext({ providerModules: [], includeMock: false, engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(home, 'pending')), new AuditLog(join(home, 'audit'))) });
+  runtime = await createContext({ providerModules: [], engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(home, 'pending')), new AuditLog(join(home, 'audit'))) });
 });
 beforeEach(() => {
   vi.clearAllMocks();vi.stubGlobal('fetch', nativeFetch);

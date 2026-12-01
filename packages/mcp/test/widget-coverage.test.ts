@@ -1,7 +1,8 @@
+import { createMockContext } from '../../core/test/fixtures/mock-provider.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createContext, fullCampaignReplacement, withProjectRouting, type PolicyEngine } from '@adport/core';
+import { fullCampaignReplacement, withProjectRouting, type PolicyEngine } from '@adport/core';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { expect, it } from 'vitest';
 import { createMcpServer } from '../src/index.js';
@@ -14,7 +15,7 @@ it('maps every registered tool to a branded view and supplies a structured revie
   const home = mkdtempSync(join(tmpdir(), 'adport-widget-coverage-'));
   const previous = process.env.ADPORT_HOME; process.env.ADPORT_HOME = home;
   const client = new Client({ name: 'widget-coverage', version: '1' });
-  const runtime = withProjectRouting(await createContext({ providerModules: providerModules(), includeMock: true }), {
+  const runtime = withProjectRouting(await createMockContext({ providerModules: providerModules() }), {
     list: async () => [], resolve: async () => { throw new Error('No provider access in this test'); },
   });
   const server = createMcpServer({ runtime, includeRawTools: true });
@@ -46,7 +47,7 @@ it('maps every registered tool to a branded view and supplies a structured revie
     // Exercise each actual guarded handler without making network requests or
     // duplicating the tool definitions. Input validation is covered by providers.
     let guarded = 0;
-    const base = await createContext({ providerModules: providerModules(), includeMock: true });
+    const base = await createMockContext({ providerModules: providerModules() });
     for (const source of base.registry.list()) {
       if (!source.input.shape.pending_operation_id || source.namespace === 'audit') continue;
       guarded++;

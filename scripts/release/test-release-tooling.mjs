@@ -25,6 +25,7 @@ test('release validation binds every public package to the tag and orders depend
   write('packages/a-cli/package.json', { name: 'adport', version: '1.2.3', dependencies: { '@adport/core': 'workspace:*' } });
   write('packages/z-core/package.json', { name: '@adport/core', version: '1.2.3' });
   write('packages/private/package.json', { name: 'private-fixture', version: '0.0.1', private: true });
+  mkdirSync(path.join(directory, 'packages/removed/node_modules'), { recursive: true });
   assert.deepEqual(publicPackages(directory).map(({ manifest }) => manifest.name), ['@adport/core', 'adport']);
   assert.equal(checkVersions(directory, 'v1.2.3').packages.length, 2);
   assert.throws(() => checkVersions(directory, 'v1.2.4'), /Tag/);
@@ -195,8 +196,7 @@ function installFixture(directory, { cliVersion = '1.2.3', dependencyVersion = '
     const args = process.argv.slice(2);
     if (args[0] === '--version') console.log(${JSON.stringify(cliVersion)});
     else if (args[0] === 'accounts') { console.error('NOT_CONNECTED'); process.exitCode = 1; }
-    else if (args[1] === 'accounts') console.log('[{"id":"synthetic"}]');
-    else if (args[1] === 'report') console.log('{"rows":[{"spend":1}]}');
+    else if (args[0] === 'tools' && args[1] === 'list') console.log('[{"name":"accounts_list"}]');
   `);
 }
 

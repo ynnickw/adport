@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createClient } from '@supabase/supabase-js';
-import { AdportError, createContext, DEFAULT_POLICY, MockProvider, PolicyEngine, type PendingOperation, type WriteOperation } from '@adport/core';
+import { AdportError, DEFAULT_POLICY, PolicyEngine, type PendingOperation, type WriteOperation } from '@adport/core';
+import { createMockContext, MockProvider } from '../../../packages/core/test/fixtures/mock-provider.js';
 import { createMcpServer } from '@adport/mcp';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -72,7 +73,7 @@ describeDatabase('atomic project approval consumption', () => {
   });
 
   it('allows one MCP apply across concurrent requests and records its start before success', async () => {
-    const audit = new PostgresAuditStore(principal()), engine = new PolicyEngine(DEFAULT_POLICY, store(), audit), runtime = await createContext({ includeMock: true, engine });
+    const audit = new PostgresAuditStore(principal()), engine = new PolicyEngine(DEFAULT_POLICY, store(), audit), runtime = await createMockContext({ engine });
     const provider = runtime.ctx.providers.get('mock') as MockProvider, server = createMcpServer({ runtime }), client = new Client({ name: 'atomic-policy-fixture', version: '1' });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair(); await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
     try {

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CredentialStore } from '../src/credentials/store.js';
 import { resolveDateRange, rangeDayCount } from '../src/model.js';
+import { createMockContext } from './fixtures/mock-provider.js';
 import { createContext } from '../src/context.js';
 
 let home: string;
@@ -57,7 +58,7 @@ describe('createContext + ToolRegistry', () => {
   });
 
   it('lists accounts and reports through the registry', async () => {
-    const { ctx, registry } = await createContext({ includeMock: true });
+    const { ctx, registry } = await createMockContext();
     const accounts = (await registry.call('accounts_list', {}, ctx)) as { accounts: unknown[] };
     expect(accounts.accounts).toHaveLength(2);
 
@@ -71,7 +72,7 @@ describe('createContext + ToolRegistry', () => {
   });
 
   it('can preserve successful reads when another provider fails', async () => {
-    const { ctx, registry } = await createContext({ includeMock: true });
+    const { ctx, registry } = await createMockContext();
     ctx.providers.register({
       id: 'broken',
       capabilities: () => ({ serverDryRun: false }),
@@ -95,7 +96,7 @@ describe('createContext + ToolRegistry', () => {
   });
 
   it('summarizes only the rows returned after the global limit', async () => {
-    const { ctx, registry } = await createContext({ includeMock: true });
+    const { ctx, registry } = await createMockContext();
     const result = await registry.call('report', { metrics: ['spend'], limit: 1 }, ctx) as {
       rows: Array<{ metrics: { spend: number } }>; truncated: boolean;
       summary: { complete: boolean; groups: Array<{ row_count: number; metrics: { spend: number } }> };
@@ -109,7 +110,7 @@ describe('createContext + ToolRegistry', () => {
   });
 
   it('rejects invalid tool input with INVALID_INPUT', async () => {
-    const { ctx, registry } = await createContext({ includeMock: true });
+    const { ctx, registry } = await createMockContext();
     await expect(registry.call('report', { metrics: ['nope'] }, ctx)).rejects.toMatchObject({
       code: 'INVALID_INPUT',
     });
@@ -167,7 +168,7 @@ describe('createContext + ToolRegistry', () => {
   });
 
   it('does not broaden empty or unresolved account selections and retains explicit provider authorization', async () => {
-    const { ctx, registry } = await createContext({ includeMock: true });
+    const { ctx, registry } = await createMockContext();
     const provider = ctx.providers.get('mock');
     const report = vi.spyOn(provider, 'report');
     expect(await registry.call('report', { account_ids: [] }, ctx)).toMatchObject({ rows: [] });
@@ -180,7 +181,7 @@ describe('createContext + ToolRegistry', () => {
   });
 
   it('never reports unscoped after inventory failure during cross-provider account routing', async () => {
-    const { ctx, registry } = await createContext({ includeMock: true });
+    const { ctx, registry } = await createMockContext();
     const report = vi.fn(async () => ({ rows: [] }));
     ctx.providers.register({ id: 'broken', capabilities: () => ({ serverDryRun: false }), report,
       listAccounts: async () => { throw new Error('inventory unavailable'); },
@@ -192,8 +193,7 @@ describe('createContext + ToolRegistry', () => {
 
   it('runs the hosted authorization hook after parsing and before the handler', async () => {
     const calls: Array<{ name: string; input: Record<string, unknown> }> = [];
-    const { ctx, registry } = await createContext({
-      includeMock: true,
+    const { ctx, registry } = await createMockContext({
       authorizeToolCall(tool, input) {
         calls.push({ name: tool.name, input });
         if (input.account_id === 'mock-2') throw new Error('account outside tenant scope');
@@ -206,7 +206,7 @@ describe('createContext + ToolRegistry', () => {
   });
 
   it('runs the full two-step write through the guarded tool', async () => {
-    const { ctx, registry } = await createContext({ includeMock: true });
+    const { ctx, registry } = await createMockContext();
     const first = (await registry.call(
       'mock_set_budget',
       { account_id: 'mock-1', campaign_id: 'c1', daily_budget_micros: 11_000_000 },

@@ -77,8 +77,8 @@ const homeSetup = () => `<!-- agent-setup:start -->
             <p class="setup-sub">Apache-2.0 and free. Bring your own credentials; Node.js 22.13 or newer.</p>
             <ol class="steps">
               <li><span class="step-title">Install the CLI</span>${cmd('npm install -g adport')}</li>
-              <li><span class="step-title">Try a report with demo data</span>${cmd('adport --demo report --range last_7_days')}</li>
               <li><span class="step-title">Connect a platform</span>${cmd('adport connect google')}</li>
+              <li><span class="step-title">Run a report</span>${cmd('adport report --provider google --range last_7_days')}</li>
               <li data-agent-tabs><span class="step-title">Add it to your agent</span>${localTabs()}</li>
             </ol>
             <p class="setup-foot">${github}</p>
@@ -200,7 +200,7 @@ function providerPage(p) {
     </section>
 
     <section class="p-safety" aria-labelledby="safety-title">
-      <div><h2 id="safety-title">A suggestion is not a live change.</h2><a class="text-link" href="/#gate">Try the write gate</a></div>
+      <div><h2 id="safety-title">A suggestion is not a live change.</h2><a class="text-link" href="/#gate">How approvals work</a></div>
       <div><p>The first mutation call returns a preview and a short-lived pending-operation token. Applying requires that token and the same arguments. Budget caps and protected accounts are checked by the policy engine; new campaigns are paused by policy.</p><p>Local operations are recorded in an append-only audit log. An approved preview is not a guarantee of provider acceptance, and a connected agent does not grant additional account permissions.</p></div>
     </section>
 

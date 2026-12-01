@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 
 export const root = path.resolve(import.meta.dirname, '../..');
@@ -28,10 +28,14 @@ export function isNewerVersion(candidate, current) {
 }
 
 export function publicPackages(directory = root) {
-  const packages = readdirSync(path.join(directory, 'packages')).sort().map((name) => {
+  const packages = [];
+  for (const name of readdirSync(path.join(directory, 'packages')).sort()) {
     const folder = path.join(directory, 'packages', name);
-    return { folder, manifest: readJson(path.join(folder, 'package.json')) };
-  }).filter(({ manifest }) => !manifest.private);
+    const manifestPath = path.join(folder, 'package.json');
+    if (!existsSync(manifestPath)) continue;
+    const manifest = readJson(manifestPath);
+    if (!manifest.private) packages.push({ folder, manifest });
+  }
   const byName = new Map(packages.map((pkg) => [pkg.manifest.name, pkg]));
   const sorted = [];
   const visiting = new Set();

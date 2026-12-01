@@ -25,7 +25,7 @@ body:
     id: environment
     attributes:
       label: Environment
-      description: Operating system, Node.js version, MCP client if applicable, and provider (or demo).
+      description: Operating system, Node.js version, MCP client if applicable, and connected provider.
     validations:
       required: true
   - type: textarea

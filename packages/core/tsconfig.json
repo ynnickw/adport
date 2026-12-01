@@ -1,4 +1,7 @@
 {
   "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "paths": { "@adport/core": ["./src/index.ts"] }
+  },
   "include": ["src", "test"]
 }

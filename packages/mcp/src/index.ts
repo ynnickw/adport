@@ -70,27 +70,26 @@ const DEFAULT_MCP_ICONS = [{
   sizes: ['any'],
 }];
 
-/**
- * Standard runtime assembly: real providers whose credentials exist. Mock data
- * is opt-in so a live runtime never silently substitutes synthetic accounts.
- */
 export interface AssembleRuntimeOptions {
-  includeMock?: boolean;
   includeRawTools?: boolean;
   catalog?: ToolSelection;
 }
 
 export async function assembleRuntime(options: AssembleRuntimeOptions = {}): Promise<AdportRuntime> {
+  // Reject stale demo configurations before discovering any real credentials.
+  if (process.env.ADPORT_DEMO === 'true') {
+    throw new AdportError('INVALID_INPUT', 'Demo mode has been removed. Unset ADPORT_DEMO before connecting to real providers.');
+  }
+  if ('includeMock' in options && options.includeMock === true) {
+    throw new AdportError('INVALID_INPUT', 'Demo mode has been removed. Remove includeMock from the runtime options.');
+  }
   const store = new CredentialStore();
   const modules: ProviderModule[] = [];
-  const includeMock = options.includeMock ?? process.env.ADPORT_DEMO === 'true';
-  if (!includeMock) {
-    for (const factory of [createGa4Module, createGscModule, createGtmModule, createGoogleModule, createMetaModule, createTikTokModule, createAppleModule, createMicrosoftModule, createRedditModule, createSnapchatModule, createSpotifyModule, createPinterestModule, createLinkedInModule, createXModule, createOpenAIModule, createMatomoModule, createGravityModule]) {
-      const module = await factory(store);
-      if (module) modules.push(module);
-    }
+  for (const factory of [createGa4Module, createGscModule, createGtmModule, createGoogleModule, createMetaModule, createTikTokModule, createAppleModule, createMicrosoftModule, createRedditModule, createSnapchatModule, createSpotifyModule, createPinterestModule, createLinkedInModule, createXModule, createOpenAIModule, createMatomoModule, createGravityModule]) {
+    const module = await factory(store);
+    if (module) modules.push(module);
   }
-  const runtime = await createContext({ providerModules: modules, includeMock });
+  const runtime = await createContext({ providerModules: modules });
   return selectRuntimeCatalog(runtime, options.catalog ?? { profile: 'full', providers: null }, options.includeRawTools ?? false);
 }
 
@@ -262,6 +261,9 @@ export function parseStdioCatalogOptions(
   argv: readonly string[],
   env: Record<string, string | undefined> = process.env,
 ): StdioCatalogOptions {
+  if (argv.some(arg => arg === '--demo' || arg.startsWith('--demo='))) {
+    throw new AdportError('INVALID_INPUT', 'Demo mode has been removed. Remove --demo before connecting to real providers.');
+  }
   const dynamicToolsets = argv.includes('--dynamic-toolsets')
     || env.ADPORT_MCP_DYNAMIC_TOOLSETS === 'true'
     || env.ADPORT_MCP_DYNAMIC_TOOLSETS === '1';
@@ -626,6 +628,6 @@ export async function runStdioServer(
   // stdout is the protocol channel; stderr is for humans.
   console.error(`adport MCP server on stdio (${count} tools${opts.dynamicToolsets ? ' at boot (dynamic toolsets)' : ''}, profile: ${catalog.profile}, policy: ${runtime.policySource})`);
   if (runtime.ctx.providers.list().length === 0) {
-    console.error('No ad providers connected. Run `adport connect <provider>` or restart with `--demo` for synthetic mock data.');
+    console.error('No ad providers connected. Run `adport connect <provider>` or configure provider environment variables.');
   }
 }
