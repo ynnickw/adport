@@ -543,7 +543,6 @@ describe('end-to-end through the shared tool registry (policy engine + meta tool
     const provider = new MetaAdsProvider(new MetaGraphClient(CREDS, 'v25.0', impl));
     const { ctx, registry } = await createContext({
       providerModules: [{ provider, tools: metaTools(provider) }],
-      includeMock: false,
     });
 
     // +20% passes the default 25% cap: validate, then apply.

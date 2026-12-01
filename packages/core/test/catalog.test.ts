@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createContext, selectRuntimeCatalog } from '../src/context.js';
-import { MockProvider } from '../src/testing/mock-provider.js';
+import { MockProvider } from './fixtures/mock-provider.js';
 import { classifyTool, toolInSelection } from '../src/tools/catalog.js';
 import { MEDIA_PREPARATION_TOOLS, MEDIA_UPLOAD_TOOLS } from '../src/tools/media-distribution.js';
 import { defineTool } from '../src/tools/registry.js';

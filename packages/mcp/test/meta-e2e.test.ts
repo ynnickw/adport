@@ -5,7 +5,7 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { CredentialStore } from '@adport/core';
 import { MetaAdsProvider, MetaGraphClient, metaTools } from '@adport/provider-meta';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { assembleRuntime, createMcpServer } from '../src/index.js';
+import { assembleRuntime, createMcpServer, parseStdioCatalogOptions } from '../src/index.js';
 
 /**
  * Full-stack E2E: credential store → assembleRuntime → MCP server → MCP client,
@@ -103,19 +103,17 @@ afterEach(async () => {
 });
 
 describe('Meta E2E over MCP with doc-faithful Graph mocks', () => {
-  it('keeps explicit demo mode isolated from stored real credentials', async () => {
-    const runtime = await assembleRuntime({ includeMock: true });
-    const names = runtime.registry.list().map((tool) => tool.name);
-    expect(names).toContain('mock_list_campaigns');
-    expect(names.some((name) => name.startsWith('meta_'))).toBe(false);
-  });
-
-  it('supports isolated demo mode through ADPORT_DEMO', async () => {
-    process.env.ADPORT_DEMO = 'true';
-    const runtime = await assembleRuntime();
-    const names = runtime.registry.list().map((tool) => tool.name);
-    expect(names).toContain('mock_list_campaigns');
-    expect(names.some((name) => name.startsWith('meta_'))).toBe(false);
+  it('rejects retired demo settings instead of using stored real credentials', async () => {
+    expect(() => parseStdioCatalogOptions(['--demo'])).toThrow(/Remove --demo/);
+    const legacy = { includeMock: true, includeRawTools: false };
+    await expect(assembleRuntime(legacy)).rejects.toThrow(/Remove includeMock/);
+    vi.stubEnv('ADPORT_DEMO', 'true');
+    try {
+      await expect(assembleRuntime()).rejects.toThrow(/Unset ADPORT_DEMO/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(graphCalls).toEqual([]);
   });
 
   it('assembles the meta provider from stored credentials (no mock provider)', async () => {

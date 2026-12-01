@@ -4,8 +4,8 @@ The Adport CLI: manage advertising accounts from the terminal with previewed wri
 
 ```sh
 npm install -g adport
-adport --demo accounts
 adport connect google
+adport accounts --provider google
 adport mcp
 ```
 

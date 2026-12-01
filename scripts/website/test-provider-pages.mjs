@@ -70,7 +70,10 @@ test('provider instruction tabs have matching labels and panels with no-JavaScri
 test('local setup offers Claude Code, Codex and Cursor, each with its mark and command', () => {
   assert(home.includes('href="#local">Try the open-source CLI</a>'));
   assert(home.includes('id="local" aria-labelledby="local-title"'));
-  assert(home.includes('data-copy-command="adport --demo report --range last_7_days"'));
+  const connect = home.indexOf('data-copy-command="adport connect google"');
+  const report = home.indexOf('data-copy-command="adport report --provider google --range last_7_days"');
+  assert(connect >= 0 && report > connect, 'Local reporting should follow provider connection.');
+  assert.doesNotMatch(home, /adport --demo/);
   for (const [id, command] of [['claude-code', 'claude mcp add --transport stdio adport -- adport mcp'], ['codex', 'codex mcp add adport -- adport mcp'], ['cursor', '&quot;command&quot;: &quot;adport&quot;']]) {
     const tab = home.match(new RegExp(`<button class="local-tab"[^>]*id="local-tab-${id}"[\\s\\S]*?</button>`))?.[0];
     assert(tab?.includes(`agent-brand-${id}`), `local ${id} tab is missing its mark`);

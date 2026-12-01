@@ -1,3 +1,4 @@
+import { createMockContext } from '../../core/test/fixtures/mock-provider.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,7 +14,7 @@ let home: string;
 let client: Client;
 
 it('rejects demo runtimes before advertising tools on the production connector', async () => {
-  const runtime = await createContext({ includeMock: true });
+  const runtime = await createMockContext();
   expect(() => createMcpServer({ runtime, productionOnly: true })).toThrow(/not available on the production connector/);
 });
 
@@ -44,7 +45,7 @@ function textOf(result: { content?: Array<{ type: string; text?: string }> }): u
 beforeEach(async () => {
   home = mkdtempSync(path.join(os.tmpdir(), 'adport-mcp-test-'));
   process.env.ADPORT_HOME = home;
-  const runtime = await createContext({ includeMock: true });
+  const runtime = await createMockContext();
   const server = createMcpServer({ runtime });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   client = new Client({ name: 'test-client', version: '0.0.0' });
@@ -317,7 +318,7 @@ describe('adport MCP server', () => {
   });
 
   it('marks synthetic responses in text and successful structured content', async () => {
-    const runtime = await createContext({ includeMock: true });
+    const runtime = await createMockContext();
     runtime.dataSource = 'synthetic';
     const server = createMcpServer({ runtime });
     const [ct, st] = InMemoryTransport.createLinkedPair();
@@ -339,7 +340,7 @@ describe('adport MCP server', () => {
   });
 
   it('advertises configured brand icons to MCP clients', async () => {
-    const runtime = await createContext({ includeMock: true });
+    const runtime = await createMockContext();
     const brandedServer = createMcpServer({
       runtime,
       icons: [{ src: 'https://app.adport.dev/icon.svg?brand=orange-dot-v2', mimeType: 'image/svg+xml', sizes: ['any'] }],
@@ -491,7 +492,7 @@ describe('adport MCP server', () => {
     'synthetic-private-secret',
     { toString: () => { throw new Error('must not stringify unknown exceptions'); } },
   ])('does not disclose unexpected exceptions in tool or widget responses (%#)', async (failure) => {
-    const runtime = await createContext({ includeMock: true });
+    const runtime = await createMockContext();
     runtime.ctx.authorizeToolCall = () => { throw failure; };
     const server = createMcpServer({ runtime });
     const [ct, st] = InMemoryTransport.createLinkedPair();
@@ -519,7 +520,7 @@ describe('adport MCP server', () => {
   });
 
   it('omits tools outside a remote API key scope', async () => {
-    const runtime = await createContext({ includeMock: true });
+    const runtime = await createMockContext();
     const scopedServer = createMcpServer({ runtime, scopes: ['tools:read'] });
     const [scopedClientTransport, scopedServerTransport] = InMemoryTransport.createLinkedPair();
     const scopedClient = new Client({ name: 'read-only-client', version: '0.0.0' });
@@ -536,7 +537,7 @@ describe('adport MCP server', () => {
   });
 
   it('keeps plan-blocked write tools discoverable and explains the entitlement without an upsell', async () => {
-    const runtime = await createContext({ includeMock: true });
+    const runtime = await createMockContext();
     const scopedServer = createMcpServer({
       runtime,
       scopes: ['tools:read'],

@@ -1,25 +1,33 @@
 import { z } from 'zod';
-import { AdportError } from '../errors.js';
 import {
+  AdportError,
+  createContext,
+  defineTool,
+  guardedWriteTool,
   rangeDayCount,
   resolveDateRange,
+  type Account,
+  type AdProvider,
+  type AnyToolDefinition,
+  type CreateContextOptions,
   type MetricName,
   type NormalizedQuery,
+  type ProviderCapabilities,
   type Report,
   type ReportRow,
-} from '../model.js';
-import type {
-  Account,
-  AdProvider,
-  ProviderCapabilities,
-  StandardActions,
-  WriteGuard,
-  WriteOperation,
-  WritePreview,
-  WriteResult,
-} from '../provider.js';
-import { defineTool, type AnyToolDefinition } from '../tools/registry.js';
-import { guardedWriteTool } from '../tools/write.js';
+  type StandardActions,
+  type WriteGuard,
+  type WriteOperation,
+  type WritePreview,
+  type WriteResult,
+} from '@adport/core';
+
+export function createMockContext(options: CreateContextOptions = {}) {
+  return createContext({
+    ...options,
+    providerModules: [...(options.providerModules ?? []), { provider: new MockProvider(), tools: mockTools() }],
+  });
+}
 
 interface MockCampaign {
   id: string;
@@ -243,7 +251,7 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-export function mockTools(): AnyToolDefinition[] {
+function mockTools(): AnyToolDefinition[] {
   return [
     defineTool({
       name: 'mock_list_campaigns',

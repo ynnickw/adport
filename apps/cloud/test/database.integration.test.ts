@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { closeDbForTests, db } from '@/lib/db';
-import { createContext, DEFAULT_POLICY, PolicyEngine } from '@adport/core';
+import { DEFAULT_POLICY, PolicyEngine } from '@adport/core';
+import { createMockContext } from '../../../packages/core/test/fixtures/mock-provider.js';
 import {
   authenticateApiKey,
   createApiKey,
@@ -390,7 +391,7 @@ describeDatabase('Supabase tenant boundary', () => {
       new PostgresPendingStore(principal),
       new PostgresAuditStore(principal),
     );
-    const { ctx, registry } = await createContext({ includeMock: true, engine });
+    const { ctx, registry } = await createMockContext({ engine });
     const input = { account_id: 'mock-1', campaign_id: 'c1', status: 'PAUSED' as const };
 
     const preview = (await registry.call('mock_set_campaign_status', input, ctx)) as {

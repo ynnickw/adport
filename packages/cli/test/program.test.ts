@@ -1,9 +1,16 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CredentialStore } from '@adport/core';
+import { assembleRuntime } from '@adport/mcp';
+import { createMockContext } from '../../core/test/fixtures/mock-provider.js';
 import { buildProgram, type ProgramIO } from '../src/program.js';
+
+vi.mock('@adport/mcp', async importOriginal => {
+  const actual = await importOriginal<typeof import('@adport/mcp')>();
+  return { ...actual, assembleRuntime: vi.fn(actual.assembleRuntime) };
+});
 
 let home: string;
 let out: string[];
@@ -13,13 +20,12 @@ let io: ProgramIO;
 function run(...args: string[]) {
   const program = buildProgram(io);
   program.exitOverride();
-  return program.parseAsync(['node', 'adport', '--demo', ...args]);
+  return program.parseAsync(['node', 'adport', ...args]);
 }
 
-function runWithoutDemo(...args: string[]) {
-  const program = buildProgram(io);
-  program.exitOverride();
-  return program.parseAsync(['node', 'adport', ...args]);
+function runWithFixture(...args: string[]) {
+  vi.mocked(assembleRuntime).mockImplementationOnce(() => createMockContext());
+  return run(...args);
 }
 
 beforeEach(() => {
@@ -48,14 +54,15 @@ describe('adport CLI', () => {
   it.each(['--pin-management', '--secret-pins', '--catalog-management'])('rejects the Pinterest-only %s option for other providers before connecting', async option => {
     await expect(run('connect', 'meta', option, '--no-browser')).rejects.toThrow('only for Pinterest');
   });
-  it('does not expose mock tools without explicit demo mode', async () => {
-    await runWithoutDemo('tools', 'list', '--json');
+  it('requires real providers for account reads and rejects the retired flag', async () => {
+    await run('tools', 'list', '--json');
     const tools = JSON.parse(out.join('\n')) as Array<{ name: string }>;
     expect(tools.some((tool) => tool.name.startsWith('mock_'))).toBe(false);
-    await expect(runWithoutDemo('accounts', '--json')).rejects.toMatchObject({
+    await expect(run('accounts', '--json')).rejects.toMatchObject({
       code: 'NOT_CONNECTED',
       message: expect.stringContaining('No ad providers are connected'),
     });
+    await expect(run('--demo', 'accounts', '--json')).rejects.toMatchObject({ code: 'commander.unknownOption' });
   }, 20_000);
 
   it('lists tools as JSON', async () => {
@@ -73,24 +80,24 @@ describe('adport CLI', () => {
     expect(out.join('\n')).toContain('Provider-side access was not revoked');
   });
 
-  it('lists mock accounts', async () => {
-    await run('accounts', '--json');
+  it('lists connected accounts', async () => {
+    await runWithFixture('accounts', '--json');
     const accounts = JSON.parse(out.join('\n')) as Array<{ id: string }>;
     expect(accounts.map((a) => a.id)).toEqual(['mock-1', 'mock-2']);
   });
 
   it('runs a report with human table output', async () => {
-    await run('report', '--metrics', 'spend,clicks', '--range', 'last_7_days');
+    await runWithFixture('report', '--metrics', 'spend,clicks', '--range', 'last_7_days');
     expect(out.join('\n')).toContain('Brand Search');
   });
 
   it('runs the two-step write through tools run', async () => {
-    await run('tools', 'run', 'mock_set_budget', '--input', '{"account_id":"mock-1","campaign_id":"c1","daily_budget_micros":11000000}');
+    await runWithFixture('tools', 'run', 'mock_set_budget', '--input', '{"account_id":"mock-1","campaign_id":"c1","daily_budget_micros":11000000}');
     const first = JSON.parse(out.join('\n')) as { status: string; pending_operation_id: string };
     expect(first.status).toBe('pending_validation');
 
     out = [];
-    await run(
+    await runWithFixture(
       'tools',
       'run',
       'mock_set_budget',
@@ -132,21 +139,21 @@ describe('adport CLI', () => {
   });
 
   it('runs the audit and lists + applies recommendations end-to-end', async () => {
-    await run('audit', 'run');
+    await runWithFixture('audit', 'run');
     expect(out.join('\n')).toContain('zero-conversion-spend:mock:mock-1:c4');
 
     out = [];
-    await run('recommendations', '--json');
+    await runWithFixture('recommendations', '--json');
     const findings = JSON.parse(out.join('\n')) as Array<{ id: string }>;
     const finding = findings.find((f) => f.id.startsWith('zero-conversion-spend'))!;
 
     out = [];
-    await run('recommendations', 'apply', finding.id);
+    await runWithFixture('recommendations', 'apply', finding.id);
     const first = JSON.parse(out.join('\n')) as { result: { status: string; pending_operation_id: string } };
     expect(first.result.status).toBe('pending_validation');
 
     out = [];
-    await run('recommendations', 'apply', finding.id, '--pending', first.result.pending_operation_id);
+    await runWithFixture('recommendations', 'apply', finding.id, '--pending', first.result.pending_operation_id);
     const second = JSON.parse(out.join('\n')) as { result: { status: string } };
     expect(second.result.status).toBe('applied');
   });

@@ -1,5 +1,6 @@
+import { MockProvider } from './fixtures/mock-provider.js';
 import { describe, expect, it, vi } from 'vitest';
-import { createContext, MockProvider, selectRuntimeCatalog, withProjectRouting, type AdProvider, type ToolProfile } from '../src/index.js';
+import { createContext, selectRuntimeCatalog, withProjectRouting, type AdProvider, type ToolProfile } from '../src/index.js';
 function website(id: 'ga4' | 'matomo') {
   const listGoals = vi.fn(async () => [{ id: '7', name: id + ' goal' }]);
   return { listGoals, module: { provider: Object.assign(new MockProvider() as AdProvider, {

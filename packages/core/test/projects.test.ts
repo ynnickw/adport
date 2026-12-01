@@ -3,12 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createContext } from '../src/context.js';
-import { PolicyEngine } from '../src/policy/engine.js';
-import { PendingStore } from '../src/policy/pending.js';
-import { AuditLog } from '../src/policy/audit.js';
-import { DEFAULT_POLICY } from '../src/policy/policy.js';
-import { withProjectRouting } from '../src/tools/projects.js';
+import { createMockContext } from './fixtures/mock-provider.js';
+import { PolicyEngine, PendingStore, AuditLog, DEFAULT_POLICY, withProjectRouting } from '@adport/core';
 
 const directories: string[] = [];
 afterEach(() => { for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -18,7 +14,7 @@ describe('project routing through the shared registry', () => {
     const ids: string[] = [randomUUID(), randomUUID()];
     const runtimes = await Promise.all(ids.map(async id => {
       const dir = mkdtempSync(join(tmpdir(), 'adport-projects-')); directories.push(dir);
-      return createContext({ includeMock: true, engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(dir, 'pending')), new AuditLog(join(dir, 'audit'))) });
+      return createMockContext({ engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(dir, 'pending')), new AuditLog(join(dir, 'audit'))) });
     }));
     const listForDisplay = vi.fn(async () => ids.map(id => ({ id, name: id, organization_name: 'Company', role: 'owner', providers: ['mock'], logo_url: 'https://example.test/project.png' })));
     const routed = withProjectRouting(runtimes[0]!, {

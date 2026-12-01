@@ -129,7 +129,7 @@ export function selectConnectedProviders(registry: ProviderRegistry, providerId?
   if (providers.length === 0) {
     throw new AdportError(
       'NOT_CONNECTED',
-      'No ad providers are connected. Run `adport connect <provider>` first, configure provider environment variables, or use `--demo` for synthetic mock data.',
+      'No ad providers are connected. Run `adport connect <provider>` or configure provider environment variables.',
     );
   }
   return providers;

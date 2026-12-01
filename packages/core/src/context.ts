@@ -10,7 +10,6 @@ import { loadPolicy } from './policy/policy.js';
 import { ProviderRegistry, type AdProvider } from './provider.js';
 import { builtinTools } from './tools/builtin.js';
 import { ToolRegistry, type AnyToolDefinition, type ToolContext } from './tools/registry.js';
-import { MockProvider, mockTools } from './testing/mock-provider.js';
 import type { FindingsRepository } from './audit/store.js';
 import { mediaTools } from './tools/media.js';
 import type { MediaLibrary } from './media.js';
@@ -33,11 +32,6 @@ export interface CreateContextOptions {
   analyticsProviders?: readonly typeof ANALYTICS_PROVIDERS[number][];
   /** Hosted catalogs can advertise providers which a different selected project may have connected. */
   campaignProviders?: readonly CampaignProvider[];
-  /**
-   * Include the credential-free mock provider. Disabled by default so a
-   * misconfigured live runtime cannot silently substitute synthetic accounts.
-   */
-  includeMock?: boolean;
   /** Hosted runtimes inject a tenant-scoped engine with durable database stores. */
   engine?: PolicyEngine;
   /** Optional hosted authorization boundary executed before every tool handler. */
@@ -87,7 +81,7 @@ export function selectRuntimeCatalog(runtime: AdportRuntime, selection: ToolSele
   } };
 }
 
-export function createToolRegistry(options: Pick<CreateContextOptions, 'providerModules' | 'analyticsProviders' | 'campaignProviders' | 'capabilityProviders' | 'includeMock'> = {}): ToolRegistry {
+export function createToolRegistry(options: Pick<CreateContextOptions, 'providerModules' | 'analyticsProviders' | 'campaignProviders' | 'capabilityProviders'> = {}): ToolRegistry {
   const modules = options.providerModules ?? [];
   const registry = new ToolRegistry();
   registry.register(builtinTools());
@@ -112,7 +106,6 @@ export function createToolRegistry(options: Pick<CreateContextOptions, 'provider
     return !module || module.tools.some(tool => tool.name === id + '_set_budget' && tool.annotations.readOnly === false);
   });
   registry.register(campaignTools(registry, campaignSources, writableCampaignSources, budgetCampaignSources));
-  if (options.includeMock) registry.register(mockTools());
   return registry;
 }
 
@@ -123,7 +116,6 @@ export async function createContext(options: CreateContextOptions = {}): Promise
   const credentials = new CredentialStore();
   const registry = createToolRegistry(options);
   for (const module of options.providerModules ?? []) providers.register(module.provider);
-  if (options.includeMock) providers.register(new MockProvider());
   const ctx: ToolContext = {
     providers,
     engine,

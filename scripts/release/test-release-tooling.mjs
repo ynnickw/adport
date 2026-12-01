@@ -195,8 +195,7 @@ function installFixture(directory, { cliVersion = '1.2.3', dependencyVersion = '
     const args = process.argv.slice(2);
     if (args[0] === '--version') console.log(${JSON.stringify(cliVersion)});
     else if (args[0] === 'accounts') { console.error('NOT_CONNECTED'); process.exitCode = 1; }
-    else if (args[1] === 'accounts') console.log('[{"id":"synthetic"}]');
-    else if (args[1] === 'report') console.log('{"rows":[{"spend":1}]}');
+    else if (args[0] === 'tools' && args[1] === 'list') console.log('[{"name":"accounts_list"}]');
   `);
 }
 
