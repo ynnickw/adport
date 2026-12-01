@@ -8,8 +8,10 @@ check both the developer app's approved Pixel/measurement permission and the
 selected advertiser's native resource grant. This error does not establish
 which layer denied access. It is not an empty Pixel inventory.
 
-After a newly approved app permission is available, reconnect TikTok in Adport
-Cloud (or run `adport connect tiktok`) and select the same intended advertiser.
+After a newly approved app permission is available, open **Ad platforms** in
+Adport Cloud and choose **Reconnect** on the **TikTok Ads** row or in its
+**Manage** menu. Select the same advertiser after authorizing in the current tab.
+For local Adport, run `adport connect tiktok`.
 Reconnecting alone cannot grant an unapproved developer-app permission. Adport
 does not retry the denied read automatically, expand access, install tracking
 or send measurement events as part of recovery. Hosted app permission updates
