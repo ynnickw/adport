@@ -200,7 +200,7 @@ function providerPage(p) {
     </section>
 
     <section class="p-safety" aria-labelledby="safety-title">
-      <div><h2 id="safety-title">A suggestion is not a live change.</h2><a class="text-link" href="/#gate">How approvals work</a></div>
+      <div><h2 id="safety-title">A suggestion is not a live change.</h2><a class="text-link" href="/#gate">Try the write gate</a></div>
       <div><p>The first mutation call returns a preview and a short-lived pending-operation token. Applying requires that token and the same arguments. Budget caps and protected accounts are checked by the policy engine; new campaigns are paused by policy.</p><p>Local operations are recorded in an append-only audit log. An approved preview is not a guarantee of provider acceptance, and a connected agent does not grant additional account permissions.</p></div>
     </section>
 

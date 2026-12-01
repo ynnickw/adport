@@ -13,6 +13,12 @@
   <p><strong>Connect an AI agent</strong><br /><a href="https://chatgpt.com/plugins/plugin_asdk_app_6ac8e34c80f88191ab5020c82b00e652">ChatGPT</a> · <a href="https://adport.dev/resources/connect-ads-to-claude">Claude</a> · <a href="https://adport.dev/resources/connect-ads-to-claude-code">Claude Code</a> · <a href="https://adport.dev/resources/google-ads-with-codex">Codex</a> · <a href="#connect-an-ai-agent">MCP setup</a></p>
 </div>
 
+## See Adport in action
+
+[![Watch the Adport demo on YouTube](website/media/adport-demo-poster.jpg)](https://www.youtube.com/watch?v=o7HQEG8k_NY)
+
+[Watch on YouTube](https://www.youtube.com/watch?v=o7HQEG8k_NY) · [Watch on adport.dev](https://adport.dev/#video)
+
 ## What you can do
 
 - **Report across ad accounts.** Use provider-native queries or normalized reports with explicit currencies and attribution limits.

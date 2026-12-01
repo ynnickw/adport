@@ -29,6 +29,8 @@
     <link rel="stylesheet" href="/resources.css" />
     <script src="/site.js" defer></script>
     <script src="/home.js" defer></script>
+    <link rel="stylesheet" href="/demos/stage.css" />
+    <script src="/demos/stage.js" defer></script>
     <script src="/pricing.js" defer></script>
 
 <!-- support-assets:start -->
@@ -56,7 +58,12 @@
           <div class="nav-pane" data-pane="gate">
             <p class="nav-pane-title">How it works</p>
             <p class="nav-pane-text">Every write starts as a preview. You approve it, and only that exact change runs.</p>
-            <a class="nav-pane-link" href="/#gate" tabindex="-1">How approvals work</a>
+            <div class="mini-ticket">
+              <span class="mini-status"><i></i>Preview, not applied</span>
+              <span class="mini-diff"><s>$40.00</s><b>$48.00</b><em>+20.0%</em></span>
+              <span class="mini-hold"><span>Hold to approve</span></span>
+            </div>
+            <a class="nav-pane-link" href="/#gate" tabindex="-1">Try the write gate</a>
           </div>
           <div class="nav-pane" data-pane="setup">
             <p class="nav-pane-title">One URL for any agent</p>
@@ -139,9 +146,11 @@
             <p class="lede">Find out which ads spent more this week and what they brought in. <a class="text-link" href="#workflow-guides">Start with a read-only report</a>, then preview any change before you approve it.</p>
             <div class="hero-actions">
               <a class="primary-action" href="https://app.adport.dev/login?mode=signup">Start free</a>
+              <a class="text-action watch-link" href="#video" data-play-video><span class="watch-icon" aria-hidden="true"></span>Watch the demo</a>
               <a class="text-action hero-local-link" href="#local">Try the open-source CLI</a>
             </div>
           </div>
+          <div class="hero-stage" data-stage="hero" data-ss-fill></div>
         </div>
         <div class="hero-platforms">
           <div class="partner-strip">
@@ -155,15 +164,154 @@
 
 
       <section class="gate" id="gate" aria-labelledby="gate-title">
-        <div class="section-intro">
-          <p class="section-kicker">How it works</p>
-          <h2 id="gate-title">Review every change before it runs</h2>
+        <div class="gate-head">
+          <div class="gate-intro">
+            <p class="section-kicker">How it works</p>
+            <h2 id="gate-title" class="gate-title"><span class="headline-line is-lit" data-line="1">Your agent proposes.</span> <span class="headline-line" data-line="2">You see the diff.</span> <span class="headline-line" data-line="3">Then it runs.</span></h2>
+          </div>
+          <div class="scenarios" role="group" aria-label="Choose a scenario">
+            <button type="button" class="scenario" data-scenario="approve" aria-pressed="true">Within policy</button>
+            <button type="button" class="scenario" data-scenario="cap" aria-pressed="false">Over the cap</button>
+            <button type="button" class="scenario" data-scenario="swap" aria-pressed="false">Arguments changed</button>
+          </div>
         </div>
-        <ol class="rule-grid">
-          <li><h3>Request a change</h3><p>Ask your assistant to pause a campaign, change a budget, or create a campaign in a connected account.</p></li>
-          <li><h3>Review the preview</h3><p>Check the account, the before and after values, and any adjustments made by policy.</p></li>
-          <li><h3>Approve the exact change</h3><p>Approval applies to the previewed operation. Adport records its outcome in the audit log.</p></li>
-        </ol>
+
+        <div class="console" id="console" data-scenario="approve" data-phase="preview">
+          <div class="console-bar">
+            <span class="console-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="console-title">Agent session</span>
+            <span class="console-conn"><i aria-hidden="true"></i>adport MCP</span>
+            <button class="console-replay" type="button" hidden>Replay</button>
+          </div>
+          <div class="console-body">
+            <ol class="transcript" aria-label="Agent conversation">
+              <li class="msg msg-user"><span class="who">You</span><p>Brand Search is at 4.1× ROAS and capped by budget. Raise it from $40 to $48 a day.</p></li>
+              <li class="msg msg-agent"><span class="who">Agent</span><p>I’ll ask adport for a preview first.</p></li>
+              <li class="call"><div class="call-head"><span class="call-tool">google_set_budget</span><span class="call-kind">preview</span></div><pre><code>{
+  "account_id": "8204417795",
+  "campaign_id": "21490387612",
+  "daily_budget_micros": 48000000
+}</code></pre></li>
+            </ol>
+            <div class="ticket-slot" aria-live="polite">
+              <article class="ticket" data-status="pending" aria-label="Write preview">
+                <header class="ticket-head">
+                  <span class="ticket-status"><i aria-hidden="true"></i>Preview, not applied</span>
+                  <span class="ticket-account">Google Ads 820-441-7795</span>
+                </header>
+                <h3 class="ticket-summary">Brand Search US daily budget</h3>
+                <p class="ticket-diff"><s class="diff-from">$40.00</s><span class="diff-arrow" aria-hidden="true"></span><span class="sr-only">to</span><ins class="diff-to">$48.00</ins><span class="diff-delta">+20.0%</span></p>
+                <ul class="checks">
+                  <li data-check="ok">Account is not protected</li>
+                  <li data-check="ok">+20.0% is inside the 25% change cap</li>
+                  <li data-check="ok">Google <code>validate_only</code> accepted it</li>
+                </ul>
+                <footer class="stub">
+                  <div class="token">
+                    <span class="token-label">pending_operation_id</span>
+                    <code class="token-id">7c41e9b2-5d0a-4f6e…</code>
+                    <span class="token-ttl">Expires in <time datetime="PT15M">15:00</time></span>
+                  </div>
+                  <button class="hold" type="button" disabled aria-describedby="hold-hint"><span class="hold-fill" aria-hidden="true"></span><span class="hold-label">Hold to approve</span></button>
+                  <p class="hold-hint" id="hold-hint">Press and hold. A deliberate approval, not a click.</p>
+                </footer>
+              </article>
+            </div>
+          </div>
+          <div class="audit">
+            <span class="audit-file">audit-2026-10.jsonl</span>
+            <ol class="audit-lines" aria-label="Audit log">
+              <li><code>{"ts":"2026-10-01T14:02:09.418Z","event":"validated","provider":"google","tool":"google_set_budget","accountId":"8204417795","pendingId":"7c41e9b2-5d0a-4f6e-9b13-2a8e60c4d1f7","summary":"Change \"Brand Search US\" daily budget 40000000 → 48000000 micros"}</code></li>
+            </ol>
+          </div>
+        </div>
+        <p class="gate-note">A simulation of adport’s default policy. The rejections are the messages the policy engine returns.</p>
+      </section>
+
+      <section class="film" aria-labelledby="film-title">
+        <div class="section-intro">
+          <p class="section-kicker">See it in action</p>
+          <h2 id="film-title">The whole loop in 23 seconds.</h2>
+        </div>
+        <figure class="film-video" aria-label="Adport product demo">
+            <div class="video-frame" id="video">
+              <video id="hero-demo" class="demo-video" controls muted loop playsinline preload="metadata" poster="/media/adport-demo-poster.jpg" width="1600" height="900" aria-label="Adport: manage your ads from any AI agent">
+                <source src="/media/adport-demo.mp4" type="video/mp4" />
+                <a href="https://youtu.be/o7HQEG8k_NY">Watch the Adport demo on YouTube</a>
+              </video>
+              <button class="video-toggle" type="button" aria-label="Pause demo" aria-controls="hero-demo" data-state="playing" hidden><span class="sr-only">Pause demo</span></button>
+              <a class="video-fallback" href="https://youtu.be/o7HQEG8k_NY" hidden>Watch the demo on YouTube ↗</a>
+            </div>
+          </figure>
+      </section>
+
+
+
+
+
+      <section class="workflows" aria-labelledby="workflows-title">
+        <div class="section-intro">
+          <p class="section-kicker">What you can ask</p>
+          <h2 id="workflows-title">Ask in plain words. Get a preview first.</h2>
+          <p>Anything that would change an account comes back as a preview, with every adjustment the policy made spelled out.</p>
+        </div>
+
+        <article class="workflow">
+          <div class="workflow-ask">
+            <h3>Create campaigns safely</h3>
+            <p class="prompt">“Set up a search campaign for the autumn sale, $60 a day.”</p>
+            <p class="workflow-detail">New campaigns are created paused, even when the agent asks for them to go live. Adport reports every coercion like this one instead of applying it silently.</p>
+          </div>
+          <div class="stage-slot" data-stage="create" data-ss-fill><figure class="artifact">
+            <figcaption><code>google_create_campaign</code><span>preview</span></figcaption>
+            <dl class="create-preview">
+              <div><dt>Name</dt><dd>Autumn Sale 2026</dd></div>
+              <div><dt>Daily budget</dt><dd>$60.00</dd></div>
+              <div><dt>Bidding</dt><dd>Maximize conversions</dd></div>
+              <div class="coerced"><dt>Status</dt><dd><s>Enabled</s> Paused</dd></div>
+            </dl>
+            <p class="coercion-note">Changed by policy <code>paused_creation</code></p>
+          </figure></div>
+        </article>
+
+        <article class="workflow">
+          <div class="workflow-ask">
+            <h3>Pause what isn’t working</h3>
+            <p class="prompt">“Pause Retargeting EU on Meta.”</p>
+            <p class="workflow-detail">Status changes get the same preview as budgets. Meta checks the request with <code>validate_only</code> before you approve, and the change is logged once it runs.</p>
+          </div>
+          <div class="stage-slot" data-stage="pause" data-ss-fill><figure class="artifact">
+            <figcaption><code>meta_set_campaign_status</code><span>preview</span></figcaption>
+            <dl class="create-preview"><div><dt>Campaign</dt><dd>Retargeting EU</dd></div><div><dt>Ad sets</dt><dd>4 active</dd></div><div class="coerced"><dt>Status</dt><dd><s>Active</s> Paused</dd></div></dl>
+            <p class="coercion-note">Meta <code>validate_only</code> accepted it. Nothing changed yet.</p>
+          </figure></div>
+        </article>
+
+        <article class="workflow">
+          <div class="workflow-ask">
+            <h3>Stay inside your limits</h3>
+            <p class="prompt">“Double the Spark test budget on TikTok.”</p>
+            <p class="workflow-detail">Budget caps are checked before a preview is issued. A change over the cap is refused with the reason, and nothing reaches TikTok.</p>
+          </div>
+          <div class="stage-slot" data-stage="cap" data-ss-fill><figure class="artifact">
+            <figcaption><code>tiktok_set_budget</code><span>rejected</span></figcaption>
+            <dl class="create-preview"><div><dt>Daily budget</dt><dd>$50.00 → $100.00</dd></div><div><dt>Change</dt><dd>+100.0%</dd></div><div class="coerced"><dt>Result</dt><dd>Rejected</dd></div></dl>
+            <p class="coercion-note">Over the 25% cap. No token issued, nothing sent to TikTok.</p>
+          </figure></div>
+        </article>
+
+        <article class="workflow">
+          <div class="workflow-ask">
+            <h3>Add keywords in one go</h3>
+            <p class="prompt">“Add these three keywords to Generic Tents.”</p>
+            <p class="workflow-detail">Bulk edits come back as one preview that lists every keyword and match type. Applying runs exactly that list, nothing more.</p>
+          </div>
+          <div class="stage-slot" data-stage="keywords" data-ss-fill><figure class="artifact">
+            <figcaption><code>google_add_keywords</code><span>preview</span></figcaption>
+            <dl class="create-preview"><div><dt>tent footprint</dt><dd>Exact</dd></div><div><dt>ultralight 2 person tent</dt><dd>Phrase</dd></div><div><dt>family camping tent</dt><dd>Broad</dd></div></dl>
+            <p class="coercion-note">Apply runs exactly these 3 keywords.</p>
+          </figure></div>
+        </article>
       </section>
 
       <section class="rules" id="rules" aria-labelledby="rules-title">
@@ -180,7 +328,8 @@
 <span class="line" data-key="paused_creation"><span class="k">paused_creation</span>: <span class="v">true</span></span>
 <span class="line" data-key="max_budget_delta_pct"><span class="k">max_budget_delta_pct</span>: <span class="v">25</span></span>
 <span class="line" data-key="max_daily_budget_micros"><span class="k">max_daily_budget_micros</span>: <span class="v">500000000</span>  <span class="c"># $500/day</span></span>
-<span class="line" data-key="protected_accounts"><span class="k">protected_accounts</span>: <span class="v">[]</span></span>
+<span class="line" data-key="protected_accounts"><span class="k">protected_accounts</span>:</span>
+<span class="line" data-key="protected_accounts">  - <span class="s">"1150938260"</span>  <span class="c"># the client who said no</span></span>
 <span class="line" data-key="pending_ttl_minutes"><span class="k">pending_ttl_minutes</span>: <span class="v">15</span></span></code></pre>
             <div class="policy-actions">
               <button class="text-action" type="button" data-copy-command="adport policy"><span class="copy-label" aria-live="polite">Copy <code>adport policy</code></span></button>

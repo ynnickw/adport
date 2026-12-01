@@ -20,7 +20,7 @@ function readableSummary(summary: string, currency?: string): string {
     .replace(/(\d+) micros\b/g, (_, value: string) => money(value));
 }
 
-// One pending operation shown as a preview ticket.
+// One pending operation, drawn as the same preview ticket the adport.dev write-gate demo uses.
 function Ticket({ operation }: { operation: PendingOperationRow }) {
   const preview = operation.preview;
   const delta = preview?.budgetDeltas?.[0];

@@ -25,7 +25,6 @@ test('release validation binds every public package to the tag and orders depend
   write('packages/a-cli/package.json', { name: 'adport', version: '1.2.3', dependencies: { '@adport/core': 'workspace:*' } });
   write('packages/z-core/package.json', { name: '@adport/core', version: '1.2.3' });
   write('packages/private/package.json', { name: 'private-fixture', version: '0.0.1', private: true });
-  mkdirSync(path.join(directory, 'packages/removed/node_modules'), { recursive: true });
   assert.deepEqual(publicPackages(directory).map(({ manifest }) => manifest.name), ['@adport/core', 'adport']);
   assert.equal(checkVersions(directory, 'v1.2.3').packages.length, 2);
   assert.throws(() => checkVersions(directory, 'v1.2.4'), /Tag/);

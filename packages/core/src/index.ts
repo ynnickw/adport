@@ -71,6 +71,7 @@ export { reviewWrite, type ReviewField, type WriteReview } from './tools/review.
 export { planningViewSchema, type PlanningView } from './planning.js';
 export { builtinTools } from './tools/builtin.js';
 export { withProjectRouting, type AgentProject, type ProjectRouter } from './tools/projects.js';
+export { SyntheticProvider, syntheticTools, syntheticSeed, syntheticStateSchema, type SyntheticCampaign, type SyntheticStateStore } from './testing/synthetic-provider.js';
 export {
   createContext,
   createToolRegistry,
