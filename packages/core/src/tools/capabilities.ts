@@ -42,7 +42,9 @@ export function capabilityTools(providers: readonly ToolProvider[] = TOOL_PROVID
       const matches = source.filter(tool => (!input.provider || tool.namespace === input.provider || tool.sourceProviders?.includes(input.provider))
         && (!input.category || (tool.catalog ?? classifyTool(tool.name, tool.namespace)).category === input.category))
         .map(tool => {
-          const description = catalog?.manageAccessUrl ? tool.hosted?.description ?? tool.description : tool.description;
+          const standard = selection.profile === 'standard' ? tool.standard : undefined;
+          const description = standard?.description
+            ?? (catalog?.manageAccessUrl ? tool.hosted?.description ?? tool.description : tool.description);
           const text = `${tool.name.replaceAll('_', ' ')} ${description}`.toLowerCase();
           return { tool, description, score: tokens.reduce((score, word) => score + (text.includes(word) ? 1 : 0), 0) };
         }).filter(item => !tokens.length || item.score > 0)

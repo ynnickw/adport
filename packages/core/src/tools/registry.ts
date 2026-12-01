@@ -49,6 +49,8 @@ export interface AnyToolDefinition {
   input: z.ZodObject<z.ZodRawShape>;
   /** A narrower input contract for hosted MCP clients. */
   hosted?: Pick<AnyToolDefinition, 'description' | 'input'>;
+  /** A narrower contract advertised and enforced for Standard connections. */
+  standard?: Pick<AnyToolDefinition, 'description' | 'input'>;
   /** Successful result contract, shared by all transports. Errors use their own envelope. */
   output?: z.ZodType;
   annotations: ToolAnnotations;
@@ -77,6 +79,7 @@ export function defineTool<S extends z.ZodObject<z.ZodRawShape>>(def: {
   description: string;
   input: S;
   hosted?: AnyToolDefinition['hosted'];
+  standard?: AnyToolDefinition['standard'];
   output?: z.ZodType;
   annotations?: ToolAnnotations;
   presentation?: AnyToolDefinition['presentation'];

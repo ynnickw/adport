@@ -50,6 +50,9 @@ export interface AdportRuntime {
 }
 
 function toolForSelection(tool: AnyToolDefinition, selection: ToolSelection): AnyToolDefinition {
+  if (selection.profile === 'standard' && tool.standard) {
+    tool = { ...tool, ...tool.standard, hosted: tool.standard };
+  }
   if (!tool.sourceProviders || !selection.providers) return tool;
   const sources = tool.sourceProviders.filter(id => selection.providers!.includes(id));
   return { ...tool, sourceProviders: sources, input: tool.input.safeExtend({ provider: z.enum(sources) }) };
@@ -65,6 +68,11 @@ export function selectRuntimeCatalog(runtime: AdportRuntime, selection: ToolSele
     const tool = registry.get(name);
     if (tool.sourceProviders && input && typeof input === 'object' && 'provider' in input && !tool.sourceProviders.some(id => id === input.provider)) {
       throw new AdportError('NOT_CONNECTED', 'This platform is unavailable in the selected connection.');
+    }
+    if (selection.profile === 'standard' && tool.standard) {
+      const parsed = tool.input.safeParse(input ?? {});
+      if (!parsed.success) throw new AdportError('INVALID_INPUT', `Invalid input for ${name}`, parsed.error.issues);
+      return runtime.registry.call(name, parsed.data, ctx);
     }
     return runtime.registry.call(name, input, ctx);
   };

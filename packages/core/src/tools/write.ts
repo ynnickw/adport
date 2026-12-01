@@ -22,6 +22,7 @@ export function guardedWriteTool<S extends z.ZodObject<z.ZodRawShape>>(def: {
   kind: WriteKind;
   payload: S;
   hosted?: { description: string; payload: z.ZodObject<z.ZodRawShape> };
+  standard?: { description: string; payload: z.ZodObject<z.ZodRawShape> };
   destructive?: boolean;
   openWorld?: boolean;
   fileInputs?: AnyToolDefinition['fileInputs'];
@@ -48,6 +49,10 @@ export function guardedWriteTool<S extends z.ZodObject<z.ZodRawShape>>(def: {
     ...(def.hosted ? { hosted: {
       description: `${def.hosted.description}\n\n${TWO_STEP_NOTE}`,
       input: def.hosted.payload.safeExtend(approvalFields),
+    } } : {}),
+    ...(def.standard ? { standard: {
+      description: `${def.standard.description}\n\n${TWO_STEP_NOTE}`,
+      input: def.standard.payload.safeExtend(approvalFields),
     } } : {}),
     output: writeOutput,
     ...(def.catalog ? { catalog: def.catalog } : {}),
