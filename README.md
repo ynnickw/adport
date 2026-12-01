@@ -7,7 +7,7 @@
     <a href="https://www.npmjs.com/package/adport"><img src="https://img.shields.io/npm/v/adport" alt="npm version" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache 2.0 license" /></a>
   </p>
-  <p><strong><a href="https://app.adport.dev/login?mode=signup">Try Adport Cloud</a> · <a href="#quick-start">Run locally</a> · <a href="docs/README.md">Read the docs</a></strong></p>
+  <p><strong><a href="https://app.adport.dev/login?mode=signup">Try Adport Cloud</a> · <a href="#quick-start">Run locally</a> · <a href="#local-or-cloud">Compare local and Cloud</a> · <a href="docs/README.md">Read the docs</a></strong></p>
   <p><a href="https://adport.dev">Website</a> · <a href="https://github.com/ynnickw/adport/releases">Releases</a> · <a href="SUPPORT.md">Support</a> · <a href="CONTRIBUTING.md">Contributing</a></p>
   <p><strong>Connect your ad accounts</strong><br />Google Ads · Meta Ads · TikTok Ads · Apple Ads · Microsoft Advertising · <a href="#providers">All platforms</a></p>
   <p><strong>Connect an AI agent</strong><br /><a href="https://chatgpt.com/plugins/plugin_asdk_app_6ac8e34c80f88191ab5020c82b00e652">ChatGPT</a> · <a href="https://adport.dev/resources/connect-ads-to-claude">Claude</a> · <a href="https://adport.dev/resources/connect-ads-to-claude-code">Claude Code</a> · <a href="https://adport.dev/resources/google-ads-with-codex">Codex</a> · <a href="#connect-an-ai-agent">MCP setup</a></p>
@@ -25,6 +25,27 @@
 - **Review campaign changes before applying them.** Inspect supported updates to campaigns, budgets, and status, then approve the exact operation.
 - **Audit campaign performance.** Find wasted spend, low CTR, CPA outliers, and below-break-even ROAS. Review the evidence and track findings as open, dismissed, or applied.
 - **Work in your terminal or AI agent.** The CLI, Model Context Protocol (MCP) server, and Cloud use the same provider modules, tool schemas, and policy checks.
+
+## Local or Cloud
+
+Run the open-source CLI and stdio MCP server on your own machine or infrastructure, or use Adport Cloud for a managed dashboard, provider connections, and team access. Available operations depend on the provider, your account permissions, and, in Cloud, your plan and project role.
+
+| Area | Open-source CLI and MCP | Adport Cloud |
+| --- | --- | --- |
+| **Cost** | Free under the [Apache 2.0 license](LICENSE). You run and maintain the installation. | Free for read-only use. Paid plans add writes and higher limits. See [Cloud pricing](https://adport.dev/pricing). |
+| **Getting started** | [Install `adport` with npm](#quick-start) and connect an account with `adport connect <provider>`. Use the demo to try reports with synthetic data. | Create an Adport account, connect a provider in the dashboard, and choose which accounts to enable for your project. |
+| **Provider authorization** | [Supply your own provider application or API credentials](docs/providers.md). You handle any developer access or approval the platform requires. | Connect through Adport's configured OAuth apps where available. Some integrations, such as [OpenAI Ads](docs/providers/openai.md#connect-in-cloud), use an advertiser API key. Available connections depend on provider access and approval. |
+| **Where you work** | Local CLI and [stdio MCP](#connect-an-ai-agent) in compatible clients such as Claude Code and Codex. | Dashboard, hosted REST API, CLI via the Cloud API, and [remote MCP](plugins/adport/README.md) for ChatGPT, Claude, Codex, and other compatible clients. |
+| **Reporting and findings** | Account inventory, reports, and audit findings for the accounts your credentials can access. | Account inventory, reports, and findings for the accounts enabled in each project. Reporting is available on Free. |
+| **Active ad accounts** | Account access follows your provider credentials and platform limits. | Free, Pro, Growth, and Business allow 3, 5, 20, and 60 active accounts respectively, shared across the organization. |
+| **Projects and team access** | Credentials, settings, and logs belong to the local installation. Use a separate `ADPORT_HOME` directory for each local configuration. | Unlimited isolated projects and free read-only viewers. Pro, Growth, and Business include 2, 5, and 15 editing members respectively. [Roles and project access](docs/cloud/organizations-and-projects.md). |
+| **Campaign changes** | Supported writes use your provider permissions and require a preview and approval. | Paid plans let authorized editors preview and apply supported changes with the same approval flow. |
+| **Budget caps and protected accounts** | Configure safeguards in `policy.yaml`. | Manage safeguards per project in the dashboard. |
+| **Credentials and data** | Provider calls go directly from your installation to the platform. Credentials live in a permission-restricted file or your environment. The local tools are telemetry-free. | Adport hosts project data and encrypts provider credentials in a project vault. See the [privacy policy](https://adport.dev/privacy). |
+| **Approvals and audit history** | Pending approvals and append-only JSONL logs are stored locally. You manage retention and backups. | Pending approvals and audit events are stored by project. Audit events record who acted. Free, Pro, Growth, and Business retain 30, 90, 365, and 730 days respectively. |
+| **Updates and support** | Install updates on your own schedule and use [GitHub community support](SUPPORT.md). | Adport operates and updates the service. Use [Cloud support](https://adport.dev/support) for account help. |
+
+The Cloud application source is in [`apps/cloud`](apps/cloud). See [local Cloud development](docs/cloud/local-development.md), [hosted provider onboarding](docs/providers/cloud-onboarding.md), and the [deployment model](docs/cloud/deployment-model.md) for setup and architecture details.
 
 ## Quick start
 
@@ -104,20 +125,6 @@ Read-only analytics sources:
 | Matomo | `matomo` | [Acquisition outcomes and conversion goals](docs/providers/matomo.md) |
 
 Provider application approval, account access, and available metrics depend on the platform. The [connection guides](docs/providers.md) record prerequisites and testing limits. Reports preserve currency and attribution differences; see [reporting semantics](docs/reporting-semantics.md) before comparing providers.
-
-## Local or Cloud
-
-The open-source CLI and stdio MCP server run on your machine or infrastructure with your own provider credentials. The local tools require no Adport account and contain no telemetry. Adport Cloud is a managed service in early access with a team dashboard and hosted connections.
-
-| | Local CLI and MCP | Adport Cloud |
-| --- | --- | --- |
-| Setup | Install `adport`, bring your own provider applications and credentials | Hosted provider authorization and [free account signup](https://app.adport.dev/login?mode=signup) |
-| Runtime | Your machine, stdio MCP | Hosted dashboard, REST, and remote MCP |
-| Credentials | Permission-restricted local file | Encrypted tenant vault |
-| Approvals and audit | Local pending operations and JSONL log | Persistent tenant-scoped approvals and audit events |
-| Policy and tools | Shared core and provider modules | Same core and provider modules |
-
-The Cloud source is in `apps/cloud`. See [local Cloud development](docs/cloud/local-development.md), [hosted onboarding](docs/providers/cloud-onboarding.md), and the [deployment model](docs/cloud/deployment-model.md).
 
 ## How write approval works
 
