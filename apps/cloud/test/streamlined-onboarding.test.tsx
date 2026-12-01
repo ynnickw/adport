@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { OnboardingFlow } from '@/app/onboarding/onboarding-flow';
 import type { AssistantConnectionStatus } from '@/lib/cloud/assistant-connection';
@@ -17,6 +17,14 @@ const providers: OAuthProviderView[] = (['google', 'meta', 'apple', 'microsoft',
 const props = { organizationId: 'project', projectName: 'Northstar', setupKind: 'first_project' as const, canManage: true,
   initialStep: 'welcome' as const, initialAgent: null, baseUrl: 'https://app.example.invalid', providers, connections: [], accounts: [],
   maxActiveAccounts: 3, organizationActiveCount: 0, returnTo: '/dashboard/agents' };
+const savedGoogleAccount = {
+  accountsSaved: true,
+  connectedProvider: 'google',
+  resuming: true,
+  connections: [{ provider: 'google', status: 'connected' as const, externalLabel: null, lastError: null, connectedAt: '2026-11-30', lastVerifiedAt: null }],
+  accounts: [{ provider: 'google', accountId: 'fixture-account', name: 'Paid search', currency: 'EUR', status: null, enabled: true }],
+  organizationActiveCount: 1,
+};
 
 beforeEach(() => { vi.clearAllMocks(); vi.stubGlobal('fetch', vi.fn(async () => Response.json({ updated: true }))); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -46,6 +54,33 @@ it('starts at searchable platform selection without writing progress on page loa
   expect(screen.getByRole('link', { name: 'Connect Apple Ads' }).getAttribute('href')).toContain('organization_id=project');
   expect(screen.queryByRole('link', { name: 'Connect Google Ads' })).toBeNull();
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it.each(['first_project', 'new_project'] as const)('connects another platform directly after enabling an account in %s setup', async setupKind => {
+  const workspace = setupKind === 'first_project' ? { organizationName: 'Northstar Studio', projectName: 'Paid media' } : undefined;
+  render(<OnboardingFlow {...props} {...savedGoogleAccount} setupKind={setupKind} workspace={workspace} initialStep="accounts" accountsEnabled />);
+  expect(screen.getByRole('heading', { name: 'Connect your assistant' })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Connect another platform' }));
+
+  const heading = await screen.findByRole('heading', { name: 'Connect a platform' });
+  expect(document.activeElement).toBe(heading);
+  expect(vi.mocked(fetch)).toHaveBeenCalledOnce();
+  expect(vi.mocked(fetch).mock.calls[0]?.[0]).toBe('/api/onboarding');
+  expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0]?.[1]?.body))).toEqual({ currentStep: 'connect', selectedAgent: 'chatgpt', setupKind });
+  expect(window.location.pathname + window.location.search).toBe('/onboarding?return_to=%2Fdashboard%2Fagents&resume=1&step=connect');
+  expect(within(screen.getByRole('listitem', { name: 'Google Ads' })).getByText('Connected')).toBeTruthy();
+  const nextProvider = new URL(screen.getByRole('link', { name: 'Connect Apple Ads' }).getAttribute('href')!, props.baseUrl);
+  expect(nextProvider.searchParams.get('organization_id')).toBe(props.organizationId);
+  expect(nextProvider.searchParams.get('return_to')).toBe('/onboarding?return_to=%2Fdashboard%2Fagents&resume=1');
+});
+
+it('names the route back to platforms after accounts are imported without enabling access', async () => {
+  render(<OnboardingFlow {...props} {...savedGoogleAccount} initialStep="accounts"
+    accounts={savedGoogleAccount.accounts.map(account => ({ ...account, enabled: false }))} organizationActiveCount={0} />);
+  expect(screen.getByRole('heading', { name: 'Enable account access' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Connect another platform' }));
+  expect(await screen.findByRole('link', { name: 'Connect Apple Ads' })).toBeTruthy();
 });
 
 it('keeps the current step after a save error and resumes the assistant step on success', async () => {
