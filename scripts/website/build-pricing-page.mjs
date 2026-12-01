@@ -97,6 +97,8 @@ function pricingSection(standalone = false) {
 </section>`.replace(/[ \t]+$/gm, '');
 }
 
+const featuredOn = index.match(/<!-- featured-on:start -->[\s\S]*?<!-- featured-on:end -->/)?.[0];
+if (!featuredOn) throw new Error('Homepage featured-on block is missing.');
 const section = pricingSection();
 const marker = /<!-- pricing:start -->[\s\S]*?<!-- pricing:end -->/;
 if (!marker.test(index)) throw new Error('Landing pricing markers are missing.');
@@ -117,7 +119,7 @@ const page = withSupport(`<!doctype html>
 <details><summary>How does yearly billing work?</summary><p>Pay once for the year: Pro €190, Growth €390, or Business €790. The monthly equivalent is shown with the full annual charge. This saves two monthly payments compared with paying each month.</p></details>
 <details><summary>Does this include ad spend or AI model usage?</summary><p>Ad spend is paid to your advertising platforms. Your AI assistant subscription or model usage is separate. Adport does not charge a percentage of your ad spend.</p></details>
 <details><summary>What happens to existing subscriptions?</summary><p>Your subscription keeps its current price until you choose a change in the billing portal. The new account allowances and free read-only viewers apply to the matching plan.</p></details></section></main>
-<footer class="site-footer"><span>Open source under Apache-2.0.</span><nav aria-label="Legal"><a href="/">Home</a><a href="/pricing">Pricing</a><a href="/resources">Resources</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a></nav></footer></body></html>\n`);
+<footer class="site-footer"><span>Open source under Apache-2.0.</span><nav aria-label="Legal"><a href="/">Home</a><a href="/pricing">Pricing</a><a href="/resources">Resources</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a></nav>${featuredOn}</footer></body></html>\n`);
 
 const outputs = [[indexPath, nextIndex], [resolve(root, 'website/pricing.html'), page]];
 for (const [path, value] of outputs) {
