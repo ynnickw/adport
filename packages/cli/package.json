@@ -1,6 +1,6 @@
 {
   "name": "adport",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "description": "Command-line interface for the adport paid-media control plane",
   "license": "Apache-2.0",
   "type": "module",
