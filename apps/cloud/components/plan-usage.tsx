@@ -1,3 +1,4 @@
+import { PiArrowUpRight } from 'react-icons/pi';
 import { DashboardLink as Link } from '@/components/dashboard-navigation';
 import { InfoTooltip } from './info-tooltip';
 import type { PlanDefinition } from '@/lib/cloud/plans';
@@ -16,7 +17,7 @@ function UsageBar({ used, limit }: { used: number; limit: number | null }) {
 
 export function SidebarPlanUsage({ plan, usage }: { plan: PlanDefinition; usage: OrganizationUsage }) {
   return <Link href="/dashboard/billing#usage" className="sidebar-plan" aria-label={plan.name + ' plan and usage: ' + allowance(usage.enabledAccounts, plan.maxActiveAccounts) + ' enabled ad accounts, ' + allowance(usage.editingMembers, plan.maxMembers) + ' team seats'}>
-    <span className="sidebar-plan-title"><strong>{plan.name} plan</strong><span>Usage ↗</span></span>
+    <span className="sidebar-plan-title"><strong>{plan.name} plan</strong><span>Usage <PiArrowUpRight className="inline-icon" aria-hidden="true" /></span></span>
     <span className="sidebar-plan-count"><span>Enabled ad accounts</span><strong>{allowance(usage.enabledAccounts, plan.maxActiveAccounts)}</strong></span>
     <UsageBar used={usage.enabledAccounts} limit={plan.maxActiveAccounts} />
     <span className="sidebar-plan-count"><span>Team seats</span><strong>{allowance(usage.editingMembers, plan.maxMembers)}</strong></span>

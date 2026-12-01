@@ -1,5 +1,6 @@
 'use client';
 
+import { PiCheckCircleFill, PiCircle, PiX } from 'react-icons/pi';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Button } from './controls';
@@ -19,7 +20,7 @@ export function SetupChecklist({ userId, projectId, projectName, connected, acco
   if (ready) return null;
   const step = !connected ? 'connect' : !accountsEnabled ? 'accounts' : 'agent';
   return <section className="setup-checklist" aria-label="Project setup">
-    <div className="setup-checklist-heading"><div><h2>Get your first answer <InfoTooltip label="About this setup checklist">Setup is verified after your assistant reads an account list or report. Manage connections under AI assistants.</InfoTooltip></h2><p>{projectName}</p></div><Button type="button" className="icon-button" aria-label="Dismiss setup checklist" onClick={() => { try { localStorage.setItem(key, '1'); } catch { /* Dismiss for this session if storage is unavailable. */ } setDismissed(true); }}>×</Button></div>
-    <div className="setup-checklist-content"><ol>{[['Platform connected', connected], ['Accounts enabled', accountsEnabled], ['Assistant read verified', assistantVerified]].map(([label, done]) => <li key={String(label)} data-complete={done}><span aria-hidden="true">{done ? '✓' : '○'}</span>{label}</li>)}</ol><Link href={'/onboarding?' + new URLSearchParams({ resume: '1', step })} className="button secondary small">{step === 'connect' ? 'Connect a platform' : step === 'accounts' ? 'Choose accounts' : 'Connect assistant'}</Link></div>
+    <div className="setup-checklist-heading"><div><h2>Get your first answer <InfoTooltip label="About this setup checklist">Setup is verified after your assistant reads an account list or report. Manage connections under AI assistants.</InfoTooltip></h2><p>{projectName}</p></div><Button type="button" className="icon-button" aria-label="Dismiss setup checklist" onClick={() => { try { localStorage.setItem(key, '1'); } catch { /* Dismiss for this session if storage is unavailable. */ } setDismissed(true); }}><PiX aria-hidden="true" /></Button></div>
+    <div className="setup-checklist-content"><ol>{[['Platform connected', connected], ['Accounts enabled', accountsEnabled], ['Assistant read verified', assistantVerified]].map(([label, done]) => <li key={String(label)} data-complete={done}>{done ? <PiCheckCircleFill aria-hidden="true" /> : <PiCircle aria-hidden="true" />}{label}</li>)}</ol><Link href={'/onboarding?' + new URLSearchParams({ resume: '1', step })} className="button secondary small">{step === 'connect' ? 'Connect a platform' : step === 'accounts' ? 'Choose accounts' : 'Connect assistant'}</Link></div>
   </section>;
 }

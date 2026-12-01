@@ -1,5 +1,6 @@
 'use client';
 
+import { PiCheck } from 'react-icons/pi';
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, Chevron } from './controls';
@@ -95,7 +96,7 @@ export function Select({ options, value, defaultValue, onValueChange, name, id, 
         {option.group && option.group !== options[index - 1]?.group ? <div className="select-group">{option.group}</div> : null}
         <div role="option" id={`${listId}-${index}`} aria-selected={option.value === selectedValue} aria-disabled={option.disabled}
           data-active={active === index} onMouseDown={event => event.preventDefault()} onMouseMove={() => !option.disabled && setActive(index)} onClick={() => select(index)}>
-          <span>{option.label}</span>{option.value === selectedValue ? <span aria-hidden="true">✓</span> : null}
+          <span>{option.label}</span>{option.value === selectedValue ? <PiCheck aria-hidden="true" /> : null}
         </div>
       </div>)}
     </div>, trigger.current?.closest('dialog') ?? document.body) : null}

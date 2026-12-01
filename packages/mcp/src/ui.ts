@@ -245,7 +245,10 @@ export const ADPORT_UI_HTML = String.raw`<!doctype html>
     .operation-footer { position:relative; border-top:1px solid var(--line); margin-top:21px; padding-top:14px; min-height:55px }
     .operation-footer > details { border:0; padding:0 }
     .operation-footer summary { display:flex; align-items:center; min-height:40px; max-width:calc(100% - 160px); padding:0 }
-    .operation-footer summary::after { content:'⌄'; margin-left:5px }
+    .ph,.sort-icon { display:inline-block; width:1em; height:1em; flex:none; fill:currentColor; vertical-align:-0.125em }
+    .sort-icon { display:none }
+    .operation-footer summary .ph { margin-left:5px; transition:transform .15s }
+    .operation-footer details[open] > summary .ph { transform:rotate(180deg) }
     .operation-action { position:absolute; top:14px; right:0 }
     .operation-status { display:block; padding:11px 0; font-size:13px }
     .operation-details { padding-top:12px }
