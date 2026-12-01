@@ -27,6 +27,12 @@ describe('catalog runtime boundaries', () => {
     expect(classifyTool('google_create_experiment', 'google')).toEqual({ category: 'experiments', exposure: 'specialist' });
     for (const name of ['x_web_event_tags', 'x_get_app_event_tag', 'x_update_tracking_tag', 'x_conversion_stats']) expect(classifyTool(name, 'x')).toEqual({ category: 'measurement', exposure: 'specialist' });
   });
+  it('includes Google extension creation and associations in Standard', () => {
+    for (const name of ['google_create_extension_asset', 'google_asset_links', 'google_link_asset', 'google_set_asset_link_status', 'google_unlink_asset']) {
+      expect(classifyTool(name, 'google').exposure, name).toBe('standard');
+    }
+    expect(classifyTool('google_update_extension_asset', 'google').exposure).toBe('specialist');
+  });
   it('keeps the complete central asset upload and metadata flow in Standard', () => {
     // Catalog SKU imports are tracked file uploads but require the specialist catalog workflow.
     for (const name of ['tiktok_upload_product_set', 'tiktok_import_catalog_file', 'tiktok_upload_catalog_videos']) expect(classifyTool(name, 'tiktok').exposure).toBe('specialist');

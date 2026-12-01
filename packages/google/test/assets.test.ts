@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { createContext, verifyMedia, type MediaResolver, type WriteOperation } from '@adport/core';
+import { createContext, toolInSelection, verifyMedia, type MediaResolver, type WriteOperation } from '@adport/core';
 import { describe, expect, it } from 'vitest';
 import { GoogleAdsRestClient } from '../src/client.js';
 import { GoogleAdsProvider } from '../src/provider.js';
@@ -41,6 +41,12 @@ describe('Google typed shared assets', () => {
     expect(tools.some(tool => /google_(delete|remove)_asset$/.test(tool.name))).toBe(false);
     expect(tools.find(tool => tool.name === 'google_create_text_asset')!.annotations).toMatchObject({ readOnly: false, destructive: false });
     expect(tools.find(tool => tool.name === 'google_update_extension_asset')!.annotations).toMatchObject({ readOnly: false, destructive: true });
+    const byName = new Map(tools.map(tool => [tool.name, tool]));
+    const standardSelection = { profile: 'standard', providers: null } as const;
+    for (const name of ['google_create_extension_asset', 'google_link_asset', 'google_asset_links']) {
+      expect(toolInSelection(byName.get(name)!, standardSelection), name).toBe(true);
+    }
+    expect(toolInSelection(byName.get('google_update_extension_asset')!, standardSelection)).toBe(false);
   });
 
   it('renders native account-owned image previews and shared rename actions with truthful truncation', async () => {
