@@ -2,8 +2,8 @@
 
 ## Use Adport
 
-- [Quick start and MCP setup](../README.md#quick-start)
-- [Provider connections](providers.md): local applications, credentials, and all 11 provider guides
+- [Quick start](../README.md#quick-start) and [MCP setup](../README.md#connect-an-ai-agent)
+- [Provider connections](providers.md) covers local applications, credentials, and platform setup guides
 - [Gravity advertiser connection and tools](providers/gravity.md)
 - [Matomo analytics](providers/matomo.md): read-only Matomo Cloud and self-hosted reports
 - [Reporting semantics](reporting-semantics.md): currencies, date ranges, attribution, and comparison limits
