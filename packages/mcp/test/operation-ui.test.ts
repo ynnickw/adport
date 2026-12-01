@@ -20,7 +20,7 @@ describe('minimal guarded operation review', () => {
     expect(html).toContain('adport<span'); expect(html).toContain('Hold to apply');
     expect(html).toContain('$20.00'); expect(html).toContain('$30.00');
     expect(html).not.toMatch(/<table|Before<|After<|Not provided|server validated|Provider validated|Expires|Nothing has been changed/);
-    expect(ui.app.innerHTML).toContain('<details><summary>Details</summary>');
+    expect(ui.app.innerHTML).toMatch(/<details><summary>Details<svg class="ph"[^>]*>.*?<\/svg><\/summary>/);
   });
   it('renders a create as named proposed fields and keeps policy adjustments visible', () => {
     const ui = widget(); send(ui, preview('create', { coercions: ['status coerced to PAUSED by policy'], review: {

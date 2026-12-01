@@ -1,5 +1,6 @@
 'use client';
 
+import { PiX } from 'react-icons/pi';
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from './controls';
@@ -34,7 +35,7 @@ export function Dialog({ title, children, onClose, className = '', portal = fals
       const rect = event.currentTarget.getBoundingClientRect();
       if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) onClose();
     }}>
-    <div className="dialog-heading"><h2 id={titleId}>{title}</h2><Button type="button" className="icon-button" aria-label={closeLabel} onClick={onClose}>×</Button></div>
+    <div className="dialog-heading"><h2 id={titleId}>{title}</h2><Button type="button" className="icon-button" aria-label={closeLabel} onClick={onClose}><PiX aria-hidden="true" /></Button></div>
     {children}
     <div ref={toastHost} />
   </dialog>;

@@ -1,5 +1,6 @@
 'use client';
 
+import { PiFilmStrip, PiImage, PiMusicNotes } from 'react-icons/pi';
 import { useEffect, useRef, useState } from 'react';
 import type { MediaAsset } from '@adport/core';
 import { mediaAction } from './media-client';
@@ -55,7 +56,7 @@ function PreviewSource({ asset, projectId, expanded = false, onRefresh }: Previe
     </>
       : !failed && visible && source && video ? <><video key={expanded ? 'player' : 'thumbnail'} src={expanded ? source : `${source}#t=0.1`} controls={expanded} muted={!expanded} preload="metadata" playsInline aria-label={asset.name} onError={unavailable} onLoadedData={event => { if (!expanded && event.currentTarget.currentTime === 0 && event.currentTarget.duration > 0.1) event.currentTarget.currentTime = 0.1; }} />{!expanded ? <span className={styles.play} aria-hidden="true">▶</span> : null}</>
         : !failed && visible && source && audio && expanded ? <audio src={source} controls preload="metadata" aria-label={asset.name} onError={unavailable} />
-          : <div className={styles.filePlaceholder}><span aria-hidden="true">{video ? '▷' : audio ? '♫' : image ? '▧' : documentLabel}</span><small>{busy ? 'Refreshing preview…' : (image || video || audio) && (failed || expanded && !source) ? 'Preview unavailable' : video ? 'Video' : audio ? 'Audio' : image ? 'Image' : 'Document'}</small>{(failed || !source) && expanded && (image || video || audio) ? <Button type="button" className="button secondary" pending={busy} pendingLabel="Loading…" onClick={() => void retry()}>Retry preview</Button> : null}</div>}
+          : <div className={styles.filePlaceholder}><span aria-hidden="true">{video ? <PiFilmStrip /> : audio ? <PiMusicNotes /> : image ? <PiImage /> : documentLabel}</span><small>{busy ? 'Refreshing preview…' : (image || video || audio) && (failed || expanded && !source) ? 'Preview unavailable' : video ? 'Video' : audio ? 'Audio' : image ? 'Image' : 'Document'}</small>{(failed || !source) && expanded && (image || video || audio) ? <Button type="button" className="button secondary" pending={busy} pendingLabel="Loading…" onClick={() => void retry()}>Retry preview</Button> : null}</div>}
     {!expanded ? <span className={styles.kindBadge}>{video ? 'Video' : audio ? 'Audio' : image ? 'Image' : documentLabel}</span> : null}
   </div>;
 }

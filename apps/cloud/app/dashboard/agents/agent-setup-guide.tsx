@@ -1,5 +1,6 @@
 'use client';
 
+import { PiArrowUpRight, PiCheck } from 'react-icons/pi';
 import { Button, Disclosure } from '@/components/controls';
 import { CopyButton } from '@/components/copy-button';
 import { useState } from 'react';
@@ -48,15 +49,15 @@ export function AgentSetupGuide({ baseUrl, projectName, initialSelectedId, onSel
   return <section className={'card assistant-setup' + (variant === 'onboarding' ? ' onboarding-agent-setup' : '')} aria-label="Connect an AI assistant">
     <div className="card-head"><div><h2>{hasConnections ? 'Connect another assistant' : 'Which assistant do you use?'}</h2><p className="card-kicker">Connect with your Adport login. No API key needed.</p></div></div>
     <div className="assistant-picker" role="group" aria-label="Choose an assistant">{AGENT_SETUPS.map(setup => <Button className="assistant-choice" data-active={setup.id === selected.id} key={setup.id} type="button" onClick={() => { setSelectedId(setup.id); onSelectionChange?.(setup.id); }} aria-pressed={setup.id === selected.id} aria-controls={instructionId}>
-      <span className={`agent-logo ${setup.provider}`}><AgentLogo provider={setup.provider} /></span><span><strong>{setup.id === 'mcp' ? 'Other assistant' : setup.name}</strong><small>{setup.label}</small></span><span className="assistant-choice-check" aria-hidden="true">{setup.id === selected.id ? '✓' : ''}</span>
+      <span className={`agent-logo ${setup.provider}`}><AgentLogo provider={setup.provider} /></span><span><strong>{setup.id === 'mcp' ? 'Other assistant' : setup.name}</strong><small>{setup.label}</small></span><span className="assistant-choice-check" aria-hidden="true">{setup.id === selected.id ? <PiCheck /> : null}</span>
     </Button>)}</div>
     <div className="assistant-guide" id={instructionId}>
       <div className="assistant-instructions" key={selected.id}>
-        <div className="assistant-guide-title"><span className={`agent-logo large ${selected.provider}`}><AgentLogo provider={selected.provider} /></span><h3>{selected.id === 'mcp' ? 'Connect your assistant' : `Connect ${selected.name}`}</h3><a href={selected.docsUrl} target="_blank" rel="noreferrer">Official guide ↗</a></div>
+        <div className="assistant-guide-title"><span className={`agent-logo large ${selected.provider}`}><AgentLogo provider={selected.provider} /></span><h3>{selected.id === 'mcp' ? 'Connect your assistant' : `Connect ${selected.name}`}</h3><a href={selected.docsUrl} target="_blank" rel="noreferrer">Official guide <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a></div>
         <ol className="assistant-steps">
           <li><span className="assistant-step-number" aria-hidden="true">1</span><div><h4>{isCommand ? 'Add Adport' : selected.id === 'cursor' ? 'Add Adport to Cursor' : 'Add the Adport connection'}</h4><p>{selected.instructions}</p>
-            {selected.open ? <a className="button small" href={selected.open.href} target="_blank" rel="noreferrer">{selected.open.label} ↗</a> : null}
-            {selected.id === 'cursor' ? <><a className="button small" href={cursorInstallUrl(baseUrl)}>Add to Cursor ↗</a><Disclosure label="Install manually instead"><p>Add this to ~/.cursor/mcp.json.</p><div className="assistant-code"><pre><code>{command}</code></pre><CopyButton value={command} label="Copy Cursor configuration" /></div></Disclosure></> : <div className={'assistant-code' + (isCommand ? ' is-command' : '')}><span>{isCommand ? 'Terminal' : 'Server URL'}</span><pre><code>{command}</code></pre><CopyButton value={command} label={isCommand ? `Copy ${selected.name} setup` : 'Copy server URL'} /></div>}
+            {selected.open ? <a className="button small" href={selected.open.href} target="_blank" rel="noreferrer">{selected.open.label} <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a> : null}
+            {selected.id === 'cursor' ? <><a className="button small" href={cursorInstallUrl(baseUrl)}>Add to Cursor <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a><Disclosure label="Install manually instead"><p>Add this to ~/.cursor/mcp.json.</p><div className="assistant-code"><pre><code>{command}</code></pre><CopyButton value={command} label="Copy Cursor configuration" /></div></Disclosure></> : <div className={'assistant-code' + (isCommand ? ' is-command' : '')}><span>{isCommand ? 'Terminal' : 'Server URL'}</span><pre><code>{command}</code></pre><CopyButton value={command} label={isCommand ? `Copy ${selected.name} setup` : 'Copy server URL'} /></div>}
           </div></li>
           <li><span className="assistant-step-number" aria-hidden="true">2</span><div><h4>Sign in and choose workspace access</h4><p>{selected.nextStep} Choose one project or select the organizations you want this assistant to access.</p><div className="assistant-project"><span>Current project</span><strong>{projectName ?? 'Your current Adport project'}</strong></div>
             {selected.id === 'codex' ? <div className="assistant-code is-command"><pre><code>codex mcp login adport</code></pre><CopyButton value="codex mcp login adport" label="Copy sign-in command" /></div> : null}

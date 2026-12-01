@@ -1,3 +1,4 @@
+import { PiArrowLeft } from 'react-icons/pi';
 import { DashboardLink as Link } from '@/components/dashboard-navigation';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
@@ -36,7 +37,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   if (selection && usesAdAccountSlot(selection.provider)) redirect('/dashboard/accounts?selection_id=' + selection.id);
   const selectionInventory = selection?.replacesInventory ? [] : accounts.filter(account => account.provider === selection?.provider);
   if (selection) return <main className="page">
-    <Link className="selection-back" href="/dashboard/analytics">← Analytics & tracking</Link>
+    <Link className="selection-back" href="/dashboard/analytics"><PiArrowLeft aria-hidden="true" />Analytics & tracking</Link>
     <PageHeader title={`Add ${providerLabel(selection.provider)} ${providerResourceName(selection.provider)}`} showDescription description={`Project: ${tenant.organizationName}`} />
     <ProviderAccountPicker organizationId={tenant.organizationId} selectionId={selection.id} provider={selection.provider}
       accounts={selection.accounts} initialSelectedIds={selectionInventory.map(account => account.accountId)}

@@ -1,3 +1,4 @@
+import { phosphor } from './phosphor-icons.mjs';
 import { withSupport } from './website-support.mjs';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -34,7 +35,7 @@ const href = provider => `/providers/${provider.slug}`;
 const code = text => `<pre><code>${escape(text)}</code></pre>`;
 const copy = (text, label) => `<button class="text-action copy-chip" type="button" data-copy-command="${escape(text)}"><span class="copy-label" aria-live="polite">${escape(label)}</span></button>`;
 const cmd = (text, label = 'Copy') => `<div class="cmd${text.includes('\n') ? ' cmd-block' : ''}">${text.includes('\n') ? code(text) : `<code>${escape(text)}</code>`}${copy(text, label)}</div>`;
-const setupLink = (url, label) => `<a class="text-link" href="${escape(url)}">${escape(label)} ↗</a>`;
+const setupLink = (url, label) => `<a class="text-link" href="${escape(url)}">${escape(label)} ${phosphor('arrow-up-right')}</a>`;
 function agentPanel(agent, context, home) {
   const isCursor = agent.id === 'cursor';
   const open = isCursor ? setupLink(cursorInstallUrl(mcpBaseUrl), 'Add to Cursor') : agent.open ? setupLink(agent.open.href, agent.open.label) : '';
@@ -77,8 +78,8 @@ const homeSetup = () => `<!-- agent-setup:start -->
             <p class="setup-sub">Apache-2.0 and free. Bring your own credentials; Node.js 22.13 or newer.</p>
             <ol class="steps">
               <li><span class="step-title">Install the CLI</span>${cmd('npm install -g adport')}</li>
-              <li><span class="step-title">Try a report with demo data</span>${cmd('adport --demo report --range last_7_days')}</li>
               <li><span class="step-title">Connect a platform</span>${cmd('adport connect google')}</li>
+              <li><span class="step-title">Run a report</span>${cmd('adport report --provider google --range last_7_days')}</li>
               <li data-agent-tabs><span class="step-title">Add it to your agent</span>${localTabs()}</li>
             </ol>
             <p class="setup-foot">${github}</p>

@@ -1,5 +1,6 @@
 'use client';
 
+import { PiInfo } from 'react-icons/pi';
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAnchoredLayer } from './anchored-layer';
@@ -50,7 +51,7 @@ export function InfoTooltip({ children, label = 'More information' }: { children
       onPointerEnter={event => { if (event.pointerType === 'mouse') show(); }}
       onPointerLeave={event => { if (event.pointerType === 'mouse') leave(); }}
       onFocus={show} onBlur={() => setOpen(false)} onClick={show}>
-      <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7" /><path d="M10 9v5M10 6v.1" /></svg>
+      <PiInfo aria-hidden="true" />
     </Button>
     {open ? createPortal(<div ref={panel} className="info-tooltip" role="tooltip" id={id} style={position}
       onPointerEnter={() => window.clearTimeout(dismissTimer.current)} onPointerLeave={leave}>{children}</div>,

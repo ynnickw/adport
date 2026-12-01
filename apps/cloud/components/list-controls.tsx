@@ -1,10 +1,11 @@
+import { PiMagnifyingGlass } from 'react-icons/pi';
 import type { ComponentProps, ReactNode } from 'react';
 import Link from 'next/link';
 import { Button, Input } from './controls';
 
 export function SearchField({ className = '', ...props }: Omit<ComponentProps<'input'>, 'type'>) {
   return <span className={`search-field ${className}`}>
-    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" /><path d="m13 13 4 4" /></svg>
+    <PiMagnifyingGlass aria-hidden="true" />
     <Input {...props} type="search" />
   </span>;
 }

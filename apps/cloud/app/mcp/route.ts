@@ -65,7 +65,7 @@ async function handle(request: Request): Promise<Response> {
         scopeDenials: writePlanDenial ? { 'tools:write': writePlanDenial } : undefined,
         notConnectedMessage: 'This provider is not connected or available in the selected Adport project. Open Connections in the Adport dashboard to connect a supported provider, then Accounts to enable agent access.'
           + (principal.oauthTokenId ? ' Use projects_list to find projects with this provider.' : '')
-          + ' Local CLI credentials and demo mode do not connect this cloud workspace.',
+          + ' Local CLI credentials do not connect this cloud workspace.',
       });
     }
     const requestOptions = {

@@ -1,5 +1,6 @@
 'use client';
 
+import { PiArrowUpRight } from 'react-icons/pi';
 import { useEffect, useId, useState, type KeyboardEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -100,10 +101,10 @@ export function AssistantConnect({ baseUrl, projectName, initialAgent = 'chatgpt
           {status.existingConnection.coversProject ? ' for this project.' : ' in another project. Include this project when you authorize to use it here.'}</p> : null}
         <h3>Connect {label}</h3>
         <p>{listing ? `Add Adport in ${selected.name}, then sign in and choose which workspaces to share.` : manualInstruction}</p>
-        {listing ? <a className="button" href={listing} target="_blank" rel="noreferrer" aria-label={`Add Adport from the official ${selected.name} connector`}>Add to {selected.name} ↗</a>
-          : selected.id === 'cursor' ? <a className="button" href={cursorInstallUrl(baseUrl)}>Add to Cursor ↗</a>
+        {listing ? <a className="button" href={listing} target="_blank" rel="noreferrer" aria-label={`Add Adport from the official ${selected.name} connector`}>Add to {selected.name} <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a>
+          : selected.id === 'cursor' ? <a className="button" href={cursorInstallUrl(baseUrl)}>Add to Cursor <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a>
           : <><div className="assistant-code"><span>{terminal ? 'Terminal' : 'Server URL'}</span><pre><code>{command}</code></pre><CopyButton key={selected.id} value={command} label={terminal ? 'Copy command' : 'Copy URL'} /></div>
-            {selected.open ? <a className="button" href={selected.open.href} target="_blank" rel="noreferrer">{selected.open.label} ↗</a> : null}</>}
+            {selected.open ? <a className="button" href={selected.open.href} target="_blank" rel="noreferrer">{selected.open.label} <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a> : null}</>}
         {!listing && selected.id === 'codex' ? <div className="assistant-login-fallback"><p>Sign-in didn’t open? Run <code>codex mcp login adport</code>.</p><CopyButton value="codex mcp login adport" label="Copy sign-in command" /></div> : null}
         {!listing ? <p className="inline-note">Authorize <strong>{projectName}</strong> or its organization.{selected.id === 'mcp' ? <> Your admin can provide an API key for clients that require one.</> : null}</p> : null}
       </div> : status.hasAccounts ? <AssistantPrompt projectName={projectName} verified={status.verified} /> : <div className="setup-connect-instructions">
@@ -114,7 +115,7 @@ export function AssistantConnect({ baseUrl, projectName, initialAgent = 'chatgpt
       {error ? <Notice tone="error">{error}</Notice> : null}
       <div className="setup-connect-footer">
         <span className={`status ${status.verified ? 'success' : 'neutral'}`} role="status">{statusLabel}</span>
-        <a className="setup-connect-help" href={selected.docsUrl} target="_blank" rel="noreferrer">Connection guide ↗</a>
+        <a className="setup-connect-help" href={selected.docsUrl} target="_blank" rel="noreferrer">Connection guide <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a>
       </div>
     </div>
   </section>;

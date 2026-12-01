@@ -54,7 +54,7 @@ The Release workflow:
 1. Validates the tag syntax, its ancestry on `main`, version equality across public packages, and the presence of reviewed release notes.
 2. Runs repository checks, build, typecheck, tests, and an isolated tarball installation without publishing credentials.
 3. Builds public packages and publishes missing versions in dependency order with npm provenance. An unavailable `NPM_TOKEN` fails the job; private workspaces are excluded. Only an explicit registry 404 is treated as an unpublished package. Transient lookup failures retry reads. If npm reports that a version is already staged or published, the job waits for that exact version to become publicly visible without sending another publish request. Publication shares a 15-minute registry-wait budget.
-4. Installs the released CLI from public npm and checks its version, internal dependency versions, fail-closed behavior, and demo reports. Missing versions, missing dependency archives, and transient download failures retry for up to 15 minutes with increasing delays capped at 30 seconds. Each attempt uses a fresh credential-free home, npm cache, and installation. Authentication, integrity, and installed-CLI validation failures stop immediately.
+4. Installs the released CLI from public npm and checks its version, internal dependency versions, tool discovery, and credential-free read errors. Missing versions, missing dependency archives, and transient download failures retry for up to 15 minutes with increasing delays capped at 30 seconds. Each attempt uses a fresh credential-free home, npm cache, and installation. Authentication, integrity, and installed-CLI validation failures stop immediately.
 5. Creates the GitHub release from `docs/releases/<tag>.md` after npm verification succeeds.
 
 Publishing requires a valid, least-privilege `NPM_TOKEN` repository secret with access to `adport` and every public `@adport/*` package. Do not paste it into issues, PRs, or local files. The workflow grants write and OIDC permissions only to its publish job. npm trusted publishing can replace the token once publisher mappings are configured for every package; it is not assumed to be configured by this repository.
@@ -77,7 +77,7 @@ Check the [Release workflow](https://github.com/ynnickw/adport/actions/workflows
 npm view adport version dist-tags --json
 npm install -g adport@0.6.2
 adport --version
-adport --demo accounts
+adport tools list
 ```
 
 For releases that ship Cloud changes, verify that `main`, the release tag, and the production deployment behind `app.adport.dev` resolve to the same commit. Use the live production alias to find the deployment and check its Git source. Confirm that any migrations required by that commit are applied and run read-only smoke checks against the alias. If production is serving a branch build with changes absent from `main`, integrate the intended changes through a PR before tagging the release or promoting the replacement build.

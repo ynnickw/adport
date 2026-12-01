@@ -15,7 +15,7 @@ git switch -c fix/describe-the-change
 pnpm build
 ```
 
-No advertising credentials are needed. For safe CLI experiments, use synthetic data with `node packages/cli/dist/index.js --demo accounts`. Keep local `.env` files, account data, provider credentials, and generated output out of commits. Cloud development is optional; follow the [Cloud setup guide](docs/cloud/local-development.md) if your change needs it.
+The build and default tests run without advertising credentials. Use `node packages/cli/dist/index.js tools list` to inspect the CLI without connecting a platform. Keep local `.env` files, account data, provider credentials, and generated output out of commits. Follow the [Cloud setup guide](docs/cloud/local-development.md) for changes that need a Cloud runtime.
 
 ## Make a focused change
 

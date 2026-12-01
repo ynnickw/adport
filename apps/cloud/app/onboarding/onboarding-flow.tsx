@@ -25,6 +25,7 @@ import { WorkspaceNamesForm } from './workspace-names-form';
 
 type Step = 'welcome' | SetupStep | 'complete';
 type PersistedStep = Exclude<Step, 'workspace'>;
+type StepAction = 'next' | 'back' | 'platforms' | 'exit';
 
 export function OnboardingFlow({ organizationId, projectName, setupKind, projectSwitcher, resuming = false, canManage, initialStep, initialAgent, initialAssistantStatus, baseUrl, listings, connectedProvider, pendingSelection, accountsSaved = false, accountsEnabled = false, oauthError, providers, connections, accounts, maxActiveAccounts, organizationActiveCount, returnTo, workspace }: {
   organizationId: string;
@@ -60,7 +61,7 @@ export function OnboardingFlow({ organizationId, projectName, setupKind, project
   const [assistantStatus, setAssistantStatus] = useState(initialAssistantStatus);
   const setupReady = Boolean(assistantStatus?.verified && assistantStatus.hasAccounts);
   const assistantConnected = Boolean(assistantStatus?.authorized || assistantStatus?.existingConnection?.coversProject);
-  const [action, setAction] = useState<'next' | 'back' | 'exit'>();
+  const [action, setAction] = useState<StepAction>();
   const busy = Boolean(action);
   const [error, setError] = useState<string>();
   const [providerFilter, setProviderFilter] = useState<CloudProvider | undefined>(connectedProvider && isCloudProvider(connectedProvider) ? connectedProvider : undefined);
@@ -76,12 +77,13 @@ export function OnboardingFlow({ organizationId, projectName, setupKind, project
   const hasPendingSelection = connections.some(connection => connection.status === 'connected' && connection.accountSelectionId);
   const accountStepAvailable = Boolean(accounts.length || hasPendingSelection);
   const eligibleProviders = providers.filter(provider => provider.available || byProvider.has(provider.id));
+  const canConnectPlatform = canManage && eligibleProviders.some(provider => provider.available && byProvider.get(provider.id)?.status !== 'connected');
   const matchingProviders = eligibleProviders.filter(provider => providerLabel(provider.id).toLowerCase().includes(query.trim().toLowerCase()));
   useEffect(() => {
     if (shouldFocus.current) { heading.current?.focus(); shouldFocus.current = false; }
   }, [step]);
 
-  async function advance(next: PersistedStep, options: { complete?: boolean; skip?: boolean } = {}, intent: 'next' | 'back' | 'exit' = 'next') {
+  async function advance(next: PersistedStep, options: { complete?: boolean; skip?: boolean } = {}, intent: StepAction = 'next') {
     if (flight.current) return;
     flight.current = true;
     setAction(intent); setError(undefined);
@@ -129,12 +131,14 @@ export function OnboardingFlow({ organizationId, projectName, setupKind, project
         <div className="onboarding-title">
           <div className="setup-title-row">
             <h1 ref={heading} tabIndex={-1}>{title}</h1>
+            {step === 'agent' && accountStepAvailable && canConnectPlatform ? <Button type="button" className="button secondary small" disabled={busy} pending={action === 'platforms'} pendingLabel="Opening platforms…"
+              onClick={() => void advance('connect', {}, 'platforms')}>{connected ? 'Connect another platform' : 'Connect a platform'}</Button> : null}
             {workspace && step !== 'workspace' ? <DialogTrigger label="Edit workspace names" title="Edit workspace names" className="button secondary small">
               <WorkspaceNamesForm {...workspace} projectId={organizationId} returnTo={returnTo} />
             </DialogTrigger> : null}
           </div>
           {step === 'workspace' ? <p>Your organization is the home for your projects. Give it and your first project names you’ll recognize.</p>
-            : step === 'connect' ? <p>Start with one platform. Connecting won’t change your campaigns.</p>
+            : step === 'connect' ? <p>Connect the platforms you want to use in this project. Connecting won’t change your campaigns.</p>
             : step === 'accounts' && !selectingAccounts ? <p>Choose what your assistant can access in this project.</p> : null}
         </div>
         {error ? <Notice tone="error">{error}</Notice> : null}
@@ -162,7 +166,10 @@ export function OnboardingFlow({ organizationId, projectName, setupKind, project
           </> : null}
           </div>
           {step !== 'workspace' && !selectingAccounts && (step !== 'connect' || accountStepAvailable) ? <div className="setup-flow-actions">
-            {step !== 'connect' ? <Button type="button" className="button secondary" disabled={busy} pending={action === 'back'} pendingLabel="Loading…" onClick={() => void advance(step === 'accounts' ? 'connect' : accountStepAvailable ? 'accounts' : 'connect', {}, 'back')}>Back</Button> : null}
+            {step !== 'connect' ? <Button type="button" className="button secondary" disabled={busy} pending={action === 'back'} pendingLabel="Loading…"
+              onClick={() => void advance(step === 'accounts' ? 'connect' : accountStepAvailable ? 'accounts' : 'connect', {}, 'back')}>
+              {step !== 'accounts' ? 'Back' : connected && canConnectPlatform ? 'Connect another platform' : 'Back to platforms'}
+            </Button> : null}
             {step === 'agent' ? setupReady ? <Button type="button" className="button" disabled={busy} pending={action === 'next'} pendingLabel="Finishing setup…" onClick={() => void advance('complete', { complete: true })}>Finish setup</Button>
               : <Button type="button" className={assistantConnected ? 'button' : 'button secondary'} disabled={busy} pending={action === 'exit'} pendingLabel="Opening dashboard…" onClick={skip}>{assistantConnected ? 'Continue to dashboard' : 'Skip assistant setup'}</Button>
               : <Button type="button" className="button" disabled={busy} pending={action === 'next'} pendingLabel="Continuing…"

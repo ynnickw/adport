@@ -1,3 +1,4 @@
+import { PiArrowLeft, PiArrowRight } from 'react-icons/pi';
 import Link from 'next/link';
 import { Empty, PageHeader, Provider, formatDate, formatRelative, sentenceCase } from '@/components/ui';
 import { AUDIT_FILTERS, type listAuditEventPage, type AuditFilter } from '@/lib/cloud/audit-history';
@@ -53,8 +54,8 @@ export function AuditHistory({ filter, result, paged, currentUserId }: {
             {newerCursor || olderCursor ? <nav className="history-pagination" aria-label="Audit log pagination">
               {newerCursor ? <Link className="button secondary small" href={historyHref(filter.id)} prefetch={false}>Back to latest</Link> : null}
               <div className="row-actions">
-                {newerCursor ? <Link className="button secondary small" href={historyHref(filter.id, 'newer', newerCursor)} prefetch={false}>← Newer events</Link> : null}
-                {olderCursor ? <Link className="button secondary small" href={historyHref(filter.id, 'older', olderCursor)} prefetch={false}>Older events →</Link> : null}
+                {newerCursor ? <Link className="button secondary small" href={historyHref(filter.id, 'newer', newerCursor)} prefetch={false}><PiArrowLeft aria-hidden="true" />Newer events</Link> : null}
+                {olderCursor ? <Link className="button secondary small" href={historyHref(filter.id, 'older', olderCursor)} prefetch={false}>Older events<PiArrowRight aria-hidden="true" /></Link> : null}
               </div>
             </nav> : null}
           </>

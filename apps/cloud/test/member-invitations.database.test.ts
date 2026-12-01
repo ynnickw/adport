@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { closeDbForTests, db } from '@/lib/db';
 import { acceptMemberInvitation, cancelMemberInvitation, listPendingInvitations, previewMemberInvitation, sendMemberInvitation } from '@/lib/cloud/member-invitations';
 import { resolveMembership } from '@/lib/cloud/repository';
-import { changeDefaultProject, createProject, saveOrganizationMember } from '@/lib/cloud/workspaces';
+import { changeDefaultProject, createProject, listProjectAccess, saveOrganizationMember } from '@/lib/cloud/workspaces';
 
 const send = vi.hoisted(() => vi.fn(async (_email: string, _token: string, userId: string | null) => userId!));
 vi.mock('@/lib/cloud/invitation-email', () => ({ sendMemberInvitationEmail: send }));
@@ -54,6 +54,24 @@ describeDatabase('member invitation acceptance', () => {
     expect((await resolveMembership(recipient.userId, targetId)).role).toBe('owner');
     expect(await listPendingInvitations(users[0]!.userId, target())).toEqual([]);
     await expect(acceptMemberInvitation(link, recipient)).rejects.toThrow('unavailable');
+  });
+
+  it('lets a pending invite take precedence when a self-serve email signup confirms', async () => {
+    const email = `membership-invite-signup-${randomUUID()}@example.test`;
+    const link = await admin.auth.admin.generateLink({ type: 'signup', email, password: 'Local-Invite-Test-Passw0rd!' });
+    if (link.error) throw link.error;
+    const recipient = { email, userId: link.data.user.id };
+    users.push(recipient);
+    await sendMemberInvitation({ ...request(), email, role: 'viewer', projectIds: [targetId] });
+
+    const client = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+      { auth: { persistSession: false, autoRefreshToken: false } });
+    const confirmed = await client.auth.verifyOtp({ type: 'signup', token_hash: link.data.properties.hashed_token });
+    expect(confirmed.error).toBeNull();
+    expect(confirmed.data.user?.id).toBe(recipient.userId);
+    expect(await listProjectAccess(recipient.userId)).toEqual([]);
+    await expect(acceptMemberInvitation(token(), recipient)).resolves.toBe(targetId);
+    expect(await listProjectAccess(recipient.userId)).toMatchObject([{ id: targetId, role: 'viewer' }]);
   });
 
   it('keeps the current role until an ownership promotion is accepted', async () => {

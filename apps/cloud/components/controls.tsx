@@ -1,3 +1,4 @@
+import { PiCaretDown, PiCaretLeft, PiCaretRight } from 'react-icons/pi';
 import type { ComponentProps } from 'react';
 
 export function Button({ className = '', type, children, pending = false, pendingLabel, disabled, ...props }: ComponentProps<'button'> & { pending?: boolean; pendingLabel?: string }) {
@@ -13,7 +14,8 @@ export function Button({ className = '', type, children, pending = false, pendin
 export function Spinner() { return <span className="action-spinner" aria-hidden="true" />; }
 
 export function Chevron({ direction = 'down' }: { direction?: 'down' | 'right' | 'left' }) {
-  return <svg className="control-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d={direction === 'left' ? 'm10 4-4 4 4 4' : direction === 'right' ? 'm6 4 4 4-4 4' : 'm4 6 4 4 4-4'} /></svg>;
+  const Icon = direction === 'left' ? PiCaretLeft : direction === 'right' ? PiCaretRight : PiCaretDown;
+  return <Icon className="control-chevron" aria-hidden="true" />;
 }
 
 export function Input({ className = '', ...props }: ComponentProps<'input'>) {

@@ -10,7 +10,7 @@ import { PolicyEngine, hashOperation } from '../src/policy/engine.js';
 import { PendingStore } from '../src/policy/pending.js';
 import { policySchema } from '../src/policy/policy.js';
 import type { WriteOperation } from '../src/provider.js';
-import { MockProvider } from '../src/testing/mock-provider.js';
+import { MockProvider } from './fixtures/mock-provider.js';
 
 let home: string;
 let provider: MockProvider;

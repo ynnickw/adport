@@ -1,4 +1,5 @@
-import { createContext, defineTool, MockProvider, type AdProvider, gscTools, withProjectRouting } from '@adport/core';
+import { MockProvider } from '../../core/test/fixtures/mock-provider.js';
+import { createContext, defineTool, type AdProvider, gscTools, withProjectRouting } from '@adport/core';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi } from 'vitest';
