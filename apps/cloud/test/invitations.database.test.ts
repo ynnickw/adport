@@ -3,13 +3,14 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { closeDbForTests, db } from '@/lib/db';
 import { resolveMembership } from '@/lib/cloud/repository';
+import { listProjectAccess } from '@/lib/cloud/workspaces';
 
 const mocks = vi.hoisted(() => ({ client: vi.fn(), setCookie: vi.fn() }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: mocks.client }));
 vi.mock('next/navigation', () => ({ redirect: (path: string): never => { throw new Error(`redirect:${path}`); } }));
 vi.mock('next/headers', () => ({ cookies: async () => ({ set: mocks.setCookie }) }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
-import { selectProjectAction } from '@/app/dashboard/projects/actions';
+import { createOrganizationAction, selectProjectAction } from '@/app/dashboard/projects/actions';
 
 const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
 describeDatabase('real passwordless invitation sessions', () => {
@@ -21,13 +22,11 @@ describeDatabase('real passwordless invitation sessions', () => {
   let invitedId: string;
   let email: string;
   let projectId: string;
-  let otherProjectId: string;
-  let ownerEmail: string;
 
   function selection(id: string) { const form = new FormData(); form.set('projectId', id); return form; }
 
   beforeAll(async () => {
-    ownerEmail = `invite-owner-${randomUUID()}@example.test`;
+    const ownerEmail = `invite-owner-${randomUUID()}@example.test`;
     const owner = await admin.auth.admin.createUser({ email: ownerEmail, email_confirm: true });
     if (owner.error || !owner.data.user) throw new Error('Could not create invitation test owner');
     users.push(owner.data.user.id);
@@ -38,11 +37,12 @@ describeDatabase('real passwordless invitation sessions', () => {
     if (invitation.error || !invitation.data.user) throw new Error('Could not generate test invitation');
     invitedId = invitation.data.user.id;
     users.push(invitedId);
-    otherProjectId = (await resolveMembership(invitedId)).organizationId;
-    await db()`insert into public.organization_memberships (organization_id, user_id, role) values (${projectId}, ${invitedId}, 'viewer')`;
+    expect(await listProjectAccess(invitedId)).toEqual([]);
     invited = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
     const verified = await invited.auth.verifyOtp({ type: 'invite', token_hash: invitation.data.properties.hashed_token });
     if (verified.error || !verified.data.session) throw new Error('Could not verify test invitation');
+    expect(await listProjectAccess(invitedId)).toEqual([]);
+    await db()`insert into public.organization_memberships (organization_id, user_id, role) values (${projectId}, ${invitedId}, 'viewer')`;
     mocks.client.mockResolvedValue(invited);
   });
 
@@ -64,6 +64,7 @@ describeDatabase('real passwordless invitation sessions', () => {
     const project = await invited.from('organizations').select('name').eq('id', projectId).is('archived_at', null).maybeSingle();
     expect(project.error).toBeNull();
     expect(project.data).toEqual({ name: 'Client North' });
+    expect(await listProjectAccess(invitedId)).toMatchObject([{ id: projectId, role: 'viewer' }]);
     await expect(selectProjectAction(selection(projectId))).rejects.toThrow('redirect:/dashboard');
     expect(mocks.setCookie).toHaveBeenCalledWith('adport_project', projectId, expect.objectContaining({ httpOnly: true }));
     expect((await resolveMembership(invitedId, projectId)).role).toBe('viewer');
@@ -85,17 +86,28 @@ describeDatabase('real passwordless invitation sessions', () => {
 
   it('rejects a different signed-in account even with the correct invitation project ID', async () => {
     mocks.setCookie.mockClear();
-    // The owner has no membership in the invitee’s separate personal project.
-    const link = await admin.auth.admin.generateLink({ type: 'magiclink', email: ownerEmail });
-    if (link.error) throw new Error('Could not generate owner sign-in link');
-    const owner = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
-    const verified = await owner.auth.verifyOtp({ type: 'magiclink', token_hash: link.data.properties.hashed_token });
+    const outsiderEmail = `invite-outsider-${randomUUID()}@example.test`;
+    const link = await admin.auth.admin.generateLink({ type: 'signup', email: outsiderEmail, password: 'Local-Invite-Test-Passw0rd!' });
+    if (link.error) throw link.error;
+    users.push(link.data.user.id);
+    const outsider = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+    const verified = await outsider.auth.verifyOtp({ type: 'signup', token_hash: link.data.properties.hashed_token });
     expect(verified.error).toBeNull();
-    const project = await owner.from('organizations').select('name').eq('id', otherProjectId).is('archived_at', null).maybeSingle();
+    const project = await outsider.from('organizations').select('name').eq('id', projectId).is('archived_at', null).maybeSingle();
     expect(project.error).toBeNull();
     expect(project.data).toBeNull();
-    mocks.client.mockResolvedValueOnce(owner);
-    await expect(selectProjectAction(selection(otherProjectId))).rejects.toThrow('access');
+    mocks.client.mockResolvedValueOnce(outsider);
+    await expect(selectProjectAction(selection(projectId))).rejects.toThrow('access');
     expect(mocks.setCookie).not.toHaveBeenCalled();
+  });
+
+  it('allows the invitee to create an organization later', async () => {
+    const form = new FormData();
+    form.set('name', 'Independent workspace');
+    await expect(createOrganizationAction({}, form)).rejects.toThrow('redirect:/onboarding');
+    expect(await listProjectAccess(invitedId)).toMatchObject([
+      { id: projectId, role: 'viewer' },
+      { name: 'General', organizationName: 'Independent workspace', role: 'owner' },
+    ]);
   });
 });
