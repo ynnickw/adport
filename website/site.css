@@ -371,10 +371,17 @@ button { font: inherit; color: inherit; }
 /* Featured-on directory badges. Append <li> entries in the HTML block; keep this height in the 32–54px range. */
 .featured-on { display: flex; flex: 1 0 100%; flex-direction: column; align-items: flex-start; align-self: stretch; gap: 0.55rem; width: 100%; margin-top: 0.15rem; padding-top: 1.05rem; border-top: 1px solid var(--rule); }
 .featured-on-label { margin: 0; color: var(--dim); font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.08em; line-height: 1; text-transform: uppercase; }
-.featured-on-list { display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem 0.85rem; margin: 0; padding: 0; list-style: none; }
+.featured-on-list { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem 0.55rem; margin: 0; padding: 0; list-style: none; }
 .featured-on-list > li { display: flex; align-items: center; margin: 0; padding: 0; }
 .featured-on-list > li.featured-on-stack { flex-direction: column; gap: 0.2rem; }
 .featured-on-list img { display: block; width: auto; height: 40px; border: 0; }
+.featured-on-pill { display: inline-flex; align-items: center; gap: 0.4rem; height: 40px; padding: 0 0.6rem 0 0.35rem; border: 1px solid var(--rule); border-radius: 0.55rem; background: #fff; color: var(--ink); line-height: 1.05; }
+.featured-on-list .featured-on-pill img { width: 1.55rem; height: 1.55rem; }
+.featured-on-pill-copy { display: flex; flex-direction: column; min-width: 0; }
+.featured-on-pill-copy span { color: var(--muted); font-size: 0.5625rem; font-weight: 650; letter-spacing: 0.01em; }
+.featured-on-pill-copy strong { color: var(--ink); font-size: 0.6875rem; font-weight: 750; letter-spacing: -0.01em; }
+.featured-on-mark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 1.35rem; height: 1.35rem; border-radius: 0.35rem; background: #c6f94e; }
+.featured-on-mark svg { display: block; width: 0.8rem; height: 0.8rem; }
 .featured-on-caption { color: var(--dim); font-size: 0.625rem; font-weight: 650; letter-spacing: 0.02em; line-height: 1; text-decoration: none; }
 .featured-on-text { color: var(--muted); font-size: 0.8125rem; line-height: 1.2; text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 0.18em; }
 .site-footer a.featured-on-text, .legal-footer a.featured-on-text { text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 0.18em; }
