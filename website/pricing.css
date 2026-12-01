@@ -94,7 +94,7 @@
 .provider-stack-card .provider-tooltip::before { display: none; }
 .pricing-features .provider-tooltip li { align-items: center; gap: .5rem; font-size: .75rem; line-height: 1.4; }
 .comparison-check { display: inline-grid; flex: none; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--go-wash); color: var(--go); }
-.comparison-check svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.comparison-check svg { width: .9rem; height: .9rem; fill: currentColor; }
 .comparison-no { background: #f1f1f3; color: #a3a3a8; }
 .pricing-free { display: flex; align-items: center; justify-content: space-between; gap: 2rem; margin-top: 1.5rem; padding: 1.6rem 1.75rem; border: 1px solid var(--rule); border-radius: 1.2rem; background: var(--raised); }
 .pricing-free-label { display: inline-block; margin-bottom: .5rem; padding: .2rem .6rem; border-radius: 999px; background: var(--go-wash); color: var(--go); font-size: .6875rem; font-weight: 750; }
@@ -107,7 +107,7 @@
 .pricing-next { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 1rem 2rem; margin-top: 1.75rem; }
 .pricing-next a { color: var(--ink); font-size: .875rem; font-weight: 650; text-decoration-color: var(--rule-strong); text-underline-offset: .25rem; }
 .pricing-next a:hover { text-decoration-color: var(--signal); }
-.pricing-compare-link span { display: inline-block; margin-left: .3rem; }
+.pricing-compare-link svg { margin-left: .15rem; }
 .pricing-shared-note { max-width: 51rem; margin: 1.5rem auto 0; color: var(--muted); font-size: .8125rem; line-height: 1.8; text-align: center; }
 
 /* A real feature table; headers stay with the comparison while scrolling. */

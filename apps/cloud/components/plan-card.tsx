@@ -1,3 +1,4 @@
+import { PiCheckBold } from 'react-icons/pi';
 import catalog from '@/lib/cloud/plan-catalog.json';
 import type { UpgradePlanId } from '@/lib/cloud/plan-limit';
 import { PricingAgentMarks, PricingProviderStack } from './pricing-integrations';
@@ -9,7 +10,7 @@ const COPY = {
   enterprise: ['For your organization', 'More room for your accounts, team, and audit history.'],
 };
 
-function Check() { return <span className="comparison-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6" /></svg></span>; }
+function Check() { return <span className="comparison-check" aria-hidden="true"><PiCheckBold /></span>; }
 
 export function PlanCard({ planId, interval = 'monthly', badge, featured = false, action, note, compact = false }: {
   planId: UpgradePlanId; interval?: 'monthly' | 'annual'; badge?: string; featured?: boolean;

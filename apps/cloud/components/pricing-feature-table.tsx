@@ -1,3 +1,4 @@
+import { PiCheckBold, PiXBold } from 'react-icons/pi';
 import catalog from '@/lib/cloud/plan-catalog.json';
 import type { PlanDefinition } from '@/lib/cloud/plans';
 import { CLOUD_PROVIDERS } from '@/lib/cloud/types';
@@ -14,7 +15,7 @@ const GROUPS: Array<{ name: string; theme: string; rows: Array<[string, (plan: O
   { name: 'Ad operations', theme: 'operations', rows: [['Read-only tools & account reports', () => true], ['Preview and apply ad changes', plan => plan.writeAccess], ['Budget caps & protected accounts for writes', plan => plan.writeAccess], ['Campaign creation, paused by policy', plan => plan.writeAccess]] },
   { name: 'Audit & collaboration', theme: 'collaboration', rows: [['Audit history', plan => `${plan.maxRetentionDays} days`], ['Roles & project permissions', () => true], ['Read-only access without ad changes', () => true]] },
 ];
-function Included({ value }: { value: boolean }) { return <span className={`comparison-check${value ? '' : ' comparison-no'}`} role="img" aria-label={value ? 'Included' : 'Not included'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={value ? 'm5 12 4 4L19 6' : 'm7 7 10 10M17 7 7 17'} /></svg></span>; }
+function Included({ value }: { value: boolean }) { return <span className={`comparison-check${value ? '' : ' comparison-no'}`} role="img" aria-label={value ? 'Included' : 'Not included'}>{value ? <PiCheckBold aria-hidden="true" /> : <PiXBold aria-hidden="true" />}</span>; }
 
 export function PricingFeatureTable({ idPrefix, interval, actions }: { idPrefix: string; interval: 'monthly' | 'annual'; actions: Partial<Record<typeof PLAN_IDS[number], React.ReactNode>> }) {
   return <section className="pricing-comparison" id={`${idPrefix}-compare-plans`} aria-labelledby={`${idPrefix}-compare-title`}>

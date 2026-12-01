@@ -1,3 +1,4 @@
+import { phosphor } from './phosphor-icons.mjs';
 import { withSupport } from './website-support.mjs';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -34,7 +35,7 @@ const href = provider => `/providers/${provider.slug}`;
 const code = text => `<pre><code>${escape(text)}</code></pre>`;
 const copy = (text, label) => `<button class="text-action copy-chip" type="button" data-copy-command="${escape(text)}"><span class="copy-label" aria-live="polite">${escape(label)}</span></button>`;
 const cmd = (text, label = 'Copy') => `<div class="cmd${text.includes('\n') ? ' cmd-block' : ''}">${text.includes('\n') ? code(text) : `<code>${escape(text)}</code>`}${copy(text, label)}</div>`;
-const setupLink = (url, label) => `<a class="text-link" href="${escape(url)}">${escape(label)} ↗</a>`;
+const setupLink = (url, label) => `<a class="text-link" href="${escape(url)}">${escape(label)} ${phosphor('arrow-up-right')}</a>`;
 function agentPanel(agent, context, home) {
   const isCursor = agent.id === 'cursor';
   const open = isCursor ? setupLink(cursorInstallUrl(mcpBaseUrl), 'Add to Cursor') : agent.open ? setupLink(agent.open.href, agent.open.label) : '';

@@ -1,3 +1,4 @@
+import { phosphor } from './phosphor.js';
 import { MEDIA_PREPARATION_TOOLS, MEDIA_UPLOAD_TOOLS } from '@adport/core';
 
 export const WORKFLOW_UI_STYLES = String.raw`
@@ -51,7 +52,7 @@ export const WORKFLOW_UI = String.raw`
 
     function workflowHeader(labels,sorted=-1) {
       return '<thead role="rowgroup"><tr role="row">'+labels.map((label,i)=>
-        '<th role="columnheader" scope="col"'+(i===sorted?' aria-sort="descending"':'')+'>'+esc(label)+'</th>').join('')+'</tr></thead>';
+        '<th role="columnheader" scope="col"'+(i===sorted?' aria-sort="descending"':'')+'>'+esc(label)+(i===sorted?'${phosphor('arrow-down','sort-icon')}':'')+'</th>').join('')+'</tr></thead>';
     }
 
     function workflowCell(label,html,heading=false) {
@@ -76,7 +77,7 @@ export const WORKFLOW_UI = String.raw`
     }
 
     function workflowLink(url,label,attribute='') {
-      return url?'<p class="operation-note"><a class="workflow-link" '+attribute+' href="'+esc(url)+'" target="_blank" rel="noreferrer noopener">'+esc(label)+'</a></p>':'';
+      return url?'<p class="operation-note"><a class="workflow-link" '+attribute+' href="'+esc(url)+'" target="_blank" rel="noreferrer noopener">'+esc(label)+' ${phosphor('arrow-up-right')}</a></p>':'';
     }
 
     function workflowList(body,label) {
@@ -107,7 +108,7 @@ export const WORKFLOW_UI = String.raw`
       const total=(data.truncated?tools.length+' of '+matches:matches)+' matching '+(matches===1?'tool':'tools');
       const platformDetails=coverage.length?'<details><summary>Selected platforms</summary>'+workflowFields(coverage.map(platform=>[providerName(platform.id,meta.providerNames),platform.connected===true?'Connected':platform.connected===false?'Connection required':'Status unavailable']))+'</details>':'';
       app.innerHTML=chrome(operationHeader('Tool availability','')+(rows?workflowList(rows,'Matching tools'):workflowEmpty('No matching tools were returned.'))+
-        workflowLink(access,'Manage tool access ↗')+workflowNote(data.profile?'Connection profile · '+workflowLabel(data.profile):'')+platformDetails+workflowDetails(data),total);
+        workflowLink(access,'Manage tool access')+workflowNote(data.profile?'Connection profile · '+workflowLabel(data.profile):'')+platformDetails+workflowDetails(data),total);
     }
 
     function measurementTable(data,tool) {
@@ -228,7 +229,7 @@ export const WORKFLOW_UI = String.raw`
       let report='';
       if(tool==='reddit_catalog_import_report') {
         const expires=workflowDate(data.expires_at),href=data.report_available===true&&expires&&Date.parse(expires)>Date.now()?workflowUrl(data.download_url):null;
-        report=href?workflowLink(href,'Download native report ↗','data-catalog-download')+workflowNote('Expires '+expires):workflowNote('The native report is unavailable or expired.');
+        report=href?workflowLink(href,'Download native report','data-catalog-download')+workflowNote('Expires '+expires):workflowNote('The native report is unavailable or expired.');
       }
       const items=rows.map(item=>{
         const detail=item.message??item.error?.message??item.error??item.reason;

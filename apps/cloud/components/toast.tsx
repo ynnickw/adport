@@ -1,5 +1,6 @@
 'use client';
 
+import { PiCheckBold, PiInfoBold, PiX } from 'react-icons/pi';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from './controls';
@@ -44,9 +45,9 @@ function ToastItem({ toast, dismiss }: { toast: Toast; dismiss(id: number): void
   }, [dismiss, focused, hovered, toast.id]);
   return <div className="toast-item" data-tone={toast.tone} onPointerEnter={event => { if (event.pointerType === 'mouse') setHovered(true); }}
     onPointerLeave={() => setHovered(false)} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}>
-    <span className="toast-icon" aria-hidden="true">{toast.tone === 'success' ? '✓' : 'i'}</span>
+    <span className="toast-icon" aria-hidden="true">{toast.tone === 'success' ? <PiCheckBold /> : <PiInfoBold />}</span>
     <span>{toast.message}</span>
-    <Button type="button" className="icon-button" aria-label="Dismiss notification" onClick={() => dismiss(toast.id)}>×</Button>
+    <Button type="button" className="icon-button" aria-label="Dismiss notification" onClick={() => dismiss(toast.id)}><PiX aria-hidden="true" /></Button>
   </div>;
 }
 

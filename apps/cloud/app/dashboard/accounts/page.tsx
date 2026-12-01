@@ -1,3 +1,4 @@
+import { PiArrowLeft } from 'react-icons/pi';
 import { DashboardLink as Link } from '@/components/dashboard-navigation';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
@@ -45,7 +46,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
   const selection = canManage && selectionId.success ? await getAccountSelection({ ...tenant, scopes: [] }, selectionId.data) : undefined;
   if (selection && !usesAdAccountSlot(selection.provider)) redirect('/dashboard/analytics?selection_id=' + selection.id);
   if (selection) return <main className="page">
-    <div className="selection-back-row"><Link className="selection-back" href="/dashboard/accounts">← Accounts</Link><SupportLauncher className="support-inline" /></div>
+    <div className="selection-back-row"><Link className="selection-back" href="/dashboard/accounts"><PiArrowLeft aria-hidden="true" />Accounts</Link><SupportLauncher className="support-inline" /></div>
     <PageHeader title={`Add ${providerLabel(selection.provider)} accounts`} showDescription description={`Project: ${tenant.organizationName}`} />
     <ProviderAccountPicker organizationId={tenant.organizationId} selectionId={selection.id} provider={selection.provider}
       accounts={selection.accounts} pages={selection.pages} backHref="/dashboard/accounts" nextPath={'/dashboard/accounts?select_provider=' + selection.provider}

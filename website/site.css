@@ -243,6 +243,7 @@ button { font: inherit; color: inherit; }
 .primary-action:active { transform: scale(0.97); }
 .text-action { display: inline-flex; align-items: center; gap: 0.45rem; padding: 0; border: 0; background: none; color: var(--ink-soft); font-size: 0.9375rem; font-weight: 650; text-decoration: none; cursor: pointer; }
 .text-action:hover { color: var(--ink); }
+.ph { display: inline-block; width: 1em; height: 1em; flex: none; fill: currentColor; vertical-align: -0.125em; }
 .text-link { display: inline-block; color: var(--ink); font-weight: 650; text-decoration: underline; text-decoration-color: var(--signal); text-decoration-thickness: 1.5px; text-underline-offset: 0.3em; }
 .text-link:hover { text-decoration-thickness: 3px; }
 

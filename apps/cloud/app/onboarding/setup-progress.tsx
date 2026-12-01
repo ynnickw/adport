@@ -1,3 +1,5 @@
+import { PiCheckBold } from 'react-icons/pi';
+
 export const SETUP_STEPS = [
   { id: 'workspace', label: 'Workspace' },
   { id: 'connect', label: 'Platform' },
@@ -12,7 +14,7 @@ export function SetupProgress({ step, completed }: { step: SetupStep; completed:
   const steps = showWorkspace ? SETUP_STEPS : SETUP_STEPS.slice(1);
   return <ol className="setup-progress" aria-label="Project setup progress" data-workspace={showWorkspace || undefined}>
     {steps.map(({ id, label }, index) => <li key={id} aria-current={step === id ? 'step' : undefined} data-complete={completed[id]}>
-      <span className="setup-progress-number" aria-hidden="true">{step !== id && completed[id] ? '✓' : index + 1}</span>
+      <span className="setup-progress-number" aria-hidden="true">{step !== id && completed[id] ? <PiCheckBold /> : index + 1}</span>
       <span>{label}{completed[id] ? <span className="sr-only"> complete</span> : null}</span>
     </li>)}
   </ol>;
