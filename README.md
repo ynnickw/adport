@@ -15,9 +15,9 @@
 
 ## See Adport in action
 
-[![Play the Adport demo showing one MCP server and CLI for your ad accounts](website/media/adport-demo-poster.jpg)](https://adport.dev/#video)
+[![Watch the Adport demo on YouTube](website/media/adport-demo-poster.jpg)](https://www.youtube.com/watch?v=o7HQEG8k_NY)
 
-[Watch the 23-second demo](https://adport.dev/#video)
+[Watch on YouTube](https://www.youtube.com/watch?v=o7HQEG8k_NY) · [Watch on adport.dev](https://adport.dev/#video)
 
 ## What you can do
 
