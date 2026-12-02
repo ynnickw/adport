@@ -68,7 +68,7 @@ export async function GET(request: Request, { params }: RouteContext<'/api/oauth
     // The optional scope is bound to the consumed encrypted transaction, never callback parameters.
     if (provider === 'gravity' && (url.searchParams.getAll('iss').length !== 1 || url.searchParams.get('iss') !== 'https://platform.trygravity.ai')) throw new Error('Unexpected Gravity authorization issuer.');
     const previous = await getConnectionRevision(principal.organizationId, provider);
-    const exchangeAdapter = oauthAdapter(provider, { gravityAccess: transaction.gravityAccess, matomoApplication: transaction.matomoApplication, googleDataManager: transaction.googleDataManager === true, redditConversions: transaction.redditConversions === true, pinterestPinManagement: transaction.pinterestPinManagement === true, pinterestSecretPins: transaction.pinterestSecretPins === true, pinterestCatalogManagement: transaction.pinterestCatalogManagement === true });
+    const exchangeAdapter = oauthAdapter(provider, { gravityAccess: transaction.gravityAccess, matomoApplication: transaction.matomoApplication, posthogRegion: transaction.posthogRegion, googleDataManager: transaction.googleDataManager === true, redditConversions: transaction.redditConversions === true, pinterestPinManagement: transaction.pinterestPinManagement === true, pinterestSecretPins: transaction.pinterestSecretPins === true, pinterestCatalogManagement: transaction.pinterestCatalogManagement === true });
     const credential = await exchangeAdapter.exchange({ code: code!, verifier: transaction.verifier, state });
     const selectionId = randomUUID();
     try {

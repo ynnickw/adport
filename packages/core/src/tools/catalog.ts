@@ -1,7 +1,7 @@
 import type { AnyToolDefinition } from './registry.js';
 import { fullCampaignReplacement, standardCampaignReplacement } from './campaign-mappings.js';
 
-export const ANALYTICS_PROVIDERS = ['ga4', 'matomo'] as const;
+export const ANALYTICS_PROVIDERS = ['ga4', 'matomo', 'posthog'] as const;
 export const TOOL_PROVIDERS = [...ANALYTICS_PROVIDERS, 'gsc', 'gtm', 'google', 'meta', 'tiktok', 'apple', 'microsoft', 'reddit', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x', 'openai', 'gravity', 'ebay'] as const;
 export function isAnalyticsProvider(id: string): id is typeof ANALYTICS_PROVIDERS[number] {
   return ANALYTICS_PROVIDERS.some(provider => provider === id);

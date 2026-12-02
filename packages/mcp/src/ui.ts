@@ -47,6 +47,7 @@ const providerNames: Record<string, string> = {
   ga4: 'Google Analytics 4',
   gsc: 'Google Search Console',
   matomo: 'Matomo',
+  posthog: 'PostHog',
   gtm: 'Google Tag Manager',
   google: 'Google Ads',
   meta: 'Meta Ads',
