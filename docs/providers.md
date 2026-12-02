@@ -10,6 +10,7 @@ New: [OpenAI Ads](./providers/openai.md) (ads in ChatGPT), connected with an Adv
 
 New: [Gravity](./providers/gravity.md) (ads in AI assistants), connected with an advertiser API key.
 New: [Matomo](./providers/matomo.md), a read-only web analytics source for Matomo Cloud and self-hosted instances, connected with an auth token.
+New: [Plausible](./providers/plausible.md), a read-only web analytics source for Plausible Cloud (Business plan) and self-hosted instances, connected with a Stats API key.
 
 For a source checkout, replace `adport` below with `node packages/cli/dist/index.js` after `pnpm build`.
 
@@ -34,7 +35,7 @@ Use `adport connect gtm` with your own Google Desktop OAuth client after enablin
 
 ## Analytics sources
 
-Google Analytics 4 and Search Console are covered in the [analytics guide](./providers/google-analytics.md). Connect Matomo under Analytics & tracking in Adport Cloud or run `adport connect matomo` locally. See the [Matomo guide](./providers/matomo.md). Analytics sources are read-only.
+Google Analytics 4 and Search Console are covered in the [analytics guide](./providers/google-analytics.md). Connect Matomo under Analytics & tracking in Adport Cloud or run `adport connect matomo` locally. See the [Matomo guide](./providers/matomo.md). Connect Plausible the same way or run `adport connect plausible`. See the [Plausible guide](./providers/plausible.md). Analytics sources are read-only.
 
 ## Google Ads
 

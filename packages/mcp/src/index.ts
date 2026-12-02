@@ -38,6 +38,7 @@ import { createXModule } from '@adport/provider-x';
 import { createOpenAIModule } from '@adport/provider-openai';
 import { createGravityModule } from '@adport/provider-gravity';
 import { createMatomoModule } from '@adport/provider-matomo';
+import { createPlausibleModule } from '@adport/provider-plausible';
 import packageJson from '../package.json';
 import {
   ADPORT_SUMMARY_UI_URI,
@@ -85,7 +86,7 @@ export async function assembleRuntime(options: AssembleRuntimeOptions = {}): Pro
   }
   const store = new CredentialStore();
   const modules: ProviderModule[] = [];
-  for (const factory of [createGa4Module, createGscModule, createGtmModule, createGoogleModule, createMetaModule, createTikTokModule, createAppleModule, createMicrosoftModule, createRedditModule, createSnapchatModule, createSpotifyModule, createPinterestModule, createLinkedInModule, createXModule, createOpenAIModule, createMatomoModule, createGravityModule]) {
+  for (const factory of [createGa4Module, createGscModule, createGtmModule, createGoogleModule, createMetaModule, createTikTokModule, createAppleModule, createMicrosoftModule, createRedditModule, createSnapchatModule, createSpotifyModule, createPinterestModule, createLinkedInModule, createXModule, createOpenAIModule, createMatomoModule, createPlausibleModule, createGravityModule]) {
     const module = await factory(store);
     if (module) modules.push(module);
   }

@@ -1,7 +1,7 @@
 import { MockProvider } from './fixtures/mock-provider.js';
 import { describe, expect, it, vi } from 'vitest';
 import { createContext, selectRuntimeCatalog, withProjectRouting, type AdProvider, type ToolProfile } from '../src/index.js';
-function website(id: 'ga4' | 'matomo') {
+function website(id: 'ga4' | 'matomo' | 'plausible') {
   const listGoals = vi.fn(async () => [{ id: '7', name: id + ' goal' }]);
   return { listGoals, module: { provider: Object.assign(new MockProvider() as AdProvider, {
     id, acquisitionAnalytics: { listGoals, acquisitionReport: vi.fn() },
@@ -45,5 +45,14 @@ describe('shared website tools', () => {
     for (const extra of [{ segment: 'visitorId==1' }, { method: 'Goals.addGoal' }, { metrics: ['users'] }, { end_date: '2026-10-01' }, { goal_ids: ['x', 'x'] }])
       await expect(runtime.registry.call('analytics_acquisition_report', { ...args, ...extra }, runtime.ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
     expect(ga4.module.provider.acquisitionAnalytics.acquisitionReport).not.toHaveBeenCalled();
+  });
+  it('routes Plausible site domains without reading a Matomo site that shares the selection', async () => {
+    const plausible = website('plausible'), matomo = website('matomo');
+    const runtime = await createContext({ providerModules: [plausible.module, matomo.module] });
+    const selected = selectRuntimeCatalog(runtime, { profile: 'reporting', providers: ['plausible'] });
+    expect(await selected.registry.call('analytics_goals', { provider: 'plausible', account_id: 'example.com' }, selected.ctx)).toMatchObject({ goals: [{ name: 'plausible goal' }] });
+    await expect(selected.registry.call('analytics_goals', { provider: 'matomo', account_id: 'example.com' }, selected.ctx)).rejects.toMatchObject({ code: 'NOT_CONNECTED' });
+    expect(plausible.listGoals).toHaveBeenCalledWith('example.com');
+    expect(matomo.listGoals).not.toHaveBeenCalled();
   });
 });

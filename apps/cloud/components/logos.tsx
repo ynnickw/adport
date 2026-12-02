@@ -1,5 +1,5 @@
 import { FaLinkedin } from 'react-icons/fa';
-import { SiMatomo, SiGoogleanalytics, SiGooglesearchconsole, SiGoogletagmanager, SiPinterest, SiSpotify, SiX } from 'react-icons/si';
+import { SiMatomo, SiPlausibleanalytics, SiGoogleanalytics, SiGooglesearchconsole, SiGoogletagmanager, SiPinterest, SiSpotify, SiX } from 'react-icons/si';
 import { RiOpenaiFill } from 'react-icons/ri';
 import { SnapchatLogo } from './snapchat-logo';
 
@@ -26,6 +26,8 @@ export function ProviderLogo({ name }: { name: string }) {
       return <RiOpenaiFill color="#111" aria-hidden="true" />;
     case 'matomo':
       return <SiMatomo color="#3152a0" aria-hidden="true" />;
+    case 'plausible':
+      return <SiPlausibleanalytics color="#5850ec" aria-hidden="true" />;
     case 'ga4':
       return <SiGoogleanalytics color="#e37400" aria-hidden="true" />;
     case 'gsc':

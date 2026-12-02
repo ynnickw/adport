@@ -31,6 +31,21 @@ it.each(['matomo', 'openai', 'gravity'] as const)('connects %s from onboarding a
     ...(provider === 'matomo' ? { url: 'https://analytics.example.test', token_auth: 'test-token' } : { api_key: 'test-token' }) });
 });
 
+it('connects Plausible Cloud with a Stats API key and an optional self-hosted URL', async () => {
+  const request = vi.fn().mockResolvedValue(Response.json({ redirect: '/account-selection?selection_id=fixture' }));
+  vi.stubGlobal('fetch', request);
+  const ui = render(<ProviderConnections organizationId="project" projectName="Example" canManage connections={[]}
+    oauthProviders={[{ id: 'plausible', available: true }]} returnTo="/dashboard/analytics" />);
+  fireEvent.click(ui.getByRole('button', { name: 'Connect Plausible Analytics' }));
+  expect(within(ui.getByRole('dialog')).queryByRole('combobox')).toBeNull();
+  expect((ui.getByLabelText('Self-hosted instance URL (optional)') as HTMLInputElement).required).toBe(false);
+  fireEvent.change(ui.getByLabelText('Stats API key'), { target: { value: 'test-key' } });
+  fireEvent.click(ui.getByRole('button', { name: 'Verify and choose sites' }));
+  await waitFor(() => expect(push).toHaveBeenCalledWith('/account-selection?selection_id=fixture'));
+  expect(request.mock.calls[0]?.[0]).toBe('/api/connections/plausible');
+  expect(JSON.parse(request.mock.calls[0]?.[1].body)).toEqual({ organization_id: 'project', return_to: '/dashboard/analytics', url: '', api_key: 'test-key' });
+});
+
 it('defaults Gravity to spend access and carries the chosen permissions into hosted sign-in', () => {
   const ui = render(<ProviderConnections organizationId="project" projectName="Example" canManage connections={[]}
     oauthProviders={[{ id: 'gravity', available: true }]} returnTo="/onboarding?resume=1" variant="onboarding" />);

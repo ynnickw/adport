@@ -15,6 +15,7 @@ import { refreshGravity } from './gravity-oauth';
 import { hostedAccessToken } from './hosted-grant';
 import { matomoTokens } from './matomo-oauth';
 import { createHostedMatomoProvider } from './matomo';
+import { createHostedPlausibleProvider } from './plausible';
 import { OpenAIAdsClient, OpenAIAdsProvider, openaiTools } from '@adport/provider-openai';
 import { RedditAdsClient, RedditAdsProvider, redditTools } from '@adport/provider-reddit';
 import { TikTokAdsProvider, TikTokClient, tiktokTools } from '@adport/provider-tiktok';
@@ -196,6 +197,9 @@ async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRun
         matomoTokens(grant, { grant_type: 'refresh_token', refresh_token: refreshToken })),
     } : grant);
     modules.push({ provider: scopeProvider(provider), tools: [] });
+  }
+  if (credentials.plausible) {
+    modules.push({ provider: scopeProvider(createHostedPlausibleProvider(credentials.plausible)), tools: [] });
   }
   if (credentials.gravity) {
     const grant = credentials.gravity;

@@ -85,3 +85,4 @@ export { CAMPAIGN_PROVIDERS, fullCampaignReplacement } from './tools/campaign-ma
 export { gscTools, gscReportSchema, searchConsoleSite, GA4_SCOPES, GSC_SCOPES, type GscReader, type GscReportInput } from './tools/analytics.js';
 export { analyticsTools, acquisitionInput, acquisitionRow, type AcquisitionAnalytics, type AnalyticsGoal, type AcquisitionQuery, type AcquisitionRow, type AcquisitionReport } from './tools/acquisition.js';
 export { matomoBaseUrl, normalizeMatomoUrl } from './credentials/matomo.js';
+export { plausibleBaseUrl, normalizePlausibleUrl, PLAUSIBLE_CLOUD_URL } from './credentials/plausible.js';

@@ -25,7 +25,7 @@ const formatDate = date => new Intl.DateTimeFormat('en-US', { dateStyle: 'long',
 const words = article => (article.intro + ' ' + article.sections.map(section => `${section.title} ${section.html.replace(/<[^>]*>/g, ' ')}`).join(' ')).trim().split(/\s+/).length;
 const minutes = article => Math.ceil(words(article) / 200);
 const brandImages = {
-  matomo: 'matomo.png', gravity: 'gravity.svg', duckduckgo: 'duckduckgo.png',
+  matomo: 'matomo.png', plausible: 'plausible.svg', gravity: 'gravity.svg', duckduckgo: 'duckduckgo.png',
   ga4: 'ga4.png', gsc: 'gsc.png',
 };
 const mark = id => {

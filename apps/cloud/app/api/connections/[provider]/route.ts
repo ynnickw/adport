@@ -4,6 +4,8 @@ import { OpenAIAdsClient, OpenAIAdsProvider } from '@adport/provider-openai';
 import { GravityClient, GravityProvider } from '@adport/provider-gravity';
 import { matomoBaseUrl } from '@adport/provider-matomo';
 import { createHostedMatomoProvider } from '@/lib/cloud/matomo';
+import { plausibleBaseUrl } from '@adport/provider-plausible';
+import { createHostedPlausibleProvider } from '@/lib/cloud/plausible';
 import { providerLabel } from '@/lib/cloud/providers';
 import { disconnectHostedConnection } from '@/lib/cloud/hosted-grant';
 import { sessionPrincipal } from '@/lib/cloud/auth';
@@ -24,12 +26,19 @@ const project = z.object({ organization_id: z.string().uuid(), return_to: z.stri
 const token = z.string().trim().min(1).max(4096);
 const advertiserConnection = project.extend({ api_key: token }).strict();
 const matomoConnection = project.extend({ url: matomoBaseUrl, token_auth: token }).strict();
+const plausibleConnection = project.extend({ url: plausibleBaseUrl, api_key: token }).strict();
+const analyticsSource = (provider: string) => provider === 'matomo' || provider === 'plausible';
 
 function parseConnection(provider: CredentialProvider, value: unknown) {
   if (provider === 'matomo') {
     const { url, token_auth, ...project } = matomoConnection.parse(value);
     const credential = { url, tokenAuth: token_auth };
     return { ...project, provider, credential, listAccounts: () => createHostedMatomoProvider(credential).listAccounts() };
+  }
+  if (provider === 'plausible') {
+    const { url, api_key, ...project } = plausibleConnection.parse(value);
+    const credential = { url, apiKey: api_key };
+    return { ...project, provider, credential, listAccounts: () => createHostedPlausibleProvider(credential).listAccounts() };
   }
   const { api_key, ...project } = advertiserConnection.parse(value);
   const credential = { apiKey: api_key };
@@ -52,7 +61,10 @@ export async function POST(request: Request, { params }: RouteContext<'/api/conn
   if (raw.length > 8192) return noStoreJson({ error: 'Connection request is too large.' }, 413);
   let input: ReturnType<typeof parseConnection>;
   try { input = parseConnection(provider, JSON.parse(raw)); }
-  catch { return noStoreJson({ error: provider === 'matomo' ? 'Supply a project, an HTTPS Matomo URL and an auth token.' : 'Supply a project and an Advertiser API key.' }, 400); }
+  catch {
+    return noStoreJson({ error: provider === 'matomo' ? 'Supply a project, an HTTPS Matomo URL and an auth token.'
+      : provider === 'plausible' ? 'Supply a project, a Stats API key and, for a self-hosted instance, its HTTPS URL.' : 'Supply a project and an Advertiser API key.' }, 400);
+  }
   try {
     const principal = await sessionPrincipal(input.organization_id);
     if (!['owner', 'admin'].includes(principal.role ?? '')) return noStoreJson({ error: 'Owner or admin access is required.' }, 403);
@@ -60,15 +72,17 @@ export async function POST(request: Request, { params }: RouteContext<'/api/conn
     const previous = await getConnectionRevision(principal.organizationId, provider);
     const accounts = await input.listAccounts();
     if (provider === 'matomo' && !accounts.length) return noStoreJson({ error: 'This token has view access to no Matomo sites.' }, 422);
+    if (provider === 'plausible' && !accounts.length) return noStoreJson({ error: 'This key’s team has no Plausible sites.' }, 422);
     const selectionId = randomUUID();
     await stageAccountSelection({ principal, id: selectionId, provider, accounts, previous,
       grant: { credential: input.credential, scopes: [] },
-      returnPath: input.return_to ?? (provider === 'matomo' ? '/dashboard/analytics' : '/dashboard/connections') });
+      returnPath: input.return_to ?? (analyticsSource(provider) ? '/dashboard/analytics' : '/dashboard/connections') });
     await recordAudit(principal, { event: 'connected', provider, tool: 'credential_connect', accountId: '*', summary: `Verified ${providerLabel(provider)} credentials; account selection required` });
     return noStoreJson({ redirect: `/account-selection?selection_id=${selectionId}` });
   } catch (error) {
     if (error instanceof HttpError && (error.status === 401 || error.status === 403)) return noStoreJson({ error: error.message }, error.status);
-    return noStoreJson({ error: provider === 'matomo' ? 'Matomo connection failed. Check the public HTTPS instance URL and the token’s site view access.' : `${providerLabel(provider)} connection failed. Verify the Advertiser API key and your project access, then retry.` }, 502);
+    return noStoreJson({ error: provider === 'matomo' ? 'Matomo connection failed. Check the public HTTPS instance URL and the token’s site view access.'
+      : provider === 'plausible' ? 'Plausible connection failed. Check the Stats API key, the team’s Business plan and, for a self-hosted instance, its public HTTPS URL.' : `${providerLabel(provider)} connection failed. Verify the Advertiser API key and your project access, then retry.` }, 502);
   }
 }
 
