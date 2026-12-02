@@ -25,7 +25,7 @@ describe('optional policy settings', () => {
     draft.budgetChangeEnabled = false;
     draft.dailyBudgetEnabled = false;
     const input = policySettingsInput(draft);
-    expect(input.policy).toEqual({ ...DEFAULT_POLICY, max_budget_delta_pct: null, max_daily_budget_micros: null, protected_accounts: ['absent', 'google-1'] });
+    expect(input.policy).toEqual({ ...DEFAULT_POLICY, require_dashboard_approval: false, max_budget_delta_pct: null, max_daily_budget_micros: null, protected_accounts: ['absent', 'google-1'] });
     expect(policySchema.safeParse(input.policy).success).toBe(true);
     draft.budgetChangeEnabled = true;
     draft.dailyBudgetEnabled = true;
@@ -88,11 +88,12 @@ describe('optional policy settings', () => {
     fireEvent.change(dialog.getByRole('textbox', { name: 'Other account IDs' }), { target: { value: 'unlisted' } });
     fireEvent.click(dialog.getByRole('button', { name: 'Done' }));
     expect(screen.getByText('3 selected')).toBeTruthy();
+    fireEvent.click(screen.getByRole('switch', { name: 'Require approval in Adport' }));
     expect(fetch).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Save policy' }));
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
     expect(JSON.parse(fetch.mock.calls[0]![1].body)).toMatchObject({
-      organizationId: 'project', policy: { protected_accounts: ['editable', 'readonly', 'unlisted'], require_validation: true },
+      organizationId: 'project', policy: { protected_accounts: ['editable', 'readonly', 'unlisted'], require_validation: true, require_dashboard_approval: true },
     });
   });
 });

@@ -51,6 +51,8 @@ export interface TenantRuntimeOptions {
   enforceAccountScope?: boolean;
   surface?: 'dashboard' | 'mcp' | 'api';
   catalog?: ToolSelection;
+  /** Set only after the approval action verifies the project browser session. */
+  dashboardOperationId?: string;
   /** Only the routed discovery runtime uses the union of accessible projects. */
   discoveryProjectIds?: readonly string[];
 }
@@ -223,7 +225,12 @@ async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRun
     const provider = new RedditAdsProvider(client, media, new PostgresRedditCatalogAccessStore(principal, enabledAccountIds.reddit ?? new Set()));
     modules.push({ provider: scopeProvider(provider), tools: redditTools(provider) });
   }
-  const engine = new PolicyEngine(policy, new PostgresPendingStore(principal), new PostgresAuditStore(principal));
+  const dashboardUrl = (id: string) => new URL(
+    `/approvals/${id}?` + new URLSearchParams({ projectId: principal.organizationId }),
+    env().ADPORT_CLOUD_BASE_URL,
+  ).href;
+  const engine = new PolicyEngine(policy, new PostgresPendingStore(principal, options.dashboardOperationId),
+    new PostgresAuditStore(principal), { dashboardUrl, dashboardOperationId: options.dashboardOperationId });
   const authorizeAccounts = createAccountScopeAuthorizer(enabledAccountIds);
   const connected = new Set(modules.map(module => module.provider.id));
   const discoveryProjects = options.discoveryProjectIds ?? [principal.organizationId];

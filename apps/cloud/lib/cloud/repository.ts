@@ -11,7 +11,7 @@ import type {
   PendingOperation,
   Policy,
 } from '@adport/core';
-import { policySchema } from '@adport/core';
+import { AdportError, hashOperation, policySchema, requiresDashboardApproval } from '@adport/core';
 import { db } from '@/lib/db';
 import { decryptSecret, digestApiKey, digestState, encryptSecret } from '@/lib/crypto';
 import { openPendingOperation, sealPendingOperation } from './pending-operation';
@@ -422,7 +422,7 @@ export async function enforceRateLimit(subject: string, limit = 120, windowSecon
 }
 
 export class PostgresPendingStore {
-  constructor(private readonly principal: TenantPrincipal) {}
+  constructor(private readonly principal: TenantPrincipal, private readonly dashboardOperationId?: string) {}
 
   async put(operation: PendingOperation): Promise<void> {
     await db()`
@@ -472,10 +472,24 @@ export class PostgresPendingStore {
 
   async consume(id: string, expectedHash: string): Promise<boolean> {
     return db().begin(async sql => {
-      const selected = await sql`select id from public.pending_operations
+      // Serialize claims with changes to the project policy. A request already
+      // revalidating at the provider must still honor a newly enabled rule.
+      const [settings] = await sql<Array<{ policy: unknown }>>`
+        select policy from public.organization_settings where organization_id = ${this.principal.organizationId} for share`;
+      const [selected] = await sql<Array<{ operation: unknown }>>`select operation from public.pending_operations
         where id = ${id} and organization_id = ${this.principal.organizationId}
           and operation_hash = ${expectedHash} and consumed_at is null for update`;
-      if (!selected.length) return false;
+      if (!selected) return false;
+      const policy = policySchema.parse(settings?.policy ?? {});
+      if (policy.require_dashboard_approval || this.dashboardOperationId === id) {
+        const operation = openPendingOperation(this.principal.organizationId, id, selected.operation);
+        if (requiresDashboardApproval(policy, operation) && this.dashboardOperationId !== id) {
+          throw new AdportError('POLICY_VIOLATION', 'Approve this change in the Adport dashboard.');
+        }
+        if (this.dashboardOperationId === id && hashOperation(operation, policy) !== expectedHash) {
+          throw new AdportError('PENDING_MISMATCH', 'The project policy changed. Request a fresh preview.');
+        }
+      }
       // Check the deadline after acquiring the row lock, not before a wait.
       const rows = await sql`update public.pending_operations set consumed_at = clock_timestamp()
         where id = ${id} and organization_id = ${this.principal.organizationId}
@@ -790,19 +804,29 @@ export interface PendingOperationRow {
   createdAt: Date;
   expiresAt: Date;
   consumedAt: Date | null;
+  dashboardApproval?: 'ready' | 'stale';
 }
 
-export async function listPendingOperations(organizationId: string, limit = 50): Promise<PendingOperationRow[]> {
-  const rows = await db()<Array<Omit<PendingOperationRow, 'operation'> & { operation: unknown }>>`
+export async function listPendingOperations(organizationId: string, limit = 50, options?: { policy: Policy; pendingId?: string }): Promise<PendingOperationRow[]> {
+  const sql = db();
+  const rows = await sql<Array<Omit<PendingOperationRow, 'operation'> & { operation: unknown }>>`
     select id, provider, operation_hash, operation, preview, created_by, created_at, expires_at, consumed_at
     from public.pending_operations
     where organization_id = ${organizationId} and consumed_at is null and expires_at > now()
+      ${options?.pendingId ? sql`and id = ${options.pendingId}` : sql``}
     order by created_at desc
     limit ${limit}
   `;
+  const policy = options?.policy;
   return rows.map(row => {
     const operation = openPendingOperation(organizationId, row.id, row.operation);
-    return { ...row, operation: { tool: operation.tool, accountId: operation.accountId } };
+    return {
+      ...row,
+      operation: { tool: operation.tool, accountId: operation.accountId },
+      ...(policy && requiresDashboardApproval(policy, operation)
+        ? { dashboardApproval: row.operationHash === hashOperation(operation, policy) ? 'ready' : 'stale' }
+        : {}),
+    };
   });
 }
 

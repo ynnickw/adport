@@ -59,6 +59,16 @@ export const OPERATION_UI_SCRIPT = String.raw`
     }
     function operationOf(data,meta) { return meta?.tool==='recommendation_apply' && object(data.result)?data.result:data; }
     const pendingOf=result=>{const data=resultData(result);return operationOf(data,data._adport).pending_operation_id;};
+    function approvalLinkUrl(value,pending) {
+      if(typeof value!=='string' || typeof pending!=='string') return null;
+      try {
+        const url=new URL(value);
+        const local=url.protocol==='http:' && ['localhost','127.0.0.1','[::1]'].includes(url.hostname);
+        if(url.username || url.password || url.protocol!=='https:' && !local) return null;
+        if(url.pathname==='/approvals/'+encodeURIComponent(pending) || url.pathname==='/dashboard/approvals') return url.href;
+      } catch {}
+      return null;
+    }
     function operationHeader(title,subject,provider) {
       return '<div class="operation-heading">'+(provider?logo(provider):'')+'<div><h2>'+esc(title)+'</h2>'+(subject?'<p>'+esc(subject)+'</p>':'')+'</div></div>';
     }
@@ -93,6 +103,19 @@ export const OPERATION_UI_SCRIPT = String.raw`
         if(pendingOf(state.result)===pending) render(state.result);
       }
     }
+    function operationTicketHeading(title,subject,provider,name,isPreview) {
+      const label=isPreview?'Change preview':'Change result';
+      const platform=provider?'<span class="operation-ticket-provider">'+logo(provider)+esc(name)+'</span>':'';
+      return '<header class="operation-ticket-head"><span class="operation-ticket-label"><i aria-hidden="true"></i>'+label+'</span>'+platform+'</header>'
+        +'<h2 class="operation-ticket-title">'+esc(title)+'</h2>'
+        +(subject?'<p class="operation-ticket-subject">'+esc(subject)+'</p>':'');
+    }
+    function operationExpiry(value,expires) {
+      const minutes=Math.max(1,Math.round((expires-Date.now())/60000));
+      const label=minutes<120?'in '+minutes+' '+(minutes===1?'minute':'minutes')
+        :new Intl.DateTimeFormat(state.host.locale,{month:'short',day:'numeric',hour:'numeric',minute:'numeric',timeZoneName:'short'}).format(expires);
+      return '<p class="operation-ticket-expiry">Expires <time datetime="'+esc(value)+'" title="'+esc(value)+'">'+esc(label)+'</time></p>';
+    }
     function renderOperation(raw,meta) {
       clearTimeout(expiryTimer);
       let data=operationOf(raw,meta), pending=data.pending_operation_id;
@@ -103,31 +126,79 @@ export const OPERATION_UI_SCRIPT = String.raw`
       const provider=providerSvg[review.provider]?review.provider:meta.provider || (providerSvg[String(meta.tool).split('_')[0]]?String(meta.tool).split('_')[0]:null);
       let title=review.title || human(String(meta.tool || 'Review change').replace(/^[a-z]+_/,'').replaceAll('_',' '));
       if (review.kind==='remove' && /permanent/i.test(preview.summary || '') && !/permanent/i.test(title)) title+=' permanently';
-      const subject=[review.subject || String(preview.summary || '').match(/"([^"]+)"/)?.[1],review.accountId || meta.accountId].filter(Boolean).join(' · ');
+      const accountId=review.accountId || meta.accountId;
+      const subject=[accountId?'Account '+accountId:'',review.subject || String(preview.summary || '').match(/"([^"]+)"/)?.[1]].filter(Boolean).join(' · ');
       const applied=data.applied===true && data.status==='applied';
       const accepted=applied && data.result?.details?.status==='ACCEPTED_FOR_PROCESSING' && data.result?.details?.processed===false;
       const warnings=applied?arr(data.result?.warnings).filter(value=>typeof value==='string'):[];
       const partial=['partial','partially_applied'].includes(data.status);
       const expires=Date.parse(data.expires_at), expired=Number.isFinite(expires) && expires<=Date.now();
+      const isPreview=data.status==='pending_validation' && data.applied===false && !attempt && !expired;
+      const dashboardRequired=typeof data.dashboard_approval_url==='string';
+      const dashboardUrl=approvalLinkUrl(data.dashboard_approval_url,pending);
+      const canOpenApproval=dashboardUrl && Number.isFinite(expires) && isPreview;
       const approval=meta.approval, bound=typeof pending==='string' && pending.length>0 && object(approval?.arguments) && typeof meta.tool==='string';
       const concrete=Array.isArray(review.fields) || arr(preview.fieldChanges).length || arr(preview.budgetDeltas).length || arr(preview.changes).some(change=>/^[+~-]\s/.test(String(change)) || /\{.+\}/.test(String(change)));
       const complete=typeof preview.summary==='string' && preview.summary.trim() && fields.length>0 && concrete;
-      const canApprove=!applied && !partial && !attempt && !expired && Number.isFinite(expires) && bound && complete && data.status==='pending_validation' && data.applied===false && meta.capabilities?.can_write!==false;
-      let phase=accepted?'Processing pending':applied?(warnings.length?'Applied with warnings':'Applied'):partial?'Partially applied':attempt?.phase==='applying'?'Applying…':attempt?.phase==='expired' || expired?'Expired':attempt?.phase==='blocked'?'Blocked':attempt?'Unconfirmed':canApprove?'':pending?'Review required':'Result';
-      const action=canApprove?'<button class="approve" data-approve="true" aria-label="Hold for 0.9 seconds to apply; release to cancel"><span>Hold to apply</span></button>':phase==='Applying…'?'<button class="approve" disabled><span>Applying…</span></button>':'<span class="operation-status" role="status">'+esc(phase)+'</span>';
+      const canApprove=!dashboardRequired && isPreview && Number.isFinite(expires) && bound && complete && meta.capabilities?.can_write!==false;
+      let phase=accepted?'Processing pending':applied?(warnings.length?'Applied with warnings':'Applied'):partial?'Partially applied':attempt?.phase==='applying'?'Applying…':attempt?.phase==='expired' || expired?'Expired':attempt?.phase==='blocked'?'Blocked':attempt?'Unconfirmed':dashboardRequired?'Dashboard approval required':canApprove?'':pending?'Review required':'Result';
+      const action=canOpenApproval?'<a class="approve approval-link" data-dashboard-approval href="'+esc(dashboardUrl)+'" target="_blank" rel="noopener noreferrer" aria-label="Review and approve in Adport (opens in browser)">Review &amp; approve</a>'
+        :canApprove?'<button class="approve" data-approve="true" aria-label="Hold for 0.9 seconds to apply; release to cancel"><span>Hold to apply</span></button>'
+        :phase==='Applying…'?'<button class="approve" disabled><span>Applying…</span></button>':'<span class="operation-status" role="status">'+esc(phase)+'</span>';
       const validation=preview.serverValidated===true?'Provider validated':preview.serverValidated===false?'Local preview; provider validation runs on apply':'Validation not reported';
-      const details='<details><summary>Details${phosphor('caret-down')}</summary><div class="operation-details"><p>'+esc(validation)+'</p>'+(!applied && data.expires_at?'<p>Expires '+esc(data.expires_at)+'</p>':'')+'<p>'+esc(preview.summary || 'No change details returned.')+'</p>'+fieldsHTML(fields)+arr(preview.changes).map(v=>'<p>'+esc(v)+'</p>').join('')+(data.result?'<pre>'+esc(JSON.stringify(data.result,null,2))+'</pre>':'')+(attempt?.reconciliation?'<p>Reconciliation</p><pre>'+esc(JSON.stringify(attempt.reconciliation,null,2))+'</pre>':'')+'<p>'+esc(meta.tool || '')+'</p></div></details>';
+      const details='<details><summary>Technical details${phosphor('caret-down')}</summary><div class="operation-details"><p>'+esc(validation)+'</p>'+(!applied && data.expires_at?'<p>Expires '+esc(data.expires_at)+'</p>':'')+'<p>'+esc(preview.summary || 'No change details returned.')+'</p>'+fieldsHTML(fields)+arr(preview.changes).map(v=>'<p>'+esc(v)+'</p>').join('')+(data.result?'<pre>'+esc(JSON.stringify(data.result,null,2))+'</pre>':'')+(attempt?.reconciliation?'<p>Reconciliation</p><pre>'+esc(JSON.stringify(attempt.reconciliation,null,2))+'</pre>':'')+'<p>'+esc(meta.tool || '')+'</p></div></details>';
       const notes=[...arr(review.notices),...arr(preview.notes),...arr(preview.changes).filter(v=>/^!/.test(String(v))).map(v=>String(v).replace(/^!\s*/,'')),...arr(preview.coercions),...warnings];
-      const message=attempt?.message || (accepted?'Accepted for processing. Processing is not confirmed.':expired?'Request a fresh preview before applying.':partial?'Check each result before retrying.':pending && !canApprove && !applied && !attempt?'Review the tool response in chat before applying.':review.kind==='update' && fields.length && fields.every(field=>!Object.hasOwn(field,'before'))?'Previous values unavailable':'');
+      const message=attempt?.message || (accepted?'Accepted for processing. Processing is not confirmed.':expired?'Request a fresh preview before applying.':partial?'Check each result before retrying.':dashboardRequired?'A signed-in project member must apply this change in Adport.':pending && !canApprove && !applied && !attempt?'Review the tool response in chat before applying.':review.kind==='update' && fields.length && fields.every(field=>!Object.hasOwn(field,'before'))?'Previous values unavailable':'');
       const recovery=attempt?.recovery?'<p class="operation-note"><a href="'+esc(attempt.recovery.dashboard_url)+'" target="_blank" rel="noopener noreferrer">Open analytics connections ${phosphor('arrow-up-right')}</a></p><p class="operation-note">After finishing account selection, refresh this preview. Refreshing never applies or publishes.</p><button data-refresh-preview="true" '+(attempt.refreshing?'disabled':'')+'>'+(attempt.refreshing?'Refreshing preview…':'Refresh preview')+'</button>':'';
-      const body=operationHeader(title,subject,provider)+(fields.length?fieldsHTML(fields.slice(0,6),true):'<p class="operation-note">No change details were returned.</p>')+(fields.length>6?'<p class="operation-note">'+(fields.length-6)+' more changes in Details</p>':'')+[...new Set(notes)].map(v=>'<p class="adjustment"'+(warnings.includes(v)?' role="alert"':'')+'>'+esc(v)+'</p>').join('')+receiptMarkup(data,false)+(message?'<p class="operation-note" role="status">'+esc(message)+'</p>':'')+recovery+'<div class="operation-footer">'+details+'<div class="operation-action">'+action+'</div></div>';
-      app.innerHTML=chrome(body,'');
+      const linkFeedback=canOpenApproval?'<p class="operation-note" data-approval-link-message role="status" hidden></p>':'';
+      const name=providerName(provider,meta.providerNames);
+      const checked=isPreview && preview.serverValidated===true
+        ?'<p class="operation-ticket-check">'+esc(name)+' validated the request in dry run</p>':'';
+      const visibleFields=fields.length?fieldsHTML(fields.slice(0,6),true):'<p class="operation-note">No change details were returned.</p>';
+      const extraFields=fields.length>6?'<p class="operation-note">'+(fields.length-6)+' more changes in Technical details</p>':'';
+      const notices=[...new Set(notes)].map(v=>'<p class="operation-ticket-notice"'+(warnings.includes(v)?' role="alert"':'')+'>'+esc(v)+'</p>').join('');
+      const feedback=message?'<p class="operation-note" role="status">'+esc(message)+'</p>':'';
+      const expiresLabel=isPreview && Number.isFinite(expires)?operationExpiry(data.expires_at,expires):'';
+      const body=operationTicketHeading(title,subject,provider,name,isPreview)
+        +'<div class="operation-ticket-body">'+visibleFields+extraFields+checked+notices+receiptMarkup(data,false)+feedback+linkFeedback+recovery+'</div>'
+        +'<footer class="operation-footer"><div class="operation-ticket-controls">'+expiresLabel+'<div class="operation-action">'+action+'</div></div>'+details+'</footer>';
+      app.innerHTML=chrome('<article class="operation-ticket">'+body+'</article>','');
       app.querySelectorAll('[data-refresh-preview]').forEach(button=>button.addEventListener('click',()=>refreshConnectionPreview(meta.tool,approval.arguments,pending)));
-      if (canApprove) {
+      if (canOpenApproval) {
+        const link=app.querySelector('[data-dashboard-approval]');
+        link?.addEventListener('click',event=>{
+          if(Date.now()>=expires) {event.preventDefault();render(state.result);return;}
+          openApprovalLink(event,link,dashboardUrl);
+        });
+      }
+      if (canApprove || canOpenApproval) {
         const source=state.result;
-        app.querySelectorAll('[data-approve]').forEach(button=>{cancelHold=bindHold(button,()=>{if(state.result===source) approve(meta.tool,approval.arguments,pending,expires);});});
+        if(canApprove) app.querySelectorAll('[data-approve]').forEach(button=>{cancelHold=bindHold(button,()=>{if(state.result===source) approve(meta.tool,approval.arguments,pending,expires);});});
         const updateExpiry=()=>{if(state.result===source && !attempts.has(pending)) {if(Date.now()>=expires) render(state.result);else expiryTimer=setTimeout(updateExpiry,Math.min(expires-Date.now()+5,2147483647));}};
         expiryTimer=setTimeout(updateExpiry,Math.min(expires-Date.now()+5,2147483647));
+      }
+    }
+    function openApprovalLink(event,link,url) {
+      if(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || link.dataset.hostFailed) return;
+      const message=app.querySelector('[data-approval-link-message]');
+      const failed=()=>{
+        link.dataset.hostFailed='true';
+        if(message) {
+          message.hidden=false;
+          message.textContent='If the link does not open, copy it and open it in your browser.';
+        }
+      };
+      if(state.hostCapabilities?.openLinks) {
+        event.preventDefault();
+        const requestId=id++;
+        const timer=setTimeout(()=>{pendingRequests.delete(requestId);failed();},5000);
+        pendingRequests.set(requestId,{timer,reject:failed,resolve:result=>{if(result?.isError) failed();}});
+        send({jsonrpc:'2.0',id:requestId,method:'ui/open-link',params:{url}});
+      } else if(typeof window.openai?.openExternal==='function') {
+        try {
+          Promise.resolve(window.openai.openExternal({href:url,redirectUrl:false})).catch(failed);
+          event.preventDefault();
+        } catch {}
       }
     }
     function bindHold(button,complete) {

@@ -79,16 +79,35 @@ it('shows open findings by severity and distinguishes a cleared queue from an em
   expect(screen.getByText('Done')).toBeTruthy();
 });
 
-it('keeps the soonest active approvals first and never gives the queue an Apply button', () => {
+it('keeps active approvals in expiry order and leaves assistant-only previews read-only', () => {
   const now = Date.now();
   function operation(id: string, delay: number): PendingOperationRow {
     return { id, provider: 'google', operationHash: '', operation: { tool: id, accountId: '123' },
       preview: { summary: id, changes: [], coercions: [], budgetDeltas: [], serverValidated: false },
       createdBy: null, createdAt: new Date(now), expiresAt: new Date(now + delay), consumedAt: null };
   }
-  render(<ApprovalQueue pending={[operation('Later', 50_000), operation('Expired', -10), operation('Soon', 30_000)]} />);
+  render(<ApprovalQueue projectId="project" dashboardRequired={false} canApprove={false}
+    pending={[operation('Later', 50_000), operation('Expired', -10), operation('Soon', 30_000)]} />);
   expect(screen.queryByRole('heading', { name: 'Expired' })).toBeNull();
   expect(within(screen.getAllByRole('article')[0]!).getByRole('heading', { name: 'Soon' })).toBeTruthy();
   expect(screen.getByRole('link', { name: 'View history' }).getAttribute('href')).toBe('/dashboard/audit');
-  expect(screen.queryByRole('button', { name: /Apply|Approve/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Hold to apply' })).toBeNull();
+});
+
+it('offers dashboard approval only to editors for a current proposal', async () => {
+  const fetch = vi.fn().mockResolvedValue(Response.json({ status: 'applied' }));
+  vi.stubGlobal('fetch', fetch);
+  const operation: PendingOperationRow = {
+    id: 'pending', provider: 'google', operationHash: '', operation: { tool: 'google_add_campaign_negative_keywords', accountId: '123' },
+    preview: { summary: 'Add campaign negative keywords', changes: ['Add [synthetic term] to campaign 42'], coercions: [], budgetDeltas: [], serverValidated: true },
+    createdBy: null, createdAt: new Date(), expiresAt: new Date(Date.now() + 60_000), consumedAt: null, dashboardApproval: 'ready',
+  };
+  const { rerender } = render(<ApprovalQueue projectId="project" dashboardRequired canApprove={false} pending={[operation]} />);
+  expect(screen.queryByRole('button', { name: 'Hold to apply' })).toBeNull();
+  rerender(<ToastProvider><ApprovalQueue projectId="project" dashboardRequired canApprove
+    pending={[{ ...operation, id: 'stale', dashboardApproval: 'stale' }, operation]} /></ToastProvider>);
+  expect(screen.getByText('Request a fresh preview to apply this change.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Hold to apply' }), { detail: 0 });
+  expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/approvals/pending?projectId=project', { method: 'POST' });
+  expect(await screen.findByText('Change applied.')).toBeTruthy();
 });

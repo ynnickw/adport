@@ -16,7 +16,7 @@ import { PLANNING_UI } from './planning-ui.js';
 import { READ_PAGE_UI } from './read-page-ui.js';
 import { REPORT_CHART_SCRIPT, REPORT_CHART_STYLES } from './report-chart-ui.js';
 
-export const ADPORT_UI_VERSION = 45;
+export const ADPORT_UI_VERSION = 46;
 export const ADPORT_UI_URI = `ui://adport/insight-card-v${ADPORT_UI_VERSION}.html`;
 export const ADPORT_SUMMARY_UI_URI = `ui://adport/summary-card-v${ADPORT_UI_VERSION}.html`;
 export const ADPORT_UI_DOMAIN = 'https://app.adport.dev';
@@ -220,6 +220,7 @@ export const ADPORT_UI_HTML = String.raw`<!doctype html>
     @media (hover:hover) { .approve:not(:disabled):hover { background:#f26100 } }
     .approve.holding::before { transform:scaleX(1); transition:transform .9s linear }
     .approve:focus-visible { outline:2px solid var(--orange); outline-offset:3px }
+    .approval-link { display:inline-flex; align-items:center; justify-content:center; text-decoration:none; touch-action:manipulation }
     @media (prefers-reduced-motion:reduce) { .approve.holding::before { transition:none } }
     details { border-top:1px solid var(--line); padding-top:10px; color:var(--muted); font-size:11px; line-height:1.5 }
     summary { cursor:pointer; width:fit-content; padding:3px 0 }
@@ -242,20 +243,42 @@ export const ADPORT_UI_HTML = String.raw`<!doctype html>
     .review-added { color:var(--green); background:color-mix(in srgb,var(--green) 10%,var(--paper)) }
     .review-removed { color:var(--red); background:color-mix(in srgb,var(--red) 10%,var(--paper)) }
     .operation-note { margin:10px 0; color:var(--muted); font-size:12px; line-height:1.5; overflow-wrap:anywhere }
-    .operation-footer { position:relative; border-top:1px solid var(--line); margin-top:21px; padding-top:14px; min-height:55px }
+    .operation-ticket { border:1px solid var(--line); border-radius:9px; background:var(--paper); box-shadow:0 1px 2px #0000000a,0 24px 48px -32px #00000038 }
+    .operation-ticket-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 16px; padding:17px 20px 0 }
+    .operation-ticket-label,.operation-ticket-provider { display:inline-flex; align-items:center; gap:7px; font-size:13px; font-weight:750 }
+    .operation-ticket-label i { width:9px; height:9px; border-radius:50%; background:var(--orange) }
+    .operation-ticket-provider .logo { width:26px; height:26px; padding:5px }
+    .operation-ticket-title { margin:13px 20px 0; font-size:16px; font-weight:760; line-height:1.35; overflow-wrap:anywhere }
+    .operation-ticket-subject { margin:2px 20px 0; color:var(--muted); font-size:13px; overflow-wrap:anywhere }
+    .operation-ticket-body { margin:14px 20px 0 }
+    .operation-ticket-check { position:relative; margin:12px 0 0; padding-inline-start:26px; font-size:13px; line-height:1.4 }
+    .operation-ticket-check::before { content:''; position:absolute; left:0; top:1px; width:18px; height:18px; border-radius:50%; background:color-mix(in srgb,var(--green) 12%,var(--paper)) }
+    .operation-ticket-check::after { content:''; position:absolute; left:6px; top:4px; width:5px; height:8px; border:solid var(--green); border-width:0 2px 2px 0; transform:rotate(45deg) }
+    .operation-ticket-notice { margin:14px 0 0; padding:9px 13px; border-inline-start:3px solid var(--orange); border-radius:0 8px 8px 0; background:color-mix(in srgb,var(--orange) 10%,var(--paper)); font-size:13px; line-height:1.5; overflow-wrap:anywhere }
+    .operation-footer { position:relative; margin-top:18px; padding:12px 20px 9px; border-top:2px dashed var(--line) }
+    .operation-footer::before,.operation-footer::after { content:''; position:absolute; top:-11px; width:19px; height:19px; border-radius:50%; background:var(--paper); box-shadow:inset 0 0 0 1px var(--line) }
+    .operation-footer::before { left:-10px; clip-path:inset(0 0 0 50%) }
+    .operation-footer::after { right:-10px; clip-path:inset(0 50% 0 0) }
+    .operation-ticket-controls { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 12px }
+    .operation-ticket-expiry { margin:0; color:var(--muted); font-size:13px }
+    .operation-ticket-expiry time { color:var(--ink); font-weight:650; font-variant-numeric:tabular-nums }
     .operation-footer > details { border:0; padding:0 }
-    .operation-footer summary { display:flex; align-items:center; min-height:40px; max-width:calc(100% - 160px); padding:0 }
+    .operation-footer summary { display:flex; align-items:center; min-height:36px; padding:0; font-size:12px }
     .ph,.sort-icon { display:inline-block; width:1em; height:1em; flex:none; fill:currentColor; vertical-align:-0.125em }
     .sort-icon { display:none }
-    .operation-footer summary .ph { margin-left:5px; transition:transform .15s }
-    .operation-footer details[open] > summary .ph { transform:rotate(180deg) }
-    .operation-action { position:absolute; top:14px; right:0 }
+    .operation-footer summary .ph { margin-left:5px; transform:rotate(-90deg); transition:transform .15s }
+    .operation-footer details[open] > summary .ph { transform:none }
+    .operation-action { margin-inline-start:auto }
     .operation-status { display:block; padding:11px 0; font-size:13px }
     .operation-details { padding-top:12px }
     .operation-details .review-fields { margin:14px 0 }
     pre { font:11px/1.5 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; margin:12px 0 0 }
     .data-record { padding:12px 0; border-top:1px solid var(--line) }
-    @media (max-width:420px) { .review-field { grid-template-columns:1fr; gap:5px } }
+    @media (max-width:420px) {
+      .review-field { grid-template-columns:1fr; gap:5px }
+      .operation-ticket-head,.operation-footer { padding-inline:14px }
+      .operation-ticket-title,.operation-ticket-subject,.operation-ticket-body { margin-inline:14px }
+    }
     @media (pointer:coarse) { .approve,.operation-footer summary { min-height:44px } }
     @media (max-width:620px) { .kpis { grid-template-columns:repeat(2,minmax(0,1fr)) }.top,.content { padding-left:12px; padding-right:12px } }
     @media (max-width:420px) { .bar-row { grid-template-columns:minmax(0,1fr) auto; gap:5px }.bar-name { grid-column:1/-1 }.bar-name > span:last-child { white-space:normal }.bars { gap:12px } }
@@ -566,6 +589,7 @@ ${PLANNING_UI}
         return;
       }
       if (message.id === 1 && message.result) {
+        state.hostCapabilities=message.result.hostCapabilities;
         updateHostContext(message.result.hostContext,true);
         send({jsonrpc:'2.0',method:'ui/notifications/initialized'});
         resize?.observe(document.body);

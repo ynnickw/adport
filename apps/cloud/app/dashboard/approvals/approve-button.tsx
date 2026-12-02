@@ -1,0 +1,102 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { Button } from '@/components/controls';
+import { useToast } from '@/components/toast';
+
+const holdDurationMs = 900;
+
+export function ApproveButton({ projectId, pendingId, showReceipt = false }: { projectId: string; pendingId: string; showReceipt?: boolean }) {
+  const router = useRouter();
+  const toast = useToast();
+  const [pending, setPending] = useState(false);
+  const [receipt, setReceipt] = useState('');
+  const [error, setError] = useState('');
+  const [holding, setHolding] = useState(false);
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const interacted = useRef(false);
+  const attempted = useRef(false);
+
+  useEffect(() => () => clearTimeout(holdTimer.current), []);
+
+  function cancelHold() {
+    clearTimeout(holdTimer.current);
+    holdTimer.current = undefined;
+    setHolding(false);
+  }
+
+  function beginHold() {
+    if (holdTimer.current !== undefined || attempted.current) return;
+    interacted.current = true;
+    setHolding(true);
+    holdTimer.current = setTimeout(() => {
+      cancelHold();
+      void approve();
+    }, holdDurationMs);
+  }
+
+  async function approve() {
+    if (attempted.current) return;
+    attempted.current = true;
+    setPending(true);
+    setError('');
+    try {
+      const response = await fetch(`/api/approvals/${pendingId}?` + new URLSearchParams({ projectId }), { method: 'POST' });
+      const result = await response.json();
+      if (!response.ok) {
+        setError(response.status < 500 && typeof result.error === 'string' ? result.error : 'Check the audit history before trying again.');
+        return;
+      }
+      const message = result.status === 'processing' ? 'Submitted for processing.' : result.status === 'applied_with_warnings'
+        ? 'Applied with warnings. See audit history.' : 'Change applied.';
+      setReceipt(message);
+      if (!showReceipt) {
+        toast(message);
+        router.refresh();
+      }
+    } catch {
+      setError('The result could not be confirmed. Check the audit history before trying again.');
+    } finally {
+      setPending(false);
+    }
+  }
+
+  if (showReceipt && receipt) return <strong role="status">{receipt}</strong>;
+  return <div>
+    <Button type="button" className="button ticket-hold" aria-describedby={`summary-${pendingId}`}
+      aria-description={pending ? undefined : 'Hold for 0.9 seconds to apply. Release to cancel.'}
+      pending={pending} pendingLabel="Applying…" disabled={Boolean(receipt || error)}
+      data-holding={holding || undefined}
+      onPointerDown={event => {
+        if (event.button !== 0 || event.isPrimary === false) return;
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+        beginHold();
+      }}
+      onPointerMove={event => {
+        if (holdTimer.current === undefined) return;
+        const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) cancelHold();
+      }}
+      onPointerUp={cancelHold} onPointerLeave={cancelHold} onPointerCancel={cancelHold}
+      onLostPointerCapture={cancelHold} onBlur={cancelHold}
+      onKeyDown={event => {
+        if (event.key === 'Escape') cancelHold();
+        if (event.key !== ' ' && event.key !== 'Enter') return;
+        event.preventDefault();
+        if (!event.repeat) beginHold();
+      }}
+      onKeyUp={event => {
+        if (event.key !== ' ' && event.key !== 'Enter') return;
+        event.preventDefault();
+        cancelHold();
+      }}
+      onContextMenu={event => event.preventDefault()}
+      onClick={event => {
+        // As in the widget, assistive activation has no press and release events.
+        if (event.detail === 0 && !interacted.current) void approve();
+      }}
+    >Hold to apply</Button>
+    {error ? <p className="field-error" role="alert">{error}</p> : null}
+  </div>;
+}
