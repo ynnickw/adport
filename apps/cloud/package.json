@@ -20,6 +20,7 @@
     "@adport/provider-meta": "workspace:*",
     "@adport/provider-microsoft": "workspace:*",
     "@adport/provider-gravity": "workspace:*",
+    "@adport/provider-ebay": "workspace:*",
     "@adport/provider-openai": "workspace:*",
     "@adport/provider-reddit": "workspace:*",
     "@adport/provider-tiktok": "workspace:*",
