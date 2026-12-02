@@ -92,6 +92,12 @@ Start with a request such as “Report my campaign performance for the last seve
 
 The [hosted plugin](plugins/adport/README.md) uses Cloud OAuth and a remote endpoint. Its availability and provider permissions are separate from local MCP setup.
 
+## Glama listing
+
+The open-source server is listed on [Glama](https://glama.ai/mcp/servers/ynnickw/adport). That listing shows Glama's maintenance score for the repository.
+
+[![Adport MCP server on Glama](https://glama.ai/mcp/servers/ynnickw/adport/badges/score.svg)](https://glama.ai/mcp/servers/ynnickw/adport)
+
 ## Providers
 
 The advertising providers below have local connection commands, normalized reports, and guarded write tools. Check the capability and setup guides for each provider's supported operations and live verification status.
