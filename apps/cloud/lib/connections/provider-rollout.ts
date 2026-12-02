@@ -3,7 +3,7 @@ import { env } from '@/lib/env';
 import type { CloudProvider } from '../types';
 import { isSyntheticReviewer } from '../assistants/synthetic-reviewer';
 
-const gatedProviders = new Set<CloudProvider>(['snapchat', 'spotify', 'pinterest', 'linkedin', 'x', 'ebay']);
+const gatedProviders = new Set<CloudProvider>(['snapchat', 'spotify', 'pinterest', 'linkedin', 'x', 'ebay', 'amazon']);
 
 /** A server-owned allowlist limits new-provider testing without changing membership. */
 export function providerAllowedForOrganization(provider: CloudProvider, organizationId?: string): boolean {
