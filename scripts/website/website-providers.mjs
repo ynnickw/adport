@@ -272,4 +272,21 @@ export const providers = [
     guide: 'docs/providers/gravity.md', reference: 'https://docs.trygravity.com/api-reference/advertiser/overview',
     related: ['openai', 'google', 'meta'],
   },
+  {
+    id: 'amazon', slug: 'amazon-ads', name: 'Amazon Ads', label: 'Sponsored Products campaigns, keywords and product sales.',
+    description: 'Connect Amazon Ads to Adport. Report on Sponsored Products campaigns and advertised products, then preview pauses, daily budgets and keyword bids from your AI assistant.',
+    intro: 'See which Sponsored Products campaigns and advertised products drive attributed sales in each marketplace, and prepare budget or bid changes for approval.',
+    workflows: [
+      ['Compare campaigns and products', 'Report impressions, clicks, spend, attributed orders and sales by campaign or advertised ASIN, in the marketplace currency and with a stated attribution window.'],
+      ['Review structure', 'List campaigns, ad groups, product ads and manual keywords for one advertiser and marketplace.'],
+      ['Adjust budgets and bids', 'Preview pausing or resuming a campaign, a new daily budget or keyword bid updates. Adport checks your budget caps before applying the approved change.'],
+    ],
+    prompts: ['Which Sponsored Products campaigns had the best ROAS in the US marketplace over the last 14 days?', 'Show the advertised ASINs with spend but no sales last week.', 'Preview raising the daily budget of campaign CAMPAIGN_ID by 10 percent.'],
+    prerequisites: ['An Amazon Ads seller or vendor account with Sponsored Products campaigns.', 'For the local CLI, your own Login with Amazon app approved for the Amazon Ads API.', 'For Cloud, a project owner or admin who can connect the provider and enable each marketplace profile.'],
+    connection: 'Set AMAZON_ADS_CLIENT_SECRET in your shell, run adport connect amazon, approve access with Login with Amazon and paste the return URL. Each marketplace profile is a separate account.',
+    nuance: 'Amazon generates reports asynchronously, which can take minutes. Normalized reports use 7-day click attribution, and the native report can use 1, 14 or 30 days. Changes are previewed locally because Sponsored Products has no validate-only mode; partial keyword rejections are reported per keyword.',
+    faq: ['Why does one Amazon account show several accounts in Adport?', 'Amazon Ads uses one profile per advertiser and marketplace. Adport lists each seller or vendor profile separately so currency, time zone and budget caps stay per marketplace.'],
+    guide: 'docs/providers/amazon.md', reference: 'https://advertising.amazon.com/API/docs/en-us/reference/api-overview',
+    related: ['google', 'microsoft', 'meta'],
+  },
 ];

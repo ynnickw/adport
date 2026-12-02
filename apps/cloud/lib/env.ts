@@ -89,6 +89,11 @@ const schema = z.object({
   X_CONSUMER_KEY: z.string().min(1).optional(),
   X_CONSUMER_SECRET: z.string().min(8).optional(),
   X_OAUTH_ENABLED: z.enum(['true', 'false']).default('false'),
+  AMAZON_ADS_CLIENT_ID: z.string().min(1).optional(),
+  AMAZON_ADS_CLIENT_SECRET: z.string().min(8).optional(),
+  AMAZON_ADS_OAUTH_ENABLED: z.enum(['true', 'false']).default('false'),
+  /** Login with Amazon consent host; tokens are valid in every API region. */
+  AMAZON_ADS_OAUTH_REGION: z.enum(['na', 'eu', 'fe']).default('na'),
 });
 
 export type CloudEnv = z.infer<typeof schema>;

@@ -37,6 +37,7 @@ import { createLinkedInModule } from '@adport/provider-linkedin';
 import { createXModule } from '@adport/provider-x';
 import { createOpenAIModule } from '@adport/provider-openai';
 import { createGravityModule } from '@adport/provider-gravity';
+import { createAmazonModule } from '@adport/provider-amazon';
 import { createMatomoModule } from '@adport/provider-matomo';
 import packageJson from '../package.json';
 import {
@@ -85,7 +86,7 @@ export async function assembleRuntime(options: AssembleRuntimeOptions = {}): Pro
   }
   const store = new CredentialStore();
   const modules: ProviderModule[] = [];
-  for (const factory of [createGa4Module, createGscModule, createGtmModule, createGoogleModule, createMetaModule, createTikTokModule, createAppleModule, createMicrosoftModule, createRedditModule, createSnapchatModule, createSpotifyModule, createPinterestModule, createLinkedInModule, createXModule, createOpenAIModule, createMatomoModule, createGravityModule]) {
+  for (const factory of [createGa4Module, createGscModule, createGtmModule, createGoogleModule, createMetaModule, createTikTokModule, createAppleModule, createMicrosoftModule, createRedditModule, createSnapchatModule, createSpotifyModule, createPinterestModule, createLinkedInModule, createXModule, createOpenAIModule, createMatomoModule, createGravityModule, createAmazonModule]) {
     const module = await factory(store);
     if (module) modules.push(module);
   }

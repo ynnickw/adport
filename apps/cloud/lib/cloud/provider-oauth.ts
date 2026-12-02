@@ -486,6 +486,7 @@ export function oauthAvailability(organizationId?: string): Record<OAuthProvider
     pinterest: adapters.pinterest.configured(),
     linkedin: adapters.linkedin.configured(),
     x: adapters.x.configured(),
+    amazon: adapters.amazon.configured(),
   };
   for (const provider of Object.keys(availability) as OAuthProvider[]) {
     availability[provider] &&= providerAllowedForOrganization(provider, organizationId);
