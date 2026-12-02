@@ -77,6 +77,8 @@ describeDatabase('atomic project approval consumption', () => {
       expect(apply).not.toHaveBeenCalled();
 
       const { pendingOperationId } = await new PolicyEngine(policy, store(), audit).validate(provider, op);
+      expect((await listPendingOperations(projects[0]!, 1, { policy, pendingId: pendingOperationId })).map(row => row.id)).toEqual([pendingOperationId]);
+      expect(await listPendingOperations(projects[1]!, 1, { policy, pendingId: pendingOperationId })).toEqual([]);
       const dashboard = () => new PolicyEngine(policy, new PostgresPendingStore(principal(), pendingOperationId), audit, { dashboardOperationId: pendingOperationId });
       const results = await Promise.allSettled([dashboard().apply(provider, op, pendingOperationId), dashboard().apply(provider, op, pendingOperationId)]);
       expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);

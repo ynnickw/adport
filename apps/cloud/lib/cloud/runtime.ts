@@ -225,9 +225,10 @@ async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRun
     const provider = new RedditAdsProvider(client, media, new PostgresRedditCatalogAccessStore(principal, enabledAccountIds.reddit ?? new Set()));
     modules.push({ provider: scopeProvider(provider), tools: redditTools(provider) });
   }
-  const dashboardUrl = policy.require_dashboard_approval
-    ? new URL('/dashboard/approvals?' + new URLSearchParams({ projectId: principal.organizationId }), env().ADPORT_CLOUD_BASE_URL).href
-    : undefined;
+  const dashboardUrl = (id: string) => new URL(
+    `/approvals/${id}?` + new URLSearchParams({ projectId: principal.organizationId }),
+    env().ADPORT_CLOUD_BASE_URL,
+  ).href;
   const engine = new PolicyEngine(policy, new PostgresPendingStore(principal, options.dashboardOperationId),
     new PostgresAuditStore(principal), { dashboardUrl, dashboardOperationId: options.dashboardOperationId });
   const authorizeAccounts = createAccountScopeAuthorizer(enabledAccountIds);

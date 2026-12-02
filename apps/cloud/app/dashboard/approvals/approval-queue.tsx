@@ -22,7 +22,12 @@ function readableSummary(summary: string, currency?: string): string {
 }
 
 // One pending operation, drawn as the same preview ticket the adport.dev write-gate demo uses.
-function Ticket({ operation, projectId, canApprove }: { operation: PendingOperationRow; projectId: string; canApprove: boolean }) {
+export function ApprovalTicket({ operation, projectId, canApprove, focused = false }: {
+  operation: PendingOperationRow;
+  projectId: string;
+  canApprove: boolean;
+  focused?: boolean;
+}) {
   const preview = operation.preview;
   const delta = preview?.budgetDeltas?.[0];
   const currency = delta?.currency;
@@ -31,7 +36,7 @@ function Ticket({ operation, projectId, canApprove }: { operation: PendingOperat
   return (
     <article className="ticket" id={`ticket-${operation.id}`} aria-labelledby={`summary-${operation.id}`}>
       <header className="ticket-head">
-        <span className="ticket-status"><i aria-hidden="true" />Preview, not applied</span>
+        <span className="ticket-status"><i aria-hidden="true" />{focused ? 'Change preview' : 'Preview, not applied'}</span>
         <Provider name={operation.provider} />
       </header>
       <h2 className="ticket-summary" id={`summary-${operation.id}`} title={preview?.summary}>{preview ? readableSummary(preview.summary, currency) : operation.operation.tool}</h2>
@@ -53,7 +58,7 @@ function Ticket({ operation, projectId, canApprove }: { operation: PendingOperat
       {preview?.notes?.map(note => <p className="ticket-coercion" key={note}>{note}</p>)}
       <footer className="ticket-stub">
         <p className="ticket-ttl">Expires <time dateTime={operation.expiresAt.toISOString()} title={formatDate(operation.expiresAt)}>{expiryLabel(operation.expiresAt)}</time></p>
-        {operation.dashboardApproval === 'ready' && canApprove ? <ApproveButton projectId={projectId} pendingId={operation.id} /> : null}
+        {operation.dashboardApproval === 'ready' && canApprove ? <ApproveButton projectId={projectId} pendingId={operation.id} showReceipt={focused} /> : null}
         {operation.dashboardApproval === 'stale' ? <p className="ticket-note">Request a fresh preview to apply this change.</p> : null}
         <Disclosure className="ticket-details" label="Technical details">
           <div className="ticket-token"><span>Operation ID</span><code>{operation.id}</code></div>
@@ -87,7 +92,7 @@ export function ApprovalQueue({ pending, projectId, dashboardRequired, canApprov
           </div>
             <span className="card-note">{pending.length === 50 ? `${ordered.length} shown · latest 50 loaded` : `${ordered.length} awaiting review`}</span></div>
           <div className="ticket-grid">
-            {ordered.map(operation => <Ticket key={operation.id} operation={operation} projectId={projectId} canApprove={canApprove} />)}
+            {ordered.map(operation => <ApprovalTicket key={operation.id} operation={operation} projectId={projectId} canApprove={canApprove} />)}
           </div>
         </section>
       )}

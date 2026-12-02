@@ -1185,6 +1185,8 @@ details.connection-form[open] summary { margin-bottom: 0.8rem; }
 }
 .approval-intro { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1rem; margin: 0 0 1rem; padding: .85rem 1rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); }
 .approval-intro p, .ticket-account { margin: .25rem 0 0; color: var(--muted); font-size: .875rem; }
+.approval-review-page { max-width: 46rem; }
+.approval-review-page > .brand-lockup { margin-bottom: 1.5rem; }
 .ticket-account { margin: -.2rem 1.25rem .75rem; overflow-wrap: anywhere; }
 .ticket-account span, .table-footnote { font-variant-numeric: tabular-nums; }
 .table-footnote { padding: .7rem 1.25rem; color: var(--muted); border-top: 1px solid var(--line-soft); font-size: .8125rem; }

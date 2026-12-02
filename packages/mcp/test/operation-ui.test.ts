@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { structuredResult } from '../src/ui.js';
+import { JSDOM } from 'jsdom';
+import { describe, expect, it, vi } from 'vitest';
+import { ADPORT_UI_HTML, structuredResult } from '../src/ui.js';
 import { widget } from './widget-harness.js';
 
 const visible = (html: string) => html.replace(/<details>[\s\S]*?<\/details>/g, '');
@@ -31,14 +32,48 @@ describe('minimal guarded operation review', () => {
     expect(html).toContain('Hello from Adport'); expect(html).toContain('PAUSED by policy');
     expect(html).toContain('logo x'); expect(html).not.toContain('Not present');
   });
-  it('links to the dashboard and hides the chat apply button when the project requires dashboard approval', () => {
+  it('links to the exact preview and hides the chat apply button when the project requires dashboard approval', () => {
     const ui = widget();
-    send(ui, { ...preview(), dashboard_approval_url: 'https://app.adport.dev/dashboard/approvals?projectId=project-1#ticket-pending' });
+    send(ui, { ...preview(), dashboard_approval_url: 'https://app.adport.dev/approvals/pending?projectId=project-1' });
     const html = visible(ui.app.innerHTML);
-    expect(html).toContain('Dashboard approval required');
-    expect(html).toContain('href="https://app.adport.dev/dashboard/approvals?projectId=project-1#ticket-pending"');
+    expect(html).toContain('Review &amp; approve');
+    expect(html).toContain('href="https://app.adport.dev/approvals/pending?projectId=project-1"');
     expect(html).not.toContain('Hold to apply');
     expect(calls(ui)).toHaveLength(0);
+    ui.elapse(16 * 60_000);
+    expect(ui.app.innerHTML).not.toContain('data-dashboard-approval');
+    expect(ui.app.innerHTML).toContain('Expired');
+  });
+  it.each(['mcp', 'chatgpt'] as const)('opens the approval on click through the %s link bridge without an apply call', bridge => {
+    const openExternal = vi.fn(), postMessage = vi.fn(), callTool = vi.fn();
+    const url = 'https://app.adport.dev/approvals/pending?projectId=project-1';
+    const dom = new JSDOM(ADPORT_UI_HTML, { runScripts: 'dangerously', beforeParse(window) {
+      window.postMessage = postMessage;
+      if (bridge === 'chatgpt') Object.defineProperty(window, 'openai', { value: { openExternal, callTool } });
+    } });
+    const sendToWidget = (data: unknown) => dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data }));
+    try {
+      if (bridge === 'mcp') sendToWidget({ jsonrpc: '2.0', id: 1, result: { hostCapabilities: { openLinks: {} }, hostContext: {} } });
+      sendToWidget({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: {
+        ...preview(), expires_at: new Date(Date.now() + 60_000).toISOString(), dashboard_approval_url: url,
+      } } });
+      dom.window.document.querySelector<HTMLAnchorElement>('[data-dashboard-approval]')!.click();
+      if (bridge === 'chatgpt') expect(openExternal).toHaveBeenCalledExactlyOnceWith({ href: url, redirectUrl: false });
+      else expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ method: 'ui/open-link', params: { url } }), '*');
+      expect(callTool).not.toHaveBeenCalled();
+      expect(postMessage.mock.calls.some(([request]) => request.method === 'tools/call')).toBe(false);
+    } finally {
+      dom.window.close();
+    }
+  });
+  it('supports the local Cloud approval URL and rejects mismatched or insecure remote URLs', () => {
+    const ui = widget();
+    send(ui, { ...preview(), dashboard_approval_url: 'http://localhost:3000/approvals/pending?projectId=project-1' });
+    expect(ui.app.innerHTML).toContain('data-dashboard-approval');
+    for (const url of ['https://app.adport.dev/approvals/other', 'http://app.adport.dev/approvals/pending']) {
+      send(ui, { ...preview(), dashboard_approval_url: url });
+      expect(ui.app.innerHTML).not.toMatch(/data-dashboard-approval|data-approve=/);
+    }
   });
   it('preserves money units and every micro without inventing a currency or previous value', () => {
     const ui = widget(); send(ui, preview('money', { changes: [], budgetDeltas: [

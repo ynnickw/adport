@@ -26,7 +26,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
   const policy = await getOrganizationPolicy(projectId);
   const dashboardRequired = policy.require_dashboard_approval === true;
   const [pending, principal] = await Promise.all([
-    listPendingOperations(projectId, 50, policy),
+    listPendingOperations(projectId, 50, { policy }),
     dashboardRequired ? applyPlanToPrincipal({ ...tenant, scopes: ['tools:write'] }) : undefined,
   ]);
   return <ApprovalQueue pending={pending} projectId={projectId} dashboardRequired={dashboardRequired} canApprove={principal?.scopes.includes('tools:write') === true} />;

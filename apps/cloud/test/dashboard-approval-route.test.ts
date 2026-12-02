@@ -40,7 +40,7 @@ it('applies only the stored operation through the dashboard and attributes the w
   mocks.get.mockImplementation((id: string) => store.get(id));
   const agentAudit = { append: vi.fn() };
   const dashboardAudit = { append: vi.fn() };
-  const dashboardUrl = `${origin}/dashboard/approvals?projectId=${projectId}`;
+  const dashboardUrl = (id: string) => `${origin}/approvals/${id}?projectId=${projectId}`;
   const agent = await createMockContext({ engine: new PolicyEngine(policy, store, agentAudit, { dashboardUrl }) });
   const apply = vi.spyOn(MockProvider.prototype, 'applyWrite');
   mocks.runtime.mockImplementation(async (_principal: TenantPrincipal, { dashboardOperationId }: { dashboardOperationId: string }) =>
@@ -48,7 +48,7 @@ it('applies only the stored operation through the dashboard and attributes the w
   try {
     const proposal = await agent.registry.call(tool, args, agent.ctx) as { pending_operation_id: string; dashboard_approval_url: string };
     const id = proposal.pending_operation_id;
-    expect(proposal.dashboard_approval_url).toBe(`${dashboardUrl}#ticket-${id}`);
+    expect(proposal.dashboard_approval_url).toBe(dashboardUrl(id));
     await expect(agent.registry.call(tool, { ...args, pending_operation_id: id }, agent.ctx))
       .rejects.toMatchObject({ code: 'POLICY_VIOLATION' });
     expect(apply).not.toHaveBeenCalled();

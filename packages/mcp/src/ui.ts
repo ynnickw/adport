@@ -220,6 +220,7 @@ export const ADPORT_UI_HTML = String.raw`<!doctype html>
     @media (hover:hover) { .approve:not(:disabled):hover { background:#f26100 } }
     .approve.holding::before { transform:scaleX(1); transition:transform .9s linear }
     .approve:focus-visible { outline:2px solid var(--orange); outline-offset:3px }
+    .approval-link { display:inline-flex; align-items:center; justify-content:center; text-decoration:none; touch-action:manipulation }
     @media (prefers-reduced-motion:reduce) { .approve.holding::before { transition:none } }
     details { border-top:1px solid var(--line); padding-top:10px; color:var(--muted); font-size:11px; line-height:1.5 }
     summary { cursor:pointer; width:fit-content; padding:3px 0 }
@@ -566,6 +567,7 @@ ${PLANNING_UI}
         return;
       }
       if (message.id === 1 && message.result) {
+        state.hostCapabilities=message.result.hostCapabilities;
         updateHostContext(message.result.hostContext,true);
         send({jsonrpc:'2.0',method:'ui/notifications/initialized'});
         resize?.observe(document.body);

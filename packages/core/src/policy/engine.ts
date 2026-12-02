@@ -59,7 +59,7 @@ export class PolicyEngine {
     readonly policy: Policy,
     private readonly pending: PendingOperationStore = new PendingStore(),
     private readonly audit: AuditEntryStore = new AuditLog(),
-    private readonly approval: { dashboardUrl?: string; dashboardOperationId?: string } = {},
+    private readonly approval: { dashboardUrl?: (pendingId: string) => string; dashboardOperationId?: string } = {},
   ) {}
 
   guard(): WriteGuard {
@@ -96,7 +96,7 @@ export class PolicyEngine {
     return {
       pendingOperationId: id, preview, expiresAt,
       ...(this.approval.dashboardUrl && requiresDashboardApproval(this.policy, op)
-        ? { dashboardApprovalUrl: `${this.approval.dashboardUrl}#ticket-${id}` } : {}),
+        ? { dashboardApprovalUrl: this.approval.dashboardUrl(id) } : {}),
     };
   }
 
