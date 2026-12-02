@@ -21,6 +21,7 @@ on the artwork rather than inheriting surrounding text color.
 - LinkedIn: Font Awesome LinkedIn mark, LinkedIn blue (#0A66C2).
 - OpenAI: monochrome knot mark (Remix Icon, black on white in Cloud; Simple Icons, white on black in MCP).
 - Gravity: official solid symbol from the [Gravity brand page](https://trygravity.com/brand), used in the dashboard and MCP cards.
+- eBay: Simple Icons eBay wordmark geometry in eBay red (#E53238) on a white tile.
 - Matomo: Simple Icons geometry, Matomo blue (#3152A0), used in the dashboard and MCP cards.
   [Brand assets](https://matomo.org/media/).
 - X and Apple remain black because their marks are monochrome.
