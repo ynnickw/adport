@@ -54,3 +54,16 @@ it('defaults Gravity to spend access and carries the chosen permissions into hos
   fireEvent.click(dialog.getByRole('option', { name: 'Sign in with Gravity' }));
   expect(params().get('gravity_access')).toBe('write');
 });
+
+it('asks for the PostHog Cloud region before hosted sign-in', () => {
+  const ui = render(<ProviderConnections organizationId="project" projectName="Example" canManage connections={[]}
+    oauthProviders={[{ id: 'posthog', available: true }]} returnTo="/dashboard/analytics" variant="onboarding" />);
+  fireEvent.click(ui.getByRole('button', { name: 'Connect PostHog' }));
+  const dialog = within(ui.getByRole('dialog'));
+  const link = () => new URL(dialog.getByRole('link', { name: 'Continue to PostHog' }).getAttribute('href')!, 'https://app.test');
+  expect(link().pathname).toBe('/api/oauth/posthog/start');
+  expect(Object.fromEntries(link().searchParams)).toEqual({ organization_id: 'project', posthog_region: 'us', return_to: '/dashboard/analytics' });
+  fireEvent.click(dialog.getByRole('combobox', { name: /^PostHog Cloud region:/ }));
+  fireEvent.click(dialog.getByRole('option', { name: 'EU Cloud (eu.posthog.com)' }));
+  expect(link().searchParams.get('posthog_region')).toBe('eu');
+});

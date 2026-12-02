@@ -12,6 +12,7 @@ import { XAdsClient, XAdsProvider, xTools } from '@adport/provider-x';
 import { OpenAIAdsClient, OpenAIAdsProvider, openaiTools } from '@adport/provider-openai';
 import { GravityClient, GravityProvider, gravityTools } from '@adport/provider-gravity';
 import { MatomoClient, MatomoProvider } from '@adport/provider-matomo';
+import { PostHogClient, PostHogProvider } from '@adport/provider-posthog';
 
 export function providerModules() {
   const google = new GoogleAdsProvider(new GoogleAdsRestClient({
@@ -36,6 +37,7 @@ export function providerModules() {
   const openai = new OpenAIAdsProvider(new OpenAIAdsClient({ apiKey: 'x' }));
   const gravity = new GravityProvider(new GravityClient({ apiKey: 'x' }));
   const matomo = new MatomoProvider(new MatomoClient({ url: 'https://example.matomo.cloud', tokenAuth: 'x' }));
+  const posthog = new PostHogProvider(new PostHogClient({ host: 'eu', personalApiKey: 'x', projectIds: ['1'] }));
 
   return [
       { provider: google, tools: googleTools(google) },
@@ -52,5 +54,6 @@ export function providerModules() {
       { provider: openai, tools: openaiTools(openai) },
       { provider: gravity, tools: gravityTools(gravity) },
       { provider: matomo, tools: [] },
+      { provider: posthog, tools: [] },
   ];
 }

@@ -87,6 +87,8 @@ export interface ProviderCredentialMap {
   gravity: { apiKey: string } | (HostedOAuthGrant & { scopes: string[] });
   openai: { apiKey: string };
   matomo: { url: string; tokenAuth: string } | (MatomoApplication & HostedOAuthGrant);
+  /** Region-specific grant limited to the projects chosen at consent. */
+  posthog: HostedOAuthGrant & { region: 'us' | 'eu'; projectIds: string[]; scopes: string[] };
   ga4: { refreshToken: string };
   gsc: { refreshToken: string };
   gtm: { refreshToken: string };
@@ -106,9 +108,9 @@ export interface ProviderCredentialMap {
 export type CloudProvider = keyof ProviderCredentialMap;
 export type StoredProviderCredential = ProviderCredentialMap[CloudProvider];
 
-export const CLOUD_PROVIDERS = ['ga4', 'gsc', 'matomo', 'gtm', 'google', 'meta', 'tiktok', 'microsoft', 'reddit', 'apple', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x', 'openai', 'gravity'] as const satisfies readonly CloudProvider[];
+export const CLOUD_PROVIDERS = ['ga4', 'gsc', 'matomo', 'posthog', 'gtm', 'google', 'meta', 'tiktok', 'microsoft', 'reddit', 'apple', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x', 'openai', 'gravity'] as const satisfies readonly CloudProvider[];
 /** Providers whose connection is established through the Adport-owned OAuth application. */
-export const OAUTH_PROVIDERS = ['gravity', 'matomo', 'ga4', 'gsc', 'gtm', 'google', 'meta', 'tiktok', 'microsoft', 'reddit', 'apple', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x'] as const satisfies readonly CloudProvider[];
+export const OAUTH_PROVIDERS = ['gravity', 'matomo', 'posthog', 'ga4', 'gsc', 'gtm', 'google', 'meta', 'tiktok', 'microsoft', 'reddit', 'apple', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x'] as const satisfies readonly CloudProvider[];
 export type OAuthProvider = (typeof OAUTH_PROVIDERS)[number];
 const credentialProviders = ['openai', 'gravity', 'matomo'] as const satisfies readonly CloudProvider[];
 export type CredentialProvider = (typeof credentialProviders)[number];

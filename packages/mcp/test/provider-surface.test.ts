@@ -13,6 +13,7 @@ import { XAdsClient, XAdsProvider, xTools } from '@adport/provider-x';
 import { OpenAIAdsClient, OpenAIAdsProvider, openaiTools } from '@adport/provider-openai';
 import { GravityClient, GravityProvider, gravityTools } from '@adport/provider-gravity';
 import { MatomoClient, MatomoProvider } from '@adport/provider-matomo';
+import { PostHogClient, PostHogProvider } from '@adport/provider-posthog';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { Client, InMemoryTransport, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createMcpHandler } from '@modelcontextprotocol/server';
@@ -45,6 +46,7 @@ describe('all-provider shared tool surface', () => {
     const openai = new OpenAIAdsProvider(new OpenAIAdsClient({ apiKey: 'x' }));
     const gravity = new GravityProvider(new GravityClient({ apiKey: 'x' }));
     const matomo = new MatomoProvider(new MatomoClient({ url: 'https://example.matomo.cloud', tokenAuth: 'x' }));
+    const posthog = new PostHogProvider(new PostHogClient({ host: 'eu', personalApiKey: 'x', projectIds: ['1'] }));
 
     runtime = await createContext({
       providerModules: [
@@ -62,6 +64,7 @@ describe('all-provider shared tool surface', () => {
         { provider: openai, tools: openaiTools(openai) },
         { provider: gravity, tools: gravityTools(gravity) },
         { provider: matomo, tools: [] },
+        { provider: posthog, tools: [] },
       ],
     });
     names = runtime.registry.list().map((tool) => tool.name);
@@ -292,7 +295,7 @@ describe('all-provider shared tool surface', () => {
         catalogs[label] = tools.length;
         expect(listed.some(name => /_api_/.test(name))).toBe(false);
         if (label !== 'full') {
-          expect(listed.some(name => /^(apple|tiktok|microsoft|reddit|snapchat|spotify|pinterest|linkedin|x|openai|analytics|matomo|gravity)_/.test(name))).toBe(false);
+          expect(listed.some(name => /^(apple|tiktok|microsoft|reddit|snapchat|spotify|pinterest|linkedin|x|openai|analytics|matomo|posthog|gravity)_/.test(name))).toBe(false);
           await unavailable(client, 'apple_create_campaign');
         }
         if (label === 'standard') {

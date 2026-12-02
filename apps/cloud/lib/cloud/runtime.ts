@@ -15,6 +15,8 @@ import { refreshGravity } from './gravity-oauth';
 import { hostedAccessToken } from './hosted-grant';
 import { matomoTokens } from './matomo-oauth';
 import { createHostedMatomoProvider } from './matomo';
+import { posthogTokens } from './posthog-oauth';
+import { PostHogClient, PostHogProvider } from '@adport/provider-posthog';
 import { OpenAIAdsClient, OpenAIAdsProvider, openaiTools } from '@adport/provider-openai';
 import { RedditAdsClient, RedditAdsProvider, redditTools } from '@adport/provider-reddit';
 import { TikTokAdsProvider, TikTokClient, tiktokTools } from '@adport/provider-tiktok';
@@ -114,7 +116,7 @@ async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRun
       expected = { ...expected, ...tokens } as typeof expected;
     };
   };
-  const accessToken = (provider: 'gravity' | 'matomo', grant: HostedOAuthGrant & { connectionId?: string },
+  const accessToken = (provider: 'gravity' | 'matomo' | 'posthog', grant: HostedOAuthGrant & { connectionId?: string },
     refresh: Parameters<typeof hostedAccessToken>[3]) => {
     if (discovery) return async () => {
       if (grant.expiresAt <= Date.now() / 1000 + 30) Object.assign(grant, await refresh(grant.refreshToken));
@@ -195,6 +197,16 @@ async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRun
       accessToken: accessToken('matomo', grant, refreshToken =>
         matomoTokens(grant, { grant_type: 'refresh_token', refresh_token: refreshToken })),
     } : grant);
+    modules.push({ provider: scopeProvider(provider), tools: [] });
+  }
+  if (credentials.posthog && providerAllowedForOrganization('posthog', principal.organizationId)) {
+    const grant = credentials.posthog;
+    // Refresh never widens access. The projects chosen at consent stay the client's hard boundary.
+    const provider = new PostHogProvider(new PostHogClient({ host: grant.region, projectIds: grant.projectIds,
+      accessToken: accessToken('posthog', grant, async refreshToken => {
+        const { projectIds: _granted, scopes: _scopes, ...tokens } = await posthogTokens(grant.region, { grant_type: 'refresh_token', refresh_token: refreshToken });
+        return tokens;
+      }) }));
     modules.push({ provider: scopeProvider(provider), tools: [] });
   }
   if (credentials.gravity) {

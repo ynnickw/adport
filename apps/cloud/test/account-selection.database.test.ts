@@ -137,6 +137,28 @@ suite('one-time provider account selection (local database)', () => {
     }
   });
 
+  it('clears PostHog project access when a reconnect switches Cloud region, since project IDs are regional', async () => {
+    const projects = [{ provider: 'posthog', id: '2', name: 'Project' }];
+    const grant = (region: 'us' | 'eu') => ({ credential: { region, projectIds: ['2'], scopes: ['project:read'], grantId: randomUUID(),
+      accessToken: 'local-posthog-access', refreshToken: 'local-posthog-refresh', expiresAt: 4102444800 }, scopes: [] });
+    const first = randomUUID(), same = randomUUID(), other = randomUUID();
+    await stageAccountSelection({ principal, id: first, provider: 'posthog', accounts: projects, previous: undefined, grant: grant('us'), returnPath: '/dashboard/analytics' });
+    await saveAccountSelection(principal, first, ['2'], undefined, { maxActiveAccounts: 0, currentPlan: 'Free', currentPlanId: 'reader' });
+    try {
+      await stageAccountSelection({ principal, id: same, provider: 'posthog', accounts: projects, previous: await getConnectionRevision(principal.organizationId, 'posthog'),
+        grant: grant('us'), returnPath: '/dashboard/analytics' });
+      expect((await getAccountSelection(principal, same))?.replacesInventory).toBeFalsy();
+      await stageAccountSelection({ principal, id: other, provider: 'posthog', accounts: projects, previous: await getConnectionRevision(principal.organizationId, 'posthog'),
+        grant: grant('eu'), returnPath: '/dashboard/analytics' });
+      expect((await getAccountSelection(principal, other))?.replacesInventory).toBe(true);
+      await saveAccountSelection(principal, other, ['2']);
+      expect((await loadEnabledAccountIds(principal.organizationId)).posthog).toBeUndefined();
+      expect((await loadProviderCredentials(principal.organizationId)).posthog?.region).toBe('eu');
+    } finally {
+      await admin`delete from public.connections where organization_id = ${principal.organizationId} and provider = 'posthog'`;
+    }
+  });
+
   it('stores a GTM grant with tenant-bound encryption and enables only the chosen GTM account', async () => {
     const selectionId = randomUUID();
     const connectionId = await upsertProviderConnection({ organizationId: principal.organizationId, userId: principal.userId!,
