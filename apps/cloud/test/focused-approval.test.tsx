@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DEFAULT_POLICY } from '@adport/core';
 import ApprovalPage from '@/app/approvals/[id]/page';
@@ -32,7 +32,7 @@ beforeEach(() => {
   };
   mocks.list.mockResolvedValue([preview]);
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 it('loads only the linked proposal and applies it from the authorized project regardless of the active project', async () => {
   const fetch = vi.fn().mockResolvedValue(Response.json({ status: 'applied' }));
@@ -42,10 +42,32 @@ it('loads only the linked proposal and applies it from the authorized project re
   expect(screen.getByText('Test project · Test organization')).toBeTruthy();
   expect(screen.getByText('Add [synthetic term] to campaign 42')).toBeTruthy();
   expect(fetch).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Approve and apply' }));
+  const button = screen.getByRole('button', { name: 'Hold to apply' });
+  vi.useFakeTimers();
+  fireEvent.click(button, { detail: 1 });
+  expect(fetch).not.toHaveBeenCalled();
+
+  fireEvent.keyDown(button, { key: ' ' });
+  expect(button.getAttribute('data-holding')).toBe('true');
+  act(() => vi.advanceTimersByTime(899));
+  expect(fetch).not.toHaveBeenCalled();
+  fireEvent.keyUp(button, { key: ' ' });
+  expect(button.hasAttribute('data-holding')).toBe(false);
+  act(() => vi.advanceTimersByTime(100));
+  expect(fetch).not.toHaveBeenCalled();
+
+  fireEvent(button, new MouseEvent('pointerdown', { bubbles: true, button: 0 }));
+  expect(button.getAttribute('data-holding')).toBe('true');
+  fireEvent(button, new MouseEvent('pointercancel', { bubbles: true }));
+  act(() => vi.advanceTimersByTime(900));
+  expect(fetch).not.toHaveBeenCalled();
+
+  fireEvent(button, new MouseEvent('pointerdown', { bubbles: true, button: 0 }));
+  await act(async () => { vi.advanceTimersByTime(900); });
+  vi.useRealTimers();
   expect(fetch).toHaveBeenCalledExactlyOnceWith(`/api/approvals/${id}?projectId=${projectId}`, { method: 'POST' });
   expect(await screen.findByText('Change applied.')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Approve and apply' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Hold to apply' })).toBeNull();
 });
 
 it('rejects a link to an inaccessible project before loading its proposal', async () => {
@@ -58,9 +80,9 @@ it('shows an unavailable preview or a read-only preview without an approval acti
   mocks.tenant.mockResolvedValue({ userId: 'signed-in-user', projects: [{ ...project, role: 'viewer' }] });
   const { rerender } = render(await page());
   expect(screen.getByText('A project member with write access can approve this change.')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Approve and apply' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Hold to apply' })).toBeNull();
   mocks.list.mockResolvedValue([]);
   rerender(await page());
   expect(screen.getByRole('heading', { name: 'Preview unavailable' })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Approve and apply' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Hold to apply' })).toBeNull();
 });

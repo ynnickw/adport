@@ -58,7 +58,9 @@ export function ApprovalTicket({ operation, projectId, canApprove, focused = fal
       {preview?.notes?.map(note => <p className="ticket-coercion" key={note}>{note}</p>)}
       <footer className="ticket-stub">
         <p className="ticket-ttl">Expires <time dateTime={operation.expiresAt.toISOString()} title={formatDate(operation.expiresAt)}>{expiryLabel(operation.expiresAt)}</time></p>
-        {operation.dashboardApproval === 'ready' && canApprove ? <ApproveButton projectId={projectId} pendingId={operation.id} showReceipt={focused} /> : null}
+        {operation.dashboardApproval === 'ready' && canApprove
+          ? <ApproveButton key={operation.id} projectId={projectId} pendingId={operation.id} showReceipt={focused} />
+          : null}
         {operation.dashboardApproval === 'stale' ? <p className="ticket-note">Request a fresh preview to apply this change.</p> : null}
         <Disclosure className="ticket-details" label="Technical details">
           <div className="ticket-token"><span>Operation ID</span><code>{operation.id}</code></div>

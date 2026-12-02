@@ -91,7 +91,7 @@ it('keeps active approvals in expiry order and leaves assistant-only previews re
   expect(screen.queryByRole('heading', { name: 'Expired' })).toBeNull();
   expect(within(screen.getAllByRole('article')[0]!).getByRole('heading', { name: 'Soon' })).toBeTruthy();
   expect(screen.getByRole('link', { name: 'View history' }).getAttribute('href')).toBe('/dashboard/audit');
-  expect(screen.queryByRole('button', { name: /Apply|Approve/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Hold to apply' })).toBeNull();
 });
 
 it('offers dashboard approval only to editors for a current proposal', async () => {
@@ -103,11 +103,11 @@ it('offers dashboard approval only to editors for a current proposal', async () 
     createdBy: null, createdAt: new Date(), expiresAt: new Date(Date.now() + 60_000), consumedAt: null, dashboardApproval: 'ready',
   };
   const { rerender } = render(<ApprovalQueue projectId="project" dashboardRequired canApprove={false} pending={[operation]} />);
-  expect(screen.queryByRole('button', { name: 'Approve and apply' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Hold to apply' })).toBeNull();
   rerender(<ToastProvider><ApprovalQueue projectId="project" dashboardRequired canApprove
     pending={[{ ...operation, id: 'stale', dashboardApproval: 'stale' }, operation]} /></ToastProvider>);
   expect(screen.getByText('Request a fresh preview to apply this change.')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Approve and apply' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Hold to apply' }), { detail: 0 });
   expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/approvals/pending?projectId=project', { method: 'POST' });
   expect(await screen.findByText('Change applied.')).toBeTruthy();
 });

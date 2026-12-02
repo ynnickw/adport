@@ -15,13 +15,17 @@ const calls = (ui: ReturnType<typeof widget>) => ui.sent.filter((value: any) => 
 const settle = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 
 describe('minimal guarded operation review', () => {
-  it('keeps the Adport shell and compact values with the orange pill hold button', () => {
+  it('renders the approval ticket with validation, expiry and the hold button', () => {
     const ui = widget(); send(ui, preview());
     const html = visible(ui.app.innerHTML);
     expect(html).toContain('adport<span'); expect(html).toContain('Hold to apply');
     expect(html).toContain('$20.00'); expect(html).toContain('$30.00');
-    expect(html).not.toMatch(/<table|Before<|After<|Not provided|server validated|Provider validated|Expires|Nothing has been changed/);
-    expect(ui.app.innerHTML).toMatch(/<details><summary>Details<svg class="ph"[^>]*>.*?<\/svg><\/summary>/);
+    expect(html).toContain('<article class="operation-ticket">');
+    expect(html).toContain('Change preview');
+    expect(html).toContain('Google Ads validated the request in dry run');
+    expect(html).toContain('in 15 minutes');
+    expect(html).not.toMatch(/<table|Before<|After<|Not provided|Nothing has been changed/);
+    expect(ui.app.innerHTML).toMatch(/<details><summary>Technical details<svg class="ph"[^>]*>.*?<\/svg><\/summary>/);
   });
   it('renders a create as named proposed fields and keeps policy adjustments visible', () => {
     const ui = widget(); send(ui, preview('create', { coercions: ['status coerced to PAUSED by policy'], review: {

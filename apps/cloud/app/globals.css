@@ -744,6 +744,13 @@ time[title] { cursor: help; text-decoration: underline dotted var(--rule-strong)
 .ticket-token code { overflow: hidden; font: 600 0.8125rem var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
 .ticket-ttl { margin: 0; color: var(--muted); font-size: 0.875rem; }
 .ticket-ttl time { color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; }
+.button.ticket-hold { position: relative; overflow: hidden; min-width: 145px; min-height: 2.5rem; padding: 0.55rem 1.15rem; border: 0; border-radius: 999px; font-size: 0.8125rem; font-weight: 750; box-shadow: none; touch-action: none; user-select: none; }
+.button.ticket-hold:not(:disabled):active { transform: none; }
+.ticket-hold::before { content: ''; position: absolute; inset: 0; background: #1d1d1f26; transform: scaleX(0); transform-origin: left; pointer-events: none; }
+.ticket-hold[data-holding]::before { transform: scaleX(1); transition: transform 900ms linear; }
+.ticket-hold > .button-face { position: relative; }
+@media (prefers-reduced-motion: reduce) { .ticket-hold[data-holding]::before { transition: none; } }
+@media (pointer: coarse) { .button.ticket-hold { min-height: 2.75rem; } }
 .ticket .ticket-details { border: 0; border-radius: 0; background: transparent; }
 .ticket .ticket-details > summary { min-height: 2.25rem; gap: .35rem; padding: 0 .1rem; color: var(--muted); font-size: .8125rem; }
 .ticket .ticket-details > summary:hover { color: var(--ink); }
