@@ -3,6 +3,7 @@ import { DashboardLink as Link } from '@/components/dashboard-navigation';
 import { providerLabel } from '@/components/logos';
 import type { PendingOperationRow } from '@/lib/cloud/repository';
 import { Disclosure } from '@/components/controls';
+import { ApproveButton } from './approve-button';
 
 // Previews live for minutes, so the remaining time is what a reviewer needs; the exact time sits in the tooltip.
 function expiryLabel(expiresAt: Date, now = Date.now()): string {
@@ -21,19 +22,19 @@ function readableSummary(summary: string, currency?: string): string {
 }
 
 // One pending operation, drawn as the same preview ticket the adport.dev write-gate demo uses.
-function Ticket({ operation }: { operation: PendingOperationRow }) {
+function Ticket({ operation, projectId, canApprove }: { operation: PendingOperationRow; projectId: string; canApprove: boolean }) {
   const preview = operation.preview;
   const delta = preview?.budgetDeltas?.[0];
   const currency = delta?.currency;
   const budgetAmount = (micros: number) => currency ? formatMoney(micros / 1e6, currency) : new Intl.NumberFormat('en', { maximumFractionDigits: 6 }).format(micros / 1e6);
   const change = delta?.fromMicros ? ((delta.toMicros - delta.fromMicros) / delta.fromMicros) * 100 : null;
   return (
-    <article className="ticket" aria-labelledby={`ticket-${operation.id}`}>
+    <article className="ticket" id={`ticket-${operation.id}`} aria-labelledby={`summary-${operation.id}`}>
       <header className="ticket-head">
         <span className="ticket-status"><i aria-hidden="true" />Preview, not applied</span>
         <Provider name={operation.provider} />
       </header>
-      <h2 className="ticket-summary" id={`ticket-${operation.id}`} title={preview?.summary}>{preview ? readableSummary(preview.summary, currency) : operation.operation.tool}</h2>
+      <h2 className="ticket-summary" id={`summary-${operation.id}`} title={preview?.summary}>{preview ? readableSummary(preview.summary, currency) : operation.operation.tool}</h2>
       <p className="ticket-account">Account <span>{operation.operation.accountId}</span></p>
       {delta ? (
         <p className="ticket-diff">
@@ -49,17 +50,26 @@ function Ticket({ operation }: { operation: PendingOperationRow }) {
         {preview?.serverValidated ? <li>{providerLabel(operation.provider)} validated the request in dry run</li> : null}
       </ul>
       {preview?.coercions.length ? <p className="ticket-coercion"><strong>Changed by policy</strong>{preview.coercions.join('; ')}</p> : null}
+      {preview?.notes?.map(note => <p className="ticket-coercion" key={note}>{note}</p>)}
       <footer className="ticket-stub">
         <p className="ticket-ttl">Expires <time dateTime={operation.expiresAt.toISOString()} title={formatDate(operation.expiresAt)}>{expiryLabel(operation.expiresAt)}</time></p>
-        <Disclosure className="ticket-details" label="Technical details"><div className="ticket-token"><span>Operation ID</span><code>{operation.id}</code></div>
-          <p className="ticket-note"><code>{operation.operation.tool}</code> must use the same arguments and account {operation.operation.accountId}.</p>
+        {operation.dashboardApproval === 'ready' && canApprove ? <ApproveButton projectId={projectId} pendingId={operation.id} /> : null}
+        {operation.dashboardApproval === 'stale' ? <p className="ticket-note">Request a fresh preview to apply this change.</p> : null}
+        <Disclosure className="ticket-details" label="Technical details">
+          <div className="ticket-token"><span>Operation ID</span><code>{operation.id}</code></div>
+          <p className="ticket-note"><code>{operation.operation.tool}</code></p>
         </Disclosure>
       </footer>
     </article>
   );
 }
 
-export function ApprovalQueue({ pending }: { pending: PendingOperationRow[] }) {
+export function ApprovalQueue({ pending, projectId, dashboardRequired, canApprove }: {
+  pending: PendingOperationRow[];
+  projectId: string;
+  dashboardRequired: boolean;
+  canApprove: boolean;
+}) {
   const ordered = pending.filter(operation => operation.expiresAt.getTime() > Date.now()).sort((a, b) => a.expiresAt.getTime() - b.expiresAt.getTime());
   return (
     <main className="page">
@@ -70,10 +80,14 @@ export function ApprovalQueue({ pending }: { pending: PendingOperationRow[] }) {
         </section>
       ) : (
         <section aria-label={`${ordered.length} pending operations`}>
-          <div className="approval-intro"><div><strong>Approve in your assistant</strong><p>Return to the conversation that created the preview to approve or decline. Nothing here has been applied.</p></div>
+          <div className="approval-intro"><div>
+            <strong>{dashboardRequired ? 'Dashboard approval required' : 'Approve in your assistant'}</strong>
+            <p>{dashboardRequired ? canApprove ? 'Review each proposed ad change before applying it.' : 'A project member with write access can approve these changes.'
+              : 'Return to the conversation that created the preview to approve or decline.'}</p>
+          </div>
             <span className="card-note">{pending.length === 50 ? `${ordered.length} shown · latest 50 loaded` : `${ordered.length} awaiting review`}</span></div>
           <div className="ticket-grid">
-            {ordered.map(operation => <Ticket key={operation.id} operation={operation} />)}
+            {ordered.map(operation => <Ticket key={operation.id} operation={operation} projectId={projectId} canApprove={canApprove} />)}
           </div>
         </section>
       )}

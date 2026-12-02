@@ -7,7 +7,8 @@ import { createMcpServer } from '@adport/mcp';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { db, closeDbForTests } from '@/lib/db';
-import { PostgresPendingStore, PostgresAuditStore, resolveMembership, listPendingOperations } from '@/lib/cloud/repository';
+import { PostgresPendingStore, PostgresAuditStore, getOrganizationPolicy, resolveMembership, listPendingOperations } from '@/lib/cloud/repository';
+import { updateOrganizationSettings } from '@/lib/cloud/tenant-admin';
 
 const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
 describeDatabase('atomic project approval consumption', () => {
@@ -58,6 +59,32 @@ describeDatabase('atomic project approval consumption', () => {
     await db()`update public.pending_operations set operation = ${db().json(value.op as never)} where id = ${value.id} and organization_id = ${projects[0]!}`;
     expect((await store().get(value.id))?.op).toEqual(value.op);
     await store().delete(value.id);
+  });
+
+  it('blocks agent claims from a stale runtime after dashboard approval is enabled', async () => {
+    const policy = { ...DEFAULT_POLICY, require_dashboard_approval: true };
+    const provider = new MockProvider();
+    const apply = vi.spyOn(provider, 'applyWrite');
+    const audit = new PostgresAuditStore(principal());
+    const agent = new PolicyEngine(DEFAULT_POLICY, store(), audit);
+    const old = await agent.validate(provider, op);
+    try {
+      await updateOrganizationSettings(principal(), policy, 7);
+      await updateOrganizationSettings(principal(), DEFAULT_POLICY, 7);
+      expect((await getOrganizationPolicy(projects[0]!)).require_dashboard_approval).toBe(true);
+      await expect(agent.apply(provider, op, old.pendingOperationId)).rejects.toMatchObject({ code: 'POLICY_VIOLATION' });
+      expect(await store().get(old.pendingOperationId)).toBeDefined();
+      expect(apply).not.toHaveBeenCalled();
+
+      const { pendingOperationId } = await new PolicyEngine(policy, store(), audit).validate(provider, op);
+      const dashboard = () => new PolicyEngine(policy, new PostgresPendingStore(principal(), pendingOperationId), audit, { dashboardOperationId: pendingOperationId });
+      const results = await Promise.allSettled([dashboard().apply(provider, op, pendingOperationId), dashboard().apply(provider, op, pendingOperationId)]);
+      expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+      expect(apply).toHaveBeenCalledOnce();
+      expect(await store().get(pendingOperationId)).toBeUndefined();
+    } finally {
+      await updateOrganizationSettings(principal(), { ...DEFAULT_POLICY, require_dashboard_approval: false }, 7);
+    }
   });
 
   it('checks expiry after waiting for an existing row lock', async () => {

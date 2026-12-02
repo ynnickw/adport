@@ -75,6 +75,7 @@ const preview = z.object({
 const pending = z.object({
   status: z.literal('pending_validation'), applied: z.literal(false),
   pending_operation_id: z.string(), expires_at: z.string(), preview, next_step: z.string(),
+  dashboard_approval_url: z.string().url().optional(),
 });
 const applied = z.object({
   status: z.literal('applied'), applied: z.literal(true), preview,
@@ -89,6 +90,7 @@ export const writeOutput = z.object({
   preview,
   pending_operation_id: z.string().optional().describe('Present for pending_validation; pass with identical arguments to apply.'),
   expires_at: z.string().optional().describe('Pending operation expiry, present for pending_validation.'),
+  dashboard_approval_url: z.string().url().optional().describe('If present, an authorized user must apply this preview in the Adport dashboard.'),
   next_step: z.string().optional(),
   result: applied.shape.result.optional().describe('Provider result, present after successful apply.'),
 });

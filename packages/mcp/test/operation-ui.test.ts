@@ -31,6 +31,15 @@ describe('minimal guarded operation review', () => {
     expect(html).toContain('Hello from Adport'); expect(html).toContain('PAUSED by policy');
     expect(html).toContain('logo x'); expect(html).not.toContain('Not present');
   });
+  it('links to the dashboard and hides the chat apply button when the project requires dashboard approval', () => {
+    const ui = widget();
+    send(ui, { ...preview(), dashboard_approval_url: 'https://app.adport.dev/dashboard/approvals?projectId=project-1#ticket-pending' });
+    const html = visible(ui.app.innerHTML);
+    expect(html).toContain('Dashboard approval required');
+    expect(html).toContain('href="https://app.adport.dev/dashboard/approvals?projectId=project-1#ticket-pending"');
+    expect(html).not.toContain('Hold to apply');
+    expect(calls(ui)).toHaveLength(0);
+  });
   it('preserves money units and every micro without inventing a currency or previous value', () => {
     const ui = widget(); send(ui, preview('money', { changes: [], budgetDeltas: [
       { target: 'Micro change', currency: 'USD', fromMicros: 1000000, toMicros: 1000001 },

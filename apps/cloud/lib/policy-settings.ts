@@ -1,6 +1,7 @@
 import type { Policy } from '@adport/core';
 
 export interface PolicySettingsDraft {
+  dashboardApproval: boolean;
   pausedCreation: boolean;
   budgetChangeEnabled: boolean;
   budgetChange: string;
@@ -15,6 +16,7 @@ export interface PolicySettingsDraft {
 export function createPolicySettingsDraft(policy: Policy, retentionDays: number, accountIds: string[]): PolicySettingsDraft {
   const discovered = new Set(accountIds);
   return {
+    dashboardApproval: policy.require_dashboard_approval === true,
     pausedCreation: policy.paused_creation,
     budgetChangeEnabled: policy.max_budget_delta_pct !== null,
     budgetChange: String(policy.max_budget_delta_pct ?? 25),
@@ -31,6 +33,7 @@ export function policySettingsInput(draft: PolicySettingsDraft): { policy: Polic
   return {
     policy: {
       require_validation: true,
+      require_dashboard_approval: draft.dashboardApproval,
       paused_creation: draft.pausedCreation,
       max_budget_delta_pct: draft.budgetChangeEnabled ? Number(draft.budgetChange) : null,
       max_daily_budget_micros: draft.dailyBudgetEnabled ? Math.round(Number(draft.dailyBudget) * 1_000_000) : null,

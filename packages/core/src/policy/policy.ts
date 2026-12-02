@@ -7,6 +7,8 @@ import { adportHome } from '../paths.js';
 export const policySchema = z.object({
   /** The preview gate is structural and cannot be disabled. */
   require_validation: z.literal(true).default(true),
+  /** Cloud projects can require a signed-in dashboard approval for provider writes. */
+  require_dashboard_approval: z.boolean().optional(),
   /** Created campaigns/ad groups/ads are coerced to PAUSED. */
   paused_creation: z.boolean().default(true),
   /** Reject budget changes exceeding this percentage of the current value. null = no cap. */
@@ -20,6 +22,12 @@ export const policySchema = z.object({
 });
 
 export type Policy = z.infer<typeof policySchema>;
+
+export function requiresDashboardApproval(policy: Policy, operation: { provider: string; tool: string }): boolean {
+  // Project file staging and browser-managed catalog permissions are not ad changes.
+  return policy.require_dashboard_approval === true && operation.provider !== 'media'
+    && operation.tool !== 'tiktok_set_catalog_access' && operation.tool !== 'reddit_set_catalog_access';
+}
 
 export const DEFAULT_POLICY: Policy = policySchema.parse({});
 

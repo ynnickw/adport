@@ -131,6 +131,12 @@ export function PolicyForm({ organizationId, canAdminister, policy, dataRetentio
       <fieldset className="form">
         {!writeAccess ? <div className="policy-plan-note"><div><strong>{planName} is read only</strong><p>Your safeguards apply when write access is enabled.</p></div>{canAdminister ? <UpgradeButton kind="write_access" message="Paid plans let an assistant preview ad changes and apply them after approval. Your project’s safeguards still apply." className="button secondary small" /> : null}</div> : null}
         <section className="policy-section">
+          <div className="policy-section-copy"><h3>Approvals</h3><p>Assistants preview ad changes. A signed-in project member with write access applies them from Approvals.</p></div>
+          <div className="policy-controls">
+            <div className="policy-setting-row"><label htmlFor="dashboard-approval">Require approval in Adport</label><Switch id="dashboard-approval" disabled={disabled} checked={draft.dashboardApproval} onClick={() => update('dashboardApproval', !draft.dashboardApproval)} /></div>
+          </div>
+        </section>
+        <section className="policy-section">
           <div className="policy-section-copy"><h3>Creation <InfoTooltip label="About paused creation">When enabled, supported new campaigns, ad groups, and ads start paused. Turning this off uses the requested status. Existing campaigns are unaffected.</InfoTooltip></h3></div>
           <div className="policy-controls">
             <div className="policy-setting-row"><label htmlFor="paused-creation">Start new campaigns and ads paused</label><Switch id="paused-creation" disabled={disabled} checked={draft.pausedCreation} onClick={() => update('pausedCreation', !draft.pausedCreation)} /></div>

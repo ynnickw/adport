@@ -417,6 +417,7 @@ export function createMcpServer({ runtime, catalog = { profile: 'full', provider
         const nestedResult = rawObject.result && typeof rawObject.result === 'object' && !Array.isArray(rawObject.result)
           ? rawObject.result as Record<string, unknown> : {};
         const pending = rawObject.pending_operation_id ?? nestedResult.pending_operation_id;
+        const dashboardApproval = Boolean(rawObject.dashboard_approval_url ?? nestedResult.dashboard_approval_url);
         const privateArguments = [...(tool.sensitiveInputs ?? []), ...(tool.fileInputs ?? [])].some(path => {
           let current: unknown = args;
           for (const key of path.split('.')) {
@@ -431,7 +432,7 @@ export function createMcpServer({ runtime, catalog = { profile: 'full', provider
         const nextArgs = !privateArguments && canPage ? nextPageArguments(tool, args, rawObject) : undefined;
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
-          ...(view ? { structuredContent: structuredResult(tool.name, view, structured, approval, typeof args.project_id === 'string' ? { project_id: args.project_id } : undefined, { can_write: !scopes || scopes.includes('tools:write') }, !privateArguments && canRefresh ? { arguments: Object.fromEntries(Object.entries(args).filter(([key]) => key !== 'pending_operation_id')) } : undefined, nextArgs ? { arguments: nextArgs } : undefined, descriptor) }
+          ...(view ? { structuredContent: structuredResult(tool.name, view, structured, approval, typeof args.project_id === 'string' ? { project_id: args.project_id } : undefined, { can_write: !dashboardApproval && (!scopes || scopes.includes('tools:write')) }, !privateArguments && canRefresh ? { arguments: Object.fromEntries(Object.entries(args).filter(([key]) => key !== 'pending_operation_id')) } : undefined, nextArgs ? { arguments: nextArgs } : undefined, descriptor) }
             : tool.output ? { structuredContent: structured as Record<string, unknown> } : {}),
         };
       } catch (err) {

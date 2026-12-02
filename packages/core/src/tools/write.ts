@@ -90,8 +90,10 @@ export function guardedWriteTool<S extends z.ZodObject<z.ZodRawShape>>(def: {
           pending_operation_id: outcome.pendingOperationId,
           expires_at: outcome.expiresAt,
           preview: { ...outcome.preview, review: reviewWrite(op, outcome.preview) },
-          next_step:
-            'Review the preview. To apply, call this tool again with the same arguments plus pending_operation_id.',
+          ...(outcome.dashboardApprovalUrl ? { dashboard_approval_url: outcome.dashboardApprovalUrl } : {}),
+          next_step: outcome.dashboardApprovalUrl
+            ? 'Ask an authorized user to review and apply this change in the Adport dashboard.'
+            : 'Review the preview. To apply, call this tool again with the same arguments plus pending_operation_id.',
         };
       }
       const outcome = await ctx.engine.apply(provider, op, pending_operation_id);

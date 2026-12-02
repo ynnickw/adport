@@ -1,11 +1,33 @@
 import { requireDashboardTenant } from '@/lib/cloud/dashboard';
-import { listPendingOperations } from '@/lib/cloud/repository';
+import { getOrganizationPolicy, listPendingOperations } from '@/lib/cloud/repository';
+import { applyPlanToPrincipal } from '@/lib/cloud/plans';
+import { Button } from '@/components/controls';
+import { PageHeader } from '@/components/ui';
+import { selectProjectAction } from '../projects/actions';
 import { ApprovalQueue } from './approval-queue';
 
 export const metadata = { title: 'Approvals' };
 
-export default async function ApprovalsPage() {
-  const tenant = await requireDashboardTenant();
-  const pending = await listPendingOperations(tenant.organizationId);
-  return <ApprovalQueue pending={pending} />;
+export default async function ApprovalsPage({ searchParams }: { searchParams: Promise<{ projectId?: string }> }) {
+  const [tenant, query] = await Promise.all([requireDashboardTenant(), searchParams]);
+  const projectId = tenant.organizationId;
+  if (query.projectId && query.projectId !== projectId) {
+    const target = tenant.projects.find(project => project.id === query.projectId);
+    return <main className="page">
+      <PageHeader title="Approvals" showDescription description={target
+        ? `Switch to ${target.name} to review this change.` : 'You do not have access to the project for this preview.'} />
+      {target ? <form action={selectProjectAction}>
+        <input type="hidden" name="projectId" value={target.id} />
+        <input type="hidden" name="return_to" value="/dashboard/approvals" />
+        <Button type="submit" className="button">Open {target.name}</Button>
+      </form> : null}
+    </main>;
+  }
+  const policy = await getOrganizationPolicy(projectId);
+  const dashboardRequired = policy.require_dashboard_approval === true;
+  const [pending, principal] = await Promise.all([
+    listPendingOperations(projectId, 50, policy),
+    dashboardRequired ? applyPlanToPrincipal({ ...tenant, scopes: ['tools:write'] }) : undefined,
+  ]);
+  return <ApprovalQueue pending={pending} projectId={projectId} dashboardRequired={dashboardRequired} canApprove={principal?.scopes.includes('tools:write') === true} />;
 }

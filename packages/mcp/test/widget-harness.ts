@@ -52,7 +52,7 @@ export function widget(initialGlobals?: Record<string, unknown>) {
   const parent = { postMessage: (message: unknown) => sent.push(message) };
   const window = { parent, openai: initialGlobals, addEventListener: (name: string, fn: (event: unknown) => void) => { listeners.set(name, fn); } };
   runInNewContext(ADPORT_UI_HTML.match(/<script>([\s\S]+)<\/script>/)![1]!, {
-    window, document: { getElementById: () => app, documentElement: root }, Intl,
+    window, document: { getElementById: () => app, documentElement: root }, Intl, URL,
     Date: class extends Date { static now() { return now; } },
     setTimeout: (fn: () => void, delay = 0) => { const id = ++timerId; timers.set(id, { fn, due: now + delay }); return id; },
     clearTimeout: (id: number) => timers.delete(id),

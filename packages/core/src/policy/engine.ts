@@ -3,7 +3,7 @@ import { AdportError } from '../errors.js';
 import type { AdProvider, WriteGuard, WriteOperation, WritePreview, WriteResult } from '../provider.js';
 import { AuditLog, type AuditEntryStore } from './audit.js';
 import { PendingStore, type PendingOperationStore } from './pending.js';
-import type { Policy } from './policy.js';
+import { requiresDashboardApproval, type Policy } from './policy.js';
 import { canonicalAccountId } from '../account-id.js';
 import { failureAuditDetails } from './failure.js';
 
@@ -11,6 +11,7 @@ export interface ValidationOutcome {
   pendingOperationId: string;
   preview: WritePreview;
   expiresAt: string;
+  dashboardApprovalUrl?: string;
 }
 
 export interface ApplyOutcome {
@@ -31,6 +32,7 @@ function canonicalize(value: unknown): unknown {
 }
 
 export function hashOperation(op: WriteOperation, policy?: Policy): string {
+  const { require_dashboard_approval: _dashboardApproval, ...basePolicy } = policy ?? {};
   const canonical = canonicalize({
     approval_protocol: 'single_attempt_v1',
     tool: op.tool,
@@ -39,7 +41,10 @@ export function hashOperation(op: WriteOperation, policy?: Policy): string {
     ...(op.affectedAccountIds?.length ? { affectedAccountIds: [...new Set(op.affectedAccountIds)].sort() } : {}),
     kind: op.kind,
     payload: op.payload,
-    ...(policy ? { policy: { ...policy, protected_accounts: [...new Set(policy.protected_accounts)].sort() } } : {}),
+    ...(policy ? { policy: {
+      ...basePolicy, protected_accounts: [...new Set(policy.protected_accounts)].sort(),
+      ...(requiresDashboardApproval(policy, op) ? { require_dashboard_approval: true } : {}),
+    } } : {}),
   });
   return createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
 }
@@ -54,6 +59,7 @@ export class PolicyEngine {
     readonly policy: Policy,
     private readonly pending: PendingOperationStore = new PendingStore(),
     private readonly audit: AuditEntryStore = new AuditLog(),
+    private readonly approval: { dashboardUrl?: string; dashboardOperationId?: string } = {},
   ) {}
 
   guard(): WriteGuard {
@@ -87,10 +93,17 @@ export class PolicyEngine {
       pendingId: id,
       summary: preview.summary,
     });
-    return { pendingOperationId: id, preview, expiresAt };
+    return {
+      pendingOperationId: id, preview, expiresAt,
+      ...(this.approval.dashboardUrl && requiresDashboardApproval(this.policy, op)
+        ? { dashboardApprovalUrl: `${this.approval.dashboardUrl}#ticket-${id}` } : {}),
+    };
   }
 
   async apply(provider: AdProvider, op: WriteOperation, pendingId: string): Promise<ApplyOutcome> {
+    if (requiresDashboardApproval(this.policy, op) && this.approval.dashboardOperationId !== pendingId) {
+      await this.reject(op, 'Approve this change in the Adport dashboard.');
+    }
     // No sweep here: an expired entry must still be readable so the caller
     // gets PENDING_EXPIRED (actionable) instead of PENDING_NOT_FOUND.
     const pending = await this.pending.get(pendingId);
