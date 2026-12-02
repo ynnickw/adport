@@ -1,0 +1,19 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.ynnickw/adport",
+  "title": "Adport",
+  "description": "Open-source ad management for AI agents through hosted or local MCP.",
+  "repository": {
+    "url": "https://github.com/ynnickw/adport",
+    "source": "github",
+    "id": "1325651902"
+  },
+  "version": "0.18.0",
+  "websiteUrl": "https://www.adport.dev",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://app.adport.dev/mcp"
+    }
+  ]
+}
