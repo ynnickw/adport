@@ -16,6 +16,7 @@ import { hostedAccessToken } from './hosted-grant';
 import { matomoTokens } from './matomo-oauth';
 import { createHostedMatomoProvider } from './matomo';
 import { OpenAIAdsClient, OpenAIAdsProvider, openaiTools } from '@adport/provider-openai';
+import { UnityClient, UnityProvider, unityTools } from '@adport/provider-unity';
 import { RedditAdsClient, RedditAdsProvider, redditTools } from '@adport/provider-reddit';
 import { TikTokAdsProvider, TikTokClient, tiktokTools } from '@adport/provider-tiktok';
 import { SnapchatAdsClient, SnapchatAdsProvider, snapchatTools } from '@adport/provider-snapchat';
@@ -204,6 +205,10 @@ async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRun
     const canEdit = !('grantId' in grant) || grant.scopes.includes('write');
     modules.push({ provider: scopeProvider(provider), tools: gravityTools(provider).filter(tool => canEdit || tool.annotations.readOnly) });
   }
+  if (credentials.unity) {
+    const provider = new UnityProvider(new UnityClient(credentials.unity));
+    modules.push({ provider: scopeProvider(provider), tools: unityTools(provider) });
+  }
   if (credentials.openai) {
     const provider = new OpenAIAdsProvider(new OpenAIAdsClient(credentials.openai));
     modules.push({ provider: scopeProvider(provider), tools: openaiTools(provider) });
@@ -285,6 +290,7 @@ function completeMcpCatalog(registry: ToolRegistry, projectIds: readonly string[
     ...unavailableTools('tiktok', tiktokTools), ...unavailableTools('apple', appleTools),
     ...unavailableTools('microsoft', microsoftTools), ...unavailableTools('reddit', redditTools),
     ...unavailableTools('openai', openaiTools), ...(gravityConnected ? [] : unavailableTools('gravity', gravityTools)),
+    ...unavailableTools('unity', unityTools),
     ...unavailableTools('snapchat', snapchatTools), ...unavailableTools('spotify', spotifyTools),
     ...unavailableTools('pinterest', pinterestTools), ...unavailableTools('linkedin', linkedinTools),
     ...unavailableTools('x', xTools),

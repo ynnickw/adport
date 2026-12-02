@@ -5,6 +5,7 @@
 - [Quick start](../README.md#quick-start) and [MCP setup](../README.md#connect-an-ai-agent)
 - [Provider connections](providers.md) covers local applications, credentials, and platform setup guides
 - [Gravity advertiser connection and tools](providers/gravity.md)
+- [Unity Ads connection, install reporting and tools](providers/unity.md)
 - [Matomo analytics](providers/matomo.md): read-only Matomo Cloud and self-hosted reports
 - [Reporting semantics](reporting-semantics.md): currencies, date ranges, attribution, and comparison limits
 - [Write safety and audit](write-safety.md): previews, approval binding, policy, and audit records

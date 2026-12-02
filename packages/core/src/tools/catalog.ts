@@ -2,7 +2,7 @@ import type { AnyToolDefinition } from './registry.js';
 import { fullCampaignReplacement, standardCampaignReplacement } from './campaign-mappings.js';
 
 export const ANALYTICS_PROVIDERS = ['ga4', 'matomo'] as const;
-export const TOOL_PROVIDERS = [...ANALYTICS_PROVIDERS, 'gsc', 'gtm', 'google', 'meta', 'tiktok', 'apple', 'microsoft', 'reddit', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x', 'openai', 'gravity'] as const;
+export const TOOL_PROVIDERS = [...ANALYTICS_PROVIDERS, 'gsc', 'gtm', 'google', 'meta', 'tiktok', 'apple', 'microsoft', 'reddit', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x', 'openai', 'gravity', 'unity'] as const;
 export function isAnalyticsProvider(id: string): id is typeof ANALYTICS_PROVIDERS[number] {
   return ANALYTICS_PROVIDERS.some(provider => provider === id);
 }
@@ -47,6 +47,7 @@ const STANDARD_TOOLS = new Set([
   'google_create_extension_asset', 'google_asset_links', 'google_link_asset', 'google_set_asset_link_status', 'google_unlink_asset',
   'apple_upload_asset',
   'gravity_ads', 'gravity_conversions', 'gravity_conversion_stats', 'gravity_pixels', 'gravity_create_pixel',
+  'unity_list_apps',
   'reddit_profiles', 'reddit_assets', 'reddit_asset_upload_status', 'reddit_upload_asset',
   'snapchat_media', 'snapchat_create_media', 'snapchat_upload_media', 'snapchat_get_entity',
   'spotify_assets', 'spotify_get_asset', 'spotify_create_asset', 'spotify_upload_asset',

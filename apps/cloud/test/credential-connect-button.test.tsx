@@ -31,6 +31,24 @@ it.each(['matomo', 'openai', 'gravity'] as const)('connects %s from onboarding a
     ...(provider === 'matomo' ? { url: 'https://analytics.example.test', token_auth: 'test-token' } : { api_key: 'test-token' }) });
 });
 
+it('collects the Unity organization core ID, key ID and secret key', async () => {
+  const request = vi.fn().mockResolvedValue(Response.json({ redirect: '/account-selection?selection_id=fixture' }));
+  vi.stubGlobal('fetch', request);
+  const ui = render(<ProviderConnections organizationId="project" projectName="Example" canManage connections={[]}
+    oauthProviders={[{ id: 'unity', available: true }]} returnTo="/onboarding?resume=1" variant="onboarding" />);
+  fireEvent.click(ui.getByRole('button', { name: 'Connect Unity Ads' }));
+  expect(within(ui.getByRole('dialog')).queryByRole('combobox')).toBeNull();
+  fireEvent.change(await ui.findByLabelText('Organization core ID'), { target: { value: '5772916123937' } });
+  fireEvent.change(ui.getByLabelText('Key ID'), { target: { value: 'key-id' } });
+  fireEvent.change(ui.getByLabelText('Secret key'), { target: { value: 'test-secret' } });
+  expect(ui.getByLabelText('Secret key').getAttribute('type')).toBe('password');
+  fireEvent.click(ui.getByRole('button', { name: 'Verify and choose account' }));
+  await waitFor(() => expect(push).toHaveBeenCalledWith('/account-selection?selection_id=fixture'));
+  expect(request.mock.calls[0]?.[0]).toBe('/api/connections/unity');
+  expect(JSON.parse(request.mock.calls[0]?.[1].body)).toEqual({ organization_id: 'project', return_to: '/onboarding?resume=1',
+    unity_organization_id: '5772916123937', key_id: 'key-id', secret_key: 'test-secret' });
+});
+
 it('defaults Gravity to spend access and carries the chosen permissions into hosted sign-in', () => {
   const ui = render(<ProviderConnections organizationId="project" projectName="Example" canManage connections={[]}
     oauthProviders={[{ id: 'gravity', available: true }]} returnTo="/onboarding?resume=1" variant="onboarding" />);

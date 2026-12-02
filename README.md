@@ -117,6 +117,7 @@ The advertising providers below have local connection commands, normalized repor
 | X Ads | `x` | [Campaigns, line items, targeting, draft creatives, cards/media and analytics](docs/providers/x.md) |
 | OpenAI Ads | `openai` | [Ads in ChatGPT: reports, campaigns, ad groups, ads, status, spend limits](docs/providers/openai.md) |
 | Gravity | `gravity` | [Ads in AI assistants, campaigns, ads, budgets, conversion tracking and reporting](docs/providers/gravity.md) |
+| Unity Ads | `unity` | [App install reporting with CPI, campaigns, status and daily budgets](docs/providers/unity.md) |
 
 Read-only analytics sources:
 

@@ -43,13 +43,16 @@ function KeyDialog({ organizationId, provider, returnTo, onClose }: ConnectionPr
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const matomo = provider === 'matomo';
+  const unity = provider === 'unity';
   const [useToken, setUseToken] = useState(false);
   const [gravityAccess, setGravityAccess] = useState('spend');
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const fields = new FormData(form);
-    const credentials = matomo ? { url: fields.get('url'), token_auth: fields.get('token_auth') } : { api_key: fields.get('api_key') };
+    const credentials = matomo ? { url: fields.get('url'), token_auth: fields.get('token_auth') }
+      : unity ? { unity_organization_id: fields.get('unity_organization_id'), key_id: fields.get('key_id'), secret_key: fields.get('secret_key') }
+      : { api_key: fields.get('api_key') };
     setBusy(true); setError(undefined);
     try {
       const response = await fetch(`/api/connections/${provider}`, { method: 'POST', headers: { 'content-type': 'application/json' },
@@ -73,12 +76,17 @@ function KeyDialog({ organizationId, provider, returnTo, onClose }: ConnectionPr
         : provider === 'gravity' && !useToken ? <GravityOAuthForm organizationId={organizationId} returnTo={returnTo} access={gravityAccess} onAccessChange={setGravityAccess} />
         : <>
           {matomo ? <p>Create an auth token in Matomo under Administration → Personal → Security. The token needs view access to the sites you choose.</p>
+            : unity ? <p>In the <a href="https://cloud.unity.com" target="_blank" rel="noreferrer">Unity dashboard</a>, an organization owner or manager adds a service account key under Settings → API management. Assign Advertise Stats API Viewer for reports and the Advertise API roles for campaigns and budgets.</p>
             : provider === 'gravity' ? <p>An owner or admin can copy the advertiser API key from Settings → Organization in the <a href="https://app.trygravity.com" target="_blank" rel="noreferrer">Gravity dashboard</a>. Each key connects one advertiser.</p>
             : <p>Create an Advertiser API key in <a href="https://ads.openai.com/settings" target="_blank" rel="noreferrer">OpenAI Ads Manager settings</a>. Each key connects one ad account.</p>}
           <form className="stack" onSubmit={submit}>
             {matomo ? <label className="field"><span className="field-label">Matomo instance URL</span><Input type="url" name="url" placeholder="https://analytics.example.com/matomo" required maxLength={2048} autoComplete="off" spellCheck={false} disabled={busy} /></label> : null}
-            <label className="field"><span className="field-label">{matomo ? 'Auth token' : 'Advertiser API key'}</span><Input name={matomo ? 'token_auth' : 'api_key'} type="password" required maxLength={4096} autoComplete="off" spellCheck={false} disabled={busy} /></label>
-            <p className="field-hint">{matomo ? 'Your token is stored encrypted. You choose which sites assistants can read.' : 'Your key is stored encrypted for this project. You’ll choose account access before assistants can use it.'}</p>
+            {unity ? <>
+              <label className="field"><span className="field-label">Organization core ID</span><Input name="unity_organization_id" inputMode="numeric" pattern="[0-9]+" required maxLength={30} autoComplete="off" spellCheck={false} disabled={busy} /></label>
+              <label className="field"><span className="field-label">Key ID</span><Input name="key_id" required maxLength={4096} autoComplete="off" spellCheck={false} disabled={busy} /></label>
+              <label className="field"><span className="field-label">Secret key</span><Input name="secret_key" type="password" required maxLength={4096} autoComplete="off" spellCheck={false} disabled={busy} /></label>
+            </> : <label className="field"><span className="field-label">{matomo ? 'Auth token' : 'Advertiser API key'}</span><Input name={matomo ? 'token_auth' : 'api_key'} type="password" required maxLength={4096} autoComplete="off" spellCheck={false} disabled={busy} /></label>}
+            <p className="field-hint">{matomo ? 'Your token is stored encrypted. You choose which sites assistants can read.' : unity ? 'Your key is stored encrypted for this project. Adport checks reporting and campaign access before you choose the organization.' : 'Your key is stored encrypted for this project. You’ll choose account access before assistants can use it.'}</p>
             {error ? <p className="error-callout" role="alert">{error}</p> : null}
             <Button className="button" type="submit" pending={busy} pendingLabel="Verifying…">{matomo ? 'Verify and choose sites' : 'Verify and choose account'}</Button>
           </form>

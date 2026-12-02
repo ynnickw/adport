@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { OpenAIAdsClient, OpenAIAdsProvider } from '@adport/provider-openai';
 import { GravityClient, GravityProvider } from '@adport/provider-gravity';
+import { UnityClient, UnityProvider } from '@adport/provider-unity';
 import { matomoBaseUrl } from '@adport/provider-matomo';
 import { createHostedMatomoProvider } from '@/lib/cloud/matomo';
 import { providerLabel } from '@/lib/cloud/providers';
@@ -24,12 +25,24 @@ const project = z.object({ organization_id: z.string().uuid(), return_to: z.stri
 const token = z.string().trim().min(1).max(4096);
 const advertiserConnection = project.extend({ api_key: token }).strict();
 const matomoConnection = project.extend({ url: matomoBaseUrl, token_auth: token }).strict();
+// `organization_id` is the Adport project; Unity's numeric Organization core ID travels separately.
+const unityConnection = project.extend({ unity_organization_id: z.string().trim().regex(/^[0-9]{1,30}$/), key_id: token, secret_key: token }).strict();
 
 function parseConnection(provider: CredentialProvider, value: unknown) {
   if (provider === 'matomo') {
     const { url, token_auth, ...project } = matomoConnection.parse(value);
     const credential = { url, tokenAuth: token_auth };
     return { ...project, provider, credential, listAccounts: () => createHostedMatomoProvider(credential).listAccounts() };
+  }
+  if (provider === 'unity') {
+    const { unity_organization_id, key_id, secret_key, ...project } = unityConnection.parse(value);
+    const credential = { keyId: key_id, secretKey: secret_key, organizationId: unity_organization_id };
+    return { ...project, provider, credential, listAccounts: async () => {
+      // Unity lists no accounts for a key, so probe the reporting and campaign APIs before storing it.
+      const unity = new UnityProvider(new UnityClient(credential));
+      await unity.verifyAccess();
+      return unity.listAccounts();
+    } };
   }
   const { api_key, ...project } = advertiserConnection.parse(value);
   const credential = { apiKey: api_key };
@@ -52,7 +65,7 @@ export async function POST(request: Request, { params }: RouteContext<'/api/conn
   if (raw.length > 8192) return noStoreJson({ error: 'Connection request is too large.' }, 413);
   let input: ReturnType<typeof parseConnection>;
   try { input = parseConnection(provider, JSON.parse(raw)); }
-  catch { return noStoreJson({ error: provider === 'matomo' ? 'Supply a project, an HTTPS Matomo URL and an auth token.' : 'Supply a project and an Advertiser API key.' }, 400); }
+  catch { return noStoreJson({ error: provider === 'matomo' ? 'Supply a project, an HTTPS Matomo URL and an auth token.' : provider === 'unity' ? 'Supply a project, the numeric Unity Organization core ID, and a service account Key ID and Secret key.' : 'Supply a project and an Advertiser API key.' }, 400); }
   try {
     const principal = await sessionPrincipal(input.organization_id);
     if (!['owner', 'admin'].includes(principal.role ?? '')) return noStoreJson({ error: 'Owner or admin access is required.' }, 403);
@@ -68,7 +81,7 @@ export async function POST(request: Request, { params }: RouteContext<'/api/conn
     return noStoreJson({ redirect: `/account-selection?selection_id=${selectionId}` });
   } catch (error) {
     if (error instanceof HttpError && (error.status === 401 || error.status === 403)) return noStoreJson({ error: error.message }, error.status);
-    return noStoreJson({ error: provider === 'matomo' ? 'Matomo connection failed. Check the public HTTPS instance URL and the token’s site view access.' : `${providerLabel(provider)} connection failed. Verify the Advertiser API key and your project access, then retry.` }, 502);
+    return noStoreJson({ error: provider === 'matomo' ? 'Matomo connection failed. Check the public HTTPS instance URL and the token’s site view access.' : provider === 'unity' ? 'Unity Ads connection failed. Verify the Organization core ID, the service account key and its Advertise roles, then retry.' : `${providerLabel(provider)} connection failed. Verify the Advertiser API key and your project access, then retry.` }, 502);
   }
 }
 
