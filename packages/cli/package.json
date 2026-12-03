@@ -38,6 +38,7 @@
     "@adport/provider-gtm": "workspace:*",
     "@adport/provider-analytics": "workspace:*",
     "@adport/provider-matomo": "workspace:*",
+    "@adport/provider-plausible": "workspace:*",
     "@adport/provider-posthog": "workspace:*"
   },
   "devDependencies": {

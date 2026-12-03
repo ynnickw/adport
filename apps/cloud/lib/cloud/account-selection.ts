@@ -88,11 +88,11 @@ export async function stageAccountSelection(input: {
           last_error = null, revoked_at = null where id = ${connectionId}`;
       }
       grant = input.grant;
-      if (input.provider === 'matomo' && 'url' in grant.credential && current) {
+      if ((input.provider === 'matomo' || input.provider === 'plausible') && 'url' in grant.credential && current) {
         const [previous] = await sql<Array<{ ciphertext: string }>>`
           select ciphertext from private.provider_credentials where connection_id = ${connectionId} for update
         `;
-        if (previous && decryptSecret<{ url: string }>(previous.ciphertext, `connection:${organizationId}:matomo`).url !== grant.credential.url) {
+        if (previous && decryptSecret<{ url: string }>(previous.ciphertext, `connection:${organizationId}:${input.provider}`).url !== grant.credential.url) {
           grant = { ...grant, replacesInventory: true };
         }
       }

@@ -86,3 +86,4 @@ export { gscTools, gscReportSchema, searchConsoleSite, GA4_SCOPES, GSC_SCOPES, t
 export { analyticsTools, acquisitionInput, acquisitionRow, type AcquisitionAnalytics, type AnalyticsGoal, type AcquisitionQuery, type AcquisitionRow, type AcquisitionReport } from './tools/acquisition.js';
 export { matomoBaseUrl, normalizeMatomoUrl } from './credentials/matomo.js';
 export { POSTHOG_CLOUD_HOSTS, normalizePostHogHost, posthogHost, posthogProjectId, type PostHogRegion } from './credentials/posthog.js';
+export { plausibleBaseUrl, normalizePlausibleUrl, PLAUSIBLE_CLOUD_URL } from './credentials/plausible.js';

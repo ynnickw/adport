@@ -5,6 +5,7 @@ import { claudeArticles } from './resource-content/claude-connections.mjs';
 import { chatgptArticles } from './resource-content/chatgpt-connections.mjs';
 import { marketingAnalyticsArticles } from './resource-content/marketing-analytics.mjs';
 import { matomoArticles } from './resource-content/matomo-analytics.mjs';
+import { plausibleArticles } from './resource-content/plausible-analytics.mjs';
 import { gravityArticles } from './resource-content/gravity-advertising.mjs';
 import { metaReportingArticles } from './resource-content/meta-reporting.mjs';
 import { paidSearchArticles } from './resource-content/paid-search.mjs';
@@ -66,5 +67,5 @@ export const clusters = [
   { slug: 'marketing-analytics', title: 'Marketing analytics with MCP', description: 'Connect Matomo, PostHog, GA4 or Google Search Console to your AI assistant. Find which campaigns bring visitors and what they do on your site.', intro: 'Measure what happens before and after someone reaches your site. Use Search Console for organic queries and clicks, Matomo or GA4 for visits and conversions, and your ad platform for campaign spend. Choose the guide for the property and the question you want to investigate.' },
   { slug: 'agency-operations', title: 'Agency operations', description: 'Keep clients separate, give people the right access, and report numbers they can use.', intro: 'A repeatable agency process needs clear client boundaries as much as useful reports. Organize projects, assign the right people, and keep commercial approval alongside exact advertising previews. These guides connect the permission model to the day-to-day work of client reporting and decision-making.', keywords: ['agency ad management', 'Google Ads read only access', 'CPA vs ROAS'] },
 ];
-export const articles = [...keywordResearchArticles, ...metaReportingArticles, ...paidSearchArticles, ...appleAcquisitionArticles, ...claudeArticles, ...chatgptArticles, ...aiArticles, ...optimizationArticles, ...marketingAnalyticsArticles, ...agencyArticles, ...matomoArticles, ...gravityArticles];
+export const articles = [...keywordResearchArticles, ...metaReportingArticles, ...paidSearchArticles, ...appleAcquisitionArticles, ...claudeArticles, ...chatgptArticles, ...aiArticles, ...optimizationArticles, ...marketingAnalyticsArticles, ...agencyArticles, ...matomoArticles, ...plausibleArticles, ...gravityArticles];
 export const articlesInCluster = slug => articles.filter(article => article.cluster === slug || article.relatedClusters?.includes(slug));

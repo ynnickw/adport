@@ -48,6 +48,7 @@ const providerNames: Record<string, string> = {
   gsc: 'Google Search Console',
   matomo: 'Matomo',
   posthog: 'PostHog',
+  plausible: 'Plausible Analytics',
   gtm: 'Google Tag Manager',
   google: 'Google Ads',
   meta: 'Meta Ads',

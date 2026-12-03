@@ -24,6 +24,7 @@ on the artwork rather than inheriting surrounding text color.
 - Matomo: Simple Icons geometry, Matomo blue (#3152A0), used in the dashboard and MCP cards.
 - PostHog: Simple Icons geometry in black (#000000), used in the dashboard and MCP cards.
   [Brand assets](https://matomo.org/media/).
+- Plausible Analytics: Simple Icons geometry, Plausible indigo (#5850EC), used in the dashboard and MCP cards.
 - X and Apple remain black because their marks are monochrome.
 - The existing Google, Meta, TikTok, Microsoft and Reddit brand colors remain.
 
@@ -35,6 +36,7 @@ The public resource pages serve the following vendor artwork locally from `websi
 | Product | Asset source |
 | --- | --- |
 | Matomo | [Matomo’s current site icon](https://matomo.org/wp-content/uploads/2026/04/favicon-matomo-2026-150x150.png), as used on its press page |
+| Plausible Analytics | [Simple Icons](https://simpleicons.org/?q=plausible) geometry in Plausible indigo (#5850EC), the same mark as the dashboard |
 | Gravity | [Black solid symbol](https://www.trygravity.com/brand/gravity-symbol-solid-black.svg) for small placements |
 | PostHog | Simple Icons PostHog geometry in black (`posthog.svg`), the same mark as the dashboard and MCP cards |
 | DuckDuckGo | Dax Solo from the [DuckDuckGo press kit](https://staticcdn.duckduckgo.com/press/DuckDuckGo-Brand-Logo.zip) |

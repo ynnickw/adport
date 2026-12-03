@@ -17,6 +17,7 @@ import { matomoTokens } from './matomo-oauth';
 import { createHostedMatomoProvider } from './matomo';
 import { posthogTokens } from './posthog-oauth';
 import { PostHogClient, PostHogProvider } from '@adport/provider-posthog';
+import { createHostedPlausibleProvider } from './plausible';
 import { OpenAIAdsClient, OpenAIAdsProvider, openaiTools } from '@adport/provider-openai';
 import { RedditAdsClient, RedditAdsProvider, redditTools } from '@adport/provider-reddit';
 import { TikTokAdsProvider, TikTokClient, tiktokTools } from '@adport/provider-tiktok';
@@ -208,6 +209,9 @@ async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRun
         return tokens;
       }) }));
     modules.push({ provider: scopeProvider(provider), tools: [] });
+  }
+  if (credentials.plausible) {
+    modules.push({ provider: scopeProvider(createHostedPlausibleProvider(credentials.plausible)), tools: [] });
   }
   if (credentials.gravity) {
     const grant = credentials.gravity;

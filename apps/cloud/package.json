@@ -18,6 +18,7 @@
     "@adport/provider-google": "workspace:*",
     "@adport/provider-matomo": "workspace:*",
     "@adport/provider-posthog": "workspace:*",
+    "@adport/provider-plausible": "workspace:*",
     "@adport/provider-meta": "workspace:*",
     "@adport/provider-microsoft": "workspace:*",
     "@adport/provider-gravity": "workspace:*",

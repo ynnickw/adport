@@ -38,6 +38,10 @@ try {
     assert.notEqual(disconnected.status, 0);
     assert.match(disconnected.stderr, /NOT_CONNECTED/);
   }
+  // Packaged provider resolution: a credential-free analytics connect must fail on the missing key, not on a missing module.
+  const plausible = spawnSync(process.execPath, [cli, 'connect', 'plausible'], { env, encoding: 'utf8' });
+  assert.notEqual(plausible.status, 0);
+  assert.match(plausible.stderr + plausible.stdout, /PLAUSIBLE_API_KEY/);
   const closed = spawnSync(process.execPath, [cli, 'mcp'], { env, input: '', encoding: 'utf8', timeout: 10_000 });
   assert.equal(closed.status, 0, closed.error?.message ?? closed.stderr);
   console.log(`Isolated install passed: ${packages.length} tarballs, CLI version, tool discovery, credential-free read errors, and MCP startup.`);
