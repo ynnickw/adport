@@ -6,7 +6,10 @@
 - [Provider connections](providers.md) covers local applications, credentials, and platform setup guides
 - [Gravity advertiser connection and tools](providers/gravity.md)
 - [eBay Promoted Listings connection, eligibility and tools](providers/ebay.md)
+- [Unity Ads connection, install reporting and tools](providers/unity.md)
 - [Matomo analytics](providers/matomo.md): read-only Matomo Cloud and self-hosted reports
+- [PostHog analytics](providers/posthog.md): read-only PostHog Cloud (US/EU) and self-hosted acquisition and goals
+- [Plausible analytics](providers/plausible.md): read-only Plausible Cloud and self-hosted reports
 - [Reporting semantics](reporting-semantics.md): currencies, date ranges, attribution, and comparison limits
 - [Write safety and audit](write-safety.md): previews, approval binding, policy, and audit records
 - [Creative editing and private media](creative-media.md): visual tools, project uploads, immutable assets, and provider workflows

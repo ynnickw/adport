@@ -118,6 +118,7 @@ The advertising providers below have local connection commands, normalized repor
 | OpenAI Ads | `openai` | [Ads in ChatGPT: reports, campaigns, ad groups, ads, status, spend limits](docs/providers/openai.md) |
 | Gravity | `gravity` | [Ads in AI assistants, campaigns, ads, budgets, conversion tracking and reporting](docs/providers/gravity.md) |
 | eBay Ads | `ebay` | [Promoted Listings General and Priority: eligibility, campaigns, promoted listings, reports, status, daily budget, ad rate](docs/providers/ebay.md) |
+| Unity Ads | `unity` | [App install reporting with CPI, campaigns, status and daily budgets](docs/providers/unity.md) |
 
 Read-only analytics sources:
 
@@ -126,6 +127,8 @@ Read-only analytics sources:
 | Google Analytics 4 | `ga4` | [Acquisition outcomes and conversion goals](docs/providers/google-analytics.md) |
 | Google Search Console | `gsc` | [Search analytics, sitemaps, URL inspection](docs/providers/google-analytics.md) |
 | Matomo | `matomo` | [Acquisition outcomes and conversion goals](docs/providers/matomo.md) |
+| PostHog | `posthog` | [Acquisition outcomes, Actions and custom-event goals](docs/providers/posthog.md) |
+| Plausible Analytics | `plausible` | [Acquisition outcomes and conversion goals](docs/providers/plausible.md) |
 
 Provider application approval, account access, and available metrics depend on the platform. The [connection guides](docs/providers.md) record prerequisites and testing limits. Reports preserve currency and attribution differences; see [reporting semantics](docs/reporting-semantics.md) before comparing providers.
 

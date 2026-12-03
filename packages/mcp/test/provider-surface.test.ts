@@ -13,7 +13,10 @@ import { XAdsClient, XAdsProvider, xTools } from '@adport/provider-x';
 import { OpenAIAdsClient, OpenAIAdsProvider, openaiTools } from '@adport/provider-openai';
 import { GravityClient, GravityProvider, gravityTools } from '@adport/provider-gravity';
 import { EbayClient, EbayProvider, ebayTools } from '@adport/provider-ebay';
+import { UnityClient, UnityProvider, unityTools } from '@adport/provider-unity';
 import { MatomoClient, MatomoProvider } from '@adport/provider-matomo';
+import { PostHogClient, PostHogProvider } from '@adport/provider-posthog';
+import { PlausibleClient, PlausibleProvider } from '@adport/provider-plausible';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { Client, InMemoryTransport, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createMcpHandler } from '@modelcontextprotocol/server';
@@ -46,7 +49,10 @@ describe('all-provider shared tool surface', () => {
     const openai = new OpenAIAdsProvider(new OpenAIAdsClient({ apiKey: 'x' }));
     const gravity = new GravityProvider(new GravityClient({ apiKey: 'x' }));
     const ebay = new EbayProvider(new EbayClient({ clientId: 'x', clientSecret: 'x', refreshToken: 'x' }));
+    const unity = new UnityProvider(new UnityClient({ keyId: 'x', secretKey: 'x', organizationId: '1234567890' }));
     const matomo = new MatomoProvider(new MatomoClient({ url: 'https://example.matomo.cloud', tokenAuth: 'x' }));
+    const posthog = new PostHogProvider(new PostHogClient({ host: 'eu', personalApiKey: 'x', projectIds: ['1'] }));
+    const plausible = new PlausibleProvider(new PlausibleClient({ apiKey: 'x' }));
 
     runtime = await createContext({
       providerModules: [
@@ -64,7 +70,10 @@ describe('all-provider shared tool surface', () => {
         { provider: openai, tools: openaiTools(openai) },
         { provider: gravity, tools: gravityTools(gravity) },
         { provider: ebay, tools: ebayTools(ebay) },
+        { provider: unity, tools: unityTools(unity) },
         { provider: matomo, tools: [] },
+        { provider: posthog, tools: [] },
+        { provider: plausible, tools: [] },
       ],
     });
     names = runtime.registry.list().map((tool) => tool.name);
@@ -106,6 +115,7 @@ describe('all-provider shared tool surface', () => {
       'openai_list_campaigns', 'openai_ad_groups', 'openai_ads', 'openai_create_campaign', 'openai_set_campaign_status', 'openai_set_ad_group_status', 'openai_set_ad_status', 'openai_set_budget',
       'gravity_list_campaigns', 'gravity_ad_groups', 'gravity_ads', 'gravity_get_ad', 'gravity_pixels', 'gravity_conversion_stats', 'gravity_conversions', 'gravity_billing', 'gravity_create_ad_group', 'gravity_create_ad', 'gravity_create_pixel', 'gravity_create_campaign', 'gravity_set_campaign_status', 'gravity_set_ad_group_status', 'gravity_set_ad_status', 'gravity_set_budget',
       'ebay_advertising_eligibility', 'ebay_list_campaigns', 'ebay_ads', 'ebay_set_campaign_status', 'ebay_set_budget', 'ebay_set_ad_rate',
+      'unity_list_apps', 'unity_list_campaigns', 'unity_report', 'unity_set_campaign_status', 'unity_set_budget',
       'spotify_list_campaigns', 'spotify_get_ad_set', 'spotify_create_campaign_draft', 'spotify_set_campaign_status', 'spotify_set_budget', 'spotify_set_ad_set_delivery',
       'pinterest_list_campaigns', 'pinterest_create_campaign', 'pinterest_set_campaign_status', 'pinterest_set_budget',
       'pinterest_measurement_context', 'pinterest_conversion_tags', 'pinterest_get_conversion_tag', 'pinterest_create_conversion_tag', 'pinterest_conversion_tag_eligible_events', 'pinterest_conversion_tag_page_visits', 'pinterest_event_quality', 'pinterest_send_conversion_events',
@@ -296,7 +306,7 @@ describe('all-provider shared tool surface', () => {
         catalogs[label] = tools.length;
         expect(listed.some(name => /_api_/.test(name))).toBe(false);
         if (label !== 'full') {
-          expect(listed.some(name => /^(apple|tiktok|microsoft|reddit|snapchat|spotify|pinterest|linkedin|x|openai|analytics|matomo|gravity|ebay)_/.test(name))).toBe(false);
+          expect(listed.some(name => /^(apple|tiktok|microsoft|reddit|snapchat|spotify|pinterest|linkedin|x|openai|analytics|matomo|posthog|plausible|gravity|ebay|unity)_/.test(name))).toBe(false);
           await unavailable(client, 'apple_create_campaign');
         }
         if (label === 'standard') {

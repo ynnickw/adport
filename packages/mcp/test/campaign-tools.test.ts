@@ -22,8 +22,11 @@ const campaignCases = [
   ['snapchat', 'status', 'ACTIVE', 'PAUSED'],
   ['spotify', 'status', 'ACTIVE', 'PAUSED'],
   ['tiktok', 'operation_status', 'ENABLE', 'DISABLE'],
+  ['unity', 'status', 'active', 'paused'],
   ['x', 'status', 'ACTIVE', 'PAUSED'],
 ] as const;
+// Unity campaign IDs are 24-character hex strings.
+const campaignIdFor = (provider: string, id: string) => provider === 'unity' ? '50ed569d57fe1f324a15fbf7' : id;
 
 let data: string;
 beforeEach(async () => { data = await mkdtemp(join(tmpdir(), 'adport-campaign-tool-')); });
@@ -41,9 +44,9 @@ it.each(campaignCases)('translates shared campaign status into the real %s write
   const call = vi.spyOn(adapter, 'previewWrite').mockResolvedValue(preview);
   const apply = vi.spyOn(adapter, 'applyWrite');
   const id = provider === 'spotify' ? '11111111-1111-4111-8111-111111111111' : '1234567890';
-  const args = { provider, account_id: id, campaign_id: id };
+  const args = { provider, account_id: id, campaign_id: campaignIdFor(provider, id) };
   await expect(selected.registry.call('campaign_set_status', { ...args, status: 'paused' }, selected.ctx)).resolves.toMatchObject({ status: 'pending_validation' });
-  const identifiers = provider === 'tiktok' ? { campaign_ids: [id] } : { campaign_id: id };
+  const identifiers = provider === 'tiktok' ? { campaign_ids: [id] } : { campaign_id: args.campaign_id };
   expect(call).toHaveBeenLastCalledWith(expect.objectContaining({ tool: provider + '_set_campaign_status', accountId: id, payload: { ...identifiers, [field]: paused } }), expect.any(Object));
   if (active) {
     await selected.registry.call('campaign_set_status', { ...args, status: 'active' }, selected.ctx);
@@ -150,6 +153,15 @@ it('normalizes campaign inventory through the scoped native reads, including GAQ
   await expect(context.registry.call('campaigns_list', { ...input, provider: 'meta' }, context.ctx)).resolves.toMatchObject({
     campaigns: [{ id: '3', name: 'Meta', status: 'ACTIVE' }], truncated: false,
   });
+  const unity = context.ctx.providers.get('unity') as AdProvider & { listCampaigns(): Promise<unknown> };
+  const unityRead = vi.spyOn(unity, 'listCampaigns').mockResolvedValue({ currency: 'USD', items: [
+    { campaign_id: '50ed569d57fe1f324a15fbf7', name: 'Install campaign', status: 'paused' },
+    { campaign_id: '50eeb7339e10c9d21c0225cb', name: 'Second', status: 'active' },
+  ] });
+  await expect(context.registry.call('campaigns_list', { ...input, provider: 'unity' }, context.ctx)).resolves.toEqual({
+    provider: 'unity', account_id: '1234567890', campaigns: [{ id: '50ed569d57fe1f324a15fbf7', name: 'Install campaign', status: 'paused' }], truncated: true,
+  });
+  expect(unityRead).toHaveBeenCalledExactlyOnceWith('1234567890', expect.objectContaining({ limit: 2 }));
 });
 
 const budgetCases = [
@@ -165,6 +177,7 @@ const budgetCases = [
   ['reddit', 'campaign_id', 'budget_micros', 50_000_000, { budget_type: 'DAILY_SPEND' }],
   ['snapchat', 'campaign_id', 'budget_micros', 50_000_000, { field: 'daily_budget_micro' }],
   ['tiktok', 'campaign_id', 'budget', 50, {}],
+  ['unity', 'campaign_id', 'daily_budget_micros', 50_000_000, {}],
   ['x', 'campaign_id', 'budget_micros', 50_000_000, { budget_type: 'DAILY' }],
 ] as const;
 
@@ -175,14 +188,15 @@ it.each(budgetCases)('translates shared campaign_set_budget into the real %s bud
   const call = vi.spyOn(adapter, 'previewWrite').mockResolvedValue(preview);
   const apply = vi.spyOn(adapter, 'applyWrite');
   const id = '1234567890';
+  const campaignId = campaignIdFor(provider, id);
   if (provider === 'meta') vi.spyOn(adapter, 'listAccounts').mockResolvedValue([{ provider: 'meta', id, name: 'EUR', currency: 'EUR' }]);
   await expect(selected.registry.call('campaign_set_budget', {
-    provider, account_id: id, campaign_id: id, daily_budget: 50,
+    provider, account_id: id, campaign_id: campaignId, daily_budget: 50,
   }, selected.ctx)).resolves.toMatchObject({ status: 'pending_validation' });
   expect(call).toHaveBeenLastCalledWith(expect.objectContaining({
     tool: provider + '_set_budget',
     accountId: id,
-    payload: { [idField]: id, [amountField]: converted, ...extra },
+    payload: { [idField]: campaignId, [amountField]: converted, ...extra },
   }), expect.any(Object));
   expect(apply).not.toHaveBeenCalled();
 });

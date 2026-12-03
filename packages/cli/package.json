@@ -30,6 +30,7 @@
     "@adport/provider-linkedin": "workspace:*",
     "@adport/provider-gravity": "workspace:*",
     "@adport/provider-ebay": "workspace:*",
+    "@adport/provider-unity": "workspace:*",
     "@adport/provider-openai": "workspace:*",
     "@adport/provider-x": "workspace:*",
     "@adport/provider-tiktok": "workspace:*",
@@ -38,7 +39,9 @@
     "zod": "^4.6.7",
     "@adport/provider-gtm": "workspace:*",
     "@adport/provider-analytics": "workspace:*",
-    "@adport/provider-matomo": "workspace:*"
+    "@adport/provider-matomo": "workspace:*",
+    "@adport/provider-plausible": "workspace:*",
+    "@adport/provider-posthog": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

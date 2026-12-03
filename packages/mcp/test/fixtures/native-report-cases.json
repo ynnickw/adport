@@ -1,4 +1,5 @@
 [
+  {"tool":"unity_report","name":"Campaign #5","values":["45 USD","30","1.5 USD","1000"],"data":{"account_id":"5772916123937","currency":"USD","date_range":{"start":"2020-10-01","end":"2020-10-01","timezone":"UTC"},"scale":"summary","breakdowns":["campaign","country"],"rows":[{"campaign_id":"50ed569d57fe1f324a15fbf7","campaign_name":"Campaign #5","country":"AU","starts":1000,"views":800,"clicks":71,"installs":30,"spend":45,"cpi":1.5}]}},
   {"tool":"gravity_conversion_stats","name":"2026-11-02","values":["12"],"data":{"time_series":[{"date":"2026-11-02","conversions":12}],"total":12,"by_event_type":[{"event_type":"lead","total":12}]}},
   {"tool":"ga4_report","name":"google / cpc","values":["12.345 EUR","20%"],"data":{"metadata":{"currencyCode":"EUR"},"metric_headers":[{"name":"totalRevenue","type":"TYPE_CURRENCY"}],"rows":[{"dimensions":{"sessionSourceMedium":"google / cpc"},"metrics":{"totalRevenue":"12.345","engagementRate":"0.2"}}]}},
   {"tool":"ga4_realtime_report","name":"Germany","values":["2"],"data":{"rows":[{"dimensions":{"country":"Germany"},"metrics":{"activeUsers":"2"}}]}},

@@ -86,7 +86,12 @@ export interface MatomoApplication { url: string; clientId: string; clientSecret
 export interface ProviderCredentialMap {
   gravity: { apiKey: string } | (HostedOAuthGrant & { scopes: string[] });
   openai: { apiKey: string };
+  /** Organization-scoped service account key; Unity has no OAuth for advertisers. */
+  unity: { keyId: string; secretKey: string; organizationId: string };
   matomo: { url: string; tokenAuth: string } | (MatomoApplication & HostedOAuthGrant);
+  /** Region-specific grant limited to the projects chosen at consent. */
+  posthog: HostedOAuthGrant & { region: 'us' | 'eu'; projectIds: string[]; scopes: string[] };
+  plausible: { url: string; apiKey: string };
   ga4: { refreshToken: string };
   gsc: { refreshToken: string };
   gtm: { refreshToken: string };
@@ -108,11 +113,11 @@ export interface ProviderCredentialMap {
 export type CloudProvider = keyof ProviderCredentialMap;
 export type StoredProviderCredential = ProviderCredentialMap[CloudProvider];
 
-export const CLOUD_PROVIDERS = ['ga4', 'gsc', 'matomo', 'gtm', 'google', 'meta', 'tiktok', 'microsoft', 'reddit', 'apple', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x', 'openai', 'gravity', 'ebay'] as const satisfies readonly CloudProvider[];
+export const CLOUD_PROVIDERS = ['ga4', 'gsc', 'matomo', 'posthog', 'plausible', 'gtm', 'google', 'meta', 'tiktok', 'microsoft', 'reddit', 'apple', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x', 'openai', 'gravity', 'ebay', 'unity'] as const satisfies readonly CloudProvider[];
 /** Providers whose connection is established through the Adport-owned OAuth application. */
-export const OAUTH_PROVIDERS = ['gravity', 'matomo', 'ga4', 'gsc', 'gtm', 'google', 'meta', 'tiktok', 'microsoft', 'reddit', 'apple', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x', 'ebay'] as const satisfies readonly CloudProvider[];
+export const OAUTH_PROVIDERS = ['gravity', 'matomo', 'posthog', 'ga4', 'gsc', 'gtm', 'google', 'meta', 'tiktok', 'microsoft', 'reddit', 'apple', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x', 'ebay'] as const satisfies readonly CloudProvider[];
 export type OAuthProvider = (typeof OAUTH_PROVIDERS)[number];
-const credentialProviders = ['openai', 'gravity', 'matomo'] as const satisfies readonly CloudProvider[];
+const credentialProviders = ['openai', 'gravity', 'unity', 'matomo', 'plausible'] as const satisfies readonly CloudProvider[];
 export type CredentialProvider = (typeof credentialProviders)[number];
 export function acceptsProviderCredential(value: string): value is CredentialProvider {
   return (credentialProviders as readonly string[]).includes(value);

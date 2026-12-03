@@ -39,6 +39,7 @@
     "@adport/provider-tiktok": "workspace:*",
     "@adport/provider-gravity": "workspace:*",
     "@adport/provider-ebay": "workspace:*",
+    "@adport/provider-unity": "workspace:*",
     "@adport/provider-openai": "workspace:*",
     "@adport/provider-x": "workspace:*",
     "@modelcontextprotocol/ext-apps": "^2.0.4",
@@ -46,7 +47,9 @@
     "@modelcontextprotocol/server": "^2.4.0",
     "@adport/provider-gtm": "workspace:*",
     "@adport/provider-analytics": "workspace:*",
-    "@adport/provider-matomo": "workspace:*"
+    "@adport/provider-matomo": "workspace:*",
+    "@adport/provider-plausible": "workspace:*",
+    "@adport/provider-posthog": "workspace:*"
   },
   "devDependencies": {
     "@types/jsdom": "^21.1.7",

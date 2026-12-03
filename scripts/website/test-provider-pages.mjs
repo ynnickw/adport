@@ -145,7 +145,7 @@ test('tabs switch by click and keyboard, wrap, and keep exactly one active panel
 });
 
 test('covers all supported advertising providers exactly once', () => {
-  assert.deepEqual(providers.map(p => p.id).sort(), ['apple', 'ebay', 'google', 'gravity', 'linkedin', 'meta', 'microsoft', 'openai', 'pinterest', 'reddit', 'snapchat', 'spotify', 'tiktok', 'x']);
+  assert.deepEqual(providers.map(p => p.id).sort(), ['apple', 'ebay', 'google', 'gravity', 'linkedin', 'meta', 'microsoft', 'openai', 'pinterest', 'reddit', 'snapchat', 'spotify', 'tiktok', 'unity', 'x']);
   assert.equal(new Set(providers.map(p => p.slug)).size, providers.length);
 });
 
@@ -226,4 +226,5 @@ test('provider-specific limits remain visible instead of implying complete parit
   assert(get('pinterest').includes('maximum 90-day'));
   assert(get('snapchat').includes('swipes'));
   assert(get('apple').includes('Upload only the public key'));
+  assert(get('unity').includes('30 requests per 30 minutes'));
 });

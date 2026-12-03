@@ -1,0 +1,28 @@
+import { cite, code, prompt, section } from './shared.mjs';
+
+const published = '2026-12-03';
+
+export const plausibleArticles = [
+  {
+    slug: 'connect-plausible-to-chatgpt-and-claude', cluster: 'marketing-analytics', published,
+    title: 'Connect Plausible Analytics to ChatGPT or Claude with Adport MCP',
+    description: 'Set up a Plausible MCP connection for ChatGPT or Claude. Use a Stats API key to read visits and goal completions by UTM campaign, then compare them with ad spend.',
+    summary: 'Connect a Plausible site with a Stats API key and check one campaign’s visits and goals against the dashboard.',
+    marks: ['plausible', 'chatgpt', 'claude'], sources: ['plausibleStats', 'plausibleSites', 'adportPlausible', 'adportAcquisition'],
+    intro: 'Ask ChatGPT or Claude which tagged campaigns brought visitors to your Plausible site and how many of them reached a goal. Adport reads the site you select with a read-only Stats API key, alongside the advertising accounts in the same project. Check the first answer against a campaign you already know in the Plausible dashboard.',
+    sections: [
+      section('api-key', 'Create a Stats API key for the right team', `<p>In Plausible, switch to the team that owns the site, open <strong>Settings → API Keys</strong> and create a <strong>Stats API</strong> key. The key can read only that team’s sites. If you were invited to a site as a guest, ask its owner for a key from their team instead. Copy the key once and keep it out of chat messages, tickets and shell history.</p>
+        <p>On Plausible Cloud, the Stats API is part of the Business plan and its trial. A key from a team on another plan is rejected, and Adport reports that as a plan problem rather than a broken key. Every team shares 600 API requests per hour, so a long agent session that pages through many reports can reach that limit. ${cite('plausibleStats', 'Plausible’s Stats API reference')}.</p>`),
+      section('hosted', 'Connect the site in your Adport project', `<p>Open <strong>Analytics &amp; tracking</strong>, choose <strong>Add source</strong>, then <strong>Plausible Analytics</strong>. Paste the Stats API key. Leave the instance address empty for Plausible Cloud, or enter the HTTPS address of a self-hosted installation that is reachable from the internet. Adport lists the team’s sites before it saves the key, so a typo or an expired key fails straight away.</p>
+        <p>Choose the sites this project should see and enable them for assistants. Analytics sites leave the project’s advertising account slots free. If an agency manages several brands on one Plausible team, add each brand’s site to its own Adport project. An assistant working in one project then cannot read another client’s traffic. ${cite('plausibleSites', 'Plausible’s Sites API reference')}.</p>`),
+      section('local', 'Use a local connection for a private or Community Edition server', `<p>If the server is only reachable from your network, run the Adport CLI on a machine that can reach it. Provide <code>PLAUSIBLE_API_KEY</code> and, for a self-hosted server, <code>PLAUSIBLE_URL</code> in that environment. Community Edition does not include the site listing endpoints. List the domains you want in <code>PLAUSIBLE_SITE_IDS</code>, and expect goals to appear only after they have recorded a completion.</p>
+        ${code('adport connect plausible\nadport doctor\nclaude mcp add --transport stdio adport -- adport mcp')}
+        <p>Hosted ChatGPT and Claude connect to your Adport project instead. Follow the <a href="/resources/connect-ads-to-chatgpt-mcp">ChatGPT connection guide</a> or the <a href="/resources/connect-ads-to-claude-code">Claude setup guide</a>, then confirm that the Plausible site appears in the project’s account list.</p>`),
+      section('first-read', 'Reconcile one campaign and one goal with the dashboard', `${prompt('List the Plausible sites enabled in this Adport project. For SITE_DOMAIN, use analytics_goals and show the goal IDs and names. After I choose a goal, use analytics_acquisition_report for the last complete week. Show sessions and completions of that goal by source, medium and campaign. Keep untagged and zero-conversion rows, and follow the cursor until the report is complete.')}
+        <p>In Plausible, open the same site and week, filter by the goal and look at the <strong>Campaigns</strong> tab with UTM source, medium and campaign. Adport reports visits for the whole acquisition group and counts goal completions beside them, which matches Plausible’s total conversions. A campaign that brought 40 visits and no sign-ups still appears with zero conversions. That row matters when you compare campaigns that spent money.</p>
+        <p>Sessions without UTM tags have empty source, medium and campaign. Adport keeps Plausible’s raw tags rather than its tidied source names, because <code>utm_source=fb</code> must still match the tag in your ad. ${cite('adportPlausible')}.</p>`),
+      section('spend', 'Compare spend once the campaign mapping is clear', `<p>Read the ad campaign’s spend for the same dates in a separate report. Match the campaign through a tag your team actually used, not a similar-looking name. If a campaign sent visitors to two landing pages, add up the completions first and attach the spend once. Otherwise the cost is counted twice.</p>
+        <p>If the site records revenue goals, the report adds their revenue in the goal’s currency. Revenue is empty when the site has no revenue goals or mixes currencies, which is different from a recorded zero. Keep both cases visible in the weekly note so a reader can tell missing data from a quiet week. ${cite('adportAcquisition')}.</p>`),
+    ],
+  },
+];
