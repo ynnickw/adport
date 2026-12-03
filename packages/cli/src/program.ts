@@ -334,7 +334,17 @@ export function buildProgram(io: ProgramIO = defaultIO): Command {
         await connectMatomo({ io });
         return;
       }
-      io.err(`Provider "${provider}" is not supported. Available: ga4, gsc, gtm, google, meta, tiktok, apple, microsoft, reddit, snapchat, spotify, pinterest, linkedin, x, openai, gravity, unity, matomo, mock.`);
+      if (provider === 'posthog') {
+        const { connectPostHog } = await import('./connect/posthog.js');
+        await connectPostHog({ io });
+        return;
+      }
+      if (provider === 'plausible') {
+        const { connectPlausible } = await import('./connect/plausible.js');
+        await connectPlausible({ io });
+        return;
+      }
+      io.err(`Provider "${provider}" is not supported. Available: ga4, gsc, gtm, google, meta, tiktok, apple, microsoft, reddit, snapchat, spotify, pinterest, linkedin, x, openai, gravity, unity, matomo, plausible, posthog, mock.`);
       process.exitCode = 1;
     });
 
@@ -342,8 +352,8 @@ export function buildProgram(io: ProgramIO = defaultIO): Command {
     .command('disconnect <provider>')
     .description('Remove a provider connection from this machine')
     .action(async (provider: string) => {
-      if (!['ga4', 'gsc', 'gtm', 'google', 'meta', 'tiktok', 'apple', 'microsoft', 'reddit', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x', 'openai', 'gravity', 'unity', 'matomo'].includes(provider)) {
-        io.err(`Provider "${provider}" is not supported. Available: ga4, gsc, gtm, google, meta, tiktok, apple, microsoft, reddit, snapchat, spotify, pinterest, linkedin, x, openai, gravity, unity, matomo.`);
+      if (!['ga4', 'gsc', 'gtm', 'google', 'meta', 'tiktok', 'apple', 'microsoft', 'reddit', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x', 'openai', 'gravity', 'unity', 'matomo', 'posthog', 'plausible'].includes(provider)) {
+        io.err(`Provider "${provider}" is not supported. Available: ga4, gsc, gtm, google, meta, tiktok, apple, microsoft, reddit, snapchat, spotify, pinterest, linkedin, x, openai, gravity, unity, matomo, posthog, plausible.`);
         process.exitCode = 1;
         return;
       }
@@ -418,7 +428,7 @@ export function buildProgram(io: ProgramIO = defaultIO): Command {
       for (const record of records) {
         io.out(`${record.provider}: credentials stored (source: ${record.source}, updated ${record.updatedAt})`);
       }
-      for (const id of ['ga4', 'gsc', 'gtm', 'google', 'meta', 'tiktok', 'apple', 'microsoft', 'reddit', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x', 'openai', 'gravity', 'unity', 'matomo'] as const) {
+      for (const id of ['ga4', 'gsc', 'gtm', 'google', 'meta', 'tiktok', 'apple', 'microsoft', 'reddit', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x', 'openai', 'gravity', 'unity', 'matomo', 'posthog', 'plausible'] as const) {
         const provider = rt.ctx.providers.list().find((p) => p.id === id);
         if (!provider) {
           io.out(`${id}: not connected (run \`adport connect ${id}\`)`);

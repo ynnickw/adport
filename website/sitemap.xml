@@ -6,7 +6,7 @@
   <url><loc>https://www.adport.dev/support</loc></url>
   <url><loc>https://www.adport.dev/data-deletion</loc></url>
   <url><loc>https://www.adport.dev/pricing</loc></url>
-  <url><loc>https://www.adport.dev/resources</loc><lastmod>2026-11-29</lastmod></url>
+  <url><loc>https://www.adport.dev/resources</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://www.adport.dev/resources/keyword-research</loc><lastmod>2026-11-29</lastmod></url>
   <url><loc>https://www.adport.dev/resources/meta-ads-reporting</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://www.adport.dev/resources/paid-search-reporting</loc><lastmod>2026-11-28</lastmod></url>
@@ -17,7 +17,7 @@
   <url><loc>https://www.adport.dev/resources/connect-ads-to-chatgpt</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://www.adport.dev/resources/ai-ad-management</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://www.adport.dev/resources/google-ads-optimization</loc><lastmod>2026-11-28</lastmod></url>
-  <url><loc>https://www.adport.dev/resources/marketing-analytics</loc><lastmod>2026-11-29</lastmod></url>
+  <url><loc>https://www.adport.dev/resources/marketing-analytics</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://www.adport.dev/resources/agency-operations</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://www.adport.dev/resources/google-keyword-planner-mcp</loc><lastmod>2026-11-29</lastmod></url>
   <url><loc>https://www.adport.dev/resources/seo-keyword-mapping</loc><lastmod>2026-11-29</lastmod></url>
@@ -53,12 +53,14 @@
   <url><loc>https://www.adport.dev/resources/google-search-console-mcp</loc><lastmod>2026-11-29</lastmod></url>
   <url><loc>https://www.adport.dev/resources/google-analytics-mcp</loc><lastmod>2026-11-21</lastmod></url>
   <url><loc>https://www.adport.dev/resources/google-ads-ga4-conversion-check</loc><lastmod>2026-11-21</lastmod></url>
+  <url><loc>https://www.adport.dev/resources/posthog-analytics-mcp</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://www.adport.dev/resources/agency-multi-client-ad-management</loc><lastmod>2026-11-01</lastmod></url>
   <url><loc>https://www.adport.dev/resources/client-read-only-ad-access</loc><lastmod>2026-11-01</lastmod></url>
   <url><loc>https://www.adport.dev/resources/agency-ad-reporting-cpa-roas</loc><lastmod>2026-11-01</lastmod></url>
   <url><loc>https://www.adport.dev/resources/connect-matomo-to-chatgpt-and-claude</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://www.adport.dev/resources/matomo-campaign-tracking-report</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://www.adport.dev/resources/matomo-landing-page-goals</loc><lastmod>2026-11-28</lastmod></url>
+  <url><loc>https://www.adport.dev/resources/connect-plausible-to-chatgpt-and-claude</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://www.adport.dev/resources/advertise-in-ai-chat-apps-with-gravity</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://www.adport.dev/resources/gravity-ads-campaign-report</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://www.adport.dev/resources/gravity-conversion-tracking</loc><lastmod>2026-11-28</lastmod></url>

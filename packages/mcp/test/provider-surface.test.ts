@@ -14,6 +14,8 @@ import { OpenAIAdsClient, OpenAIAdsProvider, openaiTools } from '@adport/provide
 import { GravityClient, GravityProvider, gravityTools } from '@adport/provider-gravity';
 import { UnityClient, UnityProvider, unityTools } from '@adport/provider-unity';
 import { MatomoClient, MatomoProvider } from '@adport/provider-matomo';
+import { PostHogClient, PostHogProvider } from '@adport/provider-posthog';
+import { PlausibleClient, PlausibleProvider } from '@adport/provider-plausible';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { Client, InMemoryTransport, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createMcpHandler } from '@modelcontextprotocol/server';
@@ -47,6 +49,8 @@ describe('all-provider shared tool surface', () => {
     const gravity = new GravityProvider(new GravityClient({ apiKey: 'x' }));
     const unity = new UnityProvider(new UnityClient({ keyId: 'x', secretKey: 'x', organizationId: '1234567890' }));
     const matomo = new MatomoProvider(new MatomoClient({ url: 'https://example.matomo.cloud', tokenAuth: 'x' }));
+    const posthog = new PostHogProvider(new PostHogClient({ host: 'eu', personalApiKey: 'x', projectIds: ['1'] }));
+    const plausible = new PlausibleProvider(new PlausibleClient({ apiKey: 'x' }));
 
     runtime = await createContext({
       providerModules: [
@@ -65,6 +69,8 @@ describe('all-provider shared tool surface', () => {
         { provider: gravity, tools: gravityTools(gravity) },
         { provider: unity, tools: unityTools(unity) },
         { provider: matomo, tools: [] },
+        { provider: posthog, tools: [] },
+        { provider: plausible, tools: [] },
       ],
     });
     names = runtime.registry.list().map((tool) => tool.name);
@@ -296,7 +302,7 @@ describe('all-provider shared tool surface', () => {
         catalogs[label] = tools.length;
         expect(listed.some(name => /_api_/.test(name))).toBe(false);
         if (label !== 'full') {
-          expect(listed.some(name => /^(apple|tiktok|microsoft|reddit|snapchat|spotify|pinterest|linkedin|x|openai|analytics|matomo|gravity|unity)_/.test(name))).toBe(false);
+          expect(listed.some(name => /^(apple|tiktok|microsoft|reddit|snapchat|spotify|pinterest|linkedin|x|openai|analytics|matomo|posthog|plausible|gravity|unity)_/.test(name))).toBe(false);
           await unavailable(client, 'apple_create_campaign');
         }
         if (label === 'standard') {

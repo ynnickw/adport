@@ -5,6 +5,8 @@ import { GravityClient, GravityProvider } from '@adport/provider-gravity';
 import { UnityClient, UnityProvider } from '@adport/provider-unity';
 import { matomoBaseUrl } from '@adport/provider-matomo';
 import { createHostedMatomoProvider } from '@/lib/cloud/matomo';
+import { plausibleBaseUrl } from '@adport/provider-plausible';
+import { createHostedPlausibleProvider } from '@/lib/cloud/plausible';
 import { providerLabel } from '@/lib/cloud/providers';
 import { disconnectHostedConnection } from '@/lib/cloud/hosted-grant';
 import { sessionPrincipal } from '@/lib/cloud/auth';
@@ -27,6 +29,8 @@ const advertiserConnection = project.extend({ api_key: token }).strict();
 const matomoConnection = project.extend({ url: matomoBaseUrl, token_auth: token }).strict();
 // `organization_id` is the Adport project; Unity's numeric Organization core ID travels separately.
 const unityConnection = project.extend({ unity_organization_id: z.string().trim().regex(/^[0-9]{1,30}$/), key_id: token, secret_key: token }).strict();
+const plausibleConnection = project.extend({ url: plausibleBaseUrl, api_key: token }).strict();
+const analyticsSource = (provider: string) => provider === 'matomo' || provider === 'plausible';
 
 function parseConnection(provider: CredentialProvider, value: unknown) {
   if (provider === 'matomo') {
@@ -43,6 +47,11 @@ function parseConnection(provider: CredentialProvider, value: unknown) {
       await unity.verifyAccess();
       return unity.listAccounts();
     } };
+  }
+  if (provider === 'plausible') {
+    const { url, api_key, ...project } = plausibleConnection.parse(value);
+    const credential = { url, apiKey: api_key };
+    return { ...project, provider, credential, listAccounts: () => createHostedPlausibleProvider(credential).listAccounts() };
   }
   const { api_key, ...project } = advertiserConnection.parse(value);
   const credential = { apiKey: api_key };
@@ -65,7 +74,11 @@ export async function POST(request: Request, { params }: RouteContext<'/api/conn
   if (raw.length > 8192) return noStoreJson({ error: 'Connection request is too large.' }, 413);
   let input: ReturnType<typeof parseConnection>;
   try { input = parseConnection(provider, JSON.parse(raw)); }
-  catch { return noStoreJson({ error: provider === 'matomo' ? 'Supply a project, an HTTPS Matomo URL and an auth token.' : provider === 'unity' ? 'Supply a project, the numeric Unity Organization core ID, and a service account Key ID and Secret key.' : 'Supply a project and an Advertiser API key.' }, 400); }
+  catch {
+    return noStoreJson({ error: provider === 'matomo' ? 'Supply a project, an HTTPS Matomo URL and an auth token.'
+      : provider === 'plausible' ? 'Supply a project, a Stats API key and, for a self-hosted instance, its HTTPS URL.'
+      : provider === 'unity' ? 'Supply a project, the numeric Unity Organization core ID, and a service account Key ID and Secret key.' : 'Supply a project and an Advertiser API key.' }, 400);
+  }
   try {
     const principal = await sessionPrincipal(input.organization_id);
     if (!['owner', 'admin'].includes(principal.role ?? '')) return noStoreJson({ error: 'Owner or admin access is required.' }, 403);
@@ -73,15 +86,18 @@ export async function POST(request: Request, { params }: RouteContext<'/api/conn
     const previous = await getConnectionRevision(principal.organizationId, provider);
     const accounts = await input.listAccounts();
     if (provider === 'matomo' && !accounts.length) return noStoreJson({ error: 'This token has view access to no Matomo sites.' }, 422);
+    if (provider === 'plausible' && !accounts.length) return noStoreJson({ error: 'This key’s team has no Plausible sites.' }, 422);
     const selectionId = randomUUID();
     await stageAccountSelection({ principal, id: selectionId, provider, accounts, previous,
       grant: { credential: input.credential, scopes: [] },
-      returnPath: input.return_to ?? (provider === 'matomo' ? '/dashboard/analytics' : '/dashboard/connections') });
+      returnPath: input.return_to ?? (analyticsSource(provider) ? '/dashboard/analytics' : '/dashboard/connections') });
     await recordAudit(principal, { event: 'connected', provider, tool: 'credential_connect', accountId: '*', summary: `Verified ${providerLabel(provider)} credentials; account selection required` });
     return noStoreJson({ redirect: `/account-selection?selection_id=${selectionId}` });
   } catch (error) {
     if (error instanceof HttpError && (error.status === 401 || error.status === 403)) return noStoreJson({ error: error.message }, error.status);
-    return noStoreJson({ error: provider === 'matomo' ? 'Matomo connection failed. Check the public HTTPS instance URL and the token’s site view access.' : provider === 'unity' ? 'Unity Ads connection failed. Verify the Organization core ID, the service account key and its Advertise roles, then retry.' : `${providerLabel(provider)} connection failed. Verify the Advertiser API key and your project access, then retry.` }, 502);
+    return noStoreJson({ error: provider === 'matomo' ? 'Matomo connection failed. Check the public HTTPS instance URL and the token’s site view access.'
+      : provider === 'plausible' ? 'Plausible connection failed. Check the Stats API key, the team’s Business plan and, for a self-hosted instance, its public HTTPS URL.'
+      : provider === 'unity' ? 'Unity Ads connection failed. Verify the Organization core ID, the service account key and its Advertise roles, then retry.' : `${providerLabel(provider)} connection failed. Verify the Advertiser API key and your project access, then retry.` }, 502);
   }
 }
 
@@ -111,9 +127,10 @@ export async function DELETE(request: Request, { params }: RouteContext<'/api/co
     }
 
     let revokedAtProvider = false;
-    const dualMethod = provider === 'matomo' || provider === 'gravity';
-    const oauth = isOAuthProvider(provider) && (!dualMethod || 'grantId' in stored);
-    if (dualMethod) {
+    // Rotating hosted grants are revoked and removed under the vault lock.
+    const hostedGrant = provider === 'matomo' || provider === 'gravity' || provider === 'posthog';
+    const oauth = isOAuthProvider(provider) && (!hostedGrant || 'grantId' in stored);
+    if (hostedGrant) {
       revokedAtProvider = await disconnectHostedConnection(principal.organizationId, provider, stored, oauth ? grant => revokeGrant(provider, grant) : undefined);
     } else {
       if (oauth && isOAuthProvider(provider)) {

@@ -137,7 +137,7 @@ it('keeps the full hosted tools/list response within its wire budget on both tra
       const names = result.tools.map(tool => tool.name);
       for (const tool of result.tools) expect(tool.annotations?.title).toEqual(expect.any(String));
       expect(new Set(names).size).toBe(names.length);
-      for (const [prefix, count] of [['analytics', 2], ['ga4', 0], ['gsc', 4], ['gtm', 24], ['matomo', 0], ['gravity', 14], ['unity', 3]] as const) {
+      for (const [prefix, count] of [['analytics', 2], ['ga4', 0], ['gsc', 4], ['gtm', 24], ['matomo', 0], ['posthog', 0], ['plausible', 0], ['gravity', 14], ['unity', 3]] as const) {
         expect(names.filter(name => name.startsWith(prefix + '_'))).toHaveLength(count);
       }
       expect(names).toContain('projects_list');
@@ -200,7 +200,7 @@ it('keeps the expanded publisher catalog below the metadata limit with GTM and S
     expect(names.filter(name => name.startsWith('gtm_'))).toHaveLength(24);
     expect(names.filter(name => name.startsWith('gsc_'))).toHaveLength(4);
     expect(names.some(name => name.startsWith('ga4_'))).toBe(false);
-    expect(names.filter(name => name.startsWith('matomo_'))).toHaveLength(0);
+    expect(names.filter(name => name.startsWith('matomo_') || name.startsWith('posthog_'))).toHaveLength(0);
     expect(names.filter(name => name.startsWith('analytics_')).sort()).toEqual(['analytics_acquisition_report', 'analytics_goals']);
     expect(names.filter(name => name.startsWith('gravity_'))).toHaveLength(14);
     expect(names.filter(name => name.startsWith('unity_')).sort()).toEqual(['unity_list_apps', 'unity_list_campaigns', 'unity_report']);

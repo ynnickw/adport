@@ -49,6 +49,21 @@ it('collects the Unity organization core ID, key ID and secret key', async () =>
     unity_organization_id: '5772916123937', key_id: 'key-id', secret_key: 'test-secret' });
 });
 
+it('connects Plausible Cloud with a Stats API key and an optional self-hosted URL', async () => {
+  const request = vi.fn().mockResolvedValue(Response.json({ redirect: '/account-selection?selection_id=fixture' }));
+  vi.stubGlobal('fetch', request);
+  const ui = render(<ProviderConnections organizationId="project" projectName="Example" canManage connections={[]}
+    oauthProviders={[{ id: 'plausible', available: true }]} returnTo="/dashboard/analytics" />);
+  fireEvent.click(ui.getByRole('button', { name: 'Connect Plausible Analytics' }));
+  expect(within(ui.getByRole('dialog')).queryByRole('combobox')).toBeNull();
+  expect((ui.getByLabelText('Self-hosted instance URL (optional)') as HTMLInputElement).required).toBe(false);
+  fireEvent.change(ui.getByLabelText('Stats API key'), { target: { value: 'test-key' } });
+  fireEvent.click(ui.getByRole('button', { name: 'Verify and choose sites' }));
+  await waitFor(() => expect(push).toHaveBeenCalledWith('/account-selection?selection_id=fixture'));
+  expect(request.mock.calls[0]?.[0]).toBe('/api/connections/plausible');
+  expect(JSON.parse(request.mock.calls[0]?.[1].body)).toEqual({ organization_id: 'project', return_to: '/dashboard/analytics', url: '', api_key: 'test-key' });
+});
+
 it('defaults Gravity to spend access and carries the chosen permissions into hosted sign-in', () => {
   const ui = render(<ProviderConnections organizationId="project" projectName="Example" canManage connections={[]}
     oauthProviders={[{ id: 'gravity', available: true }]} returnTo="/onboarding?resume=1" variant="onboarding" />);
@@ -71,4 +86,17 @@ it('defaults Gravity to spend access and carries the chosen permissions into hos
   fireEvent.click(method);
   fireEvent.click(dialog.getByRole('option', { name: 'Sign in with Gravity' }));
   expect(params().get('gravity_access')).toBe('write');
+});
+
+it('asks for the PostHog Cloud region before hosted sign-in', () => {
+  const ui = render(<ProviderConnections organizationId="project" projectName="Example" canManage connections={[]}
+    oauthProviders={[{ id: 'posthog', available: true }]} returnTo="/dashboard/analytics" variant="onboarding" />);
+  fireEvent.click(ui.getByRole('button', { name: 'Connect PostHog' }));
+  const dialog = within(ui.getByRole('dialog'));
+  const link = () => new URL(dialog.getByRole('link', { name: 'Continue to PostHog' }).getAttribute('href')!, 'https://app.test');
+  expect(link().pathname).toBe('/api/oauth/posthog/start');
+  expect(Object.fromEntries(link().searchParams)).toEqual({ organization_id: 'project', posthog_region: 'us', return_to: '/dashboard/analytics' });
+  fireEvent.click(dialog.getByRole('combobox', { name: /^PostHog Cloud region:/ }));
+  fireEvent.click(dialog.getByRole('option', { name: 'EU Cloud (eu.posthog.com)' }));
+  expect(link().searchParams.get('posthog_region')).toBe('eu');
 });

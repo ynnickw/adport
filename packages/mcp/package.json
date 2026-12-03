@@ -46,7 +46,9 @@
     "@modelcontextprotocol/server": "^2.4.0",
     "@adport/provider-gtm": "workspace:*",
     "@adport/provider-analytics": "workspace:*",
-    "@adport/provider-matomo": "workspace:*"
+    "@adport/provider-matomo": "workspace:*",
+    "@adport/provider-plausible": "workspace:*",
+    "@adport/provider-posthog": "workspace:*"
   },
   "devDependencies": {
     "@types/jsdom": "^21.1.7",

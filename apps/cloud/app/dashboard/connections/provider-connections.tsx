@@ -13,6 +13,7 @@ import { Provider, formatDate } from '@/components/ui';
 import { providerLabel, providerAccountsPath, providerResourceName, usesAdAccountSlot } from '@/lib/cloud/providers';
 import { acceptsProviderCredential, type CloudProvider } from '@/lib/cloud/types';
 import { CredentialConnectButton } from './credential-connect-button';
+import { PostHogConnectButton } from './posthog-connect-button';
 import { OAuthPopupLink } from '@/components/oauth-popup-link';
 import { useConfirm } from '@/components/use-confirm';
 import { InfoTooltip } from '@/components/info-tooltip';
@@ -115,7 +116,9 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
         const reconnectLabel = connection?.status === 'connected' && connection.accountSelectionUnavailable ? 'Restart selection' : 'Reconnect';
         const returnQuery = '&return_to=' + encodeURIComponent(returnTo ?? (settings ? '/dashboard/connections' : providerAccountsPath(provider.id)));
         const authorizationHref = startHref + returnQuery;
-        const connect = canManage && provider.available ? acceptsProviderCredential(provider.id)
+        const connect = canManage && provider.available ? provider.id === 'posthog'
+          ? <PostHogConnectButton organizationId={organizationId} connected={Boolean(connection)} returnTo={returnTo ?? (settings ? '/dashboard/connections' : providerAccountsPath(provider.id))} />
+          : acceptsProviderCredential(provider.id)
           ? <CredentialConnectButton organizationId={organizationId} provider={provider.id} connected={Boolean(connection)} returnTo={returnTo} />
           : connection
             ? <a className="button secondary" aria-label={reconnectLabel === 'Reconnect' ? `Reconnect ${platform}` : `Restart selection for ${platform}`} href={authorizationHref}>{reconnectLabel}</a>
@@ -170,5 +173,5 @@ function accountSummary(provider: string, label: string | null): string {
 }
 
 function shortLabel(provider: string): string {
-  return { gravity: 'Gravity', unity: 'Unity Ads', matomo: 'Matomo', ga4: 'Google Analytics 4', gsc: 'Google Search Console', gtm: 'Google Tag Manager', google: 'Google Ads', meta: 'Meta', tiktok: 'TikTok', microsoft: 'Microsoft', reddit: 'Reddit', apple: 'Apple Ads', snapchat: 'Snapchat', spotify: 'Spotify', pinterest: 'Pinterest', linkedin: 'LinkedIn', x: 'X Ads' }[provider] ?? provider;
+  return { gravity: 'Gravity', unity: 'Unity Ads', matomo: 'Matomo', posthog: 'PostHog', plausible: 'Plausible', ga4: 'Google Analytics 4', gsc: 'Google Search Console', gtm: 'Google Tag Manager', google: 'Google Ads', meta: 'Meta', tiktok: 'TikTok', microsoft: 'Microsoft', reddit: 'Reddit', apple: 'Apple Ads', snapchat: 'Snapchat', spotify: 'Spotify', pinterest: 'Pinterest', linkedin: 'LinkedIn', x: 'X Ads' }[provider] ?? provider;
 }
