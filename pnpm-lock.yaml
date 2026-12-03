@@ -29,6 +29,9 @@ importers:
       '@adport/provider-apple':
         specifier: workspace:*
         version: link:../../packages/apple
+      '@adport/provider-ebay':
+        specifier: workspace:*
+        version: link:../../packages/ebay
       '@adport/provider-google':
         specifier: workspace:*
         version: link:../../packages/google
@@ -56,6 +59,12 @@ importers:
       '@adport/provider-pinterest':
         specifier: workspace:*
         version: link:../../packages/pinterest
+      '@adport/provider-plausible':
+        specifier: workspace:*
+        version: link:../../packages/plausible
+      '@adport/provider-posthog':
+        specifier: workspace:*
+        version: link:../../packages/posthog
       '@adport/provider-reddit':
         specifier: workspace:*
         version: link:../../packages/reddit
@@ -68,6 +77,9 @@ importers:
       '@adport/provider-tiktok':
         specifier: workspace:*
         version: link:../../packages/tiktok
+      '@adport/provider-unity':
+        specifier: workspace:*
+        version: link:../../packages/unity
       '@adport/provider-x':
         specifier: workspace:*
         version: link:../../packages/x
@@ -234,6 +246,9 @@ importers:
       '@adport/provider-apple':
         specifier: workspace:*
         version: link:../apple
+      '@adport/provider-ebay':
+        specifier: workspace:*
+        version: link:../ebay
       '@adport/provider-google':
         specifier: workspace:*
         version: link:../google
@@ -261,6 +276,12 @@ importers:
       '@adport/provider-pinterest':
         specifier: workspace:*
         version: link:../pinterest
+      '@adport/provider-plausible':
+        specifier: workspace:*
+        version: link:../plausible
+      '@adport/provider-posthog':
+        specifier: workspace:*
+        version: link:../posthog
       '@adport/provider-reddit':
         specifier: workspace:*
         version: link:../reddit
@@ -273,6 +294,9 @@ importers:
       '@adport/provider-tiktok':
         specifier: workspace:*
         version: link:../tiktok
+      '@adport/provider-unity':
+        specifier: workspace:*
+        version: link:../unity
       '@adport/provider-x':
         specifier: workspace:*
         version: link:../x
@@ -304,6 +328,28 @@ importers:
       yaml:
         specifier: ^2.9.1
         version: 2.9.1
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.6
+        version: 26.6.6
+      tsup:
+        specifier: ^8.3.0
+        version: 8.5.1(postcss@8.5.33)(typescript@5.9.3)(yaml@2.9.1)
+      typescript:
+        specifier: ^5.8.0
+        version: 5.9.3
+      vitest:
+        specifier: ^5.1.1
+        version: 5.1.1(@types/node@26.6.6)(jsdom@26.1.0)(vite@7.3.6(@types/node@26.6.6)(yaml@2.9.1))
+
+  packages/ebay:
+    dependencies:
+      '@adport/core':
+        specifier: workspace:*
+        version: link:../core
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -445,6 +491,9 @@ importers:
       '@adport/provider-apple':
         specifier: workspace:*
         version: link:../apple
+      '@adport/provider-ebay':
+        specifier: workspace:*
+        version: link:../ebay
       '@adport/provider-google':
         specifier: workspace:*
         version: link:../google
@@ -472,6 +521,12 @@ importers:
       '@adport/provider-pinterest':
         specifier: workspace:*
         version: link:../pinterest
+      '@adport/provider-plausible':
+        specifier: workspace:*
+        version: link:../plausible
+      '@adport/provider-posthog':
+        specifier: workspace:*
+        version: link:../posthog
       '@adport/provider-reddit':
         specifier: workspace:*
         version: link:../reddit
@@ -484,6 +539,9 @@ importers:
       '@adport/provider-tiktok':
         specifier: workspace:*
         version: link:../tiktok
+      '@adport/provider-unity':
+        specifier: workspace:*
+        version: link:../unity
       '@adport/provider-x':
         specifier: workspace:*
         version: link:../x
@@ -610,6 +668,50 @@ importers:
         specifier: ^5.1.1
         version: 5.1.1(@types/node@26.6.6)(jsdom@26.1.0)(vite@7.3.6(@types/node@26.6.6)(yaml@2.9.1))
 
+  packages/plausible:
+    dependencies:
+      '@adport/core':
+        specifier: workspace:*
+        version: link:../core
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.6
+        version: 26.6.6
+      tsup:
+        specifier: ^8.3.0
+        version: 8.5.1(postcss@8.5.33)(typescript@5.9.3)(yaml@2.9.1)
+      typescript:
+        specifier: ^5.8.0
+        version: 5.9.3
+      vitest:
+        specifier: ^5.1.1
+        version: 5.1.1(@types/node@26.6.6)(jsdom@26.1.0)(vite@7.3.6(@types/node@26.6.6)(yaml@2.9.1))
+
+  packages/posthog:
+    dependencies:
+      '@adport/core':
+        specifier: workspace:*
+        version: link:../core
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.6
+        version: 26.6.6
+      tsup:
+        specifier: ^8.3.0
+        version: 8.5.1(postcss@8.5.33)(typescript@5.9.3)(yaml@2.9.1)
+      typescript:
+        specifier: ^5.8.0
+        version: 5.9.3
+      vitest:
+        specifier: ^5.1.1
+        version: 5.1.1(@types/node@26.6.6)(jsdom@26.1.0)(vite@7.3.6(@types/node@26.6.6)(yaml@2.9.1))
+
   packages/reddit:
     dependencies:
       '@adport/core':
@@ -705,6 +807,28 @@ importers:
         version: 5.9.3
 
   packages/tiktok:
+    dependencies:
+      '@adport/core':
+        specifier: workspace:*
+        version: link:../core
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.6
+        version: 26.6.6
+      tsup:
+        specifier: ^8.3.0
+        version: 8.5.1(postcss@8.5.33)(typescript@5.9.3)(yaml@2.9.1)
+      typescript:
+        specifier: ^5.8.0
+        version: 5.9.3
+      vitest:
+        specifier: ^5.1.1
+        version: 5.1.1(@types/node@26.6.6)(jsdom@26.1.0)(vite@7.3.6(@types/node@26.6.6)(yaml@2.9.1))
+
+  packages/unity:
     dependencies:
       '@adport/core':
         specifier: workspace:*

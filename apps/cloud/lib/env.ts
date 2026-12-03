@@ -94,6 +94,12 @@ const schema = z.object({
   AMAZON_ADS_OAUTH_ENABLED: z.enum(['true', 'false']).default('false'),
   /** Login with Amazon consent host; tokens are valid in every API region. */
   AMAZON_ADS_OAUTH_REGION: z.enum(['na', 'eu', 'fe']).default('na'),
+  EBAY_CLIENT_ID: z.string().min(1).optional(),
+  EBAY_CLIENT_SECRET: z.string().min(8).optional(),
+  /** eBay's redirect_uri is the RuName whose Auth Accepted URL is /api/oauth/ebay/callback. */
+  EBAY_RU_NAME: z.string().regex(/^[A-Za-z0-9_-]{1,255}$/).optional(),
+  EBAY_ENVIRONMENT: z.enum(['production', 'sandbox']).default('production'),
+  EBAY_OAUTH_ENABLED: z.enum(['true', 'false']).default('false'),
 });
 
 export type CloudEnv = z.infer<typeof schema>;

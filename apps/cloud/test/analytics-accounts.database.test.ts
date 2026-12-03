@@ -41,10 +41,10 @@ suite('analytics accounts do not consume advertising capacity', () => {
     await closeDbForTests(); await admin?.end();
   });
 
-  it.each(['gtm', 'ga4', 'gsc', 'matomo'] as const)('allows %s selection, activation and discovery at the full ad limit', async provider => {
+  it.each(['gtm', 'ga4', 'gsc', 'matomo', 'posthog', 'plausible'] as const)('allows %s selection, activation and discovery at the full ad limit', async provider => {
     const selectionId = randomUUID();
-    const connectionId = await upsertProviderConnection({ organizationId: principal.organizationId, userId, provider, credential: provider === 'matomo' ? { url: 'https://analytics.example.test', tokenAuth: 'local-matomo-fixture' } : { refreshToken: 'local-analytics-fixture' }, selectionId });
-    const ids = provider === 'gsc' ? ['sc-domain:example.test', 'https://example.test/'] : ['101', '102'];
+    const connectionId = await upsertProviderConnection({ organizationId: principal.organizationId, userId, provider, credential: provider === 'matomo' ? { url: 'https://analytics.example.test', tokenAuth: 'local-matomo-fixture' } : provider === 'posthog' ? { region: 'eu' as const, projectIds: ['101', '102'], scopes: ['project:read'], grantId: 'local-posthog-grant', accessToken: 'local-posthog-access', refreshToken: 'local-posthog-refresh', expiresAt: 4102444800 } : provider === 'plausible' ? { url: 'https://plausible.io', apiKey: 'local-plausible-fixture' } : { refreshToken: 'local-analytics-fixture' }, selectionId });
+    const ids = provider === 'gsc' ? ['sc-domain:example.test', 'https://example.test/'] : provider === 'plausible' ? ['example.test', 'shop.example.test'] : ['101', '102'];
     const accounts = ids.map(id => ({ provider, id, name: 'Local analytics fixture' }));
     await stageAccountSelection({ principal, id: selectionId, connectionId, provider, accounts, returnPath: '/dashboard/analytics' });
     const saved = await saveAccountSelection(principal, selectionId, accounts.map(account => account.id), undefined, { maxActiveAccounts: 3, currentPlan: 'Free', currentPlanId: 'reader' });
@@ -99,6 +99,20 @@ suite('analytics accounts do not consume advertising capacity', () => {
     await connect('https://sibling.example.test', 'rotated');
     expect(await sites()).toHaveLength(1);
     await connect('https://another.example.test', 'other-instance');
+    expect(await sites()).toHaveLength(0);
+  });
+
+  it('clears Plausible site grants when the instance changes and preserves them for key rotation', async () => {
+    const connect = (url: string, apiKey: string) => upsertProviderConnection({ organizationId: sibling, userId,
+      provider: 'plausible', credential: { url, apiKey }, selectionId: randomUUID() });
+    const sites = () => admin`select account_id from public.organization_ad_accounts
+      where organization_id = ${sibling} and provider = 'plausible' and account_id = 'example.test'`;
+    const connectionId = await connect('https://plausible.io', 'first');
+    await admin`insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name, enabled)
+      values (${sibling}, ${connectionId}, 'plausible', 'example.test', 'Selected site', true)`;
+    await connect('https://plausible.io', 'rotated');
+    expect(await sites()).toHaveLength(1);
+    await connect('https://stats.example.test', 'self-hosted');
     expect(await sites()).toHaveLength(0);
   });
 

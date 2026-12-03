@@ -12,7 +12,7 @@ export function usesAdAccountSlot(provider: string): boolean {
 }
 
 export function providerResourceName(provider: string, count = 2): string {
-  const noun = provider === 'ga4' ? ['property', 'properties'] : (provider === 'gsc' || provider === 'matomo') ? ['site', 'sites'] : provider === 'gtm' ? ['container', 'containers'] : ['account', 'accounts'];
+  const noun = provider === 'ga4' ? ['property', 'properties'] : provider === 'posthog' ? ['project', 'projects'] : (provider === 'gsc' || provider === 'matomo' || provider === 'plausible') ? ['site', 'sites'] : provider === 'gtm' ? ['container', 'containers'] : ['account', 'accounts'];
   return noun[count === 1 ? 0 : 1]!;
 }
 
@@ -28,7 +28,11 @@ export function providerConnectionsPath(provider: string): string {
 export const PROVIDER_LABELS: Record<CloudProvider, string> = {
   openai: 'OpenAI Ads',
   gravity: 'Gravity',
+  ebay: 'eBay Ads',
+  unity: 'Unity Ads',
   matomo: 'Matomo',
+  posthog: 'PostHog',
+  plausible: 'Plausible Analytics',
   ga4: 'Google Analytics 4',
   gsc: 'Google Search Console',
   gtm: 'Google Tag Manager',

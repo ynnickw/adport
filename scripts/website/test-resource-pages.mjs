@@ -108,7 +108,7 @@ test('resource headers show the topic provider and its product artwork', () => {
   for (const [slug, image] of [
     ['matomo-analytics', 'matomo.png'], ['gravity-ai-advertising', 'gravity.svg'],
     ['google-analytics-mcp', 'ga4.png'], ['google-search-console-mcp', 'gsc.png'],
-    ['advertise-on-duckduckgo', 'duckduckgo.png'],
+    ['advertise-on-duckduckgo', 'duckduckgo.png'], ['posthog-analytics-mcp', 'posthog.svg'],
     ...articlesInCluster('matomo-analytics').map(a => [a.slug, 'matomo.png']),
     ...articlesInCluster('gravity-ai-advertising').map(a => [a.slug, 'gravity.svg']),
   ]) {

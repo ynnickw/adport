@@ -6,7 +6,7 @@ export const NATIVE_REPORT_TOOLS = [
   'gsc_search_analytics',
   'google_gaql', 'gravity_conversion_stats',
   'linkedin_demographic_report',
-  'meta_insights', 'tiktok_report', 'reddit_report', 'spotify_insight_report',
+  'meta_insights', 'tiktok_report', 'reddit_report', 'spotify_insight_report', 'unity_report',
   'microsoft_keyword_report', 'microsoft_search_term_report',
   'microsoft_offline_conversion_reports', 'microsoft_offline_conversion_goal_report',
   'apple_impression_share', 'apple_search_term_popularity',
@@ -39,7 +39,7 @@ export const NATIVE_REPORT_UI_SCRIPT = String.raw`
       return (negative?'-':'')+(result||'0');
     }
     function nativeReportLabel(key) {
-      const known={spend:'Spend',costMicros:'Spend',conversionsValue:'Conversion value',impressions:'Impressions',clicks:'Clicks',conversion:'Conversions',conversions:'Conversions',purchases:'Purchases',cpc:'CPC',cpm:'CPM',ctr:'CTR',roas:'ROAS',total_complete_payment_rate:'Purchase value',complete_payment_roas:'Purchase ROAS',lowImpressionShare:'Impression share · lower bound',highImpressionShare:'Impression share · upper bound',searchPopularity1to5:'Popularity · 1–5',searchPopularity1to100:'Popularity · 1–100',searchPopularityInGenre:'Genre popularity · 1–100',rankInGenre:'Genre rank',OverallSuccessRate:'Success rate · ratio',OverallSuccessCount:'Succeeded',SuccessCount:'Succeeded',FailureCount:'Failed',OverallUnattributedCount:'Unattributed'};
+      const known={spend:'Spend',costMicros:'Spend',conversionsValue:'Conversion value',impressions:'Impressions',clicks:'Clicks',conversion:'Conversions',conversions:'Conversions',purchases:'Purchases',cpc:'CPC',cpm:'CPM',cpi:'CPI',ctr:'CTR',roas:'ROAS',total_complete_payment_rate:'Purchase value',complete_payment_roas:'Purchase ROAS',lowImpressionShare:'Impression share · lower bound',highImpressionShare:'Impression share · upper bound',searchPopularity1to5:'Popularity · 1–5',searchPopularity1to100:'Popularity · 1–100',searchPopularityInGenre:'Genre popularity · 1–100',rankInGenre:'Genre rank',OverallSuccessRate:'Success rate · ratio',OverallSuccessCount:'Succeeded',SuccessCount:'Succeeded',FailureCount:'Failed',OverallUnattributedCount:'Unattributed'};
       return known[key]||known[key.toLowerCase()]||human(human(key).toLowerCase());
     }
     function nativeReportRatio(key,provider,percentFields=[]) {return percentFields.includes(key)||(provider==='gsc'||provider==='google')&&key==='ctr'||provider==='ga4'&&!key.includes(':')&&/Rate$/.test(key);}
@@ -65,7 +65,7 @@ export const NATIVE_REPORT_UI_SCRIPT = String.raw`
       return (seconds<0?'-':'')+(h?h+'h '+m+'m '+s+'s':m?m+'m '+s+'s':s+'s');
     }
     function nativeReportMoneyField(key,provider,moneyFields=[]) {
-      return moneyFields.includes(key)||/^(spend|revenue|cpc|cpm|cost_per_conversion|costInLocalCurrency|costInUsd|total_complete_payment_rate|conversion_.*_total_value)$|^(?:action_values|cost_per_action_type) · /i.test(key)||provider==='meta'&&/^(?:cpp$|cost_per_)/.test(key)||provider==='google'&&(/Micros$/.test(key)||/conversionsValue$/i.test(key));
+      return moneyFields.includes(key)||/^(spend|revenue|cpc|cpm|cost_per_conversion|costInLocalCurrency|costInUsd|total_complete_payment_rate|conversion_.*_total_value)$|^(?:action_values|cost_per_action_type) · /i.test(key)||provider==='meta'&&/^(?:cpp$|cost_per_)/.test(key)||provider==='google'&&(/Micros$/.test(key)||/conversionsValue$/i.test(key))||provider==='unity'&&key==='cpi';
     }
     function nativeReportScale(key,provider) { return provider==='reddit'?/total_value$/i.test(key)?2:6:provider==='google'&&/Micros$/.test(key)?6:0; }
     function reportBucket(value) {
@@ -77,7 +77,7 @@ export const NATIVE_REPORT_UI_SCRIPT = String.raw`
     function nativeReportRecord(row,index,meta,payload) {
       if(!object(row))return null;
       const provider=meta.tool.split('_')[0],dimensions=object(row.dimensions)?row.dimensions:provider==='google'&&object(row.segments)?row.segments:{},metrics=['tiktok','google','linkedin','ga4','gsc','matomo'].includes(provider)&&object(row.metrics)?row.metrics:row;
-      const names=provider==='gravity'?['date']:provider==='microsoft'?['SearchQuery','Keyword','ConversionName','UploadDate']:provider==='apple'?['searchTerm','appName']:['ad_name','adgroup_name','adset_name','campaign_name','account_name','advertiser_name','name','entity_name'];
+      const names=provider==='gravity'?['date']:provider==='unity'?['campaign_name','creative_pack_name','app_name','store','platform','country']:provider==='microsoft'?['SearchQuery','Keyword','ConversionName','UploadDate']:provider==='apple'?['searchTerm','appName']:['ad_name','adgroup_name','adset_name','campaign_name','account_name','advertiser_name','name','entity_name'];
       const ids=['ad_id','adgroup_id','adset_id','campaign_id','advertiser_id','account_id','entity_id','id','GoalId','urn'];
       const first=(keys,sources)=>keys.flatMap(key=>sources.map(source=>source[key])).find(value=>(typeof value==='string'&&value.trim())||typeof value==='number');
       const googleDimensions=provider==='google'?gaqlDimensions(row):null;
@@ -90,6 +90,7 @@ export const NATIVE_REPORT_UI_SCRIPT = String.raw`
       const status=first(['entity_status','status'],[row]);
       const dimensionKeys=['date','day','week','month','stat_time_day','stat_time_hour','country','countryOrRegion','countryCode','country_code','country_id','deviceClass','device_platform','age','gender','platform','placement','insight_value','genre','BidMatchType','match_type','date_start','date_stop','start_time','end_time'];
       if(provider==='meta')dimensionKeys.push(...metaBreakdownKeys(payload));
+      if(provider==='unity')dimensionKeys.push('timestamp');
       const context=[...new Set([...dimensionKeys.flatMap(key=>[row[key],dimensions[key]]),...(provider==='google'?Object.entries(dimensions).filter(([key,value])=>!['conversionLagBucket','conversionOrAdjustmentLagBucket','date'].includes(key)&&typeof value==='string').map(([,value])=>human(value.toLowerCase())):[]),...(bucket&&googleName?[googleName]:[])].filter(value=>typeof value==='string'&&value))];
       const currency=[row.currency,row.account_currency,row.currency_code,row.customer?.currencyCode,metrics.currency,payload.currency,payload.metadata?.currencyCode,meta.currency].map(code=>currencyOf({currency:code})).find(Boolean);
       const ignored=new Set([...names,...ids,...dimensionKeys,'currency','account_currency','currency_code','entity_type','status','entity_status','report_type','FileUrlExpiryTimeUtc','file_available','timezone']);
@@ -102,7 +103,8 @@ export const NATIVE_REPORT_UI_SCRIPT = String.raw`
       }
       if(provider==='meta')for(const key of ['actions','action_values','purchase_roas','cost_per_action_type'])for(const item of arr(row[key]))if(typeof item?.action_type==='string')fields.push([key+' · '+item.action_type,item.value]);
       if(provider==='linkedin'&&row.date_range?.start&&row.date_range?.end){const period=row.date_range.start+' – '+row.date_range.end;context.push(period);fields.push(['period',period]);}
-      const priority=key=>/^(spend|impressions|clicks)$/i.test(key)?['spend','impressions','clicks'].indexOf(key.toLowerCase()):/^(conversion|conversions|purchases)$|^actions · purchase$/i.test(key)?3:4;
+      const unityOrder=['spend','installs','cpi','starts','clicks','views'];
+      const priority=key=>provider==='unity'?(unityOrder.includes(key)?unityOrder.indexOf(key):9):/^(spend|impressions|clicks)$/i.test(key)?['spend','impressions','clicks'].indexOf(key.toLowerCase()):/^(conversion|conversions|purchases)$|^actions · purchase$/i.test(key)?3:4;
       fields.sort((a,b)=>priority(a[0])-priority(b[0]));
       const matomoTypes=provider==='matomo'&&object(payload.metric_types)?payload.metric_types:{},typed=type=>Object.keys(matomoTypes).filter(key=>matomoTypes[key]===type);
       const moneyFields=provider==='ga4'?arr(payload.metric_headers).filter(header=>header.type==='TYPE_CURRENCY').map(header=>header.name):typed('money');

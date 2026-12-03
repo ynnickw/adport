@@ -47,6 +47,8 @@ const providerNames: Record<string, string> = {
   ga4: 'Google Analytics 4',
   gsc: 'Google Search Console',
   matomo: 'Matomo',
+  posthog: 'PostHog',
+  plausible: 'Plausible Analytics',
   gtm: 'Google Tag Manager',
   google: 'Google Ads',
   meta: 'Meta Ads',
@@ -62,6 +64,8 @@ const providerNames: Record<string, string> = {
   openai: 'OpenAI Ads',
   gravity: 'Gravity',
   amazon: 'Amazon Ads',
+  ebay: 'eBay Ads',
+  unity: 'Unity Ads',
   mock: 'Demo',
   demo: 'Synthetic demo',
 };
@@ -188,7 +192,7 @@ export const ADPORT_UI_HTML = String.raw`<!doctype html>
     .identity { display:flex; align-items:center; gap:10px; min-width:0 }
     .logo { display:grid; place-items:center; flex:0 0 auto; width:29px; height:29px; padding:6px; border:1px solid var(--line); border-radius:9px; color:var(--ink); background:var(--paper); font-weight:800; font-size:10px }
     .logo svg { display:block; width:100%; height:100% }
-    .logo.reddit { background:#ff4500 }.logo.linkedin { background:#0a66c2 }.logo.spotify { background:#1db954 }.logo.pinterest { background:#e60023 }.logo.x { background:#111 }.logo.openai { background:#000 }.logo.gravity { background:#111 }.logo.amazon { background:#232f3e }.logo.snapchat { background:#fffc00;color:#111 }
+    .logo.reddit { background:#ff4500 }.logo.linkedin { background:#0a66c2 }.logo.spotify { background:#1db954 }.logo.pinterest { background:#e60023 }.logo.x { background:#111 }.logo.openai { background:#000 }.logo.gravity { background:#111 }.logo.amazon { background:#232f3e }.logo.ebay { background:#fff }.logo.unity { background:#000 }.logo.snapchat { background:#fffc00;color:#111 }
     .identity-copy { min-width:0 }
     .identity-copy b, .identity-copy span { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
     .identity-copy b { font-size:12px }.identity-copy span { margin-top:3px; color:var(--muted); font-size:10px }
@@ -345,7 +349,7 @@ ${TREND_UI_STYLES}
       const name = row.entity?.name || row.entity?.id || 'Entity';
       return row.entity?.campaignId ? name+' · Campaign '+row.entity.campaignId : name;
     };
-    const initials = (id) => ({snapchat:'S',spotify:'S',pinterest:'P',linkedin:'in',x:'X',openai:'AI',gravity:'G',amazon:'A'}[id] || String(id || '?').slice(0,2).toUpperCase());
+    const initials = (id) => ({snapchat:'S',spotify:'S',pinterest:'P',linkedin:'in',x:'X',openai:'AI',gravity:'G',amazon:'A',ebay:'eB',unity:'U'}[id] || String(id || '?').slice(0,2).toUpperCase());
     const providerSvg = ${JSON.stringify(PROVIDER_LOGOS)};
     const logo = (id) => '<span class="logo '+esc(id)+'" aria-hidden="true">'+(providerSvg[id] || esc(initials(id)))+'</span>';
     let syntheticResult = false;

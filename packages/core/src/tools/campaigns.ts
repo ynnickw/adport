@@ -31,7 +31,7 @@ function campaignRead(provider: CampaignProvider, accountId: string, limit: numb
     order_by: ['campaign.id ASC'],
     limit: limit + 1,
   };
-  return { account_id: accountId, ...(provider === 'apple' || provider === 'meta' ? { limit: limit + 1 } : {}) };
+  return { account_id: accountId, ...(provider === 'apple' || provider === 'meta' || provider === 'unity' ? { limit: limit + 1 } : {}) };
 }
 
 function nativeDelegatedProvider(provider: AdProvider, toolName: string, payload: Record<string, unknown>,

@@ -16,7 +16,11 @@ import { refreshGravity } from './gravity-oauth';
 import { hostedAccessToken } from './hosted-grant';
 import { matomoTokens } from './matomo-oauth';
 import { createHostedMatomoProvider } from './matomo';
+import { posthogTokens } from './posthog-oauth';
+import { PostHogClient, PostHogProvider } from '@adport/provider-posthog';
+import { createHostedPlausibleProvider } from './plausible';
 import { OpenAIAdsClient, OpenAIAdsProvider, openaiTools } from '@adport/provider-openai';
+import { UnityClient, UnityProvider, unityTools } from '@adport/provider-unity';
 import { RedditAdsClient, RedditAdsProvider, redditTools } from '@adport/provider-reddit';
 import { TikTokAdsProvider, TikTokClient, tiktokTools } from '@adport/provider-tiktok';
 import { SnapchatAdsClient, SnapchatAdsProvider, snapchatTools } from '@adport/provider-snapchat';
@@ -24,6 +28,8 @@ import { SpotifyAdsClient, SpotifyAdsProvider, spotifyTools } from '@adport/prov
 import { PinterestAdsClient, PinterestAdsProvider, pinterestTools } from '@adport/provider-pinterest';
 import { LinkedInAdsClient, LinkedInAdsProvider, linkedinTools } from '@adport/provider-linkedin';
 import { XAdsClient, XAdsProvider, xTools } from '@adport/provider-x';
+import { EbayClient, EbayProvider, ebayTools } from '@adport/provider-ebay';
+import { ebayCloudApp } from './ebay-oauth';
 import { env, googleEnv } from '@/lib/env';
 import { cloudProviderApp } from './provider-oauth-extra';
 import { rotateProviderTokens } from './credential-rotation';
@@ -115,7 +121,7 @@ async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRun
       expected = { ...expected, ...tokens } as typeof expected;
     };
   };
-  const accessToken = (provider: 'gravity' | 'matomo', grant: HostedOAuthGrant & { connectionId?: string },
+  const accessToken = (provider: 'gravity' | 'matomo' | 'posthog', grant: HostedOAuthGrant & { connectionId?: string },
     refresh: Parameters<typeof hostedAccessToken>[3]) => {
     if (discovery) return async () => {
       if (grant.expiresAt <= Date.now() / 1000 + 30) Object.assign(grant, await refresh(grant.refreshToken));
@@ -148,6 +154,11 @@ async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRun
     const persist = persistTokens('amazon');
     const provider = new AmazonAdsProvider(new AmazonAdsClient({ ...cloudProviderApp('amazon'), tokenRegion: env().AMAZON_ADS_OAUTH_REGION, refreshToken: credentials.amazon.refreshToken, onRefreshToken: refreshToken => persist({ refreshToken }) }));
     modules.push({ provider: scopeProvider(provider), tools: amazonTools(provider) });
+  }
+  if (credentials.ebay && providerAllowedForOrganization('ebay', principal.organizationId)) {
+    const { ruName: _ruName, ...app } = ebayCloudApp();
+    const provider = new EbayProvider(new EbayClient({ ...app, refreshToken: credentials.ebay.refreshToken }));
+    modules.push({ provider: scopeProvider(provider), tools: ebayTools(provider) });
   }
   if (credentials.x && providerAllowedForOrganization('x', principal.organizationId)) {
     const { X_CONSUMER_KEY: consumerKey, X_CONSUMER_SECRET: consumerSecret } = env();
@@ -203,12 +214,29 @@ async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRun
     } : grant);
     modules.push({ provider: scopeProvider(provider), tools: [] });
   }
+  if (credentials.posthog && providerAllowedForOrganization('posthog', principal.organizationId)) {
+    const grant = credentials.posthog;
+    // Refresh never widens access. The projects chosen at consent stay the client's hard boundary.
+    const provider = new PostHogProvider(new PostHogClient({ host: grant.region, projectIds: grant.projectIds,
+      accessToken: accessToken('posthog', grant, async refreshToken => {
+        const { projectIds: _granted, scopes: _scopes, ...tokens } = await posthogTokens(grant.region, { grant_type: 'refresh_token', refresh_token: refreshToken });
+        return tokens;
+      }) }));
+    modules.push({ provider: scopeProvider(provider), tools: [] });
+  }
+  if (credentials.plausible) {
+    modules.push({ provider: scopeProvider(createHostedPlausibleProvider(credentials.plausible)), tools: [] });
+  }
   if (credentials.gravity) {
     const grant = credentials.gravity;
     const provider = 'grantId' in grant ? new GravityProvider(new GravityMcpTransport(accessToken('gravity', grant,
       refreshToken => refreshGravity(refreshToken, grant.scopes))), grant.scopes) : new GravityProvider(new GravityClient(grant));
     const canEdit = !('grantId' in grant) || grant.scopes.includes('write');
     modules.push({ provider: scopeProvider(provider), tools: gravityTools(provider).filter(tool => canEdit || tool.annotations.readOnly) });
+  }
+  if (credentials.unity) {
+    const provider = new UnityProvider(new UnityClient(credentials.unity));
+    modules.push({ provider: scopeProvider(provider), tools: unityTools(provider) });
   }
   if (credentials.openai) {
     const provider = new OpenAIAdsProvider(new OpenAIAdsClient(credentials.openai));
@@ -291,9 +319,11 @@ function completeMcpCatalog(registry: ToolRegistry, projectIds: readonly string[
     ...unavailableTools('tiktok', tiktokTools), ...unavailableTools('apple', appleTools),
     ...unavailableTools('microsoft', microsoftTools), ...unavailableTools('reddit', redditTools),
     ...unavailableTools('openai', openaiTools), ...(gravityConnected ? [] : unavailableTools('gravity', gravityTools)),
+    ...unavailableTools('unity', unityTools),
     ...unavailableTools('snapchat', snapchatTools), ...unavailableTools('spotify', spotifyTools),
     ...unavailableTools('pinterest', pinterestTools), ...unavailableTools('linkedin', linkedinTools),
     ...unavailableTools('x', xTools), ...unavailableTools('amazon', amazonTools),
+    ...(projectIds.some(id => providerAllowedForOrganization('ebay', id)) ? unavailableTools('ebay', ebayTools) : []),
   ];
   registry.register(catalog.filter(tool => !registered.has(tool.name)));
 }
