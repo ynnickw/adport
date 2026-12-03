@@ -470,6 +470,23 @@ export class PostgresPendingStore {
     `;
   }
 
+  async unavailableReason(id: string, expectedHash: string): Promise<'expired' | 'used' | 'recorded' | undefined> {
+    const [row] = await db()<Array<{ reason: 'expired' | 'used' | 'recorded' | null }>>`
+      select case
+        when exists (
+          select 1 from public.audit_events a
+          where a.pending_id = p.id and a.organization_id = p.organization_id and a.event = 'applied'
+        ) then 'recorded'
+        when p.consumed_at < p.expires_at then 'used'
+        when p.expires_at <= clock_timestamp() then 'expired'
+      end as reason
+      from public.pending_operations p
+      where p.id = ${id} and p.organization_id = ${this.principal.organizationId}
+        and p.operation_hash = ${expectedHash}
+    `;
+    return row?.reason ?? undefined;
+  }
+
   async consume(id: string, expectedHash: string): Promise<boolean> {
     return db().begin(async sql => {
       // Serialize claims with changes to the project policy. A request already

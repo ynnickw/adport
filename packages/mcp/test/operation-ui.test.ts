@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ADPORT_UI_HTML, structuredResult } from '../src/ui.js';
 import { widget } from './widget-harness.js';
 
-const visible = (html: string) => html.replace(/<details>[\s\S]*?<\/details>/g, '');
+const visible = (html: string) => html.replace(/<details>[\s\S]*?<\/details>|<section id="operation-details"[^>]*>[\s\S]*?<\/section>/g, '');
 const preview = (id = 'pending', extra: Record<string, unknown> = {}) => structuredResult('google_set_budget', 'operation', {
   status: 'pending_validation', applied: false, pending_operation_id: id, expires_at: '2026-11-04T00:15:00Z',
   preview: { summary: 'Change "Brand search" daily budget', changes: ['~ campaign demo DailyBudget 20 → 30'],
@@ -25,7 +25,37 @@ describe('minimal guarded operation review', () => {
     expect(html).toContain('Google Ads validated the request in dry run');
     expect(html).toContain('in 15 minutes');
     expect(html).not.toMatch(/<table|Before<|After<|Not provided|Nothing has been changed/);
-    expect(ui.app.innerHTML).toMatch(/<details><summary>Technical details<svg class="ph"[^>]*>.*?<\/svg><\/summary>/);
+    expect(html).toMatch(/class="operation-ticket-controls"><button[^>]*>Technical details.*?<\/button><div class="operation-action"><button[^>]*><span>Hold to apply/);
+  });
+  it('toggles full details beneath the row that contains the approval or result', () => {
+    const dom = new JSDOM(ADPORT_UI_HTML, { runScripts: 'dangerously' });
+    const { document } = dom.window;
+    const sendToWidget = (data: unknown) => dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data }));
+    try {
+      for (const applied of [false, true]) {
+        const data = { ...preview(), expires_at: new Date(Date.now() + 60_000).toISOString(),
+          ...(applied ? { status: 'applied', applied: true } : {}) };
+        sendToWidget({
+          jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: data },
+        });
+        const row = document.querySelector('.operation-ticket-controls')!;
+        const toggle = row.querySelector<HTMLButtonElement>('.operation-details-toggle')!;
+        const details = document.getElementById(toggle.getAttribute('aria-controls')!)!;
+        expect(row.querySelector('.operation-action')?.textContent).toBe(applied ? 'Applied' : 'Hold to apply');
+        expect(row.nextElementSibling).toBe(details);
+        expect(details.hidden).toBe(true);
+        toggle.click();
+        expect(toggle.getAttribute('aria-expanded')).toBe('true');
+        expect(details.hidden).toBe(false);
+        toggle.click();
+        expect(toggle.getAttribute('aria-expanded')).toBe('false');
+        expect(details.hidden).toBe(true);
+        toggle.click();
+      }
+      sendToWidget({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { locale: 'de-DE' } });
+      expect(document.getElementById('operation-details')?.hidden).toBe(false);
+      expect(document.querySelector('.operation-details-toggle')?.getAttribute('aria-expanded')).toBe('true');
+    } finally { dom.window.close(); }
   });
   it('renders a create as named proposed fields and keeps policy adjustments visible', () => {
     const ui = widget(); send(ui, preview('create', { coercions: ['status coerced to PAUSED by policy'], review: {
@@ -191,9 +221,18 @@ describe('minimal guarded operation review', () => {
     expect(visible(ui.app.innerHTML)).not.toContain('>Applied<');
     expect(calls(ui)).toHaveLength(1);
   });
-  it.each([['PENDING_EXPIRED','Expired'],['POLICY_VIOLATION','Blocked'],['PROVIDER_ERROR','Unconfirmed']])('classifies %s without inviting another write', async (error, phase) => {
+  it.each([
+    ['PENDING_EXPIRED', 'Expired', undefined],
+    ['PENDING_NOT_FOUND', 'Approval unavailable', undefined],
+    ['PENDING_NOT_FOUND', 'Approval used', { approval_consumed: true }],
+    ['PENDING_NOT_FOUND', 'Already approved', { approval_consumed: true, apply_result_recorded: true }],
+    ['PENDING_MISMATCH', 'Preview changed', undefined],
+    ['POLICY_VIOLATION', 'Blocked', undefined],
+    ['PROVIDER_ERROR', 'Unconfirmed', undefined],
+  ])('classifies %s as %s without inviting another write', async (error, phase, details) => {
     const ui = widget(); send(ui, preview(error)); ui.approvals[0]!.click();
-    ui.message({ jsonrpc: '2.0', id: calls(ui)[0]!.id, result: { isError: true, content: [{ type: 'text', text: JSON.stringify({ error, message: 'Provider detail' }) }] } }); await settle();
+    ui.message({ jsonrpc: '2.0', id: calls(ui)[0]!.id, result: { isError: true, content: [{ type: 'text', text: JSON.stringify({ error, message: 'Provider detail', details }) }] } }); await settle();
+    ui.elapse(16 * 60_000);
     expect(visible(ui.app.innerHTML)).toContain(phase); expect(visible(ui.app.innerHTML)).not.toContain('data-approve');
   });
   it('keeps nested recommendation approvals on their original tool and finding', () => {

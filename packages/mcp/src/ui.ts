@@ -16,7 +16,7 @@ import { PLANNING_UI } from './planning-ui.js';
 import { READ_PAGE_UI } from './read-page-ui.js';
 import { REPORT_CHART_SCRIPT, REPORT_CHART_STYLES } from './report-chart-ui.js';
 
-export const ADPORT_UI_VERSION = 46;
+export const ADPORT_UI_VERSION = 47;
 export const ADPORT_UI_URI = `ui://adport/insight-card-v${ADPORT_UI_VERSION}.html`;
 export const ADPORT_SUMMARY_UI_URI = `ui://adport/summary-card-v${ADPORT_UI_VERSION}.html`;
 export const ADPORT_UI_DOMAIN = 'https://app.adport.dev';
@@ -260,17 +260,18 @@ export const ADPORT_UI_HTML = String.raw`<!doctype html>
     .operation-footer::before { left:-10px; clip-path:inset(0 0 0 50%) }
     .operation-footer::after { right:-10px; clip-path:inset(0 50% 0 0) }
     .operation-ticket-controls { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 12px }
-    .operation-ticket-expiry { margin:0; color:var(--muted); font-size:13px }
+    .operation-ticket-expiry { margin:0 0 6px; color:var(--muted); font-size:13px }
     .operation-ticket-expiry time { color:var(--ink); font-weight:650; font-variant-numeric:tabular-nums }
-    .operation-footer > details { border:0; padding:0 }
-    .operation-footer summary { display:flex; align-items:center; min-height:36px; padding:0; font-size:12px }
+    .operation-details-toggle { display:inline-flex; align-items:center; min-height:36px; gap:5px; padding:0; border:0; background:transparent; color:var(--muted); cursor:pointer; font-size:12px }
+    .operation-details-toggle:focus-visible { outline:2px solid var(--orange); outline-offset:3px }
     .ph,.sort-icon { display:inline-block; width:1em; height:1em; flex:none; fill:currentColor; vertical-align:-0.125em }
     .sort-icon { display:none }
-    .operation-footer summary .ph { margin-left:5px; transform:rotate(-90deg); transition:transform .15s }
-    .operation-footer details[open] > summary .ph { transform:none }
+    .operation-details-toggle .ph { transform:rotate(-90deg); transition:transform .15s }
+    .operation-details-toggle[aria-expanded=true] .ph { transform:none }
     .operation-action { margin-inline-start:auto }
     .operation-status { display:block; padding:11px 0; font-size:13px }
-    .operation-details { padding-top:12px }
+    .operation-details { padding-top:12px; color:var(--muted); font-size:11px; line-height:1.5 }
+    .operation-details p { margin:8px 0; overflow-wrap:anywhere }
     .operation-details .review-fields { margin:14px 0 }
     pre { font:11px/1.5 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; margin:12px 0 0 }
     .data-record { padding:12px 0; border-top:1px solid var(--line) }
@@ -279,7 +280,7 @@ export const ADPORT_UI_HTML = String.raw`<!doctype html>
       .operation-ticket-head,.operation-footer { padding-inline:14px }
       .operation-ticket-title,.operation-ticket-subject,.operation-ticket-body { margin-inline:14px }
     }
-    @media (pointer:coarse) { .approve,.operation-footer summary { min-height:44px } }
+    @media (pointer:coarse) { .approve,.operation-details-toggle { min-height:44px } }
     @media (max-width:620px) { .kpis { grid-template-columns:repeat(2,minmax(0,1fr)) }.top,.content { padding-left:12px; padding-right:12px } }
     @media (max-width:420px) { .bar-row { grid-template-columns:minmax(0,1fr) auto; gap:5px }.bar-name { grid-column:1/-1 }.bar-name > span:last-child { white-space:normal }.bars { gap:12px } }
 ${CREATIVE_UI_STYLES}
@@ -561,9 +562,11 @@ ${PLANNING_UI}
       if(state.result && (initialize || previousHost.locale!==state.host.locale ||
         !resultData(state.result)._adport && previousHost.toolInfo?.tool?.name!==state.host.toolInfo?.tool?.name)) {
         const expanded=app.querySelector('details')?.open||false;
+        const operationExpanded=app.querySelector('.operation-details-toggle')?.getAttribute('aria-expanded')==='true';
         render(state.result);
         const details=app.querySelector('details');
         if(details)details.open=expanded;
+        if(operationExpanded) app.querySelector('.operation-details-toggle')?.click();
       }
     }
     // Some hosts mount an error result's resource but never relay its payload.
