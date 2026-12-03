@@ -6,7 +6,7 @@ import { GET as start } from '@/app/api/oauth/[provider]/start/route';
 
 // OAuth shapes verified 2026-12 against https://posthog.com/docs/api/oauth (CIMD client documents with com.posthog.scopes,
 // region authorization servers us/eu.posthog.com, pha_/phr_ tokens) and PostHog's OAuth guide (S256 PKCE, scoped_teams,
-// required_access_level, rotating refresh tokens). All values below are synthetic.
+// required_access_level, optional refresh-token rotation). All values below are synthetic.
 const mocks = vi.hoisted(() => ({ session: vi.fn(), create: vi.fn() }));
 vi.mock('@/lib/cloud/auth', () => ({ sessionPrincipal: mocks.session }));
 vi.mock('@/lib/cloud/repository', () => ({ createOAuthTransaction: mocks.create }));
