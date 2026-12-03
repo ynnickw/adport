@@ -107,12 +107,8 @@ export class PolicyEngine {
     // No sweep here: an expired entry must still be readable so the caller
     // gets PENDING_EXPIRED (actionable) instead of PENDING_NOT_FOUND.
     const pending = await this.pending.get(pendingId);
-    if (!pending) {
-      throw new AdportError(
-        'PENDING_NOT_FOUND',
-        'No unused approval was found. It may have expired or already been attempted. Check provider state and the audit log before requesting a new preview.',
-      );
-    }
+    const expectedHash = hashOperation(op, this.policy);
+    if (!pending) throw await this.unavailableApproval(pendingId, expectedHash);
     if (Date.parse(pending.expiresAt) < Date.now()) {
       await this.pending.delete(pendingId);
       throw new AdportError(
@@ -120,7 +116,7 @@ export class PolicyEngine {
         `Pending operation ${pendingId} expired at ${pending.expiresAt}. Validate again.`,
       );
     }
-    if (pending.provider !== provider.id || pending.opHash !== hashOperation(op, this.policy)) {
+    if (pending.provider !== provider.id || pending.opHash !== expectedHash) {
       throw new AdportError(
         'PENDING_MISMATCH',
         'The operation or safety policy differs from this preview. Call the tool without pending_operation_id to preview again before applying.',
@@ -140,7 +136,7 @@ export class PolicyEngine {
       throw new AdportError('PENDING_MISMATCH', 'The proposed monetary targets changed after preview. Request and approve a fresh preview before applying.');
     }
 
-    if (!await this.pending.consume(pendingId, pending.opHash)) throw new AdportError('PENDING_NOT_FOUND', 'This approval is no longer available, expired, or was claimed by another apply. Check provider state and the audit log before requesting a new preview.');
+    if (!await this.pending.consume(pendingId, expectedHash)) throw await this.unavailableApproval(pendingId, expectedHash);
     const identity = { provider: provider.id, tool: op.tool, accountId: op.accountId, pendingId };
     try {
       await this.audit.append({ ...identity, event: 'note', summary: 'Approval consumed; provider apply is starting. This is not proof of a completed change.', details: { phase: 'apply_started', outcome: 'UNCONFIRMED' } });
@@ -167,6 +163,20 @@ export class PolicyEngine {
       throw new AdportError('PROVIDER_ERROR', 'The provider reported the change applied, but the completion audit could not be recorded. The approval was consumed. Reconcile these resource IDs; do not repeat the write.', { approval_consumed: true, apply_state: 'APPLIED_AUDIT_UNCONFIRMED', resource_ids: result.resourceIds });
     }
     return { result, preview };
+  }
+
+  private async unavailableApproval(id: string, expectedHash: string): Promise<AdportError> {
+    const reason = await this.pending.unavailableReason?.(id, expectedHash);
+    if (reason === 'expired') return new AdportError('PENDING_EXPIRED', 'This preview expired. Request a fresh preview before applying.');
+    if (reason === 'recorded' || reason === 'used') {
+      return new AdportError('PENDING_NOT_FOUND', reason === 'recorded'
+        ? 'This approval was already used. Adport recorded the result in the audit log.'
+        : 'This approval was already used. Check the provider and audit log for the outcome.', {
+        approval_consumed: true,
+        ...(reason === 'recorded' ? { apply_result_recorded: true } : {}),
+      });
+    }
+    return new AdportError('PENDING_NOT_FOUND', 'No unused approval was found. It may have expired or already been attempted. Check provider state and the audit log before requesting a new preview.');
   }
 
   private async checkStaticPolicy(op: WriteOperation): Promise<void> {
