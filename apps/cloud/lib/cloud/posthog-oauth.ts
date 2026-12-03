@@ -30,7 +30,7 @@ const tokenResponse = z.object({
   scoped_teams: z.array(z.number().int().positive()).max(1000).optional(),
 });
 
-/** Token endpoint for one region. Refresh tokens rotate on every use; the caller persists the new pair under a lock. */
+/** Token endpoint for one region. PostHog may or may not rotate the refresh token; the caller persists the returned pair under a lock. */
 export async function posthogTokens(region: PostHogRegion, values: Record<string, string>, send: TokenFetch = fetch) {
   const response = await send(endpoint(region, 'token'), { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(12_000),
     headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
