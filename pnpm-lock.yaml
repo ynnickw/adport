@@ -120,8 +120,8 @@ importers:
         specifier: 0.35.6
         version: 0.35.6(@types/node@26.6.11)
       stripe:
-        specifier: ^22.5.0
-        version: 22.5.0(@types/node@26.6.11)
+        specifier: ^23.2.0
+        version: 23.2.0(@types/node@26.6.11)
       undici:
         specifier: 7.30.2
         version: 7.30.2
@@ -2346,11 +2346,11 @@ packages:
   std-env@4.3.0:
     resolution: {integrity: sha512-OtU/EgQ1kIm5KwqQpBC6ZEMXrZRui11w8zgfTWp8cdO9B8OaPsbA8bTHO2P+HNo1VlUTGMVBwPhydu6poeXiag==}
 
-  stripe@22.5.0:
-    resolution: {integrity: sha512-QVwMwriC0bbySx6R4dpsvJ0W//GojC1kwWVS6rPSoVqDUIZX4Hy3TaUrd2AZeXEAaKbfWIjQjvo3vKAReHZ0vQ==}
-    engines: {node: '>=18'}
+  stripe@23.2.0:
+    resolution: {integrity: sha512-0W0J4yA9qFO2rnF61v8Y62OiO2SmAR+Cv04VJaFUMpCxiq8lG5bxEYbeSMSpMDR9ofFZGd+Z/iUIgSFbOolmUw==}
+    engines: {node: '>=20'}
     peerDependencies:
-      '@types/node': '>=18'
+      '@types/node': '>=20'
     peerDependenciesMeta:
       '@types/node':
         optional: true
@@ -3771,7 +3771,7 @@ snapshots:
 
   std-env@4.3.0: {}
 
-  stripe@22.5.0(@types/node@26.6.11):
+  stripe@23.2.0(@types/node@26.6.11):
     optionalDependencies:
       '@types/node': 26.6.11
 
