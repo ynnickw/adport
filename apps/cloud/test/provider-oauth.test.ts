@@ -7,6 +7,7 @@ import { OAUTH_PROVIDERS } from '@/lib/cloud/types';
 const { privateKey: applePrivateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
 
 const APP_ENV: Record<string, string> = {
+  POSTHOG_OAUTH_ENABLED: 'true',
   GOOGLE_ADS_CLIENT_ID: 'test-client-id.apps.googleusercontent.com',
   GOOGLE_ADS_CLIENT_SECRET: 'test-client-secret',
   GOOGLE_ADS_DEVELOPER_TOKEN: 'test-developer-token',
@@ -41,7 +42,7 @@ describe('hosted provider OAuth broker', () => {
   });
 
   it('reports every provider as unavailable until its Adport-owned application is configured', () => {
-    expect(oauthAvailability()).toEqual({ gravity: true, matomo: true, posthog: true, gtm: false, ga4: false, gsc: false, google: false, meta: false, tiktok: false, microsoft: false, reddit: false, apple: false, snapchat: false, spotify: false, pinterest: false, linkedin: false, x: false, ebay: false });
+    expect(oauthAvailability()).toEqual({ gravity: true, matomo: true, posthog: false, gtm: false, ga4: false, gsc: false, google: false, meta: false, tiktok: false, microsoft: false, reddit: false, apple: false, snapchat: false, spotify: false, pinterest: false, linkedin: false, x: false, ebay: false });
     Object.assign(process.env, APP_ENV);
     resetEnvForTests();
     expect(oauthAvailability()).toEqual({ gravity: true, matomo: true, posthog: true, ga4: false, gsc: true, gtm: true, google: true, meta: true, tiktok: true, microsoft: true, reddit: true, apple: true, snapchat: false, spotify: false, pinterest: false, linkedin: false, x: false, ebay: false });

@@ -36,9 +36,16 @@ it.each(['us', 'eu'] as const)('sends %s consent to that region with PKCE and a 
 });
 
 it('requires exactly one region on the start route and binds it to the transaction', async () => {
-  vi.stubEnv('ADPORT_CLOUD_BASE_URL', 'https://app.example.test'); resetEnvForTests();
+  vi.stubEnv('ADPORT_CLOUD_BASE_URL', 'https://app.example.test');
+  vi.stubEnv('POSTHOG_OAUTH_ENABLED', 'false');
+  resetEnvForTests();
   mocks.session.mockResolvedValue({ organizationId: organization, userId: 'user', role: 'admin' });
   const params = { params: Promise.resolve({ provider: 'posthog' }) };
+  const request = () => new Request(`https://app.example.test/api/oauth/posthog/start?organization_id=${organization}&posthog_region=eu`);
+  expect((await start(request(), params)).status).toBe(503);
+  expect(mocks.create).not.toHaveBeenCalled();
+  vi.stubEnv('POSTHOG_OAUTH_ENABLED', 'true');
+  resetEnvForTests();
   for (const query of ['', '&posthog_region=de', '&posthog_region=us&posthog_region=eu']) {
     const response = await start(new Request(`https://app.example.test/api/oauth/posthog/start?organization_id=${organization}${query}`), params);
     expect(response.status).toBe(400);
@@ -46,7 +53,7 @@ it('requires exactly one region on the start route and binds it to the transacti
   const response = await start(new Request(`https://app.example.test/api/oauth/google/start?organization_id=${organization}&posthog_region=eu`), { params: Promise.resolve({ provider: 'google' }) });
   expect(response.status).toBe(400);
   expect(mocks.create).not.toHaveBeenCalled();
-  const ok = await start(new Request(`https://app.example.test/api/oauth/posthog/start?organization_id=${organization}&posthog_region=eu`), params);
+  const ok = await start(request(), params);
   expect(new URL(ok.headers.get('location')!).origin).toBe('https://eu.posthog.com');
   expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ provider: 'posthog', posthogRegion: 'eu', organizationId: organization }));
 });

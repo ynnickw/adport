@@ -475,7 +475,7 @@ export function oauthAvailability(organizationId?: string): Record<OAuthProvider
   const availability: Record<OAuthProvider, boolean> = {
     gravity: true,
     matomo: true,
-    posthog: true,
+    posthog: adapters.posthog.configured(),
     ga4: ga4.configured(),
     gsc: gsc.configured(),
     gtm: gtm.configured(),

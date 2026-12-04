@@ -50,7 +50,7 @@ export async function posthogTokens(region: PostHogRegion, values: Record<string
 
 export function posthogOAuth(region?: PostHogRegion): OAuthAdapter<'posthog'> {
   return { provider: 'posthog', flowLabel: 'PostHog OAuth 2.0 (project-scoped, read-only)', pkce: true, codeParam: 'code', scopes: [...POSTHOG_SCOPES],
-    configured: () => true, manualRevocationUrl: 'https://posthog.com/docs/api/oauth',
+    configured: () => env().POSTHOG_OAUTH_ENABLED === 'true', manualRevocationUrl: 'https://posthog.com/docs/api/oauth',
     authorizationUrl({ state, challenge }) {
       if (!region) throw new Error('Choose the PostHog Cloud region before connecting.');
       const client = posthogClientMetadata();
