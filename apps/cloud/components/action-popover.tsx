@@ -20,6 +20,7 @@ export function ActionPopover({ label, triggerLabel, panelLabel = label, childre
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const supportsPopover = typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.showPopover === 'function';
   useLayoutEffect(() => {
     const surface = panel.current;
     if (!open || !surface || typeof surface.showPopover !== 'function') return;
@@ -57,7 +58,7 @@ export function ActionPopover({ label, triggerLabel, panelLabel = label, childre
       onClick={() => { if (!open) onOpen?.(); setOpen(!open); }}>
       {triggerLabel}{iconOnly ? null : <Chevron />}
     </Button>
-    {open ? <div ref={panel} id={id} popover="manual" className={`floating-surface ${panelClassName ?? ''}`} style={position}
+    {open ? <div ref={panel} id={id} popover={supportsPopover ? 'manual' : undefined} className={`floating-surface ${panelClassName ?? ''}`} style={position}
       role="dialog" aria-label={panelLabel} tabIndex={-1}
       onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); } }}
       onBlur={event => {
