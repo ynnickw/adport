@@ -145,7 +145,7 @@ test('tabs switch by click and keyboard, wrap, and keep exactly one active panel
 });
 
 test('covers all supported advertising providers exactly once', () => {
-  assert.deepEqual(providers.map(p => p.id).sort(), ['apple', 'google', 'gravity', 'linkedin', 'meta', 'microsoft', 'openai', 'pinterest', 'reddit', 'snapchat', 'spotify', 'tiktok', 'x']);
+  assert.deepEqual(providers.map(p => p.id).sort(), ['apple', 'ebay', 'google', 'gravity', 'linkedin', 'meta', 'microsoft', 'openai', 'pinterest', 'reddit', 'snapchat', 'spotify', 'tiktok', 'x']);
   assert.equal(new Set(providers.map(p => p.slug)).size, providers.length);
 });
 

@@ -101,14 +101,24 @@ export interface ProviderCredentialMap {
   pinterest: { refreshToken: string };
   linkedin: { accessToken: string; expiresAt?: number; refreshToken?: string; refreshExpiresAt?: number };
   x: { accessToken: string; accessTokenSecret: string };
+  /**
+   * eBay refresh tokens do not rotate; they expire after about 18 months (Unix seconds). `userDigest` is the
+   * SHA-256 digest of the immutable eBay user ID that marketplace account deletion notices are matched against.
+   */
+  ebay: { refreshToken: string; refreshTokenExpiresAt?: number; userDigest?: string };
+}
+
+/** The indexed digest that lets a provider's account deletion notice find a stored grant. */
+export function credentialSubjectDigest(provider: CloudProvider, credential: StoredProviderCredential): string | null {
+  return provider === 'ebay' && 'userDigest' in credential && credential.userDigest ? credential.userDigest : null;
 }
 
 export type CloudProvider = keyof ProviderCredentialMap;
 export type StoredProviderCredential = ProviderCredentialMap[CloudProvider];
 
-export const CLOUD_PROVIDERS = ['ga4', 'gsc', 'matomo', 'gtm', 'google', 'meta', 'tiktok', 'microsoft', 'reddit', 'apple', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x', 'openai', 'gravity'] as const satisfies readonly CloudProvider[];
+export const CLOUD_PROVIDERS = ['ga4', 'gsc', 'matomo', 'gtm', 'google', 'meta', 'tiktok', 'microsoft', 'reddit', 'apple', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x', 'openai', 'gravity', 'ebay'] as const satisfies readonly CloudProvider[];
 /** Providers whose connection is established through the Adport-owned OAuth application. */
-export const OAUTH_PROVIDERS = ['gravity', 'matomo', 'ga4', 'gsc', 'gtm', 'google', 'meta', 'tiktok', 'microsoft', 'reddit', 'apple', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x'] as const satisfies readonly CloudProvider[];
+export const OAUTH_PROVIDERS = ['gravity', 'matomo', 'ga4', 'gsc', 'gtm', 'google', 'meta', 'tiktok', 'microsoft', 'reddit', 'apple', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x', 'ebay'] as const satisfies readonly CloudProvider[];
 export type OAuthProvider = (typeof OAUTH_PROVIDERS)[number];
 const credentialProviders = ['openai', 'gravity', 'matomo'] as const satisfies readonly CloudProvider[];
 export type CredentialProvider = (typeof credentialProviders)[number];
