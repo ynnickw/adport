@@ -288,7 +288,7 @@ export class EbayProvider implements AdProvider {
     const input = setAdRateSchema.parse(op.payload);
     const current = await this.campaign(op.accountId, input.campaign_id);
     if (current.fundingStrategy.fundingModel !== 'COST_PER_SALE') {
-      throw new AdportError('INVALID_INPUT', 'ebay: the ad rate applies only to General (cost-per-sale) campaigns. Priority campaigns use a daily budget; use ebay_set_budget.');
+      throw new AdportError('INVALID_INPUT', 'ebay: the ad rate applies only to General (cost-per-sale) campaigns. Priority campaigns use a daily budget; use campaign_set_budget with provider ebay.');
     }
     if (!current.campaignCriterion) {
       throw new AdportError('INVALID_INPUT', 'ebay: updateAdRateStrategy applies only to rules-based General campaigns; this campaign promotes individually selected listings');
