@@ -1171,7 +1171,7 @@ details.connection-form[open] summary { margin-bottom: 0.8rem; }
 .floating-surface { position: fixed; inset: auto; margin: 0; z-index: 2100; box-sizing: border-box; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: .6rem; background: var(--paper); color: var(--ink); box-shadow: var(--shadow-float); }
 .floating-surface[hidden] { display: none; }
 .floating-surface::backdrop { background: transparent; }
-.row-action-panel:popover-open { display: grid; gap: .2rem; padding: .3rem; }
+.row-action-panel:is(:popover-open, :not([popover])) { display: grid; gap: .2rem; padding: .3rem; }
 .row-action-panel .button { justify-content: flex-start; width: 100%; min-height: 2.25rem; border: 0; box-shadow: none; text-align: left; white-space: normal; font-size: .8125rem; }
 .row-action-panel .button-face > span { justify-content: flex-start; }
 .row-action-panel .button:focus-visible { outline-offset: -2px; }
