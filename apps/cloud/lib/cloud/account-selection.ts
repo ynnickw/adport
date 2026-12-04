@@ -4,7 +4,7 @@ import type postgres from 'postgres';
 import { db } from '@/lib/db';
 import { decryptSecret, encryptSecret } from '@/lib/crypto';
 import { safeReturnPath } from '@/lib/return-path';
-import type { CloudProvider, StoredMetaCredential, StoredProviderCredential, TenantPrincipal } from './types';
+import { credentialSubjectDigest, type CloudProvider, type StoredMetaCredential, type StoredProviderCredential, type TenantPrincipal } from './types';
 import { providerLabel, usesAdAccountSlot } from './providers';
 import { PlanLimitError, recommendUpgradePlan } from './plan-limit';
 import type { PlanId } from './plans';
@@ -108,12 +108,12 @@ export async function stageAccountSelection(input: {
     }
     await sql`
       insert into private.provider_account_selections
-        (id, organization_id, connection_id, provider, user_id, ciphertext, return_path)
+        (id, organization_id, connection_id, provider, user_id, ciphertext, return_path, subject_digest)
       values (${input.id}, ${input.principal.organizationId}, ${connectionId}, ${input.provider},
         ${input.principal.userId!}, ${encryptSecret({ accounts, grant, ...(input.provider === 'meta' ? {
           pages: [...new Map((input.pages ?? []).map(page => [page.id, { id: page.id, name: page.name, category: page.category }])).values()],
         } : {}) }, aad(input.principal.organizationId, input.id))},
-        ${safeReturnPath(input.returnPath)})
+        ${safeReturnPath(input.returnPath)}, ${grant ? credentialSubjectDigest(input.provider, grant.credential) : null})
     `;
   });
 }
@@ -178,10 +178,11 @@ export async function saveAccountSelection(principal: TenantPrincipal, id: strin
     const selected = accounts.filter(account => selectedIds.has(account.id));
     if (grant) {
       const credential = row.provider === 'meta' ? { ...grant.credential, selectedPageIds } : grant.credential;
-      await sql`insert into private.provider_credentials (connection_id, organization_id, provider, ciphertext)
+      await sql`insert into private.provider_credentials (connection_id, organization_id, provider, ciphertext, subject_digest)
         values (${row.connectionId}, ${principal.organizationId}, ${row.provider},
-          ${encryptSecret(credential, `connection:${principal.organizationId}:${row.provider}`)})
-        on conflict (connection_id) do update set ciphertext = excluded.ciphertext, key_version = 1, updated_at = now()`;
+          ${encryptSecret(credential, `connection:${principal.organizationId}:${row.provider}`)}, ${credentialSubjectDigest(row.provider, credential)})
+        on conflict (connection_id) do update set ciphertext = excluded.ciphertext, subject_digest = excluded.subject_digest,
+          key_version = 1, updated_at = now()`;
       await sql`update public.connections set scopes = ${grant.scopes}, connected_by = ${principal.userId!},
         connected_at = clock_timestamp(), last_verified_at = now() where id = ${row.connectionId}`;
     } else if (row.provider === 'meta') {

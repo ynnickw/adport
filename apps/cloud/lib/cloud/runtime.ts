@@ -23,6 +23,8 @@ import { SpotifyAdsClient, SpotifyAdsProvider, spotifyTools } from '@adport/prov
 import { PinterestAdsClient, PinterestAdsProvider, pinterestTools } from '@adport/provider-pinterest';
 import { LinkedInAdsClient, LinkedInAdsProvider, linkedinTools } from '@adport/provider-linkedin';
 import { XAdsClient, XAdsProvider, xTools } from '@adport/provider-x';
+import { EbayClient, EbayProvider, ebayTools } from '@adport/provider-ebay';
+import { ebayCloudApp } from './ebay-oauth';
 import { env, googleEnv } from '@/lib/env';
 import { cloudProviderApp } from './provider-oauth-extra';
 import { rotateProviderTokens } from './credential-rotation';
@@ -142,6 +144,11 @@ async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRun
   if (credentials.linkedin && providerAllowedForOrganization('linkedin', principal.organizationId)) {
     const provider = new LinkedInAdsProvider(new LinkedInAdsClient({ ...cloudProviderApp('linkedin'), ...credentials.linkedin, onTokens: persistTokens('linkedin') }), media);
     modules.push({ provider: scopeProvider(provider), tools: linkedinTools(provider) });
+  }
+  if (credentials.ebay && providerAllowedForOrganization('ebay', principal.organizationId)) {
+    const { ruName: _ruName, ...app } = ebayCloudApp();
+    const provider = new EbayProvider(new EbayClient({ ...app, refreshToken: credentials.ebay.refreshToken }));
+    modules.push({ provider: scopeProvider(provider), tools: ebayTools(provider) });
   }
   if (credentials.x && providerAllowedForOrganization('x', principal.organizationId)) {
     const { X_CONSUMER_KEY: consumerKey, X_CONSUMER_SECRET: consumerSecret } = env();
@@ -288,6 +295,7 @@ function completeMcpCatalog(registry: ToolRegistry, projectIds: readonly string[
     ...unavailableTools('snapchat', snapchatTools), ...unavailableTools('spotify', spotifyTools),
     ...unavailableTools('pinterest', pinterestTools), ...unavailableTools('linkedin', linkedinTools),
     ...unavailableTools('x', xTools),
+    ...(projectIds.some(id => providerAllowedForOrganization('ebay', id)) ? unavailableTools('ebay', ebayTools) : []),
   ];
   registry.register(catalog.filter(tool => !registered.has(tool.name)));
 }

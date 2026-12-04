@@ -89,6 +89,14 @@ const schema = z.object({
   X_CONSUMER_KEY: z.string().min(1).optional(),
   X_CONSUMER_SECRET: z.string().min(8).optional(),
   X_OAUTH_ENABLED: z.enum(['true', 'false']).default('false'),
+  EBAY_CLIENT_ID: z.string().min(1).optional(),
+  EBAY_CLIENT_SECRET: z.string().min(8).optional(),
+  /** eBay's redirect_uri is the RuName whose Auth Accepted URL is /api/oauth/ebay/callback. */
+  EBAY_RU_NAME: z.string().regex(/^[A-Za-z0-9_-]{1,255}$/).optional(),
+  EBAY_ENVIRONMENT: z.enum(['production', 'sandbox']).default('production'),
+  EBAY_OAUTH_ENABLED: z.enum(['true', 'false']).default('false'),
+  /** Marketplace Account Deletion verification token registered in the eBay developer portal. */
+  EBAY_DELETION_VERIFICATION_TOKEN: z.string().regex(/^[A-Za-z0-9_-]{32,80}$/).optional(),
 });
 
 export type CloudEnv = z.infer<typeof schema>;
