@@ -40,9 +40,14 @@ describeDatabase('atomic project approval consumption', () => {
     expect(await store().consume(value.id, 'different-hash')).toBe(false); expect(await store().get(value.id)).toBeDefined();
     const results = await Promise.all(Array.from({ length: 8 }, () => store().consume(value.id, value.opHash)));
     expect(results.filter(Boolean)).toHaveLength(1); expect(await store().get(value.id)).toBeUndefined();
+    expect(await store().unavailableReason(value.id, value.opHash)).toBe('used');
+    expect(await store(1).unavailableReason(value.id, value.opHash)).toBeUndefined();
+    expect(await store().unavailableReason(value.id, 'different-hash')).toBeUndefined();
     const expired = pending(); await store().put(expired);
     await db()`update public.pending_operations set expires_at = clock_timestamp() - interval '1 second' where id = ${expired.id}`;
     expect(await store().consume(expired.id, expired.opHash)).toBe(false);
+    await store().sweep();
+    expect(await store().unavailableReason(expired.id, expired.opHash)).toBe('expired');
   });
 
   it('seals stored payloads, keeps dashboard summaries free of arguments, and reads legacy rows', async () => {
@@ -116,6 +121,10 @@ describeDatabase('atomic project approval consumption', () => {
       expect(responses.filter(value => !value.isError)).toHaveLength(1); expect(responses.filter(value => value.isError)).toHaveLength(3); expect(apply).toHaveBeenCalledOnce();
       const rows = await db()<Array<{ event: string; details: Record<string, unknown> }>>`select event, details from public.audit_events where organization_id = ${projects[0]!} and pending_id = ${id} order by id`;
       expect(rows.map(value => value.event)).toEqual(['validated', 'note', 'applied']); expect(rows[1]!.details).toMatchObject({ phase: 'apply_started' });
+      const replay = await client.callTool({ name: op.tool, arguments: { ...input, pending_operation_id: id } });
+      expect(replay.isError).toBe(true);
+      expect(replay.content).toEqual([expect.objectContaining({ text: expect.stringContaining('"apply_result_recorded": true') })]);
+      expect(apply).toHaveBeenCalledOnce();
     } finally { await Promise.allSettled([client.close(), server.close()]); }
   });
 
@@ -125,7 +134,7 @@ describeDatabase('atomic project approval consumption', () => {
     const apply = vi.spyOn(provider, 'applyWrite').mockImplementation(async (...args) => { await original(...args); throw new AdportError('PROVIDER_ERROR', 'Private native message', { resource_ids: ['c1'], upload_url: 'private-capability' }); });
     await expect(engine.apply(provider, op, pendingOperationId)).rejects.toMatchObject({ details: { approval_consumed: true, apply_state: 'UNCONFIRMED' } });
     const next = new PolicyEngine(DEFAULT_POLICY, store(), new PostgresAuditStore(principal()));
-    await expect(next.apply(provider, op, pendingOperationId)).rejects.toMatchObject({ code: 'PENDING_NOT_FOUND' }); expect(apply).toHaveBeenCalledOnce();
+    await expect(next.apply(provider, op, pendingOperationId)).rejects.toMatchObject({ code: 'PENDING_NOT_FOUND', details: { approval_consumed: true } }); expect(apply).toHaveBeenCalledOnce();
     const rows = await db()<Array<{ event: string; summary: string; details: Record<string, unknown> }>>`select event, summary, details from public.audit_events where organization_id = ${projects[0]!} and pending_id = ${pendingOperationId} order by id`;
     expect(rows.map(value => value.event)).toEqual(['validated', 'note', 'note']); expect(rows.at(-1)!.details).toMatchObject({ phase: 'apply_failed', outcome: 'UNCONFIRMED', resourceIds: ['c1'] }); expect(JSON.stringify(rows)).not.toMatch(/Private native message|private-capability/);
   });

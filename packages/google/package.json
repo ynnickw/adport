@@ -1,6 +1,6 @@
 {
   "name": "@adport/provider-google",
-  "version": "0.19.0",
+  "version": "0.19.1",
   "description": "Google Ads provider for adport (REST interface, no heavy SDK)",
   "license": "Apache-2.0",
   "type": "module",
@@ -26,10 +26,10 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "tsup": "^8.3.0",
     "typescript": "^5.8.0",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   },
   "repository": {
     "type": "git",

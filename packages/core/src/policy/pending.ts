@@ -18,6 +18,8 @@ export interface PendingOperation {
 export interface PendingOperationStore {
   put(op: PendingOperation): Promise<void>;
   get(id: string): Promise<PendingOperation | undefined>;
+  /** Describe a matching inactive approval without making it reusable. */
+  unavailableReason?(id: string, expectedHash: string): Promise<'expired' | 'used' | 'recorded' | undefined>;
   /** Atomically consume one matching, unexpired approval before provider execution. */
   consume(id: string, expectedHash: string): Promise<boolean>;
   delete(id: string): Promise<void>;

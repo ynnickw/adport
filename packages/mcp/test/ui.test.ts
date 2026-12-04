@@ -486,7 +486,11 @@ describe('shipped MCP iframe', () => {
 
   it('keeps Details open when the host echoes iframe size or changes theme/locale', () => {
     const ui = widget();
-    ui.render('operation', { pending_operation_id: 'test', preview: { summary: 'Review demo' } });
+    const showError = (message: string) => ui.message({
+      jsonrpc: '2.0', method: 'ui/notifications/tool-result',
+      params: { isError: true, structuredContent: { error: 'PROVIDER_ERROR', message } },
+    });
+    showError('First result');
     ui.details.open = true;
     const renders = ui.renderCount();
     for (const params of [{ containerDimensions: { width: 768, height: 420 } }, { theme: 'dark' }]) {
@@ -497,7 +501,7 @@ describe('shipped MCP iframe', () => {
     ui.message({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { locale: 'de-DE' } });
     expect(ui.renderCount()).toBe(renders + 1);
     expect(ui.details.open).toBe(true);
-    ui.render('operation', { pending_operation_id: 'new', preview: { summary: 'New preview' } });
+    showError('New result');
     expect(ui.details.open).toBe(false);
   });
 });

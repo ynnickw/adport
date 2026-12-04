@@ -1,6 +1,6 @@
 {
   "name": "@adport/mcp",
-  "version": "0.19.0",
+  "version": "0.19.1",
   "description": "MCP server for the adport paid-media control plane",
   "license": "Apache-2.0",
   "type": "module",
@@ -38,6 +38,7 @@
     "@adport/provider-spotify": "workspace:*",
     "@adport/provider-tiktok": "workspace:*",
     "@adport/provider-gravity": "workspace:*",
+    "@adport/provider-ebay": "workspace:*",
     "@adport/provider-openai": "workspace:*",
     "@adport/provider-x": "workspace:*",
     "@modelcontextprotocol/ext-apps": "^2.0.4",
@@ -49,11 +50,11 @@
   },
   "devDependencies": {
     "@types/jsdom": "^21.1.7",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "jsdom": "26.1.0",
     "tsup": "^8.3.0",
     "typescript": "^5.8.0",
-    "vitest": "^5.1.1",
+    "vitest": "^5.1.2",
     "@modelcontextprotocol/client": "^2.4.0"
   },
   "repository": {

@@ -116,6 +116,16 @@ export const OPERATION_UI_SCRIPT = String.raw`
         :new Intl.DateTimeFormat(state.host.locale,{month:'short',day:'numeric',hour:'numeric',minute:'numeric',timeZoneName:'short'}).format(expires);
       return '<p class="operation-ticket-expiry">Expires <time datetime="'+esc(value)+'" title="'+esc(value)+'">'+esc(label)+'</time></p>';
     }
+    const operationPhases={
+      applying:'Applying…',
+      expired:'Expired',
+      used:'Approval used',
+      recorded:'Already approved',
+      unavailable:'Approval unavailable',
+      stale:'Preview changed',
+      blocked:'Blocked',
+      unconfirmed:'Unconfirmed',
+    };
     function renderOperation(raw,meta) {
       clearTimeout(expiryTimer);
       let data=operationOf(raw,meta), pending=data.pending_operation_id;
@@ -141,12 +151,14 @@ export const OPERATION_UI_SCRIPT = String.raw`
       const concrete=Array.isArray(review.fields) || arr(preview.fieldChanges).length || arr(preview.budgetDeltas).length || arr(preview.changes).some(change=>/^[+~-]\s/.test(String(change)) || /\{.+\}/.test(String(change)));
       const complete=typeof preview.summary==='string' && preview.summary.trim() && fields.length>0 && concrete;
       const canApprove=!dashboardRequired && isPreview && Number.isFinite(expires) && bound && complete && meta.capabilities?.can_write!==false;
-      let phase=accepted?'Processing pending':applied?(warnings.length?'Applied with warnings':'Applied'):partial?'Partially applied':attempt?.phase==='applying'?'Applying…':attempt?.phase==='expired' || expired?'Expired':attempt?.phase==='blocked'?'Blocked':attempt?'Unconfirmed':dashboardRequired?'Dashboard approval required':canApprove?'':pending?'Review required':'Result';
+      const phase=accepted?'Processing pending':applied?(warnings.length?'Applied with warnings':'Applied'):partial?'Partially applied'
+        :attempt?(operationPhases[attempt.phase] || operationPhases.unconfirmed):expired?operationPhases.expired
+        :dashboardRequired?'Dashboard approval required':canApprove?'':pending?'Review required':'Result';
       const action=canOpenApproval?'<a class="approve approval-link" data-dashboard-approval href="'+esc(dashboardUrl)+'" target="_blank" rel="noopener noreferrer" aria-label="Review and approve in Adport (opens in browser)">Review &amp; approve</a>'
         :canApprove?'<button class="approve" data-approve="true" aria-label="Hold for 0.9 seconds to apply; release to cancel"><span>Hold to apply</span></button>'
         :phase==='Applying…'?'<button class="approve" disabled><span>Applying…</span></button>':'<span class="operation-status" role="status">'+esc(phase)+'</span>';
       const validation=preview.serverValidated===true?'Provider validated':preview.serverValidated===false?'Local preview; provider validation runs on apply':'Validation not reported';
-      const details='<details><summary>Technical details${phosphor('caret-down')}</summary><div class="operation-details"><p>'+esc(validation)+'</p>'+(!applied && data.expires_at?'<p>Expires '+esc(data.expires_at)+'</p>':'')+'<p>'+esc(preview.summary || 'No change details returned.')+'</p>'+fieldsHTML(fields)+arr(preview.changes).map(v=>'<p>'+esc(v)+'</p>').join('')+(data.result?'<pre>'+esc(JSON.stringify(data.result,null,2))+'</pre>':'')+(attempt?.reconciliation?'<p>Reconciliation</p><pre>'+esc(JSON.stringify(attempt.reconciliation,null,2))+'</pre>':'')+'<p>'+esc(meta.tool || '')+'</p></div></details>';
+      const details='<section id="operation-details" class="operation-details" hidden><p>'+esc(validation)+'</p>'+(!applied && data.expires_at?'<p>Expires '+esc(data.expires_at)+'</p>':'')+'<p>'+esc(preview.summary || 'No change details returned.')+'</p>'+fieldsHTML(fields)+arr(preview.changes).map(v=>'<p>'+esc(v)+'</p>').join('')+(data.result?'<pre>'+esc(JSON.stringify(data.result,null,2))+'</pre>':'')+(attempt?.reconciliation?'<p>Reconciliation</p><pre>'+esc(JSON.stringify(attempt.reconciliation,null,2))+'</pre>':'')+'<p>'+esc(meta.tool || '')+'</p></section>';
       const notes=[...arr(review.notices),...arr(preview.notes),...arr(preview.changes).filter(v=>/^!/.test(String(v))).map(v=>String(v).replace(/^!\s*/,'')),...arr(preview.coercions),...warnings];
       const message=attempt?.message || (accepted?'Accepted for processing. Processing is not confirmed.':expired?'Request a fresh preview before applying.':partial?'Check each result before retrying.':dashboardRequired?'A signed-in project member must apply this change in Adport.':pending && !canApprove && !applied && !attempt?'Review the tool response in chat before applying.':review.kind==='update' && fields.length && fields.every(field=>!Object.hasOwn(field,'before'))?'Previous values unavailable':'');
       const recovery=attempt?.recovery?'<p class="operation-note"><a href="'+esc(attempt.recovery.dashboard_url)+'" target="_blank" rel="noopener noreferrer">Open analytics connections ${phosphor('arrow-up-right')}</a></p><p class="operation-note">After finishing account selection, refresh this preview. Refreshing never applies or publishes.</p><button data-refresh-preview="true" '+(attempt.refreshing?'disabled':'')+'>'+(attempt.refreshing?'Refreshing preview…':'Refresh preview')+'</button>':'';
@@ -161,8 +173,15 @@ export const OPERATION_UI_SCRIPT = String.raw`
       const expiresLabel=isPreview && Number.isFinite(expires)?operationExpiry(data.expires_at,expires):'';
       const body=operationTicketHeading(title,subject,provider,name,isPreview)
         +'<div class="operation-ticket-body">'+visibleFields+extraFields+checked+notices+receiptMarkup(data,false)+feedback+linkFeedback+recovery+'</div>'
-        +'<footer class="operation-footer"><div class="operation-ticket-controls">'+expiresLabel+'<div class="operation-action">'+action+'</div></div>'+details+'</footer>';
+        +'<footer class="operation-footer">'+expiresLabel+'<div class="operation-ticket-controls">'
+        +'<button type="button" class="operation-details-toggle" aria-expanded="false" aria-controls="operation-details">Technical details${phosphor('caret-down')}</button>'
+        +'<div class="operation-action">'+action+'</div></div>'+details+'</footer>';
       app.innerHTML=chrome('<article class="operation-ticket">'+body+'</article>','');
+      app.querySelector('.operation-details-toggle')?.addEventListener('click',event=>{
+        const toggle=event.currentTarget,details=app.querySelector('#operation-details');
+        details.hidden=!details.hidden;
+        toggle.setAttribute('aria-expanded',String(!details.hidden));
+      });
       app.querySelectorAll('[data-refresh-preview]').forEach(button=>button.addEventListener('click',()=>refreshConnectionPreview(meta.tool,approval.arguments,pending)));
       if (canOpenApproval) {
         const link=app.querySelector('[data-dashboard-approval]');
@@ -222,7 +241,11 @@ export const OPERATION_UI_SCRIPT = String.raw`
     }
     function errorPhase(data) {
       const code=data.code || data.error;
-      if (['PENDING_EXPIRED','PENDING_NOT_FOUND','PENDING_MISMATCH'].includes(code)) return 'expired';
+      if (code==='PENDING_EXPIRED') return 'expired';
+      if (code==='PENDING_NOT_FOUND') {
+        return data.details?.apply_result_recorded===true?'recorded':data.details?.approval_consumed===true?'used':'unavailable';
+      }
+      if (code==='PENDING_MISMATCH') return 'stale';
       if (['POLICY_VIOLATION','PLAN_LIMIT','NOT_CONNECTED','INVALID_INPUT'].includes(code)) return 'blocked';
       return 'unconfirmed';
     }
@@ -263,7 +286,8 @@ export const OPERATION_UI_SCRIPT = String.raw`
       else send({jsonrpc:'2.0',id:id++,method:'ui/update-model-context',params:{structuredContent:{adport_operation:facts}}});
     }
     function renderFailure(data,meta,isWrite) {
-      const phase=errorPhase(data),title=phase==='expired'?'Preview expired':phase==='blocked'?'Action blocked':isWrite?'Outcome unconfirmed':data.error==='UNREADABLE_TOOL_RESULT'?'Result unreadable':'Request failed';
-      app.innerHTML=chrome(operationHeader(title,meta.accountId,meta.provider)+'<p class="operation-note" role="alert">'+esc(data.message || (isWrite?'Check the result before retrying.':'See the tool response for details.'))+'</p>'+(!['expired','blocked'].includes(phase) && isWrite?'<p class="operation-note">Check the current state before retrying.</p>':'')+'<details><summary>Details</summary><pre>'+esc(JSON.stringify(data,null,2))+'</pre></details>','');
+      const phase=errorPhase(data),title=phase==='expired'?'Preview expired':phase==='blocked'?'Action blocked'
+        :phase!=='unconfirmed'?operationPhases[phase]:isWrite?'Outcome unconfirmed':data.error==='UNREADABLE_TOOL_RESULT'?'Result unreadable':'Request failed';
+      app.innerHTML=chrome(operationHeader(title,meta.accountId,meta.provider)+'<p class="operation-note" role="alert">'+esc(data.message || (isWrite?'Check the result before retrying.':'See the tool response for details.'))+'</p>'+(phase==='unconfirmed' && isWrite?'<p class="operation-note">Check the current state before retrying.</p>':'')+'<details><summary>Details</summary><pre>'+esc(JSON.stringify(data,null,2))+'</pre></details>','');
     }
 `;

@@ -17,14 +17,15 @@ import { decryptSecret, digestApiKey, digestState, encryptSecret } from '@/lib/c
 import { openPendingOperation, sealPendingOperation } from './pending-operation';
 import { PlanLimitError, type UpgradePlanId } from './plan-limit';
 import { lockProjectOrganization } from './member-capacity';
-import type {
-  CloudProvider,
-  MatomoApplication,
-  OAuthProvider,
-  ProviderCredentialMap,
-  StoredGoogleCredential,
-  StoredProviderCredential,
-  TenantPrincipal,
+import {
+  credentialSubjectDigest,
+  type CloudProvider,
+  type MatomoApplication,
+  type OAuthProvider,
+  type ProviderCredentialMap,
+  type StoredGoogleCredential,
+  type StoredProviderCredential,
+  type TenantPrincipal,
 } from './types';
 
 interface MembershipRow {
@@ -194,9 +195,11 @@ export async function upsertProviderConnection<P extends CloudProvider>(input: {
       }
     }
     await sql`
-      insert into private.provider_credentials (connection_id, organization_id, provider, ciphertext)
-      values (${connectionId}, ${input.organizationId}, ${input.provider}, ${encryptSecret(input.credential, aad)})
-      on conflict (connection_id) do update set ciphertext = excluded.ciphertext, key_version = 1, updated_at = now()
+      insert into private.provider_credentials (connection_id, organization_id, provider, ciphertext, subject_digest)
+      values (${connectionId}, ${input.organizationId}, ${input.provider}, ${encryptSecret(input.credential, aad)},
+        ${credentialSubjectDigest(input.provider, input.credential)})
+      on conflict (connection_id) do update set ciphertext = excluded.ciphertext, subject_digest = excluded.subject_digest,
+        key_version = 1, updated_at = now()
     `;
     return connectionId;
   });
@@ -468,6 +471,23 @@ export class PostgresPendingStore {
       update public.pending_operations set consumed_at = now()
       where id = ${id} and organization_id = ${this.principal.organizationId}
     `;
+  }
+
+  async unavailableReason(id: string, expectedHash: string): Promise<'expired' | 'used' | 'recorded' | undefined> {
+    const [row] = await db()<Array<{ reason: 'expired' | 'used' | 'recorded' | null }>>`
+      select case
+        when exists (
+          select 1 from public.audit_events a
+          where a.pending_id = p.id and a.organization_id = p.organization_id and a.event = 'applied'
+        ) then 'recorded'
+        when p.consumed_at < p.expires_at then 'used'
+        when p.expires_at <= clock_timestamp() then 'expired'
+      end as reason
+      from public.pending_operations p
+      where p.id = ${id} and p.organization_id = ${this.principal.organizationId}
+        and p.operation_hash = ${expectedHash}
+    `;
+    return row?.reason ?? undefined;
   }
 
   async consume(id: string, expectedHash: string): Promise<boolean> {
