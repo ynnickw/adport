@@ -7,6 +7,7 @@
 - [Gravity advertiser connection and tools](providers/gravity.md)
 - [eBay Promoted Listings connection, eligibility and tools](providers/ebay.md)
 - [Matomo analytics](providers/matomo.md): read-only Matomo Cloud and self-hosted reports
+- [PostHog analytics](providers/posthog.md): read-only PostHog Cloud (US/EU) and self-hosted acquisition and goals
 - [Reporting semantics](reporting-semantics.md): currencies, date ranges, attribution, and comparison limits
 - [Write safety and audit](write-safety.md): previews, approval binding, policy, and audit records
 - [Creative editing and private media](creative-media.md): visual tools, project uploads, immutable assets, and provider workflows

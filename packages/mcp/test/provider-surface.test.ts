@@ -14,6 +14,7 @@ import { OpenAIAdsClient, OpenAIAdsProvider, openaiTools } from '@adport/provide
 import { GravityClient, GravityProvider, gravityTools } from '@adport/provider-gravity';
 import { EbayClient, EbayProvider, ebayTools } from '@adport/provider-ebay';
 import { MatomoClient, MatomoProvider } from '@adport/provider-matomo';
+import { PostHogClient, PostHogProvider } from '@adport/provider-posthog';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { Client, InMemoryTransport, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createMcpHandler } from '@modelcontextprotocol/server';
@@ -47,6 +48,7 @@ describe('all-provider shared tool surface', () => {
     const gravity = new GravityProvider(new GravityClient({ apiKey: 'x' }));
     const ebay = new EbayProvider(new EbayClient({ clientId: 'x', clientSecret: 'x', refreshToken: 'x' }));
     const matomo = new MatomoProvider(new MatomoClient({ url: 'https://example.matomo.cloud', tokenAuth: 'x' }));
+    const posthog = new PostHogProvider(new PostHogClient({ host: 'eu', personalApiKey: 'x', projectIds: ['1'] }));
 
     runtime = await createContext({
       providerModules: [
@@ -65,6 +67,7 @@ describe('all-provider shared tool surface', () => {
         { provider: gravity, tools: gravityTools(gravity) },
         { provider: ebay, tools: ebayTools(ebay) },
         { provider: matomo, tools: [] },
+        { provider: posthog, tools: [] },
       ],
     });
     names = runtime.registry.list().map((tool) => tool.name);
@@ -296,7 +299,7 @@ describe('all-provider shared tool surface', () => {
         catalogs[label] = tools.length;
         expect(listed.some(name => /_api_/.test(name))).toBe(false);
         if (label !== 'full') {
-          expect(listed.some(name => /^(apple|tiktok|microsoft|reddit|snapchat|spotify|pinterest|linkedin|x|openai|analytics|matomo|gravity|ebay)_/.test(name))).toBe(false);
+          expect(listed.some(name => /^(apple|tiktok|microsoft|reddit|snapchat|spotify|pinterest|linkedin|x|openai|analytics|matomo|posthog|gravity|ebay)_/.test(name))).toBe(false);
           await unavailable(client, 'apple_create_campaign');
         }
         if (label === 'standard') {

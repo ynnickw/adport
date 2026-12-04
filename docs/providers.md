@@ -11,6 +11,7 @@ New: [OpenAI Ads](./providers/openai.md) (ads in ChatGPT), connected with an Adv
 New: [Gravity](./providers/gravity.md) (ads in AI assistants), connected with an advertiser API key.
 New: [eBay Ads](./providers/ebay.md) (Promoted Listings General and Priority), connected with seller OAuth.
 New: [Matomo](./providers/matomo.md), a read-only web analytics source for Matomo Cloud and self-hosted instances, connected with an auth token.
+New: [PostHog](./providers/posthog.md), a read-only web analytics source for PostHog Cloud (US/EU) and self-hosted projects, connected with OAuth in Adport Cloud or a project-scoped personal API key locally.
 
 For a source checkout, replace `adport` below with `node packages/cli/dist/index.js` after `pnpm build`.
 
@@ -35,7 +36,7 @@ Use `adport connect gtm` with your own Google Desktop OAuth client after enablin
 
 ## Analytics sources
 
-Google Analytics 4 and Search Console are covered in the [analytics guide](./providers/google-analytics.md). Connect Matomo under Analytics & tracking in Adport Cloud or run `adport connect matomo` locally. See the [Matomo guide](./providers/matomo.md). Analytics sources are read-only.
+Google Analytics 4 and Search Console are covered in the [analytics guide](./providers/google-analytics.md). Connect Matomo under Analytics & tracking in Adport Cloud or run `adport connect matomo` locally. See the [Matomo guide](./providers/matomo.md). Connect PostHog under Analytics & tracking in Adport Cloud or run `adport connect posthog` locally. See the [PostHog guide](./providers/posthog.md). Analytics sources are read-only.
 
 ## Google Ads
 
