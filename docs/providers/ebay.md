@@ -65,13 +65,15 @@ removes the grant from Adport and links to the seller's eBay account settings.
 | `ebay_advertising_eligibility` | read | General and Priority status for one marketplace, with the reason and next step when ineligible |
 | `ebay_list_campaigns` | read | All campaigns of the marketplace (pages `getCampaigns` with `limit=500` and `offset`, then filters on `marketplaceId`); optional status and funding-model filters |
 | `ebay_ads` | read | Promoted listings of one campaign: listing ID, ad rate, status; paged, up to `limit` (max 5,000) |
-| `ebay_set_campaign_status` | guarded update | `paused` calls `pauseCampaign` on a `RUNNING` campaign; `active` calls `resumeCampaign` on a `PAUSED` one. Other states are refused with the reason |
-| `ebay_set_budget` | guarded update | Priority (cost-per-click) campaigns only. Daily budget in micros of the marketplace currency (whole cents), sent as `{ daily: { amount: { currency, value: "55.25" } } }` |
+| `campaign_set_status` (`ebay_set_campaign_status`) | guarded update | `paused` calls `pauseCampaign` on a `RUNNING` campaign; `active` calls `resumeCampaign` on a `PAUSED` one. Other states are refused with the reason |
+| `campaign_set_budget` (`ebay_set_budget`) | guarded update | Priority (cost-per-click) campaigns only. `daily_budget` in marketplace currency units, whole cents (for example `55.25`), sent as `{ daily: { amount: { currency, value: "55.25" } } }` |
 | `ebay_set_ad_rate` | guarded update | General (cost-per-sale) rules-based campaigns with a `FIXED` ad rate only. Percent of the sale price, 2.0–100.0 with one decimal, sent as `{ adRateStrategy: "FIXED", bidPercentage: "6.5" }` |
 
-`report`, `accounts_list`, `campaigns_list`, `campaign_set_status` and
-`campaign_set_budget` (daily budgets of Priority campaigns) work across providers as usual.
-The harness pause action maps to `ebay_set_campaign_status`.
+The registry exposes the eBay status and budget writes through the shared
+`campaign_set_status` and `campaign_set_budget` tools (with `provider: "ebay"`); the
+provider-specific names in parentheses are the internal operations. `report`,
+`accounts_list` and `campaigns_list` work across providers as usual. The harness pause
+action maps to the status operation.
 
 Every write reads the campaign first, checks that it belongs to the selected marketplace,
 and goes through the preview → pending operation → apply flow. Previews are local because

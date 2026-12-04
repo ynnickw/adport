@@ -339,7 +339,7 @@ describe('eBay guarded writes', () => {
     expect(json(api('POST')[0]!)).toEqual({ adRateStrategy: 'FIXED', bidPercentage: '6.5' });
     await expect(provider.previewWrite({ ...op, payload: { campaign_id: '10001', bid_percentage: 6.55 } }, guard)).rejects.toThrow(/one decimal/);
     await expect(provider.previewWrite({ ...op, payload: { campaign_id: '10001', bid_percentage: 1.5 } }, guard)).rejects.toThrow();
-    await expect(provider.previewWrite({ ...op, payload: { campaign_id: '20002', bid_percentage: 6 } }, guard)).rejects.toThrow(/ebay_set_budget/);
+    await expect(provider.previewWrite({ ...op, payload: { campaign_id: '20002', bid_percentage: 6 } }, guard)).rejects.toThrow(/campaign_set_budget/);
     await expect(provider.previewWrite({ ...op, tool: 'ebay_set_budget', payload: { campaign_id: '10001', budget_micros: 10_000_000 } }, guard)).rejects.toThrow(/ebay_set_ad_rate/);
     expect(api('POST')).toHaveLength(1);
   });
