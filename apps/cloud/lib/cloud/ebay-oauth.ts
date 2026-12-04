@@ -1,5 +1,6 @@
 import 'server-only';
-import { EBAY_SCOPES, buildEbayAuthUrl, exchangeEbayCode, type EbayApplication } from '@adport/provider-ebay';
+import { EBAY_CONSENT_SCOPES, buildEbayAuthUrl, exchangeEbayCode, getEbayUserId, type EbayApplication } from '@adport/provider-ebay';
+import { ebayUserDigest } from './ebay-account-deletion';
 import { env } from '@/lib/env';
 import type { OAuthAdapter } from './provider-oauth';
 
@@ -18,7 +19,7 @@ function appForConsent() {
 // eBay's redirect_uri is the RuName; its Auth Accepted URL must be <ADPORT_CLOUD_BASE_URL>/api/oauth/ebay/callback,
 // where the shared callback consumes the state and the `code` parameter.
 export const ebayOAuth: OAuthAdapter<'ebay'> = {
-  provider: 'ebay', flowLabel: 'eBay seller OAuth (authorization code grant)', scopes: [...EBAY_SCOPES],
+  provider: 'ebay', flowLabel: 'eBay seller OAuth (authorization code grant)', scopes: [...EBAY_CONSENT_SCOPES],
   pkce: false, codeParam: 'code', manualRevocationUrl: 'https://accountsettings.ebay.com/',
   configured: () => {
     const value = env();
@@ -29,7 +30,11 @@ export const ebayOAuth: OAuthAdapter<'ebay'> = {
     return buildEbayAuthUrl({ clientId: app.clientId, ruName: app.ruName, state, environment: app.environment });
   },
   async exchange({ code }) {
-    return exchangeEbayCode({ ...appForConsent(), code });
+    const app = appForConsent();
+    const { accessToken, ...grant } = await exchangeEbayCode({ ...app, code });
+    // Without the seller's eBay user ID a marketplace account deletion notice could not find this grant, so fail closed.
+    const userId = await getEbayUserId({ accessToken, environment: app.environment });
+    return { ...grant, userDigest: ebayUserDigest(userId) };
   },
   // eBay documents no token revocation endpoint; sellers revoke third-party access in their eBay account settings.
   async revoke() { return false; },

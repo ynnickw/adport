@@ -106,8 +106,16 @@ export interface ProviderCredentialMap {
   pinterest: { refreshToken: string };
   linkedin: { accessToken: string; expiresAt?: number; refreshToken?: string; refreshExpiresAt?: number };
   x: { accessToken: string; accessTokenSecret: string };
-  /** eBay refresh tokens do not rotate; they expire after about 18 months (Unix seconds). */
-  ebay: { refreshToken: string; refreshTokenExpiresAt?: number };
+  /**
+   * eBay refresh tokens do not rotate; they expire after about 18 months (Unix seconds). `userDigest` is the
+   * SHA-256 digest of the immutable eBay user ID that marketplace account deletion notices are matched against.
+   */
+  ebay: { refreshToken: string; refreshTokenExpiresAt?: number; userDigest?: string };
+}
+
+/** The indexed digest that lets a provider's account deletion notice find a stored grant. */
+export function credentialSubjectDigest(provider: CloudProvider, credential: StoredProviderCredential): string | null {
+  return provider === 'ebay' && 'userDigest' in credential && credential.userDigest ? credential.userDigest : null;
 }
 
 export type CloudProvider = keyof ProviderCredentialMap;

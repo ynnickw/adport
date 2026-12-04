@@ -2,7 +2,9 @@ import type { CredentialStore, ProviderModule } from '@adport/core';
 import { EbayClient, ebayEnvironment, type EbayCredentials } from './client.js';
 import { EbayProvider } from './provider.js';
 import { ebayTools } from './tools.js';
-export { EbayClient, EBAY_HOSTS, EBAY_SCOPES, buildEbayAuthUrl, exchangeEbayCode, ebayEnvironment, type EbayApplication, type EbayCredentials, type EbayEnvironment } from './client.js';
+export {
+  EbayClient, EBAY_APPLICATION_SCOPE, EBAY_CONSENT_SCOPES, EBAY_HOSTS, EBAY_IDENTITY_SCOPE, EBAY_SCOPES, buildEbayAuthUrl, exchangeEbayCode,
+  ebayEnvironment, getEbayUserId, requestEbayApplicationToken, type EbayApplication, type EbayCredentials, type EbayEnvironment } from './client.js';
 export { EbayProvider, type EligibilityEntry } from './provider.js';
 export { ebayTools } from './tools.js';
 export { EBAY_MARKETPLACES, campaignSchema, type EbayCampaign, type EbayMarketplace } from './schemas.js';
