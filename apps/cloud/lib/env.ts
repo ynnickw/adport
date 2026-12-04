@@ -95,6 +95,8 @@ const schema = z.object({
   EBAY_RU_NAME: z.string().regex(/^[A-Za-z0-9_-]{1,255}$/).optional(),
   EBAY_ENVIRONMENT: z.enum(['production', 'sandbox']).default('production'),
   EBAY_OAUTH_ENABLED: z.enum(['true', 'false']).default('false'),
+  /** Marketplace Account Deletion verification token registered in the eBay developer portal. */
+  EBAY_DELETION_VERIFICATION_TOKEN: z.string().regex(/^[A-Za-z0-9_-]{32,80}$/).optional(),
 });
 
 export type CloudEnv = z.infer<typeof schema>;

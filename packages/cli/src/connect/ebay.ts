@@ -21,7 +21,7 @@ export async function connectEbay(input: { openBrowser: boolean; io: ProgramIO }
     printLocalConnectionIntro(input.io, 'eBay Promoted Listings');
     input.io.out('Create a keyset at developer.ebay.com (Production or Sandbox) and a RuName under User Tokens → "Get a Token from eBay via Your Application".');
     input.io.out('Set the RuName\'s Auth Accepted URL to an HTTPS page you control; after consent you paste that page\'s address back here.');
-    input.io.out('Scopes requested: sell.marketing, sell.marketing.readonly and sell.account.readonly. Connecting changes nothing on eBay.');
+    input.io.out('Scopes requested: sell.marketing, sell.marketing.readonly, sell.account.readonly and commerce.identity.readonly (the eBay user ID, used by Adport Cloud to honor account deletion notices). Connecting changes nothing on eBay.');
     const existing = (await store.get('ebay'))?.data;
     const clientId = (await rl.question('App ID / client ID (Enter to reuse stored/environment): ')).trim() || existing?.client_id || process.env.EBAY_CLIENT_ID || '';
     const clientSecret = process.env.EBAY_CLIENT_SECRET || existing?.client_secret || '';
