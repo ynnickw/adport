@@ -38,7 +38,12 @@ calls `getAdvertisingEligibility` for each selected marketplace with the require
    the grant in `credentials.json` (mode 0600).
 
 Requested scopes: `https://api.ebay.com/oauth/api_scope/sell.marketing`,
-`.../sell.marketing.readonly` and `.../sell.account.readonly`. The refresh token lasts
+`.../sell.marketing.readonly`, `.../sell.account.readonly` and
+`.../commerce.identity.readonly`. The identity scope lets Adport Cloud read the seller's
+immutable eBay user ID so it can honor eBay account deletion notices; the CLI requests
+it too, so one consent works everywhere. Token refreshes ask only for the three Sell
+scopes, a subset that eBay allows, so grants made before the identity scope existed keep
+working. The refresh token lasts
 about 18 months and does not rotate; the CLI prints its expiry date. eBay revokes it when
 the seller changes the account password or user ID. Without stored credentials the CLI
 and MCP server read `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`, `EBAY_REFRESH_TOKEN`,
@@ -49,14 +54,67 @@ eBay account settings.
 
 ## Connect in Adport Cloud
 
-The operator configures `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`, `EBAY_RU_NAME`,
-`EBAY_ENVIRONMENT` and `EBAY_OAUTH_ENABLED=true`, and sets the RuName's Auth Accepted
-URL to `<ADPORT_CLOUD_BASE_URL>/api/oauth/ebay/callback`. eBay is behind the new-provider
-rollout allowlist (`ADPORT_PROVIDER_TEST_ORGANIZATION_IDS`). An owner or admin chooses
-**Connections → eBay Ads → Connect**, signs in as the seller, then enables the eligible
-marketplaces; each uses one advertising account slot. Only the seller's refresh token is
-stored in the encrypted vault. eBay documents no revocation endpoint, so disconnecting
-removes the grant from Adport and links to the seller's eBay account settings.
+Operator setup:
+
+1. Configure `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`, `EBAY_RU_NAME` and
+   `EBAY_ENVIRONMENT`, and set the RuName's Auth Accepted URL to
+   `<ADPORT_CLOUD_BASE_URL>/api/oauth/ebay/callback`.
+2. Register the Marketplace Account Deletion endpoint. eBay does not activate a
+   Production keyset until this is done. Generate a verification token of 32 to 80
+   characters (letters, digits, `_` and `-`), set it as
+   `EBAY_DELETION_VERIFICATION_TOKEN` and deploy. Then, in the developer portal, open
+   **Application Keys → Notifications** for the keyset (the **Alerts & Notifications**
+   page), select **Marketplace Account Deletion**, save an alert email, and enter:
+   - Notification endpoint URL: `<ADPORT_CLOUD_BASE_URL>/api/ebay/account-deletion`,
+     exactly as Adport derives it (no trailing slash). eBay hashes the URL into the
+     challenge, so any difference fails validation.
+   - Verification token: the same value as `EBAY_DELETION_VERIFICATION_TOKEN`.
+
+   Saving sends `GET ?challenge_code=…`, which the endpoint answers with
+   `{"challengeResponse": sha256_hex(challengeCode + verificationToken + endpoint)}`.
+   Then use **Send Test Notification**: a signed test notice for an unknown seller is
+   acknowledged with `204`.
+3. Set `EBAY_OAUTH_ENABLED=true`. eBay is behind the new-provider rollout allowlist
+   (`ADPORT_PROVIDER_TEST_ORGANIZATION_IDS`).
+
+An owner or admin chooses **Connections → eBay Ads → Connect**, signs in as the seller,
+then enables the eligible marketplaces; each uses one advertising account slot. The
+vault stores the seller's refresh token. Beside it, Adport keeps a SHA-256 digest of the
+seller's immutable eBay user ID, read once at connect time from Identity `getUser`. If
+the grant cannot read the user ID, the connection fails. eBay documents no revocation
+endpoint, so disconnecting removes the grant from Adport and links to the seller's eBay
+account settings.
+
+### Marketplace account deletion
+
+`POST /api/ebay/account-deletion` needs no session. For each notice it:
+
+1. Reads the `X-EBAY-SIGNATURE` header (base64 JSON with `kid` and `signature`).
+2. Fetches the public key with Notification API `getPublicKey`
+   (`/commerce/notification/v1/public_key/{kid}` on `api.ebay.com`, or
+   `api.sandbox.ebay.com` when `EBAY_ENVIRONMENT=sandbox`). The call uses a client
+   credentials token with the `https://api.ebay.com/oauth/api_scope` scope.
+3. Caches the key by `kid` for one hour.
+4. Verifies the ECDSA signature with the digest that eBay returns (SHA-1 today) over
+   the JSON payload.
+
+Results:
+
+- An invalid signature or an unknown `kid` is rejected with `412`.
+- A verified `MARKETPLACE_ACCOUNT_DELETION` notice deletes every Adport eBay
+  connection whose stored digest matches `notification.data.userId`. This includes a
+  pending, unsaved authorization. Each deletion uses the same repository path as a
+  disconnect and is recorded as a `revoked` audit event (tool `ebay_account_deletion`)
+  with only the eBay notification ID.
+- Notices for sellers without an Adport connection, which is nearly all of them because
+  eBay sends every deletion app-wide, and notices for other topics are acknowledged with
+  `204` and change nothing.
+- If the key cannot be fetched or the database fails, the endpoint returns `503` or
+  `500`. eBay then redelivers the notice.
+- Bodies, user identifiers and tokens are never logged.
+
+Connections made before the identity scope existed have no stored digest and cannot be
+matched. Reconnect them.
 
 ## Tools
 
@@ -135,6 +193,8 @@ creation for eBay; create campaigns in Seller Hub and manage them here.
 | Eligibility | [getAdvertisingEligibility](https://developer.ebay.com/api-docs/sell/account/resources/advertising_eligibility/methods/getAdvertisingEligibility), [Promoted Listings eligibility](https://developer.ebay.com/api-docs/sell/static/marketing/pl-verify-eligibility.html), [Account API contract](https://developer.ebay.com/api-docs/master/sell/account/openapi/3/sell_account_v1_oas3.json) |
 | Campaigns, ads, budgets, ad rate | [Marketing API contract v1.23.2](https://developer.ebay.com/api-docs/master/sell/marketing/openapi/3/sell_marketing_v1_oas3.json), [CampaignStatusEnum](https://developer.ebay.com/api-docs/sell/marketing/types/pls:CampaignStatusEnum) |
 | Reports | [Promoted Listings reporting](https://developer.ebay.com/api-docs/sell/static/marketing/pl-reports.html) |
+| Seller identity | [Identity API contract](https://developer.ebay.com/api-docs/master/commerce/identity/openapi/3/commerce_identity_v1_oas3.json) (`getUser`, `apiz` hosts) |
+| Account deletion | [Marketplace account deletion](https://developer.ebay.com/marketplace-account-deletion), [Notification API contract](https://developer.ebay.com/api-docs/master/commerce/notification/openapi/3/commerce_notification_v1_oas3.json) (`getPublicKey`), [Event Notification SDK (Java)](https://github.com/eBay/event-notification-java-sdk) for the signature algorithm |
 
 ## Verification
 

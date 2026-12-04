@@ -7,17 +7,24 @@ import { z } from 'zod';
 // https://developer.ebay.com/api-docs/static/oauth-auth-code-grant-request.html and
 // https://developer.ebay.com/api-docs/static/oauth-refresh-token-request.html.
 // Scope URIs are identical in Sandbox and Production.
+/** API scopes; refresh requests ask for these, a subset of the consent scopes, so older grants keep refreshing. */
 export const EBAY_SCOPES = [
   'https://api.ebay.com/oauth/api_scope/sell.marketing',
   'https://api.ebay.com/oauth/api_scope/sell.marketing.readonly',
   'https://api.ebay.com/oauth/api_scope/sell.account.readonly',
 ] as const;
+/** Lets the connector read the seller's immutable eBay user ID, which marketplace account deletion notices carry. */
+export const EBAY_IDENTITY_SCOPE = 'https://api.ebay.com/oauth/api_scope/commerce.identity.readonly';
+export const EBAY_CONSENT_SCOPES = [...EBAY_SCOPES, EBAY_IDENTITY_SCOPE] as const;
+/** Client credentials (application token) scope for public resources such as notification public keys. */
+export const EBAY_APPLICATION_SCOPE = 'https://api.ebay.com/oauth/api_scope';
 
 export type EbayEnvironment = 'production' | 'sandbox';
+// The Identity API is served from the apiz hosts (commerce_identity_v1_oas3.json).
 export const EBAY_HOSTS = {
-  production: { api: 'https://api.ebay.com', auth: 'https://auth.ebay.com' },
-  sandbox: { api: 'https://api.sandbox.ebay.com', auth: 'https://auth.sandbox.ebay.com' },
-} as const satisfies Record<EbayEnvironment, { api: string; auth: string }>;
+  production: { api: 'https://api.ebay.com', auth: 'https://auth.ebay.com', identity: 'https://apiz.ebay.com' },
+  sandbox: { api: 'https://api.sandbox.ebay.com', auth: 'https://auth.sandbox.ebay.com', identity: 'https://apiz.sandbox.ebay.com' },
+} as const satisfies Record<EbayEnvironment, { api: string; auth: string; identity: string }>;
 
 const BASES = { marketing: '/sell/marketing/v1/', account: '/sell/account/v1/' } as const;
 export type EbayApi = keyof typeof BASES;
@@ -41,7 +48,7 @@ export function ebayEnvironment(value: string | undefined): EbayEnvironment {
 export function buildEbayAuthUrl(input: { clientId: string; ruName: string; state: string; environment?: EbayEnvironment; prompt?: 'login' }): string {
   const url = new URL('/oauth2/authorize', EBAY_HOSTS[input.environment ?? 'production'].auth);
   url.search = new URLSearchParams({
-    client_id: input.clientId, redirect_uri: input.ruName, response_type: 'code', scope: EBAY_SCOPES.join(' '), state: input.state,
+    client_id: input.clientId, redirect_uri: input.ruName, response_type: 'code', scope: EBAY_CONSENT_SCOPES.join(' '), state: input.state,
     ...(input.prompt ? { prompt: input.prompt } : {}),
   }).toString();
   return url.href;
@@ -88,14 +95,50 @@ async function tokenRequest(app: EbayApplication, body: URLSearchParams, fetchIm
   return parsed.data;
 }
 
-/** Authorization code grant: returns the long-lived refresh token and its expiry. */
+/**
+ * Authorization code grant: returns the long-lived refresh token and its expiry, plus the
+ * short-lived access token for immediate calls such as getEbayUserId. Never store the access token.
+ */
 export async function exchangeEbayCode(input: EbayApplication & { ruName: string; code: string }, fetchImpl: typeof fetch = fetch) {
   const token = await tokenRequest(input, new URLSearchParams({ grant_type: 'authorization_code', code: input.code, redirect_uri: input.ruName }), fetchImpl);
   if (!token.refresh_token) throw new AdportError('PROVIDER_ERROR', 'ebay: the authorization code grant did not return a refresh token');
   return {
     refreshToken: token.refresh_token,
     ...(token.refresh_token_expires_in ? { refreshTokenExpiresAt: Math.floor(Date.now() / 1000) + token.refresh_token_expires_in } : {}),
+    accessToken: token.access_token,
   };
+}
+
+/** Client credentials grant: an application token for public resources (for example notification public keys). */
+export async function requestEbayApplicationToken(app: EbayApplication, fetchImpl: typeof fetch = fetch): Promise<{ accessToken: string; expiresAt: number }> {
+  const token = await tokenRequest(app, new URLSearchParams({ grant_type: 'client_credentials', scope: EBAY_APPLICATION_SCOPE }), fetchImpl);
+  return { accessToken: token.access_token, expiresAt: Date.now() + token.expires_in * 1000 };
+}
+
+const userSchema = z.looseObject({ userId: z.string().min(1).max(256) });
+
+/**
+ * Commerce Identity getUser (GET /commerce/identity/v1/user/ on the apiz host) with a User access token that
+ * carries commerce.identity.readonly. Returns the immutable eBay user ID; the username is mutable and ignored.
+ */
+export async function getEbayUserId(input: { accessToken: string; environment?: EbayEnvironment }, fetchImpl: typeof fetch = fetch): Promise<string> {
+  const url = new URL('/commerce/identity/v1/user/', EBAY_HOSTS[input.environment ?? 'production'].identity);
+  let response: Response;
+  try {
+    response = await fetchImpl(url.href, {
+      headers: { authorization: `Bearer ${input.accessToken}`, accept: 'application/json' },
+      redirect: 'error', signal: AbortSignal.timeout(30_000),
+    });
+  } catch {
+    throw new AdportError('PROVIDER_ERROR', 'ebay: the Identity API request failed before a response was received. Check connectivity and retry.');
+  }
+  if (!response.ok) {
+    throw new AdportError('PROVIDER_ERROR', `ebay: Identity getUser failed (HTTP ${response.status}).${response.status === 401 || response.status === 403
+      ? ' The grant lacks the commerce.identity.readonly scope; enable it for the keyset and reconnect.' : ''}`, { http_status: response.status });
+  }
+  const parsed = userSchema.safeParse(await response.json().catch(() => undefined));
+  if (!parsed.success) throw new AdportError('PROVIDER_ERROR', 'ebay: Identity getUser returned no user ID');
+  return parsed.data.userId;
 }
 
 type Params = Record<string, string | undefined>;

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createContext, CredentialStore } from '@adport/core';
-import { EbayClient, EBAY_SCOPES, buildEbayAuthUrl, exchangeEbayCode } from '../src/client.js';
+import { EbayClient, EBAY_CONSENT_SCOPES, EBAY_SCOPES, buildEbayAuthUrl, exchangeEbayCode, getEbayUserId, requestEbayApplicationToken } from '../src/client.js';
 import { EbayProvider } from '../src/provider.js';
 import { ebayTools } from '../src/tools.js';
 import { createEbayModule } from '../src/index.js';
@@ -14,7 +14,8 @@ import { localTimestamp, parseCampaignReport, reportWindow } from '../src/report
 // https://developer.ebay.com/api-docs/static/oauth-auth-code-grant-request.html (token responses),
 // https://developer.ebay.com/api-docs/master/sell/marketing/openapi/3/sell_marketing_v1_oas3.json (Campaign, Ad,
 // paged collections, ReportTask), https://developer.ebay.com/api-docs/master/sell/account/openapi/3/sell_account_v1_oas3.json
-// (SellerEligibilityMultiProgramResponse) and https://developer.ebay.com/api-docs/sell/static/marketing/pl-reports.html.
+// (SellerEligibilityMultiProgramResponse), https://developer.ebay.com/api-docs/sell/static/marketing/pl-reports.html and
+// https://developer.ebay.com/api-docs/master/commerce/identity/openapi/3/commerce_identity_v1_oas3.json (getUser on apiz hosts).
 const SCOPE = EBAY_SCOPES.join(' ');
 const general = {
   campaignId: '10001', campaignName: 'General rules', campaignStatus: 'RUNNING', marketplaceId: 'EBAY_US',
@@ -71,9 +72,10 @@ describe('eBay seller OAuth', () => {
   it('builds the consent URL with the RuName and space-separated scopes on the production and sandbox hosts', () => {
     const url = new URL(buildEbayAuthUrl({ clientId: 'App-ID-123', ruName: 'Seller-App-PRD-runame', state: 'csrf-state' }));
     expect(url.origin + url.pathname).toBe('https://auth.ebay.com/oauth2/authorize');
-    expect(Object.fromEntries(url.searchParams)).toEqual({ client_id: 'App-ID-123', redirect_uri: 'Seller-App-PRD-runame', response_type: 'code', scope: SCOPE, state: 'csrf-state' });
+    expect(Object.fromEntries(url.searchParams)).toEqual({ client_id: 'App-ID-123', redirect_uri: 'Seller-App-PRD-runame', response_type: 'code', scope: EBAY_CONSENT_SCOPES.join(' '), state: 'csrf-state' });
     expect(url.searchParams.get('scope')!.split(' ')).toEqual([
-      'https://api.ebay.com/oauth/api_scope/sell.marketing', 'https://api.ebay.com/oauth/api_scope/sell.marketing.readonly', 'https://api.ebay.com/oauth/api_scope/sell.account.readonly']);
+      'https://api.ebay.com/oauth/api_scope/sell.marketing', 'https://api.ebay.com/oauth/api_scope/sell.marketing.readonly', 'https://api.ebay.com/oauth/api_scope/sell.account.readonly',
+      'https://api.ebay.com/oauth/api_scope/commerce.identity.readonly']);
     expect(new URL(buildEbayAuthUrl({ clientId: 'a', ruName: 'r', state: 's', environment: 'sandbox', prompt: 'login' })).origin).toBe('https://auth.sandbox.ebay.com');
   });
 
@@ -81,6 +83,7 @@ describe('eBay seller OAuth', () => {
     const fetchImpl = vi.fn(async () => Response.json({ access_token: 'v^1.1#a', expires_in: 7200, refresh_token: 'v^1.1#r', refresh_token_expires_in: 47304000, token_type: 'User Access Token' })) as unknown as typeof fetch;
     const result = await exchangeEbayCode({ clientId: 'App-ID-123', clientSecret: 'cert', ruName: 'Seller-App-SBX-runame', code: 'v^1.1#i^1#code=', environment: 'sandbox' }, fetchImpl);
     expect(result.refreshToken).toBe('v^1.1#r');
+    expect(result.accessToken).toBe('v^1.1#a');
     expect(result.refreshTokenExpiresAt).toBeGreaterThan(Date.now() / 1000 + 47_000_000);
     const [url, init] = (fetchImpl as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls[0]!;
     expect(url).toBe('https://api.sandbox.ebay.com/identity/v1/oauth2/token');
@@ -89,7 +92,7 @@ describe('eBay seller OAuth', () => {
     expect(init.redirect).toBe('error');
   });
 
-  it('refreshes once with the consent scopes, reuses the access token and refreshes again after a 401', async () => {
+  it('refreshes once with the API scopes (a subset of the consent scopes), reuses the access token and refreshes again after a 401', async () => {
     let unauthorized = true;
     const { provider, calls } = fixture([{ path: '/sell/account/v1/advertising_eligibility', reply: () => {
       if (calls.filter(call => call.url.pathname.endsWith('advertising_eligibility')).length === 2 && unauthorized) { unauthorized = false; return { status: 401, json: { errors: [{ errorId: 1001, message: 'Invalid access token' }] } }; }
@@ -103,6 +106,29 @@ describe('eBay seller OAuth', () => {
     await provider.eligibility('EBAY_US');
     expect(tokens()).toHaveLength(2);
     expect(headers(calls.at(-1)!).authorization).toBe('Bearer v^1.1#access');
+  });
+
+  it('reads the immutable user ID from Identity getUser on the apiz host', async () => {
+    const fetchImpl = vi.fn(async () => Response.json({ userId: 'nY7PEkSJC', username: 'seller_handle', accountType: 'BUSINESS' })) as unknown as typeof fetch;
+    await expect(getEbayUserId({ accessToken: 'v^1.1#a', environment: 'sandbox' }, fetchImpl)).resolves.toBe('nY7PEkSJC');
+    const [url, init] = (fetchImpl as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls[0]!;
+    expect(url).toBe('https://apiz.sandbox.ebay.com/commerce/identity/v1/user/');
+    expect(init.headers).toEqual({ authorization: 'Bearer v^1.1#a', accept: 'application/json' });
+    const denied = vi.fn(async () => Response.json({ errors: [{ errorId: 1100 }] }, { status: 403 })) as unknown as typeof fetch;
+    await expect(getEbayUserId({ accessToken: 'v^1.1#a' }, denied)).rejects.toThrow(/commerce\.identity\.readonly/);
+    const empty = vi.fn(async () => Response.json({ username: 'seller_handle' })) as unknown as typeof fetch;
+    await expect(getEbayUserId({ accessToken: 'v^1.1#a' }, empty)).rejects.toThrow(/no user ID/);
+  });
+
+  it('mints an application token with the client credentials grant and the public api_scope', async () => {
+    const fetchImpl = vi.fn(async () => Response.json({ access_token: 'v^1.1#app', expires_in: 7200, token_type: 'Application Access Token' })) as unknown as typeof fetch;
+    const token = await requestEbayApplicationToken({ clientId: 'App-ID-123', clientSecret: 'cert' }, fetchImpl);
+    expect(token.accessToken).toBe('v^1.1#app');
+    expect(token.expiresAt).toBeGreaterThan(Date.now() + 7_000_000);
+    const [url, init] = (fetchImpl as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls[0]!;
+    expect(url).toBe('https://api.ebay.com/identity/v1/oauth2/token');
+    expect(init.headers).toMatchObject({ authorization: `Basic ${Buffer.from('App-ID-123:cert').toString('base64')}` });
+    expect(Object.fromEntries(init.body as URLSearchParams)).toEqual({ grant_type: 'client_credentials', scope: 'https://api.ebay.com/oauth/api_scope' });
   });
 
   it('explains an expired or revoked refresh token without echoing secrets', async () => {

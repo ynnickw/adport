@@ -17,14 +17,15 @@ import { decryptSecret, digestApiKey, digestState, encryptSecret } from '@/lib/c
 import { openPendingOperation, sealPendingOperation } from './pending-operation';
 import { PlanLimitError, type UpgradePlanId } from './plan-limit';
 import { lockProjectOrganization } from './member-capacity';
-import type {
-  CloudProvider,
-  MatomoApplication,
-  OAuthProvider,
-  ProviderCredentialMap,
-  StoredGoogleCredential,
-  StoredProviderCredential,
-  TenantPrincipal,
+import {
+  credentialSubjectDigest,
+  type CloudProvider,
+  type MatomoApplication,
+  type OAuthProvider,
+  type ProviderCredentialMap,
+  type StoredGoogleCredential,
+  type StoredProviderCredential,
+  type TenantPrincipal,
 } from './types';
 
 interface MembershipRow {
@@ -196,9 +197,11 @@ export async function upsertProviderConnection<P extends CloudProvider>(input: {
       }
     }
     await sql`
-      insert into private.provider_credentials (connection_id, organization_id, provider, ciphertext)
-      values (${connectionId}, ${input.organizationId}, ${input.provider}, ${encryptSecret(input.credential, aad)})
-      on conflict (connection_id) do update set ciphertext = excluded.ciphertext, key_version = 1, updated_at = now()
+      insert into private.provider_credentials (connection_id, organization_id, provider, ciphertext, subject_digest)
+      values (${connectionId}, ${input.organizationId}, ${input.provider}, ${encryptSecret(input.credential, aad)},
+        ${credentialSubjectDigest(input.provider, input.credential)})
+      on conflict (connection_id) do update set ciphertext = excluded.ciphertext, subject_digest = excluded.subject_digest,
+        key_version = 1, updated_at = now()
     `;
     return connectionId;
   });
