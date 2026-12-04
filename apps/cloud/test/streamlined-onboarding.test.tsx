@@ -64,7 +64,7 @@ it.each(['first_project', 'new_project'] as const)('connects another platform di
   fireEvent.click(screen.getByRole('button', { name: 'Connect another platform' }));
 
   const heading = await screen.findByRole('heading', { name: 'Connect a platform' });
-  expect(document.activeElement).toBe(heading);
+  await waitFor(() => expect(document.activeElement).toBe(heading));
   expect(vi.mocked(fetch)).toHaveBeenCalledOnce();
   expect(vi.mocked(fetch).mock.calls[0]?.[0]).toBe('/api/onboarding');
   expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0]?.[1]?.body))).toEqual({ currentStep: 'connect', selectedAgent: 'chatgpt', setupKind });
