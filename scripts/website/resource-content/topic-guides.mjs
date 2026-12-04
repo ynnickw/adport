@@ -4,6 +4,16 @@ import { agentSetups, CHATGPT_PLUGIN_URL, mcpBaseUrl } from '../website-agent-se
 export const topicContentDate = '2026-11-28';
 
 export const topicGuides = {
+  'ebay-promoted-listings': {
+    title: 'eBay Promoted Listings: setup, ad fees and reporting',
+    marks: ['ebay'],
+    sections: [
+      section('choose-strategy', 'Choose how to pay for promoted visibility', `<p>General charges a percentage on an attributed sale. Priority charges for clicks and uses a daily budget. Work out how much of a typical sale remains after the item cost, shipping, expected returns and marketplace fees. Use that number to set a ceiling for the experiment. The <a href="/resources/ebay-promoted-listings-general-vs-priority">General versus Priority guide</a> works out both ceilings with the same listing. ${cite('ebayPromotedListings')}</p>`),
+      section('connect-seller', 'Connect one seller and choose a marketplace', `<p>Start with the seller account that owns your campaigns. eBay determines access to each strategy by marketplace. Use the <a href="/resources/connect-ebay-ads-to-ai">MCP setup guide</a> to authorize your seller, verify an enabled marketplace and check one familiar campaign before requesting changes. ${cite('ebayEligibility')}</p>`),
+      section('read-ebay-ads', 'Check ad fees and attributed sales in the same window', `<p>Pull one finished week of campaign results and check the marketplace currency. Compare the ad fees and sale amount with Seller Hub, then look up the contribution margin for the items you promoted. Use the <a href="/resources/ebay-ads-campaign-reporting">weekly eBay Ads reporting workflow</a> to review ROAS, cost per attributed sale and reporting gaps.</p>
+        ${prompt('For my enabled eBay marketplace, list current General and Priority campaigns. Show one completed week of ad fees and attributed sales by campaign, with marketplace currency and missing values retained. Keep this read-only.')}`),
+    ],
+  },
   'keyword-research': {
     title: 'Google Keyword Planner for SEO and paid search with Search Console',
     marks: ['google', 'gsc'],
@@ -111,11 +121,11 @@ export const topicGuides = {
     ],
   },
   'marketing-analytics': {
-    title: 'Marketing analytics with MCP for Matomo, GA4 and Search Console',
-    marks: ['matomo', 'ga4', 'gsc'],
+    title: 'Marketing analytics with MCP for GA4, Matomo, PostHog and Search Console',
+    marks: ['matomo', 'ga4', 'posthog', 'gsc'],
     sections: [
-      section('sources', 'Choose the report that measures the stage you care about', `<p>Use Search Console to learn which Google searches showed a landing page and earned clicks. Use the site’s GA4 property or Matomo site to see which acquisition sources sent sessions and what visitors did. Use an advertising account for spend. Start with one question, such as “Did more organic visitors reach our demo page?” Compare Google organic search clicks with organic sessions landing on that page, and keep the two measures labeled. ${cite('searchConsolePerformance')} · ${cite('ga4Schema')}.</p>`),
-      section('goal', 'Pick the same business outcome across reports', `<p>Use <code>analytics_goals</code> to look up a specific GA4 key event or Matomo goal. Run <code>analytics_acquisition_report</code> for that property, goal and period. A page view, a submitted form and a sales-qualified lead are different steps even if each tool labels one of them “conversion”. Document which event you counted and which site owns its ID. ${cite('adportAcquisition')}.</p>`),
+      section('sources', 'Choose the report that measures the stage you care about', `<p>Use Search Console to learn which Google searches showed a landing page and earned clicks. Use GA4 or Matomo to measure website acquisition and goals. Use <a href="/resources/posthog-analytics-mcp">PostHog</a> to see which tagged campaigns started sessions that led to a product signup or trial. Use an advertising account for spend. Start with one question, such as “Did more organic visitors reach our demo page?” Compare Google organic search clicks with organic sessions landing on that page, and keep the two measures labeled. ${cite('searchConsolePerformance')} · ${cite('ga4Schema')}.</p>`),
+      section('goal', 'Pick the same business outcome across reports', `<p>Use <code>analytics_goals</code> to look up a specific GA4 key event, Matomo goal or PostHog Action. Run <code>analytics_acquisition_report</code> for that account, goal and period. A page view, a submitted form and a sales-qualified lead are different steps even if each tool labels one of them “conversion”. Document which event you counted and which site owns its ID. ${cite('adportAcquisition')}.</p>`),
       section('reconcile', 'Reconcile the totals before explaining a gap', `<p>Suppose a campaign has ten recorded site completions and eight ad-attributed conversions. Check the tagged campaign, dates, time zones and attribution rules before calling two events missing. Sum site rows to campaign level before matching spend. A tag used by several campaigns needs an explicit mapping. Keep the unresolved traffic visible so the buyer can see how much of the result is explained.</p>`),
     ],
   },
