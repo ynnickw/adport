@@ -5,6 +5,7 @@
 - [Quick start](../README.md#quick-start) and [MCP setup](../README.md#connect-an-ai-agent)
 - [Provider connections](providers.md) covers local applications, credentials, and platform setup guides
 - [Gravity advertiser connection and tools](providers/gravity.md)
+- [Amazon Ads Sponsored Products connection and tools](providers/amazon.md)
 - [eBay Promoted Listings connection, eligibility and tools](providers/ebay.md)
 - [Unity Ads connection, install reporting and tools](providers/unity.md)
 - [Matomo analytics](providers/matomo.md): read-only Matomo Cloud and self-hosted reports

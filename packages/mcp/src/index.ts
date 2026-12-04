@@ -37,6 +37,7 @@ import { createLinkedInModule } from '@adport/provider-linkedin';
 import { createXModule } from '@adport/provider-x';
 import { createOpenAIModule } from '@adport/provider-openai';
 import { createGravityModule } from '@adport/provider-gravity';
+import { createAmazonModule } from '@adport/provider-amazon';
 import { createEbayModule } from '@adport/provider-ebay';
 import { createUnityModule } from '@adport/provider-unity';
 import { createMatomoModule } from '@adport/provider-matomo';
@@ -89,7 +90,7 @@ export async function assembleRuntime(options: AssembleRuntimeOptions = {}): Pro
   }
   const store = new CredentialStore();
   const modules: ProviderModule[] = [];
-  for (const factory of [createGa4Module, createGscModule, createGtmModule, createGoogleModule, createMetaModule, createTikTokModule, createAppleModule, createMicrosoftModule, createRedditModule, createSnapchatModule, createSpotifyModule, createPinterestModule, createLinkedInModule, createXModule, createOpenAIModule, createMatomoModule, createPostHogModule, createPlausibleModule, createGravityModule, createEbayModule, createUnityModule]) {
+  for (const factory of [createGa4Module, createGscModule, createGtmModule, createGoogleModule, createMetaModule, createTikTokModule, createAppleModule, createMicrosoftModule, createRedditModule, createSnapchatModule, createSpotifyModule, createPinterestModule, createLinkedInModule, createXModule, createOpenAIModule, createMatomoModule, createPostHogModule, createPlausibleModule, createGravityModule, createAmazonModule, createEbayModule, createUnityModule]) {
     const module = await factory(store);
     if (module) modules.push(module);
   }

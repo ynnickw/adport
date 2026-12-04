@@ -9,6 +9,7 @@ import { createMcpServer } from '../src/index.js';
 
 const preview = { summary: 'Campaign status', changes: [], coercions: [], budgetDeltas: [], serverValidated: false };
 const campaignCases = [
+  ['amazon', 'status', 'ENABLED', 'PAUSED'],
   ['apple', 'status', 'ENABLED', 'PAUSED'],
   ['ebay', 'status', 'active', 'paused'],
   ['google', 'status', 'ENABLED', 'PAUSED'],
@@ -165,6 +166,7 @@ it('normalizes campaign inventory through the scoped native reads, including GAQ
 });
 
 const budgetCases = [
+  ['amazon', 'campaign_id', 'daily_budget', 50, {}],
   ['apple', 'campaign_id', 'daily_budget', 50, {}],
   ['ebay', 'campaign_id', 'budget_micros', 50_000_000, {}],
   ['google', 'campaign_id', 'daily_budget_micros', 50_000_000, {}],

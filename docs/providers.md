@@ -9,6 +9,7 @@ New in v0.6.0: [Snapchat](./providers/snapchat.md), [Spotify](./providers/spotif
 New: [OpenAI Ads](./providers/openai.md) (ads in ChatGPT), connected with an Advertiser API key.
 
 New: [Gravity](./providers/gravity.md) (ads in AI assistants), connected with an advertiser API key.
+New: [Amazon Ads](./providers/amazon.md) Sponsored Products, connected with your own approved Login with Amazon app.
 New: [eBay Ads](./providers/ebay.md) (Promoted Listings General and Priority), connected with seller OAuth.
 New: [Unity Ads](./providers/unity.md) (mobile app user acquisition), connected with an organization service account key.
 New: [Matomo](./providers/matomo.md), a read-only web analytics source for Matomo Cloud and self-hosted instances, connected with an auth token.

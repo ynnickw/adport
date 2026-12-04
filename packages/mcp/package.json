@@ -38,6 +38,7 @@
     "@adport/provider-spotify": "workspace:*",
     "@adport/provider-tiktok": "workspace:*",
     "@adport/provider-gravity": "workspace:*",
+    "@adport/provider-amazon": "workspace:*",
     "@adport/provider-ebay": "workspace:*",
     "@adport/provider-unity": "workspace:*",
     "@adport/provider-openai": "workspace:*",

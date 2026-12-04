@@ -11,6 +11,7 @@ import { LinkedInAdsClient, LinkedInAdsProvider, linkedinTools } from '@adport/p
 import { XAdsClient, XAdsProvider, xTools } from '@adport/provider-x';
 import { OpenAIAdsClient, OpenAIAdsProvider, openaiTools } from '@adport/provider-openai';
 import { GravityClient, GravityProvider, gravityTools } from '@adport/provider-gravity';
+import { AmazonAdsClient, AmazonAdsProvider, amazonTools } from '@adport/provider-amazon';
 import { EbayClient, EbayProvider, ebayTools } from '@adport/provider-ebay';
 import { UnityClient, UnityProvider, unityTools } from '@adport/provider-unity';
 import { MatomoClient, MatomoProvider } from '@adport/provider-matomo';
@@ -39,6 +40,7 @@ export function providerModules() {
   const x = new XAdsProvider(new XAdsClient({ consumerKey: 'x', consumerSecret: 'x', accessToken: 'x', accessTokenSecret: 'x' }));
   const openai = new OpenAIAdsProvider(new OpenAIAdsClient({ apiKey: 'x' }));
   const gravity = new GravityProvider(new GravityClient({ apiKey: 'x' }));
+  const amazon = new AmazonAdsProvider(new AmazonAdsClient({ clientId: 'x', clientSecret: 'x', refreshToken: 'x' }));
   const ebay = new EbayProvider(new EbayClient({ clientId: 'x', clientSecret: 'x', refreshToken: 'x' }));
   const unity = new UnityProvider(new UnityClient({ keyId: 'x', secretKey: 'x', organizationId: '1234567890' }));
   const matomo = new MatomoProvider(new MatomoClient({ url: 'https://example.matomo.cloud', tokenAuth: 'x' }));
@@ -59,6 +61,7 @@ export function providerModules() {
       { provider: x, tools: xTools(x) },
       { provider: openai, tools: openaiTools(openai) },
       { provider: gravity, tools: gravityTools(gravity) },
+      { provider: amazon, tools: amazonTools(amazon) },
       { provider: ebay, tools: ebayTools(ebay) },
       { provider: unity, tools: unityTools(unity) },
       { provider: matomo, tools: [] },

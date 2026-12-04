@@ -106,6 +106,7 @@ export interface ProviderCredentialMap {
   pinterest: { refreshToken: string };
   linkedin: { accessToken: string; expiresAt?: number; refreshToken?: string; refreshExpiresAt?: number };
   x: { accessToken: string; accessTokenSecret: string };
+  amazon: { refreshToken: string };
   /**
    * eBay refresh tokens do not rotate; they expire after about 18 months (Unix seconds). `userDigest` is the
    * SHA-256 digest of the immutable eBay user ID that marketplace account deletion notices are matched against.
@@ -121,9 +122,9 @@ export function credentialSubjectDigest(provider: CloudProvider, credential: Sto
 export type CloudProvider = keyof ProviderCredentialMap;
 export type StoredProviderCredential = ProviderCredentialMap[CloudProvider];
 
-export const CLOUD_PROVIDERS = ['ga4', 'gsc', 'matomo', 'posthog', 'plausible', 'gtm', 'google', 'meta', 'tiktok', 'microsoft', 'reddit', 'apple', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x', 'openai', 'gravity', 'ebay', 'unity'] as const satisfies readonly CloudProvider[];
+export const CLOUD_PROVIDERS = ['ga4', 'gsc', 'matomo', 'posthog', 'plausible', 'gtm', 'google', 'meta', 'tiktok', 'microsoft', 'reddit', 'apple', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x', 'openai', 'gravity', 'amazon', 'ebay', 'unity'] as const satisfies readonly CloudProvider[];
 /** Providers whose connection is established through the Adport-owned OAuth application. */
-export const OAUTH_PROVIDERS = ['gravity', 'matomo', 'posthog', 'ga4', 'gsc', 'gtm', 'google', 'meta', 'tiktok', 'microsoft', 'reddit', 'apple', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x', 'ebay'] as const satisfies readonly CloudProvider[];
+export const OAUTH_PROVIDERS = ['gravity', 'matomo', 'posthog', 'ga4', 'gsc', 'gtm', 'google', 'meta', 'tiktok', 'microsoft', 'reddit', 'apple', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x', 'amazon', 'ebay'] as const satisfies readonly CloudProvider[];
 export type OAuthProvider = (typeof OAUTH_PROVIDERS)[number];
 const credentialProviders = ['openai', 'gravity', 'unity', 'matomo', 'plausible'] as const satisfies readonly CloudProvider[];
 export type CredentialProvider = (typeof credentialProviders)[number];

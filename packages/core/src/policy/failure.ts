@@ -10,6 +10,7 @@ const resourcePatterns: Record<string, RegExp> = {
   x: /^(?:[0-9a-z]{1,32}|\d+_\d+)$/,
   openai: /^[A-Za-z0-9_-]{1,128}$/,
   gravity: /^[A-Za-z0-9_-]{1,128}$/,
+  amazon: /^\d{1,20}$/,
   ebay: /^[A-Za-z0-9_-]{1,64}$/,
   unity: /^[a-f0-9]{24}$/,
   mock: /^(?:c|g|a)\d+$/,

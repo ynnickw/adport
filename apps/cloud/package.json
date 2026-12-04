@@ -22,6 +22,7 @@
     "@adport/provider-meta": "workspace:*",
     "@adport/provider-microsoft": "workspace:*",
     "@adport/provider-gravity": "workspace:*",
+    "@adport/provider-amazon": "workspace:*",
     "@adport/provider-ebay": "workspace:*",
     "@adport/provider-unity": "workspace:*",
     "@adport/provider-openai": "workspace:*",

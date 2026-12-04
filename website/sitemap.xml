@@ -78,6 +78,7 @@
   <url><loc>https://www.adport.dev/providers/x-ads</loc></url>
   <url><loc>https://www.adport.dev/providers/openai-ads</loc></url>
   <url><loc>https://www.adport.dev/providers/gravity-ads</loc></url>
+  <url><loc>https://www.adport.dev/providers/amazon-ads</loc></url>
   <url><loc>https://www.adport.dev/providers/ebay-ads</loc></url>
   <url><loc>https://www.adport.dev/providers/unity-ads</loc></url>
 </urlset>
