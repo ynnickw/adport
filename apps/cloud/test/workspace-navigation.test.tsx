@@ -3,9 +3,9 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { changeDefaultProjectAction } from '@/app/dashboard/projects/actions';
-import { ProjectSwitcher } from '@/components/project-switcher';
-import { ProjectManager } from '@/components/project-manager';
-import type { ProjectAccess } from '@/lib/cloud/workspaces';
+import { ProjectSwitcher } from '@/components/organizations/project-switcher';
+import { ProjectManager } from '@/components/organizations/project-manager';
+import type { ProjectAccess } from '@/lib/organizations/workspaces';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/app/dashboard/projects/actions', () => ({

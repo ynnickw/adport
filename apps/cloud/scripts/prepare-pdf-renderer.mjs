@@ -9,7 +9,7 @@ const app = resolve(import.meta.dirname, '..');
 const runtime = join(app, '.pdf-renderer');
 rmSync(runtime, { recursive: true, force: true });
 mkdirSync(runtime, { recursive: true });
-cpSync(join(app, 'lib/cloud/pdf-cover-worker.mjs'), join(runtime, 'worker.mjs'));
+cpSync(join(app, 'lib/media/pdf-cover-worker.mjs'), join(runtime, 'worker.mjs'));
 
 const pdf = dirname(require.resolve('pdfjs-dist/package.json'));
 for (const file of ['package.json', 'legacy/build/pdf.mjs', 'legacy/build/pdf.worker.mjs', 'cmaps', 'standard_fonts', 'wasm']) {

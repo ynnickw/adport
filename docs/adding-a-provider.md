@@ -93,7 +93,7 @@ Default tests never contact a real advertising API.
 
 ## 9. Hosted Cloud (maintainers)
 
-Cloud support needs a registered OAuth application or partner access on the provider's side, so maintainers usually add it after the package ships. It touches `apps/cloud/lib/cloud/providers.ts`, `runtime.ts`, `provider-oauth.ts`, the connection UI and logos, environment variables in `.env.example`, and a Supabase migration when the database needs new provider values. Follow the eBay pull request as a template.
+Cloud support needs a registered OAuth application or partner access on the provider's side, so maintainers usually add it after the package ships. It touches `apps/cloud/lib/connections/providers.ts`, `runtime.ts`, `provider-oauth.ts`, the connection UI and logos, environment variables in `.env.example`, and a Supabase migration when the database needs new provider values. Follow the eBay pull request as a template.
 
 ## Before you open the pull request
 

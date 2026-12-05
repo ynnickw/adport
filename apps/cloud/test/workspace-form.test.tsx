@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { WorkspaceForm } from '@/components/workspace-form';
-import { InviteProfileField } from '@/components/invite-profile-field';
-import { MemberRoleField } from '@/components/team-access-guide';
-import { ToastProvider } from '@/components/toast';
+import { WorkspaceForm } from '@/components/organizations/workspace-form';
+import { InviteProfileField } from '@/components/organizations/invite-profile-field';
+import { MemberRoleField } from '@/components/organizations/team-access-guide';
+import { ToastProvider } from '@/components/ui/toast';
 import type { WorkspaceActionState } from '@/app/dashboard/projects/actions';
 
 afterEach(() => {

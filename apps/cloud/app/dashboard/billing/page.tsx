@@ -1,23 +1,23 @@
-import { DashboardLink as Link } from '@/components/dashboard-navigation';
-import { billingConfigured, billingPlanConfigured } from '@/lib/cloud/billing';
+import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
+import { billingConfigured, billingPlanConfigured } from '@/lib/billing/billing';
 import { isSelfManaged } from '@/lib/deployment';
-import { billingStatus } from '@/lib/billing-status';
+import { billingStatus } from '@/lib/billing/billing-status';
 import { BillingForm } from './billing-form';
 import { CheckoutStatus } from './checkout-status';
-import { DashboardPageHeader, formatDate } from '@/components/ui';
-import { PlanUsage } from '@/components/plan-usage';
-import { PAID_PLAN_IDS, type PaidPlanId } from '@/components/pricing-comparison';
-import { DashboardPricing } from '@/components/dashboard-pricing';
-import { getOrganizationUsage } from '@/lib/cloud/usage';
-import { listOrganizationProjects } from '@/lib/cloud/workspaces';
-import { requireDashboardTenant } from '@/lib/cloud/dashboard';
-import { getOrganizationEntitlement, PLANS, subscriptionEnded, recommendedUpgradePlan, type BillingInterval } from '@/lib/cloud/plans';
-import { PLAN_LIMIT_TITLES, type PlanLimitKind, type UpgradePlanId } from '@/lib/cloud/plan-limit';
+import { DashboardPageHeader, formatDate } from '@/components/ui/ui';
+import { PlanUsage } from '@/components/billing/plan-usage';
+import { PAID_PLAN_IDS, type PaidPlanId } from '@/components/billing/pricing-comparison';
+import { DashboardPricing } from '@/components/billing/dashboard-pricing';
+import { getOrganizationUsage } from '@/lib/billing/usage';
+import { listOrganizationProjects } from '@/lib/organizations/workspaces';
+import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
+import { getOrganizationEntitlement, PLANS, subscriptionEnded, recommendedUpgradePlan, type BillingInterval } from '@/lib/billing/plans';
+import { PLAN_LIMIT_TITLES, type PlanLimitKind, type UpgradePlanId } from '@/lib/billing/plan-limit';
 import { changeProjectSubscriptionForm, openProjectBillingPortalForm, startProjectSubscriptionForm } from './actions';
 import { selectProjectAction } from '../projects/actions';
-import { Button } from '@/components/controls';
-import { currentBillingDetails } from '@/lib/cloud/billing-plan-changes';
-import { planChangeLabel, trialEligible as canStartTrial } from '@/lib/plan-change';
+import { Button } from '@/components/ui/controls';
+import { currentBillingDetails } from '@/lib/billing/billing-plan-changes';
+import { planChangeLabel, trialEligible as canStartTrial } from '@/lib/billing/plan-change';
 
 export const metadata = { title: 'Plan' };
 

@@ -1,4 +1,4 @@
-import { overviewRangeFromParams, type OverviewRange } from '@/lib/overview-range';
+import { overviewRangeFromParams, type OverviewRange } from '@/lib/dashboard/overview-range';
 
 export function parseCampaignRange(params: { range?: string; from?: string; to?: string }): { range: OverviewRange; warning?: string } {
   const query = new URLSearchParams();

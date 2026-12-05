@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { MAX_PROJECT_MEDIA_BYTES } from '@adport/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { readHostFile } from '@/lib/cloud/host-file';
-import { ProjectMediaLibrary } from '@/lib/cloud/media';
+import { readHostFile } from '@/lib/media/host-file';
+import { ProjectMediaLibrary } from '@/lib/media/media';
 
 const bytes = Buffer.from('%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n');
 const source = { file_id: 'file_fixture', download_url: 'https://files.oaiusercontent.com/file-fixture?sig=private-capability', file_name: 'attachment.pdf', mime_type: 'application/pdf' };

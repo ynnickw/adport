@@ -1,21 +1,21 @@
-import { captureProductEvent } from '@/lib/cloud/product-analytics';
+import { captureProductEvent } from '@/lib/product-analytics/product-analytics';
 import { NextResponse } from 'next/server';
 import { randomUUID } from 'node:crypto';
-import { sessionPrincipal } from '@/lib/cloud/auth';
-import { matomoRedirectUri } from '@/lib/cloud/matomo-oauth';
-import { oauthAdapter } from '@/lib/cloud/provider-oauth';
-import { providerAllowedForOrganization } from '@/lib/cloud/provider-rollout';
-import { describeProviderError } from '@/lib/cloud/provider-errors';
+import { sessionPrincipal } from '@/lib/auth/principal';
+import { matomoRedirectUri } from '@/lib/connections/platforms/matomo-oauth';
+import { oauthAdapter } from '@/lib/connections/provider-oauth';
+import { providerAllowedForOrganization } from '@/lib/connections/provider-rollout';
+import { describeProviderError } from '@/lib/connections/provider-errors';
 import {
   consumeOAuthTransaction,
   recordAudit,
-} from '@/lib/cloud/repository';
-import { discoverProviderAccounts } from '@/lib/cloud/runtime';
-import { getConnectionRevision, stageAccountSelection } from '@/lib/cloud/account-selection';
-import { isOAuthProvider, type OAuthProvider } from '@/lib/cloud/types';
-import { providerLabel } from '@/lib/cloud/providers';
+} from '@/lib/repository';
+import { discoverProviderAccounts } from '@/lib/runtime/runtime';
+import { getConnectionRevision, stageAccountSelection } from '@/lib/connections/account-selection';
+import { isOAuthProvider, type OAuthProvider } from '@/lib/types';
+import { providerLabel } from '@/lib/connections/providers';
 import { env } from '@/lib/env';
-import { popupReturnPath, unwrapPopupReturnPath } from '@/lib/oauth-popup';
+import { popupReturnPath, unwrapPopupReturnPath } from '@/lib/connections/oauth-popup';
 
 /** Redirect within the configured public origin, never the inbound Host header. */
 function back(_request: Request, path: string, query: Record<string, string>, popupId?: string): NextResponse {

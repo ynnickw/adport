@@ -1,6 +1,6 @@
 # Provider brand assets
 
-Cloud provider badges share `apps/cloud/components/logos.tsx`, including
+Cloud provider badges share `apps/cloud/components/connections/logos.tsx`, including
 Connections, onboarding, account tables, reports and policies. Keep brand colors
 on the artwork rather than inheriting surrounding text color.
 

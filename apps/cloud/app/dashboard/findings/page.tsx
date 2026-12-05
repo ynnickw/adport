@@ -1,9 +1,9 @@
-import { Empty, DashboardPageHeader, formatDate, formatRelative } from '@/components/ui';
-import { requireDashboardTenant } from '@/lib/cloud/dashboard';
-import { PostgresFindingsStore } from '@/lib/cloud/repository';
-import { getAssistantConnectionStatus } from '@/lib/cloud/assistant-connection';
-import { CopyButton } from '@/components/copy-button';
-import { Disclosure } from '@/components/controls';
+import { Empty, DashboardPageHeader, formatDate, formatRelative } from '@/components/ui/ui';
+import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
+import { PostgresFindingsStore } from '@/lib/repository';
+import { getAssistantConnectionStatus } from '@/lib/assistants/assistant-connection';
+import { CopyButton } from '@/components/ui/copy-button';
+import { Disclosure } from '@/components/ui/controls';
 import { FindingsTable } from './findings-table';
 
 export const metadata = { title: 'Findings' };

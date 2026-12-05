@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decryptSecret, encryptSecret } from '@/lib/crypto';
 import { resetEnvForTests } from '@/lib/env';
-import { rotateProviderTokens } from '@/lib/cloud/credential-rotation';
+import { rotateProviderTokens } from '@/lib/connections/credential-rotation';
 
 const mocks = vi.hoisted(() => ({ sql: vi.fn() }));
 vi.mock('@/lib/db', () => ({ db: () => ({ begin: (fn: (sql: unknown) => unknown) => fn(mocks.sql) }) }));

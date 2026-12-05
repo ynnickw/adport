@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { toolSelectionSchema } from '../lib/mcp-tool-selection';
-import { CLOUD_PROVIDERS } from '../lib/cloud/types';
+import { toolSelectionSchema } from '../lib/mcp/tool-selection';
+import { CLOUD_PROVIDERS } from '../lib/types';
 
 describe('hosted tool platform selection', () => {
   it('accepts hosted platforms, including the API-key OpenAI connection', () => {

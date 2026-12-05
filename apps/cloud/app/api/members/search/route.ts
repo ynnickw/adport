@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { findInviteProfiles } from '@/lib/cloud/member-profiles';
-import { enforceRateLimit } from '@/lib/cloud/repository';
+import { findInviteProfiles } from '@/lib/organizations/member-profiles.server';
+import { enforceRateLimit } from '@/lib/repository';
 import { apiError, HttpError, noStoreJson } from '@/lib/http';
 import { createClient } from '@/lib/supabase/server';
 

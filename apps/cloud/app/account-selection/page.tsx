@@ -1,8 +1,8 @@
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
-import { requireDashboardTenant, canAdminister } from '@/lib/cloud/dashboard';
-import { getAccountSelection } from '@/lib/cloud/account-selection';
-import { accountSelectionPath } from '@/lib/account-selection-path';
+import { requireDashboardTenant, canAdminister } from '@/lib/auth/dashboard-tenant';
+import { getAccountSelection } from '@/lib/connections/account-selection';
+import { accountSelectionPath } from '@/lib/connections/account-selection-path';
 
 export const metadata = { title: 'Add accounts' };
 

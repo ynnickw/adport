@@ -1,4 +1,4 @@
-import { popupDestination, validPopupId } from '@/lib/oauth-popup';
+import { popupDestination, validPopupId } from '@/lib/connections/oauth-popup';
 import { PopupComplete } from './popup-complete';
 
 export const metadata = { title: 'Return to Adport' };

@@ -3,11 +3,11 @@ const mocks = vi.hoisted(() => ({ user: vi.fn(), rate: vi.fn(), read: vi.fn(), u
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidate }));
 vi.mock('@/lib/env', () => ({ env: () => ({ ADPORT_CLOUD_BASE_URL: 'https://app.adport.test' }) }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { getUser: mocks.user } }) }));
-vi.mock('@/lib/cloud/repository', () => ({ enforceRateLimit: mocks.rate }));
-vi.mock('@/lib/cloud/workspace-logos', () => ({ readWorkspaceLogo: mocks.read, updateWorkspaceLogo: mocks.update }));
+vi.mock('@/lib/repository', () => ({ enforceRateLimit: mocks.rate }));
+vi.mock('@/lib/organizations/workspace-logos.server', () => ({ readWorkspaceLogo: mocks.read, updateWorkspaceLogo: mocks.update }));
 import { DELETE, GET, POST } from '@/app/api/workspace-logos/[kind]/[id]/route';
 import { HttpError } from '@/lib/http';
-import { MAX_LOGO_BYTES } from '@/lib/workspace-logos';
+import { MAX_LOGO_BYTES } from '@/lib/organizations/workspace-logos';
 
 const id = 'aa000000-0000-4000-8000-000000000001';
 const context = () => ({ params: Promise.resolve({ kind: 'project', id }) });

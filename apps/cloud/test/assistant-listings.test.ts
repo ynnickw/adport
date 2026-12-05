@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { approvedAssistantListings } from '@/lib/assistant-listings';
+import { approvedAssistantListings } from '@/lib/assistants/assistant-listings';
 
 it('uses manual setup without an approved listing on a self-hosted deployment', () => {
   expect(approvedAssistantListings({})).toEqual({});
@@ -14,7 +14,7 @@ it.each(['http://claude.ai/directory/test', 'https://claude.ai.evil.test/directo
   expect(approvedAssistantListings({ claude })).toEqual({});
 });
 
-import { matchesAssistant } from '@/lib/assistant-client';
+import { matchesAssistant } from '@/lib/assistants/assistant-client';
 it('distinguishes clients from the same provider and requires generic setup for keys', () => {
   const oauth = { kind: 'oauth', clientUri: null };
   expect(matchesAssistant('claude', { ...oauth, clientName: 'Claude Code' })).toBe(false);

@@ -1,5 +1,5 @@
-import { requireDashboardTenant } from '@/lib/cloud/dashboard';
-import { readReport } from '@/lib/cloud/reads';
+import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
+import { readReport } from '@/lib/runtime/reads';
 import { parseCampaignRange } from './range';
 import { CampaignReport } from './report-view';
 

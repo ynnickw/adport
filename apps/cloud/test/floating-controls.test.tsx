@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
-import { ActionPopover } from '@/components/action-popover';
-import { Button, Input } from '@/components/controls';
-import { Select } from '@/components/select';
+import { ActionPopover } from '@/components/ui/action-popover';
+import { Button, Input } from '@/components/ui/controls';
+import { Select } from '@/components/ui/select';
 
 afterEach(cleanup);
 

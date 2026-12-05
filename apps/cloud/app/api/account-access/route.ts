@@ -1,9 +1,9 @@
-import { captureProductEvent } from '@/lib/cloud/product-analytics';
+import { captureProductEvent } from '@/lib/product-analytics/product-analytics';
 import { z } from 'zod';
-import { sessionPrincipal } from '@/lib/cloud/auth';
-import { getOrganizationEntitlement, recommendedUpgradePlan } from '@/lib/cloud/plans';
-import { setOrganizationAdAccountEnabled } from '@/lib/cloud/repository';
-import { isCloudProvider } from '@/lib/cloud/types';
+import { sessionPrincipal } from '@/lib/auth/principal';
+import { getOrganizationEntitlement, recommendedUpgradePlan } from '@/lib/billing/plans';
+import { setOrganizationAdAccountEnabled } from '@/lib/repository';
+import { isCloudProvider } from '@/lib/types';
 import { apiError, noStoreJson } from '@/lib/http';
 
 const inputSchema = z.object({

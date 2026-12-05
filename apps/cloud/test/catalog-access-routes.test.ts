@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ session: vi.fn(), scope: vi.fn(), runtime: vi.fn(), call: vi.fn(), rate: vi.fn() }));
-vi.mock('@/lib/cloud/auth', () => ({ sessionPrincipal: mocks.session, requireScope: mocks.scope }));
-vi.mock('@/lib/cloud/catalog-access-runtime', () => ({ createCatalogAccessRuntime: mocks.runtime }));
-vi.mock('@/lib/cloud/repository', () => ({ enforceRateLimit: mocks.rate }));
+vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.session, requireScope: mocks.scope }));
+vi.mock('@/lib/connections/catalog-access-runtime', () => ({ createCatalogAccessRuntime: mocks.runtime }));
+vi.mock('@/lib/repository', () => ({ enforceRateLimit: mocks.rate }));
 vi.mock('@/lib/env', () => ({ env: () => ({ ADPORT_CLOUD_BASE_URL: 'https://app.adport.test' }) }));
 import { GET, POST } from '@/app/api/catalog-access/route';
 

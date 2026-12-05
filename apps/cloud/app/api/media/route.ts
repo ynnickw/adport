@@ -2,9 +2,9 @@ import { z } from 'zod';
 import { createContext, PolicyEngine, mediaListSchema } from '@adport/core';
 import { env } from '@/lib/env';
 import { apiError, HttpError, noStoreJson } from '@/lib/http';
-import { sessionPrincipal, requireScope } from '@/lib/cloud/auth';
-import { enforceRateLimit, getOrganizationPolicy, PostgresPendingStore, PostgresAuditStore } from '@/lib/cloud/repository';
-import { mediaUploadSchema, ProjectMediaLibrary } from '@/lib/cloud/media';
+import { sessionPrincipal, requireScope } from '@/lib/auth/principal';
+import { enforceRateLimit, getOrganizationPolicy, PostgresPendingStore, PostgresAuditStore } from '@/lib/repository';
+import { mediaUploadSchema, ProjectMediaLibrary } from '@/lib/media/media';
 
 async function library(request: Request, write = false) {
   const projectId = new URL(request.url).searchParams.get('project_id');

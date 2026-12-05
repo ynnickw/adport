@@ -9,22 +9,22 @@ const mocks = vi.hoisted(() => ({
   state: vi.fn(async () => ({ currentStep: 'connect' })),
 }));
 vi.mock('next/navigation', () => ({ redirect: vi.fn(), useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock('@/lib/cloud/account-selection', () => ({ getAccountSelection: vi.fn() }));
-vi.mock('@/lib/cloud/dashboard', () => ({ canAdminister: () => true, requireDashboardTenant: async () => ({ organizationId: 'project', userId: 'owner', organizationRole: 'owner', projects: [] }) }));
-vi.mock('@/lib/cloud/onboarding', () => ({ getOnboardingState: mocks.state }));
-vi.mock('@/lib/cloud/plans', () => ({ getOrganizationEntitlement: async () => ({ plan: { id: 'free', maxActiveAccounts: 1 } }) }));
-vi.mock('@/lib/cloud/provider-oauth', () => ({ oauthAvailability: () => ({}), REDDIT_CONVERSIONS_SCOPE: 'adsconversions' }));
-vi.mock('@/lib/cloud/repository', () => ({ listConnections: mocks.connections, listOrganizationAdAccounts: mocks.accounts }));
-vi.mock('@/lib/cloud/usage', () => ({ getOrganizationUsage: async () => ({ projects: 1, enabledAccounts: 1 }) }));
+vi.mock('@/lib/connections/account-selection', () => ({ getAccountSelection: vi.fn() }));
+vi.mock('@/lib/auth/dashboard-tenant', () => ({ canAdminister: () => true, requireDashboardTenant: async () => ({ organizationId: 'project', userId: 'owner', organizationRole: 'owner', projects: [] }) }));
+vi.mock('@/lib/organizations/onboarding', () => ({ getOnboardingState: mocks.state }));
+vi.mock('@/lib/billing/plans', () => ({ getOrganizationEntitlement: async () => ({ plan: { id: 'free', maxActiveAccounts: 1 } }) }));
+vi.mock('@/lib/connections/provider-oauth', () => ({ oauthAvailability: () => ({}), REDDIT_CONVERSIONS_SCOPE: 'adsconversions' }));
+vi.mock('@/lib/repository', () => ({ listConnections: mocks.connections, listOrganizationAdAccounts: mocks.accounts }));
+vi.mock('@/lib/billing/usage', () => ({ getOrganizationUsage: async () => ({ projects: 1, enabledAccounts: 1 }) }));
 vi.mock('@/lib/env', () => ({ env: () => ({ ADPORT_CLOUD_BASE_URL: 'https://app.adport.test' }) }));
-vi.mock('@/lib/return-path', () => ({ safeDashboardReturnPath: () => '/dashboard' }));
-vi.mock('@/lib/cloud/assistant-listings', () => ({ getAssistantListings: () => ({}) }));
-vi.mock('@/lib/cloud/billing-options', () => ({ upgradeBillingOptions: () => [] }));
+vi.mock('@/lib/auth/return-path', () => ({ safeDashboardReturnPath: () => '/dashboard' }));
+vi.mock('@/lib/assistants/assistant-listings.server', () => ({ getAssistantListings: () => ({}) }));
+vi.mock('@/lib/billing/billing-options', () => ({ upgradeBillingOptions: () => [] }));
 vi.mock('@/app/onboarding/onboarding-flow', () => ({ OnboardingFlow: () => null }));
-vi.mock('@/components/project-switcher', () => ({ ProjectSwitcher: () => null }));
-vi.mock('@/components/product-analytics', () => ({ ProductAnalytics: () => null }));
-vi.mock('@/components/support-widget', () => ({ SupportWidget: () => null }));
-vi.mock('@/components/upgrade-context', () => ({ UpgradeProvider: () => null }));
+vi.mock('@/components/organizations/project-switcher', () => ({ ProjectSwitcher: () => null }));
+vi.mock('@/components/product-analytics/product-analytics', () => ({ ProductAnalytics: () => null }));
+vi.mock('@/components/support/support-widget', () => ({ SupportWidget: () => null }));
+vi.mock('@/components/billing/upgrade-context', () => ({ UpgradeProvider: () => null }));
 
 import OnboardingPage from '@/app/onboarding/page';
 import { OnboardingFlow } from '@/app/onboarding/onboarding-flow';

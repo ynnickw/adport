@@ -1,10 +1,10 @@
-import { createMcpAuthorizationCode, getMcpOAuthClient } from '@/lib/cloud/mcp-oauth-repository';
-import { sessionPrincipal } from '@/lib/cloud/auth';
-import { oauthError, validateAuthorizationRequest } from '@/lib/mcp-oauth';
+import { createMcpAuthorizationCode, getMcpOAuthClient } from '@/lib/mcp/oauth-repository';
+import { sessionPrincipal } from '@/lib/auth/principal';
+import { oauthError, validateAuthorizationRequest } from '@/lib/mcp/oauth';
 import { z } from 'zod';
-import { listProjectAccess } from '@/lib/cloud/workspaces';
-import { saveToolSelection } from '@/lib/cloud/tool-catalog';
-import { toolSelectionFromForm } from '@/lib/mcp-tool-selection';
+import { listProjectAccess } from '@/lib/organizations/workspaces';
+import { saveToolSelection } from '@/lib/assistants/tool-catalog';
+import { toolSelectionFromForm } from '@/lib/mcp/tool-selection';
 
 const uuid = z.string().uuid().transform(value => value.toLowerCase());
 

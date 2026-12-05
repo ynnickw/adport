@@ -1,6 +1,6 @@
 import { env } from '@/lib/env';
-import { mediaCoverSource } from '@/lib/cloud/media-cover';
-import { pdfCover } from '@/lib/cloud/pdf-cover';
+import { mediaCoverSource } from '@/lib/media/media-cover';
+import { pdfCover } from '@/lib/media/pdf-cover';
 
 export const runtime = 'nodejs';
 export const maxDuration = 30;

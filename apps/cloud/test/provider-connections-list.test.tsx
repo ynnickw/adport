@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { ProviderConnections, type ConnectionView } from '@/app/dashboard/connections/provider-connections';
 import { MatomoOAuthForm } from '@/app/dashboard/connections/matomo-oauth-form';
-import { OAUTH_PROVIDERS } from '@/lib/cloud/types';
+import { OAUTH_PROVIDERS } from '@/lib/types';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 

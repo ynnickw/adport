@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
-import { AuthScreen } from '@/components/auth-screen';
-import { safeReturnPath } from '@/lib/return-path';
+import { AuthScreen } from '@/components/auth/auth-screen';
+import { safeReturnPath } from '@/lib/auth/return-path';
 import { createClient } from '@/lib/supabase/server';
 
 export const metadata = { title: 'Sign in' };

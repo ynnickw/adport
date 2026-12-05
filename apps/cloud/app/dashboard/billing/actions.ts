@@ -1,15 +1,15 @@
 'use server';
 
-import { captureProductEvent } from '@/lib/cloud/product-analytics';
+import { captureProductEvent } from '@/lib/product-analytics/product-analytics';
 import { redirect } from 'next/navigation';
-import { sessionPrincipal } from '@/lib/cloud/auth';
-import { stripeClient } from '@/lib/cloud/billing';
-import { subscriptionCheckoutUrl } from '@/lib/cloud/billing-checkout';
-import { getOrganizationEntitlement, type BillingInterval, type PlanId } from '@/lib/cloud/plans';
+import { sessionPrincipal } from '@/lib/auth/principal';
+import { stripeClient } from '@/lib/billing/billing';
+import { subscriptionCheckoutUrl } from '@/lib/billing/billing-checkout';
+import { getOrganizationEntitlement, type BillingInterval, type PlanId } from '@/lib/billing/plans';
 import { env } from '@/lib/env';
 import { isSelfManaged } from '@/lib/deployment';
-import { requireOrganizationAdmin } from '@/lib/cloud/workspaces';
-import { endComplimentaryPlan, subscriptionPlanChangeUrl } from '@/lib/cloud/billing-plan-changes';
+import { requireOrganizationAdmin } from '@/lib/organizations/workspaces';
+import { endComplimentaryPlan, subscriptionPlanChangeUrl } from '@/lib/billing/billing-plan-changes';
 import { revalidatePath } from 'next/cache';
 
 function requireOwner(role: string | undefined): void {

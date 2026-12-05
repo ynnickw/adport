@@ -3,7 +3,7 @@ import { fireEvent, render as renderComponent, screen, waitFor, cleanup, within 
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CatalogAccessManager } from '@/app/dashboard/accounts/catalog-access-manager';
-import { ToastProvider } from '@/components/toast';
+import { ToastProvider } from '@/components/ui/toast';
 
 const render = (ui: ReactElement) => renderComponent(ui, { wrapper: ToastProvider });
 

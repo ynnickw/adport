@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Button } from '@/components/controls';
-import { useToast } from '@/components/toast';
+import { Button } from '@/components/ui/controls';
+import { useToast } from '@/components/ui/toast';
 
 const holdDurationMs = 900;
 

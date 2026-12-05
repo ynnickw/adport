@@ -1,8 +1,8 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { ProviderLogo } from '@/components/logos';
-import { OAUTH_PROVIDERS } from '@/lib/cloud/types';
+import { ProviderLogo } from '@/components/connections/logos';
+import { OAUTH_PROVIDERS } from '@/lib/types';
 
 describe('shared provider branding', () => {
   it.each([

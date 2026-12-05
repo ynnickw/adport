@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DEFAULT_POLICY } from '@adport/core';
-import { createTenantRuntime } from '@/lib/cloud/runtime';
-import { providerAllowedForOrganization } from '@/lib/cloud/provider-rollout';
+import { createTenantRuntime } from '@/lib/runtime/runtime';
+import { providerAllowedForOrganization } from '@/lib/connections/provider-rollout';
 import { resetEnvForTests } from '@/lib/env';
 
 const mocks = vi.hoisted(() => ({ query: vi.fn(), credentials: vi.fn() }));
 vi.mock('@/lib/db', () => ({ db: () => mocks.query }));
-vi.mock('@/lib/cloud/repository', () => {
+vi.mock('@/lib/repository', () => {
   const repository = {
     getOrganizationPolicy: async () => DEFAULT_POLICY,
     loadProviderCredentials: mocks.credentials,

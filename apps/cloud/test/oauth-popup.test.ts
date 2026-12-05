@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { openProviderPopup, popupDestination, popupReturnPath, unwrapPopupReturnPath } from '@/lib/oauth-popup';
+import { openProviderPopup, popupDestination, popupReturnPath, unwrapPopupReturnPath } from '@/lib/connections/oauth-popup';
 
 const id = '11111111-1111-4111-8111-111111111111';
 let channels: FakeChannel[];

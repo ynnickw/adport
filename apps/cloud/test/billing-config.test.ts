@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { billingConfigured, billingPlanConfigured, stripePriceId, planForPrice } from '@/lib/cloud/billing';
+import { billingConfigured, billingPlanConfigured, stripePriceId, planForPrice } from '@/lib/billing/billing';
 import { resetEnvForTests } from '@/lib/env';
 
 const STRIPE_ENV_KEYS = [

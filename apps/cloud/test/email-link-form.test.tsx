@@ -8,7 +8,7 @@ vi.mock('@/app/login/email-link/actions', () => ({ requestEmailLink: mocks.reque
 vi.mock('@/app/login/actions', () => ({ signIn: vi.fn(), signUp: vi.fn(), signInWithSocialProvider: vi.fn() }));
 import { EmailLinkForm } from '@/app/login/email-link/email-link-form';
 import EmailLinkPage from '@/app/login/email-link/page';
-import { AuthScreen } from '@/components/auth-screen';
+import { AuthScreen } from '@/components/auth/auth-screen';
 
 beforeEach(() => { vi.resetAllMocks(); });
 afterEach(cleanup);

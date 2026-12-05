@@ -1,11 +1,11 @@
 import { z } from 'zod';
-import { sessionPrincipal } from '@/lib/cloud/auth';
-import { createApiKey, revokeApiKey } from '@/lib/cloud/repository';
-import { listAssistantGrants } from '@/lib/cloud/assistant-tool-catalog';
+import { sessionPrincipal } from '@/lib/auth/principal';
+import { createApiKey, revokeApiKey } from '@/lib/repository';
+import { listAssistantGrants } from '@/lib/assistants/assistant-tool-catalog';
 import { db } from '@/lib/db';
 import { apiError, noStoreJson } from '@/lib/http';
-import { connectedCatalogProviders, loadToolSelection, saveToolSelection } from '@/lib/cloud/tool-catalog';
-import { toolSelectionSchema } from '@/lib/mcp-tool-selection';
+import { connectedCatalogProviders, loadToolSelection, saveToolSelection } from '@/lib/assistants/tool-catalog';
+import { toolSelectionSchema } from '@/lib/mcp/tool-selection';
 
 const inputSchema = z.object({
   organization_id: z.string().uuid(),

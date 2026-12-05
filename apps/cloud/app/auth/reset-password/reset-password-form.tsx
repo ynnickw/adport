@@ -1,12 +1,12 @@
 'use client';
 
-import { SuccessToast } from '@/components/toast';
+import { SuccessToast } from '@/components/ui/toast';
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Button, Input } from '@/components/controls';
+import { Button, Input } from '@/components/ui/controls';
 import { createClient } from '@/lib/supabase/browser';
-import { passwordRecoveryTokens } from '@/lib/password-recovery';
+import { passwordRecoveryTokens } from '@/lib/auth/password-recovery';
 
 export function ResetPasswordForm({ returnTo, invalidLink }: { returnTo: string; invalidLink: boolean }) {
   const started = useRef(false);

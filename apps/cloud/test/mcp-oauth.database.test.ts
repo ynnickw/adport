@@ -8,12 +8,12 @@ import {
   exchangeMcpRefreshToken,
   registerMcpOAuthClient,
   revokeMcpOAuthToken,
-} from '@/lib/cloud/mcp-oauth-repository';
-import { loadToolSelection, saveToolSelection } from '@/lib/cloud/tool-catalog';
-import { resolveMembership } from '@/lib/cloud/repository';
+} from '@/lib/mcp/oauth-repository';
+import { loadToolSelection, saveToolSelection } from '@/lib/assistants/tool-catalog';
+import { resolveMembership } from '@/lib/repository';
 import { digestState } from '@/lib/crypto';
 import { closeDbForTests, db } from '@/lib/db';
-import { mcpResourceUrl, pkceChallenge, type AuthorizationRequest } from '@/lib/mcp-oauth';
+import { mcpResourceUrl, pkceChallenge, type AuthorizationRequest } from '@/lib/mcp/oauth';
 
 const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
 

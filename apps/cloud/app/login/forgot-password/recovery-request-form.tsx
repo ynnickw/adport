@@ -1,7 +1,7 @@
 'use client';
 
 import { useActionState } from 'react';
-import { Button, Input } from '@/components/controls';
+import { Button, Input } from '@/components/ui/controls';
 import { requestPasswordReset } from './actions';
 
 export function RecoveryRequestForm({ returnTo }: { returnTo: string }) {

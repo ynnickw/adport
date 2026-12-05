@@ -1,19 +1,19 @@
 'use client';
 
-import { Button } from '@/components/controls';
+import { Button } from '@/components/ui/controls';
 
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
-import { PlanLimitModal } from '@/components/plan-limit-modal';
-import { planLimitFromResponse, type PlanLimitDetails } from '@/lib/cloud/plan-limit';
-import { Select } from '@/components/select';
-import { useConfirm } from '@/components/use-confirm';
-import { TEAM_ROLES } from '@/lib/team-roles';
-import { PeopleTable } from '@/components/people-table';
-import { DialogTrigger } from '@/components/dialog';
-import { InviteProfileField } from '@/components/invite-profile-field';
-import { MemberRoleField, TeamRolesTooltip } from '@/components/team-access-guide';
-import { useToast } from '@/components/toast';
+import { PlanLimitModal } from '@/components/billing/plan-limit-modal';
+import { planLimitFromResponse, type PlanLimitDetails } from '@/lib/billing/plan-limit';
+import { Select } from '@/components/ui/select';
+import { useConfirm } from '@/components/ui/use-confirm';
+import { TEAM_ROLES } from '@/lib/organizations/team-roles';
+import { PeopleTable } from '@/components/organizations/people-table';
+import { DialogTrigger } from '@/components/ui/dialog';
+import { InviteProfileField } from '@/components/organizations/invite-profile-field';
+import { MemberRoleField, TeamRolesTooltip } from '@/components/organizations/team-access-guide';
+import { useToast } from '@/components/ui/toast';
 
 interface Member { userId: string; email: string; displayName: string; avatarUrl?: string | null; role: string; inheritedFromOrganization: boolean; }
 

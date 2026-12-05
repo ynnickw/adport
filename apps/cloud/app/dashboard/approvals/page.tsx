@@ -1,8 +1,8 @@
-import { requireDashboardTenant } from '@/lib/cloud/dashboard';
-import { getOrganizationPolicy, listPendingOperations } from '@/lib/cloud/repository';
-import { applyPlanToPrincipal } from '@/lib/cloud/plans';
-import { Button } from '@/components/controls';
-import { DashboardPageHeader } from '@/components/ui';
+import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
+import { getOrganizationPolicy, listPendingOperations } from '@/lib/repository';
+import { applyPlanToPrincipal } from '@/lib/billing/plans';
+import { Button } from '@/components/ui/controls';
+import { DashboardPageHeader } from '@/components/ui/ui';
 import { selectProjectAction } from '../projects/actions';
 import { ApprovalQueue } from './approval-queue';
 

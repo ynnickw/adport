@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GTM_SCOPES } from '@adport/core';
-import { oauthAdapter, oauthAvailability } from '@/lib/cloud/provider-oauth';
+import { oauthAdapter, oauthAvailability } from '@/lib/connections/provider-oauth';
 import { resetEnvForTests } from '@/lib/env';
 
 beforeEach(() => {

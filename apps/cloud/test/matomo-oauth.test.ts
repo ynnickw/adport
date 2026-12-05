@@ -1,13 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { resetEnvForTests } from '@/lib/env';
-import { matomoApplication, matomoOAuth, matomoRedirectUri, matomoTokens } from '@/lib/cloud/matomo-oauth';
+import { matomoApplication, matomoOAuth, matomoRedirectUri, matomoTokens } from '@/lib/connections/platforms/matomo-oauth';
 import { GET as registration } from '@/app/api/oauth/matomo/registration/route';
 import { GET, POST } from '@/app/api/oauth/[provider]/start/route';
 
 const mocks = vi.hoisted(() => ({ send: vi.fn(), session: vi.fn(), previous: vi.fn(), create: vi.fn() }));
 vi.mock('undici', async original => ({ ...await original<typeof import('undici')>(), fetch: mocks.send }));
-vi.mock('@/lib/cloud/auth', () => ({ sessionPrincipal: mocks.session }));
-vi.mock('@/lib/cloud/repository', () => ({ loadProviderCredential: mocks.previous, createOAuthTransaction: mocks.create }));
+vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.session }));
+vi.mock('@/lib/repository', () => ({ loadProviderCredential: mocks.previous, createOAuthTransaction: mocks.create }));
 
 const url = 'https://analytics.example.test/site';
 const app = { url, clientId: 'client', clientSecret: 'test-only' };

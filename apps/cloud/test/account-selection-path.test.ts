@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accountSelectionPath, accountSelectionSavedPath } from '@/lib/account-selection-path';
+import { accountSelectionPath, accountSelectionSavedPath } from '@/lib/connections/account-selection-path';
 
 describe('integrated account selection routing', () => {
   it('keeps analytics authorization in its own tab', () => {

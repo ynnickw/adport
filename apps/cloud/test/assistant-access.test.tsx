@@ -3,14 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AgentsPage from '@/app/dashboard/agents/page';
 import { AssistantConnections } from '@/app/dashboard/agents/assistant-connections';
 import DeveloperPage from '@/app/dashboard/developer/page';
-import { listAssistantGrants } from '@/lib/cloud/assistant-tool-catalog';
+import { listAssistantGrants } from '@/lib/assistants/assistant-tool-catalog';
 
 const mocks = vi.hoisted(() => ({ tenant: vi.fn(), grants: vi.fn(), projects: vi.fn(), connected: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock('@/lib/cloud/dashboard', () => ({ requireDashboardTenant: mocks.tenant, canAdminister: (tenant: { role: string }) => ['owner', 'admin'].includes(tenant.role) }));
-vi.mock('@/lib/cloud/repository', () => ({ listOrganizationAdAccounts: async () => [{ enabled: true, provider: 'meta' }] }));
-vi.mock('@/lib/cloud/mcp-oauth-repository', () => ({ listMcpOAuthGrants: mocks.grants, listMcpProjects: mocks.projects }));
-vi.mock('@/lib/cloud/tool-catalog', () => ({ connectedCatalogProviders: mocks.connected }));
+vi.mock('@/lib/auth/dashboard-tenant', () => ({ requireDashboardTenant: mocks.tenant, canAdminister: (tenant: { role: string }) => ['owner', 'admin'].includes(tenant.role) }));
+vi.mock('@/lib/repository', () => ({ listOrganizationAdAccounts: async () => [{ enabled: true, provider: 'meta' }] }));
+vi.mock('@/lib/mcp/oauth-repository', () => ({ listMcpOAuthGrants: mocks.grants, listMcpProjects: mocks.projects }));
+vi.mock('@/lib/assistants/tool-catalog', () => ({ connectedCatalogProviders: mocks.connected }));
 
 const grant = { clientId: 'client', userId: 'user', clientName: 'Codex', clientUri: null, scopes: ['tools:read'], resource: 'https://app.adport.test/mcp', createdAt: new Date(), expiresAt: new Date(Date.now() + 86400000), lastUsedAt: new Date(), status: 'active' };
 beforeEach(() => {

@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
-import { Button, Input } from '@/components/controls';
-import { CopyButton } from '@/components/copy-button';
+import { Button, Input } from '@/components/ui/controls';
+import { CopyButton } from '@/components/ui/copy-button';
 
 export function MatomoOAuthForm({ organizationId, returnTo }: { organizationId: string; returnTo?: string }) {
   const [busy, setBusy] = useState(false);

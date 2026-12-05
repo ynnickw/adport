@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { defineTool, type AdProvider, type AnyToolDefinition, type NormalizedQuery } from '@adport/core';
 import { z } from 'zod';
-import { AccountScopedProvider, createAccountScopeAuthorizer } from '@/lib/cloud/account-scope';
+import { AccountScopedProvider, createAccountScopeAuthorizer } from '@/lib/connections/account-scope';
 
 function provider(): AdProvider {
   return {

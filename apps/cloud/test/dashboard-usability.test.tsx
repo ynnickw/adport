@@ -5,9 +5,9 @@ import { parseCampaignRange } from '@/app/dashboard/reports/range';
 import { FindingsTable } from '@/app/dashboard/findings/findings-table';
 import { AccountAccessManager } from '@/app/dashboard/accounts/account-access-manager';
 import { ApprovalQueue } from '@/app/dashboard/approvals/approval-queue';
-import { ToastProvider } from '@/components/toast';
-import { PendingAccountSelections } from '@/components/pending-account-selections';
-import type { PendingOperationRow } from '@/lib/cloud/repository';
+import { ToastProvider } from '@/components/ui/toast';
+import { PendingAccountSelections } from '@/components/connections/pending-account-selections';
+import type { PendingOperationRow } from '@/lib/repository';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });

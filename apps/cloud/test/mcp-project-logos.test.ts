@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { mcpProjectLogoUrls } from '@/lib/cloud/mcp-project-logos';
+import { mcpProjectLogoUrls } from '@/lib/mcp/project-logos';
 
 const mocks = vi.hoisted(() => ({ signed: vi.fn(), bucket: vi.fn() }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({ storage: { from: mocks.bucket } }) }));

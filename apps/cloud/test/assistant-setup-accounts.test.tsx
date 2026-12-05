@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { AssistantConnect } from '@/components/assistant-connect';
+import { AssistantConnect } from '@/components/assistants/assistant-connect';
 
 beforeEach(() => { vi.spyOn(document, 'hidden', 'get').mockReturnValue(false); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });

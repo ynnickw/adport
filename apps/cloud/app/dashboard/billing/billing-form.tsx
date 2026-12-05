@@ -1,9 +1,9 @@
 'use client';
 
 import { startTransition, useActionState, type FormEvent } from 'react';
-import { Button } from '@/components/controls';
+import { Button } from '@/components/ui/controls';
 import type { BillingActionState } from './actions';
-import { useConfirm } from '@/components/use-confirm';
+import { useConfirm } from '@/components/ui/use-confirm';
 
 export function BillingForm({ action, label, pendingLabel, className, confirmation }: {
   action: (state: BillingActionState, form: FormData) => Promise<BillingActionState>;

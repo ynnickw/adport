@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ principal: vi.fn(), report: vi.fn() }));
-vi.mock('@/lib/cloud/auth', () => ({ sessionPrincipal: mocks.principal }));
-vi.mock('@/lib/cloud/reads', () => ({ readReport: mocks.report }));
+vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.principal }));
+vi.mock('@/lib/runtime/reads', () => ({ readReport: mocks.report }));
 import { GET } from '@/app/api/dashboard/summary/route';
 beforeEach(() => vi.clearAllMocks());
 

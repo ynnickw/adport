@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react';
 import type { MediaAsset } from '@adport/core';
-import { useToast } from '@/components/toast';
+import { useToast } from '@/components/ui/toast';
 import { LibraryDialog } from './library-dialog';
 import { mediaAction, type Preview } from './media-client';
 import styles from './assets.module.css';

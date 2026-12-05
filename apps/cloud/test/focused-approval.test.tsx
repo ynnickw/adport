@@ -3,12 +3,12 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DEFAULT_POLICY } from '@adport/core';
 import ApprovalPage from '@/app/approvals/[id]/page';
-import type { PendingOperationRow } from '@/lib/cloud/repository';
+import type { PendingOperationRow } from '@/lib/repository';
 
 const mocks = vi.hoisted(() => ({ tenant: vi.fn(), list: vi.fn(), plan: vi.fn(), policy: vi.fn() }));
-vi.mock('@/lib/cloud/dashboard', () => ({ requireDashboardTenant: mocks.tenant }));
-vi.mock('@/lib/cloud/plans', () => ({ applyPlanToPrincipal: mocks.plan }));
-vi.mock('@/lib/cloud/repository', () => ({ listPendingOperations: mocks.list, getOrganizationPolicy: mocks.policy }));
+vi.mock('@/lib/auth/dashboard-tenant', () => ({ requireDashboardTenant: mocks.tenant }));
+vi.mock('@/lib/billing/plans', () => ({ applyPlanToPrincipal: mocks.plan }));
+vi.mock('@/lib/repository', () => ({ listPendingOperations: mocks.list, getOrganizationPolicy: mocks.policy }));
 vi.mock('next/navigation', () => ({
   notFound: () => { throw new Error('Not found'); },
   useRouter: () => ({ refresh: vi.fn() }),

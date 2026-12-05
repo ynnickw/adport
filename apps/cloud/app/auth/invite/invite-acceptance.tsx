@@ -3,9 +3,9 @@
 import { useEffect, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/browser';
-import { invitationTokens } from '@/lib/invitations';
+import { invitationTokens } from '@/lib/organizations/invitations';
 import { selectProjectAction } from '@/app/dashboard/projects/actions';
-import { Button } from '@/components/controls';
+import { Button } from '@/components/ui/controls';
 
 export function InviteAcceptance({ projectId }: { projectId: string }) {
   const started = useRef(false);

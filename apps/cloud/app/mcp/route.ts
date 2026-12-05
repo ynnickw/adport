@@ -1,18 +1,18 @@
 import { createMcpServer, createMcpUiServer, ADPORT_UI_RESOURCE_DOMAINS } from '@adport/mcp';
-import { apiPrincipal } from '@/lib/cloud/auth';
-import { createTenantRuntime } from '@/lib/cloud/runtime';
+import { apiPrincipal } from '@/lib/auth/principal';
+import { createTenantRuntime } from '@/lib/runtime/runtime';
 import { HttpError } from '@/lib/http';
-import { oauthIssuerUrl, protectedResourceMetadataUrl } from '@/lib/mcp-oauth';
-import { getMcpOAuthClient } from '@/lib/cloud/mcp-oauth-repository';
-import { mcpUiDomain } from '@/lib/mcp-ui-domain';
-import { adWritePlanLimit } from '@/lib/cloud/write-plan-limit';
+import { oauthIssuerUrl, protectedResourceMetadataUrl } from '@/lib/mcp/oauth';
+import { getMcpOAuthClient } from '@/lib/mcp/oauth-repository';
+import { mcpUiDomain } from '@/lib/mcp/ui-domain';
+import { adWritePlanLimit } from '@/lib/billing/write-plan-limit';
 import { env } from '@/lib/env';
-import { routeMcpProjects } from '@/lib/cloud/mcp-projects';
-import { principalToolSelection } from '@/lib/cloud/tool-catalog';
-import { narrowToolSelectionFromUrl } from '@/lib/mcp-tool-url-filter';
-import { diagnoseMcpRejection, recordMcpUiResponse } from '@/lib/mcp-transport-diagnostics';
-import { inspectMcpRequest, type McpDiscoveryMethod } from '@/lib/mcp-ui-request';
-import { mcpPostOnlyResponse, serveMcpHttp } from '@/lib/mcp-http';
+import { routeMcpProjects } from '@/lib/mcp/projects';
+import { principalToolSelection } from '@/lib/assistants/tool-catalog';
+import { narrowToolSelectionFromUrl } from '@/lib/mcp/tool-url-filter';
+import { diagnoseMcpRejection, recordMcpUiResponse } from '@/lib/mcp/transport-diagnostics';
+import { inspectMcpRequest, type McpDiscoveryMethod } from '@/lib/mcp/ui-request';
+import { mcpPostOnlyResponse, serveMcpHttp } from '@/lib/mcp/http';
 
 async function handle(request: Request): Promise<Response> {
   let discoveryMethod: McpDiscoveryMethod | undefined;

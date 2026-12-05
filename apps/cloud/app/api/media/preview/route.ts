@@ -1,7 +1,7 @@
 import sharp from 'sharp';
 import { z } from 'zod';
-import { sessionPrincipal } from '@/lib/cloud/auth';
-import { ProjectMediaLibrary } from '@/lib/cloud/media';
+import { sessionPrincipal } from '@/lib/auth/principal';
+import { ProjectMediaLibrary } from '@/lib/media/media';
 import { apiError, HttpError } from '@/lib/http';
 
 export async function GET(request: Request) {

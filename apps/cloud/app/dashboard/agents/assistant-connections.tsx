@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
 import type { ToolProvider, ToolSelection } from '@adport/core/tool-catalog';
-import { Button } from '@/components/controls';
-import { formatDate, formatRelative } from '@/components/ui';
-import { ToolCatalogEditor, toolAccessSummary } from '@/components/tool-catalog-editor';
-import { LEGACY_TOOL_SELECTION, type ToolCatalogCountGroup } from '@/lib/mcp-tool-selection';
+import { Button } from '@/components/ui/controls';
+import { formatDate, formatRelative } from '@/components/ui/ui';
+import { ToolCatalogEditor, toolAccessSummary } from '@/components/assistants/tool-catalog-editor';
+import { LEGACY_TOOL_SELECTION, type ToolCatalogCountGroup } from '@/lib/mcp/tool-selection';
 import { AgentIdentityLogo } from './agent-setup-guide';
 
 export interface OAuthGrantSummary {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { providerAllowedForOrganization } from '@/lib/cloud/provider-rollout';
+import { providerAllowedForOrganization } from '@/lib/connections/provider-rollout';
 import { resetEnvForTests } from '@/lib/env';
 
 afterEach(() => { vi.unstubAllEnvs(); resetEnvForTests(); });

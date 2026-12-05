@@ -2,18 +2,18 @@ import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { db, closeDbForTests } from '@/lib/db';
-import { createOrganization, createProject, saveOrganizationMember, removeCompanyMember, updateProject } from '@/lib/cloud/workspaces';
-import { resolveMembership, upsertGoogleConnection } from '@/lib/cloud/repository';
-import { registerMcpOAuthClient, createMcpAuthorizationCode, exchangeMcpAuthorizationCode, exchangeMcpRefreshToken, authenticateMcpOAuthAccessToken, listMcpOAuthGrants, listMcpProjects } from '@/lib/cloud/mcp-oauth-repository';
-import { apiPrincipal } from '@/lib/cloud/auth';
-import { getAssistantConnectionStatus } from '@/lib/cloud/assistant-connection';
-import { mcpResourceUrl, pkceChallenge, type McpOAuthScope } from '@/lib/mcp-oauth';
+import { createOrganization, createProject, saveOrganizationMember, removeCompanyMember, updateProject } from '@/lib/organizations/workspaces';
+import { resolveMembership, upsertGoogleConnection } from '@/lib/repository';
+import { registerMcpOAuthClient, createMcpAuthorizationCode, exchangeMcpAuthorizationCode, exchangeMcpRefreshToken, authenticateMcpOAuthAccessToken, listMcpOAuthGrants, listMcpProjects } from '@/lib/mcp/oauth-repository';
+import { apiPrincipal } from '@/lib/auth/principal';
+import { getAssistantConnectionStatus } from '@/lib/assistants/assistant-connection';
+import { mcpResourceUrl, pkceChallenge, type McpOAuthScope } from '@/lib/mcp/oauth';
 import { resetEnvForTests } from '@/lib/env';
 import { POST } from '@/app/mcp/route';
 import { GoogleAdsProvider } from '@adport/provider-google';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { removeOrganizationMember } from '@/lib/cloud/tenant-admin';
-import { loadToolSelection, saveToolSelection } from '@/lib/cloud/tool-catalog';
+import { removeOrganizationMember } from '@/lib/organizations/tenant-admin';
+import { loadToolSelection, saveToolSelection } from '@/lib/assistants/tool-catalog';
 
 const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
 

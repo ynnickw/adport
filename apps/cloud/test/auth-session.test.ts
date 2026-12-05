@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { sessionPrincipal } from '@/lib/cloud/auth';
+import { sessionPrincipal } from '@/lib/auth/principal';
 import { apiError } from '@/lib/http';
 
 const mocks = vi.hoisted(() => ({ user: vi.fn(), membership: vi.fn(), plan: vi.fn() }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { getUser: mocks.user } }) }));
-vi.mock('@/lib/cloud/repository', () => ({ resolveMembership: mocks.membership, authenticateApiKey: vi.fn(), enforceRateLimit: vi.fn() }));
-vi.mock('@/lib/cloud/mcp-oauth-repository', () => ({ authenticateMcpOAuthAccessToken: vi.fn(), listMcpProjects: vi.fn() }));
-vi.mock('@/lib/cloud/plans', () => ({ applyPlanToPrincipal: mocks.plan }));
+vi.mock('@/lib/repository', () => ({ resolveMembership: mocks.membership, authenticateApiKey: vi.fn(), enforceRateLimit: vi.fn() }));
+vi.mock('@/lib/mcp/oauth-repository', () => ({ authenticateMcpOAuthAccessToken: vi.fn(), listMcpProjects: vi.fn() }));
+vi.mock('@/lib/billing/plans', () => ({ applyPlanToPrincipal: mocks.plan }));
 vi.mock('next/headers', () => ({ cookies: vi.fn() }));
 beforeEach(() => { vi.resetAllMocks(); mocks.plan.mockImplementation(value => value); });
 

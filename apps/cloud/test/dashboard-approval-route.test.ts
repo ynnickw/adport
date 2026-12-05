@@ -2,15 +2,15 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { DEFAULT_POLICY, PolicyEngine, type PendingOperation, type PendingOperationStore } from '@adport/core';
 import { createMockContext, MockProvider } from '../../../packages/core/test/fixtures/mock-provider.js';
 import { POST } from '@/app/api/approvals/[id]/route';
-import type { TenantPrincipal } from '@/lib/cloud/types';
+import type { TenantPrincipal } from '@/lib/types';
 
 const mocks = vi.hoisted(() => ({ session: vi.fn(), get: vi.fn(), runtime: vi.fn() }));
-vi.mock('@/lib/cloud/auth', () => ({ sessionPrincipal: mocks.session }));
-vi.mock('@/lib/cloud/repository', () => ({
+vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.session }));
+vi.mock('@/lib/repository', () => ({
   enforceRateLimit: async () => true,
   PostgresPendingStore: class { get = mocks.get; },
 }));
-vi.mock('@/lib/cloud/runtime', () => ({ createTenantRuntime: mocks.runtime }));
+vi.mock('@/lib/runtime/runtime', () => ({ createTenantRuntime: mocks.runtime }));
 
 const origin = 'https://app.adport.test';
 const projectId = '11111111-1111-4111-8111-111111111111';

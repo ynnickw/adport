@@ -7,8 +7,8 @@ import { createMcpServer } from '@adport/mcp';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { db, closeDbForTests } from '@/lib/db';
-import { PostgresPendingStore, PostgresAuditStore, getOrganizationPolicy, resolveMembership, listPendingOperations } from '@/lib/cloud/repository';
-import { updateOrganizationSettings } from '@/lib/cloud/tenant-admin';
+import { PostgresPendingStore, PostgresAuditStore, getOrganizationPolicy, resolveMembership, listPendingOperations } from '@/lib/repository';
+import { updateOrganizationSettings } from '@/lib/organizations/tenant-admin';
 
 const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
 describeDatabase('atomic project approval consumption', () => {

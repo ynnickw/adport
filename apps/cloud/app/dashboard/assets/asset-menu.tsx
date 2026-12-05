@@ -3,10 +3,10 @@
 import { PiArrowUpRight, PiDotsThreeBold } from 'react-icons/pi';
 import { useId, useRef, useState } from 'react';
 import type { MediaAsset } from '@adport/core';
-import { ActionPopover } from '@/components/action-popover';
-import { Button, Input } from '@/components/controls';
-import { ProviderLogo, providerLabel } from '@/components/logos';
-import { useToast } from '@/components/toast';
+import { ActionPopover } from '@/components/ui/action-popover';
+import { Button, Input } from '@/components/ui/controls';
+import { ProviderLogo, providerLabel } from '@/components/connections/logos';
+import { useToast } from '@/components/ui/toast';
 import { applyLibraryChange, mediaAction, type MediaPlatform } from './media-client';
 import styles from './assets.module.css';
 

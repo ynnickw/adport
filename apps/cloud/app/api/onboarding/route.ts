@@ -1,9 +1,9 @@
-import { captureProductEvent } from '@/lib/cloud/product-analytics';
+import { captureProductEvent } from '@/lib/product-analytics/product-analytics';
 import { z } from 'zod';
-import { sessionPrincipal } from '@/lib/cloud/auth';
-import { AGENT_IDS, LEGACY_AGENT_IDS, ONBOARDING_STEPS, updateOnboardingState } from '@/lib/cloud/onboarding';
+import { sessionPrincipal } from '@/lib/auth/principal';
+import { AGENT_IDS, LEGACY_AGENT_IDS, ONBOARDING_STEPS, updateOnboardingState } from '@/lib/organizations/onboarding';
 import { apiError, noStoreJson } from '@/lib/http';
-import { getAssistantConnectionStatus } from '@/lib/cloud/assistant-connection';
+import { getAssistantConnectionStatus } from '@/lib/assistants/assistant-connection';
 
 const inputSchema = z.object({
   currentStep: z.enum(ONBOARDING_STEPS),

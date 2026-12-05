@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { DashboardPricing } from '@/components/dashboard-pricing';
+import { DashboardPricing } from '@/components/billing/dashboard-pricing';
 import { BillingForm } from '@/app/dashboard/billing/billing-form';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });

@@ -4,16 +4,16 @@ const mocks = vi.hoisted(() => ({
   sessionPrincipal: vi.fn(), entitlement: vi.fn(), organization: vi.fn(), change: vi.fn(), endComplimentary: vi.fn(), revalidate: vi.fn(),
 }));
 vi.mock('next/navigation', () => ({ redirect: mocks.redirect }));
-vi.mock('@/lib/cloud/product-analytics', () => ({ captureProductEvent: vi.fn() }));
+vi.mock('@/lib/product-analytics/product-analytics', () => ({ captureProductEvent: vi.fn() }));
 vi.mock('@/lib/env', () => ({ env: () => ({ ADPORT_CLOUD_BASE_URL: 'https://app.adport.dev', STRIPE_BILLING_PORTAL_CONFIGURATION_ID: 'bpc_expected' }) }));
-vi.mock('@/lib/cloud/auth', () => ({ sessionPrincipal: mocks.sessionPrincipal }));
-vi.mock('@/lib/cloud/plans', () => ({ getOrganizationEntitlement: mocks.entitlement }));
-vi.mock('@/lib/cloud/workspaces', () => ({ requireOrganizationAdmin: mocks.organization }));
-vi.mock('@/lib/cloud/billing-checkout', () => ({ subscriptionCheckoutUrl: mocks.checkout }));
-vi.mock('@/lib/cloud/billing-plan-changes', () => ({ subscriptionPlanChangeUrl: mocks.change, endComplimentaryPlan: mocks.endComplimentary }));
+vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.sessionPrincipal }));
+vi.mock('@/lib/billing/plans', () => ({ getOrganizationEntitlement: mocks.entitlement }));
+vi.mock('@/lib/organizations/workspaces', () => ({ requireOrganizationAdmin: mocks.organization }));
+vi.mock('@/lib/billing/billing-checkout', () => ({ subscriptionCheckoutUrl: mocks.checkout }));
+vi.mock('@/lib/billing/billing-plan-changes', () => ({ subscriptionPlanChangeUrl: mocks.change, endComplimentaryPlan: mocks.endComplimentary }));
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidate }));
 import { changeProjectSubscriptionForm } from '@/app/dashboard/billing/actions';
-vi.mock('@/lib/cloud/billing', () => ({ stripeClient: () => ({ billingPortal: { sessions: { create: mocks.portal } } }) }));
+vi.mock('@/lib/billing/billing', () => ({ stripeClient: () => ({ billingPortal: { sessions: { create: mocks.portal } } }) }));
 import { startSubscription, startSubscriptionForm, openBillingPortalForm, startProjectSubscriptionForm, openProjectBillingPortalForm } from '@/app/dashboard/billing/actions';
 
 describe('billing actions and ownership', () => {

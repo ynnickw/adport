@@ -9,10 +9,10 @@ vi.mock('next/navigation', () => ({ redirect: mocks.redirect }));
 vi.mock('next/headers', () => ({ cookies: async () => ({ set: mocks.setCookie, get: mocks.getCookie, delete: mocks.deleteCookie }) }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { getUser: mocks.getUser } }) }));
-vi.mock('@/lib/cloud/auth', () => ({ PROJECT_COOKIE: 'adport_project' }));
-vi.mock('@/lib/cloud/repository', () => ({ resolveMembership: mocks.resolveMembership, enforceRateLimit: mocks.rateLimit }));
-vi.mock('@/lib/cloud/workspaces', () => ({ createOrganization: vi.fn(), createProject: vi.fn(), updateProject: vi.fn(), renameCompany: vi.fn(), saveOrganizationMember: vi.fn(), removeCompanyMember: vi.fn(), leaveCompany: mocks.leave }));
-vi.mock('@/lib/cloud/product-analytics', () => ({ captureProductEvent: vi.fn() }));
+vi.mock('@/lib/auth/principal', () => ({ PROJECT_COOKIE: 'adport_project' }));
+vi.mock('@/lib/repository', () => ({ resolveMembership: mocks.resolveMembership, enforceRateLimit: mocks.rateLimit }));
+vi.mock('@/lib/organizations/workspaces', () => ({ createOrganization: vi.fn(), createProject: vi.fn(), updateProject: vi.fn(), renameCompany: vi.fn(), saveOrganizationMember: vi.fn(), removeCompanyMember: vi.fn(), leaveCompany: mocks.leave }));
+vi.mock('@/lib/product-analytics/product-analytics', () => ({ captureProductEvent: vi.fn() }));
 
 import { leaveOrganizationAction, selectProjectAction } from '@/app/dashboard/projects/actions';
 import { HttpError } from '@/lib/http';

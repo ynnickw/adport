@@ -1,12 +1,12 @@
-import { DashboardPageHeader } from '@/components/ui';
-import { SuccessToast } from '@/components/toast';
-import { canAdminister, requireDashboardTenant } from '@/lib/cloud/dashboard';
-import { providerLabel, usesAdAccountSlot } from '@/lib/cloud/providers';
-import { listConnections } from '@/lib/cloud/repository';
+import { DashboardPageHeader } from '@/components/ui/ui';
+import { SuccessToast } from '@/components/ui/toast';
+import { canAdminister, requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
+import { providerLabel, usesAdAccountSlot } from '@/lib/connections/providers';
+import { listConnections } from '@/lib/repository';
 import { ProviderConnections } from './provider-connections';
 import { connectionView, platformOptions } from './connection-view';
-import { isSyntheticReviewer } from '@/lib/cloud/synthetic-reviewer';
-import { SyntheticReviewer } from '@/components/synthetic-reviewer';
+import { isSyntheticReviewer } from '@/lib/assistants/synthetic-reviewer';
+import { SyntheticReviewer } from '@/components/assistants/synthetic-reviewer';
 
 export const metadata = { title: 'Platforms' };
 

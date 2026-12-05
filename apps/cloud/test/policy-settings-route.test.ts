@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_POLICY } from '@adport/core';
-import { createPolicySettingsDraft, policySettingsInput } from '@/lib/policy-settings';
+import { createPolicySettingsDraft, policySettingsInput } from '@/lib/dashboard/policy-settings';
 
 const mocks = vi.hoisted(() => ({ session: vi.fn(), query: vi.fn(), json: vi.fn() }));
-vi.mock('@/lib/cloud/auth', () => ({ sessionPrincipal: mocks.session }));
-vi.mock('@/lib/cloud/plans', () => ({ getOrganizationEntitlement: async () => ({ plan: { name: 'Growth', maxRetentionDays: 90 } }) }));
+vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.session }));
+vi.mock('@/lib/billing/plans', () => ({ getOrganizationEntitlement: async () => ({ plan: { name: 'Growth', maxRetentionDays: 90 } }) }));
 vi.mock('@/lib/db', () => ({ db: () => Object.assign(mocks.query, { json: mocks.json, begin: async (run: (sql: unknown) => Promise<void>) => run(mocks.query) }) }));
 import { PATCH } from '@/app/api/settings/route';
 

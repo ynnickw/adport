@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mcpUiDomain } from '@/lib/mcp-ui-domain';
+import { mcpUiDomain } from '@/lib/mcp/ui-domain';
 
 describe('MCP Apps host domain', () => {
   it('lets Claude choose its default sandbox without changing the connector grant', () => {

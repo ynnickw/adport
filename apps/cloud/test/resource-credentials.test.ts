@@ -1,6 +1,6 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { resourceSecretKey } from '@adport/core';
-import { PostgresResourceSecretStore } from '@/lib/cloud/resource-credentials';
+import { PostgresResourceSecretStore } from '@/lib/connections/resource-credentials';
 import { decryptSecret, encryptSecret } from '@/lib/crypto';
 import { resetEnvForTests } from '@/lib/env';
 

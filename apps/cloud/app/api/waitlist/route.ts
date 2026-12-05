@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { enforceRateLimit } from '@/lib/cloud/repository';
-import { joinCloudWaitlist } from '@/lib/cloud/waitlist';
+import { enforceRateLimit } from '@/lib/repository';
+import { joinCloudWaitlist } from '@/lib/support/waitlist';
 
 export const runtime = 'nodejs';
 

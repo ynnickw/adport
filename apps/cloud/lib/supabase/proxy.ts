@@ -1,7 +1,7 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import type { Database } from './database.types';
-import { REQUEST_PATH_HEADER } from '@/lib/return-path';
+import { REQUEST_PATH_HEADER } from '@/lib/auth/return-path';
 
 export async function updateSession(request: NextRequest) {
   const next = () => {

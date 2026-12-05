@@ -3,9 +3,9 @@ import { POST } from '@/app/api/media/actions/route';
 import { HttpError } from '@/lib/http';
 
 const mocks = vi.hoisted(() => ({ session: vi.fn(), runtime: vi.fn(), call: vi.fn(), scope: vi.fn(), rate: vi.fn() }));
-vi.mock('@/lib/cloud/auth', () => ({ sessionPrincipal: mocks.session, requireScope: mocks.scope }));
-vi.mock('@/lib/cloud/runtime', () => ({ createTenantRuntime: mocks.runtime }));
-vi.mock('@/lib/cloud/repository', () => ({ enforceRateLimit: mocks.rate }));
+vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.session, requireScope: mocks.scope }));
+vi.mock('@/lib/runtime/runtime', () => ({ createTenantRuntime: mocks.runtime }));
+vi.mock('@/lib/repository', () => ({ enforceRateLimit: mocks.rate }));
 vi.mock('@/lib/env', () => ({ env: () => ({ ADPORT_CLOUD_BASE_URL: 'https://app.adport.test' }) }));
 const project = '11111111-1111-4111-8111-111111111111';
 function request(tool: string, args: Record<string, unknown> = {}, origin = 'https://app.adport.test') { return new Request(`https://app.adport.test/api/media/actions?project_id=${project}`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ tool, arguments: args }) }); }

@@ -2,9 +2,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { GRAVITY_API_BASE } from '@adport/provider-gravity';
 
 const mocks = vi.hoisted(() => ({ session: vi.fn(), stage: vi.fn(), audit: vi.fn(), request: vi.fn() }));
-vi.mock('@/lib/cloud/auth', () => ({ sessionPrincipal: mocks.session }));
-vi.mock('@/lib/cloud/repository', () => ({ recordAudit: mocks.audit }));
-vi.mock('@/lib/cloud/account-selection', () => ({ stageAccountSelection: mocks.stage, getConnectionRevision: async () => undefined }));
+vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.session }));
+vi.mock('@/lib/repository', () => ({ recordAudit: mocks.audit }));
+vi.mock('@/lib/connections/account-selection', () => ({ stageAccountSelection: mocks.stage, getConnectionRevision: async () => undefined }));
 import { POST } from '@/app/api/connections/[provider]/route';
 
 const project = '11111111-1111-4111-8111-111111111111', apiKey = 'fixture-advertiser-key';

@@ -4,7 +4,7 @@ Adport Cloud uses explicit, optional server-side PostHog events to improve setup
 
 ## Event contract
 
-`apps/cloud/lib/analytics-events.ts` is the strict event/property allowlist. PostHog names add the `adport_` prefix. Common properties are HMAC-pseudonymous `organization_key` and `project_key`, effective `plan`, project `role`, `environment`, and `schema_version = 1`. `distinct_id` is a separate HMAC of the authenticated user ID. Domain separation prevents a user/project/company sharing an identifier.
+`apps/cloud/lib/product-analytics/analytics-events.ts` is the strict event/property allowlist. PostHog names add the `adport_` prefix. Common properties are HMAC-pseudonymous `organization_key` and `project_key`, effective `plan`, project `role`, `environment`, and `schema_version = 1`. `distinct_id` is a separate HMAC of the authenticated user ID. Domain separation prevents a user/project/company sharing an identifier.
 
 | Event suffix | Trigger / allowed event properties |
 | --- | --- |

@@ -1,18 +1,18 @@
-import { captureProductEvent } from '@/lib/cloud/product-analytics';
+import { captureProductEvent } from '@/lib/product-analytics/product-analytics';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { NextResponse } from 'next/server';
-import { sessionPrincipal } from '@/lib/cloud/auth';
-import { createPkce } from '@/lib/cloud/google-oauth';
-import { oauthAdapter } from '@/lib/cloud/provider-oauth';
-import { providerAllowedForOrganization } from '@/lib/cloud/provider-rollout';
-import { matomoApplication } from '@/lib/cloud/matomo-oauth';
-import { isPostHogRegion } from '@/lib/cloud/posthog-oauth';
-import { loadProviderCredential, createOAuthTransaction } from '@/lib/cloud/repository';
-import { isOAuthProvider } from '@/lib/cloud/types';
+import { sessionPrincipal } from '@/lib/auth/principal';
+import { createPkce } from '@/lib/connections/platforms/google-oauth';
+import { oauthAdapter } from '@/lib/connections/provider-oauth';
+import { providerAllowedForOrganization } from '@/lib/connections/provider-rollout';
+import { matomoApplication } from '@/lib/connections/platforms/matomo-oauth';
+import { isPostHogRegion } from '@/lib/connections/platforms/posthog-oauth';
+import { loadProviderCredential, createOAuthTransaction } from '@/lib/repository';
+import { isOAuthProvider } from '@/lib/types';
 import { apiError, noStoreJson } from '@/lib/http';
-import { safeReturnPath } from '@/lib/return-path';
-import { popupDestination, popupReturnPath, validPopupId } from '@/lib/oauth-popup';
+import { safeReturnPath } from '@/lib/auth/return-path';
+import { popupDestination, popupReturnPath, validPopupId } from '@/lib/connections/oauth-popup';
 import { env } from '@/lib/env';
 
 /**

@@ -3,9 +3,9 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CheckoutStatus } from '@/app/dashboard/billing/checkout-status';
-import { Dialog } from '@/components/dialog';
-import { SupportWidget } from '@/components/support-widget';
-import { ToastProvider, useToast } from '@/components/toast';
+import { Dialog } from '@/components/ui/dialog';
+import { SupportWidget } from '@/components/support/support-widget';
+import { ToastProvider, useToast } from '@/components/ui/toast';
 
 const { router } = vi.hoisted(() => ({ router: { refresh: vi.fn() } }));
 vi.mock('next/navigation', () => ({ useRouter: () => router }));

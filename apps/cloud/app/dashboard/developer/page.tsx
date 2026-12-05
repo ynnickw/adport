@@ -1,9 +1,9 @@
 import { PiArrowRight } from 'react-icons/pi';
-import { DashboardLink as Link } from '@/components/dashboard-navigation';
-import { DashboardPageHeader } from '@/components/ui';
-import { canAdminister, requireDashboardTenant } from '@/lib/cloud/dashboard';
-import { connectedCatalogProviders } from '@/lib/cloud/tool-catalog';
-import { hostedToolCatalogCounts } from '@/lib/cloud/runtime';
+import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
+import { DashboardPageHeader } from '@/components/ui/ui';
+import { canAdminister, requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
+import { connectedCatalogProviders } from '@/lib/assistants/tool-catalog';
+import { hostedToolCatalogCounts } from '@/lib/runtime/runtime';
 import { env } from '@/lib/env';
 import { ApiKeyManager } from '../agents/api-key-manager';
 import { DeveloperReference } from './developer-reference';

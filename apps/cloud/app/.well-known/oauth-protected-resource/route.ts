@@ -1,4 +1,4 @@
-import { mcpResourceUrl, oauthIssuerUrl } from '@/lib/mcp-oauth';
+import { mcpResourceUrl, oauthIssuerUrl } from '@/lib/mcp/oauth';
 
 export async function GET() {
   return Response.json({

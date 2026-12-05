@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { DashboardPageHeader } from '@/components/ui';
-import { RouteLoading } from '@/components/route-loading';
-import { dashboardPageDescription } from '@/lib/dashboard-page-copy';
-import { CopyButton } from '@/components/copy-button';
-import { ToastProvider } from '@/components/toast';
+import { DashboardPageHeader } from '@/components/ui/ui';
+import { RouteLoading } from '@/components/ui/route-loading';
+import { dashboardPageDescription } from '@/lib/dashboard/dashboard-page-copy';
+import { CopyButton } from '@/components/ui/copy-button';
+import { ToastProvider } from '@/components/ui/toast';
 
 afterEach(cleanup);
 

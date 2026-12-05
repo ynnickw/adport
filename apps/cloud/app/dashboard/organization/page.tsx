@@ -1,20 +1,20 @@
-import { Input } from '@/components/controls';
-import { DialogTrigger } from '@/components/dialog';
-import { MemberAccessFields } from '@/components/member-access-fields';
-import { TeamRolesTooltip } from '@/components/team-access-guide';
-import { InviteProfileField } from '@/components/invite-profile-field';
-import { getOrganizationUsage } from '@/lib/cloud/usage';
-import { getOrganizationEntitlement } from '@/lib/cloud/plans';
-import { DashboardPageHeader, sentenceCase } from '@/components/ui';
-import { WorkspaceForm } from '@/components/workspace-form';
-import { requireDashboardTenant } from '@/lib/cloud/dashboard';
-import { listOrganizationProjects, listOrganizationTeam } from '@/lib/cloud/workspaces';
+import { Input } from '@/components/ui/controls';
+import { DialogTrigger } from '@/components/ui/dialog';
+import { MemberAccessFields } from '@/components/organizations/member-access-fields';
+import { TeamRolesTooltip } from '@/components/organizations/team-access-guide';
+import { InviteProfileField } from '@/components/organizations/invite-profile-field';
+import { getOrganizationUsage } from '@/lib/billing/usage';
+import { getOrganizationEntitlement } from '@/lib/billing/plans';
+import { DashboardPageHeader, sentenceCase } from '@/components/ui/ui';
+import { WorkspaceForm } from '@/components/organizations/workspace-form';
+import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
+import { listOrganizationProjects, listOrganizationTeam } from '@/lib/organizations/workspaces';
 import { leaveOrganizationAction, renameCompanyAction, saveMemberAction, removeMemberAction } from '../projects/actions';
-import { WorkspaceLogoEditor } from '@/components/workspace-logo-editor';
-import { workspaceLogoUrl } from '@/lib/workspace-logos';
-import { PeopleTable } from '@/components/people-table';
-import { PendingMemberInvitations } from '@/components/pending-member-invitations';
-import { listPendingInvitations } from '@/lib/cloud/member-invitations';
+import { WorkspaceLogoEditor } from '@/components/organizations/workspace-logo-editor';
+import { workspaceLogoUrl } from '@/lib/organizations/workspace-logos';
+import { PeopleTable } from '@/components/organizations/people-table';
+import { PendingMemberInvitations } from '@/components/organizations/pending-member-invitations';
+import { listPendingInvitations } from '@/lib/organizations/member-invitations';
 
 export const metadata = { title: 'Organization' };
 

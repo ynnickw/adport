@@ -3,18 +3,18 @@
 import { useState, useTransition } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import type { ReportRow } from '@adport/core';
-import type { ReadResult } from '@/lib/cloud/reads';
-import { Empty, DashboardPageHeader } from '@/components/ui';
-import { Button } from '@/components/controls';
-import { DashboardLink as Link } from '@/components/dashboard-navigation';
-import { ListToolbar, SearchField } from '@/components/list-controls';
-import { LoadingStatus, Notice } from '@/components/feedback';
-import { CampaignTable } from '@/components/campaign-table';
-import { DateRangePicker } from '@/components/date-range-picker';
-import { ReportCoverage } from '@/components/report-coverage';
-import { Select } from '@/components/select';
-import { providerLabel } from '@/lib/cloud/providers';
-import { overviewRangeParams, type OverviewRange } from '@/lib/overview-range';
+import type { ReadResult } from '@/lib/runtime/reads';
+import { Empty, DashboardPageHeader } from '@/components/ui/ui';
+import { Button } from '@/components/ui/controls';
+import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
+import { ListToolbar, SearchField } from '@/components/ui/list-controls';
+import { LoadingStatus, Notice } from '@/components/ui/feedback';
+import { CampaignTable } from '@/components/dashboard/campaign-table';
+import { DateRangePicker } from '@/components/ui/date-range-picker';
+import { ReportCoverage } from '@/components/dashboard/report-coverage';
+import { Select } from '@/components/ui/select';
+import { providerLabel } from '@/lib/connections/providers';
+import { overviewRangeParams, type OverviewRange } from '@/lib/dashboard/overview-range';
 
 export function CampaignReport({ range, rangeWarning, result }: {
   range: OverviewRange;

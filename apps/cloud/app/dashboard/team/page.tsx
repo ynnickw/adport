@@ -1,10 +1,10 @@
-import { DashboardPageHeader } from '@/components/ui';
-import { canAdminister, requireDashboardTenant } from '@/lib/cloud/dashboard';
-import { listOrganizationMembers } from '@/lib/cloud/tenant-admin';
+import { DashboardPageHeader } from '@/components/ui/ui';
+import { canAdminister, requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
+import { listOrganizationMembers } from '@/lib/organizations/tenant-admin';
 import { TeamMembers } from './team-members';
-import { DashboardLink as Link } from '@/components/dashboard-navigation';
-import { PendingMemberInvitations } from '@/components/pending-member-invitations';
-import { listPendingInvitations } from '@/lib/cloud/member-invitations';
+import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
+import { PendingMemberInvitations } from '@/components/organizations/pending-member-invitations';
+import { listPendingInvitations } from '@/lib/organizations/member-invitations';
 
 export const metadata = { title: 'Team' };
 

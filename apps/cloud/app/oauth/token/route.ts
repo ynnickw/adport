@@ -2,9 +2,9 @@ import {
   exchangeMcpAuthorizationCode,
   exchangeMcpRefreshToken,
   getMcpOAuthClient,
-} from '@/lib/cloud/mcp-oauth-repository';
-import { oauthError, validateRedirectUri, validateResource, verifyAccessTokenSignature } from '@/lib/mcp-oauth';
-import { captureProductEvent } from '@/lib/cloud/product-analytics';
+} from '@/lib/mcp/oauth-repository';
+import { oauthError, validateRedirectUri, validateResource, verifyAccessTokenSignature } from '@/lib/mcp/oauth';
+import { captureProductEvent } from '@/lib/product-analytics/product-analytics';
 
 function tokenResponse(pair: Awaited<ReturnType<typeof exchangeMcpAuthorizationCode>>) {
   return Response.json({

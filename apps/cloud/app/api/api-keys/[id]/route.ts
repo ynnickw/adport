@@ -1,5 +1,5 @@
-import { sessionPrincipal } from '@/lib/cloud/auth';
-import { revokeApiKey } from '@/lib/cloud/repository';
+import { sessionPrincipal } from '@/lib/auth/principal';
+import { revokeApiKey } from '@/lib/repository';
 import { apiError, noStoreJson } from '@/lib/http';
 
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {

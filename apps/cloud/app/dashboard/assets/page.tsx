@@ -1,10 +1,10 @@
 import { notFound } from 'next/navigation';
-import { DashboardPageHeader } from '@/components/ui';
-import { requireDashboardTenant } from '@/lib/cloud/dashboard';
-import { sessionPrincipal } from '@/lib/cloud/auth';
-import { ProjectMediaLibrary, MAX_MEDIA_BYTES, MEDIA_TYPES } from '@/lib/cloud/media';
+import { DashboardPageHeader } from '@/components/ui/ui';
+import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
+import { sessionPrincipal } from '@/lib/auth/principal';
+import { ProjectMediaLibrary, MAX_MEDIA_BYTES, MEDIA_TYPES } from '@/lib/media/media';
 import { env } from '@/lib/env';
-import { listConnections } from '@/lib/cloud/repository';
+import { listConnections } from '@/lib/repository';
 import { MEDIA_PLATFORMS } from '@adport/core/media-platforms';
 import { AssetLibrary } from './asset-library';
 import { LIBRARY_PAGE_SIZE } from './library-constants';

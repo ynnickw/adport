@@ -1,17 +1,17 @@
-import { usesAdAccountSlot, providerConnectionsPath } from '@/lib/cloud/providers';
-import { DashboardLink as Link } from '@/components/dashboard-navigation';
-import { Empty, DashboardPageHeader, Provider, StatusPill } from '@/components/ui';
-import { providerLabel } from '@/components/logos';
-import { requireDashboardTenant } from '@/lib/cloud/dashboard';
-import { listConnections, listPendingOperations, listOrganizationAdAccounts } from '@/lib/cloud/repository';
-import { PendingAccountSelections } from '@/components/pending-account-selections';
+import { usesAdAccountSlot, providerConnectionsPath } from '@/lib/connections/providers';
+import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
+import { Empty, DashboardPageHeader, Provider, StatusPill } from '@/components/ui/ui';
+import { providerLabel } from '@/components/connections/logos';
+import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
+import { listConnections, listPendingOperations, listOrganizationAdAccounts } from '@/lib/repository';
+import { PendingAccountSelections } from '@/components/connections/pending-account-selections';
 import { LiveData } from './live-data';
-import { isSyntheticReviewer } from '@/lib/cloud/synthetic-reviewer';
-import { SyntheticReviewer } from '@/components/synthetic-reviewer';
-import { getOnboardingState } from '@/lib/cloud/onboarding';
-import { SetupChecklist } from '@/components/setup-checklist';
-import { getAssistantConnectionStatus } from '@/lib/cloud/assistant-connection';
-import { overviewRangeFromParams, type OverviewRange } from '@/lib/overview-range';
+import { isSyntheticReviewer } from '@/lib/assistants/synthetic-reviewer';
+import { SyntheticReviewer } from '@/components/assistants/synthetic-reviewer';
+import { getOnboardingState } from '@/lib/organizations/onboarding';
+import { SetupChecklist } from '@/components/dashboard/setup-checklist';
+import { getAssistantConnectionStatus } from '@/lib/assistants/assistant-connection';
+import { overviewRangeFromParams, type OverviewRange } from '@/lib/dashboard/overview-range';
 
 export const metadata = { title: 'Overview' };
 

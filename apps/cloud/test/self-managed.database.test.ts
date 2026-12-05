@@ -3,8 +3,8 @@ import { spawnSync } from 'node:child_process';
 import { createClient } from '@supabase/supabase-js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closeDbForTests, db } from '@/lib/db';
-import { resolveMembership } from '@/lib/cloud/repository';
-import { applyPlanToPrincipal, getOrganizationEntitlement } from '@/lib/cloud/plans';
+import { resolveMembership } from '@/lib/repository';
+import { applyPlanToPrincipal, getOrganizationEntitlement } from '@/lib/billing/plans';
 
 const suite = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
 suite('self-managed organization operator provisioning', () => {

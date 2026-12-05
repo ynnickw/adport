@@ -1,6 +1,6 @@
-import { BrandLockup } from '@/components/logos';
-import { AuthFrame } from '@/components/ui';
-import { safeReturnPath } from '@/lib/return-path';
+import { BrandLockup } from '@/components/connections/logos';
+import { AuthFrame } from '@/components/ui/ui';
+import { safeReturnPath } from '@/lib/auth/return-path';
 import { ResetPasswordForm } from './reset-password-form';
 
 export const metadata = { title: 'Choose a new password' };

@@ -3,16 +3,16 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import type { Policy } from '@adport/core';
-import { Button, Checkbox, Input, Switch } from '@/components/controls';
-import { Dialog } from '@/components/dialog';
-import { SearchField } from '@/components/list-controls';
-import { PlanLimitModal } from '@/components/plan-limit-modal';
-import { UpgradeButton } from '@/components/upgrade-button';
-import { Field, Provider } from '@/components/ui';
-import { InfoTooltip } from '@/components/info-tooltip';
-import { useToast } from '@/components/toast';
-import { planLimitFromResponse, type PlanLimitDetails } from '@/lib/cloud/plan-limit';
-import { createPolicySettingsDraft, policySettingsInput, type PolicySettingsDraft } from '@/lib/policy-settings';
+import { Button, Checkbox, Input, Switch } from '@/components/ui/controls';
+import { Dialog } from '@/components/ui/dialog';
+import { SearchField } from '@/components/ui/list-controls';
+import { PlanLimitModal } from '@/components/billing/plan-limit-modal';
+import { UpgradeButton } from '@/components/billing/upgrade-button';
+import { Field, Provider } from '@/components/ui/ui';
+import { InfoTooltip } from '@/components/ui/info-tooltip';
+import { useToast } from '@/components/ui/toast';
+import { planLimitFromResponse, type PlanLimitDetails } from '@/lib/billing/plan-limit';
+import { createPolicySettingsDraft, policySettingsInput, type PolicySettingsDraft } from '@/lib/dashboard/policy-settings';
 
 interface PolicyAccount {
   provider: string;

@@ -2,9 +2,9 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { AdportError, ToolRegistry, defineTool, type AdportRuntime } from '@adport/core';
 import { z } from 'zod';
 const { capture, verify } = vi.hoisted(() => ({ capture: vi.fn(), verify: vi.fn() }));
-vi.mock('@/lib/cloud/assistant-connection', () => ({ recordAssistantRead: verify }));
-vi.mock('@/lib/cloud/product-analytics', () => ({ captureProductEvent: capture }));
-import { instrumentCloudTools } from '@/lib/cloud/analytics-tools';
+vi.mock('@/lib/assistants/assistant-connection', () => ({ recordAssistantRead: verify }));
+vi.mock('@/lib/product-analytics/product-analytics', () => ({ captureProductEvent: capture }));
+import { instrumentCloudTools } from '@/lib/runtime/analytics-tools';
 
 const principal = { userId: 'user', organizationId: 'project', scopes: ['tools:read'] };
 function runtime(handler: () => Promise<unknown>, readOnly = true, name = 'report') {

@@ -3,11 +3,11 @@
 import { PiArrowClockwise, PiArrowUpRight, PiUploadSimple, PiX } from 'react-icons/pi';
 import { useCallback, useId, useMemo, useRef, useState, type DragEvent } from 'react';
 import type { MediaAsset } from '@adport/core';
-import { Provider } from '@/components/ui';
-import { Button, Disclosure } from '@/components/controls';
-import { ListToolbar, SearchField } from '@/components/list-controls';
-import { LoadingStatus, Notice } from '@/components/feedback';
-import { Select } from '@/components/select';
+import { Provider } from '@/components/ui/ui';
+import { Button, Disclosure } from '@/components/ui/controls';
+import { ListToolbar, SearchField } from '@/components/ui/list-controls';
+import { LoadingStatus, Notice } from '@/components/ui/feedback';
+import { Select } from '@/components/ui/select';
 import { AssetCard } from './asset-card';
 import { AssetPreview } from './asset-preview';
 import { AssetRemoval } from './asset-removal';

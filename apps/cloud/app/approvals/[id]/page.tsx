@@ -1,11 +1,11 @@
 import { notFound } from 'next/navigation';
 import { z } from 'zod';
-import { BrandLockup } from '@/components/logos';
-import { Empty, PageHeader } from '@/components/ui';
+import { BrandLockup } from '@/components/connections/logos';
+import { Empty, PageHeader } from '@/components/ui/ui';
 import { ApprovalTicket } from '@/app/dashboard/approvals/approval-queue';
-import { requireDashboardTenant } from '@/lib/cloud/dashboard';
-import { applyPlanToPrincipal } from '@/lib/cloud/plans';
-import { getOrganizationPolicy, listPendingOperations } from '@/lib/cloud/repository';
+import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
+import { applyPlanToPrincipal } from '@/lib/billing/plans';
+import { getOrganizationPolicy, listPendingOperations } from '@/lib/repository';
 
 export const metadata = { title: 'Review ad change', robots: { index: false } };
 const approvalLink = z.object({ id: z.string().uuid(), projectId: z.string().uuid() });

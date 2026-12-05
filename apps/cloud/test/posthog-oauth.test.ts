@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { resetEnvForTests } from '@/lib/env';
-import { posthogClientMetadata, posthogOAuth, posthogTokens } from '@/lib/cloud/posthog-oauth';
+import { posthogClientMetadata, posthogOAuth, posthogTokens } from '@/lib/connections/platforms/posthog-oauth';
 import { GET as metadata } from '@/app/oauth/clients/posthog/route';
 import { GET as start } from '@/app/api/oauth/[provider]/start/route';
 
@@ -8,8 +8,8 @@ import { GET as start } from '@/app/api/oauth/[provider]/start/route';
 // region authorization servers us/eu.posthog.com, pha_/phr_ tokens) and PostHog's OAuth guide (S256 PKCE, scoped_teams,
 // required_access_level, optional refresh-token rotation). All values below are synthetic.
 const mocks = vi.hoisted(() => ({ session: vi.fn(), create: vi.fn() }));
-vi.mock('@/lib/cloud/auth', () => ({ sessionPrincipal: mocks.session }));
-vi.mock('@/lib/cloud/repository', () => ({ createOAuthTransaction: mocks.create }));
+vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.session }));
+vi.mock('@/lib/repository', () => ({ createOAuthTransaction: mocks.create }));
 const organization = 'b4624aa0-9be5-43b8-8171-d13208285e9c';
 const token = (extra: Record<string, unknown> = {}) => Response.json({ access_token: 'pha_access', refresh_token: 'phr_refresh', expires_in: 3600,
   token_type: 'Bearer', scope: 'project:read action:read event_definition:read query:read', scoped_teams: [2], ...extra });

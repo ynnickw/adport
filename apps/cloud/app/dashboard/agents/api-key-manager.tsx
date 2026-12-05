@@ -3,15 +3,15 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { ToolProvider, ToolSelection } from '@adport/core/tool-catalog';
 import { PiPlus } from 'react-icons/pi';
-import { Button, Checkbox, Input } from '@/components/controls';
-import { Dialog } from '@/components/dialog';
-import { InfoTooltip } from '@/components/info-tooltip';
-import { ToolCatalogEditor } from '@/components/tool-catalog-editor';
-import { ToolCatalogFields } from '@/components/tool-catalog-fields';
-import { useToast } from '@/components/toast';
-import { formatDate } from '@/components/ui';
-import { useConfirm } from '@/components/use-confirm';
-import { LEGACY_TOOL_SELECTION, toolSelectionFromForm, type ToolCatalogCountGroup } from '@/lib/mcp-tool-selection';
+import { Button, Checkbox, Input } from '@/components/ui/controls';
+import { Dialog } from '@/components/ui/dialog';
+import { InfoTooltip } from '@/components/ui/info-tooltip';
+import { ToolCatalogEditor } from '@/components/assistants/tool-catalog-editor';
+import { ToolCatalogFields } from '@/components/assistants/tool-catalog-fields';
+import { useToast } from '@/components/ui/toast';
+import { formatDate } from '@/components/ui/ui';
+import { useConfirm } from '@/components/ui/use-confirm';
+import { LEGACY_TOOL_SELECTION, toolSelectionFromForm, type ToolCatalogCountGroup } from '@/lib/mcp/tool-selection';
 
 interface KeySummary {
   id: string;

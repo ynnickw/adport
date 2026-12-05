@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { sessionPrincipal, requireScope } from '@/lib/cloud/auth';
-import { createCatalogAccessRuntime } from '@/lib/cloud/catalog-access-runtime';
-import { enforceRateLimit } from '@/lib/cloud/repository';
+import { sessionPrincipal, requireScope } from '@/lib/auth/principal';
+import { createCatalogAccessRuntime } from '@/lib/connections/catalog-access-runtime';
+import { enforceRateLimit } from '@/lib/repository';
 import { apiError, HttpError, noStoreJson } from '@/lib/http';
 import { env } from '@/lib/env';
 

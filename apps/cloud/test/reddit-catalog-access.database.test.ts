@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import postgres from 'postgres';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { catalogGrant, creationScope, requireCatalogAccess } from '@adport/provider-reddit';
-import { PostgresRedditCatalogAccessStore } from '@/lib/cloud/reddit-catalog-access';
+import { PostgresRedditCatalogAccessStore } from '@/lib/connections/platforms/reddit-catalog-access';
 
 const mocks = vi.hoisted(() => ({ backend: undefined as unknown }));
 vi.mock('@/lib/db', () => ({ db: () => mocks.backend }));

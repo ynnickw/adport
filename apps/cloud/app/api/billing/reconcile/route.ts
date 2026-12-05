@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
-import { reconcileBillingSubscriptions } from '@/lib/cloud/billing';
+import { reconcileBillingSubscriptions } from '@/lib/billing/billing';
 import { env } from '@/lib/env';
 import { isSelfManaged } from '@/lib/deployment';
 

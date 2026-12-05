@@ -5,14 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuditLog, DEFAULT_POLICY, PendingStore } from '@adport/core';
 import { catalogGrant } from '@adport/provider-reddit';
 const mocks = vi.hoisted(() => ({ policy: vi.fn(), inventory: vi.fn(), enabled: vi.fn(), credentials: vi.fn(), native: vi.fn(), storeGet: vi.fn(), storeList: vi.fn(), storeSet: vi.fn(), pending: undefined as unknown, audit: undefined as unknown }));
-vi.mock('@/lib/cloud/repository', () => ({ getOrganizationPolicy: mocks.policy, listOrganizationAdAccounts: mocks.inventory, loadEnabledAccountIds: mocks.enabled, loadProviderCredentials: mocks.credentials,
+vi.mock('@/lib/repository', () => ({ getOrganizationPolicy: mocks.policy, listOrganizationAdAccounts: mocks.inventory, loadEnabledAccountIds: mocks.enabled, loadProviderCredentials: mocks.credentials,
   PostgresPendingStore: class { constructor() { return mocks.pending as object; } }, PostgresAuditStore: class { constructor() { return mocks.audit as object; } } }));
-vi.mock('@/lib/cloud/reddit-catalog-access', () => ({ PostgresRedditCatalogAccessStore: class { canManage = true;canWrite = false;get = mocks.storeGet;list = mocks.storeList;compareAndSet = mocks.storeSet;authorize = mocks.storeGet; } }));
-vi.mock('@/lib/cloud/provider-oauth', () => ({ hydrateReddit: () => ({ accessToken: 'inert' }) }));
+vi.mock('@/lib/connections/platforms/reddit-catalog-access', () => ({ PostgresRedditCatalogAccessStore: class { canManage = true;canWrite = false;get = mocks.storeGet;list = mocks.storeList;compareAndSet = mocks.storeSet;authorize = mocks.storeGet; } }));
+vi.mock('@/lib/connections/provider-oauth', () => ({ hydrateReddit: () => ({ accessToken: 'inert' }) }));
 vi.mock('@adport/provider-reddit', async load => {
   const actual = await load<typeof import('@adport/provider-reddit')>();return { ...actual, RedditAdsClient: class { get = mocks.native; } };
 });
-import { createCatalogAccessRuntime } from '@/lib/cloud/catalog-access-runtime';
+import { createCatalogAccessRuntime } from '@/lib/connections/catalog-access-runtime';
 
 const scope = { accountId: '123', businessId: '11111111-1111-1111-1111-111111111111', resourceId: '789', kind: 'catalog' as const }, principal = { organizationId: 'b310e750-d001-4427-8184-09bd05920e01', userId: 'owner', role: 'owner' as const, scopes: ['tools:read', 'connections:manage'] };
 const directories: string[] = [];let current = catalogGrant(scope, 'write', 1);

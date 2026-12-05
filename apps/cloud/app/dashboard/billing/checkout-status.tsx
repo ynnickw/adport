@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Button } from '@/components/controls';
-import { InfoToast, SuccessToast } from '@/components/toast';
+import { Button } from '@/components/ui/controls';
+import { InfoToast, SuccessToast } from '@/components/ui/toast';
 
 export function CheckoutStatus({ status, planName }: { status: 'ready' | 'pending' | 'canceled'; planName: string }) {
   if (status === 'canceled') return <InfoToast message="Checkout canceled. Your current plan is unchanged." />;

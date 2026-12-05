@@ -3,20 +3,20 @@ import { randomUUID } from 'node:crypto';
 import { OpenAIAdsClient, OpenAIAdsProvider } from '@adport/provider-openai';
 import { GravityClient, GravityProvider } from '@adport/provider-gravity';
 import { matomoBaseUrl } from '@adport/provider-matomo';
-import { createHostedMatomoProvider } from '@/lib/cloud/matomo';
-import { providerLabel } from '@/lib/cloud/providers';
-import { disconnectHostedConnection } from '@/lib/cloud/hosted-grant';
-import { sessionPrincipal } from '@/lib/cloud/auth';
-import { oauthAdapter, revokeGrant } from '@/lib/cloud/provider-oauth';
+import { createHostedMatomoProvider } from '@/lib/connections/platforms/matomo';
+import { providerLabel } from '@/lib/connections/providers';
+import { disconnectHostedConnection } from '@/lib/connections/hosted-grant';
+import { sessionPrincipal } from '@/lib/auth/principal';
+import { oauthAdapter, revokeGrant } from '@/lib/connections/provider-oauth';
 import {
   loadProviderCredential,
   recordAudit,
   removeProviderConnection,
   removeUnactivatedProviderConnection,
-} from '@/lib/cloud/repository';
-import { getConnectionRevision, stageAccountSelection } from '@/lib/cloud/account-selection';
-import { providerAllowedForOrganization } from '@/lib/cloud/provider-rollout';
-import { acceptsProviderCredential, isCloudProvider, isOAuthProvider, type CredentialProvider } from '@/lib/cloud/types';
+} from '@/lib/repository';
+import { getConnectionRevision, stageAccountSelection } from '@/lib/connections/account-selection';
+import { providerAllowedForOrganization } from '@/lib/connections/provider-rollout';
+import { acceptsProviderCredential, isCloudProvider, isOAuthProvider, type CredentialProvider } from '@/lib/types';
 import { env } from '@/lib/env';
 import { HttpError, apiError, noStoreJson } from '@/lib/http';
 

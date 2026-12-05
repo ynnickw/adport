@@ -1,12 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import { Button } from '@/components/controls';
-import { SearchField } from '@/components/list-controls';
-import { Empty } from '@/components/ui';
-import { Dialog } from '@/components/dialog';
+import { Button } from '@/components/ui/controls';
+import { SearchField } from '@/components/ui/list-controls';
+import { Empty } from '@/components/ui/ui';
+import { Dialog } from '@/components/ui/dialog';
 import { ProviderConnections, type ConnectionView, type OAuthProviderView } from './provider-connections';
-import { providerLabel } from '@/lib/cloud/providers';
+import { providerLabel } from '@/lib/connections/providers';
 
 export function AddProviderDialog({ projectId, projectName, providers, connections, category, className = 'button' }: {
   projectId: string; projectName: string; providers: OAuthProviderView[]; connections: ConnectionView[];

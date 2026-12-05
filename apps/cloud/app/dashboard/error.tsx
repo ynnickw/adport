@@ -1,6 +1,6 @@
 'use client';
 
-import { Button } from '@/components/controls';
+import { Button } from '@/components/ui/controls';
 
 export default function DashboardError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   return (

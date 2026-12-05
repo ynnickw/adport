@@ -12,8 +12,8 @@ import {
   validateResource,
   verifyAccessTokenSignature,
   type McpOAuthClient,
-} from '@/lib/mcp-oauth';
-import { safeReturnPath } from '@/lib/return-path';
+} from '@/lib/mcp/oauth';
+import { safeReturnPath } from '@/lib/auth/return-path';
 
 const client: McpOAuthClient = {
   clientId: 'adp_client_test',

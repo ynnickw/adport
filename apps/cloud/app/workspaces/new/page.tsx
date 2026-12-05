@@ -1,11 +1,11 @@
 import { redirect } from 'next/navigation';
 import { signOut } from '@/app/dashboard/actions';
 import { createOrganizationAction } from '@/app/dashboard/projects/actions';
-import { Button, Input } from '@/components/controls';
-import { BrandLockup } from '@/components/logos';
-import { AuthFrame } from '@/components/ui';
-import { WorkspaceForm } from '@/components/workspace-form';
-import { listProjectAccess } from '@/lib/cloud/workspaces';
+import { Button, Input } from '@/components/ui/controls';
+import { BrandLockup } from '@/components/connections/logos';
+import { AuthFrame } from '@/components/ui/ui';
+import { WorkspaceForm } from '@/components/organizations/workspace-form';
+import { listProjectAccess } from '@/lib/organizations/workspaces';
 import { createClient } from '@/lib/supabase/server';
 
 export const metadata = { title: 'Create an organization' };

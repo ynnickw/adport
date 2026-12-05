@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { MediaAsset } from '@adport/core';
 import { mediaAction } from './media-client';
 import styles from './assets.module.css';
-import { Button, Spinner } from '@/components/controls';
+import { Button, Spinner } from '@/components/ui/controls';
 
 type PreviewProps = { asset: MediaAsset; projectId: string; expanded?: boolean; onRefresh?(asset: MediaAsset): void };
 

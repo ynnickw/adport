@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ sql: vi.fn(), after: vi.fn() }));
 vi.mock('@/lib/db', () => ({ db: () => mocks.sql }));
 vi.mock('next/server', () => ({ after: mocks.after }));
-import { analyticsConfig, analyticsId, captureProductEvent, deliverProductEvent } from '@/lib/cloud/product-analytics';
-import { analyticsPage } from '@/lib/analytics-pages';
-import type { ProductEvent } from '@/lib/analytics-events';
+import { analyticsConfig, analyticsId, captureProductEvent, deliverProductEvent } from '@/lib/product-analytics/product-analytics';
+import { analyticsPage } from '@/lib/product-analytics/analytics-pages';
+import type { ProductEvent } from '@/lib/product-analytics/analytics-events';
 
 describe('optional product analytics', () => {
   const principal = { userId: 'private-user-id', organizationId: 'private-project-id' };

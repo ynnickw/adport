@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { TenantPrincipal } from '@/lib/cloud/types';
+import type { TenantPrincipal } from '@/lib/types';
 
 const mocks = vi.hoisted(() => ({
   principal: vi.fn(),
@@ -10,14 +10,14 @@ const mocks = vi.hoisted(() => ({
   membership: vi.fn(),
 }));
 
-vi.mock('@/lib/cloud/tool-catalog', () => ({ principalToolSelection: async () => ({ profile: 'full', providers: null }) }));
+vi.mock('@/lib/assistants/tool-catalog', () => ({ principalToolSelection: async () => ({ profile: 'full', providers: null }) }));
 vi.mock('@/lib/db', () => ({ db: () => mocks.membership }));
-vi.mock('@/lib/cloud/auth', () => ({ apiPrincipal: mocks.principal }));
-vi.mock('@/lib/cloud/runtime', () => ({ createTenantRuntime: mocks.runtime }));
-vi.mock('@/lib/cloud/mcp-projects', () => ({ routeMcpProjects: (runtime: unknown) => runtime }));
-vi.mock('@/lib/cloud/mcp-oauth-repository', () => ({ getMcpOAuthClient: mocks.oauthClient }));
+vi.mock('@/lib/auth/principal', () => ({ apiPrincipal: mocks.principal }));
+vi.mock('@/lib/runtime/runtime', () => ({ createTenantRuntime: mocks.runtime }));
+vi.mock('@/lib/mcp/projects', () => ({ routeMcpProjects: (runtime: unknown) => runtime }));
+vi.mock('@/lib/mcp/oauth-repository', () => ({ getMcpOAuthClient: mocks.oauthClient }));
 vi.mock('@adport/mcp', async importOriginal => ({ ...await importOriginal<typeof import('@adport/mcp')>(), createMcpServer: mocks.server, createMcpUiServer: mocks.uiServer }));
-vi.mock('@/lib/mcp-http', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/mcp-http')>(), serveMcpHttp: async () => Response.json({ ok: true }) }));
+vi.mock('@/lib/mcp/http', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/mcp/http')>(), serveMcpHttp: async () => Response.json({ ok: true }) }));
 
 import { POST } from '@/app/mcp/route';
 

@@ -9,16 +9,16 @@ vi.mock('stripe', () => ({ default: class {
   customers = { create: stripe.customer };
   checkout = { sessions: { create: stripe.create, retrieve: stripe.retrieve, expire: stripe.expire, list: stripe.listSessions } };
 } }));
-vi.mock('@/lib/cloud/product-analytics', () => ({ captureProductEvent: stripe.capture }));
+vi.mock('@/lib/product-analytics/product-analytics', () => ({ captureProductEvent: stripe.capture }));
 
 import { db, closeDbForTests } from '@/lib/db';
-import { processStripeEvent, reconcileBillingSubscriptions, reconcileOrganizationSubscription, resetBillingForTests } from '@/lib/cloud/billing';
-import { subscriptionCheckoutUrl } from '@/lib/cloud/billing-checkout';
-import { getOrganizationEntitlement, applyPlanToPrincipal } from '@/lib/cloud/plans';
-import { resolveMembership, upsertGoogleConnection } from '@/lib/cloud/repository';
+import { processStripeEvent, reconcileBillingSubscriptions, reconcileOrganizationSubscription, resetBillingForTests } from '@/lib/billing/billing';
+import { subscriptionCheckoutUrl } from '@/lib/billing/billing-checkout';
+import { getOrganizationEntitlement, applyPlanToPrincipal } from '@/lib/billing/plans';
+import { resolveMembership, upsertGoogleConnection } from '@/lib/repository';
 import { resetEnvForTests } from '@/lib/env';
-import { endComplimentaryPlan } from '@/lib/cloud/billing-plan-changes';
-import { changeDefaultProject, createProject } from '@/lib/cloud/workspaces';
+import { endComplimentaryPlan } from '@/lib/billing/billing-plan-changes';
+import { changeDefaultProject, createProject } from '@/lib/organizations/workspaces';
 
 const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
 describeDatabase('Stripe lifecycle with real Postgres transactions', () => {

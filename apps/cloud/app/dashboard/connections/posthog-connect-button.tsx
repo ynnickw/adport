@@ -1,9 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { Button } from '@/components/controls';
-import { Dialog } from '@/components/dialog';
-import { Select } from '@/components/select';
+import { Button } from '@/components/ui/controls';
+import { Dialog } from '@/components/ui/dialog';
+import { Select } from '@/components/ui/select';
 
 const regions = [
   { value: 'us', label: 'US Cloud (us.posthog.com)' },

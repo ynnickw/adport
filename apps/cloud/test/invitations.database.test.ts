@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { closeDbForTests, db } from '@/lib/db';
-import { resolveMembership } from '@/lib/cloud/repository';
-import { listProjectAccess } from '@/lib/cloud/workspaces';
+import { resolveMembership } from '@/lib/repository';
+import { listProjectAccess } from '@/lib/organizations/workspaces';
 
 const mocks = vi.hoisted(() => ({ client: vi.fn(), setCookie: vi.fn() }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: mocks.client }));

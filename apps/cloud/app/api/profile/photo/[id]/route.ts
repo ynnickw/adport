@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { readProfilePhoto, requireProfileUser } from '@/lib/cloud/profile';
+import { readProfilePhoto, requireProfileUser } from '@/lib/auth/profile';
 import { apiError, HttpError } from '@/lib/http';
 
 export async function GET(_request: Request, context: RouteContext<'/api/profile/photo/[id]'>) {

@@ -5,9 +5,9 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { expect, it, vi } from 'vitest';
 import { POST } from '@/app/mcp/route';
 import { resetEnvForTests } from '@/lib/env';
-import { CLOUD_PROVIDERS } from '@/lib/cloud/types';
-import { createTenantRuntime, hostedToolCatalogCounts } from '@/lib/cloud/runtime';
-import { catalogToolCount } from '@/lib/mcp-tool-selection';
+import { CLOUD_PROVIDERS } from '@/lib/types';
+import { createTenantRuntime, hostedToolCatalogCounts } from '@/lib/runtime/runtime';
+import { catalogToolCount } from '@/lib/mcp/tool-selection';
 import mcpPackage from '../../../packages/mcp/package.json';
 
 const projectId = '11111111-1111-4111-8111-111111111111';
@@ -23,16 +23,16 @@ const publishedWidgetAliases = {
   x_get_preroll_cta: 'ui://adport/insight-card-v36.html',
 };
 
-vi.mock('@/lib/cloud/auth', () => ({ apiPrincipal: async () => ({
+vi.mock('@/lib/auth/principal', () => ({ apiPrincipal: async () => ({
   organizationId: projectId,
   userId: 'test-user',
   oauthTokenId: 'test-token',
   clientId: 'test-client',
   scopes: ['tools:read', 'tools:write'],
 }) }));
-vi.mock('@/lib/cloud/mcp-oauth-repository', () => ({ getMcpOAuthClient: oauth.client }));
-vi.mock('@/lib/cloud/tool-catalog', () => ({ principalToolSelection: catalog.selection }));
-vi.mock('@/lib/cloud/repository', () => {
+vi.mock('@/lib/mcp/oauth-repository', () => ({ getMcpOAuthClient: oauth.client }));
+vi.mock('@/lib/assistants/tool-catalog', () => ({ principalToolSelection: catalog.selection }));
+vi.mock('@/lib/repository', () => {
   const repository = {
     getOrganizationPolicy: async () => DEFAULT_POLICY,
     listOrganizationAdAccounts: async () => [],

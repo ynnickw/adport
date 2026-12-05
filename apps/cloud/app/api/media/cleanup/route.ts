@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { env } from '@/lib/env';
-import { cleanupDeletedProjectMedia } from '@/lib/cloud/media';
+import { cleanupDeletedProjectMedia } from '@/lib/media/media';
 
 export const maxDuration = 60;
 

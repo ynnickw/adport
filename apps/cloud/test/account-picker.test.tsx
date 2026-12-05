@@ -3,18 +3,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccountAccessManager, type AccountAccessItem } from '@/app/dashboard/accounts/account-access-manager';
 import AccountsPage from '@/app/dashboard/accounts/page';
 import AnalyticsPage from '@/app/dashboard/analytics/page';
-import { usesAdAccountSlot } from '@/lib/cloud/providers';
+import { usesAdAccountSlot } from '@/lib/connections/providers';
 import { OnboardingFlow } from '@/app/onboarding/onboarding-flow';
-import { OAUTH_PROVIDERS } from '@/lib/cloud/types';
+import { OAUTH_PROVIDERS } from '@/lib/types';
 
 const mocks = vi.hoisted(() => ({ inventory: vi.fn(), connections: vi.fn(), tenant: vi.fn(), selection: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }), redirect: (path: string) => { throw new Error('NEXT_REDIRECT:' + path); } }));
-vi.mock('@/lib/cloud/dashboard', () => ({ requireDashboardTenant: mocks.tenant, canAdminister: (tenant: { role: string }) => ['owner', 'admin'].includes(tenant.role) }));
-vi.mock('@/lib/cloud/provider-oauth', () => ({ oauthAvailability: () => Object.fromEntries(OAUTH_PROVIDERS.map(id => [id, true])) }));
-vi.mock('@/lib/cloud/account-selection', () => ({ getAccountSelection: mocks.selection }));
-vi.mock('@/lib/cloud/repository', () => ({ listOrganizationAdAccounts: mocks.inventory, listConnections: mocks.connections }));
-vi.mock('@/lib/cloud/plans', () => ({ getOrganizationEntitlement: async () => ({ plan: { maxActiveAccounts: 3 } }) }));
-vi.mock('@/lib/cloud/usage', () => ({ getOrganizationUsage: async () => ({ enabledAccounts: 2, editingMembers: 1, projects: 1, viewers: 0 }) }));
+vi.mock('@/lib/auth/dashboard-tenant', () => ({ requireDashboardTenant: mocks.tenant, canAdminister: (tenant: { role: string }) => ['owner', 'admin'].includes(tenant.role) }));
+vi.mock('@/lib/connections/provider-oauth', () => ({ oauthAvailability: () => Object.fromEntries(OAUTH_PROVIDERS.map(id => [id, true])) }));
+vi.mock('@/lib/connections/account-selection', () => ({ getAccountSelection: mocks.selection }));
+vi.mock('@/lib/repository', () => ({ listOrganizationAdAccounts: mocks.inventory, listConnections: mocks.connections }));
+vi.mock('@/lib/billing/plans', () => ({ getOrganizationEntitlement: async () => ({ plan: { maxActiveAccounts: 3 } }) }));
+vi.mock('@/lib/billing/usage', () => ({ getOrganizationUsage: async () => ({ enabledAccounts: 2, editingMembers: 1, projects: 1, viewers: 0 }) }));
 vi.mock('@/app/dashboard/agents/agent-setup-guide', () => ({ AgentSetupGuide: () => null }));
 
 const accounts: AccountAccessItem[] = OAUTH_PROVIDERS.map((provider, index) => ({

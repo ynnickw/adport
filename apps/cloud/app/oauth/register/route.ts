@@ -1,7 +1,7 @@
 import { ZodError } from 'zod';
-import { enforceRateLimit } from '@/lib/cloud/repository';
-import { registerMcpOAuthClient } from '@/lib/cloud/mcp-oauth-repository';
-import { clientRegistrationSchema, oauthError, validateRedirectUris } from '@/lib/mcp-oauth';
+import { enforceRateLimit } from '@/lib/repository';
+import { registerMcpOAuthClient } from '@/lib/mcp/oauth-repository';
+import { clientRegistrationSchema, oauthError, validateRedirectUris } from '@/lib/mcp/oauth';
 
 export async function POST(request: Request) {
   try {

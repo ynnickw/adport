@@ -1,15 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { TenantPrincipal } from '@/lib/cloud/types';
+import type { TenantPrincipal } from '@/lib/types';
 import { HttpError } from '@/lib/http';
 
 const mocks = vi.hoisted(() => ({ principal: vi.fn(), membership: vi.fn(), call: vi.fn(), get: vi.fn() }));
-vi.mock('@/lib/cloud/tool-catalog', () => ({ principalToolSelection: async () => ({ profile: 'full', providers: null }) }));
+vi.mock('@/lib/assistants/tool-catalog', () => ({ principalToolSelection: async () => ({ profile: 'full', providers: null }) }));
 vi.mock('@/lib/db', () => ({ db: () => mocks.membership }));
-vi.mock('@/lib/cloud/auth', () => ({
+vi.mock('@/lib/auth/principal', () => ({
   apiPrincipal: mocks.principal,
   requireScope: (principal: TenantPrincipal, scope: string) => { if (!principal.scopes.includes(scope as never)) throw new HttpError('Missing required scope.', 403); },
 }));
-vi.mock('@/lib/cloud/runtime', () => ({ createTenantRuntime: async () => ({ registry: { get: mocks.get, call: mocks.call }, ctx: {} }) }));
+vi.mock('@/lib/runtime/runtime', () => ({ createTenantRuntime: async () => ({ registry: { get: mocks.get, call: mocks.call }, ctx: {} }) }));
 import { POST } from '@/app/api/v1/tools/[tool]/route';
 
 const principal: TenantPrincipal = { organizationId: 'project', userId: 'user', role: 'owner', scopes: ['tools:read'], grantedScopes: ['tools:read', 'tools:write'], entitlement: { planId: 'reader', planName: 'Free', writeAccess: false } };

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { inspectMcpRequest, isMcpUiResourceRequest } from '@/lib/mcp-ui-request';
+import { inspectMcpRequest, isMcpUiResourceRequest } from '@/lib/mcp/ui-request';
 
 const url = 'https://adport.test/mcp';
 const body = (extra: Record<string, unknown> = {}) => ({ jsonrpc: '2.0', id: 1, method: 'resources/read', params: { uri: 'ui://adport/insight-card-v3.html' }, ...extra });
