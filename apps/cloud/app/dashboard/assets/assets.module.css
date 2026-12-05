@@ -1,4 +1,4 @@
-.library { position:relative; display:grid; gap:1rem; }
+.library { position:relative; display:grid; gap:1rem; min-width:0; container: library / inline-size; }
 .library button,.assetMenu button { cursor:pointer; font:inherit; }
 .library button:disabled,.assetMenu button:disabled { cursor:default; opacity:.55; }
 .library :is(button,input,select,a):focus-visible,.dialog :is(button,input,select,a):focus-visible,.assetMenu :is(button,input,a):focus-visible { outline:2px solid var(--orange); outline-offset:3px; }
@@ -93,3 +93,9 @@
 @media (max-width:500px) { .grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:.6rem; } .details { padding:.5rem; } .assetName { font-size:.72rem !important; } .libraryToolbar :global(.list-toolbar-fields) { gap:.45rem; } .libraryToolbar :global(.button) { margin-left:auto; padding:.6rem; } .fileCount { display:none; } .dialogBody { padding:1rem; } .dialogFooter { padding:.8rem 1rem; flex-wrap:wrap; } }
 @media (prefers-reduced-motion:reduce) { .refreshButton:disabled svg { animation:none; } }
 @media (prefers-reduced-transparency:reduce) { .dialog::backdrop { backdrop-filter:none; } .kindBadge,.play { background:white; } }
+
+/* The library uses the same raised panels and compact feedback as the rest of the dashboard. */
+.libraryToolbar { padding: .85rem 1rem; border: 1px solid var(--panel-line); border-radius: var(--panel-radius); background: var(--paper); box-shadow: var(--panel-shadow); }
+.queue { background: var(--paper); border-radius: var(--panel-radius); }
+.empty { background: var(--paper); border-radius: var(--panel-radius); }
+@container library (max-width: 460px) { .grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap:.6rem; } .libraryToolbar { padding:.65rem .75rem; } }

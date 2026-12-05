@@ -3,7 +3,7 @@ import { billingConfigured, billingPlanConfigured } from '@/lib/cloud/billing';
 import { billingStatus } from '@/lib/billing-status';
 import { BillingForm } from './billing-form';
 import { CheckoutStatus } from './checkout-status';
-import { PageHeader, formatDate } from '@/components/ui';
+import { DashboardPageHeader, formatDate } from '@/components/ui';
 import { PlanUsage } from '@/components/plan-usage';
 import { PAID_PLAN_IDS, type PaidPlanId } from '@/components/pricing-comparison';
 import { DashboardPricing } from '@/components/dashboard-pricing';
@@ -29,7 +29,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
       ...(query.billing === 'annual' ? { billing: 'annual' } : {}),
       ...(query.view === 'plans' ? { view: 'plans' } : {}),
     });
-    return <main className="page plan-page"><PageHeader title="Open the right organization" showDescription description={target ? `This upgrade is for ${target.organizationName}. Switch to that organization to review its plan.` : 'You do not have access to the organization in this upgrade link. Ask its owner to review the plan.'} />
+    return <main className="page plan-page"><DashboardPageHeader title="Open the right organization" showDescription description={target ? `This upgrade is for ${target.organizationName}. Switch to that organization to review its plan.` : 'You do not have access to the organization in this upgrade link. Ask its owner to review the plan.'} />
       {target ? <form action={selectProjectAction}><input type="hidden" name="projectId" value={target.id} /><input type="hidden" name="return_to" value={destination} /><Button type="submit" className="button">View {target.organizationName} plans</Button></form> : <Link className="button secondary" href="/dashboard/billing">View your current plan</Link>}
     </main>;
   }
@@ -85,7 +85,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   const pricing = <div className="billing-plans" id="plans"><DashboardPricing key={`${tenant.organizationId}:${interval}`} currentPlanId={entitlement.plan.id} requestedPlan={requestedPlan} initialInterval={interval} billingLinks={{ monthly: queryPath('monthly'), annual: queryPath('annual') }} actions={actions} notes={notes} canManageBilling={canManage} freeAction={freeAction}
     context={intent ? <div className="paywall-context"><p><strong>{PLAN_LIMIT_TITLES[intent]}</strong>{requestedPlan && requestedPlan !== entitlement.plan.id ? ` · ${PLANS[requestedPlan].name} was selected for this request.` : ''}</p></div> : undefined} /></div>;
   return <main className="page plan-page settings-page">
-    <PageHeader title="Plan & billing" description="One subscription covers every project in your organization. Read-only viewers are free." action={<>
+    <DashboardPageHeader title="Plan & billing" action={<>
       {resumeSetup ? <Link className="button secondary" href="/onboarding?resume=1&return_to=%2Fdashboard">Continue setup</Link> : null}
       {showPlans ? <Link className="button secondary" href="/dashboard/billing#usage">Back to usage</Link>
         : <Link className="button secondary" href={queryPath(interval) + '#plans'}>Compare plans</Link>}

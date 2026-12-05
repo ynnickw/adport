@@ -1,4 +1,4 @@
-import { PageHeader } from '@/components/ui';
+import { DashboardPageHeader } from '@/components/ui';
 import { DashboardLink } from '@/components/dashboard-navigation';
 import { InfoTooltip } from '@/components/info-tooltip';
 import { PrivacyPreferencesButton } from '@/components/privacy-preferences-button';
@@ -12,7 +12,7 @@ export default async function AccountSettingsPage() {
   const tenant = await requireDashboardTenant();
   const enabled = await analyticsPreference(tenant.userId);
   return <main className="page settings-page">
-    <PageHeader title="Account settings" />
+    <DashboardPageHeader title="Account settings" />
     <section className="settings-section" aria-labelledby="account-profile-heading">
       <div className="settings-section-head"><h2 id="account-profile-heading">Profile <InfoTooltip label="About your profile">Your name and photo appear in team lists and member search.</InfoTooltip></h2></div>
       <ProfileEditor key={JSON.stringify([tenant.userId, tenant.userName, tenant.userAvatarUrl])}

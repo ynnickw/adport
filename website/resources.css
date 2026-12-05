@@ -124,3 +124,11 @@
   .guide-prompt { padding: 1rem; }
   .guide-table th, .guide-table td { padding: .6rem; }
 }
+
+/* A reading-first layout keeps content static and cards distinct. */
+.resource-card, .resource-cta, .guide-calculator, .guide-table { border-radius: var(--panel-radius); box-shadow: var(--panel-shadow); }
+.resource-card:hover { border-color: var(--signal); }
+.guide-body, .topic-body, .calc-fields label, .guide-prompt > div { min-width: 0; }
+.guide-body :is(p, li, td), .resource-card :is(h3, p), .calc-readout dd { overflow-wrap: anywhere; }
+.guide-prompt > div { flex-wrap: wrap; }
+@media (pointer: coarse) { .resource-topics a, .guide-toc a { min-height: 2.75rem; } }

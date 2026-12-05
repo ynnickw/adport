@@ -7,6 +7,7 @@ import { createPkce } from '@/lib/cloud/google-oauth';
 import { oauthAdapter } from '@/lib/cloud/provider-oauth';
 import { providerAllowedForOrganization } from '@/lib/cloud/provider-rollout';
 import { matomoApplication } from '@/lib/cloud/matomo-oauth';
+import { isPostHogRegion } from '@/lib/cloud/posthog-oauth';
 import { loadProviderCredential, createOAuthTransaction } from '@/lib/cloud/repository';
 import { isOAuthProvider } from '@/lib/cloud/types';
 import { apiError, noStoreJson } from '@/lib/http';
@@ -36,6 +37,8 @@ export async function GET(request: Request, { params }: RouteContext<'/api/oauth
     const access = url.searchParams.get('gravity_access') ?? 'read';
     if (url.searchParams.has('gravity_access') && (provider !== 'gravity' || url.searchParams.getAll('gravity_access').length !== 1)) return failure(new Error('Invalid Gravity access option.'), 400);
     if (access !== 'read' && access !== 'write' && access !== 'spend') return failure(new Error('Invalid Gravity access level.'), 400);
+    const region = url.searchParams.get('posthog_region');
+    if (provider === 'posthog' ? url.searchParams.getAll('posthog_region').length !== 1 || !isPostHogRegion(region) : url.searchParams.has('posthog_region')) return failure(new Error('Choose the PostHog Cloud region (us or eu).'), 400);
     const dataManager = url.searchParams.get('data_manager') === '1';
     if (url.searchParams.has('data_manager') && (provider !== 'google' || url.searchParams.getAll('data_manager').length !== 1 || !dataManager)) return failure(new Error('Invalid Google Data Manager authorization option.'), 400);
     const redditConversions = url.searchParams.get('conversions') === '1';
@@ -49,7 +52,7 @@ export async function GET(request: Request, { params }: RouteContext<'/api/oauth
     const principal = await sessionPrincipal(url.searchParams.get('organization_id') ?? undefined);
     if (!['owner', 'admin'].includes(principal.role ?? '')) throw new Error('Owner or admin access is required.');
     if (!providerAllowedForOrganization(provider, principal.organizationId)) return failure(new Error('This provider is not enabled for this organization.'), 403);
-    const adapter = oauthAdapter(provider, { gravityAccess: access, googleDataManager: dataManager, redditConversions, pinterestPinManagement: pinManagement, pinterestSecretPins: secretPins, pinterestCatalogManagement: catalogManagement });
+    const adapter = oauthAdapter(provider, { posthogRegion: isPostHogRegion(region) ? region : undefined, gravityAccess: access, googleDataManager: dataManager, redditConversions, pinterestPinManagement: pinManagement, pinterestSecretPins: secretPins, pinterestCatalogManagement: catalogManagement });
     if (!adapter.configured()) return failure(new Error(`The hosted ${provider} application is not available yet.`), 503);
     const prepared = await adapter.prepare?.();
     const state = prepared?.state ?? randomBytes(32).toString('base64url');
@@ -64,6 +67,7 @@ export async function GET(request: Request, { params }: RouteContext<'/api/oauth
       state,
       verifier: prepared?.verifier ?? pkce.verifier,
       ...(provider === 'gravity' ? { gravityAccess: access } : {}),
+      ...(provider === 'posthog' && isPostHogRegion(region) ? { posthogRegion: region } : {}),
       ...(dataManager ? { googleDataManager: true } : {}),
       ...(redditConversions ? { redditConversions: true } : {}),
       ...(pinManagement ? { pinterestPinManagement: true } : {}),

@@ -96,6 +96,15 @@ export async function stageAccountSelection(input: {
           grant = { ...grant, replacesInventory: true };
         }
       }
+      if (input.provider === 'posthog' && 'region' in grant.credential && current) {
+        // Project IDs are local to a PostHog Cloud region. Another region needs a fresh project selection.
+        const [previous] = await sql<Array<{ ciphertext: string }>>`
+          select ciphertext from private.provider_credentials where connection_id = ${connectionId} for update
+        `;
+        if (previous && decryptSecret<{ region: string }>(previous.ciphertext, `connection:${organizationId}:posthog`).region !== grant.credential.region) {
+          grant = { ...grant, replacesInventory: true };
+        }
+      }
       await sql`delete from private.provider_account_selections where connection_id = ${connectionId}`;
     } else {
       connectionId = input.connectionId;

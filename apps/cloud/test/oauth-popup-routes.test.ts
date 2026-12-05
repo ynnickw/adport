@@ -147,7 +147,7 @@ describe('shared popup OAuth routes', () => {
   });
   it.each(OAUTH_PROVIDERS.filter(provider => provider !== 'matomo'))('binds %s popup delivery to the server-side transaction', async provider => {
     const context = { params: Promise.resolve({ provider }) };
-    const response = await start(new Request(`https://untrusted.test/api/oauth/${provider}/start?popup_id=${id}&return_to=%2Fonboarding`), context);
+    const response = await start(new Request(`https://untrusted.test/api/oauth/${provider}/start?popup_id=${id}&return_to=%2Fonboarding${provider === 'posthog' ? '&posthog_region=eu' : ''}`), context);
     expect(response.headers.get('location')).toBe('https://provider.test/authorize');
     expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ returnPath: popupReturnPath(id, '/onboarding') }));
     const result = await callback(new Request(`https://untrusted.test/api/oauth/${provider}/callback?code=code&state=state${provider === 'gravity' ? '&iss=https%3A%2F%2Fplatform.trygravity.ai' : ''}`), context);

@@ -4,7 +4,7 @@ import { useState, useTransition } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import type { ReportRow } from '@adport/core';
 import type { ReadResult } from '@/lib/cloud/reads';
-import { Empty, PageHeader } from '@/components/ui';
+import { Empty, DashboardPageHeader } from '@/components/ui';
 import { Button } from '@/components/controls';
 import { DashboardLink as Link } from '@/components/dashboard-navigation';
 import { ListToolbar, SearchField } from '@/components/list-controls';
@@ -42,7 +42,7 @@ export function CampaignReport({ range, rangeWarning, result }: {
   }
 
   return <main className="page">
-    <PageHeader title="Campaign report" description="Spend keeps its account currency. Conversion definitions and attribution can differ by platform." />
+    <DashboardPageHeader title="Campaign report" />
     {rangeWarning ? <Notice>{rangeWarning}</Notice> : null}
     <div className="performance-toolbar"><DateRangePicker value={range} onChange={changeRange} />
       {loading ? <LoadingStatus>Updating report…</LoadingStatus> : null}

@@ -1,4 +1,8 @@
 export const sources = {
+  ebayPromotedListings: { title: 'eBay Seller Center: Promoted Listings strategies', url: 'https://www.ebay.com/sellercenter/growth/ebay-advertising/promoted-listings' },
+  ebayEligibility: { title: 'eBay advertising eligibility by marketplace', url: 'https://developer.ebay.com/api-docs/sell/static/marketing/pl-verify-eligibility.html' },
+  ebayReports: { title: 'eBay Promoted Listings reporting and metric definitions', url: 'https://developer.ebay.com/api-docs/sell/static/marketing/pl-reports.html' },
+  adportEbay: { title: 'Adport’s eBay connection, reporting and campaign controls', url: 'https://github.com/ynnickw/adport/blob/main/docs/providers/ebay.md' },
   keywordIdeas: { title: 'Google Ads API guide to generating keyword ideas', url: 'https://developers.google.com/google-ads/api/docs/keyword-planning/generate-keyword-ideas' },
   keywordHistory: { title: 'Google Ads historical keyword metrics and close variants', url: 'https://developers.google.com/google-ads/api/docs/keyword-planning/generate-historical-metrics' },
   keywordStatistics: { title: 'How Google defines Keyword Planner statistics', url: 'https://support.google.com/google-ads/answer/3022575?hl=en' },
@@ -10,6 +14,9 @@ export const sources = {
   matomoAttribution: { title: 'How Matomo attributes traffic sources and conversions', url: 'https://matomo.org/faq/reports/how-matomo-attributes-traffic-sources-and-conversions/' },
   matomoGoals: { title: 'Matomo goals and conversions guide', url: 'https://matomo.org/guide/reports/goals-and-conversions/' },
   adportMatomo: { title: 'Adport’s Matomo connection guide', url: 'https://github.com/ynnickw/adport/blob/main/docs/providers/matomo.md' },
+  posthogSessions: { title: 'PostHog sessions and session entry properties', url: 'https://posthog.com/docs/data/sessions' },
+  posthogQuery: { title: 'PostHog Query API', url: 'https://posthog.com/docs/api/queries' },
+  adportPostHog: { title: 'Adport’s PostHog connection guide', url: 'https://github.com/ynnickw/adport/blob/main/docs/providers/posthog.md' },
   adportAcquisition: { title: 'Adport’s website acquisition report definitions', url: 'https://github.com/ynnickw/adport/blob/main/docs/providers/website-analytics.md' },
   gravityAdvertisers: { title: 'Gravity’s advertiser guide', url: 'https://www.trygravity.com/help/advertisers' },
   gravityGlossary: { title: 'Gravity’s AI advertising glossary', url: 'https://www.trygravity.com/glossary' },

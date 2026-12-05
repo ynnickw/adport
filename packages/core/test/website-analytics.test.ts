@@ -1,7 +1,7 @@
 import { MockProvider } from './fixtures/mock-provider.js';
 import { describe, expect, it, vi } from 'vitest';
 import { createContext, selectRuntimeCatalog, withProjectRouting, type AdProvider, type ToolProfile } from '../src/index.js';
-function website(id: 'ga4' | 'matomo') {
+function website(id: 'ga4' | 'matomo' | 'posthog') {
   const listGoals = vi.fn(async () => [{ id: '7', name: id + ' goal' }]);
   return { listGoals, module: { provider: Object.assign(new MockProvider() as AdProvider, {
     id, acquisitionAnalytics: { listGoals, acquisitionReport: vi.fn() },
@@ -45,5 +45,14 @@ describe('shared website tools', () => {
     for (const extra of [{ segment: 'visitorId==1' }, { method: 'Goals.addGoal' }, { metrics: ['users'] }, { end_date: '2026-10-01' }, { goal_ids: ['x', 'x'] }])
       await expect(runtime.registry.call('analytics_acquisition_report', { ...args, ...extra }, runtime.ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
     expect(ga4.module.provider.acquisitionAnalytics.acquisitionReport).not.toHaveBeenCalled();
+  });
+  it('keeps a PostHog project and a Matomo site with the same numeric ID apart', async () => {
+    const matomo = website('matomo'), posthog = website('posthog');
+    const runtime = await createContext({ providerModules: [matomo.module, posthog.module] });
+    const selected = selectRuntimeCatalog(runtime, { profile: 'standard', providers: ['posthog'] });
+    await expect(selected.registry.call('analytics_goals', { provider: 'matomo', account_id: '1' }, selected.ctx)).rejects.toMatchObject({ code: 'NOT_CONNECTED' });
+    expect(await selected.registry.call('analytics_goals', { provider: 'posthog', account_id: '1' }, selected.ctx)).toMatchObject({ provider: 'posthog', goals: [{ name: 'posthog goal' }] });
+    expect(matomo.listGoals).not.toHaveBeenCalled();
+    expect(posthog.listGoals).toHaveBeenCalledWith('1');
   });
 });

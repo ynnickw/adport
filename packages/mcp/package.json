@@ -1,6 +1,6 @@
 {
   "name": "@adport/mcp",
-  "version": "0.19.1",
+  "version": "0.20.0",
   "description": "MCP server for the adport paid-media control plane",
   "license": "Apache-2.0",
   "type": "module",
@@ -46,7 +46,8 @@
     "@modelcontextprotocol/server": "^2.4.0",
     "@adport/provider-gtm": "workspace:*",
     "@adport/provider-analytics": "workspace:*",
-    "@adport/provider-matomo": "workspace:*"
+    "@adport/provider-matomo": "workspace:*",
+    "@adport/provider-posthog": "workspace:*"
   },
   "devDependencies": {
     "@types/jsdom": "^21.1.7",

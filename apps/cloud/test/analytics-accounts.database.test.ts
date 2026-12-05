@@ -41,9 +41,9 @@ suite('analytics accounts do not consume advertising capacity', () => {
     await closeDbForTests(); await admin?.end();
   });
 
-  it.each(['gtm', 'ga4', 'gsc', 'matomo'] as const)('allows %s selection, activation and discovery at the full ad limit', async provider => {
+  it.each(['gtm', 'ga4', 'gsc', 'matomo', 'posthog'] as const)('allows %s selection, activation and discovery at the full ad limit', async provider => {
     const selectionId = randomUUID();
-    const connectionId = await upsertProviderConnection({ organizationId: principal.organizationId, userId, provider, credential: provider === 'matomo' ? { url: 'https://analytics.example.test', tokenAuth: 'local-matomo-fixture' } : { refreshToken: 'local-analytics-fixture' }, selectionId });
+    const connectionId = await upsertProviderConnection({ organizationId: principal.organizationId, userId, provider, credential: provider === 'matomo' ? { url: 'https://analytics.example.test', tokenAuth: 'local-matomo-fixture' } : provider === 'posthog' ? { region: 'eu' as const, projectIds: ['101', '102'], scopes: ['project:read'], grantId: 'local-posthog-grant', accessToken: 'local-posthog-access', refreshToken: 'local-posthog-refresh', expiresAt: 4102444800 } : { refreshToken: 'local-analytics-fixture' }, selectionId });
     const ids = provider === 'gsc' ? ['sc-domain:example.test', 'https://example.test/'] : ['101', '102'];
     const accounts = ids.map(id => ({ provider, id, name: 'Local analytics fixture' }));
     await stageAccountSelection({ principal, id: selectionId, connectionId, provider, accounts, returnPath: '/dashboard/analytics' });

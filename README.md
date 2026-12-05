@@ -126,6 +126,7 @@ Read-only analytics sources:
 | Google Analytics 4 | `ga4` | [Acquisition outcomes and conversion goals](docs/providers/google-analytics.md) |
 | Google Search Console | `gsc` | [Search analytics, sitemaps, URL inspection](docs/providers/google-analytics.md) |
 | Matomo | `matomo` | [Acquisition outcomes and conversion goals](docs/providers/matomo.md) |
+| PostHog | `posthog` | [Acquisition outcomes, Actions and custom-event goals](docs/providers/posthog.md) |
 
 Provider application approval, account access, and available metrics depend on the platform. The [connection guides](docs/providers.md) record prerequisites and testing limits. Reports preserve currency and attribution differences; see [reporting semantics](docs/reporting-semantics.md) before comparing providers.
 

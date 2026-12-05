@@ -24,17 +24,20 @@ on the artwork rather than inheriting surrounding text color.
 - eBay: Simple Icons eBay wordmark geometry in eBay red (#E53238) on a white tile.
 - Matomo: Simple Icons geometry, Matomo blue (#3152A0), used in the dashboard and MCP cards.
   [Brand assets](https://matomo.org/media/).
+- PostHog: Simple Icons geometry in black (#000000), used in the dashboard and MCP cards.
 - X and Apple remain black because their marks are monochrome.
 - The existing Google, Meta, TikTok, Microsoft and Reddit brand colors remain.
 
 Provider marks belong to their respective owners. Their use identifies a
 connection provider, not a partnership or endorsement.
 
-The public resource pages serve the following vendor artwork locally from `website/media/brands/`.
+The public website reuses the four-color [eBay Inc. wordmark](https://static.ebayinc.com/static/theme/images/logo.svg) from the homepage and serves the following vendor artwork locally from `website/media/brands/`.
 
 | Product | Asset source |
 | --- | --- |
 | Matomo | [Matomo’s current site icon](https://matomo.org/wp-content/uploads/2026/04/favicon-matomo-2026-150x150.png), as used on its press page |
 | Gravity | [Black solid symbol](https://www.trygravity.com/brand/gravity-symbol-solid-black.svg) for small placements |
+| PostHog | Gradient logomark (`posthog.svg`) from the official [PostHog brand package](https://brand.posthog.com/logo) |
 | DuckDuckGo | Dax Solo from the [DuckDuckGo press kit](https://staticcdn.duckduckgo.com/press/DuckDuckGo-Brand-Logo.zip) |
 | Google Analytics and Search Console | Google’s [Analytics](https://www.gstatic.com/images/branding/product/2x/analytics_64dp.png) and [Search Console](https://www.gstatic.com/images/branding/product/2x/search_console_64dp.png) product icons |
+| Google Tag Manager | Full-color icon (`gtm.svg`) from [Google Marketing Platform](https://marketingplatform.google.com/about/tag-manager/) |

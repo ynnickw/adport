@@ -5,8 +5,8 @@ import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useContext, useLayoutEffect, useOptimistic, useRef, useTransition, type ComponentProps, type ReactNode } from 'react';
 import { RouteLoading } from './route-loading';
 
-const ROUTES: Record<string, [string, 'grid' | 'list']> = {
-  '/dashboard': ['Overview', 'grid'],
+const ROUTES: Record<string, [string, 'grid' | 'list' | 'overview']> = {
+  '/dashboard': ['Overview', 'overview'],
   '/dashboard/accounts': ['Ad accounts', 'list'],
   '/dashboard/analytics': ['Analytics & tracking', 'list'],
   '/dashboard/connections': ['Ad platforms', 'list'],

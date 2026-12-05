@@ -98,9 +98,10 @@ export async function DELETE(request: Request, { params }: RouteContext<'/api/co
     }
 
     let revokedAtProvider = false;
-    const dualMethod = provider === 'matomo' || provider === 'gravity';
-    const oauth = isOAuthProvider(provider) && (!dualMethod || 'grantId' in stored);
-    if (dualMethod) {
+    // Rotating hosted grants are revoked and removed under the vault lock.
+    const hostedGrant = provider === 'matomo' || provider === 'gravity' || provider === 'posthog';
+    const oauth = isOAuthProvider(provider) && (!hostedGrant || 'grantId' in stored);
+    if (hostedGrant) {
       revokedAtProvider = await disconnectHostedConnection(principal.organizationId, provider, stored, oauth ? grant => revokeGrant(provider, grant) : undefined);
     } else {
       if (oauth && isOAuthProvider(provider)) {

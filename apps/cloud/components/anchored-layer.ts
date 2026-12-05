@@ -38,9 +38,12 @@ export function useAnchoredLayer(
       const maxHeight = Math.min(heightLimit, flip ? above : below);
       const top = Math.max(topEdge, rect.bottom + 6);
       const bottom = window.innerHeight - Math.min(rect.top - 6, bottomEdge);
-      const next: CSSProperties = { width, left, maxHeight, ...(flip ? { bottom } : { top }) };
+      // Follow the trigger even when a constrained panel shifts horizontally or flips upward.
+      const originX = Math.max(0, Math.min(width, rect.left + rect.width / 2 - left));
+      const transformOrigin = `${originX}px ${flip ? 'bottom' : 'top'}`;
+      const next: CSSProperties = { width, left, maxHeight, transformOrigin, ...(flip ? { bottom } : { top }) };
       setPosition(current => current?.width === width && current?.left === left && current?.maxHeight === maxHeight &&
-        current?.top === next.top && current?.bottom === next.bottom ? current : next);
+        current?.top === next.top && current?.bottom === next.bottom && current?.transformOrigin === transformOrigin ? current : next);
     }
     place();
     const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(place);
@@ -59,5 +62,5 @@ export function useAnchoredLayer(
       window.removeEventListener('scroll', place, true);
     };
   }, [open, trigger, panel, align, minWidth, maxWidth, heightLimit]);
-  return position ?? { visibility: 'hidden' };
+  return position ?? { visibility: 'hidden', animationName: 'none' };
 }
