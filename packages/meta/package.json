@@ -1,6 +1,6 @@
 {
   "name": "@adport/provider-meta",
-  "version": "0.19.1",
+  "version": "0.20.0",
   "description": "Meta (Facebook/Instagram) Ads provider for adport using Marketing API via Graph REST",
   "license": "Apache-2.0",
   "type": "module",
