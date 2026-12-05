@@ -1,50 +1,58 @@
 # Adport documentation
 
-## Use Adport
+## Get started
 
-- [Quick start](../README.md#quick-start) and [MCP setup](../README.md#connect-an-ai-agent)
-- [Provider connections](providers.md) covers local applications, credentials, and platform setup guides
-- [Gravity advertiser connection and tools](providers/gravity.md)
-- [eBay Promoted Listings connection, eligibility and tools](providers/ebay.md)
-- [Matomo analytics](providers/matomo.md): read-only Matomo Cloud and self-hosted reports
-- [PostHog analytics](providers/posthog.md): read-only PostHog Cloud (US/EU) and self-hosted acquisition and goals
-- [Reporting semantics](reporting-semantics.md): currencies, date ranges, attribution, and comparison limits
-- [Write safety and audit](write-safety.md): previews, approval binding, policy, and audit records
-- [Creative editing and private media](creative-media.md): visual tools, project uploads, immutable assets, and provider workflows
-- [Google campaign targeting](providers/google-targeting.md): locations, exclusions, schedules, devices and current language rules
-- [Google campaign conversion goals](providers/google-conversion-goals.md): custom goals and per-campaign goal settings across many campaigns
-- [Microsoft offline conversions](providers/microsoft-offline-conversions.md): private imports, restatements, retractions and indexed processing receipts
-- [Microsoft campaign and ad-group targeting](providers/microsoft-general-targeting.md): inherited settings, device percentages and schedule clocks
-- [Apple campaign setup](apple-campaign-setup.md)
-- [TikTok campaign and creative setup](tiktok-campaign-setup.md)
-- [TikTok automated-rule inspection and native limits](providers/tiktok.md)
-- [Reddit Business catalog access and configuration](providers/reddit-catalogs.md)
-- [Reddit product views, set management and import diagnostics](providers/reddit-catalog-content.md)
-- [Reddit feed management and private source handling](providers/reddit-catalog-feeds.md)
-- [Spotify campaign drafts and media](spotify-campaign-setup.md)
-- [Pinterest campaign hierarchy and previews](pinterest-campaign-setup.md)
-- [X published creatives and ad associations](providers/x-posts.md)
-- [Agent plugin](../plugins/adport/README.md)
-- [Support](../SUPPORT.md) and [security reports](../SECURITY.md)
+- [Quick start](../README.md#quick-start): install and report from the terminal
+- [Self-host Adport](self-hosting.md): local CLI and MCP, credentials and data ownership
+- [Connect an AI agent](../README.md#connect-an-ai-agent): local stdio and hosted MCP
+- [Provider connection guide](providers.md): required application credentials and permissions
+- [Hosted provider onboarding](providers/cloud-onboarding.md): managed authorization and availability
+- [Support](../SUPPORT.md) and [private security reports](../SECURITY.md)
+
+## Work with advertising and analytics
+
+- [Reporting semantics](reporting-semantics.md): currencies, date ranges, attribution and comparison limits
+- [Write safety and audit](write-safety.md): previews, approval binding, policy and audit records
+- [Creative editing and private media](creative-media.md): visual tools, project uploads and provider workflows
+- [Google Tag Manager](../packages/gtm/README.md): tracking configuration and guarded publishing
+- [Website analytics adapters](providers/website-analytics.md) and [Google Analytics / Search Console](providers/google-analytics.md), [Matomo](providers/matomo.md), [PostHog](providers/posthog.md)
+
+| Platform | Guides |
+| --- | --- |
+| Google Ads | [Connection](providers.md#google-ads), [Targeting](providers/google-targeting.md), [Conversions](providers/google-conversions.md), [Conversion goals](providers/google-conversion-goals.md), [Experiments](providers/google-experiments.md), [Performance Max](providers/google-performance-max.md) |
+| Meta Ads | [Connection](providers.md#meta-ads), [Audiences](providers/meta-audiences.md), [Conversions](providers/meta-conversions.md), [App campaigns](providers/meta-app-campaigns.md) |
+| TikTok Ads | [Connection](providers.md#tiktok-ads), [Campaigns and creative](tiktok-campaign-setup.md), [Automated rules](providers/tiktok.md), [Custom audiences](providers/tiktok-custom-audiences.md), [Audience authoring](providers/tiktok-audience-authoring.md), [Audience sharing](providers/tiktok-audience-sharing.md), [Catalog lifecycle](providers/tiktok-catalog-lifecycle.md), [Catalog events](providers/tiktok-catalog-event-sources.md), [Catalog videos](providers/tiktok-catalog-videos.md), [JSON products](providers/tiktok-json-products.md) |
+| Apple Ads | [Connection](providers.md#apple-ads), [Campaign setup](apple-campaign-setup.md) |
+| Microsoft Advertising | [Connection and tools](providers/microsoft.md), [Targeting](providers/microsoft-general-targeting.md), [Offline conversions](providers/microsoft-offline-conversions.md) |
+| Reddit Ads | [Campaigns](reddit-campaign-setup.md), [Catalogs](providers/reddit-catalogs.md), [Products and sets](providers/reddit-catalog-content.md), [Feeds](providers/reddit-catalog-feeds.md) |
+| Snapchat Ads | [Connection](providers/snapchat.md), [Campaigns](snapchat-campaign-setup.md) |
+| Spotify Ads | [Connection](providers/spotify.md), [Campaign drafts and media](spotify-campaign-setup.md) |
+| Pinterest Ads | [Connection](providers/pinterest.md), [Campaigns](pinterest-campaign-setup.md), [Budgets](providers/pinterest-budgets.md), [Catalog items](providers/pinterest-catalog-items.md), [Product groups](providers/pinterest-product-groups.md), [Local inventory](providers/pinterest-local-inventory.md) |
+| LinkedIn Ads | [Connection and tools](providers/linkedin.md) |
+| X Ads | [Connection](providers/x.md), [Account media](providers/x-account-media.md), [Direct media](providers/x-direct-media.md), [Posts](providers/x-posts.md), [Scheduled posts](providers/x-scheduled-posts.md), [Reposts](providers/x-reposts.md), [Promoted accounts](providers/x-promoted-accounts.md), [Preroll CTAs](providers/x-preroll-ctas.md) |
+| OpenAI Ads | [Connection and tools](providers/openai.md) |
+| Gravity | [Connection and tools](providers/gravity.md) |
+| eBay Ads | [Promoted Listings connection, eligibility and tools](providers/ebay.md) |
+
+Platform offerings and authorization requirements vary. See the [provider guide](providers.md) for coverage and verification limits.
 
 ## Run or develop Cloud
 
-[Create a free account](https://app.adport.dev/login?mode=signup) to try Adport Cloud in early access. Connection requirements vary by provider.
+[Create a free account](https://app.adport.dev/login?mode=signup) to try the managed service. See the [self-hosting guide](self-hosting.md) for the distinction between local installations and Cloud source.
 
-- [Local Cloud development](cloud/local-development.md)
-- [Deployment model](cloud/deployment-model.md)
-- [Hosted provider onboarding](providers/cloud-onboarding.md)
+- [Local Cloud development](cloud/local-development.md) and [deployment model](cloud/deployment-model.md)
+- [Hosted provider onboarding](providers/cloud-onboarding.md) and [remote MCP lifecycle](providers/mcp-http.md)
 - [Account selection](cloud/account-selection.md) and [Meta Page selection](cloud/meta-page-selection.md)
 - [Organizations and projects](cloud/organizations-and-projects.md)
-- [Cloud pricing](cloud/pricing.md), [waitlist](cloud/waitlist.md), and [product analytics](cloud/product-analytics.md)
+- [Cloud pricing](https://adport.dev/pricing) and [agent plugin](../plugins/adport/README.md)
 
 ## Contribute and maintain
 
-- [Contributing](../CONTRIBUTING.md) and [repository structure](maintainers/repository-structure.md)
-- [Release process](maintainers/releasing.md)
-- [GitHub releases and changelog](https://github.com/ynnickw/adport/releases)
-- [Provider brand assets](maintainers/provider-brand-assets.md)
-- [Dashboard design and interaction guidelines](maintainers/dashboard-design.md)
+- [Contributing](../CONTRIBUTING.md), [license and attribution](licensing.md), and [repository structure](maintainers/repository-structure.md)
+- [Release process](maintainers/releasing.md) and [GitHub releases](https://github.com/ynnickw/adport/releases)
+- [Provider brand assets](maintainers/provider-brand-assets.md) and [dashboard design and interaction guidelines](maintainers/dashboard-design.md)
 - [Generated provider pages](maintainers/website/provider-landing-pages.md) and [resource content](maintainers/website/resources-content.md)
+- [Cloud pricing catalog](cloud/pricing.md), [legacy waitlist](cloud/waitlist.md), and [product analytics](cloud/product-analytics.md)
+- [Email templates](maintainers/email-templates.md)
 
 Connector review guides live under [maintainers/connectors](maintainers/connectors/README.md). Dated test logs and original host captures are kept in its [archive](maintainers/connectors/archive/README.md), separately from current setup instructions. Generated screenshots and icon exports belong in ignored `artifacts/`.

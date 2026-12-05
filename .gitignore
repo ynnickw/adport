@@ -27,4 +27,6 @@ packages/mcp/.submission-previews/
 /artifacts/
 *.tgz
 /.mcp.json
-/.claude/settings.local.json
+/.agents/
+/.claude/
+/skills-lock.json

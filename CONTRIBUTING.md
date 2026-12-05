@@ -1,16 +1,19 @@
 # Contributing to Adport
 
-Contributions are welcome: documentation fixes, reproducible bug reports, provider contract tests, and focused improvements. For a new provider or a substantial design change, open an issue first so we can agree on the scope. Small fixes can go straight to a pull request.
+Contributions are welcome: documentation fixes, reproducible bug reports, provider contract tests, and focused improvements. For a new provider or substantial design change, open a [discussion](https://github.com/ynnickw/adport/discussions) or issue first so we can agree on the scope. Small fixes can go straight to a pull request. Browse [good first issues](https://github.com/ynnickw/adport/labels/good%20first%20issue) if you are new to the repository.
 
 ## Get started
+
+[Fork Adport](https://github.com/ynnickw/adport/fork) on GitHub if you do not have repository write access. Replace `YOUR_GITHUB_USERNAME` with your GitHub username below. Clone your fork and open pull requests against `ynnickw/adport:main`.
 
 Use Node.js 22.13 or newer and the exact pnpm version in the root `packageManager` field. CI runs Node.js 22 and 24.
 
 ```sh
-git clone https://github.com/ynnickw/adport.git
+git clone https://github.com/YOUR_GITHUB_USERNAME/adport.git
 cd adport
 corepack enable
 pnpm install --frozen-lockfile
+git remote add upstream https://github.com/ynnickw/adport.git
 git switch -c fix/describe-the-change
 pnpm build
 ```
