@@ -412,13 +412,21 @@ button { font: inherit; color: inherit; }
 .site-footer a { text-decoration: none; }
 .site-footer a:hover { color: var(--ink); }
 
-/* Featured-on directory badges. Append each new <li> to both lists in the HTML block. Display height stays about 40px. */
+/* Featured-on directory badges. One real, scrollable list, also available as a grid. */
 .featured-on { display: flex; flex: 1 0 100%; flex-direction: column; align-items: flex-start; align-self: stretch; gap: 0.45rem; width: 100%; margin-top: 0.15rem; padding-top: 0.9rem; border-top: 1px solid var(--rule); }
+.featured-on-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.35rem 0.75rem; width: 100%; min-height: 2rem; }
 .featured-on-label { margin: 0; color: var(--dim); font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.08em; line-height: 1; text-transform: uppercase; }
-.featured-on-marquee { width: 100%; height: auto; overflow: visible; }
-.featured-on-track { display: block; width: auto; }
-.featured-on-list { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; margin: 0; padding: 0; list-style: none; width: 100%; }
-.featured-on-list[aria-hidden="true"] { display: none; }
+.featured-on-controls, .featured-on-rotation { display: flex; align-items: center; gap: 0.35rem; }
+.featured-on-controls[hidden], .featured-on-rotation[hidden] { display: none; }
+.featured-on-controls button { display: inline-flex; align-items: center; justify-content: center; min-height: 2rem; min-width: 2rem; padding: 0.25rem 0.55rem; border: 1px solid var(--rule); border-radius: 0.5rem; background: transparent; font-size: 0.75rem; font-weight: 650; line-height: 1; white-space: nowrap; cursor: pointer; }
+.featured-on-controls button[hidden] { display: none; }
+.featured-on-controls button:hover { border-color: var(--rule-strong); color: var(--ink); background: var(--raised); }
+.featured-on-controls :is([data-featured-prev], [data-featured-next]) { font-size: 1.25rem; }
+.featured-on-controls [data-featured-pause] { min-width: 4rem; }
+.featured-on-marquee { width: 100%; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: var(--rule-strong) transparent; }
+.featured-on-list { display: flex; flex-wrap: nowrap; align-items: center; gap: .65rem; margin: 0; padding: 4px; list-style: none; width: max-content; min-height: 3.5rem; }
+.featured-on.is-expanded .featured-on-marquee { overflow: visible; }
+.featured-on.is-expanded .featured-on-list { flex-wrap: wrap; width: 100%; }
 .featured-on-list > li { display: flex; flex: none; align-items: center; margin: 0; padding: 0; }
 .featured-on-list > li.featured-on-stack { flex-direction: column; gap: 0.15rem; }
 .featured-on-list img { display: block; width: auto; height: 40px; border: 0; }
@@ -433,11 +441,8 @@ button { font: inherit; color: inherit; }
 .featured-on-text { display: inline-flex; align-items: center; height: 40px; padding: 0 0.7rem; border: 1px solid var(--rule); border-radius: 0.5rem; background: #fff; color: var(--ink); font-size: 0.75rem; font-weight: 700; line-height: 1; text-decoration: none; white-space: nowrap; }
 .site-footer a.featured-on-text, .legal-footer a.featured-on-text { text-decoration: none; }
 .site-footer a.featured-on-caption, .legal-footer a.featured-on-caption { text-decoration: none; }
-@media (prefers-reduced-motion: reduce) {
-  .featured-on-marquee { height: auto; overflow: visible; -webkit-mask-image: none; mask-image: none; }
-  .featured-on-track { display: block; width: auto; animation: none; }
-  .featured-on-list { flex-wrap: wrap; width: 100%; padding-right: 0; }
-  .featured-on-list[aria-hidden="true"] { display: none; }
+@media (pointer: coarse) {
+  .featured-on-controls button { min-height: 2.75rem; min-width: 2.75rem; }
 }
 
 /* Legal pages --------------------------------------------------------- */

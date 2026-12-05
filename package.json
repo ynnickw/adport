@@ -18,7 +18,7 @@
     "check:email": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/email/build-auth-templates.mjs --check",
     "check:docs": "node scripts/repository/check-docs.mjs",
     "check:release": "node scripts/release/check-release.mjs",
-    "check:website": "node scripts/website/build-support-widget.mjs --check && node --check website/support.js && node scripts/website/build-provider-pages.mjs --check && node scripts/website/build-pricing-page.mjs --check && node scripts/website/build-resource-pages.mjs --check",
+    "check:website": "node scripts/website/build-support-widget.mjs --check && node --check website/support.js && node --check website/featured-on.js && node scripts/website/build-provider-pages.mjs --check && node scripts/website/build-pricing-page.mjs --check && node scripts/website/build-resource-pages.mjs --check",
     "test:tooling": "node --test scripts/*/test-*.mjs",
     "check:packages": "node scripts/release/check-packages.mjs",
     "release:prepare": "node scripts/release/prepare-release.mjs"

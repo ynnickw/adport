@@ -483,15 +483,23 @@
       <nav aria-label="Legal"><a href="/pricing">Pricing</a><a href="/resources">Resources</a><a href="/providers">Integrations</a><a href="/support">Support</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/data-deletion">Data deletion</a><a href="/impressum">Impressum</a></nav>
       <!-- featured-on:start -->
       <!--
-        Directory badges. To add one, paste the official embed as a new <li> in both lists, before the plain-text links.
-        The second list is an aria-hidden copy for the scrolling loop. Its links use tabindex="-1".
-        Keep href, img src, and rel exactly as given. If the snippet has no rel, do not add one (the link must stay dofollow).
-        Plain text links go at the end of each list and must not have a rel attribute.
+        Directory badges. Add the official embed as a new <li> before the plain-text links.
+        Keep href, img src, and rel exactly as supplied. The list is always present in the HTML;
+        the carousel changes only its scroll position, never which links are rendered.
       -->
       <div class="featured-on">
-        <p class="featured-on-label">Featured on</p>
-        <div class="featured-on-marquee">
-          <div class="featured-on-track">
+        <div class="featured-on-heading">
+          <p class="featured-on-label" id="featured-on-label">Featured on</p>
+          <div class="featured-on-controls" hidden>
+            <div class="featured-on-rotation">
+              <button type="button" data-featured-prev aria-label="Previous badges" aria-controls="featured-on-badges">‹</button>
+              <button type="button" data-featured-next aria-label="Next badges" aria-controls="featured-on-badges">›</button>
+              <button type="button" data-featured-pause aria-controls="featured-on-badges">Pause</button>
+            </div>
+            <button type="button" data-featured-expand aria-expanded="false" aria-controls="featured-on-badges">View all</button>
+          </div>
+        </div>
+        <div class="featured-on-marquee" id="featured-on-badges" role="region" aria-labelledby="featured-on-label" tabindex="0">
         <ul class="featured-on-list">
           <li class="featured-on-stack"><a href="https://tools.launchllama.co/products/adport" target="_blank" rel="noopener noreferrer"><img src="https://tools.launchllama.co/featured-badge.png?v=2" alt="Launch Llama Tools" width="200" height="52" loading="lazy" /></a><a class="featured-on-caption" href="https://mcpshelf.co/?utm_source=badge&utm_medium=referral" target="_blank" rel="noopener noreferrer">Launch your MCP</a></li>
           <li><a href="https://marketingdb.live" target="_blank" rel="noopener"><img src="https://marketingdb.live/badges/classic-dark.svg" alt="Launched on MarketingDB" width="200" height="48" loading="lazy" /></a></li>
@@ -556,73 +564,9 @@
           <li><a class="featured-on-text" href="https://aihustle.tools" target="_blank">AI Hustle</a></li>
           <li><a class="featured-on-text" href="https://aistart.ai" target="_blank">AIStart</a></li>
         </ul>
-        <ul class="featured-on-list" aria-hidden="true">
-          <li class="featured-on-stack"><a tabindex="-1" href="https://tools.launchllama.co/products/adport" target="_blank" rel="noopener noreferrer"><img src="https://tools.launchllama.co/featured-badge.png?v=2" alt="Launch Llama Tools" width="200" height="52" loading="lazy" /></a><a tabindex="-1" class="featured-on-caption" href="https://mcpshelf.co/?utm_source=badge&utm_medium=referral" target="_blank" rel="noopener noreferrer">Launch your MCP</a></li>
-          <li><a tabindex="-1" href="https://marketingdb.live" target="_blank" rel="noopener"><img src="https://marketingdb.live/badges/classic-dark.svg" alt="Launched on MarketingDB" width="200" height="48" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://aitoolhunt.co/item/adport" target="_blank" rel="noopener noreferrer"><img src="https://aitoolhunt.co/badge-listed-light.svg" alt="Listed on AIToolHunt" width="234" height="58" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://dayslaunch.com" target="_blank" rel="noopener noreferrer"><img src="https://dayslaunch.com/badages-awards.svg" alt="Featured on Days Launch" width="200" height="54" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://auraplusplus.com" target="_blank" title="Featured on Aura++"><img src="https://auraplusplus.com/images/badges/featured-on-light.svg" alt="Featured on Aura++" width="150" height="44" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://daniellaunches.com" target="_blank"><img src="https://daniellaunches.com/badge.svg" alt="Featured on DanielLaunches" width="220" height="48" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://launchrove.com" target="_blank" rel="noopener"><img src="https://launchrove.com/light.svg" alt="Featured on LaunchRove" width="176" height="48" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://codetrendy.com/?utm_source=adport.dev&utm_medium=badge" target="_blank" rel="nofollow noopener noreferrer"><img src="https://codetrendy.com/api/badge?style=classic" alt="Visit codetrendy.com" width="220" height="54" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://launchbuck.com/p/adport" target="_blank" rel="noopener noreferrer"><img src="https://launchbuck.com/badges/card-light.png" alt="Adport - Featured on LaunchBuck" width="190" height="58" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://aitoolex.com/" target="_blank" rel="noopener"><img src="https://aitoolex.com/featured-badge.png?v=2" alt="Featured on AIToolex" width="174" height="50" loading="lazy" /></a></li>
-          <li><a tabindex="-1" target="_blank" href="https://goodaitools.com/ai/adport"><img src="https://goodaitools.com/assets/images/badge.png" alt="Good AI Tools" height="54" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://shipboost.io/tools/adport" data-shipboost-badge="free-launch" target="_blank" rel="noopener"><img src="https://shipboost.io/badge/cmx4r6mw90002pa0tlqoh95ep?theme=light" alt="Featured on ShipBoost" width="244" height="56" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://findly.tools/adport?utm_source=adport" target="_blank" rel="noopener noreferrer"><img src="https://findly.tools/badges/findly-tools-badge-light.svg" alt="Featured on Findly.tools" width="175" height="55" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://foundrlist.com/product/adport?utm_source=badge&amp;utm_medium=embed" target="_blank" rel="noopener"><img src="https://foundrlist.com/api/badge/adport" alt="Featured on FoundrList" width="150" height="48" loading="lazy" /></a></li>
-          <li><a tabindex="-1" class="featured-on-pill" href="https://www.agenthunter.io/?utm_source=badge&amp;utm_medium=embed&amp;utm_campaign=Adport" target="_blank" rel="noopener noreferrer"><img src="https://www.agenthunter.io/logo-light.svg" alt="AgentHunter Badge" width="40" height="40" loading="lazy" /><span class="featured-on-pill-copy"><span>AgentHunter</span><strong>Featured AI Agent</strong></span></a></li>
-          <li><a tabindex="-1" class="featured-on-pill" href="https://launched.tools/tools/adport" target="_blank" rel="noopener"><span class="featured-on-mark" aria-hidden="true"><svg width="13" height="13" viewBox="128 120 264 264"><path d="M214 120 L392 120 L392 298 Z" fill="#15170F"></path><path d="M156 356 L322 190" stroke="#15170F" stroke-width="78" fill="none"></path></svg></span><span class="featured-on-pill-copy"><strong>Featured on launched.tools</strong><span>REVIEWED &#10003;</span></span></a></li>
-          <li><a tabindex="-1" href="https://aihuntlist.com/tool/adport" target="_blank" rel="noopener noreferrer"><img src="https://aihuntlist.com/badge-light.svg" alt="Featured on aihuntlist.com" width="200" height="54" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://devhub.best/projects/adport?utm_source=badge" target="_blank" rel="noopener noreferrer"><img src="https://r2.direasy-multi-tenant.focusapps.app/uploads/616d0b1a-3979-4b8c-94d1-b4f1fedd3ead/1783239702078/53yqmim54zv/featured-on-light.svg" alt="Featured on DevHub" width="150" height="44" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://aiagentsdirectory.com/agent/adport" target="_blank" rel="noopener" title="Discover Adport on AI Agents Directory"><img src="https://aiagentsdirectory.com/featured-badge.svg?v=2024" alt="Adport - Featured on AI Agents Directory" width="200" height="50" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://earlyhunt.com/project/adport" target="_blank" rel="noopener"><img src="https://earlyhunt.com/badges/earlyhunt-badge-light.svg" alt="Featured on EarlyHunt" width="190" height="58" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://indiehunt.io/project/adport" target="_blank" rel="noopener"><img src="https://indiehunt.io/badges/indiehunt-badge-light.svg" alt="Featured on IndieHunt" width="200" height="58" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://deeplaunch.io" target="_blank" rel="noopener noreferrer"><img src="https://deeplaunch.io/badge/badge_light.svg" alt="Featured on DeepLaunch.io" width="200" height="54" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://fazier.com" target="_blank"><img src="https://fazier.com/api/v1//public/badges/launch_badges.svg?badge_type=launched&amp;theme=light" alt="Fazier badge" width="120" height="44" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://super-launch.app" target="_blank"><img src="https://super-launch.app/badge/badge_light.svg" alt="Featured on Super Launch" width="200" height="54" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://www.freeai.run" target="_blank" rel="noopener noreferrer"><img src="https://www.freeai.run/badge/badge_light.svg" alt="Featured on FreeAI" width="200" height="54" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://toolsclaw.com" target="_blank" rel="nofollow noopener noreferrer"><img src="https://toolsclaw.com/badge/toolsclaw.com-badge.svg" alt="Featured on ToolsClaw" width="200" height="54" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://wayfindio.com" target="_blank"><img src="https://wayfindio.com/badge/badge_light.svg" alt="Featured on Wayfindio" width="200" height="54" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://dofollow.tools" target="_blank"><img src="https://dofollow.tools/badge/badge_light.svg" alt="Featured on Dofollow.Tools" width="200" height="54" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://devpages.io" target="_blank" rel="noopener"><img src="https://devpages.io/badges/listed-on-devpages-light.svg" alt="Listed on DevPages" width="200" height="54" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://ailaunch.space/" target="_blank" rel="noopener noreferrer"><img src="https://ailaunch.space/assets/badges/featured.svg" alt="Featured on AILaunchSpace" width="225" height="61" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://aisofto.com?ref=badge&amp;tool=adport.dev" target="_blank"><img src="https://aisofto.com/embed/badge.svg" alt="Featured on AiSoftO" width="220" height="48" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://launchigniter.com/product/adport?ref=badge-adport" target="_blank"><img src="https://launchigniter.com/api/badge/adport?theme=light" alt="Featured on LaunchIgniter" width="212" height="55" loading="lazy" /></a></li>
-          <li><a tabindex="-1" class="badge" href="https://twelve.tools" target="_blank"><img src="https://twelve.tools/badge0-light.svg" alt="Featured on Twelve Tools" width="200" height="54" loading="lazy" /></a></li>
-          <li><a tabindex="-1" class="featured-on-text" href="https://devtool.io" target="_blank" rel="noopener">Listed on DevTool.io</a></li>
-          <li><a tabindex="-1" href="https://dang.ai" target="_blank" rel="dofollow noopener"><img src="https://assets.dang.ai/badges/dang-verified-dark.png" alt="Verified on DANG!" width="260" height="94" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://postmake.io/submit" target="_blank" rel="noopener"><img src="https://postmake.io/postmake_badge_light.png" alt="Featured on the Postmake directory" width="240" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://huzzler.so/products/OXY2CPdhjy/adport-dev?utm_source=huzzler_product_website&amp;utm_medium=badge&amp;utm_campaign=free_listing" target="_blank" rel="noopener noreferrer"><img alt="Huzzler Embed Badge" src="https://huzzler.so/assets/images/embeddable-badges/featured.png" width="159" height="55" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://aiagentslisting.com/adport"><img src="https://aiagentslisting.com/adport/badge.svg?theme=light" alt="Featured on AI Agents Listing" width="200" height="50" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://startupbase.io/products/adport?utm_source=startupbase&amp;utm_medium=badge&amp;utm_campaign=launch-badge-light" target="_blank" rel="noopener noreferrer"><img src="https://statics.startupbase.io/site/badges/launched-on-sb.svg" alt="Launched on StartupBase" height="55" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://www.toolpilot.ai" target="_blank" rel="noopener"><img src="https://www.toolpilot.ai/cdn/shop/files/tp-b-h.svg?v=1694516793" alt="Listed on ToolPilot.ai" height="40" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://amaze.directory/tools/adport" target="_blank" rel="noopener" title="Adport on amaze.directory"><img src="https://amaze.directory/badge/dark.svg" alt="Adport is listed on amaze.directory" width="181" height="46" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://aifordevelopers.org" target="_blank"><img src="https://aifordevelopers.org/assets/badge.svg" alt="Featured on AI for Developers" width="220" height="48" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://openhunts.com" target="_blank" rel="noopener noreferrer" title="OpenHunts Club"><img src="https://cdn.openhunts.com/badges/club.webp" alt="OpenHunts Club Member" width="486" height="105" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://smollaunch.com" target="_blank" rel="noopener"><img src="https://smollaunch.com/badges/featured.svg" alt="Adport - Featured on Smol Launch" width="250" height="60" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://launchboard.dev" target="_blank" rel="noopener"><img src="https://launchboard.dev/launchboard-badge.png" alt="Launched on LaunchBoard - Product Launch Platform" width="240" height="60" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://launchzone.co/tools/adport" target="_blank" rel="noopener noreferrer"><img src="https://launchzone.co/badges/classic-dark.svg" alt="Featured on LaunchZone" width="150" height="48" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://launchdog.dev/p/adport?ref=badge"><img src="https://launchdog.dev/badges/adport.svg" alt="Launching on Launchdog" width="200" height="54" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://neeed.directory/products/adport?utm_source=adport" target="_blank" rel="noopener"><img src="https://neeed.directory/badges/neeed-badge-light.svg" alt="Featured on neeed.directory" width="139" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://saasgrow.app?ref=adport.dev" target="_blank" rel="noopener"><img src="https://saasgrow.app/api/badge?type=verified&amp;style=light" alt="Adport on SaaSGrow" width="240" height="54" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://startuptrusted.com?ref=adport.dev" target="_blank" rel="noopener"><img src="https://startuptrusted.com/api/badge?type=verified&amp;style=light" alt="Adport on StartupTrusted" width="240" height="54" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://whatsthebigdata.com/ai-tools/" target="_blank" rel="noopener" title="Whatsthebigdata AI Tools Directory"><img src="https://whatsthebigdata.com/badges/featured-on-whatsthebigdata-dark.png" alt="Whatsthebigdata AI Tools Directory" width="240" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://www.scrolllaunch.com/products/adport?ref=badge" target="_blank" rel="noopener"><img src="https://www.scrolllaunch.com/api/badge/adport" alt="Featured on ScrollLaunch" width="220" height="48" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://startupfa.me/s/adport?utm_source=www.adport.dev" target="_blank"><img src="https://startupfa.me/badge?t=classic&amp;theme=default" alt="Adport - Featured on Startup Fame" width="171" height="54" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://enlisted.directory/" title="Listed on Enlisted"><img src="https://enlisted.directory/badge/light.svg" alt="Listed on Enlisted" width="190" height="44" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://starterbest.com" target="_blank" rel="noopener noreferrer"><img src="https://starterbest.com/badages-awards.svg" alt="Featured on Starter Best" height="54" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://theonestartup.com" target="_blank" rel="noopener noreferrer"><img src="https://theonestartup.com/badages-awards.svg" alt="Featured on The One Startup" height="54" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://turbo0.com/item/adport" target="_blank" rel="noopener noreferrer"><img src="https://img.turbo0.com/badge-listed-light.svg" alt="Listed on Turbo0" width="482" height="161" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://www.launchvault.dev" target="_blank" title="Featured on LaunchVault"><img src="https://www.launchvault.dev/images/badges/launch-valut-badge.svg" alt="Featured on LaunchVault" width="139" height="44" loading="lazy" /></a></li>
-          <li><a tabindex="-1" href="https://launchstag.com" target="_blank" rel="noopener"><img src="https://launchstag.com/badge-light.svg" alt="Featured on Launchstag" width="396" height="124" loading="lazy" /></a></li>
-          <!-- Plain text links: no badge, dofollow, no rel. -->
-          <li><a tabindex="-1" class="featured-on-text" href="https://aihustle.tools" target="_blank">AI Hustle</a></li>
-          <li><a tabindex="-1" class="featured-on-text" href="https://aistart.ai" target="_blank">AIStart</a></li>
-        </ul>
-          </div>
         </div>
       </div>
+      <script src="/featured-on.js" defer></script>
       <!-- featured-on:end -->
     </footer>
 
