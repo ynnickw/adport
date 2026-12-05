@@ -1,6 +1,6 @@
 import { afterAll, expect, it, vi } from 'vitest';
 import postgres from 'postgres';
-import { decodeAuditCursor, listAuditEventPage } from '@/lib/cloud/audit-history';
+import { decodeAuditCursor, listAuditEventPage } from '@/lib/runtime/audit-history';
 
 const socket = process.env.ADPORT_AUDIT_TEST_SOCKET;
 const fixtureUrl = process.env.ADPORT_CI_INTEGRATION === '1' ? process.env.ADPORT_AUDIT_TEST_DATABASE_URL : undefined;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { safeDashboardReturnPath, safeProjectSwitchReturnPath, safeReturnPath } from '@/lib/return-path';
+import { safeDashboardReturnPath, safeProjectSwitchReturnPath, safeReturnPath } from '@/lib/auth/return-path';
 
 describe('dashboard return destinations', () => {
   it('preserves the chosen plan and billing interval', () => {

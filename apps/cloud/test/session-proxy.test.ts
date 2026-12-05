@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import { REQUEST_PATH_HEADER } from '@/lib/return-path';
+import { REQUEST_PATH_HEADER } from '@/lib/auth/return-path';
 
 const mocks = vi.hoisted(() => ({ refreshCookies: false }));
 vi.mock('@supabase/ssr', () => ({

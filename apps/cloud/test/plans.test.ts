@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { applyPlanToPrincipal, PLANS } from '@/lib/cloud/plans';
+import { applyPlanToPrincipal, PLANS } from '@/lib/billing/plans';
 
 vi.mock('@/lib/db', () => ({
   db: () => {

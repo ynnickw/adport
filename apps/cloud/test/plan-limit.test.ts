@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PlanLimitError, planLimitFromResponse, recommendUpgradePlan, billingUpgradePath } from '../lib/cloud/plan-limit';
+import { PlanLimitError, planLimitFromResponse, recommendUpgradePlan, billingUpgradePath } from '../lib/billing/plan-limit';
 import { apiError } from '../lib/http';
 
 describe('plan limit responses', () => {

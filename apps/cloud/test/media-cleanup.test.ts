@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ secret: 'local-cron-test', cleanup: vi.fn() }));
 vi.mock('@/lib/env', () => ({ env: () => ({ CRON_SECRET: mocks.secret }) }));
-vi.mock('@/lib/cloud/media', () => ({ cleanupDeletedProjectMedia: mocks.cleanup }));
+vi.mock('@/lib/media/media', () => ({ cleanupDeletedProjectMedia: mocks.cleanup }));
 import { GET } from '@/app/api/media/cleanup/route';
 
 describe('private media cleanup cron', () => {

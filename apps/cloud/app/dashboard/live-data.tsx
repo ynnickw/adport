@@ -3,16 +3,16 @@
 import { useEffect, useState } from 'react';
 import { PiWallet, PiCursorClick, PiTarget, PiChartBar, PiArrowRight } from 'react-icons/pi';
 import type { ReportRow } from '@adport/core';
-import { Empty, Metric, formatMoney, formatNumber } from '@/components/ui';
-import { CampaignTable } from '@/components/campaign-table';
-import { LoadingStatus, Notice, SkeletonRows } from '@/components/feedback';
-import { Button } from '@/components/controls';
-import { Select } from '@/components/select';
-import type { DashboardReportSummary } from '@/lib/report-summary';
-import { DateRangePicker } from '@/components/date-range-picker';
-import { DashboardLink as Link } from '@/components/dashboard-navigation';
-import { ReportCoverage } from '@/components/report-coverage';
-import { overviewRangeLabel, overviewRangeParams, type OverviewRange } from '@/lib/overview-range';
+import { Empty, Metric, formatMoney, formatNumber } from '@/components/ui/ui';
+import { CampaignTable } from '@/components/dashboard/campaign-table';
+import { LoadingStatus, Notice, SkeletonRows } from '@/components/ui/feedback';
+import { Button } from '@/components/ui/controls';
+import { Select } from '@/components/ui/select';
+import type { DashboardReportSummary } from '@/lib/dashboard/report-summary';
+import { DateRangePicker } from '@/components/ui/date-range-picker';
+import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
+import { ReportCoverage } from '@/components/dashboard/report-coverage';
+import { overviewRangeLabel, overviewRangeParams, type OverviewRange } from '@/lib/dashboard/overview-range';
 
 interface Summary {
   rows: ReportRow[];

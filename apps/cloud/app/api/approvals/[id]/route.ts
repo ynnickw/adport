@@ -1,8 +1,8 @@
 import { AdportError, requiresDashboardApproval } from '@adport/core';
 import { z } from 'zod';
-import { sessionPrincipal } from '@/lib/cloud/auth';
-import { enforceRateLimit, PostgresPendingStore } from '@/lib/cloud/repository';
-import { createTenantRuntime } from '@/lib/cloud/runtime';
+import { sessionPrincipal } from '@/lib/auth/principal';
+import { enforceRateLimit, PostgresPendingStore } from '@/lib/repository';
+import { createTenantRuntime } from '@/lib/runtime/runtime';
 import { env } from '@/lib/env';
 import { apiError, HttpError, noStoreJson } from '@/lib/http';
 

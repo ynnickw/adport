@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { listMcpProjects } from '@/lib/cloud/mcp-oauth-repository';
+import { listMcpProjects } from '@/lib/mcp/oauth-repository';
 
 const mocks = vi.hoisted(() => ({ query: vi.fn(), logos: vi.fn() }));
 vi.mock('@/lib/db', () => ({ db: () => mocks.query }));
-vi.mock('@/lib/cloud/mcp-project-logos', () => ({ mcpProjectLogoUrls: mocks.logos }));
+vi.mock('@/lib/mcp/project-logos', () => ({ mcpProjectLogoUrls: mocks.logos }));
 const id = 'ccd3710c-594a-4c31-8cc0-3f0317213154';
 const path = `project/${id}/0350a0a1-567d-427e-a479-c3a385cd3da6.png`;
 const principal = { organizationId: id, userId: 'authorized-user', scopes: ['tools:read'] };

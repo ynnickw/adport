@@ -8,7 +8,7 @@ import {
   ebayDeletionNoticeSchema,
   ebayNotificationApp,
   verifyEbayNotification,
-} from '@/lib/cloud/ebay-account-deletion';
+} from '@/lib/connections/platforms/ebay-account-deletion';
 import { env } from '@/lib/env';
 
 export const runtime = 'nodejs';

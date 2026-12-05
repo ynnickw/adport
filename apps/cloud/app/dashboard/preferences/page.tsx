@@ -1,9 +1,9 @@
-import { DashboardPageHeader } from '@/components/ui';
-import { DashboardLink } from '@/components/dashboard-navigation';
-import { InfoTooltip } from '@/components/info-tooltip';
-import { PrivacyPreferencesButton } from '@/components/privacy-preferences-button';
-import { requireDashboardTenant } from '@/lib/cloud/dashboard';
-import { analyticsPreference } from '@/lib/cloud/product-analytics';
+import { DashboardPageHeader } from '@/components/ui/ui';
+import { DashboardLink } from '@/components/dashboard/dashboard-navigation';
+import { InfoTooltip } from '@/components/ui/info-tooltip';
+import { PrivacyPreferencesButton } from '@/components/product-analytics/privacy-preferences-button';
+import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
+import { analyticsPreference } from '@/lib/product-analytics/product-analytics';
 import { ProfileEditor } from './profile-editor';
 
 export const metadata = { title: 'Account settings' };

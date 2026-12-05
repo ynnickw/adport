@@ -1,6 +1,6 @@
 # Cloud pricing and Stripe catalog
 
-The shared public catalog is `apps/cloud/lib/cloud/plan-catalog.json`. The dashboard reads it directly. The adport.dev pricing pages are generated from a copy in the separate website repository; update that copy and regenerate the site when plans or prices change.
+The shared public catalog is `apps/cloud/lib/billing/plan-catalog.json`. The dashboard reads it directly. The adport.dev pricing pages are generated from a copy in the separate website repository; update that copy and regenerate the site when plans or prices change.
 
 | Public plan | Stable internal ID | Monthly EUR | Annual EUR | Active accounts | Editing members | Audit days |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |

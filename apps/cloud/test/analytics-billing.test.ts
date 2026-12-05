@@ -2,11 +2,11 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import type Stripe from 'stripe';
 
 const mocks = vi.hoisted(() => ({ capture: vi.fn(), sql: vi.fn(), begin: vi.fn(), list: vi.fn() }));
-vi.mock('@/lib/cloud/product-analytics', () => ({ captureProductEvent: mocks.capture }));
+vi.mock('@/lib/product-analytics/product-analytics', () => ({ captureProductEvent: mocks.capture }));
 vi.mock('@/lib/env', () => ({ env: () => ({ STRIPE_OPERATOR_PRICE_ID: 'price_operator_test', STRIPE_SECRET_KEY: 'sk_test_fixture' }) }));
 vi.mock('@/lib/db', () => ({ db: () => Object.assign(mocks.sql, { begin: mocks.begin, json: (value: unknown) => value }) }));
 vi.mock('stripe', () => ({ default: class { subscriptions = { list: mocks.list }; } }));
-import { processStripeEvent } from '@/lib/cloud/billing';
+import { processStripeEvent } from '@/lib/billing/billing';
 
 let status: string;
 let committed: boolean;

@@ -4,12 +4,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_POLICY, policySchema } from '@adport/core';
 import { PolicyForm } from '@/app/dashboard/policies/policy-form';
-import { PolicySummary } from '@/components/policy-summary';
-import { createPolicySettingsDraft, policySettingsInput } from '@/lib/policy-settings';
+import { PolicySummary } from '@/components/dashboard/policy-summary';
+import { createPolicySettingsDraft, policySettingsInput } from '@/lib/dashboard/policy-settings';
 import { OnboardingFlow } from '@/app/onboarding/onboarding-flow';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
-vi.mock('@/components/assistant-connect', () => ({ AssistantConnect: () => <div>Assistant setup fixture</div>, AssistantPicker: () => <div /> }));
+vi.mock('@/components/assistants/assistant-connect', () => ({ AssistantConnect: () => <div>Assistant setup fixture</div>, AssistantPicker: () => <div /> }));
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 

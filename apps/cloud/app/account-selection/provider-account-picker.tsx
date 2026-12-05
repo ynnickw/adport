@@ -1,22 +1,22 @@
 'use client';
 
-import { DashboardLink as Link } from '@/components/dashboard-navigation';
+import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import type { Account } from '@adport/core';
-import { Provider, sentenceCase } from '@/components/ui';
-import { accountSelectionSavedPath } from '@/lib/account-selection-path';
-import { Button, Checkbox } from '@/components/controls';
-import { ConnectionSteps } from '@/components/connection-steps';
-import { DataCell, DataTable } from '@/components/data-table';
-import { Notice } from '@/components/feedback';
-import { SearchField } from '@/components/list-controls';
-import { InfoTooltip } from '@/components/info-tooltip';
-import { UpgradeButton } from '@/components/upgrade-button';
-import { PlanLimitModal } from '@/components/plan-limit-modal';
-import { planLimitFromResponse, type PlanLimitDetails } from '@/lib/cloud/plan-limit';
-import { useConfirm } from '@/components/use-confirm';
-import { providerResourceName, usesAdAccountSlot } from '@/lib/cloud/providers';
+import { Provider, sentenceCase } from '@/components/ui/ui';
+import { accountSelectionSavedPath } from '@/lib/connections/account-selection-path';
+import { Button, Checkbox } from '@/components/ui/controls';
+import { ConnectionSteps } from '@/components/connections/connection-steps';
+import { DataCell, DataTable } from '@/components/ui/data-table';
+import { Notice } from '@/components/ui/feedback';
+import { SearchField } from '@/components/ui/list-controls';
+import { InfoTooltip } from '@/components/ui/info-tooltip';
+import { UpgradeButton } from '@/components/billing/upgrade-button';
+import { PlanLimitModal } from '@/components/billing/plan-limit-modal';
+import { planLimitFromResponse, type PlanLimitDetails } from '@/lib/billing/plan-limit';
+import { useConfirm } from '@/components/ui/use-confirm';
+import { providerResourceName, usesAdAccountSlot } from '@/lib/connections/providers';
 
 export interface ProviderAccountSelection {
   replacesInventory?: boolean;

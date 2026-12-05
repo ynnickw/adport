@@ -2,8 +2,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LiveData } from '@/app/dashboard/live-data';
-import { ToolCatalogEditor } from '@/components/tool-catalog-editor';
-import { ToastProvider } from '@/components/toast';
+import { ToolCatalogEditor } from '@/components/assistants/tool-catalog-editor';
+import { ToastProvider } from '@/components/ui/toast';
 import { ApiKeyManager } from '@/app/dashboard/agents/api-key-manager';
 import { DeveloperReference } from '@/app/dashboard/developer/developer-reference';
 

@@ -2,10 +2,10 @@
 
 import { useState } from 'react';
 import type { AuditFinding } from '@adport/core';
-import { Button, Disclosure } from '@/components/controls';
-import { FilterButtons } from '@/components/list-controls';
-import { DataCell, DataTable } from '@/components/data-table';
-import { Empty, Provider } from '@/components/ui';
+import { Button, Disclosure } from '@/components/ui/controls';
+import { FilterButtons } from '@/components/ui/list-controls';
+import { DataCell, DataTable } from '@/components/ui/data-table';
+import { Empty, Provider } from '@/components/ui/ui';
 
 const Severity = {
   critical: { label: 'Critical', tone: 'critical', rank: 0 },

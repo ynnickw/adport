@@ -3,7 +3,7 @@
 import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
 import { env } from '@/lib/env';
-import { safeReturnPath } from '@/lib/return-path';
+import { safeReturnPath } from '@/lib/auth/return-path';
 
 export interface EmailLinkState { sent?: boolean; error?: string; }
 

@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_POLICY } from '@adport/core';
-import { createTenantRuntime } from '@/lib/cloud/runtime';
+import { createTenantRuntime } from '@/lib/runtime/runtime';
 import { resetEnvForTests } from '@/lib/env';
 
-vi.mock('@/lib/cloud/repository', () => {
+vi.mock('@/lib/repository', () => {
   const repository = {
     getOrganizationPolicy: async () => DEFAULT_POLICY,
     listOrganizationAdAccounts: async () => [{ provider: 'microsoft', accountId: '777', name: 'Selected', enabled: true }],

@@ -1,10 +1,10 @@
-import { apiPrincipal, requireScope } from '@/lib/cloud/auth';
-import { createTenantRuntime } from '@/lib/cloud/runtime';
+import { apiPrincipal, requireScope } from '@/lib/auth/principal';
+import { createTenantRuntime } from '@/lib/runtime/runtime';
 import { apiError, noStoreJson } from '@/lib/http';
-import { adWritePlanLimit } from '@/lib/cloud/write-plan-limit';
-import { PlanLimitError } from '@/lib/cloud/plan-limit';
+import { adWritePlanLimit } from '@/lib/billing/write-plan-limit';
+import { PlanLimitError } from '@/lib/billing/plan-limit';
 import { env } from '@/lib/env';
-import { principalToolSelection } from '@/lib/cloud/tool-catalog';
+import { principalToolSelection } from '@/lib/assistants/tool-catalog';
 
 export async function POST(request: Request, { params }: { params: Promise<{ tool: string }> }) {
   try {

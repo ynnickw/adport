@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WriteOperation } from '@adport/core';
-import { openPendingOperation, sealPendingOperation } from '@/lib/cloud/pending-operation';
+import { openPendingOperation, sealPendingOperation } from '@/lib/runtime/pending-operation';
 
 const op: WriteOperation = { tool: 'pinterest_create_feed', provider: 'pinterest', accountId: '123', kind: 'create', payload: { location: 'sftp://merchant.invalid/private?token=synthetic-capability', credentials: { username: 'synthetic-user', password: 'synthetic-password' } } };
 describe('sealed pending write arguments', () => {

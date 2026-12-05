@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { invitationTokens, pendingInvitationRedirectUrl } from '@/lib/invitations';
+import { invitationTokens, pendingInvitationRedirectUrl } from '@/lib/organizations/invitations';
 
 describe('email invitations', () => {
   it('uses the approved callback and carries a pending invitation token', () => {

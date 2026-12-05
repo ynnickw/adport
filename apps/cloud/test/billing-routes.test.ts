@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ verify: vi.fn(), process: vi.fn(), reconcile: vi.fn(), secret: 'cron-secret-fixture-00000000000000000000' as string | undefined }));
 vi.mock('@/lib/env', () => ({ env: () => ({ STRIPE_WEBHOOK_SECRET: 'whsec_fixture', CRON_SECRET: mocks.secret }) }));
-vi.mock('@/lib/cloud/billing', () => ({ processStripeEvent: mocks.process, reconcileBillingSubscriptions: mocks.reconcile, stripeClient: () => ({ webhooks: { constructEvent: mocks.verify } }) }));
+vi.mock('@/lib/billing/billing', () => ({ processStripeEvent: mocks.process, reconcileBillingSubscriptions: mocks.reconcile, stripeClient: () => ({ webhooks: { constructEvent: mocks.verify } }) }));
 import { POST } from '@/app/api/billing/webhook/route';
 import { GET } from '@/app/api/billing/reconcile/route';
 beforeEach(() => {

@@ -1,5 +1,5 @@
-import { getMcpOAuthClient, revokeMcpOAuthToken } from '@/lib/cloud/mcp-oauth-repository';
-import { oauthError } from '@/lib/mcp-oauth';
+import { getMcpOAuthClient, revokeMcpOAuthToken } from '@/lib/mcp/oauth-repository';
+import { oauthError } from '@/lib/mcp/oauth';
 
 export async function POST(request: Request) {
   let form: FormData;

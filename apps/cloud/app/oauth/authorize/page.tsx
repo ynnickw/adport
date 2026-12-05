@@ -1,13 +1,13 @@
 import { redirect } from 'next/navigation';
-import { BrandLockup } from '@/components/logos';
+import { BrandLockup } from '@/components/connections/logos';
 import { ConsentView } from './consent-view';
-import { AuthFrame } from '@/components/ui';
-import { getMcpOAuthClient } from '@/lib/cloud/mcp-oauth-repository';
-import { sessionPrincipal } from '@/lib/cloud/auth';
-import { validateAuthorizationRequest } from '@/lib/mcp-oauth';
+import { AuthFrame } from '@/components/ui/ui';
+import { getMcpOAuthClient } from '@/lib/mcp/oauth-repository';
+import { sessionPrincipal } from '@/lib/auth/principal';
+import { validateAuthorizationRequest } from '@/lib/mcp/oauth';
 import { createClient } from '@/lib/supabase/server';
-import { listProjectAccess } from '@/lib/cloud/workspaces';
-import { connectedCatalogProviders } from '@/lib/cloud/tool-catalog';
+import { listProjectAccess } from '@/lib/organizations/workspaces';
+import { connectedCatalogProviders } from '@/lib/assistants/tool-catalog';
 
 export const dynamic = 'force-dynamic';
 

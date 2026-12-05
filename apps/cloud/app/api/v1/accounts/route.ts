@@ -1,6 +1,6 @@
-import { apiPrincipal, requireScope } from '@/lib/cloud/auth';
-import { createTenantRuntime } from '@/lib/cloud/runtime';
-import { principalToolSelection } from '@/lib/cloud/tool-catalog';
+import { apiPrincipal, requireScope } from '@/lib/auth/principal';
+import { createTenantRuntime } from '@/lib/runtime/runtime';
+import { principalToolSelection } from '@/lib/assistants/tool-catalog';
 import { apiError, noStoreJson } from '@/lib/http';
 
 export async function GET(request: Request) {

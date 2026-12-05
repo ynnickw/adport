@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import { inspectMediaBytes, mediaUploadSchema, ProjectMediaLibrary } from '@/lib/cloud/media';
+import { inspectMediaBytes, mediaUploadSchema, ProjectMediaLibrary } from '@/lib/media/media';
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 

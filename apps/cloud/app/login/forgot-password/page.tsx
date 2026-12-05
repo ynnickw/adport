@@ -1,7 +1,7 @@
 import Link from 'next/link';
-import { BrandLockup } from '@/components/logos';
-import { AuthFrame } from '@/components/ui';
-import { safeReturnPath } from '@/lib/return-path';
+import { BrandLockup } from '@/components/connections/logos';
+import { AuthFrame } from '@/components/ui/ui';
+import { safeReturnPath } from '@/lib/auth/return-path';
 import { RecoveryRequestForm } from './recovery-request-form';
 
 export const metadata = { title: 'Reset password' };

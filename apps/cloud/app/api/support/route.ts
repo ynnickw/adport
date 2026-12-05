@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { sessionPrincipal } from '@/lib/cloud/auth';
-import { createFeedbackMessage, notifySupportMessage, setFeedbackNotification } from '@/lib/cloud/support';
+import { sessionPrincipal } from '@/lib/auth/principal';
+import { createFeedbackMessage, notifySupportMessage, setFeedbackNotification } from '@/lib/support/support';
 import { db } from '@/lib/db';
 import { apiError, noStoreJson } from '@/lib/http';
 import { createClient } from '@/lib/supabase/server';

@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { AssistantConnect } from '@/components/assistant-connect';
-import { ADPORT_CLOUD_URL, CHATGPT_PLUGIN_URL } from '@/lib/agent-setups.mjs';
-import { approvedAssistantListings } from '@/lib/assistant-listings';
+import { AssistantConnect } from '@/components/assistants/assistant-connect';
+import { ADPORT_CLOUD_URL, CHATGPT_PLUGIN_URL } from '@/lib/assistants/agent-setups.mjs';
+import { approvedAssistantListings } from '@/lib/assistants/assistant-listings';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 

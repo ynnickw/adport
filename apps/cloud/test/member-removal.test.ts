@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DELETE } from '@/app/api/members/route';
-import { sessionPrincipal } from '@/lib/cloud/auth';
-import { removeOrganizationMember } from '@/lib/cloud/tenant-admin';
+import { sessionPrincipal } from '@/lib/auth/principal';
+import { removeOrganizationMember } from '@/lib/organizations/tenant-admin';
 
-vi.mock('@/lib/cloud/auth', () => ({ sessionPrincipal: vi.fn() }));
-vi.mock('@/lib/cloud/tenant-admin', () => ({
+vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: vi.fn() }));
+vi.mock('@/lib/organizations/tenant-admin', () => ({
   changeOrganizationMemberRole: vi.fn(), inviteOrganizationMember: vi.fn(),
   listOrganizationMembers: vi.fn(), removeOrganizationMember: vi.fn(),
 }));

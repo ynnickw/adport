@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { enforceRateLimit } from '@/lib/cloud/repository';
-import { notifyWebsiteSupportMessage } from '@/lib/cloud/support';
+import { enforceRateLimit } from '@/lib/repository';
+import { notifyWebsiteSupportMessage } from '@/lib/support/support';
 
 export const runtime = 'nodejs';
 

@@ -1,14 +1,14 @@
-import { DashboardPageHeader } from '@/components/ui';
+import { DashboardPageHeader } from '@/components/ui/ui';
 import { redirect } from 'next/navigation';
-import { canAdminister, requireDashboardTenant } from '@/lib/cloud/dashboard';
+import { canAdminister, requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
 import { env } from '@/lib/env';
-import { ConnectAssistantButton } from '@/components/assistant-connect';
-import { getAssistantListings } from '@/lib/cloud/assistant-listings';
+import { ConnectAssistantButton } from '@/components/assistants/assistant-connect';
+import { getAssistantListings } from '@/lib/assistants/assistant-listings.server';
 import { AssistantConnections } from './assistant-connections';
-import { DashboardLink as Link } from '@/components/dashboard-navigation';
-import { listAssistantGrants } from '@/lib/cloud/assistant-tool-catalog';
+import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
+import { listAssistantGrants } from '@/lib/assistants/assistant-tool-catalog';
 import { selectProjectAction } from '../projects/actions';
-import { Button } from '@/components/controls';
+import { Button } from '@/components/ui/controls';
 
 export const metadata = { title: 'AI assistants' };
 

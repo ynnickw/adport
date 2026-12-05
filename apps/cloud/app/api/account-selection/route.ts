@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { sessionPrincipal } from '@/lib/cloud/auth';
-import { saveAccountSelection } from '@/lib/cloud/account-selection';
+import { sessionPrincipal } from '@/lib/auth/principal';
+import { saveAccountSelection } from '@/lib/connections/account-selection';
 import { apiError, noStoreJson } from '@/lib/http';
-import { getOrganizationEntitlement } from '@/lib/cloud/plans';
+import { getOrganizationEntitlement } from '@/lib/billing/plans';
 
 const schema = z.object({
   organizationId: z.string().uuid(),

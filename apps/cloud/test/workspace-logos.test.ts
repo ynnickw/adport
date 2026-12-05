@@ -1,7 +1,7 @@
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import { normalizeWorkspaceLogo } from '@/lib/cloud/workspace-logos';
-import { MAX_LOGO_BYTES } from '@/lib/workspace-logos';
+import { normalizeWorkspaceLogo } from '@/lib/organizations/workspace-logos.server';
+import { MAX_LOGO_BYTES } from '@/lib/organizations/workspace-logos';
 
 describe('workspace logo validation', () => {
   it.each(['png', 'jpeg', 'webp'] as const)('decodes %s uploads and produces a bounded PNG without cropping', async format => {

@@ -2,10 +2,10 @@ import { z } from 'zod';
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
 import { env } from '@/lib/env';
-import { enforceRateLimit } from '@/lib/cloud/repository';
-import { readImageUploadForm } from '@/lib/cloud/image-upload';
-import { readWorkspaceLogo, updateWorkspaceLogo } from '@/lib/cloud/workspace-logos';
-import { MAX_LOGO_BYTES, workspaceLogoUrl } from '@/lib/workspace-logos';
+import { enforceRateLimit } from '@/lib/repository';
+import { readImageUploadForm } from '@/lib/media/image-upload.server';
+import { readWorkspaceLogo, updateWorkspaceLogo } from '@/lib/organizations/workspace-logos.server';
+import { MAX_LOGO_BYTES, workspaceLogoUrl } from '@/lib/organizations/workspace-logos';
 import { apiError, HttpError, noStoreJson } from '@/lib/http';
 
 const paramsSchema = z.object({ kind: z.enum(['project', 'organization']), id: z.string().uuid() });

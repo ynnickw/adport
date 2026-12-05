@@ -2,21 +2,21 @@
 
 import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { DashboardLink as Link } from '@/components/dashboard-navigation';
-import { pendingSelectionPath } from '@/lib/account-selection-path';
-import { Button, Switch } from '@/components/controls';
-import { Select } from '@/components/select';
-import { ListToolbar, SearchField } from '@/components/list-controls';
-import { useToast } from '@/components/toast';
-import { DataCell, DataTable } from '@/components/data-table';
-import { Notice } from '@/components/feedback';
-import { InfoTooltip } from '@/components/info-tooltip';
-import { Empty, Provider, sentenceCase } from '@/components/ui';
-import { PlanLimitModal } from '@/components/plan-limit-modal';
-import { UpgradeButton } from '@/components/upgrade-button';
-import { planLimitFromResponse, type PlanLimitDetails } from '@/lib/cloud/plan-limit';
-import { providerLabel, providerConnectionsPath, providerCategory, usesAdAccountSlot, type ProviderCategory } from '@/lib/cloud/providers';
-import type { CloudProvider } from '@/lib/cloud/types';
+import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
+import { pendingSelectionPath } from '@/lib/connections/account-selection-path';
+import { Button, Switch } from '@/components/ui/controls';
+import { Select } from '@/components/ui/select';
+import { ListToolbar, SearchField } from '@/components/ui/list-controls';
+import { useToast } from '@/components/ui/toast';
+import { DataCell, DataTable } from '@/components/ui/data-table';
+import { Notice } from '@/components/ui/feedback';
+import { InfoTooltip } from '@/components/ui/info-tooltip';
+import { Empty, Provider, sentenceCase } from '@/components/ui/ui';
+import { PlanLimitModal } from '@/components/billing/plan-limit-modal';
+import { UpgradeButton } from '@/components/billing/upgrade-button';
+import { planLimitFromResponse, type PlanLimitDetails } from '@/lib/billing/plan-limit';
+import { providerLabel, providerConnectionsPath, providerCategory, usesAdAccountSlot, type ProviderCategory } from '@/lib/connections/providers';
+import type { CloudProvider } from '@/lib/types';
 
 export interface AccountAccessItem {
   provider: string;

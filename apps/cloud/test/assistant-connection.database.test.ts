@@ -4,13 +4,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { POST as mcp } from '@/app/mcp/route';
 import { db, closeDbForTests } from '@/lib/db';
 import { resetEnvForTests } from '@/lib/env';
-import { createApiKey, upsertProviderConnection } from '@/lib/cloud/repository';
-import { saveAccountSelection, stageAccountSelection } from '@/lib/cloud/account-selection';
-import { getAssistantConnectionStatus } from '@/lib/cloud/assistant-connection';
-import { getOnboardingState, updateOnboardingState } from '@/lib/cloud/onboarding';
-import { registerMcpOAuthClient, createMcpAuthorizationCode, exchangeMcpAuthorizationCode, exchangeMcpRefreshToken, revokeMcpOAuthToken } from '@/lib/cloud/mcp-oauth-repository';
-import { mcpResourceUrl, pkceChallenge } from '@/lib/mcp-oauth';
-import type { TenantPrincipal } from '@/lib/cloud/types';
+import { createApiKey, upsertProviderConnection } from '@/lib/repository';
+import { saveAccountSelection, stageAccountSelection } from '@/lib/connections/account-selection';
+import { getAssistantConnectionStatus } from '@/lib/assistants/assistant-connection';
+import { getOnboardingState, updateOnboardingState } from '@/lib/organizations/onboarding';
+import { registerMcpOAuthClient, createMcpAuthorizationCode, exchangeMcpAuthorizationCode, exchangeMcpRefreshToken, revokeMcpOAuthToken } from '@/lib/mcp/oauth-repository';
+import { mcpResourceUrl, pkceChallenge } from '@/lib/mcp/oauth';
+import type { TenantPrincipal } from '@/lib/types';
 
 const suite = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
 suite('verified onboarding through the real hosted MCP transport', () => {

@@ -2,10 +2,10 @@
 
 import { useState } from 'react';
 import { PiArrowUpRight } from 'react-icons/pi';
-import { CopyButton } from '@/components/copy-button';
-import { InfoTooltip } from '@/components/info-tooltip';
-import { FilterButtons } from '@/components/list-controls';
-import { adportToolSearchConfig } from '@/lib/mcp-tool-search-config';
+import { CopyButton } from '@/components/ui/copy-button';
+import { InfoTooltip } from '@/components/ui/info-tooltip';
+import { FilterButtons } from '@/components/ui/list-controls';
+import { adportToolSearchConfig } from '@/lib/mcp/tool-search-config';
 
 const endpoints = [
   { label: 'MCP server', path: '/mcp' },

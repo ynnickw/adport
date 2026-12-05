@@ -5,8 +5,14 @@ The repository separates reusable packages from the hosted application. The adpo
 ```text
 apps/cloud/                  hosted dashboard, REST, OAuth and remote MCP
   app/                       Next.js routes
-  components/                shared application UI
-  lib/                       server and client support modules
+  components/                React components, grouped by domain
+    ui/                      shared primitives: dialogs, selects, tables, feedback
+    billing/ organizations/ connections/ assistants/ dashboard/ ...
+  lib/                       application logic, grouped by domain
+    auth/ billing/ organizations/ connections/ assistants/ mcp/
+    runtime/ media/ dashboard/ product-analytics/ support/
+    supabase/ email/         Supabase clients and email layout
+    db.ts env.ts http.ts ... cross-cutting infrastructure, repository and shared types
   scripts/                   application-specific maintenance commands
   test/                      unit and opt-in integration tests
 packages/
@@ -29,6 +35,8 @@ artifacts/                   ignored generated screenshots and icon exports
 ```
 
 User-facing cross-provider guides remain at the top of `docs/`: provider connections, reporting semantics, write safety and creative media. Provider-specific guides, including campaign setup, live in `docs/providers/`. `docs/README.md` is the navigation entry point. Maintainer-only instructions belong under `docs/maintainers/`; dated observations belong in the relevant archive rather than current setup guides.
+
+In `apps/cloud`, put new modules in the domain folder that owns them and new controls in the matching `components/` folder. Modules that read the database, secrets or provider credentials import `server-only`. When a domain needs both a client-safe module and a server-only one with the same name, the server half takes a `.server.ts` suffix, for example `lib/organizations/member-profiles.ts` and `member-profiles.server.ts`.
 
 ## What belongs in Git
 

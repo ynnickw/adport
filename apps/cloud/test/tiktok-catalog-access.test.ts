@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { catalogGrant, requireCatalogAccess } from '@adport/provider-tiktok';
-import { PostgresTikTokCatalogAccessStore } from '@/lib/cloud/tiktok-catalog-access';
+import { PostgresTikTokCatalogAccessStore } from '@/lib/connections/platforms/tiktok-catalog-access';
 const mocks = vi.hoisted(() => ({ sql: vi.fn(), begin: vi.fn() }));
 vi.mock('@/lib/db', () => ({ db: () => Object.assign(mocks.sql, { begin: mocks.begin }) }));
 const scope = { accountId: '123', businessId: '456', resourceId: '789', kind: 'catalog' as const }, principal = { organizationId: 'b310e750-d001-4427-8184-09bd05920e01', userId: 'owner', role: 'owner' as const, scopes: ['tools:read', 'tools:write', 'connections:manage'] };

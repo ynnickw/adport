@@ -3,9 +3,9 @@ import { beforeEach, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   session: vi.fn(), connected: vi.fn(), create: vi.fn(), save: vi.fn(), revoke: vi.fn(),
 }));
-vi.mock('@/lib/cloud/auth', () => ({ sessionPrincipal: mocks.session }));
-vi.mock('@/lib/cloud/repository', () => ({ createApiKey: mocks.create, revokeApiKey: mocks.revoke }));
-vi.mock('@/lib/cloud/tool-catalog', () => ({ connectedCatalogProviders: mocks.connected, saveToolSelection: mocks.save }));
+vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.session }));
+vi.mock('@/lib/repository', () => ({ createApiKey: mocks.create, revokeApiKey: mocks.revoke }));
+vi.mock('@/lib/assistants/tool-catalog', () => ({ connectedCatalogProviders: mocks.connected, saveToolSelection: mocks.save }));
 import { POST } from '@/app/api/api-keys/route';
 
 const project = '11111111-1111-4111-8111-111111111111';

@@ -1,13 +1,13 @@
 import { policySchema } from '@adport/core';
 import { PiShieldCheck } from 'react-icons/pi';
-import { DashboardLink as Link } from '@/components/dashboard-navigation';
-import { DashboardPageHeader } from '@/components/ui';
-import { InfoTooltip } from '@/components/info-tooltip';
-import { canAdminister, requireDashboardTenant } from '@/lib/cloud/dashboard';
-import { getOrganizationEntitlement } from '@/lib/cloud/plans';
-import { listOrganizationAdAccounts } from '@/lib/cloud/repository';
+import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
+import { DashboardPageHeader } from '@/components/ui/ui';
+import { InfoTooltip } from '@/components/ui/info-tooltip';
+import { canAdminister, requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
+import { getOrganizationEntitlement } from '@/lib/billing/plans';
+import { listOrganizationAdAccounts } from '@/lib/repository';
 import { db } from '@/lib/db';
-import { safeDashboardReturnPath } from '@/lib/return-path';
+import { safeDashboardReturnPath } from '@/lib/auth/return-path';
 import { PolicyForm } from './policy-form';
 
 export const metadata = { title: 'Policies' };

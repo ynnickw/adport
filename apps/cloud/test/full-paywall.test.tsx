@@ -1,12 +1,12 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
-import { PlanLimitModal } from '@/components/plan-limit-modal';
-import { UpgradeProvider } from '@/components/upgrade-context';
-import type { BillingOptions } from '@/lib/cloud/billing-options';
+import { PlanLimitModal } from '@/components/billing/plan-limit-modal';
+import { UpgradeProvider } from '@/components/billing/upgrade-context';
+import type { BillingOptions } from '@/lib/billing/billing-options';
 
 const mocks = vi.hoisted(() => ({ checkout: vi.fn(), portal: vi.fn(), forms: vi.fn() }));
-vi.mock('@/components/dialog', () => ({ Dialog: ({ title, children, portal }: { title: string; children: ReactNode; portal: boolean }) => <section role="dialog" aria-label={title} data-portal={portal}>{children}</section> }));
+vi.mock('@/components/ui/dialog', () => ({ Dialog: ({ title, children, portal }: { title: string; children: ReactNode; portal: boolean }) => <section role="dialog" aria-label={title} data-portal={portal}>{children}</section> }));
 vi.mock('@/app/dashboard/billing/actions', () => ({ startProjectSubscriptionForm: mocks.checkout, changeProjectSubscriptionForm: mocks.portal }));
 vi.mock('@/app/dashboard/billing/billing-form', () => ({ BillingForm: (props: { label: string }) => { mocks.forms(props); return <button>{props.label}</button>; } }));
 

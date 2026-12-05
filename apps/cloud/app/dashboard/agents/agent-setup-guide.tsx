@@ -1,14 +1,14 @@
 'use client';
 
 import { PiArrowUpRight, PiCheck } from 'react-icons/pi';
-import { Button, Disclosure } from '@/components/controls';
-import { CopyButton } from '@/components/copy-button';
+import { Button, Disclosure } from '@/components/ui/controls';
+import { CopyButton } from '@/components/ui/copy-button';
 import { useState } from 'react';
 import { SiClaude, SiCursor, SiModelcontextprotocol } from 'react-icons/si';
-import { matchesAssistant } from '@/lib/assistant-client';
+import { matchesAssistant } from '@/lib/assistants/assistant-client';
 
-import { AGENT_SETUPS, cursorInstallUrl, type AgentSetup } from '@/lib/agent-setups.mjs';
-export { AGENT_SETUPS, cursorInstallUrl } from '@/lib/agent-setups.mjs';
+import { AGENT_SETUPS, cursorInstallUrl, type AgentSetup } from '@/lib/assistants/agent-setups.mjs';
+export { AGENT_SETUPS, cursorInstallUrl } from '@/lib/assistants/agent-setups.mjs';
 
 export const STARTER_PROMPTS = [
   { label: 'Performance', text: 'Use Adport to summarize my ad performance over the last 7 days. Show spend, conversions, and the biggest change to investigate. Do not make any changes.' },

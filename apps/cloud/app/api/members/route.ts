@@ -1,13 +1,13 @@
 import { z } from 'zod';
-import { sessionPrincipal } from '@/lib/cloud/auth';
+import { sessionPrincipal } from '@/lib/auth/principal';
 import {
   changeOrganizationMemberRole,
   listOrganizationMembers,
   removeOrganizationMember,
-} from '@/lib/cloud/tenant-admin';
+} from '@/lib/organizations/tenant-admin';
 import { apiError, HttpError, noStoreJson } from '@/lib/http';
-import { sendMemberInvitation } from '@/lib/cloud/member-invitations';
-import { enforceRateLimit } from '@/lib/cloud/repository';
+import { sendMemberInvitation } from '@/lib/organizations/member-invitations';
+import { enforceRateLimit } from '@/lib/repository';
 import { env } from '@/lib/env';
 
 const roleSchema = z.enum(['admin', 'member', 'viewer']);

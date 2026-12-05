@@ -1,5 +1,5 @@
-import { AuthFrame } from '@/components/ui';
-import { BrandLockup } from '@/components/logos';
+import { AuthFrame } from '@/components/ui/ui';
+import { BrandLockup } from '@/components/connections/logos';
 import { InviteAcceptance } from './invite-acceptance';
 import { PendingInvitation } from './pending-invitation';
 

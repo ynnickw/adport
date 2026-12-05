@@ -1,9 +1,9 @@
 'use server';
 
 import { selectProjectAction, type WorkspaceActionState } from '@/app/dashboard/projects/actions';
-import { acceptMemberInvitation, previewMemberInvitation } from '@/lib/cloud/member-invitations';
-import { PlanLimitError } from '@/lib/cloud/plan-limit';
-import { enforceRateLimit } from '@/lib/cloud/repository';
+import { acceptMemberInvitation, previewMemberInvitation } from '@/lib/organizations/member-invitations';
+import { PlanLimitError } from '@/lib/billing/plan-limit';
+import { enforceRateLimit } from '@/lib/repository';
 import { HttpError } from '@/lib/http';
 import { createClient } from '@/lib/supabase/server';
 

@@ -3,10 +3,10 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db, closeDbForTests } from '@/lib/db';
 import { resetEnvForTests } from '@/lib/env';
-import { getAccountSelection, getConnectionRevision, saveAccountSelection, stageAccountSelection } from '@/lib/cloud/account-selection';
-import { listConnections, listOrganizationAdAccounts, loadEnabledAccountIds, loadProviderCredentials, removeProviderConnection, removeUnactivatedProviderConnection, setOrganizationAdAccountEnabled, upsertProviderConnection } from '@/lib/cloud/repository';
-import type { TenantPrincipal } from '@/lib/cloud/types';
-import { createProject } from '@/lib/cloud/workspaces';
+import { getAccountSelection, getConnectionRevision, saveAccountSelection, stageAccountSelection } from '@/lib/connections/account-selection';
+import { listConnections, listOrganizationAdAccounts, loadEnabledAccountIds, loadProviderCredentials, removeProviderConnection, removeUnactivatedProviderConnection, setOrganizationAdAccountEnabled, upsertProviderConnection } from '@/lib/repository';
+import type { TenantPrincipal } from '@/lib/types';
+import { createProject } from '@/lib/organizations/workspaces';
 
 const databaseUrl = process.env.ADPORT_SELECTION_TEST_DATABASE_URL;
 const suite = databaseUrl ? describe : describe.skip;

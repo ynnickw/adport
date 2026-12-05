@@ -1,4 +1,4 @@
-import { processStripeEvent, stripeClient } from '@/lib/cloud/billing';
+import { processStripeEvent, stripeClient } from '@/lib/billing/billing';
 import { env } from '@/lib/env';
 import { isSelfManaged } from '@/lib/deployment';
 import type Stripe from 'stripe';

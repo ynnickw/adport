@@ -21,22 +21,22 @@ import {
   upsertProviderConnection,
   createOAuthTransaction,
   consumeOAuthTransaction,
-} from '@/lib/cloud/repository';
-import { createTenantRuntime } from '@/lib/cloud/runtime';
-import { processStripeEvent, stripeClient } from '@/lib/cloud/billing';
-import { getOnboardingState, updateOnboardingState } from '@/lib/cloud/onboarding';
-import { createFeedbackMessage } from '@/lib/cloud/support';
+} from '@/lib/repository';
+import { createTenantRuntime } from '@/lib/runtime/runtime';
+import { processStripeEvent, stripeClient } from '@/lib/billing/billing';
+import { getOnboardingState, updateOnboardingState } from '@/lib/organizations/onboarding';
+import { createFeedbackMessage } from '@/lib/support/support';
 import { resetEnvForTests } from '@/lib/env';
 import {
   changeOrganizationMemberRole,
   listOrganizationMembers,
   removeOrganizationMember,
   updateOrganizationSettings,
-} from '@/lib/cloud/tenant-admin';
-import { acceptMemberInvitation, sendMemberInvitation } from '@/lib/cloud/member-invitations';
+} from '@/lib/organizations/tenant-admin';
+import { acceptMemberInvitation, sendMemberInvitation } from '@/lib/organizations/member-invitations';
 
 const deliverInvitation = vi.hoisted(() => vi.fn(async (_email: string, _token: string, userId: string | null) => userId!));
-vi.mock('@/lib/cloud/invitation-email', () => ({ sendMemberInvitationEmail: deliverInvitation }));
+vi.mock('@/lib/organizations/invitation-email', () => ({ sendMemberInvitationEmail: deliverInvitation }));
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!;

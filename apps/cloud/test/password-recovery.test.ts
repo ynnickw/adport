@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { passwordRecoveryTokens } from '@/lib/password-recovery';
+import { passwordRecoveryTokens } from '@/lib/auth/password-recovery';
 
 const mocks = vi.hoisted(() => ({ reset: vi.fn(), exchange: vi.fn() }));
 vi.mock('@/lib/env', () => ({ env: () => ({ ADPORT_CLOUD_BASE_URL: 'https://app.adport.dev' }) }));

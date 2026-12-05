@@ -337,7 +337,7 @@ describe('shipped MCP iframe', () => {
   it('uses the official Snapchat Ghost paths rather than an initials fallback', () => {
     const ui = widget();
     ui.render('accounts', { accounts: [{ id: 'demo', name: 'Snapchat demo', provider: 'snapchat', status: 'PENDING' }] });
-    const official = readFileSync(new URL('../../../apps/cloud/components/snapchat-logo.tsx', import.meta.url), 'utf8');
+    const official = readFileSync(new URL('../../../apps/cloud/components/connections/snapchat-logo.tsx', import.meta.url), 'utf8');
     const paths = [...official.matchAll(/d="([^"]+)"/g)].map(match => match[1]!);
     expect(paths).toHaveLength(2);
     for (const path of paths) expect(ui.app.innerHTML).toContain(path);

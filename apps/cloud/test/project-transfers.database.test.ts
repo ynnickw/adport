@@ -2,13 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closeDbForTests, db } from '@/lib/db';
-import { mcpResourceUrl, pkceChallenge } from '@/lib/mcp-oauth';
-import { stageAccountSelection } from '@/lib/cloud/account-selection';
-import { authenticateMcpOAuthAccessToken, createMcpAuthorizationCode, exchangeMcpAuthorizationCode, exchangeMcpRefreshToken, listMcpProjects, registerMcpOAuthClient } from '@/lib/cloud/mcp-oauth-repository';
-import { getOrganizationEntitlement } from '@/lib/cloud/plans';
-import { transferProject } from '@/lib/cloud/project-transfers';
-import { authenticateApiKey, createApiKey, loadEnabledAccountIds, loadGoogleCredential, resolveMembership, upsertGoogleConnection, upsertProviderConnection } from '@/lib/cloud/repository';
-import { changeDefaultProject, createOrganization, createProject, saveOrganizationMember, updateProject } from '@/lib/cloud/workspaces';
+import { mcpResourceUrl, pkceChallenge } from '@/lib/mcp/oauth';
+import { stageAccountSelection } from '@/lib/connections/account-selection';
+import { authenticateMcpOAuthAccessToken, createMcpAuthorizationCode, exchangeMcpAuthorizationCode, exchangeMcpRefreshToken, listMcpProjects, registerMcpOAuthClient } from '@/lib/mcp/oauth-repository';
+import { getOrganizationEntitlement } from '@/lib/billing/plans';
+import { transferProject } from '@/lib/organizations/project-transfers';
+import { authenticateApiKey, createApiKey, loadEnabledAccountIds, loadGoogleCredential, resolveMembership, upsertGoogleConnection, upsertProviderConnection } from '@/lib/repository';
+import { changeDefaultProject, createOrganization, createProject, saveOrganizationMember, updateProject } from '@/lib/organizations/workspaces';
 
 const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
 

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_POLICY } from '@adport/core';
-import { createTenantRuntime } from '@/lib/cloud/runtime';
-vi.mock('@/lib/cloud/repository', () => {
+import { createTenantRuntime } from '@/lib/runtime/runtime';
+vi.mock('@/lib/repository', () => {
   const repository = {
     getOrganizationPolicy: async () => DEFAULT_POLICY,
     listOrganizationAdAccounts: async () => [{ provider: 'openai', accountId: 'adacct_123', name: 'Selected advertiser', enabled: true }],

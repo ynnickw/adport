@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GA4_SCOPES, GSC_SCOPES } from '@adport/core';
-import { oauthAdapter, oauthAvailability } from '@/lib/cloud/provider-oauth';
+import { oauthAdapter, oauthAvailability } from '@/lib/connections/provider-oauth';
 import { resetEnvForTests } from '@/lib/env';
-import { providerAccountsPath, usesAdAccountSlot } from '@/lib/cloud/providers';
+import { providerAccountsPath, usesAdAccountSlot } from '@/lib/connections/providers';
 
 beforeEach(() => {
   vi.stubEnv('GOOGLE_ADS_CLIENT_ID', 'ads-client.apps.googleusercontent.com');

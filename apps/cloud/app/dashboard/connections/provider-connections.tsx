@@ -1,22 +1,22 @@
 'use client';
 
-import { Button } from '@/components/controls';
-import { ActionPopover } from '@/components/action-popover';
-import { Notice } from '@/components/feedback';
-import { useToast } from '@/components/toast';
+import { Button } from '@/components/ui/controls';
+import { ActionPopover } from '@/components/ui/action-popover';
+import { Notice } from '@/components/ui/feedback';
+import { useToast } from '@/components/ui/toast';
 
-import { DashboardLink as Link } from '@/components/dashboard-navigation';
-import { accountSelectionPath, pendingSelectionPath } from '@/lib/account-selection-path';
+import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
+import { accountSelectionPath, pendingSelectionPath } from '@/lib/connections/account-selection-path';
 import { useRouter } from 'next/navigation';
 import { Fragment, useState } from 'react';
-import { Provider, formatDate } from '@/components/ui';
-import { providerLabel, providerAccountsPath, providerResourceName, usesAdAccountSlot } from '@/lib/cloud/providers';
-import { acceptsProviderCredential, type CloudProvider } from '@/lib/cloud/types';
+import { Provider, formatDate } from '@/components/ui/ui';
+import { providerLabel, providerAccountsPath, providerResourceName, usesAdAccountSlot } from '@/lib/connections/providers';
+import { acceptsProviderCredential, type CloudProvider } from '@/lib/types';
 import { CredentialConnectButton } from './credential-connect-button';
 import { PostHogConnectButton } from './posthog-connect-button';
-import { OAuthPopupLink } from '@/components/oauth-popup-link';
-import { useConfirm } from '@/components/use-confirm';
-import { InfoTooltip } from '@/components/info-tooltip';
+import { OAuthPopupLink } from '@/components/connections/oauth-popup-link';
+import { useConfirm } from '@/components/ui/use-confirm';
+import { InfoTooltip } from '@/components/ui/info-tooltip';
 
 export interface ConnectionView {
   provider: string;

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { mediaCoverSource, mediaCoverUrl } from '@/lib/cloud/media-cover';
+import { mediaCoverSource, mediaCoverUrl } from '@/lib/media/media-cover';
 import { GET } from '@/app/api/media/cover/route';
-import { pdfCover } from '@/lib/cloud/pdf-cover';
+import { pdfCover } from '@/lib/media/pdf-cover';
 import sharp from 'sharp';
 import { existsSync } from 'node:fs';
 

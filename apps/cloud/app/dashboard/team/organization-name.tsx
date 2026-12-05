@@ -1,8 +1,8 @@
 'use client';
 
-import { SuccessToast } from '@/components/toast';
+import { SuccessToast } from '@/components/ui/toast';
 
-import { Button, Input } from '@/components/controls';
+import { Button, Input } from '@/components/ui/controls';
 
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';

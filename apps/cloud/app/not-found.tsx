@@ -1,6 +1,6 @@
 import Link from 'next/link';
-import { BrandLockup } from '@/components/logos';
-import { AuthFrame } from '@/components/ui';
+import { BrandLockup } from '@/components/connections/logos';
+import { AuthFrame } from '@/components/ui/ui';
 
 export default function NotFound() {
   return (

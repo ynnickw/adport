@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { db, closeDbForTests } from '@/lib/db';
-import { resolveMembership } from '@/lib/cloud/repository';
-import { createProject } from '@/lib/cloud/workspaces';
-import { analyticsPreference, setAnalyticsPreference, deliverProductEvent } from '@/lib/cloud/product-analytics';
+import { resolveMembership } from '@/lib/repository';
+import { createProject } from '@/lib/organizations/workspaces';
+import { analyticsPreference, setAnalyticsPreference, deliverProductEvent } from '@/lib/product-analytics/product-analytics';
 
 const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
 const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });

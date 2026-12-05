@@ -2,11 +2,11 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { Button, Input } from '@/components/controls';
-import { ProfileAvatar } from '@/components/profile-identity';
-import { useToast } from '@/components/toast';
-import { IMAGE_UPLOAD_ACCEPT } from '@/lib/image-upload';
-import { MAX_PROFILE_PHOTO_BYTES } from '@/lib/member-profiles';
+import { Button, Input } from '@/components/ui/controls';
+import { ProfileAvatar } from '@/components/organizations/profile-identity';
+import { useToast } from '@/components/ui/toast';
+import { IMAGE_UPLOAD_ACCEPT } from '@/lib/media/image-upload';
+import { MAX_PROFILE_PHOTO_BYTES } from '@/lib/organizations/member-profiles';
 
 interface Profile { displayName: string; avatarUrl: string | null }
 type PhotoDraft = { action: 'keep' | 'remove' } | { action: 'replace'; file: File; preview?: string };

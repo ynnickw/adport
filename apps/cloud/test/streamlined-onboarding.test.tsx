@@ -2,15 +2,15 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { OnboardingFlow } from '@/app/onboarding/onboarding-flow';
-import type { AssistantConnectionStatus } from '@/lib/cloud/assistant-connection';
+import type { AssistantConnectionStatus } from '@/lib/assistants/assistant-connection';
 import type { OAuthProviderView } from '@/app/dashboard/connections/provider-connections';
 
 const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
 const saveNames = vi.hoisted(() => vi.fn(async (_state: unknown, _form: FormData) => ({ success: 'Workspace names saved.' })));
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
 vi.mock('@/app/onboarding/actions', () => ({ saveWorkspaceNamesAction: saveNames }));
-vi.mock('@/components/support-widget', () => ({ SupportLauncher: () => null }));
-vi.mock('@/components/assistant-connect', () => ({ AssistantConnect: ({ onStatusChange }: { onStatusChange(status: AssistantConnectionStatus): void }) =>
+vi.mock('@/components/support/support-widget', () => ({ SupportLauncher: () => null }));
+vi.mock('@/components/assistants/assistant-connect', () => ({ AssistantConnect: ({ onStatusChange }: { onStatusChange(status: AssistantConnectionStatus): void }) =>
   <button onClick={() => onStatusChange({ authorized: true, verified: true, hasAccounts: true, clientName: 'Fixture' })}>Simulate verified read</button>,
 }));
 const providers: OAuthProviderView[] = (['google', 'meta', 'apple', 'microsoft', 'linkedin', 'tiktok'] as const).map(id => ({ id, available: true }));

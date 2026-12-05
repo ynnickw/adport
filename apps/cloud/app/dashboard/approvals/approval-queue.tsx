@@ -1,8 +1,8 @@
-import { Empty, DashboardPageHeader, Provider, formatDate, formatMoney } from '@/components/ui';
-import { DashboardLink as Link } from '@/components/dashboard-navigation';
-import { providerLabel } from '@/components/logos';
-import type { PendingOperationRow } from '@/lib/cloud/repository';
-import { Disclosure } from '@/components/controls';
+import { Empty, DashboardPageHeader, Provider, formatDate, formatMoney } from '@/components/ui/ui';
+import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
+import { providerLabel } from '@/components/connections/logos';
+import type { PendingOperationRow } from '@/lib/repository';
+import { Disclosure } from '@/components/ui/controls';
 import { ApproveButton } from './approve-button';
 
 // Previews live for minutes, so the remaining time is what a reviewer needs; the exact time sits in the tooltip.

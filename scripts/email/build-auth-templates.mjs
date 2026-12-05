@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { renderEmail } from '../../apps/cloud/lib/email/layout.ts';
-import { pendingInvitationRedirectUrl } from '../../apps/cloud/lib/invitations.ts';
+import { pendingInvitationRedirectUrl } from '../../apps/cloud/lib/organizations/invitations.ts';
 
 const configPath = new URL('../../supabase/config.toml', import.meta.url);
 const config = readFileSync(configPath, 'utf8');

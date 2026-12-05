@@ -4,9 +4,9 @@ import { DEFAULT_POLICY } from '@adport/core';
 
 const mocks = vi.hoisted(() => ({ call: vi.fn(), session: vi.fn(), scope: vi.fn(), rate: vi.fn(), get: vi.fn(), list: vi.fn(), directBegin: vi.fn(), directFinalize: vi.fn() }));
 vi.mock('@adport/core', async original => ({ ...await original<typeof import('@adport/core')>(), createContext: async () => ({ registry: { call: mocks.call }, ctx: {} }) }));
-vi.mock('@/lib/cloud/auth', () => ({ sessionPrincipal: mocks.session, requireScope: mocks.scope }));
-vi.mock('@/lib/cloud/repository', () => ({ enforceRateLimit: mocks.rate, getOrganizationPolicy: async () => DEFAULT_POLICY, PostgresPendingStore: class {}, PostgresAuditStore: class {} }));
-vi.mock('@/lib/cloud/media', async original => ({ ...await original<typeof import('@/lib/cloud/media')>(), ProjectMediaLibrary: class { get = mocks.get; list = mocks.list; beginUpload = mocks.directBegin; finalize = mocks.directFinalize; } }));
+vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.session, requireScope: mocks.scope }));
+vi.mock('@/lib/repository', () => ({ enforceRateLimit: mocks.rate, getOrganizationPolicy: async () => DEFAULT_POLICY, PostgresPendingStore: class {}, PostgresAuditStore: class {} }));
+vi.mock('@/lib/media/media', async original => ({ ...await original<typeof import('@/lib/media/media')>(), ProjectMediaLibrary: class { get = mocks.get; list = mocks.list; beginUpload = mocks.directBegin; finalize = mocks.directFinalize; } }));
 vi.mock('@/lib/env', () => ({ env: () => ({ ADPORT_CLOUD_BASE_URL: 'https://app.adport.test' }) }));
 const projectId = '11111111-1111-4111-8111-111111111111', mediaId = '22222222-2222-4222-8222-222222222222', sha256 = 'a'.repeat(64);
 const metadata = { name: 'qa.png', content_type: 'image/png', byte_length: 100, sha256 };

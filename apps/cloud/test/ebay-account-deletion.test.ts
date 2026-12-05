@@ -29,10 +29,10 @@ const repository = vi.hoisted(() => ({
   recordAudit: vi.fn(async () => {}),
   removeProviderConnection: vi.fn(async () => true),
 }));
-vi.mock('@/lib/cloud/repository', () => repository);
+vi.mock('@/lib/repository', () => repository);
 
 import { GET, POST } from '@/app/api/ebay/account-deletion/route';
-import { ebayChallengeResponse, ebayUserDigest, resetEbayNotificationCacheForTests } from '@/lib/cloud/ebay-account-deletion';
+import { ebayChallengeResponse, ebayUserDigest, resetEbayNotificationCacheForTests } from '@/lib/connections/platforms/ebay-account-deletion';
 import { resetEnvForTests } from '@/lib/env';
 
 // Wire shapes verified 2026-12 against https://developer.ebay.com/marketplace-account-deletion (challenge, notice

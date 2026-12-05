@@ -1,19 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET as start } from '@/app/api/oauth/[provider]/start/route';
 import { GET as callback } from '@/app/api/oauth/[provider]/callback/route';
-import { OAUTH_PROVIDERS } from '@/lib/cloud/types';
-import { popupReturnPath } from '@/lib/oauth-popup';
+import { OAUTH_PROVIDERS } from '@/lib/types';
+import { popupReturnPath } from '@/lib/connections/oauth-popup';
 import { resetEnvForTests } from '@/lib/env';
 import { PINTEREST_PIN_SCOPES, PINTEREST_SECRET_PIN_SCOPES, pinterestAuthorizationScopes } from '@adport/provider-pinterest';
 
 const mocks = vi.hoisted(() => ({ session: vi.fn(), create: vi.fn(), consume: vi.fn(), exchange: vi.fn(), stage: vi.fn(), list: vi.fn(), adapter: vi.fn() }));
-vi.mock('@/lib/cloud/auth', () => ({ sessionPrincipal: mocks.session }));
-vi.mock('@/lib/cloud/provider-rollout', () => ({ providerAllowedForOrganization: () => true }));
-vi.mock('@/lib/cloud/provider-oauth', () => ({ oauthAdapter: mocks.adapter }));
-vi.mock('@/lib/cloud/account-selection', () => ({ stageAccountSelection: mocks.stage, getConnectionRevision: async () => undefined }));
-vi.mock('@/lib/cloud/repository', () => ({ createOAuthTransaction: mocks.create, consumeOAuthTransaction: mocks.consume,
+vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.session }));
+vi.mock('@/lib/connections/provider-rollout', () => ({ providerAllowedForOrganization: () => true }));
+vi.mock('@/lib/connections/provider-oauth', () => ({ oauthAdapter: mocks.adapter }));
+vi.mock('@/lib/connections/account-selection', () => ({ stageAccountSelection: mocks.stage, getConnectionRevision: async () => undefined }));
+vi.mock('@/lib/repository', () => ({ createOAuthTransaction: mocks.create, consumeOAuthTransaction: mocks.consume,
   recordAudit: vi.fn() }));
-vi.mock('@/lib/cloud/runtime', () => ({ discoverProviderAccounts: async (_principal: unknown, _provider: unknown, credential: unknown) => ({ accounts: await mocks.list(), credential }) }));
+vi.mock('@/lib/runtime/runtime', () => ({ discoverProviderAccounts: async (_principal: unknown, _provider: unknown, credential: unknown) => ({ accounts: await mocks.list(), credential }) }));
 const id = '11111111-1111-4111-8111-111111111111';
 beforeEach(() => {
   vi.resetAllMocks(); vi.stubEnv('ADPORT_CLOUD_BASE_URL', 'https://app.adport.test'); resetEnvForTests();

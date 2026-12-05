@@ -4,11 +4,11 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import type { WorkspaceActionState } from '@/app/dashboard/projects/actions';
-import { requireDashboardTenant } from '@/lib/cloud/dashboard';
-import { enforceRateLimit } from '@/lib/cloud/repository';
-import { saveSetupWorkspaceNames } from '@/lib/cloud/workspaces';
+import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
+import { enforceRateLimit } from '@/lib/repository';
+import { saveSetupWorkspaceNames } from '@/lib/organizations/workspaces';
 import { HttpError } from '@/lib/http';
-import { safeDashboardReturnPath } from '@/lib/return-path';
+import { safeDashboardReturnPath } from '@/lib/auth/return-path';
 
 const name = z.string().trim().min(1).max(120);
 const names = z.object({ projectId: z.uuid(), organizationName: name, projectName: name });

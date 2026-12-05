@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accountStatusPresentation } from '@/lib/cloud/account-status';
+import { accountStatusPresentation } from '@/lib/connections/account-status';
 
 describe('accountStatusPresentation', () => {
   it('renders provider sentinel values as unavailable and neutral', () => {

@@ -1,19 +1,19 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { PLANS } from '@/lib/cloud/plans';
+import { PLANS } from '@/lib/billing/plans';
 
 const mocks = vi.hoisted(() => ({ tenant: vi.fn(), entitlement: vi.fn(), pricing: vi.fn() }));
-vi.mock('@/lib/cloud/dashboard', () => ({ requireDashboardTenant: mocks.tenant }));
-vi.mock('@/lib/cloud/plans', async original => ({ ...await original<typeof import('@/lib/cloud/plans')>(), getOrganizationEntitlement: mocks.entitlement }));
-vi.mock('@/lib/cloud/usage', () => ({ getOrganizationUsage: async () => ({ activeAccounts: 3, editingMembers: 1 }) }));
-vi.mock('@/lib/cloud/workspaces', () => ({ listOrganizationProjects: async () => [] }));
-vi.mock('@/lib/cloud/billing', () => ({ billingConfigured: () => true, billingPlanConfigured: () => true }));
+vi.mock('@/lib/auth/dashboard-tenant', () => ({ requireDashboardTenant: mocks.tenant }));
+vi.mock('@/lib/billing/plans', async original => ({ ...await original<typeof import('@/lib/billing/plans')>(), getOrganizationEntitlement: mocks.entitlement }));
+vi.mock('@/lib/billing/usage', () => ({ getOrganizationUsage: async () => ({ activeAccounts: 3, editingMembers: 1 }) }));
+vi.mock('@/lib/organizations/workspaces', () => ({ listOrganizationProjects: async () => [] }));
+vi.mock('@/lib/billing/billing', () => ({ billingConfigured: () => true, billingPlanConfigured: () => true }));
 vi.mock('@/app/dashboard/billing/actions', () => ({ startProjectSubscriptionForm: () => undefined, openProjectBillingPortalForm: () => undefined, changeProjectSubscriptionForm: () => undefined }));
 vi.mock('@/app/dashboard/projects/actions', () => ({ selectProjectAction: () => undefined }));
 vi.mock('@/app/dashboard/billing/billing-form', () => ({ BillingForm: ({ label }: { label: string }) => <button>{label}</button> }));
-vi.mock('@/components/plan-usage', () => ({ PlanUsage: () => <div>Plan usage</div> }));
-vi.mock('@/components/dashboard-pricing', async original => {
-  const { DashboardPricing } = await original<typeof import('@/components/dashboard-pricing')>();
+vi.mock('@/components/billing/plan-usage', () => ({ PlanUsage: () => <div>Plan usage</div> }));
+vi.mock('@/components/billing/dashboard-pricing', async original => {
+  const { DashboardPricing } = await original<typeof import('@/components/billing/dashboard-pricing')>();
   return { DashboardPricing: (props: React.ComponentProps<typeof DashboardPricing>) => { mocks.pricing(props); return <DashboardPricing {...props} />; } };
 });
 import BillingPage from '@/app/dashboard/billing/page';

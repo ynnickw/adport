@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { notifySupportMessage, notifyWebsiteSupportMessage } from '@/lib/cloud/support';
+import { notifySupportMessage, notifyWebsiteSupportMessage } from '@/lib/support/support';
 import { resetEnvForTests } from '@/lib/env';
 
 afterEach(() => {

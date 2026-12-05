@@ -1,9 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { gravityOAuth, gravityClientMetadata, refreshGravity } from '@/lib/cloud/gravity-oauth';
+import { gravityOAuth, gravityClientMetadata, refreshGravity } from '@/lib/connections/platforms/gravity-oauth';
 import { GET } from '@/app/oauth/clients/gravity/route';
 
 const { wire, account } = vi.hoisted(() => ({ wire: vi.fn(), account: vi.fn() }));
-vi.mock('@/lib/cloud/gravity-mcp', () => ({ GRAVITY_RESOURCE: 'https://platform.trygravity.ai/mcp',
+vi.mock('@/lib/connections/platforms/gravity-mcp', () => ({ GRAVITY_RESOURCE: 'https://platform.trygravity.ai/mcp',
   GravityMcpTransport: class { get = account; } }));
 afterEach(() => { vi.unstubAllGlobals(); vi.resetAllMocks(); });
 const token = (scope?: string) => Response.json({ access_token: 'access', refresh_token: 'rotated', expires_in: 3600, token_type: 'Bearer', scope });

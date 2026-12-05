@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { policySchema } from '@adport/core';
-import { sessionPrincipal } from '@/lib/cloud/auth';
-import { renameOrganization, updateOrganizationSettings } from '@/lib/cloud/tenant-admin';
+import { sessionPrincipal } from '@/lib/auth/principal';
+import { renameOrganization, updateOrganizationSettings } from '@/lib/organizations/tenant-admin';
 import { apiError, noStoreJson } from '@/lib/http';
 
 const inputSchema = z

@@ -3,11 +3,11 @@
 import { useId, useState } from 'react';
 import { PiCheckCircleFill, PiArrowSquareOut, PiArrowsLeftRight } from 'react-icons/pi';
 import { AgentIdentityLogo } from '@/app/dashboard/agents/agent-setup-guide';
-import { BrandLockup } from '@/components/logos';
-import { Button, Checkbox } from '@/components/controls';
-import { InfoTooltip } from '@/components/info-tooltip';
-import { Select } from '@/components/select';
-import { ToolCatalogFields } from '@/components/tool-catalog-fields';
+import { BrandLockup } from '@/components/connections/logos';
+import { Button, Checkbox } from '@/components/ui/controls';
+import { InfoTooltip } from '@/components/ui/info-tooltip';
+import { Select } from '@/components/ui/select';
+import { ToolCatalogFields } from '@/components/assistants/tool-catalog-fields';
 import type { ToolProvider } from '@adport/core/tool-catalog';
 
 export interface ConsentProject { id: string; name: string; organizationId: string; organizationName: string; providers?: ToolProvider[] }

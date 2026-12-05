@@ -1,13 +1,13 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConsentView } from '@/app/oauth/authorize/consent-view';
-import { mcpResourceUrl } from '@/lib/mcp-oauth';
+import { mcpResourceUrl } from '@/lib/mcp/oauth';
 
 const mocks = vi.hoisted(() => ({ session: vi.fn(), projects: vi.fn(), client: vi.fn(), code: vi.fn() }));
-vi.mock('@/lib/cloud/auth', () => ({ sessionPrincipal: mocks.session }));
-vi.mock('@/lib/cloud/workspaces', () => ({ listProjectAccess: mocks.projects }));
-vi.mock('@/lib/cloud/mcp-oauth-repository', () => ({ getMcpOAuthClient: mocks.client, createMcpAuthorizationCode: mocks.code }));
-vi.mock('@/lib/cloud/tool-catalog', () => ({ saveToolSelection: vi.fn() }));
+vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.session }));
+vi.mock('@/lib/organizations/workspaces', () => ({ listProjectAccess: mocks.projects }));
+vi.mock('@/lib/mcp/oauth-repository', () => ({ getMcpOAuthClient: mocks.client, createMcpAuthorizationCode: mocks.code }));
+vi.mock('@/lib/assistants/tool-catalog', () => ({ saveToolSelection: vi.fn() }));
 import { POST } from '@/app/oauth/authorize/consent/route';
 
 const company = '11111111-1111-4111-8111-111111111111';

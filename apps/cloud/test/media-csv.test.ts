@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ProjectMediaLibrary } from '@/lib/cloud/media';
+import { ProjectMediaLibrary } from '@/lib/media/media';
 
 const mocks = vi.hoisted(() => ({ query: vi.fn(), signed: vi.fn(), download: vi.fn() }));
 vi.mock('@/lib/db', () => ({ db: () => mocks.query }));

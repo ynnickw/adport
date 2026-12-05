@@ -1,7 +1,7 @@
 'use client';
 
-import { Button, Input } from '@/components/controls';
-import { Dialog } from '@/components/dialog';
+import { Button, Input } from '@/components/ui/controls';
+import { Dialog } from '@/components/ui/dialog';
 import { useState } from 'react';
 
 export function DangerZone({ organizationId, isDefaultProject = true }: { organizationId: string; isDefaultProject?: boolean }) {

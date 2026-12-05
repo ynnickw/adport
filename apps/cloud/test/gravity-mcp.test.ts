@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { createContext } from '@adport/core';
 import { GravityProvider, gravityTools } from '@adport/provider-gravity';
-import { GravityMcpTransport } from '@/lib/cloud/gravity-mcp';
+import { GravityMcpTransport } from '@/lib/connections/platforms/gravity-mcp';
 
 const f = vi.hoisted(() => ({ discover: vi.fn(), call: vi.fn(), transport: vi.fn(), close: vi.fn() }));
 vi.mock('@modelcontextprotocol/client', () => ({

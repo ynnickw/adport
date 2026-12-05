@@ -18,14 +18,14 @@ The authorization URL is generated server-side with that exact scope, offline ac
 
 ## Implementation evidence
 
-- Google OAuth (scope, PKCE, exchange, revoke): `apps/cloud/lib/cloud/google-oauth.ts`
-- Hosted OAuth broker (Google adapter alongside Meta/TikTok/Microsoft/Reddit): `apps/cloud/lib/cloud/provider-oauth.ts`
-- One-time OAuth transaction and encrypted token vault: `apps/cloud/lib/cloud/repository.ts`
+- Google OAuth (scope, PKCE, exchange, revoke): `apps/cloud/lib/connections/platforms/google-oauth.ts`
+- Hosted OAuth broker (Google adapter alongside Meta/TikTok/Microsoft/Reddit): `apps/cloud/lib/connections/provider-oauth.ts`
+- One-time OAuth transaction and encrypted token vault: `apps/cloud/lib/repository.ts`
 - Start and callback with connection verification: `apps/cloud/app/api/oauth/[provider]/start/route.ts`, `apps/cloud/app/api/oauth/[provider]/callback/route.ts` (the Google URL is `/api/oauth/google/callback`)
 - Revocation-before-deletion: `apps/cloud/app/api/connections/[provider]/route.ts`
 - In-product data-access explanation and Connect button: `apps/cloud/app/dashboard/connections/page.tsx`
 - Shared preview/apply policy path: `packages/core/src/policy/engine.ts`
-- Tenant REST/MCP runtime: `apps/cloud/lib/cloud/runtime.ts`
+- Tenant REST/MCP runtime: `apps/cloud/lib/runtime/runtime.ts`
 - Tenant schema, RLS, restricted backend role, retention: `supabase/migrations/20260817171039_cloud_initial_schema.sql`
 - Public disclosures: [adport.dev/privacy](https://adport.dev/privacy)
 

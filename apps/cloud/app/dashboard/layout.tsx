@@ -1,16 +1,16 @@
-import { Shell } from '@/components/shell';
-import { requireDashboardTenant } from '@/lib/cloud/dashboard';
-import { countPendingOperations } from '@/lib/cloud/repository';
+import { Shell } from '@/components/dashboard/shell';
+import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
+import { countPendingOperations } from '@/lib/repository';
 import { redirect } from 'next/navigation';
-import { ProjectSwitcher } from '@/components/project-switcher';
-import { ProductAnalytics } from '@/components/product-analytics';
-import { getOrganizationEntitlement } from '@/lib/cloud/plans';
-import { getOrganizationUsage } from '@/lib/cloud/usage';
-import { SidebarPlanUsage } from '@/components/plan-usage';
+import { ProjectSwitcher } from '@/components/organizations/project-switcher';
+import { ProductAnalytics } from '@/components/product-analytics/product-analytics';
+import { getOrganizationEntitlement } from '@/lib/billing/plans';
+import { getOrganizationUsage } from '@/lib/billing/usage';
+import { SidebarPlanUsage } from '@/components/billing/plan-usage';
 import { headers } from 'next/headers';
-import { REQUEST_PATH_HEADER, safeDashboardReturnPath } from '@/lib/return-path';
-import { UpgradeProvider } from '@/components/upgrade-context';
-import { upgradeBillingOptions } from '@/lib/cloud/billing-options';
+import { REQUEST_PATH_HEADER, safeDashboardReturnPath } from '@/lib/auth/return-path';
+import { UpgradeProvider } from '@/components/billing/upgrade-context';
+import { upgradeBillingOptions } from '@/lib/billing/billing-options';
 import { isSelfManaged } from '@/lib/deployment';
 
 export const dynamic = 'force-dynamic';

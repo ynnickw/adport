@@ -7,18 +7,18 @@ import type {
   OAuthTokens,
 } from '@modelcontextprotocol/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createApiKey, resolveMembership } from '@/lib/cloud/repository';
+import { createApiKey, resolveMembership } from '@/lib/repository';
 import {
   createMcpAuthorizationCode,
   getMcpOAuthClient,
-} from '@/lib/cloud/mcp-oauth-repository';
+} from '@/lib/mcp/oauth-repository';
 import { closeDbForTests, db } from '@/lib/db';
-import { saveToolSelection } from '@/lib/cloud/tool-catalog';
+import { saveToolSelection } from '@/lib/assistants/tool-catalog';
 import {
   mcpResourceUrl,
   pkceChallenge,
   validateAuthorizationRequest,
-} from '@/lib/mcp-oauth';
+} from '@/lib/mcp/oauth';
 
 const baseUrl = process.env.ADPORT_HTTP_TEST_BASE_URL;
 const describeHttp = baseUrl ? describe : describe.skip;

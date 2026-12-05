@@ -1,12 +1,12 @@
 'use client';
 
-import { SuccessToast } from '@/components/toast';
+import { SuccessToast } from '@/components/ui/toast';
 
 import { useEffect, useRef, useState } from 'react';
-import { Button, Disclosure, Input } from '@/components/controls';
-import { Dialog } from '@/components/dialog';
-import { Select } from '@/components/select';
-import { LoadingStatus, Notice } from '@/components/feedback';
+import { Button, Disclosure, Input } from '@/components/ui/controls';
+import { Dialog } from '@/components/ui/dialog';
+import { Select } from '@/components/ui/select';
+import { LoadingStatus, Notice } from '@/components/ui/feedback';
 
 type Provider = 'tiktok' | 'reddit';
 const platformName = { tiktok: 'TikTok', reddit: 'Reddit' };

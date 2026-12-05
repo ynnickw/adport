@@ -1,10 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { DEFAULT_POLICY } from '@adport/core';
-import { createTenantRuntime } from '@/lib/cloud/runtime';
+import { createTenantRuntime } from '@/lib/runtime/runtime';
 
 const mocks = vi.hoisted(() => ({ credentials: vi.fn(), request: vi.fn() }));
 vi.mock('undici', async importOriginal => ({ ...await importOriginal<typeof import('undici')>(), fetch: mocks.request }));
-vi.mock('@/lib/cloud/repository', () => {
+vi.mock('@/lib/repository', () => {
   const repository = {
     getOrganizationPolicy: async () => DEFAULT_POLICY,
     loadProviderCredentials: mocks.credentials,

@@ -1,17 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET as start } from '@/app/api/oauth/[provider]/start/route';
 import { GET as callback } from '@/app/api/oauth/[provider]/callback/route';
-import { oauthAdapter } from '@/lib/cloud/provider-oauth';
+import { oauthAdapter } from '@/lib/connections/provider-oauth';
 import { resetEnvForTests } from '@/lib/env';
 
 const mocks = vi.hoisted(() => ({
   session: vi.fn(), create: vi.fn(), consume: vi.fn(), audit: vi.fn(), stage: vi.fn(), list: vi.fn(),
 }));
-vi.mock('@/lib/cloud/auth', () => ({ sessionPrincipal: mocks.session }));
-vi.mock('@/lib/cloud/account-selection', () => ({ stageAccountSelection: mocks.stage, getConnectionRevision: async () => undefined }));
-vi.mock('@/lib/cloud/repository', () => ({ createOAuthTransaction: mocks.create, consumeOAuthTransaction: mocks.consume, recordAudit: mocks.audit }));
-vi.mock('@/lib/cloud/runtime', () => ({ discoverProviderAccounts: async (_principal: unknown, _provider: unknown, credential: unknown) => ({ accounts: await mocks.list(), credential }) }));
-vi.mock('@/lib/cloud/plans', () => ({ getOrganizationEntitlement: async () => ({ plan: { id: 'reader', maxActiveAccounts: 3 } }) }));
+vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.session }));
+vi.mock('@/lib/connections/account-selection', () => ({ stageAccountSelection: mocks.stage, getConnectionRevision: async () => undefined }));
+vi.mock('@/lib/repository', () => ({ createOAuthTransaction: mocks.create, consumeOAuthTransaction: mocks.consume, recordAudit: mocks.audit }));
+vi.mock('@/lib/runtime/runtime', () => ({ discoverProviderAccounts: async (_principal: unknown, _provider: unknown, credential: unknown) => ({ accounts: await mocks.list(), credential }) }));
+vi.mock('@/lib/billing/plans', () => ({ getOrganizationEntitlement: async () => ({ plan: { id: 'reader', maxActiveAccounts: 3 } }) }));
 const principal = { userId: 'initiator', organizationId: 'org', role: 'owner', scopes: [] };
 const context = () => ({ params: Promise.resolve({ provider: 'x' }) });
 const returned = () => new Request('https://untrusted-host.test/api/oauth/x/callback?oauth_token=temporary-token&oauth_verifier=provider-verifier');

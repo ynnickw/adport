@@ -2,7 +2,7 @@
 
 Adport is a daily-use control plane for advertising and analytics. Keep the existing orange accent, provider identities, typography, and quiet surface hierarchy. Favor correctness, quick interaction, readable data and clear approval state over decorative effects.
 
-These guidelines adapt the [AI for UI skills](https://aiforui.dev/skills) to the Cloud dashboard and public website. Use the shared components in `apps/cloud/components/` before adding a one-off control or new dependency.
+These guidelines adapt the [AI for UI skills](https://aiforui.dev/skills) to the Cloud dashboard and public website. Use the shared components in `apps/cloud/components/ui/` before adding a one-off control or new dependency.
 
 ## Interaction rules
 

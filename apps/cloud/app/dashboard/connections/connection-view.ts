@@ -1,9 +1,9 @@
 import 'server-only';
-import { GOOGLE_DATA_MANAGER_SCOPE } from '@/lib/cloud/google-oauth';
-import { oauthAvailability, REDDIT_CONVERSIONS_SCOPE } from '@/lib/cloud/provider-oauth';
-import { CLOUD_PROVIDERS, isOAuthProvider } from '@/lib/cloud/types';
-import { providerCategory, type ProviderCategory } from '@/lib/cloud/providers';
-import type { ConnectionSummary } from '@/lib/cloud/repository';
+import { GOOGLE_DATA_MANAGER_SCOPE } from '@/lib/connections/platforms/google-oauth';
+import { oauthAvailability, REDDIT_CONVERSIONS_SCOPE } from '@/lib/connections/provider-oauth';
+import { CLOUD_PROVIDERS, isOAuthProvider } from '@/lib/types';
+import { providerCategory, type ProviderCategory } from '@/lib/connections/providers';
+import type { ConnectionSummary } from '@/lib/repository';
 import { PINTEREST_PIN_SCOPES, PINTEREST_SECRET_PIN_SCOPES, PINTEREST_CATALOG_SCOPES } from '@adport/provider-pinterest';
 import type { ConnectionView, OAuthProviderView } from './provider-connections';
 

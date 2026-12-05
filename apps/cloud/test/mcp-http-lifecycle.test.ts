@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, type AdportRuntime } from '@adport/core';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import type { TenantPrincipal } from '@/lib/cloud/types';
+import type { TenantPrincipal } from '@/lib/types';
 import { HttpError } from '@/lib/http';
 import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
@@ -14,11 +14,11 @@ const mocks = vi.hoisted(() => ({
   servers: [] as Array<{ close(): Promise<void>; closed: ReturnType<typeof vi.fn> }>,
   handlers: [] as Array<{ close(): Promise<void> }>,
 }));
-vi.mock('@/lib/cloud/auth', () => ({ apiPrincipal: mocks.principal }));
-vi.mock('@/lib/cloud/runtime', () => ({ createTenantRuntime: mocks.runtime }));
-vi.mock('@/lib/cloud/mcp-oauth-repository', () => ({ getMcpOAuthClient: mocks.oauthClient }));
-vi.mock('@/lib/cloud/tool-catalog', () => ({ principalToolSelection: async () => ({ profile: 'full', providers: null }) }));
-vi.mock('@/lib/cloud/write-plan-limit', () => ({ adWritePlanLimit: async () => undefined }));
+vi.mock('@/lib/auth/principal', () => ({ apiPrincipal: mocks.principal }));
+vi.mock('@/lib/runtime/runtime', () => ({ createTenantRuntime: mocks.runtime }));
+vi.mock('@/lib/mcp/oauth-repository', () => ({ getMcpOAuthClient: mocks.oauthClient }));
+vi.mock('@/lib/assistants/tool-catalog', () => ({ principalToolSelection: async () => ({ profile: 'full', providers: null }) }));
+vi.mock('@/lib/billing/write-plan-limit', () => ({ adWritePlanLimit: async () => undefined }));
 vi.mock('@adport/mcp', async importOriginal => {
   const actual = await importOriginal<typeof import('@adport/mcp')>();
   const track = (server: ReturnType<typeof actual.createMcpUiServer>) => { const closed = vi.fn(), previous = server.server.onclose;server.server.onclose = () => { closed();previous?.(); };mocks.servers.push({ close: () => server.close(), closed });return server; };
@@ -31,7 +31,7 @@ vi.mock('@modelcontextprotocol/server', async importOriginal => {
 
 import { ADPORT_UI_RESOURCE_URIS } from '@adport/mcp';
 import { DELETE, GET, POST } from '@/app/mcp/route';
-import { serveMcpHttp } from '@/lib/mcp-http';
+import { serveMcpHttp } from '@/lib/mcp/http';
 
 const url = 'https://app.adport.test/mcp', uri = ADPORT_UI_RESOURCE_URIS[0]!;
 const principal: TenantPrincipal = { organizationId: 'fixture-org', userId: 'fixture-user', apiKeyId: 'fixture-key', role: 'owner', scopes: ['tools:read'] };

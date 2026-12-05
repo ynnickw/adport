@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
-import { Metric } from '@/components/ui';
-import { CampaignTable } from '@/components/campaign-table';
+import { Metric } from '@/components/ui/ui';
+import { CampaignTable } from '@/components/dashboard/campaign-table';
 import type { ReportRow } from '@adport/core';
 
 afterEach(cleanup);

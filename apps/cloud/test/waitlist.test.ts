@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ rate: vi.fn(), join: vi.fn() }));
-vi.mock('@/lib/cloud/repository', () => ({ enforceRateLimit: mocks.rate }));
-vi.mock('@/lib/cloud/waitlist', () => ({ joinCloudWaitlist: mocks.join }));
+vi.mock('@/lib/repository', () => ({ enforceRateLimit: mocks.rate }));
+vi.mock('@/lib/support/waitlist', () => ({ joinCloudWaitlist: mocks.join }));
 import { OPTIONS, POST } from '@/app/api/waitlist/route';
 
 function request(body: unknown = { email: '  Person@Example.com ', consent: true }, origin = 'https://adport.dev') {

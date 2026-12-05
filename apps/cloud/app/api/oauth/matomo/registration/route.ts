@@ -1,4 +1,4 @@
-import { matomoRedirectUri } from '@/lib/cloud/matomo-oauth';
+import { matomoRedirectUri } from '@/lib/connections/platforms/matomo-oauth';
 import { noStoreJson } from '@/lib/http';
 
 /** A registration is specific to one Matomo installation, including its base path. */

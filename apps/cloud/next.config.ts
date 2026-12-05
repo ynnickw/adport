@@ -1,6 +1,6 @@
 import type { NextConfig } from 'next';
 import path from 'node:path';
-import { PROFILE_AVATAR_ORIGINS } from './lib/member-profiles';
+import { PROFILE_AVATAR_ORIGINS } from './lib/organizations/member-profiles';
 
 export function buildContentSecurityPolicy(supabaseOrigin: string, allowOAuthRedirects = false, development = false): string {
   const formAction = allowOAuthRedirects

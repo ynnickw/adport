@@ -1,4 +1,4 @@
-import { oauthIssuerUrl } from '@/lib/mcp-oauth';
+import { oauthIssuerUrl } from '@/lib/mcp/oauth';
 
 export async function GET() {
   const issuer = oauthIssuerUrl();

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { resetEnvForTests } from '@/lib/env';
-import { oauthAdapter, oauthAvailability, revokeGrant } from '@/lib/cloud/provider-oauth';
+import { oauthAdapter, oauthAvailability, revokeGrant } from '@/lib/connections/provider-oauth';
 
 // eBay consent and token wire format verified 2026-12 against
 // https://developer.ebay.com/api-docs/static/oauth-consent-request.html and

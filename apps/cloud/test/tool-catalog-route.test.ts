@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { toolSelectionFromForm } from '@/lib/mcp-tool-selection';
-import { narrowToolSelectionFromUrl } from '@/lib/mcp-tool-url-filter';
+import { toolSelectionFromForm } from '@/lib/mcp/tool-selection';
+import { narrowToolSelectionFromUrl } from '@/lib/mcp/tool-url-filter';
 const mocks = vi.hoisted(() => ({ session: vi.fn(), grants: vi.fn(), save: vi.fn(), sql: vi.fn() }));
-vi.mock('@/lib/cloud/auth', () => ({ sessionPrincipal: mocks.session }));
-vi.mock('@/lib/cloud/mcp-oauth-repository', () => ({ listMcpOAuthGrants: mocks.grants }));
-vi.mock('@/lib/cloud/tool-catalog', () => ({ saveToolSelection: mocks.save }));
+vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.session }));
+vi.mock('@/lib/mcp/oauth-repository', () => ({ listMcpOAuthGrants: mocks.grants }));
+vi.mock('@/lib/assistants/tool-catalog', () => ({ saveToolSelection: mocks.save }));
 vi.mock('@/lib/db', () => ({ db: () => mocks.sql }));
 import { PATCH } from '@/app/api/assistant-connections/catalog/route';
 

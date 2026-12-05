@@ -1,11 +1,11 @@
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import { readImageUploadForm } from '@/lib/cloud/image-upload';
-import { requireProfileUser, updateProfile } from '@/lib/cloud/profile';
-import { enforceRateLimit } from '@/lib/cloud/repository';
+import { readImageUploadForm } from '@/lib/media/image-upload.server';
+import { requireProfileUser, updateProfile } from '@/lib/auth/profile';
+import { enforceRateLimit } from '@/lib/repository';
 import { env } from '@/lib/env';
 import { apiError, HttpError, noStoreJson } from '@/lib/http';
-import { MAX_PROFILE_PHOTO_BYTES } from '@/lib/member-profiles';
+import { MAX_PROFILE_PHOTO_BYTES } from '@/lib/organizations/member-profiles';
 
 const profileSchema = z.object({
   displayName: z.string().trim().min(1).max(120),

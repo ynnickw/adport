@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AdportError } from '@adport/core';
-import { describeProviderError } from '@/lib/cloud/provider-errors';
+import { describeProviderError } from '@/lib/connections/provider-errors';
 
 describe('browser-safe provider errors', () => {
   it.each(['Google Ads', 'Snapchat', 'Spotify', 'Pinterest', 'LinkedIn', 'X'])('does not mislabel a %s permission failure as an expired grant', name => {

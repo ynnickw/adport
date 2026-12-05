@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { sessionPrincipal } from '@/lib/cloud/auth';
-import { listMcpOAuthGrants } from '@/lib/cloud/mcp-oauth-repository';
-import { saveToolSelection } from '@/lib/cloud/tool-catalog';
-import { toolSelectionSchema } from '@/lib/mcp-tool-selection';
+import { sessionPrincipal } from '@/lib/auth/principal';
+import { listMcpOAuthGrants } from '@/lib/mcp/oauth-repository';
+import { saveToolSelection } from '@/lib/assistants/tool-catalog';
+import { toolSelectionSchema } from '@/lib/mcp/tool-selection';
 import { apiError, HttpError, noStoreJson } from '@/lib/http';
 import { db } from '@/lib/db';
 

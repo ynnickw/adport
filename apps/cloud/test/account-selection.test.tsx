@@ -3,15 +3,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProviderAccountPicker } from '@/app/account-selection/provider-account-picker';
 import SelectAccountsPage from '@/app/account-selection/page';
 import { POST } from '@/app/api/account-selection/route';
-import { OAUTH_PROVIDERS } from '@/lib/cloud/types';
+import { OAUTH_PROVIDERS } from '@/lib/types';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn(), inventory: vi.fn(), session: vi.fn(), tenant: vi.fn(), entitlement: vi.fn() }));
-vi.mock('@/lib/cloud/plans', async original => ({ ...await original<typeof import('@/lib/cloud/plans')>(), getOrganizationEntitlement: mocks.entitlement }));
+vi.mock('@/lib/billing/plans', async original => ({ ...await original<typeof import('@/lib/billing/plans')>(), getOrganizationEntitlement: mocks.entitlement }));
 vi.mock('next/navigation', () => ({ redirect: (path: string) => { throw new Error('REDIRECT:' + path); }, useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }) }));
-vi.mock('@/lib/cloud/account-selection', () => ({ getAccountSelection: mocks.get, saveAccountSelection: mocks.save }));
-vi.mock('@/lib/cloud/repository', () => ({ listOrganizationAdAccounts: mocks.inventory }));
-vi.mock('@/lib/cloud/auth', () => ({ sessionPrincipal: mocks.session }));
-vi.mock('@/lib/cloud/dashboard', () => ({ requireDashboardTenant: mocks.tenant, canAdminister: (tenant: { role: string }) => ['owner', 'admin'].includes(tenant.role) }));
+vi.mock('@/lib/connections/account-selection', () => ({ getAccountSelection: mocks.get, saveAccountSelection: mocks.save }));
+vi.mock('@/lib/repository', () => ({ listOrganizationAdAccounts: mocks.inventory }));
+vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.session }));
+vi.mock('@/lib/auth/dashboard-tenant', () => ({ requireDashboardTenant: mocks.tenant, canAdminister: (tenant: { role: string }) => ['owner', 'admin'].includes(tenant.role) }));
 
 const organizationId = '00000000-0000-4000-8000-000000000001';
 const selectionId = '00000000-0000-4000-8000-000000000002';

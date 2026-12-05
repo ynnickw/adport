@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ rate: vi.fn(), notify: vi.fn() }));
-vi.mock('@/lib/cloud/repository', () => ({ enforceRateLimit: mocks.rate }));
-vi.mock('@/lib/cloud/support', () => ({ notifyWebsiteSupportMessage: mocks.notify }));
+vi.mock('@/lib/repository', () => ({ enforceRateLimit: mocks.rate }));
+vi.mock('@/lib/support/support', () => ({ notifyWebsiteSupportMessage: mocks.notify }));
 import { OPTIONS, POST } from '@/app/api/public-support/route';
 
 const body = { email: ' Person@Example.test ', kind: 'support', message: 'I have a question about connecting accounts.', pagePath: '/pricing', website: '' };

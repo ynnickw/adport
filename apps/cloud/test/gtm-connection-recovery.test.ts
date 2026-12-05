@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { rejectUnavailableGtm } from '@/lib/cloud/gtm-connection-recovery';
+import { rejectUnavailableGtm } from '@/lib/connections/platforms/gtm-connection-recovery';
 import { resetEnvForTests } from '@/lib/env';
 
 const { query } = vi.hoisted(() => ({ query: vi.fn() }));

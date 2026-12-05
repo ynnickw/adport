@@ -2,12 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { closeDbForTests, db } from '@/lib/db';
-import { acceptMemberInvitation, cancelMemberInvitation, listPendingInvitations, previewMemberInvitation, sendMemberInvitation } from '@/lib/cloud/member-invitations';
-import { resolveMembership } from '@/lib/cloud/repository';
-import { changeDefaultProject, createProject, listProjectAccess, saveOrganizationMember } from '@/lib/cloud/workspaces';
+import { acceptMemberInvitation, cancelMemberInvitation, listPendingInvitations, previewMemberInvitation, sendMemberInvitation } from '@/lib/organizations/member-invitations';
+import { resolveMembership } from '@/lib/repository';
+import { changeDefaultProject, createProject, listProjectAccess, saveOrganizationMember } from '@/lib/organizations/workspaces';
 
 const send = vi.hoisted(() => vi.fn(async (_email: string, _token: string, userId: string | null) => userId!));
-vi.mock('@/lib/cloud/invitation-email', () => ({ sendMemberInvitationEmail: send }));
+vi.mock('@/lib/organizations/invitation-email', () => ({ sendMemberInvitationEmail: send }));
 
 const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
 describeDatabase('member invitation acceptance', () => {

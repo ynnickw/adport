@@ -1,19 +1,19 @@
 'use server';
 
-import { captureProductEvent } from '@/lib/cloud/product-analytics';
+import { captureProductEvent } from '@/lib/product-analytics/product-analytics';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
-import { PROJECT_COOKIE } from '@/lib/cloud/auth';
-import { resolveMembership, enforceRateLimit } from '@/lib/cloud/repository';
-import { changeDefaultProject, createOrganization, createProject, updateProject, renameCompany, saveOrganizationMember, removeCompanyMember, leaveCompany } from '@/lib/cloud/workspaces';
+import { PROJECT_COOKIE } from '@/lib/auth/principal';
+import { resolveMembership, enforceRateLimit } from '@/lib/repository';
+import { changeDefaultProject, createOrganization, createProject, updateProject, renameCompany, saveOrganizationMember, removeCompanyMember, leaveCompany } from '@/lib/organizations/workspaces';
 import { HttpError } from '@/lib/http';
-import { PlanLimitError, type PlanLimitDetails } from '@/lib/cloud/plan-limit';
-import { safeProjectSwitchReturnPath } from '@/lib/return-path';
-import { cancelMemberInvitation, sendMemberInvitation } from '@/lib/cloud/member-invitations';
-import { transferProject } from '@/lib/cloud/project-transfers';
+import { PlanLimitError, type PlanLimitDetails } from '@/lib/billing/plan-limit';
+import { safeProjectSwitchReturnPath } from '@/lib/auth/return-path';
+import { cancelMemberInvitation, sendMemberInvitation } from '@/lib/organizations/member-invitations';
+import { transferProject } from '@/lib/organizations/project-transfers';
 
 export interface WorkspaceActionState { error?: string; success?: string; planLimit?: PlanLimitDetails; }
 const uuid = z.string().uuid();

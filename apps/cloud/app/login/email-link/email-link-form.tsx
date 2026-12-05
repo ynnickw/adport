@@ -1,7 +1,7 @@
 'use client';
 
 import { useActionState, useState } from 'react';
-import { Button, Input } from '@/components/controls';
+import { Button, Input } from '@/components/ui/controls';
 import { requestEmailLink } from './actions';
 
 export function EmailLinkForm({ returnTo }: { returnTo: string }) {

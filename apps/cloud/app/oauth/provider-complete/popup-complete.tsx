@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { BrandLockup } from '@/components/logos';
-import { popupChannelName } from '@/lib/oauth-popup';
+import { BrandLockup } from '@/components/connections/logos';
+import { popupChannelName } from '@/lib/connections/oauth-popup';
 
 export function PopupComplete({ popupId, next }: { popupId?: string; next: string }) {
   const [received, setReceived] = useState(false);

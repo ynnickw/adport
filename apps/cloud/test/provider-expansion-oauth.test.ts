@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { oauthAdapter, oauthRedirectUri } from '@/lib/cloud/provider-oauth';
-import { cloudProviderApp } from '@/lib/cloud/provider-oauth-extra';
+import { oauthAdapter, oauthRedirectUri } from '@/lib/connections/provider-oauth';
+import { cloudProviderApp } from '@/lib/connections/provider-oauth-extra';
 import { resetEnvForTests } from '@/lib/env';
 
 const providers = ['snapchat', 'spotify', 'pinterest', 'linkedin'] as const;

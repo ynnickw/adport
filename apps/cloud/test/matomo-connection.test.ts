@@ -1,11 +1,11 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { createHostedMatomoProvider } from '@/lib/cloud/matomo';
+import { createHostedMatomoProvider } from '@/lib/connections/platforms/matomo';
 
 const mocks = vi.hoisted(() => ({ session: vi.fn(), stage: vi.fn(), audit: vi.fn(), request: vi.fn() }));
 vi.mock('undici', async importOriginal => ({ ...await importOriginal<typeof import('undici')>(), fetch: mocks.request }));
-vi.mock('@/lib/cloud/auth', () => ({ sessionPrincipal: mocks.session }));
-vi.mock('@/lib/cloud/repository', () => ({ recordAudit: mocks.audit }));
-vi.mock('@/lib/cloud/account-selection', () => ({ stageAccountSelection: mocks.stage, getConnectionRevision: async () => undefined }));
+vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.session }));
+vi.mock('@/lib/repository', () => ({ recordAudit: mocks.audit }));
+vi.mock('@/lib/connections/account-selection', () => ({ stageAccountSelection: mocks.stage, getConnectionRevision: async () => undefined }));
 import { POST } from '@/app/api/connections/[provider]/route';
 
 const project = '11111111-1111-4111-8111-111111111111';

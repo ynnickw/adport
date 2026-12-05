@@ -1,11 +1,11 @@
 import { z } from 'zod';
-import { sessionPrincipal } from '@/lib/cloud/auth';
-import { revokeGoogleToken } from '@/lib/cloud/google-oauth';
-import { loadGoogleCredential } from '@/lib/cloud/repository';
+import { sessionPrincipal } from '@/lib/auth/principal';
+import { revokeGoogleToken } from '@/lib/connections/platforms/google-oauth';
+import { loadGoogleCredential } from '@/lib/repository';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { db } from '@/lib/db';
 import { apiError, noStoreJson } from '@/lib/http';
-import { removeWorkspaceLogoObjects } from '@/lib/cloud/workspace-logos';
+import { removeWorkspaceLogoObjects } from '@/lib/organizations/workspace-logos.server';
 
 const schema = z.object({ organization_id: z.string().uuid(), confirmation: z.literal('DELETE') });
 

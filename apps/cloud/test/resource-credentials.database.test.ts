@@ -3,8 +3,8 @@ import { createClient } from '@supabase/supabase-js';
 import postgres from 'postgres';
 import { beforeAll, afterAll, describe, expect, it } from 'vitest';
 import { resourceSecretKey } from '@adport/core';
-import { PostgresResourceSecretStore } from '@/lib/cloud/resource-credentials';
-import { resolveMembership } from '@/lib/cloud/repository';
+import { PostgresResourceSecretStore } from '@/lib/connections/resource-credentials';
+import { resolveMembership } from '@/lib/repository';
 import { closeDbForTests, db } from '@/lib/db';
 
 const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;

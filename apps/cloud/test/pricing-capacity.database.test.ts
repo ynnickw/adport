@@ -2,11 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closeDbForTests, db } from '@/lib/db';
-import { applyPlanToPrincipal, PLANS } from '@/lib/cloud/plans';
-import { createProject, saveOrganizationMember } from '@/lib/cloud/workspaces';
-import { editingMemberCapacity } from '@/lib/cloud/member-capacity';
-import { changeOrganizationMemberRole } from '@/lib/cloud/tenant-admin';
-import { resolveMembership, setOrganizationAdAccountEnabled, upsertProviderConnection } from '@/lib/cloud/repository';
+import { applyPlanToPrincipal, PLANS } from '@/lib/billing/plans';
+import { createProject, saveOrganizationMember } from '@/lib/organizations/workspaces';
+import { editingMemberCapacity } from '@/lib/organizations/member-capacity';
+import { changeOrganizationMemberRole } from '@/lib/organizations/tenant-admin';
+import { resolveMembership, setOrganizationAdAccountEnabled, upsertProviderConnection } from '@/lib/repository';
 
 const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
 describeDatabase('editing seats and competitive account allowances', () => {

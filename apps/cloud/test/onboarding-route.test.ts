@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ session: vi.fn(), update: vi.fn(), capture: vi.fn() }));
-vi.mock('@/lib/cloud/auth', () => ({ sessionPrincipal: mocks.session }));
-vi.mock('@/lib/cloud/onboarding', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/cloud/onboarding')>(), updateOnboardingState: mocks.update }));
-vi.mock('@/lib/cloud/product-analytics', () => ({ captureProductEvent: mocks.capture }));
+vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.session }));
+vi.mock('@/lib/organizations/onboarding', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/organizations/onboarding')>(), updateOnboardingState: mocks.update }));
+vi.mock('@/lib/product-analytics/product-analytics', () => ({ captureProductEvent: mocks.capture }));
 import { POST } from '@/app/api/onboarding/route';
 const request = (body: unknown) => new Request('https://app.adport.test/api/onboarding', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 const principal = { organizationId: 'current-project', userId: 'user', role: 'owner', scopes: [] };

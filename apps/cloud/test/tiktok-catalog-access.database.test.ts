@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import postgres from 'postgres';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { catalogGrant, creationScope, migrationScope, requireCatalogAccess, requireCatalogMigrationAccess } from '@adport/provider-tiktok';
-import { PostgresTikTokCatalogAccessStore } from '@/lib/cloud/tiktok-catalog-access';
+import { PostgresTikTokCatalogAccessStore } from '@/lib/connections/platforms/tiktok-catalog-access';
 
 const mocks = vi.hoisted(() => ({ backend: undefined as unknown }));
 vi.mock('@/lib/db', () => ({ db: () => mocks.backend }));

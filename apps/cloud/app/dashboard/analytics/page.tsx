@@ -1,22 +1,22 @@
 import { PiArrowLeft } from 'react-icons/pi';
-import { DashboardLink as Link } from '@/components/dashboard-navigation';
+import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
-import { isSyntheticReviewer } from '@/lib/cloud/synthetic-reviewer';
-import { SyntheticReviewer } from '@/components/synthetic-reviewer';
-import { DashboardPageHeader } from '@/components/ui';
-import { SuccessToast } from '@/components/toast';
+import { isSyntheticReviewer } from '@/lib/assistants/synthetic-reviewer';
+import { SyntheticReviewer } from '@/components/assistants/synthetic-reviewer';
+import { DashboardPageHeader } from '@/components/ui/ui';
+import { SuccessToast } from '@/components/ui/toast';
 import { ProviderConnections } from '@/app/dashboard/connections/provider-connections';
 import { AddProviderDialog } from '@/app/dashboard/connections/add-provider-dialog';
 import { connectionView, platformOptions } from '@/app/dashboard/connections/connection-view';
-import { PendingAccountSelections } from '@/components/pending-account-selections';
+import { PendingAccountSelections } from '@/components/connections/pending-account-selections';
 import { AccountAccessManager } from '@/app/dashboard/accounts/account-access-manager';
 import { ProviderAccountPicker } from '@/app/account-selection/provider-account-picker';
-import { getAccountSelection } from '@/lib/cloud/account-selection';
-import { canAdminister, requireDashboardTenant } from '@/lib/cloud/dashboard';
-import { providerLabel, providerResourceName, usesAdAccountSlot } from '@/lib/cloud/providers';
-import { listConnections, listOrganizationAdAccounts } from '@/lib/cloud/repository';
-import { isCloudProvider } from '@/lib/cloud/types';
+import { getAccountSelection } from '@/lib/connections/account-selection';
+import { canAdminister, requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
+import { providerLabel, providerResourceName, usesAdAccountSlot } from '@/lib/connections/providers';
+import { listConnections, listOrganizationAdAccounts } from '@/lib/repository';
+import { isCloudProvider } from '@/lib/types';
 
 export const metadata = { title: 'Analytics & tracking' };
 

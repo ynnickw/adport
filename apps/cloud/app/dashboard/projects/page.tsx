@@ -1,9 +1,9 @@
-import { DashboardPageHeader } from '@/components/ui';
-import { requireDashboardTenant } from '@/lib/cloud/dashboard';
-import { listOrganizationProjects } from '@/lib/cloud/workspaces';
-import { NewProjectButton } from '@/components/new-project-dialog';
-import { ProjectManager } from '@/components/project-manager';
-import { SuccessToast } from '@/components/toast';
+import { DashboardPageHeader } from '@/components/ui/ui';
+import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
+import { listOrganizationProjects } from '@/lib/organizations/workspaces';
+import { NewProjectButton } from '@/components/organizations/new-project-dialog';
+import { ProjectManager } from '@/components/organizations/project-manager';
+import { SuccessToast } from '@/components/ui/toast';
 import { DangerZone } from '../team/danger-zone';
 
 export const metadata = { title: 'Projects' };

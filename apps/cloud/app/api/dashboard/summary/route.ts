@@ -1,7 +1,7 @@
-import { sessionPrincipal } from '@/lib/cloud/auth';
-import { readReport } from '@/lib/cloud/reads';
+import { sessionPrincipal } from '@/lib/auth/principal';
+import { readReport } from '@/lib/runtime/reads';
 import { apiError, HttpError, noStoreJson } from '@/lib/http';
-import { overviewRangeFromParams, validateOverviewRange } from '@/lib/overview-range';
+import { overviewRangeFromParams, validateOverviewRange } from '@/lib/dashboard/overview-range';
 
 export async function GET(request: Request) {
   try {

@@ -1,15 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { PLANS, type OrganizationEntitlement } from '@/lib/cloud/plans';
-import { planChangeLabel, trialEligible } from '@/lib/plan-change';
+import { PLANS, type OrganizationEntitlement } from '@/lib/billing/plans';
+import { planChangeLabel, trialEligible } from '@/lib/billing/plan-change';
 const mocks = vi.hoisted(() => ({ retrieve: vi.fn(), portal: vi.fn(), price: vi.fn(), schedule: vi.fn() }));
 vi.mock('@/lib/env', () => ({ env: () => ({ ADPORT_CLOUD_BASE_URL: 'https://app.adport.dev', STRIPE_BILLING_PORTAL_CONFIGURATION_ID: 'bpc_fixture' }) }));
-vi.mock('@/lib/cloud/billing', () => ({
+vi.mock('@/lib/billing/billing', () => ({
   stripeClient: () => ({ subscriptions: { retrieve: mocks.retrieve }, billingPortal: { sessions: { create: mocks.portal } }, prices: { retrieve: mocks.price }, subscriptionSchedules: { retrieve: mocks.schedule } }),
   stripePriceId: (plan: string, interval: string) => `price_${plan}_${interval}`,
   planForPrice: (id: string) => id === 'price_operator_monthly' ? 'operator' : undefined,
   lockBillingOrganization: vi.fn(), applyOrganizationPlanLimits: vi.fn(),
 }));
-import { currentBillingDetails, subscriptionPlanChangeUrl } from '@/lib/cloud/billing-plan-changes';
+import { currentBillingDetails, subscriptionPlanChangeUrl } from '@/lib/billing/billing-plan-changes';
 const entitlement: OrganizationEntitlement = { plan: PLANS.premium, status: 'active', providerCustomerId: 'cus_owned', providerSubscriptionId: 'sub_owned', currentPeriodEnd: null, cancelAtPeriodEnd: false };
 const subscription = () => ({ id: 'sub_owned', customer: 'cus_owned', status: 'active', metadata: { organizationId: 'company' }, schedule: null, items: { has_more: false, data: [{ id: 'si_owned', price: { id: 'price_premium_monthly', recurring: { interval: 'month' } }, quantity: 1 }] } });
 beforeEach(() => { vi.resetAllMocks(); mocks.retrieve.mockResolvedValue(subscription()); mocks.portal.mockResolvedValue({ url: 'https://billing.stripe.com/confirm' }); });

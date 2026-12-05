@@ -1,6 +1,6 @@
 import { useId } from 'react';
-import { Input } from '@/components/controls';
-import { WorkspaceForm } from '@/components/workspace-form';
+import { Input } from '@/components/ui/controls';
+import { WorkspaceForm } from '@/components/organizations/workspace-form';
 import { saveWorkspaceNamesAction } from './actions';
 
 export function WorkspaceNamesForm({ projectId, organizationName, projectName, returnTo, advance = false }: {

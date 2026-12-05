@@ -2,11 +2,11 @@
 
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { Button, Input } from '@/components/controls';
-import { Dialog } from '@/components/dialog';
-import { Select } from '@/components/select';
-import { providerLabel } from '@/lib/cloud/providers';
-import type { CredentialProvider } from '@/lib/cloud/types';
+import { Button, Input } from '@/components/ui/controls';
+import { Dialog } from '@/components/ui/dialog';
+import { Select } from '@/components/ui/select';
+import { providerLabel } from '@/lib/connections/providers';
+import type { CredentialProvider } from '@/lib/types';
 import { MatomoOAuthForm } from './matomo-oauth-form';
 
 interface ConnectionProps { organizationId: string; provider: CredentialProvider; returnTo?: string }

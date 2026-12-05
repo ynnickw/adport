@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ principal: vi.fn(), preference: vi.fn(), set: vi.fn(), capture: vi.fn(), limit: vi.fn() }));
 vi.mock('@/lib/env', () => ({ env: () => ({ ADPORT_CLOUD_BASE_URL: 'https://app.adport.test' }) }));
-vi.mock('@/lib/cloud/auth', () => ({ sessionPrincipal: mocks.principal }));
-vi.mock('@/lib/cloud/repository', () => ({ enforceRateLimit: mocks.limit }));
-vi.mock('@/lib/cloud/product-analytics', () => ({ analyticsConfig: () => ({}), analyticsPreference: mocks.preference, setAnalyticsPreference: mocks.set, captureProductEvent: mocks.capture }));
+vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.principal }));
+vi.mock('@/lib/repository', () => ({ enforceRateLimit: mocks.limit }));
+vi.mock('@/lib/product-analytics/product-analytics', () => ({ analyticsConfig: () => ({}), analyticsPreference: mocks.preference, setAnalyticsPreference: mocks.set, captureProductEvent: mocks.capture }));
 import { GET, POST } from '@/app/api/analytics/route';
 
 describe('analytics preferences endpoint', () => {

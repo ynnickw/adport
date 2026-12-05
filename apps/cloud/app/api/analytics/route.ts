@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { sessionPrincipal } from '@/lib/cloud/auth';
-import { analyticsConfig, analyticsPreference, captureProductEvent, setAnalyticsPreference } from '@/lib/cloud/product-analytics';
-import { ANALYTICS_PAGES } from '@/lib/analytics-pages';
-import { enforceRateLimit } from '@/lib/cloud/repository';
+import { sessionPrincipal } from '@/lib/auth/principal';
+import { analyticsConfig, analyticsPreference, captureProductEvent, setAnalyticsPreference } from '@/lib/product-analytics/product-analytics';
+import { ANALYTICS_PAGES } from '@/lib/product-analytics/analytics-pages';
+import { enforceRateLimit } from '@/lib/repository';
 import { env } from '@/lib/env';
 import { HttpError, apiError, noStoreJson } from '@/lib/http';
 

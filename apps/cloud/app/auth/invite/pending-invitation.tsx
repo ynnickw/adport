@@ -2,10 +2,10 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { WorkspaceForm } from '@/components/workspace-form';
+import { WorkspaceForm } from '@/components/organizations/workspace-form';
 import { createClient } from '@/lib/supabase/browser';
-import { invitationTokens, pendingInvitationPath } from '@/lib/invitations';
-import { TEAM_ROLES } from '@/lib/team-roles';
+import { invitationTokens, pendingInvitationPath } from '@/lib/organizations/invitations';
+import { TEAM_ROLES } from '@/lib/organizations/team-roles';
 import { acceptInvitationAction, readInvitationAction } from './actions';
 
 export function PendingInvitation({ token }: { token: string }) {

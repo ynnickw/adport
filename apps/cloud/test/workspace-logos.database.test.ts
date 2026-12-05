@@ -3,11 +3,11 @@ import sharp from 'sharp';
 import { createClient } from '@supabase/supabase-js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { db, closeDbForTests } from '@/lib/db';
-import { createOrganization, createProject, listProjectAccess, listOrganizationProjects, saveOrganizationMember, updateProject } from '@/lib/cloud/workspaces';
-import { readWorkspaceLogo, updateWorkspaceLogo } from '@/lib/cloud/workspace-logos';
-import { resolveMembership } from '@/lib/cloud/repository';
+import { createOrganization, createProject, listProjectAccess, listOrganizationProjects, saveOrganizationMember, updateProject } from '@/lib/organizations/workspaces';
+import { readWorkspaceLogo, updateWorkspaceLogo } from '@/lib/organizations/workspace-logos.server';
+import { resolveMembership } from '@/lib/repository';
 const mocks = vi.hoisted(() => ({ sessionPrincipal: vi.fn() }));
-vi.mock('@/lib/cloud/auth', () => ({ sessionPrincipal: mocks.sessionPrincipal }));
+vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.sessionPrincipal }));
 import { POST as deleteProject } from '@/app/api/deletion/route';
 
 const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;

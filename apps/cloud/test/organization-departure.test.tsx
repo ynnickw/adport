@@ -4,22 +4,22 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import OrganizationPage from '@/app/dashboard/organization/page';
 import NewWorkspacePage from '@/app/workspaces/new/page';
-import { ContextNav } from '@/components/nav';
-import { ToastProvider } from '@/components/toast';
-import type { DashboardTenant } from '@/lib/cloud/dashboard';
+import { ContextNav } from '@/components/dashboard/nav';
+import { ToastProvider } from '@/components/ui/toast';
+import type { DashboardTenant } from '@/lib/auth/dashboard-tenant';
 
 const mocks = vi.hoisted(() => ({
   tenant: vi.fn(), members: vi.fn(), leave: vi.fn(), projects: vi.fn(), auth: vi.fn(),
   redirect: vi.fn((url: string): never => { throw new Error(`redirect:${url}`); }),
 }));
 vi.mock('next/navigation', () => ({ usePathname: () => '/dashboard/organization', useRouter: () => ({ push: vi.fn() }), redirect: mocks.redirect }));
-vi.mock('@/lib/cloud/dashboard', () => ({ requireDashboardTenant: mocks.tenant }));
-vi.mock('@/lib/cloud/workspaces', () => ({
+vi.mock('@/lib/auth/dashboard-tenant', () => ({ requireDashboardTenant: mocks.tenant }));
+vi.mock('@/lib/organizations/workspaces', () => ({
   listOrganizationTeam: mocks.members, listOrganizationProjects: async () => [], listProjectAccess: mocks.projects,
 }));
-vi.mock('@/lib/cloud/member-invitations', () => ({ listPendingInvitations: async () => [] }));
-vi.mock('@/lib/cloud/plans', () => ({ getOrganizationEntitlement: async () => ({ plan: { maxMembers: 5 } }) }));
-vi.mock('@/lib/cloud/usage', () => ({ getOrganizationUsage: async () => ({ editingMembers: 1, viewers: 0 }) }));
+vi.mock('@/lib/organizations/member-invitations', () => ({ listPendingInvitations: async () => [] }));
+vi.mock('@/lib/billing/plans', () => ({ getOrganizationEntitlement: async () => ({ plan: { maxMembers: 5 } }) }));
+vi.mock('@/lib/billing/usage', () => ({ getOrganizationUsage: async () => ({ editingMembers: 1, viewers: 0 }) }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { getUser: mocks.auth } }) }));
 vi.mock('@/app/dashboard/actions', () => ({ signOut: vi.fn() }));
 vi.mock('@/app/dashboard/projects/actions', () => ({

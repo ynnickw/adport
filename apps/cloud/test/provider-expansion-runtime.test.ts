@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_POLICY } from '@adport/core';
-import { createTenantRuntime, discoverProviderAccounts } from '@/lib/cloud/runtime';
+import { createTenantRuntime, discoverProviderAccounts } from '@/lib/runtime/runtime';
 import { resetEnvForTests } from '@/lib/env';
-import { rotateProviderTokens } from '@/lib/cloud/credential-rotation';
+import { rotateProviderTokens } from '@/lib/connections/credential-rotation';
 
 const ids = ['snapchat', 'spotify', 'pinterest', 'linkedin', 'x'];
-vi.mock('@/lib/cloud/credential-rotation', () => ({ rotateProviderTokens: vi.fn(async () => {}) }));
-vi.mock('@/lib/cloud/repository', () => {
+vi.mock('@/lib/connections/credential-rotation', () => ({ rotateProviderTokens: vi.fn(async () => {}) }));
+vi.mock('@/lib/repository', () => {
   const repository = {
     getOrganizationPolicy: async () => DEFAULT_POLICY,
     listOrganizationAdAccounts: async () => ['snapchat', 'spotify', 'pinterest', 'linkedin', 'x'].map(provider => ({ provider, accountId: 'allowed', name: 'Selected', enabled: true })),

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { buildGoogleAuthorizationUrl, createPkce, googleConfigured, GOOGLE_ADS_SCOPE } from '@/lib/cloud/google-oauth';
+import { buildGoogleAuthorizationUrl, createPkce, googleConfigured, GOOGLE_ADS_SCOPE } from '@/lib/connections/platforms/google-oauth';
 import { resetEnvForTests } from '@/lib/env';
 
 describe('hosted Google OAuth', () => {

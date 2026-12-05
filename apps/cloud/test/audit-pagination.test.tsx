@@ -1,12 +1,12 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, expect, it, vi } from 'vitest';
 import AuditPage from '@/app/dashboard/audit/page';
-import { decodeAuditCursor, encodeAuditCursor, listAuditEventPage } from '@/lib/cloud/audit-history';
+import { decodeAuditCursor, encodeAuditCursor, listAuditEventPage } from '@/lib/runtime/audit-history';
 
 const project = 'project-a';
 const position = { timestamp: '2026-11-25T10:20:30.123456Z', id: '9007199254740993' };
-vi.mock('@/lib/cloud/dashboard', () => ({ requireDashboardTenant: async () => ({ organizationId: 'project-a' }) }));
-vi.mock('@/lib/cloud/audit-history', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/cloud/audit-history')>(), listAuditEventPage: vi.fn() }));
+vi.mock('@/lib/auth/dashboard-tenant', () => ({ requireDashboardTenant: async () => ({ organizationId: 'project-a' }) }));
+vi.mock('@/lib/runtime/audit-history', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/runtime/audit-history')>(), listAuditEventPage: vi.fn() }));
 
 const query = vi.mocked(listAuditEventPage);
 const draw = async (params: Record<string, string | string[] | undefined>) => renderToStaticMarkup(await AuditPage({ searchParams: Promise.resolve(params) }));

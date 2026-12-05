@@ -1,5 +1,5 @@
-import { requireDashboardTenant } from '@/lib/cloud/dashboard';
-import { AUDIT_FILTERS, decodeAuditCursor, listAuditEventPage } from '@/lib/cloud/audit-history';
+import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
+import { AUDIT_FILTERS, decodeAuditCursor, listAuditEventPage } from '@/lib/runtime/audit-history';
 import { AuditHistory } from './history-view';
 
 export const metadata = { title: 'Audit log' };
