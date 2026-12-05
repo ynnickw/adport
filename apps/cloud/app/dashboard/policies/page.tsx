@@ -1,7 +1,7 @@
 import { policySchema } from '@adport/core';
 import { PiShieldCheck } from 'react-icons/pi';
 import { DashboardLink as Link } from '@/components/dashboard-navigation';
-import { PageHeader } from '@/components/ui';
+import { DashboardPageHeader } from '@/components/ui';
 import { InfoTooltip } from '@/components/info-tooltip';
 import { canAdminister, requireDashboardTenant } from '@/lib/cloud/dashboard';
 import { getOrganizationEntitlement } from '@/lib/cloud/plans';
@@ -27,7 +27,7 @@ export default async function PoliciesPage({ searchParams }: { searchParams: Pro
   const setupHref = '/onboarding?' + new URLSearchParams({ resume: '1', return_to: safeDashboardReturnPath(params.return_to ?? null) });
   return (
     <main className="page settings-page">
-      <PageHeader title="Policies"
+      <DashboardPageHeader title="Policies"
         action={<Link className="button secondary" href={params.setup === '1' ? setupHref : '/dashboard/accounts'}>{params.setup === '1' ? 'Back to setup' : 'Manage accounts'}</Link>} />
       <section className="settings-section policy-settings" aria-labelledby="policy-safeguards">
         <div className="settings-section-head">

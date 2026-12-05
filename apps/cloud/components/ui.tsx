@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import { Fragment, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
+import { dashboardPageDescription } from '@/lib/dashboard-page-copy';
 import { ProviderLogo, providerLabel } from '@/components/logos';
 import { InfoTooltip } from '@/components/info-tooltip';
 
@@ -14,15 +16,24 @@ export function PageHeader({ title, description, action, showDescription = false
   );
 }
 
+export function DashboardPageHeader({ title, description, showDescription = true, ...props }: ComponentProps<typeof PageHeader>) {
+  return <PageHeader {...props} title={title} description={description ?? dashboardPageDescription(title)} showDescription={showDescription} />;
+}
+
 export function Field({ label, help, htmlFor, children }: { label: string; help?: React.ReactNode; htmlFor: string; children: React.ReactNode }) {
   return <div className="field"><div className="field-label"><label htmlFor={htmlFor}>{label}</label>{help ? <InfoTooltip label={`About ${label}`}>{help}</InfoTooltip> : null}</div>{children}</div>;
 }
 
-export function Metric({ label, value, foot }: { label: string; value: string; foot: string }) {
+export function Metric({ label, value, foot, icon, caption }: { label: string; value: string; foot: string; icon?: ReactNode; caption?: string }) {
+  const help = <InfoTooltip label={`About ${label}`}>{foot}</InfoTooltip>;
   return (
     <div className="metric">
-        <div className="metric-label">{label}<InfoTooltip label={`About ${label}`}>{foot}</InfoTooltip></div>
-      <div className="metric-value">{value}</div>
+      {icon ? <div className="metric-top"><span className="metric-icon" aria-hidden="true">{icon}</span>{help}</div> : null}
+      <div className="metric-label">{label}{icon ? null : help}</div>
+      <div className="metric-value" style={{ '--metric-value-length': Math.max(1, Array.from(value).length) } as CSSProperties}>
+        {value.split(/(?<=,)/).map((part, index) => <Fragment key={index}>{index > 0 ? <wbr /> : null}{part}</Fragment>)}
+      </div>
+      {caption ? <div className="metric-foot">{caption}</div> : null}
     </div>
   );
 }

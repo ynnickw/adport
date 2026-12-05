@@ -1,6 +1,6 @@
 import { PiArrowLeft, PiArrowRight } from 'react-icons/pi';
 import Link from 'next/link';
-import { Empty, PageHeader, Provider, formatDate, formatRelative, sentenceCase } from '@/components/ui';
+import { Empty, DashboardPageHeader, Provider, formatDate, formatRelative, sentenceCase } from '@/components/ui';
 import { AUDIT_FILTERS, type listAuditEventPage, type AuditFilter } from '@/lib/cloud/audit-history';
 import { Disclosure } from '@/components/controls';
 import { FilterLinks } from '@/components/list-controls';
@@ -27,7 +27,7 @@ export function AuditHistory({ filter, result, paged, currentUserId }: {
   const now = Date.now();
   return (
     <main className="page">
-      <PageHeader title="History" />
+      <DashboardPageHeader title="History" />
       <FilterLinks className="history-filters" label="Filter audit events" value={filter.id}
         options={AUDIT_FILTERS.map(item => ({ value: item.id, label: item.label, href: historyHref(item.id) }))} />
       <section className="card" aria-label="Audit events">

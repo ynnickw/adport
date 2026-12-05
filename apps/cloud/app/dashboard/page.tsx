@@ -1,6 +1,6 @@
 import { usesAdAccountSlot, providerConnectionsPath } from '@/lib/cloud/providers';
 import { DashboardLink as Link } from '@/components/dashboard-navigation';
-import { Empty, PageHeader, Provider, StatusPill } from '@/components/ui';
+import { Empty, DashboardPageHeader, Provider, StatusPill } from '@/components/ui';
 import { providerLabel } from '@/components/logos';
 import { requireDashboardTenant } from '@/lib/cloud/dashboard';
 import { listConnections, listPendingOperations, listOrganizationAdAccounts } from '@/lib/cloud/repository';
@@ -35,11 +35,8 @@ export default async function OverviewPage({ searchParams }: { searchParams?: Pr
   const assistantStatus = canManage && onboarding.currentStep !== 'complete'
     ? await getAssistantConnectionStatus({ ...tenant, scopes: [] }) : undefined;
   return (
-    <main className="page">
-      <PageHeader
-        title="Overview"
-        description="Your ad accounts, campaign activity, and next steps."
-      />
+    <main className="page overview-page">
+      <DashboardPageHeader title="Overview" />
       {assistantStatus ? <SetupChecklist key={`${tenant.userId}:${tenant.organizationId}`} userId={tenant.userId} projectId={tenant.organizationId} projectName={tenant.organizationName} connected={Boolean(connected.length)} accountsEnabled={Boolean(usableAccounts.length)} assistantVerified={assistantStatus.verified} /> : null}
       {connections.length === 0 ? (
         <div className="card">
@@ -78,7 +75,7 @@ export default async function OverviewPage({ searchParams }: { searchParams?: Pr
           {usableAccounts.length ? <LiveData key={tenant.organizationId} organizationId={tenant.organizationId} connected initialRange={initialRange} /> : null}
           {(['advertising', 'analytics'] as const).map(category => {
             const categoryConnections = connections.filter(connection => usesAdAccountSlot(connection.provider) === (category === 'advertising'));
-            return categoryConnections.length ? <section className="card" style={{ marginTop: '1rem' }} key={category}>
+            return categoryConnections.length ? <section className="card overview-platforms" key={category}>
               <div className="card-head"><h2>{category === 'advertising' ? 'Ad platforms' : 'Analytics & tracking'}</h2><Link className="card-note" href={category === 'advertising' ? '/dashboard/connections' : '/dashboard/analytics'}>Manage</Link></div>
               <div className="card-body stack">{categoryConnections.map(connection => <div key={connection.provider} className="connection-top"><Provider name={connection.provider} /><StatusPill status={connection.status} /></div>)}</div>
             </section> : null;

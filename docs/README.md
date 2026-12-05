@@ -44,6 +44,7 @@
 - [Release process](maintainers/releasing.md)
 - [GitHub releases and changelog](https://github.com/ynnickw/adport/releases)
 - [Provider brand assets](maintainers/provider-brand-assets.md)
+- [Dashboard design and interaction guidelines](maintainers/dashboard-design.md)
 - [Generated provider pages](maintainers/website/provider-landing-pages.md) and [resource content](maintainers/website/resources-content.md)
 
 Connector review guides live under [maintainers/connectors](maintainers/connectors/README.md). Dated test logs and original host captures are kept in its [archive](maintainers/connectors/archive/README.md), separately from current setup instructions. Generated screenshots and icon exports belong in ignored `artifacts/`.

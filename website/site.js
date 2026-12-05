@@ -14,55 +14,47 @@ if (header) {
 }
 
 // Header previews: hovering (or focusing) a nav link opens one floating panel that
-// resizes and slides between destinations. Clicking the link still navigates.
+// switches destinations immediately. Clicking the link still navigates.
 const navPreview = header?.querySelector(".nav-preview");
 if (navPreview) initNavPreview(header, navPreview);
 
 function initNavPreview(bar, preview) {
   const canHover = window.matchMedia("(hover: hover) and (pointer: fine) and (min-width: 52rem)");
   const panes = new Map([...preview.querySelectorAll(".nav-pane")].map((pane) => [pane.dataset.pane, pane]));
-  const order = [...panes.keys()];
   const triggers = [...bar.querySelectorAll("[data-preview]")];
   let current = null;
   let openTimer = 0;
   let closeTimer = 0;
 
-  preview.querySelectorAll(".mini-logos li, .mini-rules li, .mini-term span").forEach((item) => {
-    item.style.setProperty("--i", [...item.parentElement.children].indexOf(item));
-  });
-
-  const show = (trigger) => {
+  const show = (trigger, immediate = false) => {
+    window.clearTimeout(openTimer);
+    window.clearTimeout(closeTimer);
     const name = trigger.dataset.preview;
     const pane = panes.get(name);
+    if (!pane) return;
     const opening = !preview.classList.contains("is-open");
     const barBox = bar.getBoundingClientRect();
     const linkBox = trigger.getBoundingClientRect();
     const width = pane.offsetWidth;
     const center = linkBox.left + linkBox.width / 2 - barBox.left;
     const x = Math.min(Math.max(center - width / 2, 16), barBox.width - width - 16);
-    // A fresh open appears in place; only moves between links animate.
-    if (opening) preview.classList.add("is-instant");
+    // One short entrance; an adjacent hover or keyboard focus never waits for a resize animation.
+    preview.classList.toggle("is-instant", immediate || !opening);
     preview.style.setProperty("--x", `${x}px`);
     preview.style.setProperty("--ax", `${center - x}px`);
     preview.style.setProperty("--w", `${width}px`);
     preview.style.setProperty("--h", `${pane.offsetHeight}px`);
-    const target = order.indexOf(name);
-    panes.forEach((other, key) => {
-      const index = order.indexOf(key);
-      other.classList.toggle("is-active", key === name);
-      other.dataset.side = index < target ? "before" : index > target ? "after" : "";
-    });
+    panes.forEach((other, key) => other.classList.toggle("is-active", key === name));
     triggers.forEach((link) => link.classList.toggle("is-previewing", link === trigger));
-    if (opening) {
-      preview.getBoundingClientRect();
-      preview.classList.remove("is-instant");
-    }
     preview.classList.add("is-open");
     current = name;
   };
 
   const hide = () => {
-    preview.classList.remove("is-open");
+    window.clearTimeout(openTimer);
+    window.clearTimeout(closeTimer);
+    preview.classList.remove("is-open", "is-instant");
+    panes.forEach(pane => pane.classList.remove("is-active"));
     triggers.forEach((link) => link.classList.remove("is-previewing"));
     current = null;
   };
@@ -73,15 +65,16 @@ function initNavPreview(bar, preview) {
   };
 
   triggers.forEach((trigger) => {
-    trigger.addEventListener("pointerenter", () => {
-      if (!canHover.matches) return;
+    trigger.addEventListener("pointerenter", (event) => {
+      if (!canHover.matches || event.pointerType === "touch") return;
       window.clearTimeout(closeTimer);
       window.clearTimeout(openTimer);
       // Small intent delay on first open; instant once the panel is already showing.
-      openTimer = window.setTimeout(() => show(trigger), current ? 0 : 90);
+      if (current) show(trigger, true);
+      else openTimer = window.setTimeout(() => show(trigger), 180);
     });
     trigger.addEventListener("pointerleave", scheduleHide);
-    trigger.addEventListener("focus", () => { if (canHover.matches && trigger.matches(":focus-visible")) show(trigger); });
+    trigger.addEventListener("focus", () => { if (canHover.matches && trigger.matches(":focus-visible")) show(trigger, true); });
     trigger.addEventListener("blur", scheduleHide);
     trigger.addEventListener("click", hide);
   });
@@ -128,7 +121,7 @@ document.querySelectorAll("[data-copy-command]").forEach((button) => {
       await navigator.clipboard.writeText(button.dataset.copyCommand);
       label.textContent = "Copied";
     } catch {
-      label.textContent = "Select it to copy";
+      label.textContent = "Select text";
     }
     window.clearTimeout(reset);
     reset = window.setTimeout(() => { label.innerHTML = original; }, 2000);

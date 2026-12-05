@@ -1,4 +1,4 @@
-import { PageHeader } from '@/components/ui';
+import { DashboardPageHeader } from '@/components/ui';
 import { redirect } from 'next/navigation';
 import { canAdminister, requireDashboardTenant } from '@/lib/cloud/dashboard';
 import { env } from '@/lib/env';
@@ -17,7 +17,7 @@ export default async function AgentsPage({ searchParams }: { searchParams?: Prom
   if (query.projectId && query.projectId !== tenant.organizationId) {
     const target = tenant.projects?.find(project => project.id === query.projectId);
     const destination = '/dashboard/agents?' + new URLSearchParams({ ...(query.connection ? { connection: query.connection } : {}), ...(query.kind ? { kind: query.kind } : {}), ...(query.scope ? { scope: query.scope } : {}) }) + '#connected-assistants';
-    return <main className="page"><PageHeader title="Manage tool access" showDescription description={target ? `This assistant connection is in ${target.name}. Switch projects to review its tool access.` : 'This connection belongs to a project you cannot access. Ask its owner to review tool access.'} />
+    return <main className="page"><DashboardPageHeader title="Manage tool access" showDescription description={target ? `This assistant connection is in ${target.name}. Switch projects to review its tool access.` : 'This connection belongs to a project you cannot access. Ask its owner to review tool access.'} />
       {target ? <form action={selectProjectAction}><input type="hidden" name="projectId" value={target.id} /><input type="hidden" name="return_to" value={destination} /><Button type="submit" className="button">Open {target.name}</Button></form> : <Link className="button secondary" href="/dashboard/agents">View your assistants</Link>}
     </main>;
   }
@@ -31,7 +31,7 @@ export default async function AgentsPage({ searchParams }: { searchParams?: Prom
   const showEmptyAction = canManage && !initialGrants.some(grant => grant.status === 'active');
   return (
     <main className="page">
-      <PageHeader title="AI assistants" action={showEmptyAction ? undefined : connect} />
+      <DashboardPageHeader title="AI assistants" action={showEmptyAction ? undefined : connect} />
       {canManage ? <AssistantConnections key={tenant.organizationId} organizationId={tenant.organizationId} currentUserId={tenant.userId} initialGrants={initialGrants} initialCheckedAt={Date.now()} emptyAction={showEmptyAction ? connect : undefined}
         requestedConnection={query.kind === 'oauth' && query.connection ? { clientId: query.connection, scope: query.scope } : undefined} /> : <p className="inline-note">Owners and admins manage project connections.</p>}
     </main>

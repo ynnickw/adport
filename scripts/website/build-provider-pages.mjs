@@ -106,7 +106,7 @@ function document({ title, description, pathname, content, name }) {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${escape(title)}</title>
   <meta name="description" content="${escape(description)}" />
-  <meta name="theme-color" content="#f5f5f7" />
+  <meta name="theme-color" content="#f7f7f5" />
   <link rel="canonical" href="${canonical}" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Adport" />

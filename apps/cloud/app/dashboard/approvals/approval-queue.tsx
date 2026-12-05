@@ -1,4 +1,4 @@
-import { Empty, PageHeader, Provider, formatDate, formatMoney } from '@/components/ui';
+import { Empty, DashboardPageHeader, Provider, formatDate, formatMoney } from '@/components/ui';
 import { DashboardLink as Link } from '@/components/dashboard-navigation';
 import { providerLabel } from '@/components/logos';
 import type { PendingOperationRow } from '@/lib/cloud/repository';
@@ -80,7 +80,7 @@ export function ApprovalQueue({ pending, projectId, dashboardRequired, canApprov
   const ordered = pending.filter(operation => operation.expiresAt.getTime() > Date.now()).sort((a, b) => a.expiresAt.getTime() - b.expiresAt.getTime());
   return (
     <main className="page">
-      <PageHeader title="Approvals" action={<Link href="/dashboard/audit" className="button secondary">View history</Link>} />
+      <DashboardPageHeader title="Approvals" action={<Link href="/dashboard/audit" className="button secondary">View history</Link>} />
       {ordered.length === 0 ? (
         <section className="card">
           <Empty title="Nothing waiting for approval" copy="Changes your assistant previews will appear here." href="/dashboard/policies" action="View safeguards" />

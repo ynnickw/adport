@@ -1,4 +1,4 @@
-import { PageHeader } from '@/components/ui';
+import { DashboardPageHeader } from '@/components/ui';
 import { SuccessToast } from '@/components/toast';
 import { canAdminister, requireDashboardTenant } from '@/lib/cloud/dashboard';
 import { providerLabel, usesAdAccountSlot } from '@/lib/cloud/providers';
@@ -16,10 +16,7 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
   const [connections, params] = await Promise.all([listConnections(tenant.organizationId, tenant.userId), searchParams]);
   return (
     <main className="page">
-      <PageHeader
-        title="Ad platforms"
-        description="Connect your advertising platforms, then manage ad-account access."
-      />
+      <DashboardPageHeader title="Ad platforms" />
       <div className="stack" style={{ marginBottom: '0.9rem' }}>
         <SuccessToast message={params.connected ? `${providerLabel(params.connected)} connected.` : undefined} />
         {params.error ? <div className="error-callout" role="alert" style={{ marginBottom: 0 }}>{params.error}</div> : null}

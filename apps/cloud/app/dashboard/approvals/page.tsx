@@ -2,7 +2,7 @@ import { requireDashboardTenant } from '@/lib/cloud/dashboard';
 import { getOrganizationPolicy, listPendingOperations } from '@/lib/cloud/repository';
 import { applyPlanToPrincipal } from '@/lib/cloud/plans';
 import { Button } from '@/components/controls';
-import { PageHeader } from '@/components/ui';
+import { DashboardPageHeader } from '@/components/ui';
 import { selectProjectAction } from '../projects/actions';
 import { ApprovalQueue } from './approval-queue';
 
@@ -14,7 +14,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
   if (query.projectId && query.projectId !== projectId) {
     const target = tenant.projects.find(project => project.id === query.projectId);
     return <main className="page">
-      <PageHeader title="Approvals" showDescription description={target
+      <DashboardPageHeader title="Approvals" showDescription description={target
         ? `Switch to ${target.name} to review this change.` : 'You do not have access to the project for this preview.'} />
       {target ? <form action={selectProjectAction}>
         <input type="hidden" name="projectId" value={target.id} />

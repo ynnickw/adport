@@ -18,13 +18,14 @@ export function PlanCard({ planId, interval = 'monthly', badge, featured = false
   compact?: boolean;
 }) {
   const plan = catalog[planId];
-  const price = interval === 'annual' && plan.annualPriceEur !== null ? (plan.annualPriceEur / 12).toFixed(2) : plan.monthlyPriceEur;
+  const annualPrice = plan.annualPriceEur !== null ? (plan.annualPriceEur / 12).toFixed(2) : plan.monthlyPriceEur;
+  const price = interval === 'annual' ? annualPrice : plan.monthlyPriceEur;
   const features = ['Preview and approve ad changes', 'Budget caps & protected accounts', `${plan.maxRetentionDays}-day audit history`, 'Unlimited isolated projects', 'Free read-only viewers', 'MCP, CLI, REST & dashboard'];
   return <article className={`pricing-card${featured ? ' pricing-card-featured' : ''}`} aria-label={`${plan.name} plan`}>
     {badge ? <span className="pricing-recommended">{badge}</span> : null}
     <header className="pricing-card-header">{!compact ? <p className="pricing-eyebrow">{COPY[planId]![0]}</p> : null}<h3>{plan.name}</h3>{!compact ? <p className="pricing-description">{COPY[planId]![1]}</p> : null}</header>
     <div className="pricing-card-body">
-      <div className="pricing-amount">{price === null ? <strong className="pricing-custom-amount">Let’s talk</strong> : <><strong>€{price}</strong><span>/ month</span></>}</div>
+      <div className="pricing-amount">{price === null ? <strong className="pricing-custom-amount">Let’s talk</strong> : <><strong data-monthly={plan.monthlyPriceEur ?? undefined} data-annual={annualPrice ?? undefined}><span className="pricing-value">€{price}</span></strong><span>/ month</span></>}</div>
       <p className="pricing-billing-note">{price === null ? 'A plan tailored to your organization' : interval === 'annual' ? `€${plan.annualPriceEur} billed yearly` : 'Billed monthly'}</p>
       <div className="pricing-limits"><span><strong>{plan.maxActiveAccounts ?? 'Unlimited'}</strong> active ad accounts</span><span><strong>{plan.maxMembers ?? 'Unlimited'}</strong> editing members</span>{compact ? <span><strong>{plan.maxRetentionDays}</strong> days of audit history</span> : null}</div>
       {action}{note ? <p className="pricing-trial-note">{note}</p> : null}

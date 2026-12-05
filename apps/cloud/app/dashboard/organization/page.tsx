@@ -5,7 +5,7 @@ import { TeamRolesTooltip } from '@/components/team-access-guide';
 import { InviteProfileField } from '@/components/invite-profile-field';
 import { getOrganizationUsage } from '@/lib/cloud/usage';
 import { getOrganizationEntitlement } from '@/lib/cloud/plans';
-import { PageHeader, sentenceCase } from '@/components/ui';
+import { DashboardPageHeader, sentenceCase } from '@/components/ui';
 import { WorkspaceForm } from '@/components/workspace-form';
 import { requireDashboardTenant } from '@/lib/cloud/dashboard';
 import { listOrganizationProjects, listOrganizationTeam } from '@/lib/cloud/workspaces';
@@ -39,7 +39,7 @@ export default async function OrganizationPage() {
   const canManage = ['owner', 'admin'].includes(tenant.organizationRole);
   const membership = { id: tenant.organizationGroupId, name: tenant.organizationGroupName };
   if (!canManage) return <main className="page settings-page">
-    <PageHeader title="Organization" />
+    <DashboardPageHeader title="Organization" />
     <OrganizationMembership {...membership} canLeave />
   </main>;
   const [members, projects, usage, entitlement, invitations] = await Promise.all([
@@ -58,7 +58,7 @@ export default async function OrganizationPage() {
     ...(isOwner ? [{ value: 'admin', label: 'Admin' }, { value: 'owner', label: 'Owner' }] : []),
   ];
   return <main className="page settings-page">
-    <PageHeader title="Organization" action={<>
+    <DashboardPageHeader title="Organization" action={<>
       <DialogTrigger label="Edit organization" title={`Edit ${tenant.organizationGroupName}`}>
         <div className="stack">
           <WorkspaceLogoEditor key={tenant.organizationGroupId} kind="organization" id={tenant.organizationGroupId} name={tenant.organizationGroupName} logoUrl={workspaceLogoUrl('organization', tenant.organizationGroupId, tenant.organizationGroupLogoPath)} />
