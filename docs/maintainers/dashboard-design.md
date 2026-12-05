@@ -52,12 +52,3 @@ Long campaign names use an expandable native disclosure instead of monopolizing 
 4. [Mobile native](https://aiforui.dev/skills/mobile-native) and [animation performance](https://aiforui.dev/skills/animation-performance): inspect touch targets, input ergonomics and composited motion on narrow and slower devices.
 
 For the marketing site, intentional first-visit transitions may support storytelling, but never delay the primary call to action. For MCP widgets, apply the same readable data, status, mobile and reduced-motion rules with the host's own theme and interaction constraints.
-
-## Public website composition
-
-- Keep the shared Overpass type, existing provider marks, product demonstrations and all primary routes. Use a quiet neutral canvas, separated integration tiles, consistent white surfaces and restrained orange emphasis.
-- Use `website/site.css` and the page template styles. Edit `scripts/website/` generators for shared markup and regenerate all affected pages. Do not manually fork generated resource or provider pages.
-- Fast navigation previews have one anchored 140 ms entrance, short hover intent detection, and immediate switching. Do not animate their dimensions or stagger their content. Keep the explicit homepage product demonstration; directory badges and article text stay still.
-- Reserve the width of both monthly and yearly prices before toggling. Preserve the exact catalog values. Reserve copy-control widths across success/failure and place asynchronous support results below the submit button, with the dialog anchored so its inputs do not move.
-- Preload the regular Overpass font on every static page. The fallback faces use measured Arial-compatible width and vertical metrics to reduce cold font-swap jumps.
-- Check pages at 390, 914 and 1440 px where applicable, normal and extreme data, reduced motion, keyboard, touch, delayed responses, and cold network loads. Distinguish local sample data from live accounts; never exercise billing, provider writes or support through production in a design test.

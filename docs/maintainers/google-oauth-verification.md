@@ -27,7 +27,7 @@ The authorization URL is generated server-side with that exact scope, offline ac
 - Shared preview/apply policy path: `packages/core/src/policy/engine.ts`
 - Tenant REST/MCP runtime: `apps/cloud/lib/cloud/runtime.ts`
 - Tenant schema, RLS, restricted backend role, retention: `supabase/migrations/20260817171039_cloud_initial_schema.sql`
-- Public disclosures: `website/privacy.html`
+- Public disclosures: [adport.dev/privacy](https://adport.dev/privacy)
 
 Automated checks cover exact scope/PKCE, encryption with tenant-bound authenticated data, RLS isolation, durable preview/apply/audit, API-key authorization, MCP handshake and scope filtering, retention, and production build rendering. These tests do not replace Google's manual review or a real Google Ads source-account demo.
 

@@ -80,7 +80,7 @@ status or deletion endpoint is invented.
 
 These tools inspect existing rules; they do not run actions or send
 notifications. Automated-rule writes, full catalog authoring and positive live
-verification remain separate work. See [campaign and creative setup](../tiktok-campaign-setup.md)
+verification remain separate work. See [campaign and creative setup](tiktok-campaign-setup.md)
 for the existing advertising workflow.
 
 Contracts were checked on 2026-11-05 against the live documentation and TikTok's
