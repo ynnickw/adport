@@ -31,7 +31,7 @@ on the artwork rather than inheriting surrounding text color.
 Provider marks belong to their respective owners. Their use identifies a
 connection provider, not a partnership or endorsement.
 
-The public website reuses the four-color [eBay Inc. wordmark](https://static.ebayinc.com/static/theme/images/logo.svg) from the homepage and serves the following vendor artwork locally from `website/media/brands/`.
+The public website reuses the four-color [eBay Inc. wordmark](https://static.ebayinc.com/static/theme/images/logo.svg) from the homepage and serves the following vendor artwork locally from its own `media/brands/` folder (in the separate website repository).
 
 | Product | Asset source |
 | --- | --- |

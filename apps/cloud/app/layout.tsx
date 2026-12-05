@@ -3,7 +3,7 @@ import localFont from 'next/font/local';
 import './globals.css';
 import { ToastProvider } from '@/components/toast';
 
-// Same faces as adport.dev (website/fonts), self-hosted so the CSP stays font-src 'self'.
+// Same faces as adport.dev, self-hosted so the CSP stays font-src 'self'.
 const overpass = localFont({
   src: './fonts/overpass-latin-wght-normal.woff2',
   weight: '100 900',

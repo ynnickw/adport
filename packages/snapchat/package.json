@@ -2,6 +2,15 @@
   "name": "@adport/provider-snapchat",
   "version": "0.20.1",
   "description": "Snapchat Marketing API provider for adport",
+  "keywords": [
+    "adport",
+    "mcp",
+    "model-context-protocol",
+    "ai-agents",
+    "advertising",
+    "paid-media",
+    "snapchat-ads"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",

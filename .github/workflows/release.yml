@@ -79,18 +79,10 @@ jobs:
       - run: pnpm check:release "$RELEASE_TAG"
       - run: pnpm --filter './packages/**' build
       - name: Install trusted-publishing npm CLI
-        if: vars.NPM_TRUSTED_PUBLISHING == 'true'
         run: npm install --global npm@11.20.0
       - name: Publish missing packages using GitHub OIDC
-        if: vars.NPM_TRUSTED_PUBLISHING == 'true'
         env:
           ADPORT_NPM_AUTH: oidc
-        run: node scripts/release/publish-packages.mjs
-      - name: Publish missing packages using legacy token (until registry cutover)
-        if: vars.NPM_TRUSTED_PUBLISHING != 'true'
-        env:
-          ADPORT_NPM_AUTH: token
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: node scripts/release/publish-packages.mjs
       - name: Verify the public npm install before announcing the release
         run: node scripts/release/verify-published.mjs "${RELEASE_TAG#v}"

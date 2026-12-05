@@ -1,4 +1,4 @@
-@import '../../../website/pricing.css';
+@import './pricing.css';
 
 /* Overpass draws the middle dot flush against the following word ("events ·Latest").
    Borrow a system glyph for that one character so separators keep their spacing. */
@@ -10,7 +10,7 @@
 
 :root {
   color-scheme: light;
-  /* Tokens shared with adport.dev (website/site.css). */
+  /* Tokens shared with adport.dev (site.css in the website repository). */
   --paper: #ffffff;
   --paper-solid: #ffffff;
   --bg: #ffffff;
@@ -497,7 +497,7 @@ select { min-width: 11rem; border: 1px solid var(--line); border-radius: 999px; 
 .upgrade-modal li::before { position: absolute; left: 0; top: .2em; width: .9em; height: .9em; background: var(--success); content: ""; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath d='M232.49,80.49l-128,128a12,12,0,0,1-17,0l-56-56a12,12,0,1,1,17-17L96,183,215.51,63.51a12,12,0,0,1,17,17Z'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath d='M232.49,80.49l-128,128a12,12,0,0,1-17,0l-56-56a12,12,0,1,1,17-17L96,183,215.51,63.51a12,12,0,0,1,17,17Z'/%3E%3C/svg%3E") center / contain no-repeat; }
 .modal-actions { display: flex; flex-wrap: wrap; gap: 0.55rem; margin-top: 1.35rem; }
 
-/* Shared landing-page pricing. Keep card geometry in website/pricing.css. */
+/* Plan cards. Card geometry lives in pricing.css, which mirrors the adport.dev pricing styles. */
 .pricing-surface {
   --raised: #ffffff; --rule: var(--line); --go: var(--success); --go-wash: var(--success-soft);
   --sans: var(--font-sans);

@@ -21,13 +21,13 @@
 | --- | --- |
 | Google Ads | [Connection](providers.md#google-ads), [Targeting](providers/google-targeting.md), [Conversions](providers/google-conversions.md), [Conversion goals](providers/google-conversion-goals.md), [Experiments](providers/google-experiments.md), [Performance Max](providers/google-performance-max.md) |
 | Meta Ads | [Connection](providers.md#meta-ads), [Audiences](providers/meta-audiences.md), [Conversions](providers/meta-conversions.md), [App campaigns](providers/meta-app-campaigns.md) |
-| TikTok Ads | [Connection](providers.md#tiktok-ads), [Campaigns and creative](tiktok-campaign-setup.md), [Automated rules](providers/tiktok.md), [Custom audiences](providers/tiktok-custom-audiences.md), [Audience authoring](providers/tiktok-audience-authoring.md), [Audience sharing](providers/tiktok-audience-sharing.md), [Catalog lifecycle](providers/tiktok-catalog-lifecycle.md), [Catalog events](providers/tiktok-catalog-event-sources.md), [Catalog videos](providers/tiktok-catalog-videos.md), [JSON products](providers/tiktok-json-products.md) |
-| Apple Ads | [Connection](providers.md#apple-ads), [Campaign setup](apple-campaign-setup.md) |
+| TikTok Ads | [Connection](providers.md#tiktok-ads), [Campaigns and creative](providers/tiktok-campaign-setup.md), [Automated rules](providers/tiktok.md), [Custom audiences](providers/tiktok-custom-audiences.md), [Audience authoring](providers/tiktok-audience-authoring.md), [Audience sharing](providers/tiktok-audience-sharing.md), [Catalog lifecycle](providers/tiktok-catalog-lifecycle.md), [Catalog events](providers/tiktok-catalog-event-sources.md), [Catalog videos](providers/tiktok-catalog-videos.md), [JSON products](providers/tiktok-json-products.md) |
+| Apple Ads | [Connection](providers.md#apple-ads), [Campaign setup](providers/apple-campaign-setup.md) |
 | Microsoft Advertising | [Connection and tools](providers/microsoft.md), [Targeting](providers/microsoft-general-targeting.md), [Offline conversions](providers/microsoft-offline-conversions.md) |
-| Reddit Ads | [Campaigns](reddit-campaign-setup.md), [Catalogs](providers/reddit-catalogs.md), [Products and sets](providers/reddit-catalog-content.md), [Feeds](providers/reddit-catalog-feeds.md) |
-| Snapchat Ads | [Connection](providers/snapchat.md), [Campaigns](snapchat-campaign-setup.md) |
-| Spotify Ads | [Connection](providers/spotify.md), [Campaign drafts and media](spotify-campaign-setup.md) |
-| Pinterest Ads | [Connection](providers/pinterest.md), [Campaigns](pinterest-campaign-setup.md), [Budgets](providers/pinterest-budgets.md), [Catalog items](providers/pinterest-catalog-items.md), [Product groups](providers/pinterest-product-groups.md), [Local inventory](providers/pinterest-local-inventory.md) |
+| Reddit Ads | [Campaigns](providers/reddit-campaign-setup.md), [Catalogs](providers/reddit-catalogs.md), [Products and sets](providers/reddit-catalog-content.md), [Feeds](providers/reddit-catalog-feeds.md) |
+| Snapchat Ads | [Connection](providers/snapchat.md), [Campaigns](providers/snapchat-campaign-setup.md) |
+| Spotify Ads | [Connection](providers/spotify.md), [Campaign drafts and media](providers/spotify-campaign-setup.md) |
+| Pinterest Ads | [Connection](providers/pinterest.md), [Campaigns](providers/pinterest-campaign-setup.md), [Budgets](providers/pinterest-budgets.md), [Catalog items](providers/pinterest-catalog-items.md), [Product groups](providers/pinterest-product-groups.md), [Local inventory](providers/pinterest-local-inventory.md) |
 | LinkedIn Ads | [Connection and tools](providers/linkedin.md) |
 | X Ads | [Connection](providers/x.md), [Account media](providers/x-account-media.md), [Direct media](providers/x-direct-media.md), [Posts](providers/x-posts.md), [Scheduled posts](providers/x-scheduled-posts.md), [Reposts](providers/x-reposts.md), [Promoted accounts](providers/x-promoted-accounts.md), [Preroll CTAs](providers/x-preroll-ctas.md) |
 | OpenAI Ads | [Connection and tools](providers/openai.md) |
@@ -48,10 +48,10 @@ Platform offerings and authorization requirements vary. See the [provider guide]
 
 ## Contribute and maintain
 
+- [Add an advertising provider](adding-a-provider.md)
 - [Contributing](../CONTRIBUTING.md), [roadmap](../ROADMAP.md), [governance](../GOVERNANCE.md), [license and attribution](licensing.md), and [repository structure](maintainers/repository-structure.md)
 - [Release process](maintainers/releasing.md) and [GitHub releases](https://github.com/ynnickw/adport/releases)
 - [Provider brand assets](maintainers/provider-brand-assets.md) and [dashboard design and interaction guidelines](maintainers/dashboard-design.md)
-- [Generated provider pages](maintainers/website/provider-landing-pages.md) and [resource content](maintainers/website/resources-content.md)
 - [Cloud pricing catalog](cloud/pricing.md), [legacy waitlist](cloud/waitlist.md), and [product analytics](cloud/product-analytics.md)
 - [Email templates](maintainers/email-templates.md)
 

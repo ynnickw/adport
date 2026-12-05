@@ -2,6 +2,17 @@
   "name": "@adport/provider-posthog",
   "version": "0.20.1",
   "description": "Read-only PostHog website analytics provider for adport",
+  "keywords": [
+    "adport",
+    "mcp",
+    "model-context-protocol",
+    "ai-agents",
+    "advertising",
+    "paid-media",
+    "posthog",
+    "web-analytics",
+    "analytics"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",

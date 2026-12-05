@@ -2,6 +2,16 @@
   "name": "@adport/provider-openai",
   "version": "0.20.1",
   "description": "OpenAI Ads API provider (ads in ChatGPT) for adport",
+  "keywords": [
+    "adport",
+    "mcp",
+    "model-context-protocol",
+    "ai-agents",
+    "advertising",
+    "paid-media",
+    "openai-ads",
+    "chatgpt-ads"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",

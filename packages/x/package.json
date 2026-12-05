@@ -2,6 +2,16 @@
   "name": "@adport/provider-x",
   "version": "0.20.1",
   "description": "X Ads API provider for adport",
+  "keywords": [
+    "adport",
+    "mcp",
+    "model-context-protocol",
+    "ai-agents",
+    "advertising",
+    "paid-media",
+    "x-ads",
+    "twitter-ads"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",

@@ -1,5 +1,5 @@
 <div align="center">
-  <a href="https://adport.dev"><img src="website/favicon.svg" width="56" height="56" alt="Adport website" /></a>
+  <a href="https://adport.dev"><img src=".github/assets/adport-logo.svg" width="56" height="56" alt="Adport website" /></a>
   <h1>Adport</h1>
   <p><strong>Open-source ad management for AI agents.</strong><br />Connect your ad accounts, report on performance, and safely make changes through MCP or the CLI.</p>
   <p>
@@ -7,6 +7,7 @@
     <a href="https://www.npmjs.com/package/adport"><img src="https://img.shields.io/npm/v/adport" alt="npm version" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/packages-Apache--2.0-blue" alt="Packages: Apache 2.0" /></a>
     <a href="apps/cloud/LICENSE"><img src="https://img.shields.io/badge/cloud-AGPL--3.0-blue" alt="Cloud: AGPL 3.0" /></a>
+    <a href="https://glama.ai/mcp/servers/ynnickw/adport"><img src="https://glama.ai/mcp/servers/ynnickw/adport/badges/score.svg" alt="Glama MCP server score" /></a>
   </p>
   <p><strong><a href="#quick-start">Quick start</a> · <a href="https://app.adport.dev/login?mode=signup">Try Adport Cloud</a> · <a href="docs/README.md">Documentation</a></strong></p>
   <p><a href="https://adport.dev">Website</a> · <a href="https://github.com/ynnickw/adport/releases">Releases</a> · <a href="SUPPORT.md">Support</a> · <a href="CONTRIBUTING.md">Contributing</a></p>
@@ -14,7 +15,7 @@
 
 ## See Adport in action
 
-[![Watch the Adport demo on YouTube](website/media/adport-demo-poster.jpg)](https://www.youtube.com/watch?v=o7HQEG8k_NY)
+[![Watch the Adport demo on YouTube](.github/assets/adport-demo-poster.jpg)](https://www.youtube.com/watch?v=o7HQEG8k_NY)
 
 [Watch on YouTube](https://www.youtube.com/watch?v=o7HQEG8k_NY) · [Watch on adport.dev](https://adport.dev/#video)
 
@@ -81,8 +82,8 @@ The advertising providers below have local connection commands, normalized repor
 | TikTok Ads | `tiktok` | [Reports, campaigns, budgets, status, sandbox support](docs/providers.md#tiktok-ads) |
 | Apple Ads | `apple` | [Campaigns, ad groups, keywords, creatives, reports](docs/providers.md#apple-ads) |
 | Microsoft Advertising | `microsoft` | [Detailed reports, campaigns, ad groups, keywords/exclusions, RSAs, images/extensions, targeting, budgets, status](docs/providers.md#microsoft-advertising) |
-| Reddit Ads | `reddit` | [Campaign children, creative/media, structured posts, targeting, reports](docs/reddit-campaign-setup.md) |
-| Snapchat Ads | `snapchat` | [Campaign hierarchy, creative/media, targeting, audiences, measurement](docs/snapchat-campaign-setup.md) |
+| Reddit Ads | `reddit` | [Campaign children, creative/media, structured posts, targeting, reports](docs/providers/reddit-campaign-setup.md) |
+| Snapchat Ads | `snapchat` | [Campaign hierarchy, creative/media, targeting, audiences, measurement](docs/providers/snapchat-campaign-setup.md) |
 | Spotify Ads | `spotify` | [Reports, unpublished drafts, campaign status, ad-set delivery](docs/providers/spotify.md) |
 | Pinterest Ads | `pinterest` | [Discovery, reports, campaigns, budgets, status](docs/providers/pinterest.md) |
 | LinkedIn Ads | `linkedin` | [Campaigns/groups, targeting, bids, text creatives and image library](docs/providers/linkedin.md) |
@@ -168,7 +169,7 @@ The repository pins pnpm in `package.json`. Advertising credentials are unnecess
 | `packages/cli`, `packages/mcp` | CLI and stdio MCP adapters |
 | `apps/cloud` | Hosted dashboard, authorization, REST, remote MCP |
 | `supabase` | Database migrations and tenant-isolation checks |
-| `website`, `scripts` | Public site, generated pages, repository tooling |
+| `scripts` | Repository checks, release and connector tooling |
 | `plugins/adport` | Agent plugin manifests and skill |
 | `docs` | User guides, operations, release and validation records |
 
@@ -179,10 +180,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow and the [repository
 Bug fixes, documentation, provider tests, and practical feedback from advertisers are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), the [roadmap](ROADMAP.md) and [governance](GOVERNANCE.md); commits require a DCO sign-off (`git commit -s`). The [release guide](docs/maintainers/releasing.md) explains versioning, verification, and publishing.
 
 Use [GitHub Discussions](https://github.com/ynnickw/adport/discussions) for questions and ideas, and [GitHub issues](https://github.com/ynnickw/adport/issues/new/choose) for reproducible bugs and feature proposals. See [SUPPORT.md](SUPPORT.md) for help, [SECURITY.md](SECURITY.md) for private vulnerability reports, and the [Code of Conduct](CODE_OF_CONDUCT.md) for community expectations.
-
-## Glama listing
-
-[![Adport MCP server on Glama](https://glama.ai/mcp/servers/ynnickw/adport/badges/score.svg)](https://glama.ai/mcp/servers/ynnickw/adport)
 
 ## License
 
