@@ -4,17 +4,19 @@ document.querySelectorAll('.cloud-pricing').forEach(section => {
     const annual = button.dataset.billing === 'annual';
     const key = annual ? 'annual' : 'monthly';
     buttons.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
-    section.querySelectorAll('.pricing-amount strong[data-monthly]').forEach(amount => { amount.textContent = `€${amount.dataset[key]}`; });
+    section.querySelectorAll('.pricing-amount strong[data-monthly]').forEach(amount => { const value = amount.querySelector('.pricing-value') ?? amount; value.textContent = `€${amount.dataset[key]}`; });
     section.querySelectorAll('.pricing-billing-note').forEach(note => { note.textContent = note.dataset[key]; });
   }));
 });
 
 const providerTooltips = [];
+let warmUntil = 0;
 document.querySelectorAll('[data-provider-tooltip]').forEach(container => {
   const trigger = container.querySelector('.provider-more');
   const tooltip = container.querySelector('[role="tooltip"]');
   let pinned = false;
   let closeTimer;
+  let openTimer;
   const position = () => {
     if (container.classList.contains('provider-stack-card')) {
       const anchor = container.getBoundingClientRect();
@@ -31,8 +33,11 @@ document.querySelectorAll('[data-provider-tooltip]').forEach(container => {
       tooltip.style.top = `${Math.max(topEdge, placeBelow ? anchor.bottom + gap : anchor.top - gap - bounds.height)}px`;
     }
   };
-  const open = () => {
+  const open = (immediate = false) => {
+    clearTimeout(openTimer);
     clearTimeout(closeTimer);
+    const instant = immediate || Date.now() < warmUntil || providerTooltips.some(item => item.container !== container && !item.tooltip.hidden);
+    tooltip.toggleAttribute('data-instant', instant);
     providerTooltips.forEach(item => { if (item.container !== container) item.close(); });
     tooltip.hidden = false;
     position();
@@ -40,20 +45,28 @@ document.querySelectorAll('[data-provider-tooltip]').forEach(container => {
     trigger.setAttribute('aria-describedby', tooltip.id);
   };
   const close = () => {
+    clearTimeout(openTimer);
     clearTimeout(closeTimer);
+    if (!tooltip.hidden) warmUntil = Date.now() + 300;
     pinned = false;
     tooltip.hidden = true;
     trigger.setAttribute('aria-expanded', 'false');
     trigger.removeAttribute('aria-describedby');
   };
   providerTooltips.push({ container, tooltip, position, close });
-  container.addEventListener('pointerenter', event => { if (event.pointerType !== 'touch') open(); });
-  container.addEventListener('pointerleave', () => { if (!pinned && !container.contains(document.activeElement)) closeTimer = setTimeout(close, 120); });
-  container.addEventListener('focusin', open);
+  container.addEventListener('pointerenter', event => {
+    if (event.pointerType === 'touch') return;
+    clearTimeout(closeTimer);
+    if (!tooltip.hidden) return;
+    if (Date.now() < warmUntil || providerTooltips.some(item => !item.tooltip.hidden)) open(true);
+    else openTimer = setTimeout(() => open(), 400);
+  });
+  container.addEventListener('pointerleave', () => { clearTimeout(openTimer); if (!pinned && !container.contains(document.activeElement)) closeTimer = setTimeout(close, 150); });
+  container.addEventListener('focusin', () => open(true));
   container.addEventListener('focusout', event => { if (!container.contains(event.relatedTarget)) close(); });
   trigger.addEventListener('click', () => {
     pinned = !pinned;
-    if (pinned) open(); else close();
+    if (pinned) open(true); else close();
   });
   container.addEventListener('keydown', event => {
     if (event.key === 'Escape') { close(); event.stopPropagation(); }

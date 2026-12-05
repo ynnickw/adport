@@ -11,7 +11,7 @@ if (supportLauncher && supportDialog && typeof supportDialog.showModal === 'func
     event.preventDefault();
     supportDialog.showModal();
     supportLauncher.setAttribute('aria-expanded', 'true');
-    form.elements.email.focus();
+    if (window.matchMedia('(pointer: fine)').matches) form.elements.email.focus();
   });
   supportDialog.querySelector('.site-support-close').addEventListener('click', () => supportDialog.close());
   supportDialog.querySelector('.site-support-note a').addEventListener('click', () => supportDialog.close());

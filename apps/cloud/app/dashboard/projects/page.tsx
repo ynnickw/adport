@@ -1,4 +1,4 @@
-import { PageHeader } from '@/components/ui';
+import { DashboardPageHeader } from '@/components/ui';
 import { requireDashboardTenant } from '@/lib/cloud/dashboard';
 import { listOrganizationProjects } from '@/lib/cloud/workspaces';
 import { NewProjectButton } from '@/components/new-project-dialog';
@@ -22,7 +22,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const transferred = projects.find(project => project.id === params.transferred);
   return <main className="page settings-page">
     <SuccessToast message={transferred ? `${transferred.name} moved to ${tenant.organizationGroupName}.` : undefined} />
-    <PageHeader title="Projects"
+    <DashboardPageHeader title="Projects"
       action={canManage ? <NewProjectButton organizationId={tenant.organizationGroupId} organizationName={tenant.organizationGroupName} /> : undefined} />
     <ProjectManager key={tenant.organizationGroupId} projects={projects} currentProjectId={tenant.organizationId} defaultProjectId={defaultProjectId} organizationName={tenant.organizationGroupName} canManage={canManage}
       initialStatus={transferred?.archivedAt ? 'archived' : 'active'}

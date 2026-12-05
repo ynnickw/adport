@@ -30,7 +30,7 @@
 .provider-more:focus-visible { outline: 2px solid var(--signal); outline-offset: 3px; }
 .provider-tooltip { position: absolute; z-index: 30; top: calc(100% + .8rem); left: 50%; width: min(22rem, calc(100vw - 3rem)); padding: 1.1rem; border: 1px solid var(--rule); border-radius: .95rem; background: var(--raised); color: var(--ink); box-shadow: 0 12px 40px #1d1d1f1a, 0 2px 8px #1d1d1f0a; transform: translateX(-50%); }
 .provider-tooltip[hidden] { display: none; }
-.provider-tooltip:not([hidden]) { animation: pricing-tooltip-in 160ms var(--ease-out); }
+.provider-tooltip:not([hidden]):not([data-instant]) { animation: pricing-tooltip-in 140ms var(--ease-out); }
 .provider-tooltip::before { content: ''; position: absolute; left: 0; right: 0; top: -.9rem; height: 1rem; }
 .provider-tooltip > p { margin: 0 0 .7rem; font-size: .8125rem; font-weight: 750; }
 .provider-tooltip ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem .65rem; padding: 0; margin: 0; list-style: none; }
@@ -90,7 +90,7 @@
 .pricing-card-agent svg { width: 1.05rem; height: 1.05rem; fill: currentColor; }
 .pricing-card-agent-claude { color: #d97757; }
 .provider-stack-card .provider-tooltip { position: fixed; top: 0; left: 0; bottom: auto; overflow-y: auto; overscroll-behavior: contain; transform: none; }
-.provider-stack-card .provider-tooltip:not([hidden]) { animation: none; }
+.provider-stack-card .provider-tooltip:not([hidden]):not([data-instant]) { animation: none; }
 .provider-stack-card .provider-tooltip::before { display: none; }
 .pricing-features .provider-tooltip li { align-items: center; gap: .5rem; font-size: .75rem; line-height: 1.4; }
 .comparison-check { display: inline-grid; flex: none; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--go-wash); color: var(--go); }
@@ -193,9 +193,28 @@
   .pricing-comparison { padding-top: 4rem; }
   .pricing-questions h2 { font-size: 1.6rem; }
 }
-@media (prefers-reduced-motion: reduce) { .provider-tooltip:not([hidden]) { animation: none; } .provider-more, .pricing-billing button, .pricing-action { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .provider-tooltip:not([hidden]):not([data-instant]) { animation: none; } .provider-more, .pricing-billing button, .pricing-action { transition: none; } }
 @media (prefers-contrast: more) { .pricing-card, .pricing-free, .provider-tooltip, .comparison-scroll { border-color: var(--ink); } .pricing-billing-note, .pricing-shared-note, .pricing-trial-note { color: var(--ink-soft); } }
 
 /* The homepage and app paywall use the same pricing chapter typography. */
 :is(.home, .pricing-surface) .pricing-heading > .pricing-eyebrow { margin: 0 0 .75rem; color: var(--signal-ink); font: 750 1rem/1.4 var(--sans); letter-spacing: 0; text-transform: none; }
 :is(.home, .pricing-surface) .pricing-heading h2 { font-size: clamp(2.05rem, 4.3vw, 3.5rem); font-weight: 800; line-height: 1.02; letter-spacing: -.035em; }
+
+/* Price changes are data, not animated counters. Keep their adjacent labels aligned. */
+.pricing-amount strong { font-variant-numeric: tabular-nums; }
+/* Both prices are known before the toggle; reserve the larger intrinsic width. */
+.pricing-amount strong[data-monthly][data-annual] { display: inline-grid; }
+.pricing-amount strong[data-monthly][data-annual]::before { content: '€' attr(data-monthly); }
+.pricing-amount strong[data-monthly][data-annual]::after { content: '€' attr(data-annual); }
+.pricing-amount strong[data-monthly][data-annual] :is(.pricing-value),
+.pricing-amount strong[data-monthly][data-annual]::before,
+.pricing-amount strong[data-monthly][data-annual]::after { grid-area: 1 / 1; }
+.pricing-amount strong[data-monthly][data-annual]::before,
+.pricing-amount strong[data-monthly][data-annual]::after { visibility: hidden; }
+@media (max-width: 380px) { .pricing-card .pricing-amount strong { font-size: 2.8rem; } }
+.pricing-card .pricing-billing-note { min-height: 2.4em; }
+.pricing-card { box-shadow: var(--panel-shadow); }
+.pricing-card-featured { box-shadow: 0 0 0 1px var(--signal), 0 8px 24px #1d1d1f08; }
+.pricing-card-header { background: #fafaf8; }
+.pricing-card-featured .pricing-card-header { background: #fff5ec; }
+.pricing-features li { min-width: 0; overflow-wrap: anywhere; }

@@ -43,3 +43,16 @@ it('uses listbox keyboard movement without submitting the form or choosing disab
   fireEvent.reset(container.querySelector('form')!);
   expect(screen.getByRole('combobox', { name: 'Platform: Google Ads' })).toBe(trigger);
 });
+
+it('anchors menus to the trigger even when the viewport forces them to open above and shift left', () => {
+  render(<ActionPopover label="Manage" triggerLabel="Manage">{() => <Button>Done</Button>}</ActionPopover>);
+  const trigger = screen.getByRole('button', { name: 'Manage' });
+  const x = window.innerWidth - 64;
+  const y = window.innerHeight - 45;
+  trigger.getBoundingClientRect = () => new DOMRect(x, y, 48, 32);
+  fireEvent.click(trigger);
+  const panel = screen.getByRole('dialog');
+  expect(panel.style.bottom).not.toBe('');
+  expect(panel.style.top).toBe('');
+  expect(panel.style.transformOrigin).toBe(`${x + 24 - Number.parseFloat(panel.style.left)}px bottom`);
+});

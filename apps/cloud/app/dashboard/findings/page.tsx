@@ -1,4 +1,4 @@
-import { Empty, PageHeader, formatDate, formatRelative } from '@/components/ui';
+import { Empty, DashboardPageHeader, formatDate, formatRelative } from '@/components/ui';
 import { requireDashboardTenant } from '@/lib/cloud/dashboard';
 import { PostgresFindingsStore } from '@/lib/cloud/repository';
 import { getAssistantConnectionStatus } from '@/lib/cloud/assistant-connection';
@@ -15,7 +15,7 @@ export default async function FindingsPage() {
   const prompt = 'Run an Adport audit of the enabled ad accounts in this project. Report findings only; don’t apply changes.';
   return (
     <main className="page">
-      <PageHeader title="Findings" />
+      <DashboardPageHeader title="Findings" />
       <section className="card">
         {findings.length === 0 ? (
           assistant?.authorized ? <div className="empty">

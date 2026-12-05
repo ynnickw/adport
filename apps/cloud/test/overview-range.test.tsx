@@ -28,6 +28,12 @@ it('applies dates to the report and ignores an older response after changing ran
   await waitFor(() => expect(requests).toHaveLength(1));
   await act(async () => requests[0]!.resolve(report('Initial campaign', 7)));
   expect(await screen.findByText('Initial campaign')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Performance' })).toBeTruthy();
+  expect(screen.getByRole('group', { name: 'Report filters' })).toBeTruthy();
+  const metrics = within(screen.getByRole('region', { name: 'Performance summary' }));
+  expect(metrics.getByText('In EUR')).toBeTruthy();
+  expect(metrics.getByText('Platform-reported')).toBeTruthy();
+  expect(metrics.getByText('Return on ad spend')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Date range: Last 7 days' }));
   fireEvent.click(screen.getByRole('button', { name: 'Today' }));
   fireEvent.click(screen.getByRole('button', { name: 'Apply range' }));

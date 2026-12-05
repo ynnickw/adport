@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { PiWallet, PiCursorClick, PiTarget, PiChartBar, PiArrowRight } from 'react-icons/pi';
 import type { ReportRow } from '@adport/core';
 import { Empty, Metric, formatMoney, formatNumber } from '@/components/ui';
 import { CampaignTable } from '@/components/campaign-table';
@@ -63,18 +64,24 @@ export function LiveData({ organizationId, connected, initialRange = 'last_7_day
 
   return <>
     {error ? <Notice tone="error">{error}</Notice> : null}
-    <div className="performance-toolbar"><DateRangePicker value={range} onChange={changeRange} />
-      {groups.length > 1 ? <Select aria-label="Performance currency or account" value={group?.key} onValueChange={setGroupKey} options={groups.map(item => ({ value: item.key, label: item.currency ?? `Unlabelled · ${item.accounts[0]?.account_id ?? 'account'}` }))} /> : group?.currency ? <span className="card-note">{group.currency}</span> : group ? <span className="status warn">Currency unavailable</span> : null}
+    <section className="overview-performance" aria-labelledby="overview-performance-title">
+      <div className="overview-performance-head">
+        <div><h2 id="overview-performance-title">Performance</h2><p>Campaign results for the selected period</p></div>
+        <div className="performance-toolbar" role="group" aria-label="Report filters">
+          <DateRangePicker value={range} onChange={changeRange} />
+          {groups.length > 1 ? <Select aria-label="Performance currency or account" value={group?.key} onValueChange={setGroupKey} options={groups.map(item => ({ value: item.key, label: item.currency ?? `Unlabelled · ${item.accounts[0]?.account_id ?? 'account'}` }))} /> : group?.currency ? <span className="overview-currency" aria-label="Reporting currency">{group.currency}</span> : group ? <span className="status warn">Currency unavailable</span> : null}
+        </div>
+      </div>
       <ReportCoverage warnings={summary?.warnings} limited={Boolean(summary?.truncated || (summary?.summary?.complete === false && !summary.warnings?.length))} />
-    </div>
-    <section className="metrics" aria-label="Performance summary" aria-busy={loading}>
-      <Metric label="Spend" value={loading ? '…' : spend} foot="Spend in the selected currency. Unlabelled currencies stay separate by account; no exchange-rate conversion is applied." />
-      <Metric label="Clicks" value={number(totals?.clicks)} foot={`${number(totals?.impressions)} impressions in this group. Figures cover ${overviewRangeLabel(range).toLowerCase()}.`} />
-      <Metric label="Conversions" value={number(totals?.conversions)} foot="Reported by each advertising platform. Conversion definitions and attribution can differ; this is not a deduplicated customer count." />
-      <Metric label="ROAS" value={totals?.roas == null ? loading ? '…' : 'N/A' : `${formatNumber(totals.roas)}×`} foot="Conversion value divided by spend in this currency group. Uses spend-weighted reported ROAS when conversion value is unavailable. A dash means the ratio cannot be calculated." />
+      <section className="metrics overview-metrics" aria-label="Performance summary" aria-busy={loading}>
+        <Metric label="Spend" icon={<PiWallet />} value={loading ? '…' : spend} caption={group?.currency ? `In ${group.currency}` : group ? 'Currency unavailable' : 'Account currency'} foot="Spend in the selected currency. Unlabelled currencies stay separate by account; no exchange-rate conversion is applied." />
+        <Metric label="Clicks" icon={<PiCursorClick />} value={number(totals?.clicks)} caption={totals?.impressions == null ? 'Reported clicks' : `${formatNumber(totals.impressions)} impressions`} foot={`${number(totals?.impressions)} impressions in this group. Figures cover ${overviewRangeLabel(range).toLowerCase()}.`} />
+        <Metric label="Conversions" icon={<PiTarget />} value={number(totals?.conversions)} caption="Platform-reported" foot="Reported by each advertising platform. Conversion definitions and attribution can differ; this is not a deduplicated customer count." />
+        <Metric label="ROAS" icon={<PiChartBar />} value={totals?.roas == null ? loading ? '…' : 'N/A' : `${formatNumber(totals.roas)}×`} caption="Return on ad spend" foot="Conversion value divided by spend in this currency group. Uses spend-weighted reported ROAS when conversion value is unavailable. A dash means the ratio cannot be calculated." />
+      </section>
     </section>
-    <section className="card">
-      <div className="card-head"><h2>Campaign activity</h2><div className="report-links"><Link href={'/dashboard/reports?' + rangeQuery}>Campaign report</Link><Link href="/dashboard/findings">Findings</Link></div></div>
+    <section className="card overview-campaigns">
+      <div className="card-head"><div className="overview-section-title"><h2>Campaign activity</h2><p>{overviewRangeLabel(range)}{group?.currency ? ` · ${group.currency}` : ''}</p></div><div className="report-links overview-report-links"><Link href="/dashboard/findings">Findings</Link><Link className="button secondary small" href={'/dashboard/reports?' + rangeQuery}>Campaign report <PiArrowRight aria-hidden="true" /></Link></div></div>
       {loading ? <div className="card-body"><LoadingStatus className="sr-only">Loading campaign activity…</LoadingStatus><SkeletonRows /></div>
         : error ? <div className="empty"><h3>Campaign activity unavailable</h3><Button type="button" className="button secondary small" onClick={() => { setFailure(undefined); setAttempt(current => current + 1); }}>Retry report</Button></div>
         : rows.length === 0 ? <Empty title={partial ? 'No rows from available sources' : 'No campaign activity in this range'} copy={partial ? 'Some data could not be read. Check your connections.' : 'Try a different date range or check that your ad accounts are enabled.'} />

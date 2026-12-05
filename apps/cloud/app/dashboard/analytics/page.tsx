@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { isSyntheticReviewer } from '@/lib/cloud/synthetic-reviewer';
 import { SyntheticReviewer } from '@/components/synthetic-reviewer';
-import { PageHeader } from '@/components/ui';
+import { DashboardPageHeader } from '@/components/ui';
 import { SuccessToast } from '@/components/toast';
 import { ProviderConnections } from '@/app/dashboard/connections/provider-connections';
 import { AddProviderDialog } from '@/app/dashboard/connections/add-provider-dialog';
@@ -38,7 +38,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const selectionInventory = selection?.replacesInventory ? [] : accounts.filter(account => account.provider === selection?.provider);
   if (selection) return <main className="page">
     <Link className="selection-back" href="/dashboard/analytics"><PiArrowLeft aria-hidden="true" />Analytics & tracking</Link>
-    <PageHeader title={`Add ${providerLabel(selection.provider)} ${providerResourceName(selection.provider)}`} showDescription description={`Project: ${tenant.organizationName}`} />
+    <DashboardPageHeader title={`Add ${providerLabel(selection.provider)} ${providerResourceName(selection.provider)}`} showDescription description={`Project: ${tenant.organizationName}`} />
     <ProviderAccountPicker organizationId={tenant.organizationId} selectionId={selection.id} provider={selection.provider}
       accounts={selection.accounts} initialSelectedIds={selectionInventory.map(account => account.accountId)}
       initialEnabledIds={selectionInventory.filter(account => account.enabled).map(account => account.accountId)}
@@ -52,7 +52,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const requestedProvider = params.select_provider;
   const providerFilter = requestedProvider && isCloudProvider(requestedProvider) && !usesAdAccountSlot(requestedProvider) ? requestedProvider : undefined;
   return <main className="page">
-    <PageHeader title="Analytics & tracking" action={accounts.length || pending.length ? addSource : undefined} />
+    <DashboardPageHeader title="Analytics & tracking" action={accounts.length || pending.length ? addSource : undefined} />
     <div className="stack">
     {params.error ? <div className="error-callout" role="alert">{params.error}</div> : null}
     <SuccessToast message={params.accounts_saved ? params.access_enabled === '1' ? 'Sources enabled for assistants.' : 'Sources saved without enabling new sources.' : undefined} />

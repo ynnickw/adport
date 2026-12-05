@@ -1,4 +1,4 @@
-import { PageHeader } from '@/components/ui';
+import { DashboardPageHeader } from '@/components/ui';
 import { canAdminister, requireDashboardTenant } from '@/lib/cloud/dashboard';
 import { listOrganizationMembers } from '@/lib/cloud/tenant-admin';
 import { TeamMembers } from './team-members';
@@ -16,7 +16,7 @@ export default async function TeamPage() {
   ]);
   return (
     <main className="page settings-page">
-      <PageHeader title="Project team"
+      <DashboardPageHeader title="Project team"
         action={['owner', 'admin'].includes(tenant.organizationRole) ? <Link className="button secondary" href="/dashboard/organization">Organization access</Link> : undefined} />
       <TeamMembers key={tenant.organizationId} organizationId={tenant.organizationId} currentUserId={tenant.userId} currentRole={tenant.role} members={members} />
       <PendingMemberInvitations invitations={invitations} />

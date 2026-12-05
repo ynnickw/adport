@@ -47,6 +47,13 @@
   --radius: 0.55rem;
   --control-height: 2.5rem;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-press: 100ms;
+  --motion-menu: 140ms;
+  --motion-dialog: 180ms;
+  --dashboard-canvas: #f7f7f5;
+  --panel-line: var(--line-soft);
+  --panel-radius: .75rem;
+  --panel-shadow: 0 1px 2px #29292508;
 }
 
 * { box-sizing: border-box; }
@@ -339,12 +346,11 @@ a.card-note:hover { text-decoration-thickness: 3px; }
 .enterprise-card h2 { margin-top: 0.35rem; font-size: 1rem; }
 
 /* ── Tables ──────────────────────────────────────────────────────────── */
-.table-wrap { overflow-x: auto; }
+.table-wrap { overflow-x: auto; container: data-table / inline-size; }
 table { width: 100%; border-collapse: collapse; font-size: 0.9375rem; }
 th { padding: 0.6rem 1.25rem; text-align: left; color: var(--faint); font: 650 0.875rem/1.4 var(--font-sans); text-transform: none; border-bottom: 1px solid var(--line-soft); white-space: nowrap; }
 td { padding: 0.85rem 1.35rem 0.75rem; border-top: 1px solid var(--line-soft); vertical-align: middle; color: var(--ink); }
 tbody tr:first-child td { border-top: 0; }
-tbody tr { transition: background 120ms ease; }
 tbody tr:hover { background: rgba(29, 29, 31, 0.02); }
 td strong { font-weight: 700; }
 .numeric { text-align: right; font-size: 0.9375rem; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -673,31 +679,45 @@ body:has(.save-bar) .support-fab { bottom: 5.25rem; }
 .cell-sub.flush { margin-top: 0; }
 time[title] { cursor: help; text-decoration: underline dotted var(--rule-strong); text-underline-offset: 0.25em; }
 
-/* Tables marked stack-on-mobile become labelled cards on phones instead of scrolling sideways. */
-@media (max-width: 640px) {
+/* Responsive tables use their actual available width, including dashboard sidebar and dialogs. */
+@container data-table (max-width: 700px) {
   table.stack-on-mobile thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
   table.stack-on-mobile, table.stack-on-mobile tbody, table.stack-on-mobile tr, table.stack-on-mobile td { display: block; }
   table.stack-on-mobile tr { border-top: 1px solid var(--line-soft); padding: 0.85rem 1.1rem; }
   table.stack-on-mobile tbody tr:first-child { border-top: 0; }
-  table.stack-on-mobile td { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0.75rem; border: 0; padding: 0.3rem 0; white-space: normal; }
+  table.stack-on-mobile td { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0.75rem; border: 0; padding: 0.3rem 0; white-space: normal; overflow-wrap: anywhere; }
   table.stack-on-mobile td::before { content: attr(data-label); color: var(--faint); font-size: 0.8125rem; font-weight: 650; }
   table.stack-on-mobile td > .cell-sub:not(.flush) { grid-column: 2; margin-top: 0; }
   table.people-table td:first-child, table.people-table td:last-child { display: block; text-align: start; }
   table.people-table td:first-child::before, table.people-table td:last-child::before { content: none; }
   table.people-table td:last-child:empty { display: none; }
   table.people-table td .select-control { width: 100%; }
-  table.campaign-report-table tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: .45rem .55rem; }
-  /* Overview rows carry four metrics; keep them on one line instead of orphaning ROAS. */
-  table.campaign-report-table tr:not(:has(td:nth-child(8))) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  table.campaign-report-table tr:not(:has(td:nth-child(8))) .campaign-platform { grid-column: 1 / 4; }
-  table.campaign-report-table td { display: block; min-width: 0; padding: 0; }
-  table.campaign-report-table td > .cell-sub:not(.flush) { margin-top: .25rem; }
-  table.campaign-report-table td:not(.numeric)::before { content: none; }
-  table.campaign-report-table td.numeric { text-align: left; }
-  table.campaign-report-table td.numeric::before { display: block; font-size: .72rem; }
-  .campaign-name { grid-column: 1 / -1; }
-  .campaign-platform { grid-column: 1 / 3; }
-  .campaign-status { justify-self: end; }
+  table.account-access-table td:last-child { width: auto; }
+  table.account-access-table td:first-child .cell-sub { grid-column: 2; }
+}
+/* Campaign reports carry more numeric columns than access or people tables. */
+@container data-table (max-width: 880px) {
+  table.campaign-report-table.stack-on-mobile thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  table.campaign-report-table.stack-on-mobile, table.campaign-report-table.stack-on-mobile tbody { display: block; width: 100%; }
+  table.campaign-report-table.stack-on-mobile tbody tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: start; gap: .6rem .8rem; border-top: 1px solid var(--line-soft); padding: 1rem 1.25rem; }
+  table.campaign-report-table.stack-on-mobile tbody tr:first-child { border-top: 0; }
+  table.campaign-report-table.stack-on-mobile tbody tr:has(td:nth-child(8)) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  table.campaign-report-table.stack-on-mobile td { display: block; min-width: 0; border: 0; padding: 0; }
+  table.campaign-report-table.stack-on-mobile td > .cell-sub:not(.flush) { margin-top: .25rem; }
+  table.campaign-report-table.stack-on-mobile td.numeric { text-align: left; overflow-wrap: anywhere; }
+  table.campaign-report-table.stack-on-mobile td.numeric::before { display: block; content: attr(data-label); margin-bottom: .15rem; color: var(--faint); font-size: .75rem; font-weight: 600; }
+  table.campaign-report-table.stack-on-mobile td:not(.numeric)::before { content: none; }
+  table.campaign-report-table.stack-on-mobile .campaign-name { grid-column: 1 / -1; }
+  table.campaign-report-table.stack-on-mobile .campaign-platform { grid-column: 1 / -2; }
+  table.campaign-report-table.stack-on-mobile .campaign-status { grid-column: -2 / -1; justify-self: end; }
+}
+@container data-table (max-width: 600px) {
+  table.campaign-report-table.stack-on-mobile tbody tr:has(td:nth-child(8)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container data-table (max-width: 420px) {
+  table.campaign-report-table.stack-on-mobile tbody tr, table.campaign-report-table.stack-on-mobile tbody tr:has(td:nth-child(8)) { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-inline: 1rem; }
+  table.campaign-report-table.stack-on-mobile .campaign-platform .provider { white-space: normal; }
+  table.stack-on-mobile .status { white-space: normal; }
 }
 
 /* ── Overview attention strip ───────────────────────────────────────── */
@@ -1787,16 +1807,56 @@ input.control-checkbox:disabled { cursor: not-allowed; opacity: .45; }
 .toast-item[data-tone="info"] .toast-icon { background: var(--bg); color: var(--ink); font-weight: 650; }
 
 /* ── Interaction polish ─────────────────────────────────────────────── */
-/* Dialogs, menus and tooltips arrive from where they were opened; nothing moves on its own. */
-@keyframes dialog-in { from { opacity: 0; translate: 0 .5rem; scale: .985; } }
+/* Motion earns its place: feedback and spatial context, never animated reporting data. */
+:is(.app-shell, .app-dialog) .button:not(.disabled),
+:is(.app-shell, .app-dialog) :is(.icon-button, .select-trigger, .workspace-trigger) {
+  transition: transform var(--motion-press) var(--ease-out), background-color var(--motion-press) ease, border-color var(--motion-press) ease;
+}
+:is(.app-shell, .app-dialog) :is(.button:not(.disabled), .icon-button, .select-trigger, .workspace-trigger):not(:disabled):not([aria-disabled="true"]):not([data-pending]):active {
+  transform: scale(.97);
+}
+@keyframes dialog-in { from { opacity: 0; translate: 0 .25rem; scale: .99; } }
 @keyframes backdrop-in { from { opacity: 0; } }
-@keyframes surface-in { from { opacity: 0; translate: 0 -.25rem; } }
-.app-dialog[open] { animation: dialog-in 220ms var(--ease-out); }
-.app-dialog[open]::backdrop { animation: backdrop-in 220ms ease; }
-:is(.floating-surface, .info-tooltip) { animation: surface-in 160ms var(--ease-out); }
+@keyframes surface-in { from { opacity: 0; scale: .97; } }
+.app-dialog[open] { animation: dialog-in var(--motion-dialog) var(--ease-out); }
+.app-dialog[open]::backdrop { animation: backdrop-in var(--motion-dialog) ease; }
+.floating-surface:not(.select-options) { animation: surface-in var(--motion-menu) var(--ease-out); }
+.info-tooltip:not([data-instant]) { animation: backdrop-in 100ms ease-out; }
+/* Select lists open immediately, including when invoked from the keyboard. */
+.select-options, .select-options [role="option"] { animation: none; transition: none; }
+.app-shell .skeleton-line { animation: none; }
+/* Unusually long money values and provider-supplied labels must not clip or force horizontal scrolling. */
+.metric { min-width: 0; container-type: inline-size; --metric-value-max-size: 1.9rem; }
+.metric-value {
+  /* Scale only values that would otherwise overflow; keep the exact number readable. */
+  font-size: clamp(.875rem, calc(100cqi / (var(--metric-value-length, 1) * .61)), var(--metric-value-max-size));
+  min-height: calc(var(--metric-value-max-size) * 1.05);
+  overflow-wrap: anywhere;
+}
+.performance-toolbar { flex-wrap: wrap; }
+.performance-toolbar > * { min-width: 0; max-width: 100%; }
+.select-trigger > span { min-width: 0; }
+.select-options [role="option"] > span { min-width: 0; overflow-wrap: anywhere; }
+.select-options [role="option"] > svg { flex: none; }
+.campaign-name, .attention-item p { overflow-wrap: anywhere; }
+.campaign-name-details > summary { display: flex; align-items: flex-start; gap: .4rem; cursor: pointer; list-style: none; }
+.campaign-name-details > summary::-webkit-details-marker { display: none; }
+.campaign-name-details > summary > strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-width: 0; }
+.campaign-name-details > summary > svg { flex: none; margin-top: .2rem; color: var(--muted); }
+.campaign-name-details > summary:focus-visible { outline: 2px solid var(--signal-ink); outline-offset: 3px; border-radius: .2rem; }
+.campaign-name-details[open] > summary > strong { display: block; overflow: visible; }
+.campaign-name-details[open] > summary > svg { transform: rotate(90deg); }
+@media (max-width: 560px) {
+  .metric { padding-inline: .85rem; --metric-value-max-size: 1.5rem; }
+  .card-head:has(.report-links) { flex-wrap: wrap; gap: .4rem .75rem; }
+  table.campaign-report-table td.numeric { overflow-wrap: anywhere; }
+}
 .app-dialog :is(.workspace-form-actions, .form-actions) { justify-content: flex-end; margin-top: .35rem; }
 @media (prefers-reduced-motion: reduce) {
-  .app-dialog[open], .app-dialog[open]::backdrop, .floating-surface, .info-tooltip, .disclosure > summary > svg { animation: none; transition: none; }
+  .app-dialog[open], .app-dialog[open]::backdrop, .floating-surface:not(.select-options), .info-tooltip:not([data-instant]), .disclosure > summary > svg,
+  .menu-icon, .menu-icon::before, .menu-icon::after,
+  :is(.app-shell, .app-dialog) :is(.button:not(.disabled), .icon-button, .select-trigger, .workspace-trigger) { animation: none; transition: none; }
+  :is(.app-shell, .app-dialog) :is(.button:not(.disabled), .icon-button, .select-trigger, .workspace-trigger):not(:disabled):not([aria-disabled="true"]):not([data-pending]):active { transform: none; }
 }
 /* On phones the secondary "Edit workspace names" action follows the step description instead of splitting title and copy. */
 @media (max-width: 600px) {
@@ -1804,3 +1864,134 @@ input.control-checkbox:disabled { cursor: not-allowed; opacity: .45; }
   .onboarding-title > .setup-title-row { display: contents; }
   .onboarding-title > .setup-title-row > .button { order: 2; margin: .85rem 0 0; }
 }
+
+/* ── Overview: quiet canvas, distinct metric tiles, and a clear report hierarchy ── */
+.overview-page .attention { margin-bottom: 1.5rem; }
+.overview-page .attention-item { border-color: #eed6bf; background: #fffaf4; }
+.overview-page .attention-item.critical { border-color: #edcbc7; background: #fff8f7; }
+.overview-performance { container: overview-performance / inline-size; min-width: 0; }
+.overview-performance-head {
+  display: flex; align-items: center; justify-content: space-between; gap: .85rem 1.5rem;
+  flex-wrap: wrap; margin-bottom: .9rem;
+}
+.overview-performance-head h2, .overview-section-title h2 { font-size: 1.125rem; letter-spacing: -.025em; }
+.overview-performance-head p, .overview-section-title p { margin: .16rem 0 0; color: var(--muted); font-size: .8125rem; }
+.overview-performance .performance-toolbar { margin: 0; gap: .5rem; justify-content: flex-start; }
+.overview-performance .performance-toolbar .select-control { margin-left: 0; }
+.overview-performance .report-coverage { margin-bottom: .9rem; background: var(--paper); }
+.overview-currency { display: inline-flex; align-items: center; min-height: var(--control-height); padding: 0 .7rem; border: 1px solid var(--line); border-radius: .4rem; background: var(--paper); color: var(--muted); font-weight: 650; }
+.overview-metrics {
+  grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem; border: 0; background: transparent;
+  overflow: visible; border-radius: 0; box-shadow: none; margin-bottom: 1.5rem;
+}
+.overview-metrics .metric {
+  display: flex; flex-direction: column; align-items: stretch; gap: 0;
+  border: 1px solid var(--panel-line); border-radius: var(--panel-radius); padding: 1rem;
+  box-shadow: var(--panel-shadow); --metric-value-max-size: 2rem;
+}
+.overview-metrics .metric-top { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .85rem; }
+.overview-metrics .metric-icon {
+  display: grid; place-items: center; width: 2rem; height: 2rem; flex: none;
+  border: 1px solid var(--line-soft); border-radius: .5rem; background: #f7f7f5; color: var(--ink-soft);
+}
+.overview-metrics .metric-icon svg { width: 1.1rem; height: 1.1rem; }
+.overview-metrics .metric-top .info-trigger { width: 1.5rem; height: 1.5rem; }
+.overview-metrics .metric-label { color: var(--muted); font-weight: 600; min-height: 1.25rem; }
+.overview-metrics .metric-value { margin-top: .4rem; letter-spacing: -.035em; }
+.overview-metrics .metric-foot { margin-top: .55rem; font-size: .75rem; color: var(--muted); overflow-wrap: anywhere; }
+.overview-campaigns > .card-head, .overview-platforms > .card-head { padding-block: .9rem; }
+.overview-report-links { justify-content: flex-end; gap: .65rem; }
+.overview-report-links .button { text-decoration: none; white-space: nowrap; }
+.overview-report-links .button svg { width: .9rem; height: .9rem; flex: none; }
+.overview-campaigns thead { background: #fafaf8; }
+.overview-campaigns th { font-size: .8125rem; }
+.overview-platforms { margin-top: 1rem; }
+@container overview-performance (max-width: 650px) {
+  .overview-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .overview-metrics .metric-top { margin-bottom: .55rem; }
+}
+
+@media (max-width: 600px) {
+  .overview-performance-head { gap: .75rem; }
+  .overview-metrics { gap: .55rem; margin-bottom: 1rem; }
+  .overview-metrics .metric { padding: .8rem; --metric-value-max-size: 1.5rem; }
+  .overview-metrics .metric-top { margin-bottom: .6rem; }
+  .overview-page .attention { margin-bottom: 1.15rem; }
+  .overview-campaigns > .card-head { align-items: flex-start; flex-wrap: wrap; }
+  .overview-report-links { justify-content: flex-start; }
+}
+
+/* ── Shared dashboard surfaces ─────────────────────────────────────── */
+.dashboard-scroll { background: var(--dashboard-canvas); scrollbar-gutter: stable; }
+.dashboard-scroll .page { container: dashboard-page / inline-size; }
+.dashboard-scroll .page > .page-head {
+  background: var(--dashboard-canvas); padding-block: 1.75rem 1.25rem; margin-bottom: 1.35rem;
+}
+.dashboard-scroll .page-head .subhead { margin-top: .35rem; color: var(--muted); }
+.dashboard-scroll .page-head h1, .dashboard-scroll .page-head .subhead { overflow-wrap: anywhere; }
+.dashboard-scroll :is(.card, .connection-list, .setup-checklist, .approval-intro, .enterprise-card) {
+  border-color: var(--panel-line); border-radius: var(--panel-radius); box-shadow: var(--panel-shadow);
+}
+.dashboard-scroll .card-head { flex-wrap: wrap; gap: .5rem 1rem; padding-block: .9rem; }
+.dashboard-scroll .card-head h2 { font-size: 1.125rem; letter-spacing: -.025em; }
+.dashboard-scroll .card-head > :is(div, h2) { min-width: 0; overflow-wrap: anywhere; }
+.dashboard-scroll .card thead, .dashboard-scroll .connection-list-heading { background: #fafaf8; }
+.dashboard-scroll .card th { font-size: .8125rem; }
+.dashboard-scroll .card :is(td, .row-item) { overflow-wrap: anywhere; }
+.dashboard-scroll .settings-page > :is(.settings-section, .plan-usage) {
+  margin: 0 0 .85rem; padding: 1rem 1.35rem .8rem; border: 1px solid var(--panel-line);
+  border-radius: var(--panel-radius); background: var(--paper); box-shadow: var(--panel-shadow);
+}
+.dashboard-scroll .settings-page > .settings-section + .settings-section { margin-block-start: 0; }
+.dashboard-scroll .settings-section-head { margin-bottom: .55rem; }
+.dashboard-scroll .settings-section-head h2 { font-size: 1.125rem; }
+.dashboard-scroll .settings-row:last-child { padding-bottom: .35rem; }
+.dashboard-scroll .ticket { border-color: var(--panel-line); border-radius: var(--panel-radius); }
+.dashboard-scroll .approval-intro { background: #fffaf4; border-color: #eed6bf; }
+.dashboard-scroll .ticket-summary, .dashboard-scroll .ticket-account, .dashboard-scroll .ticket-checks li { overflow-wrap: anywhere; }
+/* A displayed status is static. The hold-to-apply progress and pending spinners still animate. */
+.dashboard-scroll .ticket-status i { animation: none; }
+.dashboard-scroll .list-toolbar, .dashboard-scroll .row-actions, .dashboard-scroll .page-head-actions { min-width: 0; }
+.dashboard-scroll :is(.list-toolbar-fields, .row-actions, .page-head-actions) > * { max-width: 100%; }
+.dashboard-scroll .list-toolbar-fields > .select-control { min-width: 8rem; }
+.dashboard-scroll .search-field { background: var(--paper); }
+.dashboard-scroll .card-note, .dashboard-scroll .nav-badge, .dashboard-scroll .plan-price strong, .dashboard-scroll .ticket-diff strong { font-variant-numeric: tabular-nums; }
+.dashboard-scroll .button-face > span { min-width: 0; overflow-wrap: anywhere; }
+.dashboard-scroll .route-loading-rows, .dashboard-scroll .route-loading-grid .skeleton-line { border-radius: var(--panel-radius); }
+.section-tabs a { min-height: 2.1rem; display: inline-flex; align-items: center; }
+.section-tabs a[aria-current="page"] { background: #eeeee9; color: var(--ink); box-shadow: inset 0 -2px var(--signal); }
+@container dashboard-page (max-width: 760px) {
+  .dashboard-scroll .grid-2, .dashboard-scroll .grid-3 { grid-template-columns: minmax(0, 1fr); }
+  .dashboard-scroll .plan-grid, .dashboard-scroll .connection-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dashboard-scroll .page-head { flex-wrap: wrap; gap: .65rem; }
+  .dashboard-scroll .page-head-actions { flex: 0 1 auto; }
+}
+@container dashboard-page (max-width: 430px) {
+  .dashboard-scroll .connection-grid, .dashboard-scroll .plan-grid { grid-template-columns: minmax(0, 1fr); }
+  .dashboard-scroll .settings-page > :is(.settings-section, .plan-usage) { padding: .8rem .9rem .75rem; }
+  .dashboard-scroll .settings-row-actions, .dashboard-scroll .settings-row-copy { max-width: 100%; }
+  .dashboard-scroll .settings-row > form { max-width: 100%; }
+}
+@media (max-width: 600px) {
+  .dashboard-scroll .page > .page-head { padding-block: .8rem .7rem; margin-bottom: .85rem; }
+  .dashboard-scroll .card-head, .dashboard-scroll .card-body { padding-inline: 1rem; }
+  .section-tabs { scroll-snap-type: x proximity; }
+  .section-tabs a { scroll-snap-align: start; }
+}
+/* Share the same quiet surfaces for sign-in and setup without changing their flows. */
+.auth-page, .onboarding-page { background: var(--dashboard-canvas); }
+.onboarding-page .onboarding-head, .setup-flow > .onboarding-title { background: var(--dashboard-canvas); }
+:is(.auth-page, .onboarding-page) .card { border-color: var(--panel-line); border-radius: var(--panel-radius); box-shadow: var(--panel-shadow); }
+@media (pointer: coarse) {
+  :is(.app-shell, .app-dialog, .auth-page, .onboarding-page) :is(.control-input:not([type="hidden"]), .control-textarea, .select-trigger) { font-size: 1rem; }
+  :is(.app-shell, .app-dialog, .onboarding-page) .icon-button { min-width: 2.75rem; min-height: 2.75rem; }
+  .section-tabs a { min-height: 2.75rem; }
+}
+@media (prefers-reduced-motion: reduce) { .section-tabs { scroll-snap-type: none; } }
+
+/* Loading uses the same performance tile geometry as the resolved report. */
+.overview-filter-skeleton { width: min(100%, 18rem); height: var(--control-height); }
+.overview-icon-skeleton { width: 2rem; height: 2rem; border-radius: .5rem; }
+.overview-label-skeleton { width: 52%; height: 1.25rem; }
+.overview-value-skeleton { width: 76%; height: calc(var(--metric-value-max-size) * 1.05); margin-top: .4rem; }
+.overview-caption-skeleton { width: 65%; height: 1.125rem; margin-top: .55rem; }

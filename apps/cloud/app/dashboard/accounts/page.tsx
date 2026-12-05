@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { getAccountSelection } from '@/lib/cloud/account-selection';
 import { ProviderAccountPicker } from '@/app/account-selection/provider-account-picker';
 import { getOrganizationUsage } from '@/lib/cloud/usage';
-import { PageHeader } from '@/components/ui';
+import { DashboardPageHeader } from '@/components/ui';
 import { SuccessToast } from '@/components/toast';
 import { Disclosure } from '@/components/controls';
 import { PendingAccountSelections } from '@/components/pending-account-selections';
@@ -47,7 +47,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
   if (selection && !usesAdAccountSlot(selection.provider)) redirect('/dashboard/analytics?selection_id=' + selection.id);
   if (selection) return <main className="page">
     <div className="selection-back-row"><Link className="selection-back" href="/dashboard/accounts"><PiArrowLeft aria-hidden="true" />Accounts</Link><SupportLauncher className="support-inline" /></div>
-    <PageHeader title={`Add ${providerLabel(selection.provider)} accounts`} showDescription description={`Project: ${tenant.organizationName}`} />
+    <DashboardPageHeader title={`Add ${providerLabel(selection.provider)} accounts`} showDescription description={`Project: ${tenant.organizationName}`} />
     <ProviderAccountPicker organizationId={tenant.organizationId} selectionId={selection.id} provider={selection.provider}
       accounts={selection.accounts} pages={selection.pages} backHref="/dashboard/accounts" nextPath={'/dashboard/accounts?select_provider=' + selection.provider}
       initialSelectedIds={inventory.filter(account => account.provider === selection.provider).map(account => account.accountId)} initialEnabledIds={inventory.filter(account => account.provider === selection.provider && account.enabled).map(account => account.accountId)} maxActiveAccounts={entitlement.plan.maxActiveAccounts} organizationActiveCount={usage.enabledAccounts} />
@@ -57,7 +57,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
     providers={platformOptions(tenant.organizationId, 'advertising')} connections={connections.filter(connection => usesAdAccountSlot(connection.provider)).map(connectionView)} category="advertising" /> : undefined;
   return (
     <main className="page">
-      <PageHeader title={providerFilter ? `${providerLabel(providerFilter)} accounts` : 'Ad accounts'} action={hasAccounts || pendingConnections.length ? addAccounts : undefined} />
+      <DashboardPageHeader title={providerFilter ? `${providerLabel(providerFilter)} accounts` : 'Ad accounts'} description={providerFilter ? `Manage ${providerLabel(providerFilter)} account access in this project.` : undefined} action={hasAccounts || pendingConnections.length ? addAccounts : undefined} />
       {providerFilter ? <Link className="button secondary small" href="/dashboard/accounts" style={{ marginBottom: '1rem' }}>View all providers’ accounts</Link> : null}
       <SuccessToast message={params.connected ? `${providerLabel(params.connected)} connected.` : undefined} />
       {params.selection_id || params.selection_unavailable ? <div className="error-callout" role="alert">This account selection is no longer available. It may have expired, been saved, or belong to another admin. {canManage ? <Link href="/dashboard/connections">Reconnect the platform to choose accounts again.</Link> : 'Ask a project owner or admin to restart the connection.'}</div> : null}

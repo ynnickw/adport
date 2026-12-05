@@ -9,7 +9,7 @@ vi.mock('@/lib/cloud/auth', () => ({ sessionPrincipal: mocks.session }));
 vi.mock('@/lib/cloud/repository', () => ({ listConnections: mocks.connections }));
 vi.mock('@/lib/cloud/media', () => ({ ProjectMediaLibrary: class { list = mocks.list; }, MAX_MEDIA_BYTES: 50_000_000, MEDIA_TYPES: ['image/png'] }));
 vi.mock('@/lib/env', () => ({ env: () => ({ NEXT_PUBLIC_SUPABASE_URL: 'https://qa.supabase.co' }) }));
-vi.mock('@/components/ui', () => ({ PageHeader: ({ title }: { title: string }) => <h1>{title}</h1> }));
+vi.mock('@/components/ui', () => ({ DashboardPageHeader: ({ title }: { title: string }) => <h1>{title}</h1> }));
 vi.mock('@/app/dashboard/assets/asset-library', () => ({ AssetLibrary: ({ connectedPlatforms }: { connectedPlatforms: string[] }) => <div data-platforms={connectedPlatforms.join(',')} /> }));
 
 beforeEach(() => {
