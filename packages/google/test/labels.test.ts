@@ -16,7 +16,7 @@ function fixture() {
   const calls: { url: string; body: Row }[] = [];
   const provider = new GoogleAdsProvider(new GoogleAdsRestClient({ clientId: 'test-client', clientSecret: 'test-secret', refreshToken: 'test-refresh' }, 'v25', async (input, init = {}) => {
     const url = String(input);
-    if (url.includes('oauth2.googleapis.com')) return Response.json({ access_token: 'test-token', expires_in: 3600 });
+    if (new URL(url).hostname === 'oauth2.googleapis.com') return Response.json({ access_token: 'test-token', expires_in: 3600 });
     const body = JSON.parse(String(init.body)) as Row; calls.push({ url, body });
     if (url.endsWith('googleAds:search')) {
       const query = String(body.query);

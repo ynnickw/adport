@@ -9,7 +9,7 @@ async function fixture(response: unknown, authorizeToolCall?: ToolContext['autho
   const calls: { url: string; headers: Headers; body: Record<string, unknown> }[] = [];
   const provider = new GoogleAdsProvider(new GoogleAdsRestClient({ clientId: 'test-client', clientSecret: 'test-secret', refreshToken: 'test-refresh', loginCustomerId: '9999999999' }, 'v25', async (input, init = {}) => {
     const url = String(input);
-    if (url.includes('oauth2.googleapis.com')) return Response.json({ access_token: 'test-token', expires_in: 3600 });
+    if (new URL(url).hostname === 'oauth2.googleapis.com') return Response.json({ access_token: 'test-token', expires_in: 3600 });
     calls.push({ url, headers: new Headers(init.headers), body: JSON.parse(String(init.body)) }); return Response.json(response);
   }));
   const runtime = await createContext({ providerModules: [{ provider, tools: googleTools(provider) }], authorizeToolCall });

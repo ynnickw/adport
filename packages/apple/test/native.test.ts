@@ -9,7 +9,7 @@ const credentials = { clientId: 'test', teamId: 'test', keyId: 'test', privateKe
 function setup(reply: (path: string, method: string, body: Record<string, unknown>) => unknown) {
   const calls: Array<{ path: string; method: string; body: Record<string, unknown>; headers: Record<string, string> }> = [];
   const client = new AppleAdsClient(credentials, (async (url: string | URL, init: RequestInit = {}) => {
-    if (String(url).includes('appleid.apple.com')) return Response.json({ access_token: 'test', expires_in: 3600 });
+    if (new URL(String(url)).hostname === 'appleid.apple.com') return Response.json({ access_token: 'test', expires_in: 3600 });
     const path = String(url).replace('https://api.ads.apple.com/v1/', '');
     const body = init.body ? JSON.parse(String(init.body)) : {};
     calls.push({ path, method: init.method!, body, headers: init.headers as Record<string, string> });

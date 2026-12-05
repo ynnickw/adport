@@ -44,7 +44,7 @@ beforeEach(async () => {
       const urlStr = String(url);
       const body = String(init?.body ?? '');
       graphCalls.push({ url: urlStr, body });
-      if (!urlStr.includes('graph.facebook.com')) {
+      if (new URL(urlStr).hostname !== 'graph.facebook.com') {
         throw new Error(`E2E test tried to reach a non-Graph host: ${urlStr}`);
       }
       if (urlStr.includes('/me/accounts')) {

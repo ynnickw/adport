@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { reviewWrite } from '../src/tools/review.js';
+import { parseObservedChange, reviewWrite } from '../src/tools/review.js';
 import type { WriteOperation, WritePreview } from '../src/provider.js';
 
 const operation = (payload: Record<string, unknown> = {}): WriteOperation => ({ tool: 'google_api_update', provider: 'google', accountId: '123', kind: 'update', payload });
@@ -42,5 +42,46 @@ describe('shared guarded-write review', () => {
     for (const value of ['a'.repeat(64), 'b'.repeat(64), 'c'.repeat(64), 'd'.repeat(64), 'e'.repeat(64), 'private@example.com', '192.0.2.1']) expect(JSON.stringify(review)).not.toContain(value);
     expect(review.fields).toContainEqual({ label: 'Records sha256', after: expect.stringMatching(/^Protected data \(2 records; SHA-256 [a-f0-9]{64}\)$/) });
     expect(JSON.stringify(review)).toContain('purchase');
+  });
+});
+
+// The pre-hardening pattern, kept only as an oracle on short inputs: it is
+// polynomial on long whitespace runs, so production parses observations
+// without it.
+const legacyObservation = /^~\s+.*?\b(status|configured_status|entity_status|operation_status|bidding_strategy|delivery|name|bid|cpc_bid_ceiling_micros|DailyBudget|dailyBudget\.value|value|startTime|endTime|start_time|end_time)\s*:?\s*(.*?)\s*→\s*(.+)$/i;
+const legacyParse = (change: string) => {
+  const match = change.match(legacyObservation);
+  return match ? { key: match[1]!, before: match[2]!.trim(), after: match[3]!.trim() } : undefined;
+};
+
+describe('observed change parsing', () => {
+  it('matches the legacy observation pattern on every single-line change', () => {
+    const tokens = ['~', ' ', '  ', '\t', '\u00a0', ':', '::', '→', ' → ', 'status', 'STATUS', 'configured_status', 'bidding_strategy', 'bid', 'bids', 'name', 'names', 'DailyBudget', 'dailyBudget.value', 'value', 'startTime', 'end_time', 'cpc_bid_ceiling_micros', 'delivery', 'campaign', '456', 'x', '"', '.', '_', '-', '?', 'unknown', 'é', '{', '}'];
+    let seed = 7;
+    const next = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed; };
+    const cases = [
+      '~ campaign 456 status ENABLED → PAUSED', '~ campaign 456 status → PAUSED', '~ Campaigns {"name":"First"}', '~ ad group 9 cpc_bid_ceiling_micros: 1000000 → 2000000',
+      '~ budget dailyBudget.value: 10 → 20', '~ campaign "Spring status sale" name: Old → New → Newer', '~ status: unknown → ACTIVE', '~ status →', '~status: A → B', '~  bidding_strategy :  MAX_CLICKS  →  TARGET_CPA  ',
+    ];
+    const pick = (values: string[]) => values[next() % values.length]!;
+    const some = (count: number) => Array.from({ length: next() % (count + 1) }, () => pick(tokens)).join('');
+    for (let index = 0; index < 20_000; index++) {
+      const start = pick(['~ ', '~ ', '~ ', '~\t', '~  ', '~', ' ~ ', '']);
+      const key = pick(tokens.slice(9, 24));
+      cases.push(`${start}${some(3)}${key}${some(3)}${next() % 5 ? pick(['→', ' → ', '→ ']) : ''}${some(3)}`);
+    }
+    for (const change of cases) expect(parseObservedChange(change), JSON.stringify(change)).toEqual(legacyParse(change));
+  });
+  it('parses long adversarial observations in linear time', () => {
+    const inputs = [
+      '~ ' + ' '.repeat(100_000), '~ status' + ' '.repeat(100_000) + 'x', '~ ' + 'status '.repeat(20_000),
+      '~' + ' '.repeat(50_000) + 'status:' + ' '.repeat(50_000) + '→', '~ name: ' + 'a '.repeat(50_000) + '→ ' + ' '.repeat(50_000) + 'b',
+    ];
+    const started = performance.now();
+    const parsed = inputs.map(parseObservedChange);
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(parsed.slice(0, 4)).toEqual([undefined, undefined, undefined, undefined]);
+    expect(parsed[4]).toEqual({ key: 'name', before: 'a '.repeat(50_000).trim(), after: 'b' });
+    expect(reviewWrite(operation(), plan({ changes: inputs })).fields).toEqual([{ label: 'Name', before: 'a '.repeat(50_000).trim(), after: 'b' }]);
   });
 });

@@ -283,7 +283,7 @@ describe('Google experiment observation, adapters and policy', () => {
   it('preserves large decimal campaign IDs in draft-aware mutation preflights', async () => {
     const f = fixture();
     const fetcher = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-      if (String(input).includes('oauth2.googleapis.com')) return Response.json({ access_token: 'fixture-token', expires_in: 3600 });
+      if (new URL(String(input)).hostname === 'oauth2.googleapis.com') return Response.json({ access_token: 'fixture-token', expires_in: 3600 });
       const body = JSON.parse(String(init?.body));
       if (String(input).includes('googleAds:search')) {
         expect(body.query).toContain('campaign.id = 9007199254740993');

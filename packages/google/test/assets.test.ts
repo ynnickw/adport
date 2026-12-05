@@ -16,9 +16,9 @@ const media: MediaResolver = { read: async (source, options) => verifyMedia(byte
 function fixture(rows: unknown[] = [{ asset }], resolver?: MediaResolver, response: unknown = { results: [{ resourceName: resource }] }) {
   const calls: Call[] = [];
   const client = new GoogleAdsRestClient({ clientId: 'client', clientSecret: 'secret', refreshToken: 'refresh' }, 'v25', async (input, init = {}) => {
-    const url = String(input), body = init.body && !url.includes('oauth2.googleapis.com') ? JSON.parse(String(init.body)) : {};
+    const url = String(input), body = init.body && new URL(url).hostname !== 'oauth2.googleapis.com' ? JSON.parse(String(init.body)) : {};
     calls.push({ url, init, body });
-    return Response.json(url.includes('oauth2.googleapis.com') ? { access_token: 'token', expires_in: 3600 } : url.endsWith('googleAds:search') ? { results: rows } : response);
+    return Response.json(new URL(url).hostname === 'oauth2.googleapis.com' ? { access_token: 'token', expires_in: 3600 } : url.endsWith('googleAds:search') ? { results: rows } : response);
   });
   return { provider: new GoogleAdsProvider(client, resolver), calls };
 }

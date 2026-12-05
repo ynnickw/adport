@@ -85,8 +85,11 @@ export class PinterestCatalogItems {
         if (mint) { const grant = await this.media.providerUrl!(source, options);if (!safeMediaUrl(grant.url) || grant.sha256 !== verified.sha256 || !(Date.parse(grant.expires_at) > Date.now() + 10 * 60_000)) throw new AdportError('PROVIDER_ERROR', 'Media staging returned an invalid or short-lived grant.');url = grant.url;if (!expires || Date.parse(grant.expires_at) < Date.parse(expires)) expires = grant.expires_at; }
         resolved.set(cacheKey, url);
       }
-      const parts = asset.field.split('.'), attrs = parts.length === 2 ? object(row.attributes[parts[0]!]) : row.attributes, field = parts.at(-1)!;
-      if (parts.length === 2) { const parent = row.attributes[parts[0]!];if (parent !== undefined && (!parent || typeof parent !== 'object' || Array.isArray(parent))) throw new AdportError('INVALID_INPUT', 'A nested media reference requires an object field.');row.attributes[parts[0]!] = attrs as typeof row.attributes; }
+      const parts = asset.field.split('.'), parentKey = parts.length === 2 ? parts[0]! : undefined, field = parts.at(-1)!;
+      // The schema already allowlists media fields; refuse prototype keys here too so these dynamic writes can never reach Object.prototype.
+      if (field === '__proto__' || field === 'constructor' || field === 'prototype' || parentKey === '__proto__' || parentKey === 'constructor' || parentKey === 'prototype') throw new AdportError('INVALID_INPUT', 'Media fields cannot name prototype keys.');
+      const attrs = parentKey === undefined ? row.attributes : object(row.attributes[parentKey]);
+      if (parentKey !== undefined) { const parent = row.attributes[parentKey];if (parent !== undefined && (!parent || typeof parent !== 'object' || Array.isArray(parent))) throw new AdportError('INVALID_INPUT', 'A nested media reference requires an object field.');row.attributes[parentKey] = attrs as typeof row.attributes; }
       const array = field === 'additional_image_link' || field === 'image_link' && type === 'RETAIL';
       if (array) { if (asset.image_index === undefined) throw new AdportError('INVALID_INPUT', 'An array media field requires image_index.');const values = attrs[field] === undefined ? [] : Array.isArray(attrs[field]) ? attrs[field] as unknown[] : [attrs[field]];if (values[asset.image_index] != null) throw new AdportError('INVALID_INPUT', 'A media slot already has a native URL.');values[asset.image_index] = url;attrs[field] = values; }
       else { if (asset.image_index !== undefined || attrs[field] !== undefined) throw new AdportError('INVALID_INPUT', 'Scalar media fields cannot have image_index or an existing URL.');attrs[field] = url; }

@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createMcpServer, createMcpUiServer } from '../src/index.js';
 import { ADPORT_UI_DOMAIN, ADPORT_UI_HTML, ADPORT_UI_URI, ADPORT_UI_RESOURCE_DOMAINS } from '../src/ui.js';
+import { inlineScript } from './widget-harness.js';
 
 let home: string;
 let client: Client;
@@ -401,7 +402,7 @@ describe('adport MCP server', () => {
     expect(content.text).not.toContain('evidence before action');
     // The sole external URL is a validated dashboard navigation link, never a network dependency.
     expect(content.text?.replaceAll('https://app.adport.dev/dashboard/analytics', '')).not.toMatch(/https?:\/\//);
-    const script = content.text?.match(/<script>([\s\S]+)<\/script>/)?.[1];
+    const script = content.text === undefined ? undefined : inlineScript(content.text);
     expect(script).toBeTruthy();
     expect(() => new Function(script!)).not.toThrow();
     expect(content._meta).toEqual({

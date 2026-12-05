@@ -461,8 +461,17 @@ function nextDay(date: string): string {
   return value.toISOString().slice(0, 10);
 }
 
+/** Strip surrounding slashes in linear time; a `/^\/+|\/+$/g` replace is quadratic on long slash runs. */
+function trimSlashes(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value[start] === '/') start++;
+  while (end > start && value[end - 1] === '/') end--;
+  return value.slice(start, end);
+}
+
 function validateRedditPath(path: string): string {
-  const normalized = path.replace(/^\/+|\/+$/g, '').trim();
+  const normalized = trimSlashes(path).trim();
   if (!/^[A-Za-z0-9_.~/-]{3,220}$/.test(normalized) || normalized.includes('..') || normalized.includes('//')) {
     throw new AdportError('INVALID_INPUT', `reddit: invalid Ads API v3 path "${path}"`);
   }

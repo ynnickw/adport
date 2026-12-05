@@ -15,7 +15,7 @@ async function runtime(reply: unknown = {}, options: {
     calls.push({ url: String(url), init: init ?? {} });
     if (String(url).endsWith('/googleAds:search')) return options.customerReply?.(String(url)) ??
       Response.json({ results: [{ customer: { currencyCode: 'EUR' } }] });
-    return Response.json(String(url).includes('oauth2.googleapis.com') ? { access_token: 'token', expires_in: 3600 } : reply);
+    return Response.json(new URL(String(url)).hostname === 'oauth2.googleapis.com' ? { access_token: 'token', expires_in: 3600 } : reply);
   }) as unknown as typeof fetch;
   const client = new GoogleAdsRestClient({ clientId: 'client', clientSecret: 'secret', refreshToken: 'refresh',
     loginCustomerId: '9999999999', loginCustomerIds: { '1234567890': '8888888888' } }, 'v25', fetchImpl);

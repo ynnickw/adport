@@ -181,4 +181,18 @@ describe('RedditAdsProvider guarded writes', () => {
       account_id: 'a2_acme', path: 'ad_accounts/a2_acme/campaigns', method: 'POST', body: { data: { name: 'unsafe' } },
     })).rejects.toThrow('read-only POST is limited');
   });
+
+  it('trims surrounding slashes from native paths and rejects long slash runs in linear time', async () => {
+    const { impl, calls } = fakeFetch([
+      TOKEN_ROUTE,
+      { match: (url, _body, method) => url.endsWith('/ad_accounts/a2_acme/campaigns') && method === 'GET', reply: { data: [] } },
+    ]);
+    const provider = new RedditAdsProvider(new RedditAdsClient(CREDS, impl));
+    await provider.apiRead({ account_id: 'a2_acme', path: '///ad_accounts/a2_acme/campaigns///' });
+    expect(new URL(calls[1]!.url).pathname).toBe('/api/v3/ad_accounts/a2_acme/campaigns');
+    const started = performance.now();
+    await expect(provider.apiRead({ account_id: 'a2_acme', path: `a${'/'.repeat(100_000)}a` })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(calls).toHaveLength(2);
+  });
 });

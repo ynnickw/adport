@@ -17,7 +17,7 @@ function fixture(overrides: Record<string, unknown> = {}) {
   };
   const calls: Array<{ path: string; method: string; body: Record<string, unknown>; headers: Record<string, string> }> = [];
   const provider = new AppleAdsProvider(new AppleAdsClient(creds, (async (url: string | URL, init: RequestInit = {}) => {
-    if (String(url).includes('appleid.apple.com')) return Response.json({ access_token: 'test', expires_in: 3600 });
+    if (new URL(String(url)).hostname === 'appleid.apple.com') return Response.json({ access_token: 'test', expires_in: 3600 });
     const path = String(url).replace('https://api.ads.apple.com/v1/', '');
     calls.push({ path, method: init.method!, body: init.body ? JSON.parse(String(init.body)) : {}, headers: init.headers as Record<string, string> });
     if (init.method === 'GET' && !(path in records)) throw new Error(`Unexpected read: ${path}`);

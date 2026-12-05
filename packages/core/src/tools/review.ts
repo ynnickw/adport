@@ -51,13 +51,34 @@ function flatten(value: Record<string, unknown>, prefix = ''): ReviewField[] {
   });
 }
 
+const observedKey = /\b(?:status|configured_status|entity_status|operation_status|bidding_strategy|delivery|name|bid|cpc_bid_ceiling_micros|DailyBudget|dailyBudget\.value|value|startTime|endTime|start_time|end_time)/i;
+const whitespace = /\s/;
+
+/** Parse one single-line `~ <subject> <key>[:] <before> → <after>` observation
+ * in linear time. The first key after `~ ` names the field, the first arrow
+ * after it splits the old and new values, and the new value is non-empty. */
+export function parseObservedChange(change: string): { key: string; before: string; after: string } | undefined {
+  if (change[0] !== '~' || !whitespace.test(change[1] ?? '') || /[\n\r\u2028\u2029]/.test(change)) return undefined;
+  const key = observedKey.exec(change.slice(2));
+  if (!key) return undefined;
+  let start = 2 + key.index + key[0].length;
+  while (whitespace.test(change[start] ?? '')) start++;
+  if (change[start] === ':') {
+    start++;
+    while (whitespace.test(change[start] ?? '')) start++;
+  }
+  const arrow = change.indexOf('→', start);
+  if (arrow < 0 || arrow === change.length - 1) return undefined;
+  return { key: key[0], before: change.slice(start, arrow).trim(), after: change.slice(arrow + 1).trim() };
+}
+
 /** Adapt the legacy plan's explicitly reported observations; never infer a
  * previous value from a request, a summary, or another account's object. */
 function observedFields(changes: string[]): ReviewField[] {
   return changes.flatMap(change => {
-    const match = change.match(/^~\s+.*?\b(status|configured_status|entity_status|operation_status|bidding_strategy|delivery|name|bid|cpc_bid_ceiling_micros|DailyBudget|dailyBudget\.value|value|startTime|endTime|start_time|end_time)\s*:?\s*(.*?)\s*→\s*(.+)$/i);
-    if (!match) return [];
-    return [{ label: label(match[1]!), ...(match[2]!.trim() && !/^(?:\?|unknown|unavailable)$/i.test(match[2]!.trim()) ? { before: match[2]!.trim() } : {}), after: match[3]!.trim() }];
+    const observed = parseObservedChange(change);
+    if (!observed) return [];
+    return [{ label: label(observed.key), ...(observed.before && !/^(?:\?|unknown|unavailable)$/i.test(observed.before) ? { before: observed.before } : {}), after: observed.after }];
   });
 }
 

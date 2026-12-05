@@ -108,7 +108,8 @@ export class TikTokCatalogProductAuthoring {
       }
       if (asset.field === 'additional_image_urls') {
         const array = (row.additional_image_urls ??= []) as string[];array[asset.image_index!] = url;
-      } else row[asset.field] = url;
+      } else if (asset.field === 'image_url') row.image_url = url;
+      else row.video_url = url;
     }
     for (const row of result) if (Array.isArray(row.additional_image_urls) && Array.from(row.additional_image_urls).some(value => typeof value !== 'string')) throw new AdportError('INVALID_INPUT', 'Additional media image indexes must be contiguous starting at zero.');
     return result;

@@ -150,7 +150,7 @@ describe('AppleAdsClient', () => {
     const client = new AppleAdsClient(CREDS, impl);
     await client.request('GET', 'acls');
     await client.request('GET', 'acls');
-    const tokenCalls = calls.filter((c) => c.url.includes('appleid.apple.com'));
+    const tokenCalls = calls.filter((c) => new URL(c.url).hostname === 'appleid.apple.com');
     expect(tokenCalls).toHaveLength(1);
     const body = new URLSearchParams(String(tokenCalls[0]!.init.body));
     expect(body.get('grant_type')).toBe('client_credentials');
