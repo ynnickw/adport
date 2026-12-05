@@ -2,6 +2,15 @@
   "name": "@adport/provider-tiktok",
   "version": "0.20.1",
   "description": "TikTok Ads provider for adport using TikTok Business/Marketing API v1.3 with sandbox support",
+  "keywords": [
+    "adport",
+    "mcp",
+    "model-context-protocol",
+    "ai-agents",
+    "advertising",
+    "paid-media",
+    "tiktok-ads"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",

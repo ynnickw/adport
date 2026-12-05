@@ -2,6 +2,15 @@
   "name": "@adport/provider-pinterest",
   "version": "0.20.1",
   "description": "Pinterest Ads API provider for adport",
+  "keywords": [
+    "adport",
+    "mcp",
+    "model-context-protocol",
+    "ai-agents",
+    "advertising",
+    "paid-media",
+    "pinterest-ads"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",

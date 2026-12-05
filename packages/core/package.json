@@ -2,6 +2,17 @@
   "name": "@adport/core",
   "version": "0.20.1",
   "description": "adport core: provider interface, tool registry, policy engine, credential store",
+  "keywords": [
+    "adport",
+    "mcp",
+    "model-context-protocol",
+    "ai-agents",
+    "advertising",
+    "paid-media",
+    "policy-engine",
+    "tool-registry",
+    "audit"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",

@@ -48,6 +48,7 @@ Platform offerings and authorization requirements vary. See the [provider guide]
 
 ## Contribute and maintain
 
+- [Add an advertising provider](adding-a-provider.md)
 - [Contributing](../CONTRIBUTING.md), [roadmap](../ROADMAP.md), [governance](../GOVERNANCE.md), [license and attribution](licensing.md), and [repository structure](maintainers/repository-structure.md)
 - [Release process](maintainers/releasing.md) and [GitHub releases](https://github.com/ynnickw/adport/releases)
 - [Provider brand assets](maintainers/provider-brand-assets.md) and [dashboard design and interaction guidelines](maintainers/dashboard-design.md)

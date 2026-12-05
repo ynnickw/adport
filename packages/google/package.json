@@ -2,6 +2,17 @@
   "name": "@adport/provider-google",
   "version": "0.20.1",
   "description": "Google Ads provider for adport (REST interface, no heavy SDK)",
+  "keywords": [
+    "adport",
+    "mcp",
+    "model-context-protocol",
+    "ai-agents",
+    "advertising",
+    "paid-media",
+    "google-ads",
+    "gaql",
+    "sem"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",

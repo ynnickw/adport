@@ -1,6 +1,6 @@
 # Contributing to Adport
 
-Contributions are welcome: documentation fixes, reproducible bug reports, provider contract tests, and focused improvements. For a new provider or substantial design change, open a [discussion](https://github.com/ynnickw/adport/discussions) or issue first so we can agree on the scope. Small fixes can go straight to a pull request. Browse [good first issues](https://github.com/ynnickw/adport/labels/good%20first%20issue) if you are new to the repository.
+Contributions are welcome: documentation fixes, reproducible bug reports, provider contract tests, and focused improvements. For a new provider or substantial design change, open a [discussion](https://github.com/ynnickw/adport/discussions) or issue first so we can agree on the scope. The [provider guide](docs/adding-a-provider.md) walks through adding an advertising platform. Small fixes can go straight to a pull request. Browse [good first issues](https://github.com/ynnickw/adport/labels/good%20first%20issue) if you are new to the repository.
 
 ## Get started
 
@@ -59,7 +59,7 @@ Contributions follow the license of the destination path: Apache-2.0 for shared 
 All human-authored commits require a [Developer Certificate of Origin](https://developercertificate.org/) sign-off. Use your own name and email:
 
 ```sh
-git commit -s -m "fix: describe the behavior corrected"
+git commit -s -m "Fix Meta budget rounding in previews"
 ```
 
 This adds `Signed-off-by: Your Name <you@example.com>`. It is a contribution certification, not a cryptographic signature. CI checks that each human commit in a pull request contains its author's sign-off; dependency automation commits are exempt.
@@ -67,6 +67,8 @@ This adds `Signed-off-by: Your Name <you@example.com>`. It is a contribution cer
 If you missed a sign-off on your latest unpublished commit, run `git commit --amend --no-edit -s`. Coordinate before rewriting a branch that someone else is using.
 
 ## Open a pull request
+
+Pull requests are squash-merged, so the PR title becomes the commit message on `main`. Write it as a short imperative sentence without a trailing period, for example "Fix Meta budget rounding in previews". Keep one topic per PR, and batch small related changes instead of opening one PR each.
 
 Describe the problem, resulting behavior, and checks you ran. Link the relevant issue, include screenshots for visual changes, and call out skipped integration tests or remaining provider verification. Keep credentials and account identifiers out of examples and screenshots.
 

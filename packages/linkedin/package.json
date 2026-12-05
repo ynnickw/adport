@@ -2,6 +2,16 @@
   "name": "@adport/provider-linkedin",
   "version": "0.20.1",
   "description": "LinkedIn Ads API provider for adport",
+  "keywords": [
+    "adport",
+    "mcp",
+    "model-context-protocol",
+    "ai-agents",
+    "advertising",
+    "paid-media",
+    "linkedin-ads",
+    "b2b"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",

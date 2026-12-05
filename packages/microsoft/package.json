@@ -2,6 +2,16 @@
   "name": "@adport/provider-microsoft",
   "version": "0.20.1",
   "description": "Microsoft Advertising (Bing Ads) provider for adport using REST API v13 with sandbox support",
+  "keywords": [
+    "adport",
+    "mcp",
+    "model-context-protocol",
+    "ai-agents",
+    "advertising",
+    "paid-media",
+    "microsoft-advertising",
+    "bing-ads"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",

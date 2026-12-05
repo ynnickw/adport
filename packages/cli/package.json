@@ -2,6 +2,21 @@
   "name": "adport",
   "version": "0.20.1",
   "description": "Command-line interface for the adport paid-media control plane",
+  "keywords": [
+    "adport",
+    "mcp",
+    "model-context-protocol",
+    "ai-agents",
+    "advertising",
+    "paid-media",
+    "cli",
+    "ads",
+    "ad-management",
+    "marketing-automation",
+    "google-ads",
+    "meta-ads",
+    "tiktok-ads"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "bin": {

@@ -2,6 +2,17 @@
   "name": "@adport/provider-apple",
   "version": "0.20.1",
   "description": "Apple Ads Platform API v1 provider for adport with ES256 OAuth",
+  "keywords": [
+    "adport",
+    "mcp",
+    "model-context-protocol",
+    "ai-agents",
+    "advertising",
+    "paid-media",
+    "apple-ads",
+    "apple-search-ads",
+    "app-store"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",
