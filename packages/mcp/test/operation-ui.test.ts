@@ -1,6 +1,6 @@
 import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi } from 'vitest';
-import { ADPORT_UI_HTML, structuredResult } from '../src/ui.js';
+import { ADPORT_UI_HTML, structuredResult } from '../src/ui/index.js';
 import { widget } from './widget-harness.js';
 
 const visible = (html: string) => html.replace(/<details>[\s\S]*?<\/details>|<section id="operation-details"[^>]*>[\s\S]*?<\/section>/g, '');

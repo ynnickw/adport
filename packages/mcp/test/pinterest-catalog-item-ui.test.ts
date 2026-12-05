@@ -8,7 +8,7 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { pinterestTools } from '../../pinterest/src/tools.js';
 import { catalogItemFixture, CI_ACCOUNT, CI_ID, CI_NEW, CI_MEDIA, CI_PRIVATE } from '../../pinterest/test/catalog-item-fixture.js';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui.js';
+import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
 
 // Real shared registry, policy and MCP SDK; native responses and both host
 // bridges are synthetic. Actual Claude/ChatGPT verification remains separate.

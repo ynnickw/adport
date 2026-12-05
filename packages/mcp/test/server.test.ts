@@ -8,7 +8,7 @@ import { JSDOM } from 'jsdom';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createMcpServer, createMcpUiServer } from '../src/index.js';
-import { ADPORT_UI_DOMAIN, ADPORT_UI_HTML, ADPORT_UI_URI, ADPORT_UI_RESOURCE_DOMAINS } from '../src/ui.js';
+import { ADPORT_UI_DOMAIN, ADPORT_UI_HTML, ADPORT_UI_URI, ADPORT_UI_RESOURCE_DOMAINS } from '../src/ui/index.js';
 import { inlineScript } from './widget-harness.js';
 
 let home: string;

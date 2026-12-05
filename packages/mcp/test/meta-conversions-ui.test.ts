@@ -7,7 +7,7 @@ import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, wi
 import { MetaAdsProvider, MetaGraphClient, metaTools } from '@adport/provider-meta';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui.js';
+import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
 
 describe('Meta custom-conversion SDK/widget contracts', () => {
   it.each(['openai', 'mcp'] as const)('preserves record nodes/scroll and renders guarded review/receipt through %s', async bridge => {

@@ -8,7 +8,7 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { microsoftTools } from '../../microsoft/src/tools.js';
 import { generalFixture, GENERAL_ACCOUNT, groupSelection } from '../../microsoft/test/general-targeting-fixture.js';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui.js';
+import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
 
 // Real SDK/shared schema, synthetic native/host bridges; no actual Claude/ChatGPT claim.
 describe('Microsoft general targeting SDK/widgets', () => {

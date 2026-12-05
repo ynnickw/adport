@@ -7,7 +7,7 @@ import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine } f
 import { LinkedInAdsClient, LinkedInAdsProvider, linkedinTools } from '@adport/provider-linkedin';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML } from '../src/ui.js';
+import { ADPORT_UI_HTML } from '../src/ui/index.js';
 
 describe('LinkedIn native lead form widgets', () => {
   it('returns SDK-valid exact IDs and scoped paging, then renders a safe configuration card and name-only review', async () => {

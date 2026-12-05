@@ -1,8 +1,8 @@
 import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi } from 'vitest';
-import { ADPORT_UI_HTML, structuredResult } from '../src/ui.js';
-import { NATIVE_REPORT_TOOLS, HISTORICAL_REPORT_TOOLS } from '../src/native-report-ui.js';
-import { PROVIDER_LOGOS } from '../src/provider-logos.js';
+import { ADPORT_UI_HTML, structuredResult } from '../src/ui/index.js';
+import { NATIVE_REPORT_TOOLS, HISTORICAL_REPORT_TOOLS } from '../src/ui/native-report-ui.js';
+import { PROVIDER_LOGOS } from '../src/ui/provider-logos.js';
 import { providerModules } from './provider-fixtures.js';
 import { AnalyticsClient, SearchConsoleProvider, gscTools } from '@adport/provider-analytics';
 import fixtures from './fixtures/native-report-cases.json';

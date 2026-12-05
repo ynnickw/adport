@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import codes from '../src/currency-minor-units.json';
+import codes from '../src/ui/currency-minor-units.json';
 import { widget } from './widget-harness.js';
 
 // Exercise every published code, including historical reporting currencies.

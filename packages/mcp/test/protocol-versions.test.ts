@@ -8,7 +8,7 @@ import { createMcpHandler } from '@modelcontextprotocol/server';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { describe, expect, it } from 'vitest';
 import { createMcpServer, createMcpUiServer } from '../src/index.js';
-import { ADPORT_SUMMARY_UI_URI, ADPORT_UI_URI } from '../src/ui.js';
+import { ADPORT_SUMMARY_UI_URI, ADPORT_UI_URI } from '../src/ui/index.js';
 
 describe('official MCP HTTP protocol entries', () => {
   it('serves the UI resource without a runtime or any callable business tools', async () => {

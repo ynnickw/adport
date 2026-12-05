@@ -8,7 +8,7 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { pinterestTools } from '../../pinterest/src/tools.js';
 import { localCatalogFixture, LC_ACCOUNT, LC_STORE2, LC_PRIVATE } from '../../pinterest/test/local-catalog-fixture.js';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui.js';
+import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
 
 // Synthetic native data/host bridges over the real shared policy and MCP SDK.
 // These checks do not establish actual Claude/ChatGPT or native catalog access.

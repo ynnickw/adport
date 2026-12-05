@@ -7,7 +7,7 @@ import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine } f
 import { PinterestAdsClient, PinterestAdsProvider, pinterestTools, PINTEREST_TOKEN_URL } from '@adport/provider-pinterest';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML } from '../src/ui.js';
+import { ADPORT_UI_HTML } from '../src/ui/index.js';
 
 // Wire fixtures follow Pinterest-owned OpenAPI 5.28.0, commit 2503147, inspected 2026-11-05.
 describe('Pinterest catalog feed MCP and native widget contract', () => {

@@ -7,7 +7,7 @@ import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, wi
 import { FileTikTokCatalogAccessStore, catalogGrant, creationScope, TikTokClient, TikTokAdsProvider, tiktokTools } from '@adport/provider-tiktok';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui.js';
+import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
 
 // Real registry/SDK transport and synthetic host bridges, not actual native/Claude/ChatGPT verification.
 describe('TikTok catalog lifecycle SDK/widgets', () => {

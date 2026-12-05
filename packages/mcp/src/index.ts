@@ -52,7 +52,7 @@ import {
   toolInvocationLabels,
   toolTitle,
   viewForTool,
-} from './ui.js';
+} from './ui/index.js';
 
 export const PROVIDER_IDS = TOOL_PROVIDERS;
 export { ADPORT_UI_RESOURCE_DOMAINS };

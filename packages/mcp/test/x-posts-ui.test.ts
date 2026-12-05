@@ -7,7 +7,7 @@ import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, wi
 import { XAdsClient, XAdsProvider, xTools } from '@adport/provider-x';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui.js';
+import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
 
 // Real SDK/shared registry with synthetic host bridges. Not actual Claude/ChatGPT execution.
 describe('X published-post and promotion SDK/widgets', () => {

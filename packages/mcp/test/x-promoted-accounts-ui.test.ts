@@ -8,7 +8,7 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { xTools } from '../../x/src/tools.js';
 import { A, L, U, U2, association, campaign, line, mutations, promotedAccountFixture } from '../../x/test/promoted-account-fixture.js';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui.js';
+import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
 
 // Real SDK + synthetic native responses and DOM host bridges, not actual hosts.
 describe.each(['openai', 'mcp'] as const)('X promoted-account %s widget bridge', bridge => {

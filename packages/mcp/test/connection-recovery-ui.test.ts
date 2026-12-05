@@ -1,6 +1,6 @@
 import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi } from 'vitest';
-import { ADPORT_UI_HTML, structuredResult } from '../src/ui.js';
+import { ADPORT_UI_HTML, structuredResult } from '../src/ui/index.js';
 
 const project = 'b310e750-d001-4427-8184-09bd05920e01';
 const args = { project_id: project, account_id: '1', container_id: '2', version_id: '4', expected_fingerprint: 'reviewed', expected_live_version_id: '3' };

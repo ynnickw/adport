@@ -1,7 +1,7 @@
 import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi } from 'vitest';
 import { LinkedInAdsClient, LinkedInAdsProvider } from '@adport/provider-linkedin';
-import { ADPORT_UI_HTML, structuredResult } from '../src/ui.js';
+import { ADPORT_UI_HTML, structuredResult } from '../src/ui/index.js';
 
 describe('LinkedIn demographic read widget',()=>{
   it('shows one country for its native facet variants',async()=>{

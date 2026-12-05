@@ -7,7 +7,7 @@ import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, wi
 import { XAdsClient, XAdsProvider, xTools } from '@adport/provider-x';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui.js';
+import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
 
 // Provider-owned v12 audience reference4e8f626, inspected2026-11-05. No native requests.
 describe('X custom-audience SDK and widget contract', () => {

@@ -1,6 +1,6 @@
 import { JSDOM } from 'jsdom';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ADPORT_UI_HTML, structuredResult } from '../src/ui.js';
+import { ADPORT_UI_HTML, structuredResult } from '../src/ui/index.js';
 
 const textResult = (value: unknown) => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
 const ad = { id: '101', account_id: '42', name: 'November video', status: 'ACTIVE', effective_status: 'ADSET_PAUSED' };

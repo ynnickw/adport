@@ -6,8 +6,8 @@ import { fullCampaignReplacement, withProjectRouting, type PolicyEngine } from '
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { expect, it } from 'vitest';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_URI, viewForTool } from '../src/ui.js';
-import { PROVIDER_LOGOS } from '../src/provider-logos.js';
+import { ADPORT_UI_URI, viewForTool } from '../src/ui/index.js';
+import { PROVIDER_LOGOS } from '../src/ui/provider-logos.js';
 import { providerModules } from './provider-fixtures.js';
 import connectedCatalog from './fixtures/connected-tool-catalog.json';
 

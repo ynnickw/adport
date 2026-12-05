@@ -5,7 +5,7 @@ import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, structuredResult, type AdportView } from '../src/ui.js';
+import { ADPORT_UI_HTML, structuredResult, type AdportView } from '../src/ui/index.js';
 
 const project = { project_id: 'project' };
 const asset = { id: 'media-id', sha256: 'a'.repeat(64), name: 'App icon' };

@@ -8,7 +8,7 @@ import { Client,InMemoryTransport } from '@modelcontextprotocol/client';
 import { pinterestTools } from '../../pinterest/src/tools.js';
 import { campaignBudgetFixture,CB_ACCOUNT,CB_CAMPAIGN } from '../../pinterest/test/campaign-budget-fixture.js';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML,ADPORT_UI_URI } from '../src/ui.js';
+import { ADPORT_UI_HTML,ADPORT_UI_URI } from '../src/ui/index.js';
 
 // Actual registry/policy/MCP transport with synthetic native responses and host
 // bridges. This is separate from real Claude/ChatGPT and native API verification.

@@ -9,7 +9,7 @@ import { tiktokTools } from '../../tiktok/src/tools.js';
 import { audienceAuthoringFixture, ruleInput, sourceIdentity } from '../../tiktok/test/audience-authoring-fixture.js';
 import { CUSTOM_ACCOUNT } from '../../tiktok/test/custom-audience-fixture.js';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui.js';
+import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
 
 // Actual MCP SDK transport and shared widget; host bridges and native data are
 // synthetic. This does not establish actual Claude/ChatGPT host verification.

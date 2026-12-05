@@ -1,6 +1,6 @@
 import { JSDOM } from 'jsdom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ADPORT_UI_HTML, structuredResult, toolTitle } from '../src/ui.js';
+import { ADPORT_UI_HTML, structuredResult, toolTitle } from '../src/ui/index.js';
 
 const open: JSDOM[] = [];
 afterEach(() => { for (const dom of open.splice(0)) dom.window.close(); });
