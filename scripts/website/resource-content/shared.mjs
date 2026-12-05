@@ -1,4 +1,8 @@
 export const sources = {
+  ebayPromotedListings: { title: 'eBay Seller Center: Promoted Listings strategies', url: 'https://www.ebay.com/sellercenter/growth/ebay-advertising/promoted-listings' },
+  ebayEligibility: { title: 'eBay advertising eligibility by marketplace', url: 'https://developer.ebay.com/api-docs/sell/static/marketing/pl-verify-eligibility.html' },
+  ebayReports: { title: 'eBay Promoted Listings reporting and metric definitions', url: 'https://developer.ebay.com/api-docs/sell/static/marketing/pl-reports.html' },
+  adportEbay: { title: 'Adport’s eBay connection, reporting and campaign controls', url: 'https://github.com/ynnickw/adport/blob/main/docs/providers/ebay.md' },
   keywordIdeas: { title: 'Google Ads API guide to generating keyword ideas', url: 'https://developers.google.com/google-ads/api/docs/keyword-planning/generate-keyword-ideas' },
   keywordHistory: { title: 'Google Ads historical keyword metrics and close variants', url: 'https://developers.google.com/google-ads/api/docs/keyword-planning/generate-historical-metrics' },
   keywordStatistics: { title: 'How Google defines Keyword Planner statistics', url: 'https://support.google.com/google-ads/answer/3022575?hl=en' },

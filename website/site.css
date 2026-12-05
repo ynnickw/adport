@@ -310,6 +310,34 @@ button { font: inherit; color: inherit; }
 
 /* Platform grid and brand logos -------------------------------------- */
 
+.measurement-integrations .section-intro { margin-bottom: 1.25rem; }
+.measurement-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.6rem;
+  padding: 0;
+  list-style: none;
+}
+.measurement-grid a {
+  display: grid;
+  align-content: start;
+  gap: 0.4rem;
+  height: 100%;
+  padding: 1rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.8rem;
+  background: var(--raised);
+  text-decoration: none;
+}
+.measurement-grid a:hover { border-color: var(--rule-strong); background: var(--paper); }
+.measurement-grid img { display: block; object-fit: contain; margin-bottom: 0.35rem; }
+.measurement-grid strong { color: var(--ink); line-height: 1.2; }
+.measurement-grid span { color: var(--muted); font-size: 0.9375rem; line-height: 1.4; }
+@media (max-width: 28rem) {
+  .measurement-grid a { grid-template-columns: auto 1fr; column-gap: 0.8rem; }
+  .measurement-grid img { grid-row: span 2; margin: 0; }
+}
+
 .platform-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; overflow: hidden; padding: 0; border: 1px solid var(--rule); border-radius: 1.1rem; background: var(--rule); list-style: none; }
 .platform-grid a { display: flex; min-height: 7.25rem; flex-direction: column; justify-content: space-between; gap: 1.25rem; height: 100%; padding: 1.15rem 1.15rem 1rem; background: var(--raised); font-size: 0.9375rem; font-weight: 700; text-decoration: none; transition: background-color 160ms ease; }
 .platform-grid a:hover { background: color-mix(in srgb, var(--raised) 60%, var(--signal-wash)); }

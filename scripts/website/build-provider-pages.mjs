@@ -4,6 +4,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { providers } from './website-providers.mjs';
+import { measurementSection } from './website-measurement.mjs';
 import { agentSetups, CHATGPT_PLUGIN_URL, cloudSignInUrl, cloudSignupUrl, mcpBaseUrl, cursorInstallUrl } from './website-agent-setups.mjs';
 import { claudeGuideForProvider } from './resource-content/claude-connections.mjs';
 import { chatgptGuideForProvider } from './resource-content/chatgpt-connections.mjs';
@@ -181,7 +182,7 @@ function providerPage(p) {
       </div>
       <div class="p-connect">
         <ol class="steps">
-          <li><span class="step-title">Install Adport</span>${cmd(install, 'Copy')}</li>
+          <li><span class="step-title">Install Adport</span>${cmd(install, 'Copy')}${p.localPrerelease ? `<span class="step-text">Use a build that includes ${escape(p.name)}. If your npm version predates the connector, <a href="https://github.com/ynnickw/adport#development">build Adport from source</a>.</span>` : ''}</li>
           <li><span class="step-title">Connect ${escape(p.name)}</span>${cmd(connect, 'Copy')}<span class="step-text">${escape(p.connection)}</span></li>
           <li><span class="step-title">Check your connection</span>${cmd(check, 'Copy')}<span class="step-text">Check that the intended account appears before asking your agent to report on it. Never paste tokens, client secrets, or private keys into chat.</span></li>
           <li><span class="step-title">Register a local stdio client</span>${cmd('claude mcp add --transport stdio adport -- adport mcp')}<span class="step-text">For Cursor, merge <code>{"mcpServers":{"adport":{"command":"adport","args":["mcp"]}}}</code> into your MCP configuration. ChatGPT uses the HTTP endpoint above instead of launching a local process.</span></li>
@@ -210,7 +211,7 @@ function providerPage(p) {
         <details open><summary>${escape(p.faq[0])}</summary><p>${escape(p.faq[1])}</p></details>${claudeGuideForProvider[p.id] ? `
         <details><summary>How do I connect ${escape(p.name)} to Claude or Claude Code?</summary><p>Follow the <a href="/resources/${claudeGuideForProvider[p.id]}">${escape(p.name)} and Claude setup guide</a> for account authorization, MCP commands, a first report, and platform-specific reporting details. Choose the hosted connection offered in your workspace or the local setup with your own provider credentials.</p></details>` : ''}${chatgptGuideForProvider[p.id] ? `
         <details><summary>How do I connect ${escape(p.name)} to ChatGPT?</summary><p>Follow the <a href="/resources/${chatgptGuideForProvider[p.id]}">${escape(p.name)} and ChatGPT guide</a> for the hosted MCP plugin, OAuth project authorization, reporting prompts, and provider-specific troubleshooting. Start with a verified account read before requesting changes.</p></details>` : ''}
-        <details><summary>Can I use ${escape(p.name)} locally without Adport Cloud?</summary><p>Yes. Install Adport from npm, connect your own ${escape(p.name)} credentials, and register the local MCP server with a stdio-compatible agent such as Claude Code or Cursor. Your provider may have its own approval, access, or billing requirements.</p></details>
+        <details><summary>Can I use ${escape(p.name)} locally without Adport Cloud?</summary><p>Yes. ${p.localPrerelease ? 'Use an Adport build that includes this connector' : 'Install Adport from npm'}, connect your own ${escape(p.name)} credentials, and register the local MCP server with a stdio-compatible agent such as Claude Code or Cursor. Your provider may have its own approval, access, or billing requirements.</p></details>
         <details><summary>Why can I connect an account but not read a report or apply a change?</summary><p>Account discovery, reporting, and mutations can require different permissions. Check the requested account, provider app scopes, advertiser eligibility, and environment. Start with <code>adport doctor</code> and the connection guide above. Do not bypass a denied operation by sharing secrets with the agent.</p></details>
       </div>
     </section>
@@ -224,13 +225,14 @@ function providerPage(p) {
 }
 
 const output = new Map(providers.map(p => [`providers/${p.slug}.html`, providerPage(p)]));
-output.set('providers.html', document({ title: 'Ads MCP integrations for Claude, Cursor & ChatGPT | Adport', description: 'Explore ad platform integrations for ChatGPT, Claude, Codex, Cursor, and local MCP clients. Check the setup and permissions for each platform.', pathname: '/providers', name: 'Ad integrations', content: `<main class="provider" id="main">
+output.set('providers.html', document({ title: 'Ads, analytics and tracking integrations | Adport', description: 'Connect ad accounts, website and product analytics, Search Console and Google Tag Manager to your AI assistant with Adport MCP.', pathname: '/providers', name: 'Integrations', content: `<main class="provider" id="main">
     <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/">Adport</a><span aria-hidden="true">/</span><span aria-current="page">Integrations</span></nav>
     <section class="p-directory-hero" aria-labelledby="directory-title">
-      <h1 id="directory-title">Ad platform integrations</h1>
+      <h1 id="directory-title">Connect your ads and analytics</h1>
       <p class="lede">Find setup instructions, supported changes, and reporting details for ${providers.length} advertising integrations. Start free with Adport Cloud or use your own provider credentials with the open-source CLI. Connection requirements vary by platform.</p>
     </section>
     <section aria-label="Advertising integrations"><ul class="platform-grid p-directory p-directory-all">${providers.map(card).join('')}<li class="platform-request"><a href="https://github.com/ynnickw/adport/issues" rel="noreferrer"><span class="request-plus" aria-hidden="true"></span><span class="pg-text"><span class="pg-name">Request a platform</span><span class="pg-label">Tell us which ad platform your agent should reach next.</span></span></a></li></ul></section>
+    ${measurementSection()}
     <section class="p-section p-boundary" aria-labelledby="boundary-title">
       <div class="section-intro"><h2 id="boundary-title">One protocol. Platform-specific details.</h2></div>
       <div><p>Each provider has its own account permissions, reporting definitions, API approval process, and supported operations. These guides explain what the connector can do and what you need before connecting. Adport uses the Model Context Protocol (MCP) to expose the same guarded tools to compatible agents.</p><p>Local integrations are included in the npm package. HTTP MCP clients use the same workspace-scoped OAuth connection. No connection method bypasses platform approval.</p><p>Looking for a specific assistant? Follow the <a href="/resources/connect-ads-to-claude">Claude setup guides</a> or <a href="/resources/connect-ads-to-chatgpt">ChatGPT setup guides</a> for your advertising platform.</p></div>
@@ -243,7 +245,10 @@ sitemap = sitemap.replace(/\s*<url><loc>https:\/\/www\.adport\.dev\/providers(?:
 sitemap = sitemap.replace('</urlset>', `  <url><loc>https://www.adport.dev/providers</loc></url>\n${providers.map(p => `  <url><loc>https://www.adport.dev${href(p)}</loc></url>`).join('\n')}\n</urlset>`);
 output.set('sitemap.xml', sitemap);
 
-let linkedHome = home.replace(/<!-- agent-setup:start -->[\s\S]*?<!-- agent-setup:end -->/, homeSetup());
+const measurementMarker = /<!-- measurement:start -->[\s\S]*?<!-- measurement:end -->/;
+if (!measurementMarker.test(home)) throw new Error('Homepage measurement markers missing.');
+let linkedHome = home.replace(/<!-- agent-setup:start -->[\s\S]*?<!-- agent-setup:end -->/, homeSetup())
+  .replace(measurementMarker, `<!-- measurement:start -->\n      ${measurementSection()}\n      <!-- measurement:end -->`);
 for (const p of providers) {
   const svg = logo(p);
   const start = linkedHome.indexOf(svg);
