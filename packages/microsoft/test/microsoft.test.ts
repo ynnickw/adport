@@ -29,7 +29,7 @@ const CREDS = {
 };
 
 const tokenRoute = {
-  match: (url: string) => url.includes('login.microsoftonline.com'),
+  match: (url: string) => new URL(url).hostname === 'login.microsoftonline.com',
   reply: { access_token: 'ms-access', expires_in: 3600, refresh_token: 'refresh-2' },
 };
 
@@ -259,6 +259,22 @@ describe('MicrosoftAdsProvider', () => {
     const call = calls.find((item) => item.url.includes('/AdGroups/QueryByCampaignId'))!;
     expect(call.init.method).toBe('POST');
     expect((call.init.headers as Record<string, string>).CustomerAccountId).toBe('777');
+  });
+
+  it('trims surrounding slashes from read operation paths and rejects long slash runs in linear time', async () => {
+    const { impl, calls } = fakeFetch([
+      tokenRoute, getUserRoute, searchAccountsRoute,
+      { match: (url) => url.includes('/AdGroups/QueryByCampaignId'), reply: { AdGroups: [] } },
+    ]);
+    const provider = new MicrosoftAdsProvider(new MicrosoftAdsClient(CREDS, undefined, impl));
+    await provider.apiRead({ account_id: '777', service: 'campaign', path: '///AdGroups/QueryByCampaignId///', body: { CampaignId: 8881 } });
+    const call = calls.find((item) => item.url.includes('/AdGroups/QueryByCampaignId'))!;
+    expect(new URL(call.url).pathname).toBe('/CampaignManagement/v13/AdGroups/QueryByCampaignId');
+    const before = calls.length;
+    const started = performance.now();
+    await expect(provider.apiRead({ account_id: '777', service: 'campaign', path: `A${'/'.repeat(100_000)}A` })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(calls).toHaveLength(before);
   });
 
   it('guards generic creates, forces Paused, and checks budgets', async () => {

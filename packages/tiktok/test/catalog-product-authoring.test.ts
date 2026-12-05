@@ -194,6 +194,12 @@ describe('TikTok scoped product authoring', () => {
     const op = f.op('tiktok_upsert_catalog_products', { ...await f.hashes(), products: [failure === 'conflict' || failure === 'gap' ? fixtures.ECOM : base], media_assets: failure === 'duplicate' ? [asset, asset] : [asset], acknowledge_replacement: true });
     await expect(f.provider.applyWrite(op, guard)).rejects.toThrow();expect(f.writes()).toHaveLength(0);
   });
+  it.each(['__proto__', 'constructor', 'prototype'])('refuses prototype key %s as a media field without touching Object.prototype', async field => {
+    const f = await setup('write', { async read() { throw new Error('unreachable'); }, async providerUrl() { throw new Error('unreachable'); } }), { image_url: _image, ...base } = fixtures.ECOM;
+    const op = f.op('tiktok_upsert_catalog_products', { ...await f.hashes(), products: [base], media_assets: [{ product_index: 0, field, media_id: '11111111-1111-4111-8111-111111111111', expected_sha256: 'a'.repeat(64) }], acknowledge_replacement: true });
+    await expect(f.provider.previewWrite(op, guard)).rejects.toThrow();await expect(f.provider.applyWrite(op, guard)).rejects.toThrow();
+    expect(({} as Row).url).toBeUndefined();expect(f.writes()).toHaveLength(0);
+  });
   it('uses the shared policy gate, rejects changed arguments, consumes approval once and keeps private URL capabilities out of audit', async () => {
     const f = await setup(), runtime = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(f.dir, 'pending')), new AuditLog(join(f.dir, 'audit'))), providerModules: [{ provider: f.provider, tools: tiktokTools(f.provider) }] });
     const args = { account_id: A, ...await f.hashes(), products: [fixtures.ECOM], acknowledge_replacement: true };

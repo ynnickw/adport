@@ -527,8 +527,17 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+/** Strip surrounding slashes in linear time; a `/^\/+|\/+$/g` replace is quadratic on long slash runs. */
+function trimSlashes(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value[start] === '/') start++;
+  while (end > start && value[end - 1] === '/') end--;
+  return value.slice(start, end);
+}
+
 function validateTikTokPath(path: string): string {
-  const normalized = path.replace(/^\/+|\/+$/g, '').trim();
+  const normalized = trimSlashes(path).trim();
   if (!/^[a-z0-9_/-]{3,160}$/.test(normalized) || normalized.includes('..') || normalized.includes('//')) {
     throw new AdportError('INVALID_INPUT', `tiktok: invalid Business API path "${path}"`);
   }

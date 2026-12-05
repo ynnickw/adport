@@ -1,6 +1,13 @@
 import { runInNewContext } from 'node:vm';
 import { ADPORT_UI_HTML, structuredResult, type AdportView } from '../src/ui.js';
 
+/** The widget's inline script, from its first `<script>` to its last `</script>`
+ * tag; the HTML is our own generated output, not untrusted markup. */
+export function inlineScript(html: string): string | undefined {
+  const open = '<script>', start = html.indexOf(open), end = html.lastIndexOf('</script>');
+  return start >= 0 && end > start + open.length ? html.slice(start + open.length, end) : undefined;
+}
+
 // Execute the shipped iframe script, not a second implementation of its math.
 export function widget(initialGlobals?: Record<string, unknown>) {
   const listeners = new Map<string, (event: unknown) => void>();
@@ -51,7 +58,7 @@ export function widget(initialGlobals?: Record<string, unknown>) {
   const sent: unknown[] = [];
   const parent = { postMessage: (message: unknown) => sent.push(message) };
   const window = { parent, openai: initialGlobals, addEventListener: (name: string, fn: (event: unknown) => void) => { listeners.set(name, fn); } };
-  runInNewContext(ADPORT_UI_HTML.match(/<script>([\s\S]+)<\/script>/)![1]!, {
+  runInNewContext(inlineScript(ADPORT_UI_HTML)!, {
     window, document: { getElementById: () => app, documentElement: root }, Intl, URL,
     Date: class extends Date { static now() { return now; } },
     setTimeout: (fn: () => void, delay = 0) => { const id = ++timerId; timers.set(id, { fn, due: now + delay }); return id; },

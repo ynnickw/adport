@@ -94,7 +94,7 @@ export class GoogleAdsRestClient {
   async dataManagerAccess() {
     await this.getAccessToken();
     const scopes = this.accessToken?.scopes;
-    return { required_scope: GOOGLE_DATA_MANAGER_SCOPE, scope_status: scopes ? scopes.includes(GOOGLE_DATA_MANAGER_SCOPE) ? 'GRANTED' as const : 'MISSING' as const : 'UNKNOWN' as const };
+    return { required_scope: GOOGLE_DATA_MANAGER_SCOPE, scope_status: scopes ? scopes.some(scope => scope === GOOGLE_DATA_MANAGER_SCOPE) ? 'GRANTED' as const : 'MISSING' as const : 'UNKNOWN' as const };
   }
 
   private dataManagerReceiptKey(): Buffer {

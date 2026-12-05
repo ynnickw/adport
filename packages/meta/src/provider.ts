@@ -732,8 +732,17 @@ function actionValue(stats: ActionStat[] | undefined, actionType: string): numbe
   return stat ? Number(stat.value) : 0;
 }
 
+/** Strip surrounding slashes in linear time; a `/^\/+|\/+$/g` replace is quadratic on long slash runs. */
+function trimSlashes(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value[start] === '/') start++;
+  while (end > start && value[end - 1] === '/') end--;
+  return value.slice(start, end);
+}
+
 function validateMetaEdge(edge: string): string {
-  const normalized = edge.replace(/^\/+|\/+$/g, '').trim();
+  const normalized = trimSlashes(edge).trim();
   if (!/^[a-z][a-z0-9_]{1,80}(?:\/[a-z0-9_]+)*$/.test(normalized) || normalized.includes('..')) {
     throw new AdportError('INVALID_INPUT', `meta: invalid ad-account edge "${edge}"`);
   }

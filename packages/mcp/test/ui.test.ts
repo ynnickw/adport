@@ -2,6 +2,7 @@ import { runInNewContext } from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ADPORT_UI_HTML, structuredResult, viewForTool, type AdportView } from '../src/ui.js';
+import { inlineScript } from './widget-harness.js';
 
 // Execute the shipped iframe script, not a second implementation of its math.
 function widget(initialGlobals?: Record<string, unknown>) {
@@ -60,7 +61,7 @@ function widget(initialGlobals?: Record<string, unknown>) {
   const sent: unknown[] = [];
   const parent = { postMessage: (message: unknown) => sent.push(message) };
   const window = { parent, openai: initialGlobals, addEventListener: (name: string, fn: (event: unknown) => void) => { listeners.set(name, fn); } };
-  runInNewContext(ADPORT_UI_HTML.match(/<script>([\s\S]+)<\/script>/)![1]!, {
+  runInNewContext(inlineScript(ADPORT_UI_HTML)!, {
     window, document: { getElementById: () => app, documentElement: root }, Intl,
     setTimeout: (fn: () => void, delay: number) => { const id = ++timerId; timers.set(id, { fn, delay }); return id; },
     clearTimeout: (id: number) => timers.delete(id),

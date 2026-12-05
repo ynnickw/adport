@@ -36,7 +36,7 @@ function fixture() {
   let next = 100000;
   const client = new GoogleAdsRestClient({ clientId: 'inert', clientSecret: 'inert', refreshToken: 'inert' }, 'v25', async (raw, init = {}) => {
     const url = String(raw);
-    if (url.includes('oauth2.googleapis.com')) return Response.json({ access_token: 'inert', expires_in: 3600 });
+    if (new URL(url).hostname === 'oauth2.googleapis.com') return Response.json({ access_token: 'inert', expires_in: 3600 });
     const body = JSON.parse(String(init.body ?? '{}')) as Row;
     calls.push({ url, method: String(init.method), body, headers: init.headers as Row });
     const override = state.response?.(url, body);

@@ -450,6 +450,19 @@ describe('MetaAdsProvider writes', () => {
     expect(decodeURIComponent(calls[0]!.url)).toContain('fields=id,name');
   });
 
+  it('trims surrounding slashes from ad-account edges and rejects long slash runs in linear time', async () => {
+    const { impl, calls } = fakeFetch([
+      { match: (url) => url.includes('/act_426197654150180/adcreatives'), reply: { data: [] } },
+    ]);
+    const provider = new MetaAdsProvider(new MetaGraphClient(CREDS, 'v25.0', impl));
+    await provider.apiRead({ account_id: '426197654150180', edge: '///adcreatives///', paged: false });
+    expect(new URL(calls[0]!.url).pathname).toBe('/v25.0/act_426197654150180/adcreatives');
+    const started = performance.now();
+    await expect(provider.apiRead({ account_id: '426197654150180', edge: `a${'/'.repeat(100_000)}a` })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(calls).toHaveLength(1);
+  });
+
   it('guards generic creates, forces PAUSED, and checks budget fields', async () => {
     const { impl, calls } = fakeFetch([
       { match: (url) => url.includes('/adsets'), reply: { success: true } },

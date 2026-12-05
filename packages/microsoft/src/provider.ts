@@ -568,8 +568,17 @@ function aggregateAccountRows(rows: ReportRow[], provider: string, accountId: st
   return { provider, accountId, entity: { level: 'account', id: accountId, name: accountId }, metrics: performanceMetrics(totals) };
 }
 
+/** Strip surrounding slashes in linear time; a `/^\/+|\/+$/g` replace is quadratic on long slash runs. */
+function trimSlashes(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value[start] === '/') start++;
+  while (end > start && value[end - 1] === '/') end--;
+  return value.slice(start, end);
+}
+
 function validateMicrosoftReadPath(path: string): string {
-  const normalized = path.replace(/^\/+|\/+$/g, '').trim();
+  const normalized = trimSlashes(path).trim();
   const action = normalized.split('/').at(-1) ?? '';
   if (
     !/^[A-Za-z][A-Za-z0-9]*(?:\/[A-Za-z][A-Za-z0-9]*){1,2}$/.test(normalized) ||

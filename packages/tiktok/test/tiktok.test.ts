@@ -173,6 +173,19 @@ describe('TikTokAdsProvider reads', () => {
     await provider.apiRead({ account_id: '7000000001', path: 'adgroup/get', params: { page_size: 10 } });
     expect(decodeURIComponent(calls[0]!.url)).toContain('advertiser_id=7000000001');
   });
+
+  it('trims surrounding slashes from native paths and rejects long slash runs in linear time', async () => {
+    const { impl, calls } = fakeFetch([
+      { match: (url) => url.includes('/adgroup/get/'), reply: { code: 0, message: 'OK', data: { list: [] } } },
+    ]);
+    const provider = new TikTokAdsProvider(new TikTokClient(CREDS, impl), APP);
+    await provider.apiRead({ account_id: '7000000001', path: '///adgroup/get///' });
+    expect(new URL(calls[0]!.url).pathname).toBe('/open_api/v1.3/adgroup/get/');
+    const started = performance.now();
+    await expect(provider.apiRead({ account_id: '7000000001', path: `a${'/'.repeat(100_000)}a` })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(calls).toHaveLength(1);
+  });
 });
 
 describe('TikTokAdsProvider writes', () => {

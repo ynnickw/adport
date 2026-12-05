@@ -19,8 +19,8 @@ function fixture(scope: 'CUSTOMER' | 'CAMPAIGN' | 'AD_GROUP', exists = false, fo
   const parentId = scope === 'CUSTOMER' ? undefined : '11', link = `customers/${A}/${service}/${parentId ? `${parentId}~` : ''}${asset}~${field}`;
   const calls: { url: string; body: Body }[] = [];
   const client = new GoogleAdsRestClient({ clientId: 'client', clientSecret: 'secret', refreshToken: 'refresh' }, 'v25', async (input, init = {}) => {
-    const url = String(input), body = url.includes('oauth2.googleapis.com') ? {} : JSON.parse(String(init.body)); calls.push({ url, body });
-    if (url.includes('oauth2.googleapis.com')) return Response.json({ access_token: 'token', expires_in: 3600 });
+    const url = String(input), body = new URL(url).hostname === 'oauth2.googleapis.com' ? {} : JSON.parse(String(init.body)); calls.push({ url, body });
+    if (new URL(url).hostname === 'oauth2.googleapis.com') return Response.json({ access_token: 'token', expires_in: 3600 });
     if (url.endsWith('googleAds:search')) {
       const query = String(body.query);
       if (/FROM asset WHERE/.test(query)) return Response.json({ results: [{ asset: { id: asset, resourceName: `customers/${A}/assets/${asset}`, type } }] });

@@ -96,6 +96,14 @@ describe('Pinterest processing receipts and media privacy', () => {
     if(mode==='duplicate-slot'){await expect(f.context(rows,{media_assets:[asset,asset]})).rejects.toThrow('distinct');return;}if(mode==='immutable-update'){await expect(f.context(f.operations('UPDATE',CI_ID,{title:'Changed'}),{media_assets:[asset]})).rejects.toThrow('Attributes');return;}
     const args=await f.applyArgs(rows,{media_assets:[asset]});if(mode==='changed-bytes')f.itemState.bytes=Uint8Array.from([137,80,78,71,13,10,26,10,1]);if(mode==='short-lease')f.itemState.grant.expires_at=new Date(Date.now()+1000).toISOString();if(mode==='bad-url')f.itemState.grant.url='http://unsafe.example.test/file';await expect(f.provider.applyWrite(op(args),guard)).rejects.toThrow();expect(f.writes()).toHaveLength(0);
   });
+  it.each(['__proto__.link', 'main_image.__proto__', 'constructor.link', 'main_image.prototype', '__proto__'])('refuses prototype key %s as a media field without touching Object.prototype', async field => {
+    const f = catalogItemFixture(), rows = f.operations('CREATE', CI_NEW, { title: 'Central media' }), asset = { item_index: 0, field, image_index: 0, media_id: CI_MEDIA, expected_sha256: f.sha() };
+    await expect(f.context(rows, { media_assets: [asset] })).rejects.toThrow();
+    // Below the schema allowlist, materialization refuses the same keys on its own.
+    const items = f.provider.catalogItems as unknown as { materialize(request: unknown, type: string, mint: boolean): Promise<unknown> };
+    await expect(items.materialize({ operations: rows, media_assets: [asset] }, 'RETAIL', false)).rejects.toMatchObject({ code: 'INVALID_INPUT', message: expect.stringContaining('prototype keys') });
+    expect(({} as Row).link).toBeUndefined();expect(f.writes()).toHaveLength(0);
+  });
   it('rejects unsupported masks and conflicting fields, and protects literal IDs before request construction', async () => {
     const f=catalogItemFixture();await expect(f.context([{source_id:CI_ID,operation:'UPDATE',attributes:{title:'X'},clear_fields:['title']}])).rejects.toThrow();for(const type of ['HOTEL','CREATIVE_ASSETS'] as const)await expect(catalogItemFixture(type).context([{source_id:CI_ID,operation:'UPDATE',attributes:{description:'X'},clear_fields:['custom_label_0']}])).rejects.toThrow('RETAIL-only');
   });
