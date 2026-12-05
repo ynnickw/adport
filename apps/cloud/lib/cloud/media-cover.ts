@@ -11,7 +11,12 @@ export function mediaCoverSource(value: string, storageOrigin: string): URL {
     || source.searchParams.size !== 1 || !source.searchParams.get('token') || source.searchParams.get('token')!.length > 8192) {
     throw new Error('Invalid private media preview');
   }
-  return source;
+  // Construct the outbound target from the configured origin rather than
+  // forwarding the caller-provided URL object after validation.
+  const target = new URL(origin);
+  target.pathname = '/storage/v1/object/sign/creative-media/' + path[1] + '/' + path[2];
+  target.searchParams.set('token', source.searchParams.get('token')!);
+  return target;
 }
 
 export function mediaCoverUrl(source: string, cloudOrigin: string, storageOrigin: string): string {

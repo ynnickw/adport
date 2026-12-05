@@ -5,7 +5,8 @@
   <p>
     <a href="https://github.com/ynnickw/adport/actions/workflows/ci.yml"><img src="https://github.com/ynnickw/adport/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
     <a href="https://www.npmjs.com/package/adport"><img src="https://img.shields.io/npm/v/adport" alt="npm version" /></a>
-    <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache 2.0 license" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/packages-Apache--2.0-blue" alt="Packages: Apache 2.0" /></a>
+    <a href="apps/cloud/LICENSE"><img src="https://img.shields.io/badge/cloud-AGPL--3.0-blue" alt="Cloud: AGPL 3.0" /></a>
   </p>
   <p><strong><a href="#quick-start">Quick start</a> · <a href="https://app.adport.dev/login?mode=signup">Try Adport Cloud</a> · <a href="docs/README.md">Documentation</a></strong></p>
   <p><a href="https://adport.dev">Website</a> · <a href="https://github.com/ynnickw/adport/releases">Releases</a> · <a href="SUPPORT.md">Support</a> · <a href="CONTRIBUTING.md">Contributing</a></p>
@@ -132,17 +133,18 @@ Local state lives under `${ADPORT_HOME:-~/.config/adport}`. The local tools stor
 
 ## Local or Cloud
 
-Choose the deployment that fits your workflow. Both use the same shared provider tools and policy engine.
+All three deployment choices use the shared provider tools and write-safety engine.
 
-| | Open-source CLI and MCP | Adport Cloud |
-| --- | --- | --- |
-| Setup | [Install locally](docs/self-hosting.md) and supply provider credentials | [Connect accounts](docs/providers/cloud-onboarding.md) through managed authorization where available |
-| Interfaces | Terminal and stdio MCP | Dashboard, hosted REST, CLI via Cloud API, remote MCP |
-| Writes | Guarded by your local policy and provider permissions | Guarded by project policy, role, plan and provider permissions |
-| Data | Credentials, pending approvals and logs stay on your infrastructure; no local telemetry | Hosted, encrypted project credentials and persistent approvals and audit records |
-| Cost | Free under [Apache 2.0](LICENSE) | Free read-only plan; paid plans add writes and higher limits |
+| | Local CLI and MCP | Self-managed dashboard | Managed Adport Cloud |
+| --- | --- | --- | --- |
+| Setup | [Install from npm](docs/self-hosting.md) | [Deploy the Cloud container](docs/cloud/self-managed.md) with your own Supabase | [Connect accounts](docs/providers/cloud-onboarding.md) through managed authorization where available |
+| Interfaces | Terminal, stdio MCP | Dashboard, REST, remote MCP | Dashboard, hosted REST, CLI via Cloud API, remote MCP |
+| Credentials and approvals | Own provider applications | Own provider applications | Managed where available |
+| Writes | Local policy and provider permissions | Project roles, operator capacity, provider permissions and policy | Project roles, plan, provider permissions and policy |
+| Data and operations | Local data; no telemetry | Your infrastructure, storage, backups and updates | Managed encrypted credentials, approvals and audit records |
+| Cost and source | [Apache-2.0](LICENSE), free | [AGPL-3.0](apps/cloud/LICENSE), your infrastructure and provider costs | Free read-only plan; paid plans add writes and higher limits |
 
-See [Cloud pricing](https://adport.dev/pricing), [project and team access](docs/cloud/organizations-and-projects.md), and the [deployment model](docs/cloud/deployment-model.md). The Cloud application source lives in [`apps/cloud`](apps/cloud); its [local development guide](docs/cloud/local-development.md) describes running it with your own infrastructure.
+See [Cloud pricing](https://adport.dev/pricing), [team access](docs/cloud/organizations-and-projects.md), [licensing](docs/licensing.md), and the [deployment model](docs/cloud/deployment-model.md).
 
 ## Development
 
@@ -174,7 +176,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow and the [repository
 
 ## Contributing and support
 
-Bug fixes, documentation, provider tests, and practical feedback from advertisers are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md); commits require a DCO sign-off (`git commit -s`). The [release guide](docs/maintainers/releasing.md) explains versioning, verification, and publishing.
+Bug fixes, documentation, provider tests, and practical feedback from advertisers are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), the [roadmap](ROADMAP.md) and [governance](GOVERNANCE.md); commits require a DCO sign-off (`git commit -s`). The [release guide](docs/maintainers/releasing.md) explains versioning, verification, and publishing.
 
 Use [GitHub Discussions](https://github.com/ynnickw/adport/discussions) for questions and ideas, and [GitHub issues](https://github.com/ynnickw/adport/issues/new/choose) for reproducible bugs and feature proposals. See [SUPPORT.md](SUPPORT.md) for help, [SECURITY.md](SECURITY.md) for private vulnerability reports, and the [Code of Conduct](CODE_OF_CONDUCT.md) for community expectations.
 
@@ -184,4 +186,4 @@ Use [GitHub Discussions](https://github.com/ynnickw/adport/discussions) for ques
 
 ## License
 
-Adport source code is licensed under the [Apache License 2.0](LICENSE). Third-party assets retain their respective license and attribution notices; see the [license guide](docs/licensing.md). Provider access remains subject to the applicable platform terms and permissions.
+The CLI, MCP server, provider packages and shared core are licensed under [Apache 2.0](LICENSE). The [Cloud application](apps/cloud/LICENSE) and its [database schema](supabase/LICENSE) are licensed under AGPL-3.0-only. Previously granted licenses and third-party notices remain intact. See the [licensing guide](docs/licensing.md).

@@ -11,6 +11,7 @@ import { headers } from 'next/headers';
 import { REQUEST_PATH_HEADER, safeDashboardReturnPath } from '@/lib/return-path';
 import { UpgradeProvider } from '@/components/upgrade-context';
 import { upgradeBillingOptions } from '@/lib/cloud/billing-options';
+import { isSelfManaged } from '@/lib/deployment';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,7 +35,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       projectSwitcher: <ProjectSwitcher projects={tenant.projects} currentProjectId={tenant.organizationId} />,
       planUsage: <SidebarPlanUsage plan={entitlement.plan} usage={usage} /> }} pendingApprovals={pendingApprovals}>
       {children}
-      <ProductAnalytics key={`${tenant.userId}:${tenant.organizationId}`} />
+      {!isSelfManaged() ? <ProductAnalytics key={`${tenant.userId}:${tenant.organizationId}`} /> : null}
     </Shell>
     </UpgradeProvider>
   );

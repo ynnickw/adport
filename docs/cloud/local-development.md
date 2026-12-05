@@ -65,12 +65,12 @@ PORT=3100 HOSTNAME=127.0.0.1 node --env-file=apps/cloud/.env.local apps/cloud/.n
 ```sh
 pnpm --filter @adport/cloud typecheck
 pnpm --filter @adport/cloud test
-ADPORT_HTTP_TEST_BASE_URL=http://localhost:3100 pnpm --filter @adport/cloud test
+pnpm test:cloud-integration
 supabase db advisors --local --type security --level info
 supabase db advisors --local --type performance --level warn
 ```
 
-The ordinary test run skips tests that require an explicitly configured database or running server. Setting `ADPORT_HTTP_TEST_BASE_URL` adds real HTTP authorization, REST, and remote MCP handshake checks.
+The ordinary test run does not opt in to database tests just because a local environment file exists. From a clean checkout, `pnpm test:cloud-integration` uses a unique local Supabase project, unoccupied ports, dedicated fixture databases and a production-mode HTTP server. It runs the opt-in database and HTTP suites serially, then removes only that test project. This is also run in CI. Do not point tests at a shared local or deployed database.
 
 The database suite verifies:
 

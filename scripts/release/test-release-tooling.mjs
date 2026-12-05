@@ -279,3 +279,34 @@ test('the registry deadline remains bounded and permanent errors are not retried
   const failure = new Error('Invalid release contents');
   await assert.rejects(retryRegistry(() => { throw failure; }, clock), (error) => error === failure);
 });
+
+test('trusted publishing packs a workspace and uses npm OIDC without circulating credentials into registry lookup or packing', async () => {
+  const oidc = { PATH: process.env.PATH, ADPORT_NPM_AUTH: 'oidc', GITHUB_ACTIONS: 'true', ACTIONS_ID_TOKEN_REQUEST_URL: 'https://oidc.example.test', ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'fixture' };
+  let cleaned = false;
+  let published = false;
+  await publishPackages({
+    version: '1.2.3', packages: [packageFixture('adport')], env: oidc, ...fakeClock(),
+    pack(folder, env) {
+      assert.equal(folder, '/fixture/adport');
+      assert.equal(env.ACTIONS_ID_TOKEN_REQUEST_TOKEN, undefined);
+      return { tarball: '/fixture/adport.tgz', cleanup: () => { cleaned = true; } };
+    },
+    run(command, args, options) {
+      assert.equal(command, 'npm');
+      if (args[0] === 'view') {
+        assert.equal(options.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN, undefined);
+        return missingVersion();
+      }
+      assert.equal(args[0], 'publish');
+      assert.equal(args[1], '/fixture/adport.tgz');
+      assert(args.includes('--provenance'));
+      assert.equal(options.env.NODE_AUTH_TOKEN, undefined);
+      assert.equal(options.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN, 'fixture');
+      published = true;
+      return { status: 0 };
+    },
+  });
+  assert(published && cleaned);
+  await assert.rejects(publishPackages({ version: '1.2.3', packages: [], env: { ...oidc, NODE_AUTH_TOKEN: 'fixture' } }), /must not receive/);
+  await assert.rejects(publishPackages({ version: '1.2.3', packages: [], env: { ADPORT_NPM_AUTH: 'oidc' } }), /OIDC credentials/);
+});

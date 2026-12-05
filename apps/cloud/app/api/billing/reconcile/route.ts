@@ -1,10 +1,12 @@
 import { timingSafeEqual } from 'node:crypto';
 import { reconcileBillingSubscriptions } from '@/lib/cloud/billing';
 import { env } from '@/lib/env';
+import { isSelfManaged } from '@/lib/deployment';
 
 export const maxDuration = 60;
 
 export async function GET(request: Request) {
+  if (isSelfManaged()) return Response.json({ error: 'Hosted billing is not available.' }, { status: 404 });
   const secret = env().CRON_SECRET;
   if (!secret) return Response.json({ error: 'Billing reconciliation is not configured.' }, { status: 503 });
   const supplied = Buffer.from(request.headers.get('authorization') ?? '');

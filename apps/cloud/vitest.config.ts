@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import { config } from 'dotenv';
 import { defineConfig } from 'vitest/config';
 
-config({ path: resolve(import.meta.dirname, '.env.local'), quiet: true });
+if (!process.env.ADPORT_CI_INTEGRATION) config({ path: resolve(import.meta.dirname, '.env.local'), quiet: true });
 
 export default defineConfig({
   esbuild: { jsx: 'automatic' },

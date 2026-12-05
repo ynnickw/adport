@@ -42,10 +42,8 @@ Run this through the MCP client rather than as a public HTTP service. The standa
 
 ## Run the Cloud application source
 
-The browser dashboard, hosted REST API and remote MCP server are a separate application in [`apps/cloud`](../apps/cloud). Running it requires a Next.js runtime, Supabase Auth and Postgres, managed secrets and your own eligible provider applications or credentials.
+The browser dashboard, hosted REST API and remote MCP server are the separate AGPL-3.0 application in [`apps/cloud`](../apps/cloud). Use the [self-managed Cloud deployment guide](cloud/self-managed.md) to build the production container, connect your own Supabase instance, and configure operator-managed organization capacity without hosted billing.
 
-Start with [local Cloud development](cloud/local-development.md) for the development environment. See the [deployment model and production checklist](cloud/deployment-model.md) and [hosted provider onboarding](providers/cloud-onboarding.md) before operating it publicly.
+For contributing or testing the application, see [local Cloud development](cloud/local-development.md), [deployment model](cloud/deployment-model.md) and [hosted provider onboarding](providers/cloud-onboarding.md).
 
-The managed service uses its configured provider applications and commercial infrastructure; those credentials, provider approvals, operational support and service entitlements do not transfer with the source code. The repository does not currently provide a turnkey production Cloud distribution.
-
-For an operated service instead of your own infrastructure, see [Adport Cloud](https://app.adport.dev/login?mode=signup).
+The managed service's provider approvals, credentials, operational support and service entitlements do not transfer with the source code. For an operated service instead of your own infrastructure, see [Adport Cloud](https://app.adport.dev/login?mode=signup).

@@ -40,7 +40,7 @@ Platform offerings and authorization requirements vary. See the [provider guide]
 
 [Create a free account](https://app.adport.dev/login?mode=signup) to try the managed service. See the [self-hosting guide](self-hosting.md) for the distinction between local installations and Cloud source.
 
-- [Local Cloud development](cloud/local-development.md) and [deployment model](cloud/deployment-model.md)
+- [Self-managed Cloud deployment](cloud/self-managed.md), [local Cloud development](cloud/local-development.md) and [deployment model](cloud/deployment-model.md)
 - [Hosted provider onboarding](providers/cloud-onboarding.md) and [remote MCP lifecycle](providers/mcp-http.md)
 - [Account selection](cloud/account-selection.md) and [Meta Page selection](cloud/meta-page-selection.md)
 - [Organizations and projects](cloud/organizations-and-projects.md)
@@ -48,7 +48,7 @@ Platform offerings and authorization requirements vary. See the [provider guide]
 
 ## Contribute and maintain
 
-- [Contributing](../CONTRIBUTING.md), [license and attribution](licensing.md), and [repository structure](maintainers/repository-structure.md)
+- [Contributing](../CONTRIBUTING.md), [roadmap](../ROADMAP.md), [governance](../GOVERNANCE.md), [license and attribution](licensing.md), and [repository structure](maintainers/repository-structure.md)
 - [Release process](maintainers/releasing.md) and [GitHub releases](https://github.com/ynnickw/adport/releases)
 - [Provider brand assets](maintainers/provider-brand-assets.md) and [dashboard design and interaction guidelines](maintainers/dashboard-design.md)
 - [Generated provider pages](maintainers/website/provider-landing-pages.md) and [resource content](maintainers/website/resources-content.md)

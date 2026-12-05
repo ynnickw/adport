@@ -90,6 +90,14 @@ describeHttp('running cloud server', () => {
     await closeDbForTests();
   });
 
+  it('provides a public source offer for API clients', async () => {
+    const source = await fetch(`${baseUrl}/source`, { redirect: 'manual' });
+    expect(source.status).toBe(307);
+    expect(source.headers.get('location')).toContain('github.com/ynnickw/adport');
+    const api = await fetch(`${baseUrl}/api/v1/accounts`);
+    expect(api.headers.get('link')).toContain('</source>; rel="source"');
+  });
+
   it('distinguishes authentication failures from an authenticated onboarding state', async () => {
     const unauthenticated = await fetch(`${baseUrl}/api/v1/accounts`);
     expect(unauthenticated.status).toBe(401);

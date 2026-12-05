@@ -7,6 +7,7 @@ import { productEventSchema, type ProductEvent } from '@/lib/analytics-events';
 import type { TenantPrincipal } from './types';
 
 export function analyticsConfig() {
+  if (process.env.ADPORT_DEPLOYMENT_MODE === 'self-managed') return undefined;
   const { POSTHOG_ENABLED, POSTHOG_PROJECT_TOKEN: token, POSTHOG_HOST: host, POSTHOG_ID_SALT: salt, POSTHOG_ENVIRONMENT: environment } = process.env;
   if (POSTHOG_ENABLED !== 'true' || !token || !salt || salt.length < 32 || !host || !['production', 'staging', 'local'].includes(environment ?? '')) return undefined;
   // Exact ingestion origin from the verified PostHog project; never a fallback.

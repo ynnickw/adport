@@ -1,5 +1,6 @@
 import 'server-only';
 import { z } from 'zod';
+import { resolveDeployment } from '@/lib/deployment';
 
 const schema = z.object({
   NEXT_PUBLIC_SUPABASE_URL: z.string().url(),
@@ -109,7 +110,10 @@ export type GoogleCloudEnv = CloudEnv & {
 let parsed: CloudEnv | undefined;
 
 export function env(): CloudEnv {
-  parsed ??= schema.parse(process.env);
+  if (!parsed) {
+    resolveDeployment();
+    parsed = schema.parse(process.env);
+  }
   return parsed;
 }
 
