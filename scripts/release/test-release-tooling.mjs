@@ -58,7 +58,9 @@ test('release preparation advances versions and preserves private application ve
     ['package.json', { private: true, version: '1.2.3' }],
     ['packages/core/package.json', { name: '@adport/core', version: '1.2.3' }],
     ['apps/cloud/package.json', { name: '@adport/cloud', private: true, version: '0.1.0' }],
+    ['server.json', { name: 'io.github.example/adport', version: '1.2.3' }],
   ]) writeFileSync(path.join(directory, file), JSON.stringify(data));
+  writeFileSync(path.join(directory, 'CHANGELOG.md'), '# Changelog\n\n<!-- releases:start -->\n- [v1.2.3](docs/releases/v1.2.3.md) (2026-01-01)\n<!-- releases:end -->\n');
   const git = (args) => execFileSync('git', args, { cwd: directory, encoding: 'utf8' });
   git(['init', '--quiet']);
   git(['config', 'user.name', 'Test Contributor']);
@@ -71,6 +73,8 @@ test('release preparation advances versions and preserves private application ve
   assert.equal(JSON.parse(readFileSync(path.join(directory, 'packages/core/package.json'))).version, '1.3.0-rc.1');
   assert.equal(JSON.parse(readFileSync(path.join(directory, 'apps/cloud/package.json'))).version, '0.1.0');
   assert(existsSync(path.join(directory, 'docs/releases/v1.3.0-rc.1.md')));
+  assert.equal(JSON.parse(readFileSync(path.join(directory, 'server.json'))).version, '1.3.0-rc.1');
+  assert.match(readFileSync(path.join(directory, 'CHANGELOG.md'), 'utf8'), /<!-- releases:start -->\n- \[v1\.3\.0-rc\.1\]\(docs\/releases\/v1\.3\.0-rc\.1\.md\) \(\d{4}-\d{2}-\d{2}\)\n- \[v1\.2\.3\]/);
   assert.equal(git(['tag', '--list']).trim(), '');
   assert.notEqual(prepare('1.3.0').status, 0, 'a dirty release worktree must be rejected');
 });
