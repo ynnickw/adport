@@ -10,6 +10,19 @@ beforeEach(() => {
   mocks.reconcile.mockResolvedValue({ checked: 1, updated: 0, failed: 0 });
 });
 describe('billing route boundaries', () => {
+  it('does not process hosted billing on a self-managed instance', async () => {
+    vi.stubEnv('ADPORT_DEPLOYMENT_MODE', 'self-managed');
+    vi.stubEnv('ADPORT_CLOUD_BASE_URL', 'https://self-managed.example.test');
+    vi.stubEnv('ADPORT_SOURCE_URL', 'https://git.example.test/source');
+    vi.stubEnv('STRIPE_SECRET_KEY', undefined);
+    vi.stubEnv('STRIPE_WEBHOOK_SECRET', undefined);
+    try {
+      expect((await POST(new Request('https://example.test', { method: 'POST', body: '{}' }))).status).toBe(404);
+      expect((await GET(new Request('https://example.test'))).status).toBe(404);
+      expect(mocks.process).not.toHaveBeenCalled();
+      expect(mocks.reconcile).not.toHaveBeenCalled();
+    } finally { vi.unstubAllEnvs(); }
+  });
   it('rejects unsigned or invalid webhook requests before processing', async () => {
     expect((await POST(new Request('https://example.test', { method: 'POST', body: '{}' }))).status).toBe(400);
     mocks.verify.mockImplementationOnce(() => { throw new Error('bad signature'); });

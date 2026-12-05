@@ -1,8 +1,8 @@
 # Deployment model
 
-Adport has one shared provider/tool/policy layer and two deployment modes. The self-hosted CLI remains local and bring-your-own-credentials. The managed Cloud application is implemented in `apps/cloud`, can also run locally, and is in public early access. Hosted users can [create a free account](https://app.adport.dev/login?mode=signup).
+Adport has one shared provider/tool/policy layer and three deployment choices. The self-hosted CLI remains local and bring-your-own-credentials. The managed Cloud application is implemented in `apps/cloud`, can also run locally, and is in public early access. Hosted users can [create a free account](https://app.adport.dev/login?mode=signup).
 
-## Self-hosted mode
+## Standalone local CLI and MCP
 
 - The operator runs the CLI and stdio MCP server on infrastructure they control.
 - Provider credentials remain in `${ADPORT_HOME:-~/.config/adport}/credentials.json` with file mode `0600`.
@@ -10,7 +10,11 @@ Adport has one shared provider/tool/policy layer and two deployment modes. The s
 - Pending operations and audit JSONL files remain local.
 - No Adport Cloud account, Supabase project, hosted OAuth callback, or remote MCP endpoint is involved.
 
-## Cloud mode
+## Self-managed Cloud
+
+The independent AGPL Cloud application can be [built and operated with Docker](self-managed.md) against your own Supabase instance. Self-managed deployments explicitly disable commercial hosted billing and product telemetry. Instance operators configure their organization capacity using the existing entitlement schema; shared permissions, policy and approval checks remain unchanged. Provider approvals and credentials must be obtained independently.
+
+## Managed Cloud mode
 
 The cloud application is a Next.js 16 service backed by Supabase Auth and Postgres.
 

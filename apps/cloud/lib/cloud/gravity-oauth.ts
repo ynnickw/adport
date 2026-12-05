@@ -7,6 +7,9 @@ import { GravityMcpTransport, GRAVITY_RESOURCE } from './gravity-mcp';
 import type { OAuthAdapter } from './provider-oauth';
 
 export const GRAVITY_ISSUER = 'https://platform.trygravity.ai';
+// Token transport is bound to the fixed provider endpoint and does not accept a
+// request-supplied destination. Matomo passes its separately restricted transport.
+const gravityTokenFetch: Parameters<typeof requestGrantTokens>[2] = (_url, init) => fetch(GRAVITY_ISSUER + '/oauth/token', init);
 export type GravityAccess = 'read' | 'write' | 'spend';
 export function gravityClientMetadata() {
   const origin = env().ADPORT_CLOUD_BASE_URL;
@@ -25,7 +28,7 @@ function validateScopes(granted: string[] | undefined, requested: string[]): str
 
 export async function refreshGravity(refreshToken: string, scopes: string[]) {
   const tokens = await requestGrantTokens(GRAVITY_ISSUER + '/oauth/token', new URLSearchParams({
-    grant_type: 'refresh_token', refresh_token: refreshToken, client_id: gravityClientMetadata().client_id, resource: GRAVITY_RESOURCE }));
+    grant_type: 'refresh_token', refresh_token: refreshToken, client_id: gravityClientMetadata().client_id, resource: GRAVITY_RESOURCE }), gravityTokenFetch);
   const granted = validateScopes(tokens.scopes, scopes);
   if (granted.length !== scopes.length) throw new Error('Gravity permissions changed. Reconnect to confirm the new access level.');
   return tokens;
@@ -46,7 +49,7 @@ export function gravityOAuth(access: GravityAccess = 'read'): OAuthAdapter<'grav
       const client = gravityClientMetadata();
       const { scopes: returned, ...tokens } = await requestGrantTokens(GRAVITY_ISSUER + '/oauth/token', new URLSearchParams({
         client_id: client.client_id, redirect_uri: client.redirect_uris[0]!, resource: GRAVITY_RESOURCE,
-        grant_type: 'authorization_code', code, code_verifier: verifier }));
+        grant_type: 'authorization_code', code, code_verifier: verifier }), gravityTokenFetch);
       const granted = validateScopes(returned, scopes);
       const provider = new GravityProvider(new GravityMcpTransport(async () => tokens.accessToken), granted);
       await provider.listAccounts();

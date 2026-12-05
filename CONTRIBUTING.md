@@ -50,6 +50,10 @@ For a targeted iteration, use `pnpm --filter @adport/provider-google test` (or t
 
 For workflow changes, also run `actionlint` if installed. See [docs/maintainers/releasing.md](docs/maintainers/releasing.md) for release changes.
 
+## Licensing
+
+Contributions follow the license of the destination path: Apache-2.0 for shared packages and repository tooling, AGPL-3.0-only for `apps/cloud/` and `supabase/`. If moving code between those boundaries or incorporating third-party material, preserve existing grants and notices and discuss the change with maintainers first. See [licensing and attribution](docs/licensing.md).
+
 ## Sign off your commits
 
 All human-authored commits require a [Developer Certificate of Origin](https://developercertificate.org/) sign-off. Use your own name and email:

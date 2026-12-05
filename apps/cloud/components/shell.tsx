@@ -5,6 +5,7 @@ import { BrandLockup } from '@/components/logos';
 import { ContextNav, Nav, SidebarFrame, UtilityNav } from '@/components/nav';
 import { SupportWidget } from '@/components/support-widget';
 import { ProfileAvatar } from '@/components/profile-identity';
+import { isSelfManaged } from '@/lib/deployment';
 
 export interface ShellTenant {
   organizationName: string;
@@ -36,13 +37,14 @@ export function Shell({ tenant, pendingApprovals = 0, children }: { tenant: Shel
             </span>
             <Chevron direction="right" />
           </DashboardLink>
+          <a className="link-button" href="/source">Source</a>
           <form action={signOut}>
             <Button className="link-button" type="submit">Sign out</Button>
           </form>
         </div>
       </SidebarFrame>
       <div className="main"><ContextNav canManage={['owner', 'admin'].includes(tenant.role)} /><DashboardContent>{children}</DashboardContent></div>
-      <SupportWidget />
+      {!isSelfManaged() ? <SupportWidget /> : null}
     </div></DashboardNavigation>
   );
 }

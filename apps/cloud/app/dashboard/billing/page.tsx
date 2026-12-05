@@ -1,5 +1,6 @@
 import { DashboardLink as Link } from '@/components/dashboard-navigation';
 import { billingConfigured, billingPlanConfigured } from '@/lib/cloud/billing';
+import { isSelfManaged } from '@/lib/deployment';
 import { billingStatus } from '@/lib/billing-status';
 import { BillingForm } from './billing-form';
 import { CheckoutStatus } from './checkout-status';
@@ -34,6 +35,18 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
     </main>;
   }
   const [entitlement, usage] = await Promise.all([getOrganizationEntitlement(tenant.organizationId), getOrganizationUsage(tenant.organizationId)]);
+  if (isSelfManaged()) {
+    return <main className="page plan-page settings-page">
+      <DashboardPageHeader title="Self-managed instance" showDescription description="This installation is operated independently. Adport Cloud subscriptions and hosted billing are not used." />
+      <section className="settings-section">
+        <h2>Capacity and access</h2>
+        <p>Organization capacity is configured by your instance operator. Project roles, provider permissions, approvals and spending policies are unchanged.</p>
+        {!entitlement.plan.writeAccess ? <p className="inline-note">Ask your instance operator to complete the self-managed organization setup.</p> : null}
+        <a href="/source">Corresponding source and license</a>
+      </section>
+      <PlanUsage plan={entitlement.plan} usage={usage} organizationName={tenant.organizationGroupName} canManage={false} currentProjectId={tenant.organizationId} />
+    </main>;
+  }
   const configured = billingConfigured();
   const canManage = tenant.organizationRole === 'owner';
   const hasSubscription = Boolean(entitlement.providerSubscriptionId && !subscriptionEnded(entitlement.status));

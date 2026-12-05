@@ -1,0 +1,16 @@
+# App container for a separately managed Supabase instance, not the local Supabase CLI.
+services:
+  adport:
+    build:
+      context: .
+      dockerfile: apps/cloud/Dockerfile
+      args:
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:?Set the public Supabase URL}
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:?Set the public Supabase key}
+    env_file:
+      - .env.self-managed
+    environment:
+      ADPORT_DEPLOYMENT_MODE: self-managed
+    ports:
+      - "127.0.0.1:${ADPORT_HTTP_PORT:-3000}:3000"
+    restart: unless-stopped

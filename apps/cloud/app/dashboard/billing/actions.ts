@@ -7,6 +7,7 @@ import { stripeClient } from '@/lib/cloud/billing';
 import { subscriptionCheckoutUrl } from '@/lib/cloud/billing-checkout';
 import { getOrganizationEntitlement, type BillingInterval, type PlanId } from '@/lib/cloud/plans';
 import { env } from '@/lib/env';
+import { isSelfManaged } from '@/lib/deployment';
 import { requireOrganizationAdmin } from '@/lib/cloud/workspaces';
 import { endComplimentaryPlan, subscriptionPlanChangeUrl } from '@/lib/cloud/billing-plan-changes';
 import { revalidatePath } from 'next/cache';
@@ -16,6 +17,7 @@ function requireOwner(role: string | undefined): void {
 }
 
 async function requireBillingOwner(projectId?: string) {
+  if (isSelfManaged()) throw new Error('Self-managed billing is administered by the instance operator.');
   const principal = await sessionPrincipal(projectId);
   requireOwner(principal.role);
   const entitlement = await getOrganizationEntitlement(principal.organizationId);

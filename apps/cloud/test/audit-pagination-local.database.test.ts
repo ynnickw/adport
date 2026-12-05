@@ -3,8 +3,12 @@ import postgres from 'postgres';
 import { decodeAuditCursor, listAuditEventPage } from '@/lib/cloud/audit-history';
 
 const socket = process.env.ADPORT_AUDIT_TEST_SOCKET;
+const fixtureUrl = process.env.ADPORT_CI_INTEGRATION === '1' ? process.env.ADPORT_AUDIT_TEST_DATABASE_URL : undefined;
+if (fixtureUrl && (!['localhost', '127.0.0.1'].includes(new URL(fixtureUrl).hostname) || new URL(fixtureUrl).pathname !== '/adport_audit_fixture')) {
+  throw new Error('Audit fixture requires a dedicated local database.');
+}
 vi.mock('@/lib/db', () => ({ db: () => sql }));
-const sql = socket && /^\/tmp\/adport-audit-qa\.[A-Za-z0-9]+$/.test(socket)
+const sql = fixtureUrl ? postgres(fixtureUrl, { prepare: false, transform: { column: postgres.camel.column } }) : socket && /^\/tmp\/adport-audit-qa\.[A-Za-z0-9]+$/.test(socket)
   ? postgres({ host: socket, port: 55428, user: 'adport_audit_qa', database: 'postgres', prepare: false, transform: { column: postgres.camel.column } })
   : undefined;
 afterAll(async () => { await sql?.end(); });

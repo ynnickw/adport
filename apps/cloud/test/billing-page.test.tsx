@@ -17,6 +17,22 @@ const tenant = { organizationId: 'project', organizationGroupId: 'company', orga
 const render = async (query = {}) => renderToStaticMarkup(await BillingPage({ searchParams: Promise.resolve({ view: 'plans', ...query }) }));
 beforeEach(() => { vi.clearAllMocks(); mocks.tenant.mockResolvedValue(tenant); mocks.entitlement.mockResolvedValue(base); mocks.details.mockResolvedValue({ interval: 'monthly' }); mocks.usage.mockResolvedValue({ editingMembers: 2 }); });
 describe('plan management in the dashboard', () => {
+  it('uses instance-operated capacity instead of hosted purchase controls in self-managed mode', async () => {
+    vi.stubEnv('ADPORT_DEPLOYMENT_MODE', 'self-managed');
+    vi.stubEnv('ADPORT_CLOUD_BASE_URL', 'https://self-managed.example.test');
+    vi.stubEnv('ADPORT_SOURCE_URL', 'https://git.example.test/source');
+    vi.stubEnv('STRIPE_SECRET_KEY', undefined);
+    vi.stubEnv('STRIPE_WEBHOOK_SECRET', undefined);
+    mocks.entitlement.mockResolvedValue({ ...base, plan: PLANS.enterprise, providerCustomerId: null, providerSubscriptionId: null });
+    try {
+      const html = await render();
+      expect(html).toContain('Self-managed instance');
+      expect(html).toContain('Corresponding source');
+      expect(html).not.toContain('Compare plans');
+      expect(mocks.forms).not.toHaveBeenCalled();
+      expect(mocks.details).not.toHaveBeenCalled();
+    } finally { vi.unstubAllEnvs(); }
+  });
   it('offers specific paid upgrades, downgrades, and Free cancellation without new trials', async () => {
     const html = await render();
     for (const text of ['Downgrade to Pro', 'Upgrade to Business', 'Downgrade to Free', 'Current plan', 'Choose your plan', 'Compare all features']) expect(html).toContain(text);

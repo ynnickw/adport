@@ -12,7 +12,7 @@ const tokenResponse = z.object({
   expires_in: z.number().int().positive(), scope: z.string().optional(),
 });
 
-export async function requestGrantTokens(url: string, body: URLSearchParams, send: TokenFetch = fetch) {
+export async function requestGrantTokens(url: string, body: URLSearchParams, send: TokenFetch) {
   const response = await send(url, { method: 'POST', body, redirect: 'error', signal: AbortSignal.timeout(12_000),
     headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' } });
   if (!response.ok) throw new Error('The provider declined the OAuth token request. Reconnect to renew access.');

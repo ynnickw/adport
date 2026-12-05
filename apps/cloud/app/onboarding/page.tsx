@@ -9,6 +9,7 @@ import { oauthAvailability } from '@/lib/cloud/provider-oauth';
 import { listConnections, listOrganizationAdAccounts } from '@/lib/cloud/repository';
 import { CLOUD_PROVIDERS, isOAuthProvider } from '@/lib/cloud/types';
 import { env } from '@/lib/env';
+import { isSelfManaged } from '@/lib/deployment';
 import type { OAuthProviderView } from '../dashboard/connections/provider-connections';
 import { connectionView } from '../dashboard/connections/connection-view';
 import { OnboardingFlow } from './onboarding-flow';
@@ -87,7 +88,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
         organizationActiveCount={usage.enabledAccounts}
         returnTo={returnTo}
       />
-      <SupportWidget />
+      {!isSelfManaged() ? <SupportWidget /> : null}
     </main>
     </UpgradeProvider>
   );

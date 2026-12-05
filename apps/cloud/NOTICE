@@ -1,0 +1,14 @@
+Adport Cloud
+
+This Cloud application is distributed as a combined work under
+AGPL-3.0-only. Adport's reusable public packages retain Apache-2.0.
+
+Files and contributions published through commit c0ebaeecb139bdc8c49cd0711c68d0e3ee693321
+were available under Apache-2.0 except separately licensed third-party
+material. Those existing grants and attribution notices are retained;
+see LICENSE-APACHE-2.0. The AGPL boundary applies to this distribution
+and future contributions to the Cloud application. Earlier Apache-2.0
+releases remain available under their original terms.
+
+Third-party fonts, brand assets and dependencies retain their own terms.
+See app/fonts/OFL.txt and docs/licensing.md in the repository.

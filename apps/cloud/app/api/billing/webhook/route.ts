@@ -1,10 +1,12 @@
 import { processStripeEvent, stripeClient } from '@/lib/cloud/billing';
 import { env } from '@/lib/env';
+import { isSelfManaged } from '@/lib/deployment';
 import type Stripe from 'stripe';
 
 export const maxDuration = 60;
 
 export async function POST(request: Request) {
+  if (isSelfManaged()) return Response.json({ error: 'Hosted billing is not available.' }, { status: 404 });
   const signature = request.headers.get('stripe-signature');
   const webhookSecret = env().STRIPE_WEBHOOK_SECRET;
   if (!signature || !webhookSecret) return Response.json({ error: 'Missing Stripe signature.' }, { status: 400 });

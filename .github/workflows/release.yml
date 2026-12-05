@@ -49,9 +49,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - run: pnpm check:release "$RELEASE_TAG"
-      - run: pnpm build
-      - run: pnpm typecheck
-      - run: pnpm exec turbo run test --concurrency=1 -- --maxWorkers=4
+      - run: pnpm build:oss
+      - run: pnpm typecheck:oss
+      - run: pnpm test:oss
       - run: pnpm check:packages
 
   publish:
@@ -60,16 +60,8 @@ jobs:
     timeout-minutes: 40
     permissions:
       contents: write
-      id-token: write # npm provenance
+      id-token: write # npm trusted publishing and provenance
     steps:
-      - name: Require npm publishing credentials
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          if [ -z "$NPM_TOKEN" ]; then
-            echo 'NPM_TOKEN is missing. No packages or GitHub release will be published.'
-            exit 1
-          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.validate.outputs.commit }}
@@ -86,8 +78,18 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check:release "$RELEASE_TAG"
       - run: pnpm --filter './packages/**' build
-      - name: Publish missing public packages in dependency order
+      - name: Install trusted-publishing npm CLI
+        if: vars.NPM_TRUSTED_PUBLISHING == 'true'
+        run: npm install --global npm@11.20.0
+      - name: Publish missing packages using GitHub OIDC
+        if: vars.NPM_TRUSTED_PUBLISHING == 'true'
         env:
+          ADPORT_NPM_AUTH: oidc
+        run: node scripts/release/publish-packages.mjs
+      - name: Publish missing packages using legacy token (until registry cutover)
+        if: vars.NPM_TRUSTED_PUBLISHING != 'true'
+        env:
+          ADPORT_NPM_AUTH: token
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: node scripts/release/publish-packages.mjs
       - name: Verify the public npm install before announcing the release

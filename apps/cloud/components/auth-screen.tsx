@@ -72,7 +72,7 @@ export function AuthScreen({ mode, error, message, returnTo }: AuthScreenProps) 
         <a href="https://adport.dev">adport<span className="wordmark-dot">.</span></a>
         <a href="https://adport.dev/privacy">privacy</a>
         <a href="https://adport.dev/terms">terms</a>
-        <a href="https://github.com/ynnickw/adport">source</a>
+        <a href="/source">source</a>
       </div>
     </AuthFrame>
   );

@@ -3,12 +3,14 @@ import Stripe from 'stripe';
 import type postgres from 'postgres';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';
+import { isSelfManaged } from '@/lib/deployment';
 import { PLANS, subscriptionHasAccess, subscriptionEnded, type BillingInterval, type PlanId, type SubscriptionStatus } from './plans';
 import { captureProductEvent } from './product-analytics';
 
 let client: Stripe | undefined;
 
 export function billingConfigured(): boolean {
+  if (isSelfManaged()) return false;
   const value = env();
   return Boolean(value.STRIPE_SECRET_KEY && value.STRIPE_WEBHOOK_SECRET);
 }
@@ -19,6 +21,7 @@ export function billingPlanConfigured(plan: Extract<PlanId, 'operator' | 'premiu
 }
 
 export function stripeClient(): Stripe {
+  if (isSelfManaged()) throw new Error('Self-managed billing is administered by the instance operator.');
   const key = env().STRIPE_SECRET_KEY;
   if (!key) throw new Error('Stripe billing is not configured.');
   client ??= new Stripe(key, { timeout: 8_000, maxNetworkRetries: 1 });
