@@ -61,7 +61,7 @@
     "@adport/provider-posthog": "workspace:*"
   },
   "devDependencies": {
-    "@types/jsdom": "^21.1.7",
+    "@types/jsdom": "^30.0.0",
     "@types/node": "^26.6.11",
     "jsdom": "31.0.1",
     "tsup": "^9.0.0",
