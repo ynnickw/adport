@@ -9,11 +9,20 @@ import { gravityArticles } from './resource-content/gravity-advertising.mjs';
 import { metaReportingArticles } from './resource-content/meta-reporting.mjs';
 import { paidSearchArticles } from './resource-content/paid-search.mjs';
 import { appleAcquisitionArticles } from './resource-content/apple-acquisition.mjs';
+import { ebayArticles } from './resource-content/ebay-advertising.mjs';
 import { keywordResearchArticles } from './resource-content/keyword-research.mjs';
 export { sources } from './resource-content/shared.mjs';
 
 export const published = '2026-11-01';
 export const workflowClusters = [
+  {
+    slug: 'ebay-promoted-listings', title: 'eBay Promoted Listings',
+    audience: 'For marketplace sellers', task: 'Work out what your eBay ads cost per sale', providers: ['ebay'],
+    description: 'Compare General and Priority ads, check marketplace eligibility, and see what you paid for attributed eBay sales.',
+    intro: 'Start with an eligible eBay marketplace and an existing listing. Decide how much margin you can spend to promote it, then use Seller Hub and your assistant to check what the ads brought in.',
+    firstReport: 'Where hosted eBay access is enabled, connect your seller account and read a campaign report for one marketplace.',
+    keywords: ['eBay Promoted Listings', 'eBay General vs Priority', 'eBay Ads reporting', 'eBay Ads MCP'],
+  },
   {
     slug: 'keyword-research', title: 'Keyword research for SEO and paid search',
     audience: 'For SEO and paid search teams', task: 'Find keywords worth a landing page', providers: ['google'],
@@ -63,8 +72,8 @@ export const clusters = [
   { slug: 'connect-ads-to-chatgpt', title: 'Connect ads to ChatGPT', description: 'Connect Google, Meta, TikTok, Snapchat, LinkedIn, and Microsoft Ads to ChatGPT with an MCP plugin and OAuth.', intro: 'Install Adport in ChatGPT, authorize the right client project, and verify the advertising accounts available to your conversation. Start with the shared plugin setup, then choose a provider guide for useful reporting prompts, measurement checks, and troubleshooting.', keywords: ['connect ad accounts to ChatGPT', 'Google Ads ChatGPT', 'Facebook Ads ChatGPT', 'Snapchat Ads ChatGPT', 'ChatGPT MCP advertising'] },
   { slug: 'ai-ad-management', title: 'AI ad management', description: 'Connect AI assistants to real advertising accounts and build a useful review workflow.', intro: 'An AI assistant is more useful when it can work with the account you mean. These guides start with project scope and authorization, then show how to ask grounded questions and review exact changes. Choose your preferred client, verify a small read, and build the same repeatable process around it.', keywords: ['Google Ads MCP server', 'Claude Google Ads', 'Google Ads ChatGPT', 'Codex Google Ads'] },
   { slug: 'google-ads-optimization', title: 'Google Ads optimization', description: 'Audit measurement, review search intent, and keep spending aligned with the plan.', intro: 'A useful account review starts with reliable measurement and a clear business question. Work through the audit before making isolated changes. Then use the search-term and budget-pacing guides to investigate specific issues, record the evidence, and choose a small action you can verify.', keywords: ['Google Ads audit checklist', 'Google Ads negative keywords', 'Google Ads budget pacing'] },
-  { slug: 'marketing-analytics', title: 'Marketing analytics with MCP', description: 'Connect Matomo, PostHog, GA4 or Google Search Console to your AI assistant. Find which campaigns bring visitors and what they do on your site.', intro: 'Measure what happens before and after someone reaches your site. Use Search Console for organic queries and clicks, Matomo or GA4 for visits and conversions, and your ad platform for campaign spend. Choose the guide for the property and the question you want to investigate.' },
+  { slug: 'marketing-analytics', title: 'Marketing analytics with MCP', description: 'Connect Matomo, PostHog, GA4 or Google Search Console to your AI assistant. Find which campaigns bring visitors and what they do on your site.', intro: 'Measure what happens before and after someone reaches your site. Use Search Console for organic queries, GA4 or Matomo for website acquisition, and PostHog for product conversion events. Match those results to spend from your ad platform. Choose the guide for the property and the question you want to investigate.' },
   { slug: 'agency-operations', title: 'Agency operations', description: 'Keep clients separate, give people the right access, and report numbers they can use.', intro: 'A repeatable agency process needs clear client boundaries as much as useful reports. Organize projects, assign the right people, and keep commercial approval alongside exact advertising previews. These guides connect the permission model to the day-to-day work of client reporting and decision-making.', keywords: ['agency ad management', 'Google Ads read only access', 'CPA vs ROAS'] },
 ];
-export const articles = [...keywordResearchArticles, ...metaReportingArticles, ...paidSearchArticles, ...appleAcquisitionArticles, ...claudeArticles, ...chatgptArticles, ...aiArticles, ...optimizationArticles, ...marketingAnalyticsArticles, ...agencyArticles, ...matomoArticles, ...gravityArticles];
+export const articles = [...keywordResearchArticles, ...metaReportingArticles, ...paidSearchArticles, ...appleAcquisitionArticles, ...claudeArticles, ...chatgptArticles, ...aiArticles, ...optimizationArticles, ...marketingAnalyticsArticles, ...agencyArticles, ...matomoArticles, ...gravityArticles, ...ebayArticles];
 export const articlesInCluster = slug => articles.filter(article => article.cluster === slug || article.relatedClusters?.includes(slug));

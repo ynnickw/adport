@@ -4,6 +4,7 @@ The Resources hub, topic hubs, articles, and landing section are generated from 
 
 | Cluster | Search intent | Initial articles |
 | --- | --- | --- |
+| eBay Promoted Listings | Compare General and Priority ad fees, report attributed sales, and connect an eligible seller marketplace | General vs. Priority, campaign reporting, and MCP setup |
 | Meta Ads creative reporting | Decide which Facebook or Instagram ad needs a refresh | Creative fatigue, placement reporting, existing Meta and ChatGPT setup |
 | Paid search reporting | Explain changes across Google and Microsoft search accounts | Weekly report, cross-network search terms, existing Google budget pacing guide |
 | Apple Ads for app developers | Measure App Store acquisition and prepare a first search campaign | Cost per install, search term discovery, paused campaign planning |
@@ -15,6 +16,8 @@ The Resources hub, topic hubs, articles, and landing section are generated from 
 | Agency operations | Organize clients, permissions, and reporting | Multi-client management; client viewers; CPA vs ROAS |
 
 The homepage workflow cards and the corresponding integration-page links come from `workflowClusters` in `scripts/website/website-resources.mjs`. Each card names an audience and a task. Each topic links back to account setup for its providers. Reuse `relatedClusters` when an existing guide completes one of these workflows.
+
+For eBay, `/providers/ebay-ads` is the integration landing page for “eBay Ads MCP.” The Promoted Listings hub targets the broader seller workflow. Each guide addresses one of three narrower intents: choosing General or Priority, interpreting an eBay Ads performance report, or connecting eBay to Claude or ChatGPT. These are editorial keyword targets.
 
 Google Ads Keyword Planner data informed the November 21 analytics and integration updates. English-language Google Search estimates for the United States, United Kingdom, Canada, and Australia showed demand for Google Ads MCP, Meta Ads MCP, Google Analytics MCP, and Search Console MCP. These estimates describe market searches. Use the Adport Search Console property for site impressions, clicks, and query coverage when choosing subsequent updates.
 
