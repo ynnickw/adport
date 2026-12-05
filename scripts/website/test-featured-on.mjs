@@ -12,7 +12,8 @@ test('all public pages expose the same directory embeds before any JavaScript ru
   const canonical = blockOf(await readFile(path.join(site, 'index.html'), 'utf8'));
   assert(canonical);
   const lists = [...canonical.matchAll(/<ul\b[^>]*class="featured-on-list"[^>]*>([\s\S]*?)<\/ul>/g)];
-  assert.equal(lists.length, 1, 'avoid duplicate or JS-generated slides');
+  assert.equal(lists.length, 1, 'keep a single canonical list in the initial HTML');
+  assert(!/featured-on-controls|data-featured-(?:prev|next|pause|expand)|View all/.test(canonical), 'the marquee must not have visible navigation');
   const links = [...lists[0][1].matchAll(/<a\b[^>]*href="(https:\/\/[^"]+)"[^>]*>/g)];
   assert(links.length >= 62, 'keep all existing directory backlinks');
   assert.equal(new Set(links.map(link => link[1])).size, links.length);
