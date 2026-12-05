@@ -75,6 +75,8 @@
 .logo-strip .apple-logo, .logo-strip .x-logo { color: var(--ink); }
 .logo-strip-more a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--signal); text-decoration-thickness: 1.5px; text-underline-offset: 0.3em; }
 
+.home .measurement-integrations { padding: clamp(3rem, 6vw, 5.5rem) var(--gutter) 0; }
+
 /* Write gate demo ---------------------------------------------------- */
 
 .gate { padding: clamp(2.5rem, 4.5vw, 3.75rem) var(--gutter) 0; }

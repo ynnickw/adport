@@ -149,6 +149,30 @@ test('covers all supported advertising providers exactly once', () => {
   assert.equal(new Set(providers.map(p => p.slug)).size, providers.length);
 });
 
+test('the homepage and integrations directory show each measurement provider with its own logo and purpose', async () => {
+  const expected = [
+    ['/resources/google-analytics-mcp', 'ga4.png', 'Website acquisition'],
+    ['/resources/matomo-analytics', 'matomo.png', 'Website traffic and goals'],
+    ['/resources/posthog-analytics-mcp', 'posthog.svg', 'Product signups, trials'],
+    ['/resources/google-search-console-mcp', 'gsc.png', 'Organic Google Search'],
+    ['https://github.com/ynnickw/adport/tree/main/packages/gtm', 'gtm.svg', 'tags, triggers and variables'],
+  ];
+  const directory = pages.find(([file]) => file === 'providers.html')[1];
+  assert(home.includes('href="#analytics-integrations"'));
+  for (const html of [home, directory]) {
+    const section = html.match(/<section class="measurement-integrations"[^>]*>[\s\S]*?<\/section>/)?.[0];
+    assert(section);
+    const links = [...section.matchAll(/<a href="([^"]+)">([\s\S]*?)<\/a>/g)];
+    assert.equal(links.length, expected.length);
+    for (const [href, icon, purpose] of expected) {
+      const card = links.find(([, link]) => link === href)?.[2];
+      assert(card?.includes(`src="/media/brands/${icon}"`), href);
+      assert(card.includes(purpose), href);
+      await access(path.join(site, 'media', 'brands', icon));
+    }
+  }
+});
+
 test('titles, descriptions, editorial introductions, and workflow text are distinct', () => {
   for (const pattern of [/<title>(.*?)<\/title>/, /<meta name="description" content="(.*?)"/]) {
     assert.equal(new Set(pages.map(([, html]) => html.match(pattern)?.[1])).size, pages.length);
