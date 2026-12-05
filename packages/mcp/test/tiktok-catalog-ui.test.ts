@@ -7,7 +7,7 @@ import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, wi
 import { FileTikTokCatalogAccessStore, catalogGrant, TikTokClient, TikTokAdsProvider, tiktokTools } from '@adport/provider-tiktok';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui.js';
+import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
 
 describe('TikTok project-scoped catalog SDK/widget flow', () => {
   it('reads authorized catalog data, reviews/applies exact rename and keeps permission administration out of hosted MCP', async () => {

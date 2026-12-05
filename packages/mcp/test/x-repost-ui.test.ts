@@ -8,7 +8,7 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { xTools } from '../../x/src/tools.js';
 import { repostFixture, REPOST_ACCOUNT, REPOST_ID, REPOST_RECEIVER } from '../../x/test/repost-fixture.js';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui.js';
+import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
 
 // Actual MCP SDK/policy/widget with simulated native endpoints and host bridges.
 // This does not verify real Claude/ChatGPT execution or native copy promotion.

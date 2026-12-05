@@ -9,7 +9,7 @@ import { tiktokTools } from '../../tiktok/src/tools.js';
 import { audienceSharingFixture, SHARING_RECIPIENT } from '../../tiktok/test/audience-sharing-fixture.js';
 import { CUSTOM_ACCOUNT } from '../../tiktok/test/custom-audience-fixture.js';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui.js';
+import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
 
 // Actual SDK/shared policy, simulated native responses and host bridges.
 // This is not a positive native write or actual Claude/ChatGPT web-host test.

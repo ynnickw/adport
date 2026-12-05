@@ -7,7 +7,7 @@ import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine } f
 import { LinkedInAdsClient, LinkedInAdsProvider, linkedinTools } from '@adport/provider-linkedin';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML } from '../src/ui.js';
+import { ADPORT_UI_HTML } from '../src/ui/index.js';
 
 // LinkedIn-owned Creatives/Lead Forms 202608 wire contracts, inspected 2026-11-05.
 describe('LinkedIn form association native widget protocol', () => {

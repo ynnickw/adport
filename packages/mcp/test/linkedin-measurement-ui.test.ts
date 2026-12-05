@@ -7,7 +7,7 @@ import { LinkedInAdsClient, LinkedInAdsProvider, linkedinTools } from '@adport/p
 import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine } from '@adport/core';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, structuredResult } from '../src/ui.js';
+import { ADPORT_UI_HTML, structuredResult } from '../src/ui/index.js';
 
 describe('LinkedIn measurement record widgets', () => {
   it('renders an actionable account-bound tag review from the actual guarded SDK preview without writing to LinkedIn', async () => {

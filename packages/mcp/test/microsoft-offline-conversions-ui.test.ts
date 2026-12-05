@@ -8,7 +8,7 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { offlineEvent, offlineFixture, OFFLINE_ACCOUNT, OFFLINE_NOW } from '../../microsoft/test/offline-conversion-fixture.js';
 import { microsoftTools } from '../../microsoft/src/tools.js';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui.js';
+import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
 
 // Shared registry + real SDK, with synthetic native responses and host bridges.
 // These checks do not claim actual Claude/ChatGPT execution or native event ingestion.

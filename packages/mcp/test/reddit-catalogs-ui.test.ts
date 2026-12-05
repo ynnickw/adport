@@ -7,7 +7,7 @@ import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, wi
 import { FileRedditCatalogAccessStore, catalogGrant, creationScope, RedditAdsClient, RedditAdsProvider, redditTools } from '@adport/provider-reddit';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui.js';
+import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
 
 // Shared definitions and real SDK transport with synthetic bridges; not live host/provider verification.
 describe('Reddit catalog SDK/widgets', () => {

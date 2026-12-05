@@ -4,7 +4,7 @@ import { createContext, withProjectRouting } from '@adport/core';
 import { TikTokClient, TikTokAdsProvider, tiktokTools } from '@adport/provider-tiktok';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML } from '../src/ui.js';
+import { ADPORT_UI_HTML } from '../src/ui/index.js';
 
 const project = 'b310e750-d001-4427-8184-09bd05920e01', account = '7111000000000000001', ruleId = '9007199254740993123', execId = '9007199254740993124';
 

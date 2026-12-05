@@ -19,7 +19,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { Client, InMemoryTransport, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_URI } from '../src/ui.js';
+import { ADPORT_UI_URI } from '../src/ui/index.js';
 
 describe('all-provider shared tool surface', () => {
   let runtime: Awaited<ReturnType<typeof createContext>>;

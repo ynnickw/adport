@@ -7,7 +7,7 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { redditTools } from '../../reddit/src/tools.js';
 import { productFixture, newProduct, productScope } from '../../reddit/test/catalog-products-fixture.js';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui.js';
+import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
 
 // Real MCP SDK, project routing and pending gate; synthetic OpenAI/MCP host bridges.
 // These checks do not establish actual Claude or ChatGPT execution.

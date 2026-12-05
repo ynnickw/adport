@@ -1,7 +1,7 @@
 import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi } from 'vitest';
-import { ADPORT_UI_HTML, structuredResult, type AdportView } from '../src/ui.js';
-import { PROVIDER_LOGOS } from '../src/provider-logos.js';
+import { ADPORT_UI_HTML, structuredResult, type AdportView } from '../src/ui/index.js';
+import { PROVIDER_LOGOS } from '../src/ui/provider-logos.js';
 
 function mount(view: AdportView, data: unknown, tool = 'pinterest_keywords', descriptor?: { provider: string }) {
   const callTool = vi.fn();

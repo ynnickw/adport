@@ -8,7 +8,7 @@ import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, ve
 import { FileTikTokCatalogAccessStore, catalogGrant, TikTokClient, TikTokAdsProvider, tiktokTools } from '@adport/provider-tiktok';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui.js';
+import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
 
 // Real registry/SDK transport plus synthetic host bridges; no native account or actual host claim.
 describe('TikTok catalog-video SDK/widget contracts', () => {

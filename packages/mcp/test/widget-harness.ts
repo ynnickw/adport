@@ -1,5 +1,5 @@
 import { runInNewContext } from 'node:vm';
-import { ADPORT_UI_HTML, structuredResult, type AdportView } from '../src/ui.js';
+import { ADPORT_UI_HTML, structuredResult, type AdportView } from '../src/ui/index.js';
 
 /** The widget's inline script, from its first `<script>` to its last `</script>`
  * tag; the HTML is our own generated output, not untrusted markup. */

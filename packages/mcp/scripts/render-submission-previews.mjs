@@ -17,11 +17,11 @@ const chrome = [
 ].find((candidate) => candidate && existsSync(candidate));
 if (!chrome && !prepareOnly) throw new Error('Chrome is required. Set CHROME_PATH to its executable.');
 
-const source = readFileSync(join(packageRoot, 'src/ui.ts'), 'utf8');
+const source = readFileSync(join(packageRoot, 'src/ui/index.ts'), 'utf8');
 const marker = 'export const ADPORT_UI_HTML = String.raw`';
 const start = source.indexOf(marker);
 const end = source.lastIndexOf('`;');
-if (start < 0 || end <= start) throw new Error('Unable to extract ADPORT_UI_HTML from src/ui.ts.');
+if (start < 0 || end <= start) throw new Error('Unable to extract ADPORT_UI_HTML from src/ui/index.ts.');
 const appHtml = source.slice(start + marker.length, end);
 
 const providerNames = {

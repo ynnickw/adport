@@ -1,7 +1,7 @@
 import { runInNewContext } from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ADPORT_UI_HTML, structuredResult, viewForTool, type AdportView } from '../src/ui.js';
+import { ADPORT_UI_HTML, structuredResult, viewForTool, type AdportView } from '../src/ui/index.js';
 import { inlineScript } from './widget-harness.js';
 
 // Execute the shipped iframe script, not a second implementation of its math.

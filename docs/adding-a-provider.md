@@ -74,7 +74,7 @@ export async function createGravityModule(store: CredentialStore): Promise<Provi
 | `packages/core/src/policy/failure.ts` | A resource-ID pattern for the provider's entity IDs. |
 | `packages/core/src/tools/campaign-mappings.ts` | How the shared campaign list, budget and status tools map to your native tools. |
 | `packages/cli` | The package dependency, a `src/connect/<id>.ts` wizard, the provider lists in `src/program.ts`, and a connect test. |
-| `packages/mcp` | The package dependency, the factory in `assembleRuntime()` in `src/index.ts`, a mark in `src/provider-logos.ts`, display labels in the widget UIs, and a fixture in `test/provider-fixtures.ts` so the shared surface tests cover the provider. |
+| `packages/mcp` | The package dependency, the factory in `assembleRuntime()` in `src/index.ts`, a mark in `src/ui/provider-logos.ts`, display labels in the widget code under `src/ui/`, and a fixture in `test/provider-fixtures.ts` so the shared surface tests cover the provider. |
 
 ## 7. Test the wire contract
 

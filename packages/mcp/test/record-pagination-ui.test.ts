@@ -1,6 +1,6 @@
 import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi } from 'vitest';
-import { ADPORT_UI_HTML, structuredResult } from '../src/ui.js';
+import { ADPORT_UI_HTML, structuredResult } from '../src/ui/index.js';
 
 const PROJECT = 'b310e750-d001-4427-8184-09bd05920e01', ACCOUNT = '551000001';
 const row = (id: number) => ({ id: String(id), name: `QA form ${id}`, status: 'DRAFT' });

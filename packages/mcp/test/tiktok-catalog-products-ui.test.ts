@@ -8,7 +8,7 @@ import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, ve
 import { FileTikTokCatalogAccessStore, catalogGrant, TikTokClient, TikTokAdsProvider, tiktokTools } from '@adport/provider-tiktok';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui.js';
+import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
 
 describe('TikTok catalog product SDK/widget contracts', () => {
   it.each(['openai', 'mcp'] as const)('retains gallery players across pages through %s and renders asynchronous import receipts', async bridge => {

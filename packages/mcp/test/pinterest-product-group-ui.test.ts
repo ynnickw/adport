@@ -8,7 +8,7 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { pinterestTools } from '../../pinterest/src/tools.js';
 import { productGroupFixture, PG_ACCOUNT, PG_CATALOG, PG_ID, PG_CREATED } from '../../pinterest/test/product-group-fixture.js';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui.js';
+import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
 
 // Real MCP SDK/shared policy transport with synthetic native data and host
 // bridges. Actual claude.ai/chatgpt.com checks are a separate requirement.
