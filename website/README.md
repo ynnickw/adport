@@ -17,6 +17,8 @@ pnpm test:tooling
 
 Commit regenerated HTML with its source changes. These files are required deployment inputs; deleting them would remove public pages. `pnpm check:website` checks drift without modifying files.
 
+The Featured on footer uses the homepage's `featured-on:start` / `featured-on:end` block as its canonical markup. Keep each directory's official embed in the single list; the rotation in `featured-on.js` only scrolls that list. When adding a badge, also sync the block on the hand-maintained legal and support pages, and run the page generators above. The tooling tests check that every public page contains identical, crawler-readable embeds.
+
 Public assets under `fonts/` and `media/`, the app icon, social image, and support portrait are served from this deployment. Preserve their public URLs. Do not put one-off screenshots, tarballs, private data, or local exports here; use ignored `artifacts/` for generated review media.
 
 See [provider-page maintenance](../docs/maintainers/website/provider-landing-pages.md), [resource content](../docs/maintainers/website/resources-content.md), and [repository structure](../docs/maintainers/repository-structure.md).
