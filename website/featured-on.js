@@ -1,105 +1,128 @@
-// Keep every original embed in the static HTML, including offscreen badges.
+// Keep the canonical directory embeds in the HTML. The second list is only
+// a presentation repeat so the native scroll position can wrap seamlessly.
 document.querySelectorAll(".featured-on").forEach((section) => {
   const viewport = section.querySelector(".featured-on-marquee");
-  const items = [...section.querySelectorAll(".featured-on-list > li")];
-  const controls = section.querySelector(".featured-on-controls");
-  const rotation = section.querySelector(".featured-on-rotation");
-  const pause = section.querySelector("[data-featured-pause]");
-  const expand = section.querySelector("[data-featured-expand]");
+  const original = viewport.querySelector(".featured-on-list");
+  const label = section.querySelector(".featured-on-label");
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-  let paused = reduced.matches;
-  let expanded = false;
-  let hovered = false;
+  let repeat = null;
+  let cycle = 0;
+  let position = 0;
+  let previous = 0;
+  let frame = 0;
   let visible = false;
-  let timer = 0;
-  let savedScroll = 0;
+  let hovered = false;
+  let pressed = false;
+  let interacting = false;
+  let paused = false;
+  let resumeTimer = 0;
 
-  // Advance to the first badge that wasn't fully visible. No clones, hidden
-  // slides, or DOM reparenting; a native scroll position is the only state.
-  const advance = (direction) => {
-    const left = Math.max(0, viewport.scrollLeft);
-    const end = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
-    if (end < 1 || expanded) return;
-    const wrap = direction > 0 ? left >= end - 1 : left <= 1;
-    const bounds = viewport.getBoundingClientRect();
-    let target;
-    if (wrap) {
-      target = direction > 0 ? 0 : end;
-    } else if (direction > 0) {
-      const next = items.find(item => item.getBoundingClientRect().right > bounds.right - 4);
-      const offset = next ? next.getBoundingClientRect().left - bounds.left - 4 : viewport.clientWidth;
-      target = left + (offset > 1 ? offset : viewport.clientWidth);
-    } else {
-      target = left - viewport.clientWidth + 4;
+  const canScroll = () => repeat && cycle > viewport.clientWidth && visible &&
+    !reduced.matches && !paused && !hovered && !pressed && !interacting &&
+    !viewport.matches(":focus-within") && !document.hidden;
+
+  const stop = () => {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    previous = 0;
+  };
+
+  const tick = (now) => {
+    frame = 0;
+    if (!canScroll()) {
+      previous = 0;
+      return;
     }
-    viewport.scrollTo({
-      left: Math.max(0, Math.min(end, target)),
-      behavior: reduced.matches || wrap ? "auto" : "smooth",
-    });
+    // Retain subpixel progress even in browsers that round scrollLeft.
+    if (Math.abs(viewport.scrollLeft - position) > 1) position = Math.max(0, viewport.scrollLeft);
+    if (previous) position += Math.min(now - previous, 50) * 0.044;
+    previous = now;
+    if (position >= cycle) position %= cycle;
+    viewport.scrollLeft = position;
+    frame = requestAnimationFrame(tick);
   };
 
-  const schedule = () => {
-    window.clearTimeout(timer);
-    if (paused || expanded || hovered || !visible || reduced.matches || document.hidden) return;
-    timer = window.setTimeout(() => {
-      advance(1);
-      schedule();
-    }, 6000);
-  };
-  const stopMotion = () => {
-    if (!expanded) viewport.scrollTo({ left: viewport.scrollLeft, behavior: "auto" });
-  };
-  const setPaused = (value) => {
-    paused = value;
-    pause.textContent = paused ? "Play" : "Pause";
-    if (paused) stopMotion();
-    schedule();
+  const update = () => {
+    if (!canScroll()) {
+      stop();
+    } else if (!frame) {
+      position = Math.max(0, viewport.scrollLeft);
+      frame = requestAnimationFrame(tick);
+    }
   };
 
-  section.querySelector("[data-featured-prev]").addEventListener("click", () => {
-    setPaused(true);
-    advance(-1);
-  });
-  section.querySelector("[data-featured-next]").addEventListener("click", () => {
-    setPaused(true);
-    advance(1);
-  });
-  pause.addEventListener("click", () => setPaused(!paused));
-  expand.addEventListener("click", () => {
-    if (!expanded) savedScroll = viewport.scrollLeft;
-    expanded = !expanded;
-    section.classList.toggle("is-expanded", expanded);
-    expand.setAttribute("aria-expanded", String(expanded));
-    expand.textContent = expanded ? "Show less" : "View all";
-    rotation.hidden = expanded;
-    if (!expanded) viewport.scrollLeft = savedScroll;
-    setPaused(true);
-  });
-
-  // Don't move a link under a mouse, finger, or keyboard focus. Manual
-  // navigation stays paused until the visitor explicitly resumes rotation.
-  viewport.addEventListener("mouseenter", () => { hovered = true; stopMotion(); schedule(); });
-  viewport.addEventListener("mouseleave", () => { hovered = false; schedule(); });
-  viewport.addEventListener("pointerdown", () => setPaused(true));
-  viewport.addEventListener("wheel", (event) => {
-    if (event.deltaX || event.shiftKey) setPaused(true);
-  }, { passive: true });
-  viewport.addEventListener("focusin", () => setPaused(true));
-  document.addEventListener("visibilitychange", schedule);
+  const measure = () => {
+    cycle = original.getBoundingClientRect().width;
+    update();
+  };
 
   const updateMotion = () => {
-    pause.hidden = reduced.matches;
-    if (reduced.matches) setPaused(true);
-    else schedule();
+    if (reduced.matches) {
+      stop();
+      if (repeat) {
+        viewport.scrollLeft = cycle ? viewport.scrollLeft % cycle : 0;
+        repeat.remove();
+        repeat = null;
+      }
+    } else if (!repeat) {
+      repeat = original.cloneNode(true);
+      repeat.setAttribute("aria-hidden", "true");
+      repeat.querySelectorAll("a").forEach(link => { link.tabIndex = -1; });
+      viewport.append(repeat);
+    }
+    viewport.classList.toggle("is-marquee", Boolean(repeat));
+    label.disabled = reduced.matches;
+    label.title = reduced.matches ? "" : paused ? "Resume automatic scrolling" : "Pause automatic scrolling";
+    label.setAttribute("aria-pressed", String(paused));
+    measure();
   };
-  reduced.addEventListener("change", updateMotion);
-  updateMotion();
-  controls.hidden = false;
 
-  // Avoid animating in the background or before the footer is reached.
-  const observer = new IntersectionObserver(([entry]) => {
+  // The plain section label doubles as the optional pause toggle, avoiding
+  // visible carousel controls while allowing motion to be stopped at will.
+  label.addEventListener("click", () => {
+    paused = !paused;
+    updateMotion();
+  });
+
+  const hold = () => {
+    interacting = true;
+    window.clearTimeout(resumeTimer);
+    update();
+    resumeTimer = window.setTimeout(() => {
+      interacting = false;
+      update();
+    }, 1500);
+  };
+  viewport.addEventListener("pointerenter", (event) => {
+    if (event.pointerType !== "touch") { hovered = true; update(); }
+  });
+  viewport.addEventListener("pointerleave", (event) => {
+    if (event.pointerType !== "touch") { hovered = false; update(); }
+  });
+  viewport.addEventListener("pointerdown", () => { pressed = true; hold(); });
+  const release = () => {
+    if (!pressed) return;
+    pressed = false;
+    hold();
+  };
+  window.addEventListener("pointerup", release);
+  window.addEventListener("pointercancel", release);
+  viewport.addEventListener("wheel", (event) => {
+    if (event.deltaX || event.shiftKey) hold();
+  }, { passive: true });
+  viewport.addEventListener("scroll", () => {
+    if (interacting) hold();
+  }, { passive: true });
+  viewport.addEventListener("focusin", update);
+  viewport.addEventListener("focusout", () => queueMicrotask(update));
+  document.addEventListener("visibilitychange", update);
+  reduced.addEventListener("change", updateMotion);
+  const resize = new ResizeObserver(measure);
+  resize.observe(original);
+  resize.observe(viewport);
+  new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting;
-    schedule();
-  }, { threshold: 0.25 });
-  observer.observe(viewport);
+    update();
+  }, { threshold: 0.25 }).observe(viewport);
+  updateMotion();
 });

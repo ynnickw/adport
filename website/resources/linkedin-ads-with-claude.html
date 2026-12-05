@@ -97,21 +97,11 @@ adport accounts --provider linkedin</code></pre><pre class="guide-code"><code>cl
       <!--
         Directory badges. Add the official embed as a new <li> before the plain-text links.
         Keep href, img src, and rel exactly as supplied. The list is always present in the HTML;
-        the carousel changes only its scroll position, never which links are rendered.
+        the marquee creates a presentation-only repeat for its seamless loop.
       -->
       <div class="featured-on">
-        <div class="featured-on-heading">
-          <p class="featured-on-label" id="featured-on-label">Featured on</p>
-          <div class="featured-on-controls" hidden>
-            <div class="featured-on-rotation">
-              <button type="button" data-featured-prev aria-label="Previous badges" aria-controls="featured-on-badges">‹</button>
-              <button type="button" data-featured-next aria-label="Next badges" aria-controls="featured-on-badges">›</button>
-              <button type="button" data-featured-pause aria-controls="featured-on-badges">Pause</button>
-            </div>
-            <button type="button" data-featured-expand aria-expanded="false" aria-controls="featured-on-badges">View all</button>
-          </div>
-        </div>
-        <div class="featured-on-marquee" id="featured-on-badges" role="region" aria-labelledby="featured-on-label" tabindex="0">
+        <button type="button" class="featured-on-label" aria-label="Featured on: pause automatic scrolling" aria-pressed="false" disabled>Featured on</button>
+        <div class="featured-on-marquee" id="featured-on-badges" role="region" aria-label="Featured on directory badges" tabindex="0">
         <ul class="featured-on-list">
           <li class="featured-on-stack"><a href="https://tools.launchllama.co/products/adport" target="_blank" rel="noopener noreferrer"><img src="https://tools.launchllama.co/featured-badge.png?v=2" alt="Launch Llama Tools" width="200" height="52" loading="lazy" /></a><a class="featured-on-caption" href="https://mcpshelf.co/?utm_source=badge&utm_medium=referral" target="_blank" rel="noopener noreferrer">Launch your MCP</a></li>
           <li><a href="https://marketingdb.live" target="_blank" rel="noopener"><img src="https://marketingdb.live/badges/classic-dark.svg" alt="Launched on MarketingDB" width="200" height="48" loading="lazy" /></a></li>
