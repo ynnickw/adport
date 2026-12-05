@@ -14,6 +14,7 @@
 - [Reporting semantics](reporting-semantics.md): currencies, date ranges, attribution and comparison limits
 - [Write safety and audit](write-safety.md): previews, approval binding, policy and audit records
 - [Creative editing and private media](creative-media.md): visual tools, project uploads and provider workflows
+- [Google Tag Manager](../packages/gtm/README.md): tracking configuration and guarded publishing
 - [Website analytics adapters](providers/website-analytics.md) and [Google Analytics / Search Console](providers/google-analytics.md), [Matomo](providers/matomo.md), [PostHog](providers/posthog.md)
 
 | Platform | Guides |

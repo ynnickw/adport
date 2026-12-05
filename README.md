@@ -99,6 +99,8 @@ Read-only analytics sources:
 | Matomo | `matomo` | [Acquisition outcomes and conversion goals](docs/providers/matomo.md) |
 | PostHog | `posthog` | [Acquisition outcomes, Actions and custom-event goals](docs/providers/posthog.md) |
 
+For tracking configuration, [Google Tag Manager](packages/gtm/README.md) (`gtm`) supports guarded configuration and publishing tools; it does not provide performance reports.
+
 Provider application approval, account access, and available metrics depend on the platform. The [connection guides](docs/providers.md) record prerequisites and testing limits. Reports preserve currency and attribution differences; see [reporting semantics](docs/reporting-semantics.md) before comparing providers.
 
 ## How write approval works
