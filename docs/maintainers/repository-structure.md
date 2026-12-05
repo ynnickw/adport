@@ -36,7 +36,7 @@ User-facing cross-provider guides remain at the top of `docs/`: provider connect
 
 Commit source code, tests, lockfiles, migrations, example configuration, required public assets, and reproducible static pages that are deployed directly. Provider packages follow the same `src/`, `test/`, manifest, README, and TypeScript configuration layout. Add a subfolder when it expresses a real boundary; small provider adapters do not need identical internal file counts.
 
-Do not commit local credentials, database state, `.env.local`, dependencies, compiler caches, tarballs, or generated submission screenshots. The repository ignores these and runs a public-tree guard. Historical in-host captures remain in the connector archive because they record verification evidence that cannot be recreated by rendering a fixture.
+Do not commit local credentials, database state, `.env.local`, dependencies, compiler caches, tarballs, personal root-level agent configuration (`.agents/`, `.claude/`, `.codex/`, `AGENTS.md`, `skills-lock.json`), or generated submission screenshots. The repository ignores these and runs a public-tree guard. Historical in-host captures remain in the connector archive because they record verification evidence that cannot be recreated by rendering a fixture.
 
 ## Files that can look redundant
 

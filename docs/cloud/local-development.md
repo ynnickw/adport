@@ -7,13 +7,17 @@
 - Docker Desktop or another Docker-compatible runtime
 - Supabase CLI 2.114 or newer
 
-## Start from a clean database
+## Start the development stack
 
 ```sh
-pnpm install
+corepack enable
+pnpm install --frozen-lockfile
 supabase start
-supabase db reset --local --yes
 ```
+
+On a new, disposable local database, `supabase start` initializes the local stack using the repository migrations. Existing local databases may contain accounts, test data or other work. A Git worktree does not necessarily create a separate Supabase project (the project ID and ports are configured in `supabase/config.toml`).
+
+> **Destructive operation:** Only if you intentionally want to recreate a disposable local database, run `supabase db reset` from this repository after confirming the target and backing up any data you need. This removes local data and reapplies migrations and seeds. Do not run it against production or a shared local development database. For an existing stack, review migration state first and apply pending migrations without resetting data.
 
 The repository uses ports in the `553xx` range so it does not collide with the default Supabase ports. Copy `apps/cloud/.env.example` to `apps/cloud/.env.local`, then obtain the local publishable and secret keys from `supabase status`. Never commit `.env.local`.
 
@@ -26,7 +30,7 @@ openssl rand -base64 32
 
 Use one for `ADPORT_CLOUD_ENCRYPTION_KEY` and the other for `ADPORT_API_KEY_PEPPER`.
 
-All 11 provider modules support hosted authorization. The app never asks a tenant for application secrets: each provider block in `.env.example` (`GOOGLE_ADS_*`, `META_*`, `TIKTOK_*`, `MICROSOFT_ADS_*`, `REDDIT_*`, `APPLE_ADS_*`, plus the five additional providers) holds the Adport-owned application, and the matching Connections card stays disabled ("Awaiting app approval") until that block is fully set. Apple's block belongs to the approved Adport service-provider registration; its ES256 private key stays server-side while tenant refresh tokens are encrypted per organization. Leaving every provider block empty is fine for builds and non-provider tests. See the [hosted onboarding guide](../providers/cloud-onboarding.md) for the additional providers and organization-specific rollout controls.
+Hosted provider authorization is configured separately from the local CLI and MCP installation. For OAuth connections, the app never asks a tenant for application secrets: each provider block in `.env.example` (for example `GOOGLE_ADS_*`, `META_*`, `TIKTOK_*`, `MICROSOFT_ADS_*`, `REDDIT_*`, `APPLE_ADS_*`) holds the operator-owned application configuration, and the matching Connections card stays disabled ("Awaiting app approval") until that block is fully set. Apple's block requires an approved service-provider registration; its ES256 private key stays server-side while tenant refresh tokens are encrypted per organization. Leaving every provider block empty is fine for builds and non-provider tests. See the [hosted onboarding guide](../providers/cloud-onboarding.md) for provider-specific OAuth and manual credential requirements, and rollout controls.
 
 ## Run
 

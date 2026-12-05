@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Ask a question or discuss an idea
+    url: https://github.com/ynnickw/adport/discussions
+    about: Get community help with setup and workflows, or discuss a potential contribution.
   - name: Documentation and setup
     url: https://github.com/ynnickw/adport/blob/main/docs/README.md
     about: Start with the provider guides and troubleshooting resources.
