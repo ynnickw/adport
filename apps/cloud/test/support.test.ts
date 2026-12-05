@@ -16,14 +16,15 @@ describe('support notification', () => {
     resetEnvForTests();
     const send = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
     await notifyWebsiteSupportMessage({ email: 'visitor@example.test', kind: 'support', message: 'Question about <script>accounts</script>\nwith details', pagePath: '/pricing' });
-    const payload = JSON.parse(String((send.mock.calls[0]![1] as RequestInit).body)) as { to: string[]; reply_to: string; subject: string; html: string };
+    const payload = JSON.parse(String((send.mock.calls[0]![1] as RequestInit).body)) as { to: string[]; reply_to: string; subject: string; html: string; text: string };
     expect(send.mock.calls[0]![0]).toBe('https://api.resend.com/emails');
     expect(payload.to).toEqual(['owner@example.test']);
     expect(payload.reply_to).toBe('visitor@example.test');
     expect(payload.subject).not.toContain('\n');
-    expect(payload.html).toContain('&lt;script&gt;accounts&lt;/script&gt;');
+    expect(payload.html).toContain('&lt;script&gt;accounts&lt;/script&gt;<br>with details');
     expect(payload.html).not.toContain('<script>');
     expect(payload.html).toContain('/pricing');
+    expect(payload.text).toContain('Question about <script>accounts</script>\nwith details');
   });
 
   it('does not claim success when public support email delivery fails', async () => {
@@ -45,10 +46,12 @@ describe('support notification', () => {
     })).resolves.toBe('email_test');
     const request = fetchMock.mock.calls[0]!;
     expect(request[0]).toBe('https://api.resend.com/emails');
-    const body = JSON.parse(String((request[1] as RequestInit).body)) as { from: string; to: string[]; html: string };
+    const body = JSON.parse(String((request[1] as RequestInit).body)) as { from: string; to: string[]; html: string; text: string };
     expect(body.from).toBe('Adport Support <onboarding@resend.dev>');
     expect(body.to).toEqual(['owner@example.test']);
     expect(body.html).toContain('&lt;script&gt;subject&lt;/script&gt;');
+    expect(body.html).toContain('Example &amp; Co');
     expect(body.html).not.toContain('<script>');
+    expect(body.text).toContain('Feedback ID: feedback-id');
   });
 });
