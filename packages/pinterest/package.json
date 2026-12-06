@@ -1,6 +1,6 @@
 {
   "name": "@adport/provider-pinterest",
-  "version": "0.20.1",
+  "version": "0.20.2",
   "description": "Pinterest Ads API provider for adport",
   "keywords": [
     "adport",

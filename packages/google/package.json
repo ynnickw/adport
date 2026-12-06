@@ -1,6 +1,6 @@
 {
   "name": "@adport/provider-google",
-  "version": "0.20.1",
+  "version": "0.20.2",
   "description": "Google Ads provider for adport (REST interface, no heavy SDK)",
   "keywords": [
     "adport",

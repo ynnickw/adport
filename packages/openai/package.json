@@ -1,6 +1,6 @@
 {
   "name": "@adport/provider-openai",
-  "version": "0.20.1",
+  "version": "0.20.2",
   "description": "OpenAI Ads API provider (ads in ChatGPT) for adport",
   "keywords": [
     "adport",

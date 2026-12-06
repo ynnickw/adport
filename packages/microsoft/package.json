@@ -1,6 +1,6 @@
 {
   "name": "@adport/provider-microsoft",
-  "version": "0.20.1",
+  "version": "0.20.2",
   "description": "Microsoft Advertising (Bing Ads) provider for adport using REST API v13 with sandbox support",
   "keywords": [
     "adport",
