@@ -12,11 +12,20 @@ const project = 'adport_ci_' + randomBytes(6).toString('hex');
 const scratch = mkdtempSync(path.join(tmpdir(), 'adport-cloud-ci-'));
 const runtime = Object.fromEntries(['PATH', 'HOME', 'TMPDIR', 'CI', 'DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_CONFIG', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS']
   .filter(key => process.env[key]).map(key => [key, process.env[key]]));
+// Supabase status/start can print local credentials. Its error output is
+// relayed only with keys, tokens and connection passwords removed.
+const redact = text => text
+  .replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '[redacted]')
+  .replace(/\bsb_(secret|publishable)_[\w-]+/g, 'sb_$1_[redacted]')
+  .replace(/(\w+:\/\/[^\s:/@]+:)[^\s@]+@/g, '$1[redacted]@')
+  .replace(/\b((?:\w+_)?(?:key|secret|password|token)\b["']?\s*[:=]\s*)\S+/gi, '$1[redacted]');
 const command = (name, args, options = {}) => {
   const result = spawnSync(name, args, { cwd: root, env: runtime, encoding: 'utf8', stdio: 'pipe', maxBuffer: 32 * 1024 * 1024, ...options });
   if (result.status !== 0 || result.error) {
-    // Supabase status/start can print local credentials; callers do not relay that output.
-    if (name !== 'supabase' && options.stdio !== 'inherit') console.error(result.stderr?.slice(-3000) ?? '');
+    if (options.stdio !== 'inherit') {
+      const output = result.stderr?.slice(-3000) ?? '';
+      console.error(name === 'supabase' ? redact(output) : output);
+    }
     throw new Error(name + ' ' + args.slice(0, 2).join(' ') + ' failed (' + (result.status ?? result.error?.message) + ').');
   }
   return result.stdout;
@@ -59,7 +68,17 @@ try {
   writeFileSync(configPath, config);
   console.log('Starting isolated local stack ' + project + ' on API port ' + (base + 1) + '.');
   started = true;
-  command('supabase', ['start', '--workdir', scratch, '--exclude', 'studio,postgres-meta,imgproxy,edge-runtime,logflare,vector,supavisor']);
+  const start = ['start', '--workdir', scratch, '--exclude', 'studio,postgres-meta,imgproxy,edge-runtime,logflare,vector,supavisor'];
+  try {
+    command('supabase', start);
+  } catch (error) {
+    // Image pulls and container health checks on hosted runners fail now and
+    // then. Remove this project's partial stack and try once more; a broken
+    // migration fails the same way twice.
+    console.error(error.message + ' Retrying once with a clean stack.');
+    spawnSync('supabase', ['stop', '--workdir', scratch, '--project-id', project, '--no-backup'], { cwd: root, env: runtime, stdio: 'ignore' });
+    command('supabase', start);
+  }
   const status = JSON.parse(command('supabase', ['status', '--workdir', scratch, '-o', 'json']));
   const url = status.API_URL;
   const dbUrl = status.DB_URL;
