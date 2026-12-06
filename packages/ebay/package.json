@@ -1,6 +1,6 @@
 {
   "name": "@adport/provider-ebay",
-  "version": "0.20.1",
+  "version": "0.20.2",
   "description": "eBay Promoted Listings (Marketing API) provider for adport",
   "keywords": [
     "adport",

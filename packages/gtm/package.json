@@ -1,6 +1,6 @@
 {
   "name": "@adport/provider-gtm",
-  "version": "0.20.1",
+  "version": "0.20.2",
   "description": "Google Tag Manager API provider for adport",
   "keywords": [
     "adport",

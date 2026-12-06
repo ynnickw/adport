@@ -1,6 +1,6 @@
 {
   "name": "@adport/mcp",
-  "version": "0.20.1",
+  "version": "0.20.2",
   "description": "MCP server for the adport paid-media control plane",
   "keywords": [
     "adport",

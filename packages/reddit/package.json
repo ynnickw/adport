@@ -1,6 +1,6 @@
 {
   "name": "@adport/provider-reddit",
-  "version": "0.20.1",
+  "version": "0.20.2",
   "description": "Reddit Ads provider for adport using Reddit Ads API v3",
   "keywords": [
     "adport",
