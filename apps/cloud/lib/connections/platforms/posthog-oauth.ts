@@ -18,6 +18,7 @@ export function isPostHogRegion(value: unknown): value is PostHogRegion {
 export function posthogClientMetadata() {
   const origin = env().ADPORT_CLOUD_BASE_URL;
   return { client_id: new URL('/oauth/clients/posthog', origin).href, client_name: 'Adport', client_uri: new URL('/', origin).href,
+    logo_uri: new URL('/icon.svg', origin).href,
     redirect_uris: [new URL('/api/oauth/posthog/callback', origin).href], grant_types: ['authorization_code', 'refresh_token'],
     response_types: ['code'], token_endpoint_auth_method: 'none', 'com.posthog': { scopes: [...POSTHOG_SCOPES] } };
 }
