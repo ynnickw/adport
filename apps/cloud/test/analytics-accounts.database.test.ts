@@ -10,6 +10,7 @@ import { createProject, listOrganizationProjects, organizationActiveAccounts } f
 import { disconnectHostedConnection, hostedAccessToken } from '@/lib/connections/hosted-grant';
 import { loadProviderCredential, setOrganizationAdAccountEnabled, syncDiscoveredAccounts, upsertProviderConnection } from '@/lib/repository';
 import type { TenantPrincipal } from '@/lib/types';
+import { isLocalAdportTestDatabase } from './local-adport-database';
 
 const databaseUrl = process.env.ADPORT_SELECTION_TEST_DATABASE_URL;
 const suite = databaseUrl ? describe : describe.skip;
@@ -20,7 +21,7 @@ suite('analytics accounts do not consume advertising capacity', () => {
   let sibling: string;
   beforeAll(async () => {
     const url = new URL(databaseUrl!);
-    if (!['localhost', '127.0.0.1'].includes(url.hostname) || !['55322', '56322', '58322'].includes(url.port)) throw new Error('Analytics capacity tests require a local Adport database.');
+    if (!isLocalAdportTestDatabase(url)) throw new Error('Analytics capacity tests require a local Adport database.');
     process.env.SUPABASE_DB_URL = databaseUrl; resetEnvForTests();
     admin = postgres(databaseUrl!, { max: 1 });
     await admin`insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data)

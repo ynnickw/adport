@@ -3,9 +3,9 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { freePort, startDisposableStack } from './disposable-stack.mjs';
 
 const root = path.resolve(import.meta.dirname, '../..');
 const project = 'adport_ci_' + randomBytes(6).toString('hex');
@@ -30,16 +30,7 @@ const command = (name, args, options = {}) => {
   }
   return result.stdout;
 };
-async function freePort(preferred = 0) {
-  return await new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(preferred, '127.0.0.1', () => {
-      const port = server.address().port;
-      server.close(() => resolve(port));
-    });
-  });
-}
+const stopArgs = ['stop', '--workdir', scratch, '--project-id', project, '--no-backup'];
 let app;
 let started = false;
 let exitCode = 1;
@@ -52,33 +43,23 @@ try {
     cpSync(path.join(root, 'supabase', file), path.join(scratch, 'supabase', file), { recursive: true });
   }
   const configPath = path.join(scratch, 'supabase/config.toml');
-  let config = readFileSync(configPath, 'utf8').replace(/^project_id\s*=.*$/m, 'project_id = "' + project + '"');
-  // Prefer a dedicated known range used by the existing selection tests, never a running stack.
-  let base;
-  for (const candidate of [58320, 56320, 55320]) {
-    try {
-      await Promise.all([0, 1, 2, 3, 4, 7, 9].map(offset => freePort(candidate + offset)));
-      base = candidate;
-      break;
-    } catch { /* try another unoccupied range */ }
-  }
-  if (!base) throw new Error('No free disposable Supabase port range; existing stacks were left untouched.');
-  config = config.replace(/^(port|shadow_port)\s*=\s*553(2[0-9])\s*$/gm, (_, key, number) => key + ' = ' + (base + Number(number) - 20));
-  config = config.replace(/^inspector_port\s*=.*$/m, 'inspector_port = ' + await freePort());
-  writeFileSync(configPath, config);
-  console.log('Starting isolated local stack ' + project + ' on API port ' + (base + 1) + '.');
-  started = true;
+  const config = readFileSync(configPath, 'utf8').replace(/^project_id\s*=.*$/m, 'project_id = "' + project + '"');
   const start = ['start', '--workdir', scratch, '--exclude', 'studio,postgres-meta,imgproxy,edge-runtime,logflare,vector,supavisor'];
-  try {
-    command('supabase', start);
-  } catch (error) {
-    // Image pulls and container health checks on hosted runners fail now and
-    // then. Remove this project's partial stack and try once more; a broken
-    // migration fails the same way twice.
-    console.error(error.message + ' Retrying once with a clean stack.');
-    spawnSync('supabase', ['stop', '--workdir', scratch, '--project-id', project, '--no-backup'], { cwd: root, env: runtime, stdio: 'ignore' });
-    command('supabase', start);
-  }
+  const base = await startDisposableStack({
+    config,
+    configure: (nextConfig, base) => {
+      writeFileSync(configPath, nextConfig);
+      console.log('Starting isolated local stack ' + project + ' on API port ' + (base + 1) + '.');
+    },
+    start: () => {
+      started = true;
+      command('supabase', start);
+    },
+    stop: () => {
+      command('supabase', stopArgs);
+      started = false;
+    },
+  });
   const status = JSON.parse(command('supabase', ['status', '--workdir', scratch, '-o', 'json']));
   const url = status.API_URL;
   const dbUrl = status.DB_URL;
@@ -127,7 +108,7 @@ try {
   app?.kill('SIGTERM');
   if (started) {
     // Only this uniquely named, newly created test project may be removed.
-    const result = spawnSync('supabase', ['stop', '--workdir', scratch, '--project-id', project, '--no-backup'], { env: runtime, encoding: 'utf8' });
+    const result = spawnSync('supabase', stopArgs, { env: runtime, encoding: 'utf8' });
     if (result.status !== 0) {
       console.error('Could not clean up disposable project ' + project + '; no other stacks were touched.');
       exitCode = 1;
