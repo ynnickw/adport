@@ -11,6 +11,7 @@ import { getOnboardingState, updateOnboardingState } from '@/lib/organizations/o
 import { registerMcpOAuthClient, createMcpAuthorizationCode, exchangeMcpAuthorizationCode, exchangeMcpRefreshToken, revokeMcpOAuthToken } from '@/lib/mcp/oauth-repository';
 import { mcpResourceUrl, pkceChallenge } from '@/lib/mcp/oauth';
 import type { TenantPrincipal } from '@/lib/types';
+import { isLocalAdportTestDatabase } from './local-adport-database';
 
 const suite = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
 suite('verified onboarding through the real hosted MCP transport', () => {
@@ -29,7 +30,7 @@ suite('verified onboarding through the real hosted MCP transport', () => {
   }
   beforeAll(async () => {
     const url = new URL(process.env.SUPABASE_DB_URL!);
-    if (!['localhost', '127.0.0.1'].includes(url.hostname) || !['55322', '56322', '58322'].includes(url.port)) throw new Error('Use an explicit local Adport test database.');
+    if (!isLocalAdportTestDatabase(url)) throw new Error('Use an explicit local Adport test database.');
     process.env.GOOGLE_ADS_CLIENT_ID = 'local-fixture-client';
     process.env.GOOGLE_ADS_CLIENT_SECRET = 'local-fixture-secret';
     resetEnvForTests();
