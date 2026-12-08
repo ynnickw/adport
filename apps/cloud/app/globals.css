@@ -155,10 +155,12 @@ button { cursor: pointer; }
 .skip-link:focus { top: 1rem; }
 .dashboard-scroll:focus { outline: none; }
 .utility-nav { border-top: 1px solid var(--line-soft); padding-top: 0.8rem; }
-.sidebar-foot { display: grid; gap: 0.55rem; margin-top: 0.75rem; border-top: 1px solid var(--line-soft); padding: 1rem 0.35rem 0; }
+.sidebar-foot { display: grid; gap: 0.25rem; margin-top: 0.75rem; border-top: 1px solid var(--line-soft); padding-top: 0.65rem; }
+.sidebar-foot-actions > form { min-width: 0; }
+.sidebar-foot-actions :is(a, button) { min-height: 2.25rem; color: var(--muted); }
+.sidebar-foot-actions .sidebar-sign-out:hover { color: var(--danger); background: var(--danger-soft); }
 .link-button { justify-self: start; border: 0; background: transparent; color: var(--muted); padding: 0.2rem 0.2rem 0.2rem 0; font-size: 0.8125rem; font-weight: 600; transition: color 140ms ease; }
 .link-button:hover { color: var(--ink); }
-.sidebar-foot .link-button { margin-left: 2.65rem; }
 
 .availability { display: inline-flex; align-items: center; gap: 0.5rem; color: var(--muted); font: 600 0.8125rem var(--font-sans); }
 .availability i { width: 0.38rem; height: 0.38rem; border-radius: 50%; background: var(--orange); }
@@ -173,8 +175,9 @@ button { cursor: pointer; }
 .user-text { display: grid; min-width: 0; gap: 0.1rem; }
 .user-name { overflow: hidden; color: var(--ink); font-size: 0.875rem; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .user-sub { overflow: hidden; color: var(--faint); font-size: 0.8125rem; text-overflow: ellipsis; white-space: nowrap; }
-.sidebar-account { padding: .45rem .35rem; border-radius: .4rem; }
-.sidebar-account:hover { background: var(--paper); }
+.sidebar-account { padding: .5rem .7rem; border-radius: .35rem; }
+.sidebar-account:hover { background: rgba(29, 29, 31, 0.04); }
+.sidebar-account:active { background: rgba(29, 29, 31, 0.07); }
 .sidebar-account:focus-visible { outline: 2px solid var(--signal-ink); outline-offset: 2px; }
 .sidebar-account .user-text { flex: 1; }
 .sidebar-account .control-chevron { flex: none; color: var(--muted); }
@@ -894,9 +897,9 @@ time[title] { cursor: help; text-decoration: underline dotted var(--rule-strong)
   .sidebar[data-open="true"] .sidebar-menu { display: flex; }
   .nav a, .nav button { min-height: 2.75rem; }
   .sidebar-lower { margin-top: 0.5rem; }
-  .sidebar-foot { grid-template-columns: 1fr auto; align-items: center; margin-top: 0.75rem; padding-top: 0.75rem; }
-  .sidebar-foot .button { width: auto; }
-  .sidebar-foot .link-button { margin-left: 0; min-height: 2.75rem; }
+  .sidebar-foot { margin-top: 0.75rem; padding-top: 0.75rem; }
+  .sidebar-foot-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sidebar-foot-actions :is(a, button) { min-height: 2.75rem; }
   .page { padding: 1.6rem 1.25rem 3rem; }
   .policy-section { grid-template-columns: 1fr; gap: 1rem; }
   .connection-grid { grid-template-columns: 1fr; }
