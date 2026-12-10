@@ -5,7 +5,7 @@ import path from 'node:path';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { AdportError, createContext, defineTool, FindingsStore, type ManagedMediaLibrary } from '@adport/core';
 import { JSDOM } from 'jsdom';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { createMcpServer, createMcpUiServer } from '../src/index.js';
 import { ADPORT_UI_DOMAIN, ADPORT_UI_HTML, ADPORT_UI_URI, ADPORT_UI_RESOURCE_DOMAINS } from '../src/ui/index.js';
@@ -539,11 +539,13 @@ describe('adport MCP server', () => {
 
   it('keeps plan-blocked write tools discoverable and explains the entitlement without an upsell', async () => {
     const runtime = await createMockContext();
+    const onDenied = vi.fn(() => { throw new Error('Host callback unavailable'); });
     const scopedServer = createMcpServer({
       runtime,
       scopes: ['tools:read'],
       scopeDenials: {
         'tools:write': {
+          onDenied,
           code: 'PLAN_LIMIT',
           message: 'MCP write tools are not included in the current Free plan. They require operator or higher with write access. No changes were made.',
           data: {
@@ -564,12 +566,14 @@ describe('adport MCP server', () => {
       const tools = (await scopedClient.listTools()).tools;
       expect(tools.map((tool) => tool.name)).toContain('mock_set_budget');
       expect(tools.find((tool) => tool.name === 'mock_set_budget')?.description).toContain('Unavailable on the current plan');
+      expect(onDenied).not.toHaveBeenCalled();
 
       const result = await scopedClient.callTool({
         name: 'mock_set_budget',
         arguments: { account_id: 'mock-1', campaign_id: 'c1', daily_budget_micros: 11_500_000 },
       });
       expect(result.isError).toBe(true);
+      expect(onDenied).toHaveBeenCalledOnce();
       expect(result.structuredContent).toBeUndefined();
       expect(textOf(result as never)).toEqual({
         error: 'PLAN_LIMIT',
@@ -588,6 +592,7 @@ describe('adport MCP server', () => {
         (await scopedClient.callTool({ name: 'mock_list_campaigns', arguments: { account_id: 'mock-1' } })) as never,
       ) as { campaigns: Array<{ id: string; dailyBudgetMicros: number }> };
       expect(campaigns.campaigns.find((campaign) => campaign.id === 'c1')?.dailyBudgetMicros).toBe(10_000_000);
+      expect(onDenied).toHaveBeenCalledOnce();
     } finally {
       await scopedClient.close();
     }

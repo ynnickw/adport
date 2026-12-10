@@ -19,6 +19,9 @@ Adport Cloud uses explicit, optional server-side PostHog events to improve setup
 | `tool_completed` | Cloud root registry call succeeded; `category`, `surface`. Nested tool calls are not counted again. Applied writes require the actual `applied` result, and previews require `pending_validation`. |
 | `tool_failed` | Rejection/error or partial provider failure; `category`, `surface`, safe `reason`. |
 | `organization_created`, `project_created` | Committed creation; no names or invited identities. |
+| `plan_limit_reached` | Actual server rejection at an account, editing-seat, audit-retention or ad-write entitlement gate; `limit_kind`, `recommended_plan`, `surface` (`dashboard`, `mcp`, `api`). A full allowance, ordinary permissions error or tool discovery alone is not a rejection. |
+| `paywall_shown` | Contextual upgrade modal mounted, or a billing comparison opened with an upgrade intent; `limit_kind`, `recommended_plan`, `source` (`limit_modal`, `compare_modal`, `billing_page`). Re-renders and interval changes do not count as new impressions. Not a count of MCP error messages. |
+| `upgrade_clicked` | An available higher-tier plan action is submitted, or an owner-handoff link or Enterprise contact is selected; `target_plan`, `interval`, `source`, optional `limit_kind`, `action` (`checkout`, `change_plan`, `share`, `contact`). Not a successful copy, checkout or subscription. |
 | `checkout_started` | Stripe returned a Checkout URL; `target_plan`, `interval`. |
 | `subscription_status_changed` | Signed Stripe webhook committed a changed status; `subscription_status`, `target_plan`. Stripe event ID is HMACed as `$insert_id`. |
 
@@ -31,6 +34,8 @@ The authenticated dashboard/onboarding asks once, with equally available Allow/D
 The same authenticated user's consent covers hosted OAuth MCP/REST activity across their projects. API keys without a user are excluded. Delivery rechecks current consent, effective project membership, and archive status. Withdrawal stops future delivery, including queued events that have not started sending; it does not erase historical events. Consent and delivery can race with an already in-flight request. Handle historical deletion requests through the PostHog project's deletion workflow after computing the HMAC user ID server-side; never expose the salt.
 
 Events run in Next.js `after()` with a two-second ingestion timeout. Delivery is best effort, with safe status-only warnings and no persistent event queue. Analytics failures cannot fail tool calls, checkout, or OAuth. Metrics are observational, not a financial ledger. PostHog receives the server's network request, not forwarded client IP/browser headers.
+
+Billing interactions use the same first-party `/api/analytics` endpoint only after the user's opt-in, with an explicitly authorized project, an enumerated interaction payload, same-origin and rate-limit checks, and a fresh consent check before delivery. No raw paywall copy, account IDs, billing URLs or tool arguments enter the event payload. Dashboard impressions and server rejections are distinct: an MCP denial does not establish that the AI client displayed an upgrade, and client-side comparison prompts need not have a prior server rejection. Compare unique consenting users by `organization_key` and `limit_kind` through `paywall_shown` → `upgrade_clicked` (`action = checkout`) → `checkout_started` → `subscription_status_changed`. Treat those counts as a consented cohort, not as all free users.
 
 ## Configuration
 

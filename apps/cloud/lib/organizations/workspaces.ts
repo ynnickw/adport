@@ -249,7 +249,7 @@ export async function saveOrganizationMember(input: {
         where organization_group_id = ${input.organizationId} and role = 'owner'`;
       if (owners[0]!.count <= 1) throw new HttpError('The last organization owner cannot be demoted.', 409);
     }
-    await requireEditingSeat(sql, organization.defaultProjectId, input.role, target);
+    await requireEditingSeat(sql, organization.defaultProjectId, input.role, target, input.acceptedBy ?? input.actorUserId);
     const projectIds = ['owner', 'admin'].includes(input.role) ? [] : [...new Set(input.projectIds)];
     await validateMemberProjects(sql, input.organizationId, input.role, projectIds);
     if (input.existingOnly && input.role !== existing[0]?.role) await sql`

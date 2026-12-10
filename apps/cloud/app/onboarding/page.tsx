@@ -59,7 +59,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
   return (
     <UpgradeProvider value={{ planId: entitlement.plan.id, canManageBilling: tenant.organizationRole === 'owner', projectId: tenant.organizationId, billingOptions: upgradeBillingOptions(entitlement) }}>
     <main className="onboarding-page">
-      <ProductAnalytics key={`${tenant.userId}:${tenant.organizationId}`} />
+      <ProductAnalytics key={tenant.userId} projectId={tenant.organizationId} noticeFirst>
       <OnboardingFlow key={JSON.stringify([tenant.organizationId, selection?.id, params.accounts_saved, params.access_enabled, params.connected, params.step === 'connect'])}
         organizationId={tenant.organizationId}
         projectName={tenant.organizationName}
@@ -89,6 +89,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
         returnTo={returnTo}
       />
       {!isSelfManaged() ? <SupportWidget /> : null}
+      </ProductAnalytics>
     </main>
     </UpgradeProvider>
   );

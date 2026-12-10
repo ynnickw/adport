@@ -1,7 +1,14 @@
 import catalog from './plan-catalog.json';
 
-export type PlanLimitKind = 'active_accounts' | 'members' | 'retention' | 'write_access';
-export type UpgradePlanId = 'operator' | 'premium' | 'agency' | 'enterprise';
+export const PLAN_LIMIT_KINDS = ['active_accounts', 'members', 'retention', 'write_access'] as const;
+export type PlanLimitKind = (typeof PLAN_LIMIT_KINDS)[number];
+export const UPGRADE_PLAN_IDS = ['operator', 'premium', 'agency', 'enterprise'] as const;
+export type UpgradePlanId = (typeof UPGRADE_PLAN_IDS)[number];
+const PLAN_ORDER = ['reader', ...UPGRADE_PLAN_IDS] as const;
+
+export function isPlanUpgrade(current: keyof typeof catalog, target: UpgradePlanId): boolean {
+  return PLAN_ORDER.indexOf(target) > PLAN_ORDER.indexOf(current);
+}
 
 export const PLAN_LIMIT_TITLES: Record<PlanLimitKind, string> = {
   active_accounts: 'More account slots',
@@ -23,8 +30,7 @@ export interface PlanLimitDetails {
 export interface PlanRequirements { activeAccounts?: number; members?: number; retentionDays?: number; writeAccess?: boolean; }
 
 export function recommendUpgradePlan(current: keyof typeof catalog, required?: PlanRequirements): UpgradePlanId {
-  const order = ['reader', 'operator', 'premium', 'agency', 'enterprise'] as const;
-  const candidates = order.slice(order.indexOf(current) + 1) as UpgradePlanId[];
+  const candidates = PLAN_ORDER.slice(PLAN_ORDER.indexOf(current) + 1) as UpgradePlanId[];
   return candidates.find(id => {
     const plan = catalog[id];
     return (!required?.activeAccounts || plan.maxActiveAccounts === null || plan.maxActiveAccounts >= required.activeAccounts)
@@ -59,7 +65,7 @@ export function planLimitFromResponse(value: unknown): PlanLimitDetails | undefi
   const response = value as Partial<PlanLimitResponse>;
   const limit = response.planLimit;
   return response.code === 'PLAN_LIMIT' && limit && typeof limit.message === 'string'
-    && ['active_accounts', 'members', 'retention', 'write_access'].includes(limit.kind)
-    && ['operator', 'premium', 'agency', 'enterprise'].includes(limit.recommendedPlan)
+    && PLAN_LIMIT_KINDS.includes(limit.kind)
+    && UPGRADE_PLAN_IDS.includes(limit.recommendedPlan)
     ? limit : undefined;
 }

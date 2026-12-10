@@ -6,6 +6,7 @@ import { env } from '@/lib/env';
 import { createTenantRuntime } from '../runtime/runtime';
 import type { TenantPrincipal } from '../types';
 import { listMcpProjects } from './oauth-repository';
+import { capturePlanLimitReached } from '../product-analytics/plan-limit-analytics';
 
 export function routeMcpProjects(runtime: AdportRuntime, principal: TenantPrincipal, catalog?: ToolSelection): AdportRuntime {
   const list = async (includeLogos = false) => (await listMcpProjects(principal, includeLogos)).map(project => ({
@@ -25,7 +26,10 @@ export function routeMcpProjects(runtime: AdportRuntime, principal: TenantPrinci
       const scope = tool.annotations.readOnly ? 'tools:read' : 'tools:write';
       if (!target.scopes.includes(scope)) {
         const limit = !tool.annotations.readOnly ? await adWritePlanLimit(target, env().ADPORT_CLOUD_BASE_URL) : undefined;
-        if (limit) throw new AdportError('PLAN_LIMIT', limit.message, { planLimit: limit });
+        if (limit) {
+          capturePlanLimitReached(target, limit, 'mcp');
+          throw new AdportError('PLAN_LIMIT', limit.message, { planLimit: limit });
+        }
         throw new AdportError('POLICY_VIOLATION', 'This connection does not have permission to perform this operation in the selected project.');
       }
       return createTenantRuntime(target, { surface: 'mcp', ...(catalog ? { catalog } : {}) });

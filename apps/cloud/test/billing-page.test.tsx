@@ -39,7 +39,10 @@ describe('plan management in the dashboard', () => {
     expect(html).not.toContain('Start 7-day free trial');
     expect(html).not.toContain('One organization. Your whole team in control.');
     for (const [label, plan] of [['Downgrade to Pro', 'operator'], ['Upgrade to Business', 'agency'], ['Downgrade to Free', 'reader']]) {
-      await mocks.forms.mock.calls.find(([props]) => props.label === label)![0].action({}, new FormData());
+      const form = mocks.forms.mock.calls.find(([props]) => props.label === label)![0];
+      if (plan === 'agency') expect(form.analytics).toMatchObject({ event: 'upgrade_clicked', source: 'billing_page', target_plan: 'agency', interval: 'monthly', action: 'change_plan' });
+      else expect(form.analytics).toBeUndefined();
+      await form.action({}, new FormData());
       expect(mocks.change).toHaveBeenLastCalledWith('project', plan, 'monthly', {}, expect.any(FormData));
     }
     expect(mocks.checkout).not.toHaveBeenCalled();

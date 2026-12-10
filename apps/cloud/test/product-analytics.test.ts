@@ -37,6 +37,28 @@ describe('optional product analytics', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('delivers only enumerated paywall properties and rechecks consent for each event', async () => {
+    const events: ProductEvent[] = [
+      { event: 'plan_limit_reached', limit_kind: 'write_access', recommended_plan: 'operator', surface: 'mcp' },
+      { event: 'paywall_shown', limit_kind: 'active_accounts', recommended_plan: 'premium', source: 'limit_modal' },
+      { event: 'upgrade_clicked', limit_kind: 'active_accounts', target_plan: 'premium', source: 'limit_modal', interval: 'annual', action: 'checkout' },
+    ];
+    for (const event of events) await deliverProductEvent(principal, event);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    for (const [index, event] of events.entries()) {
+      const { event: name, ...properties } = event;
+      const body = JSON.parse(String(vi.mocked(fetch).mock.calls[index]![1]?.body));
+      expect(body.event).toBe(`adport_${name}`);
+      expect(body.properties).toMatchObject(properties);
+      expect(JSON.stringify(body)).not.toMatch(/private-(user|project|company)-id/);
+    }
+    await deliverProductEvent(principal, { ...events[0]!, message: 'private account details' } as unknown as ProductEvent);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    mocks.sql.mockResolvedValue([]);
+    for (const event of events) await deliverProductEvent(principal, event);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
   it('sends nothing without current consent and membership, or for API keys without a user', async () => {
     mocks.sql.mockResolvedValue([]);
     await deliverProductEvent(principal, { event: 'analytics_enabled' });

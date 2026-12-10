@@ -16,6 +16,7 @@ import { db } from '@/lib/db';
 import { decryptSecret, digestApiKey, digestState, encryptSecret } from '@/lib/crypto';
 import { openPendingOperation, sealPendingOperation } from './runtime/pending-operation';
 import { PlanLimitError, type UpgradePlanId } from './billing/plan-limit';
+import { capturePlanLimitReached } from './product-analytics/plan-limit-analytics';
 import { lockProjectOrganization } from './organizations/member-capacity';
 import {
   credentialSubjectDigest,
@@ -794,10 +795,12 @@ export async function setOrganizationAdAccountEnabled(input: {
           and private.provider_uses_ad_account_slot(account.provider)
       `;
       if ((totals[0]?.count ?? 0) >= input.maxActiveAccounts) {
-        throw new PlanLimitError({
+        const error = new PlanLimitError({
           kind: 'active_accounts', currentPlan: input.currentPlan, recommendedPlan: input.recommendedPlan,
           message: `This plan supports ${input.maxActiveAccounts} active ad account${input.maxActiveAccounts === 1 ? '' : 's'}. Disable another account first, or compare plans to activate more.`,
         });
+        capturePlanLimitReached(input.principal, error.details, 'dashboard');
+        throw error;
       }
     }
     await sql`

@@ -5,6 +5,7 @@ import { adWritePlanLimit } from '@/lib/billing/write-plan-limit';
 import { PlanLimitError } from '@/lib/billing/plan-limit';
 import { env } from '@/lib/env';
 import { principalToolSelection } from '@/lib/assistants/tool-catalog';
+import { capturePlanLimitReached } from '@/lib/product-analytics/plan-limit-analytics';
 
 export async function POST(request: Request, { params }: { params: Promise<{ tool: string }> }) {
   try {
@@ -15,7 +16,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ too
     const definition = runtime.registry.get(tool);
     if (!definition.annotations.readOnly && !principal.scopes.includes('tools:write')) {
       const limit = await adWritePlanLimit(principal, env().ADPORT_CLOUD_BASE_URL);
-      if (limit) throw new PlanLimitError(limit);
+      if (limit) {
+        capturePlanLimitReached(principal, limit, 'api');
+        throw new PlanLimitError(limit);
+      }
     }
     requireScope(principal, definition.annotations.readOnly ? 'tools:read' : 'tools:write');
     const input = await request.json();
