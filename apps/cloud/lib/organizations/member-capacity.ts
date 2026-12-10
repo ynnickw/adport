@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { HttpError } from '@/lib/http';
 import { getOrganizationEntitlement, recommendedUpgradePlan } from '../billing/plans';
 import { PlanLimitError } from '../billing/plan-limit';
+import { capturePlanLimitReached } from '../product-analytics/plan-limit-analytics';
 
 export async function editingMemberCapacity(projectId: string, userId?: string, sql: postgres.Sql | postgres.TransactionSql = db()) {
   const [capacity] = await sql<Array<{ count: number; existing: boolean }>>`
@@ -26,14 +27,16 @@ export async function lockProjectOrganization(projectId: string, sql: postgres.T
   return locked.id;
 }
 
-export async function requireEditingSeat(sql: postgres.TransactionSql, projectId: string, role: string, userId?: string): Promise<void> {
+export async function requireEditingSeat(sql: postgres.TransactionSql, projectId: string, role: string, userId: string | undefined, actorUserId: string): Promise<void> {
   if (role === 'viewer') return;
   const entitlement = await getOrganizationEntitlement(projectId, sql);
   if (entitlement.plan.maxMembers === null) return;
   const members = await editingMemberCapacity(projectId, userId, sql);
   if (!members.existing && members.count >= entitlement.plan.maxMembers) {
-    throw new PlanLimitError({ kind: 'members', currentPlan: entitlement.plan.name,
+    const error = new PlanLimitError({ kind: 'members', currentPlan: entitlement.plan.name,
       recommendedPlan: recommendedUpgradePlan(entitlement.plan.id, { members: members.count + 1 }),
       message: 'Your organization has reached its editing-member limit. Read-only viewers are free.' });
+    capturePlanLimitReached({ userId: actorUserId, organizationId: projectId }, error.details, 'dashboard');
+    throw error;
   }
 }

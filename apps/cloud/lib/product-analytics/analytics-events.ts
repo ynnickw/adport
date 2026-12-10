@@ -1,9 +1,19 @@
 import { z } from 'zod';
 import { ANALYTICS_PAGES } from './analytics-pages';
 import { CLOUD_PROVIDERS } from '../types';
+import { PLAN_LIMIT_KINDS, UPGRADE_PLAN_IDS } from '../billing/plan-limit';
 
 const provider = z.enum(CLOUD_PROVIDERS);
 const plan = z.enum(['reader', 'operator', 'premium', 'agency', 'enterprise']);
+const limitKind = z.enum(PLAN_LIMIT_KINDS);
+const upgradePlan = z.enum(UPGRADE_PLAN_IDS);
+const paywallSource = z.enum(['limit_modal', 'compare_modal', 'billing_page']);
+export const paywallShownSchema = z.object({ event: z.literal('paywall_shown'), limit_kind: limitKind, recommended_plan: upgradePlan, source: paywallSource }).strict();
+export const upgradeClickedSchema = z.object({ event: z.literal('upgrade_clicked'), limit_kind: limitKind.optional(), target_plan: upgradePlan,
+  source: paywallSource, interval: z.enum(['monthly', 'annual']), action: z.enum(['checkout', 'change_plan', 'share', 'contact']) }).strict();
+export const billingInteractionSchema = z.discriminatedUnion('event', [paywallShownSchema, upgradeClickedSchema]);
+export type BillingInteraction = z.infer<typeof billingInteractionSchema>;
+export type UpgradeClickedEvent = z.infer<typeof upgradeClickedSchema>;
 export const productEventSchema = z.discriminatedUnion('event', [
   z.object({ event: z.literal('analytics_enabled') }).strict(),
   z.object({ event: z.literal('dashboard_viewed'), page: z.enum(ANALYTICS_PAGES) }).strict(),
@@ -17,6 +27,9 @@ export const productEventSchema = z.discriminatedUnion('event', [
   z.object({ event: z.literal('tool_failed'), category: z.enum(['report', 'audit', 'read', 'write_preview', 'write_apply']), surface: z.enum(['dashboard', 'mcp', 'api']), reason: z.enum(['policy', 'invalid_input', 'provider', 'other']) }).strict(),
   z.object({ event: z.literal('organization_created') }).strict(),
   z.object({ event: z.literal('project_created') }).strict(),
+  paywallShownSchema,
+  z.object({ event: z.literal('plan_limit_reached'), limit_kind: limitKind, recommended_plan: upgradePlan, surface: z.enum(['dashboard', 'mcp', 'api']) }).strict(),
+  upgradeClickedSchema,
   z.object({ event: z.literal('checkout_started'), target_plan: plan, interval: z.enum(['monthly', 'annual']) }).strict(),
   z.object({ event: z.literal('subscription_status_changed'), subscription_status: z.enum(['active', 'trialing', 'past_due', 'unpaid', 'incomplete', 'canceled', 'paused', 'incomplete_expired']), target_plan: plan }).strict(),
 ]);

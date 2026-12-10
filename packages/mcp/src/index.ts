@@ -132,6 +132,8 @@ export interface ToolScopeDenial {
   code: string;
   message: string;
   data?: Record<string, unknown>;
+  /** Optional host callback only when a registered tool invocation is denied. */
+  onDenied?: () => void;
 }
 
 type UiServerOptions = Pick<CreateServerOptions, 'name' | 'version' | 'icons' | 'uiDomain' | 'uiResourceDomains' | 'uiConnectDomains'>;
@@ -392,6 +394,7 @@ export function createMcpServer({ runtime, catalog = { profile: 'full', provider
         ...(tool.pagination ? { pagination: { cursorInput: tool.pagination.cursorInput } } : {}),
       };
       if (scopeDenial) {
+        try { scopeDenial.onDenied?.(); } catch { /* Host side effects cannot change the denial. */ }
         const payload = provenance({
           error: scopeDenial.code,
           code: scopeDenial.code,

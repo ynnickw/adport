@@ -2,7 +2,8 @@ import 'server-only';
 import type postgres from 'postgres';
 import { db } from '@/lib/db';
 import { HttpError } from '@/lib/http';
-import { getOrganizationEntitlement } from '../billing/plans';
+import { getOrganizationEntitlement, recommendedUpgradePlan } from '../billing/plans';
+import { capturePlanLimitReached } from '../product-analytics/plan-limit-analytics';
 
 interface TransferInput {
   actorUserId: string;
@@ -44,9 +45,10 @@ export async function transferProject({ actorUserId, projectId, sourceOrganizati
           and project.archived_at is null and account.enabled and private.provider_uses_ad_account_slot(account.provider)`;
       const { destination: enabledAtDestination, moving: enabledOnProject } = accounts!;
       const total = enabledAtDestination + enabledOnProject;
-      if (enabledOnProject && total > plan.maxActiveAccounts) throw new HttpError(
-        `${destination.name} would have ${total} enabled ad accounts, and its ${plan.name} plan allows ${plan.maxActiveAccounts}. Disable accounts or upgrade the destination plan before transferring.`, 409,
-      );
+      if (enabledOnProject && total > plan.maxActiveAccounts) {
+        capturePlanLimitReached({ userId: actorUserId, organizationId: destination.defaultProjectId }, { kind: 'active_accounts', recommendedPlan: recommendedUpgradePlan(plan.id, { activeAccounts: total }) }, 'dashboard');
+        throw new HttpError(`${destination.name} would have ${total} enabled ad accounts, and its ${plan.name} plan allows ${plan.maxActiveAccounts}. Disable accounts or upgrade the destination plan before transferring.`, 409);
+      }
     }
 
     // Remove source grants before updating the parent so membership triggers

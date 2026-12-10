@@ -96,7 +96,7 @@ export async function sendMemberInvitation(input: InvitationRequest): Promise<bo
       }
     }
     if (input.scope === 'organization') await validateMemberProjects(sql, scope.organizationGroupId, input.role, projectIds);
-    await requireEditingSeat(sql, scope.auditProjectId, input.role, recipientUserId ?? undefined);
+    await requireEditingSeat(sql, scope.auditProjectId, input.role, recipientUserId ?? undefined, input.actorUserId);
 
     const pending = await sql<Array<{ id: string; sentAt: Date | null }>>`
       select id, sent_at from private.member_invitations where organization_group_id = ${scope.organizationGroupId}
@@ -182,7 +182,7 @@ export async function acceptMemberInvitation(token: string, recipient: Recipient
     if ((role ?? null) !== invite.previousRole) throw new HttpError('Your access changed after this invitation was sent. Ask the sender for a new invitation.', 409);
 
     if (invite.projectId) {
-      await requireEditingSeat(sql, invite.projectId, invite.role, recipient.userId);
+      await requireEditingSeat(sql, invite.projectId, invite.role, recipient.userId, recipient.userId);
       await sql`insert into public.organization_memberships (organization_id, user_id, role)
         values (${invite.projectId}, ${recipient.userId}, ${invite.role})`;
       await sql`insert into public.audit_events (organization_id, actor_user_id, event, provider, tool, account_id, summary)

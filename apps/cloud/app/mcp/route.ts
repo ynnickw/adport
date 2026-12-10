@@ -13,6 +13,7 @@ import { narrowToolSelectionFromUrl } from '@/lib/mcp/tool-url-filter';
 import { diagnoseMcpRejection, recordMcpUiResponse } from '@/lib/mcp/transport-diagnostics';
 import { inspectMcpRequest, type McpDiscoveryMethod } from '@/lib/mcp/ui-request';
 import { mcpPostOnlyResponse, serveMcpHttp } from '@/lib/mcp/http';
+import { capturePlanLimitReached } from '@/lib/product-analytics/plan-limit-analytics';
 
 async function handle(request: Request): Promise<Response> {
   let discoveryMethod: McpDiscoveryMethod | undefined;
@@ -35,6 +36,7 @@ async function handle(request: Request): Promise<Response> {
           code: 'PLAN_LIMIT',
           message: writeLimit.message,
           data: { planLimit: writeLimit },
+          onDenied: () => capturePlanLimitReached(principal, writeLimit, 'mcp'),
         }
       : undefined;
     const uiOptions = {

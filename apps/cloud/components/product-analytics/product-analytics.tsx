@@ -2,14 +2,16 @@
 
 import { Button } from '@/components/ui/controls';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { analyticsPage } from '@/lib/product-analytics/analytics-pages';
 import { useToast } from '../ui/toast';
+import { BillingAnalyticsContext } from './billing-analytics';
+import type { BillingInteraction } from '@/lib/product-analytics/analytics-events';
 
 export const ANALYTICS_PREFERENCES_EVENT = 'adport:analytics-preferences';
 
-export function ProductAnalytics() {
+export function ProductAnalytics({ projectId, children, noticeFirst = false }: { projectId: string; children?: ReactNode; noticeFirst?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
   const toast = useToast();
@@ -36,10 +38,18 @@ export function ProductAnalytics() {
 
   useEffect(() => {
     const page = analyticsPage(pathname);
-    if (!configured || !preference || !page || lastPage.current === page) return;
-    lastPage.current = page;
+    const key = `${projectId}:${page}`;
+    if (!configured || !preference || !page || lastPage.current === key) return;
+    lastPage.current = key;
     void fetch('/api/analytics', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'page', page }) }).catch(() => {});
-  }, [pathname, preference, configured]);
+  }, [pathname, preference, configured, projectId]);
+
+  const trackBilling = useCallback((interaction: BillingInteraction) => {
+    if (!configured || preference !== true) return false;
+    void fetch('/api/analytics', { method: 'POST', headers: { 'content-type': 'application/json' }, keepalive: true,
+      body: JSON.stringify({ action: 'billing', projectId, interaction }) }).catch(() => {});
+    return true;
+  }, [configured, preference, projectId]);
 
   async function save(enabled: boolean) {
     setSaving(true); setError('');
@@ -51,8 +61,7 @@ export function ProductAnalytics() {
     finally { setSaving(false); }
   }
 
-  if (!open) return null;
-  return (
+  const notice = open ? (
     <section className="analytics-notice" role="region" aria-label="Optional product analytics">
       <h2>Help us improve Adport</h2>
       <p>Allow optional analytics to help us improve setup, useful features, and plans. PostHog receives pseudonymous dashboard and hosted-agent usage, role, plan, and outcome metadata. We exclude ad content, account details, credentials, and session recordings.</p>
@@ -65,5 +74,8 @@ export function ProductAnalytics() {
         <Button type="button" disabled={saving} onClick={() => setOpen(false)}>Close</Button>
       </div>
     </section>
-  );
+  ) : null;
+  return <BillingAnalyticsContext.Provider value={trackBilling}>
+    {noticeFirst ? notice : null}{children}{noticeFirst ? null : notice}
+  </BillingAnalyticsContext.Provider>;
 }

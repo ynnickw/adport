@@ -8,10 +8,12 @@ const mocks = vi.hoisted(() => ({
   uiServer: vi.fn(),
   oauthClient: vi.fn(),
   membership: vi.fn(),
+  capture: vi.fn(),
 }));
 
 vi.mock('@/lib/assistants/tool-catalog', () => ({ principalToolSelection: async () => ({ profile: 'full', providers: null }) }));
 vi.mock('@/lib/db', () => ({ db: () => mocks.membership }));
+vi.mock('@/lib/product-analytics/product-analytics', () => ({ captureProductEvent: mocks.capture }));
 vi.mock('@/lib/auth/principal', () => ({ apiPrincipal: mocks.principal }));
 vi.mock('@/lib/runtime/runtime', () => ({ createTenantRuntime: mocks.runtime }));
 vi.mock('@/lib/mcp/projects', () => ({ routeMcpProjects: (runtime: unknown) => runtime }));
@@ -104,6 +106,9 @@ describe('hosted MCP entitlement explanation', () => {
     });
     expect(denial.message).toContain('Pro (€19/month)');
     expect(denial.message).toContain('No changes were made.');
+    expect(mocks.capture).not.toHaveBeenCalled();
+    denial.onDenied();
+    expect(mocks.capture).toHaveBeenCalledExactlyOnceWith({ organizationId: freePrincipal.organizationId, userId: freePrincipal.userId }, { event: 'plan_limit_reached', limit_kind: 'write_access', recommended_plan: 'operator', surface: 'mcp' });
   });
 
   it('asks a project owner who is not the organization owner to share the link', async () => {

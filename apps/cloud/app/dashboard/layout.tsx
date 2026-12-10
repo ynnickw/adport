@@ -34,8 +34,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       role: tenant.role, organizationRole: tenant.organizationRole,
       projectSwitcher: <ProjectSwitcher projects={tenant.projects} currentProjectId={tenant.organizationId} />,
       planUsage: <SidebarPlanUsage plan={entitlement.plan} usage={usage} /> }} pendingApprovals={pendingApprovals}>
-      {children}
-      {!isSelfManaged() ? <ProductAnalytics key={`${tenant.userId}:${tenant.organizationId}`} /> : null}
+      {isSelfManaged() ? children : <ProductAnalytics key={tenant.userId} projectId={tenant.organizationId}>{children}</ProductAnalytics>}
     </Shell>
     </UpgradeProvider>
   );
