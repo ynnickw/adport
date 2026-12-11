@@ -33,6 +33,7 @@
 | OpenAI Ads | [Connection and tools](providers/openai.md) |
 | Gravity | [Connection and tools](providers/gravity.md) |
 | eBay Ads | [Promoted Listings connection, eligibility and tools](providers/ebay.md) |
+| Amazon Ads | [Sponsored Products connection and tools](providers/amazon.md) |
 
 Platform offerings and authorization requirements vary. See the [provider guide](providers.md) for coverage and verification limits.
 

@@ -99,6 +99,11 @@ const schema = z.object({
   EBAY_OAUTH_ENABLED: z.enum(['true', 'false']).default('false'),
   /** Marketplace Account Deletion verification token registered in the eBay developer portal. */
   EBAY_DELETION_VERIFICATION_TOKEN: z.string().regex(/^[A-Za-z0-9_-]{32,80}$/).optional(),
+  AMAZON_ADS_CLIENT_ID: z.string().min(1).optional(),
+  AMAZON_ADS_CLIENT_SECRET: z.string().min(8).optional(),
+  AMAZON_ADS_OAUTH_ENABLED: z.enum(['true', 'false']).default('false'),
+  /** Login with Amazon consent host; tokens are valid in every API region. */
+  AMAZON_ADS_OAUTH_REGION: z.enum(['na', 'eu', 'fe']).default('na'),
 });
 
 export type CloudEnv = z.infer<typeof schema>;

@@ -10,6 +10,7 @@ import { GoogleAdsProvider, GoogleAdsRestClient, googleTools } from '@adport/pro
 import { MetaAdsProvider, MetaGraphClient, metaTools } from '@adport/provider-meta';
 import { MicrosoftAdsClient, MicrosoftAdsProvider, microsoftTools } from '@adport/provider-microsoft';
 import { GravityClient, GravityProvider, gravityTools } from '@adport/provider-gravity';
+import { AmazonAdsClient, AmazonAdsProvider, amazonTools } from '@adport/provider-amazon';
 import { GravityMcpTransport } from '../connections/platforms/gravity-mcp';
 import { refreshGravity } from '../connections/platforms/gravity-oauth';
 import { hostedAccessToken } from '../connections/hosted-grant';
@@ -151,6 +152,11 @@ async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRun
     const { ruName: _ruName, ...app } = ebayCloudApp();
     const provider = new EbayProvider(new EbayClient({ ...app, refreshToken: credentials.ebay.refreshToken }));
     modules.push({ provider: scopeProvider(provider), tools: ebayTools(provider) });
+  }
+  if (credentials.amazon && providerAllowedForOrganization('amazon', principal.organizationId)) {
+    const persist = persistTokens('amazon');
+    const provider = new AmazonAdsProvider(new AmazonAdsClient({ ...cloudProviderApp('amazon'), tokenRegion: env().AMAZON_ADS_OAUTH_REGION, refreshToken: credentials.amazon.refreshToken, onRefreshToken: refreshToken => persist({ refreshToken }) }));
+    modules.push({ provider: scopeProvider(provider), tools: amazonTools(provider) });
   }
   if (credentials.x && providerAllowedForOrganization('x', principal.organizationId)) {
     const { X_CONSUMER_KEY: consumerKey, X_CONSUMER_SECRET: consumerSecret } = env();
@@ -308,6 +314,7 @@ function completeMcpCatalog(registry: ToolRegistry, projectIds: readonly string[
     ...unavailableTools('pinterest', pinterestTools), ...unavailableTools('linkedin', linkedinTools),
     ...unavailableTools('x', xTools),
     ...(projectIds.some(id => providerAllowedForOrganization('ebay', id)) ? unavailableTools('ebay', ebayTools) : []),
+    ...(projectIds.some(id => providerAllowedForOrganization('amazon', id)) ? unavailableTools('amazon', amazonTools) : []),
   ];
   registry.register(catalog.filter(tool => !registered.has(tool.name)));
 }

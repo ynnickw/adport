@@ -45,6 +45,7 @@ export const PROVIDER_LABELS: Record<CloudProvider, string> = {
   pinterest: 'Pinterest Ads',
   linkedin: 'LinkedIn Ads',
   x: 'X Ads',
+  amazon: 'Amazon Ads',
 };
 
 export function providerLabel(name: string): string {
