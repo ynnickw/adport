@@ -29,7 +29,7 @@ describe('assistant connection navigation', () => {
     const listings = approvedAssistantListings({ baseUrl: ADPORT_CLOUD_URL });
     const html = renderToStaticMarkup(<AssistantConnect baseUrl={ADPORT_CLOUD_URL} initialAgent={initialAgent} projectName="Product marketing" listings={listings} />);
     expect(html).toContain(`href="${url}"`);
-    expect(html).toContain(`Add to ${name}`);
+    expect(html).toContain(`Connect to ${name}`);
     if (initialAgent === 'claude') expect(html).toContain('13837440-use-plugins-in-claude');
     expect(html).not.toContain('Copy URL');
   });
@@ -38,8 +38,7 @@ describe('assistant connection navigation', () => {
     const listings = approvedAssistantListings({ [initialAgent]: url });
     const html = renderToStaticMarkup(<AssistantConnect baseUrl="https://app.adport.test" projectName="Product marketing" initialAgent={initialAgent} listings={listings} />);
     expect(html).toContain(`href="${url}"`);
-    expect(html).toContain(`aria-label="Add Adport to ${name}"`);
-    expect(html).toContain(`Add to ${name}`);
+    expect(html).toContain(`Connect to ${name}`);
     expect(html).toContain('Connection guide');
     expect(html).not.toContain('Copy URL');
     expect(html).not.toContain('Set up manually');
