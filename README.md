@@ -170,7 +170,8 @@ The repository pins pnpm in `package.json`. Advertising credentials are unnecess
 | `apps/cloud` | Hosted dashboard, authorization, REST, remote MCP |
 | `supabase` | Database migrations and tenant-isolation checks |
 | `scripts` | Repository checks, release and connector tooling |
-| `plugins/adport` | Agent plugin manifests and skill |
+| `plugins/adport` | Claude directory plugin and skill |
+| `plugins/adport-codex` | Codex plugin and skill |
 | `docs` | User guides, operations, release and validation records |
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow and the [repository structure guide](docs/maintainers/repository-structure.md) for file ownership, generated assets, and directory conventions.

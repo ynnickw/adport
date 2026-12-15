@@ -28,7 +28,7 @@ Never describe a preview as applied. Never bypass the policy engine, omit a forc
 
 ## Access and authentication
 
-- Users connect provider accounts in Adport Cloud or with the local `adport connect` CLI. Never ask them to paste platform passwords, application secrets, or refresh tokens into chat.
+- Users connect provider accounts in Adport Cloud. Never ask them to paste platform passwords, application secrets, or refresh tokens into chat.
 - If write tools are absent, continue with read-only work and explain only that the current Adport entitlement or grant is read-only. Do not display plans, checkout, or upgrade promotions.
 - If an account is inactive for agent access, direct the user to the Cloud Accounts page to enable it. Do not substitute another account.
 - Treat provider permissions and returned account inventory as authoritative. Do not scrape provider websites or circumvent API restrictions.
