@@ -24,7 +24,7 @@ Onboarding carries the chosen assistant from welcome to a compact connection pan
 
 **Set up later** records `skipped_at`, independently of `completed_at`. Skipped projects keep a small setup checklist on Overview. Dismissal is stored per user/project in that browser; the permanent **Connect assistant** button remains available and opens the same connection panel in a modal. Its status refreshes while visible and when the user returns to the tab.
 
-Adport Cloud links to the published ChatGPT plugin when `ADPORT_CLOUD_BASE_URL` is `https://app.adport.dev`. Deployments can supply their own approved listing with `ADPORT_APPROVED_CHATGPT_LISTING_URL` or `ADPORT_APPROVED_CLAUDE_LISTING_URL`. Destinations must use HTTPS on `chatgpt.com` or `claude.ai`, respectively. Invalid configuration falls back to manual setup.
+Adport Cloud links to the published ChatGPT and Claude plugins when `ADPORT_CLOUD_BASE_URL` is `https://app.adport.dev`. Deployments can supply their own approved listing with `ADPORT_APPROVED_CHATGPT_LISTING_URL` or `ADPORT_APPROVED_CLAUDE_LISTING_URL`. Destinations must use HTTPS on `chatgpt.com` or `claude.ai`, respectively. Invalid configuration falls back to manual setup.
 
 ## Security and lifecycle
 

@@ -7,6 +7,8 @@ it('uses manual setup without an approved listing on a self-hosted deployment', 
 });
 it('uses the production plugin only on Adport Cloud unless an approved listing is configured', () => {
   expect(approvedAssistantListings({ baseUrl: 'https://app.adport.dev/' }).chatgpt).toBe('https://chatgpt.com/plugins/plugin_asdk_app_6ac8e34c80f88191ab5020c82b00e652');
+  expect(approvedAssistantListings({ baseUrl: 'https://app.adport.dev/' }).claude).toBe('https://claude.ai/plugins/id/99f7efba-b360-4b90-828f-f66eea23771b%40anthropic-plugin-directory');
+  expect(approvedAssistantListings({ baseUrl: 'https://app.adport.dev', claude: 'https://claude.ai/plugins/custom' }).claude).toBe('https://claude.ai/plugins/custom');
   expect(approvedAssistantListings({ baseUrl: 'https://app.adport.dev.example.com' })).toEqual({});
   expect(approvedAssistantListings({ baseUrl: 'https://app.adport.dev', chatgpt: 'https://chatgpt.com/plugins/override' }).chatgpt).toBe('https://chatgpt.com/plugins/override');
 });

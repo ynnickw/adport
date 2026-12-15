@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { AGENT_SETUPS, AgentIdentityLogo, cursorInstallUrl } from '@/app/dashboard/agents/agent-setup-guide';
 import { CopyButton } from '../ui/copy-button';
 import type { AssistantConnectionStatus } from '@/lib/assistants/assistant-connection';
+import { CLAUDE_PLUGIN_URL } from '@/lib/assistants/agent-setups.mjs';
 import type { AssistantListings } from '@/lib/assistants/assistant-listings';
 import { Button } from '../ui/controls';
 import { Notice } from '../ui/feedback';
@@ -101,7 +102,7 @@ export function AssistantConnect({ baseUrl, projectName, initialAgent = 'chatgpt
           {status.existingConnection.coversProject ? ' for this project.' : ' in another project. Include this project when you authorize to use it here.'}</p> : null}
         <h3>Connect {label}</h3>
         <p>{listing ? `Add Adport in ${selected.name}, then sign in and choose which workspaces to share.` : manualInstruction}</p>
-        {listing ? <a className="button" href={listing} target="_blank" rel="noreferrer" aria-label={`Add Adport from the official ${selected.name} connector`}>Add to {selected.name} <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a>
+        {listing ? <a className="button" href={listing} target="_blank" rel="noreferrer" aria-label={`Add Adport to ${selected.name}`}>Add to {selected.name} <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a>
           : selected.id === 'cursor' ? <a className="button" href={cursorInstallUrl(baseUrl)}>Add to Cursor <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a>
           : <><div className="assistant-code"><span>{terminal ? 'Terminal' : 'Server URL'}</span><pre><code>{command}</code></pre><CopyButton key={selected.id} value={command} label={terminal ? 'Copy command' : 'Copy URL'} /></div>
             {selected.open ? <a className="button" href={selected.open.href} target="_blank" rel="noreferrer">{selected.open.label} <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a> : null}</>}
@@ -115,7 +116,7 @@ export function AssistantConnect({ baseUrl, projectName, initialAgent = 'chatgpt
       {error ? <Notice tone="error">{error}</Notice> : null}
       <div className="setup-connect-footer">
         <span className={`status ${status.verified ? 'success' : 'neutral'}`} role="status">{statusLabel}</span>
-        <a className="setup-connect-help" href={selected.docsUrl} target="_blank" rel="noreferrer">Connection guide <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a>
+        <a className="setup-connect-help" href={listing === CLAUDE_PLUGIN_URL ? 'https://support.claude.com/en/articles/13837440-use-plugins-in-claude' : selected.docsUrl} target="_blank" rel="noreferrer">Connection guide <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a>
       </div>
     </div>
   </section>;

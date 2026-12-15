@@ -1,6 +1,7 @@
 // Shared by the Cloud dashboard, onboarding, and generated public setup guides.
 export const ADPORT_CLOUD_URL = 'https://app.adport.dev';
 export const CHATGPT_PLUGIN_URL = 'https://chatgpt.com/plugins/plugin_asdk_app_6ac8e34c80f88191ab5020c82b00e652';
+export const CLAUDE_PLUGIN_URL = 'https://claude.ai/plugins/id/99f7efba-b360-4b90-828f-f66eea23771b%40anthropic-plugin-directory';
 
 export const AGENT_SETUPS = [
   {
