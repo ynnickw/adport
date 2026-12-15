@@ -21,3 +21,21 @@ test('Codex and Claude share the hosted endpoint and approval rules', () => {
     assert.equal(readFileSync(new URL(file, claude), 'utf8'), readFileSync(new URL(file, codex), 'utf8'));
   }
 });
+
+test('Cursor and Antigravity use the registered remote and the shared approval guidance', () => {
+  const root = new URL('../../', import.meta.url);
+  const read = path => readFileSync(new URL(path, root), 'utf8');
+  const json = path => JSON.parse(read(path));
+  const [remote] = json('server.json').remotes;
+  assert.equal(remote.url, 'https://app.adport.dev/mcp');
+  const cursor = json('.cursor-plugin/plugin.json');
+  const agy = json('plugins/antigravity/plugin.json');
+  assert.deepEqual(json(cursor.mcpServers), { mcpServers: { adport: { url: remote.url } } });
+  assert.deepEqual(json('plugins/antigravity/mcp_config.json'), { mcpServers: { adport: { serverUrl: remote.url } } });
+  assert.equal(read('plugins/antigravity/skills/adport/SKILL.md'), read(cursor.skills + '/adport/SKILL.md'));
+  assert.equal(cursor.skills, 'plugins/adport/skills');
+  for (const path of [cursor.logo, 'plugins/antigravity/' + agy.logo]) {
+    assert.match(read(path), /<svg/);
+    assert.doesNotMatch(read(path), /<script|<foreignObject|href=/i);
+  }
+});

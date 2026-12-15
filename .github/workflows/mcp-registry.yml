@@ -1,0 +1,64 @@
+name: Publish latest stable MCP Registry entry
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: adport-mcp-registry
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Resolve the latest published stable release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ steps.release.outputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify source, npm release and hosted endpoint
+        id: check
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          version=${TAG#v}
+          jq -e --arg version "$version" '
+            .version == $version and .name == "io.github.ynnickw/adport" and
+            .repository.url == "https://github.com/ynnickw/adport" and
+            .remotes == [{"type":"streamable-http","url":"https://app.adport.dev/mcp"}]
+          ' server.json
+          curl -fsS --retry 3 'https://registry.npmjs.org/@adport%2fmcp/latest' |
+            jq -e --arg version "$version" '.version == $version'
+          url="https://registry.modelcontextprotocol.io/v0.1/servers/io.github.ynnickw%2Fadport/versions/$version"
+          status=$(curl -sS --retry 3 -o "$RUNNER_TEMP/entry.json" -w '%{http_code}' "$url")
+          case "$status" in
+            200)
+              jq -e --slurpfile local server.json '.server | .version == $local[0].version and .remotes == $local[0].remotes' "$RUNNER_TEMP/entry.json"
+              echo "Already published $version" ;;
+            404) echo "publish=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "Registry lookup failed with HTTP $status"; exit 1 ;;
+          esac
+      - name: Publish with GitHub OIDC
+        if: steps.check.outputs.publish == 'true'
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 -o publisher.tar.gz https://github.com/modelcontextprotocol/registry/releases/download/v1.8.1/mcp-publisher_linux_amd64.tar.gz
+          echo 'a06c9096dcb9727c13555b6be26c7effa707b01f06a4c561ba7a3635443cf2cc  publisher.tar.gz' | sha256sum -c -
+          tar -xzf publisher.tar.gz mcp-publisher
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish "$GITHUB_WORKSPACE/server.json"
