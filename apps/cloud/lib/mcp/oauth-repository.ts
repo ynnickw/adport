@@ -5,6 +5,7 @@ import type { AgentProject } from '@adport/core';
 import { db } from '@/lib/db';
 import { digestState } from '@/lib/crypto';
 import {
+  OAuthGrantError,
   type AuthorizationRequest,
   type McpOAuthClient,
   type McpOAuthScope,
@@ -233,7 +234,7 @@ async function issueTokenPair(
           where grant_row.id = ${input.organizationGrantId} and grant_row.user_id = ${input.userId}
             and grant_row.client_id = ${input.clientId} and grant_row.resource = ${input.resource}
             and project.organization_group_id = any(grant_row.organization_group_ids))) limit 1`;
-  if (!access.length) throw new Error('Project access has been revoked.');
+  if (!access.length) throw new OAuthGrantError('Project access has been revoked.');
   const now = Math.floor(Date.now() / 1000);
   const tokenId = randomUUID();
   const refreshToken = `adp_refresh_${randomBytes(40).toString('base64url')}`;
@@ -306,11 +307,11 @@ export async function exchangeMcpAuthorizationCode(input: {
       for update
     `;
     const code = rows[0];
-    if (!code || code.consumedAt || code.expiresAt.getTime() <= Date.now()) throw new Error('Authorization code is invalid, expired, or already used.');
+    if (!code || code.consumedAt || code.expiresAt.getTime() <= Date.now()) throw new OAuthGrantError('Authorization code is invalid, expired, or already used.');
     if (code.clientId !== input.clientId || code.redirectUri !== input.redirectUri || code.resource !== input.resource) {
-      throw new Error('Authorization code was not issued for this client, redirect URI, and resource.');
+      throw new OAuthGrantError('Authorization code was not issued for this client, redirect URI, and resource.');
     }
-    if (pkceChallenge(input.codeVerifier) !== code.codeChallenge) throw new Error('PKCE verification failed.');
+    if (pkceChallenge(input.codeVerifier) !== code.codeChallenge) throw new OAuthGrantError('PKCE verification failed.');
     await sql`
       update private.mcp_oauth_authorization_codes set consumed_at = now()
       where code_hash = ${code.codeHash} and consumed_at is null
@@ -361,13 +362,14 @@ export async function exchangeMcpRefreshToken(input: {
       && refresh.consumedAt.getTime() > Date.now() - REFRESH_TOKEN_REUSE_GRACE_SECONDS * 1000);
     if (!refresh || (refresh.consumedAt && !reusedRotatedToken)
       || refresh.revokedAt || refresh.expiresAt.getTime() <= Date.now()) {
-      throw new Error('Refresh token is invalid, expired, revoked, or already rotated.');
+      throw new OAuthGrantError('Refresh token is invalid, expired, revoked, or already rotated.',
+        !refresh ? 'unknown' : refresh.revokedAt ? 'revoked' : refresh.expiresAt.getTime() <= Date.now() ? 'expired' : 'rotated');
     }
     if (refresh.clientId !== input.clientId || refresh.resource !== input.resource) {
-      throw new Error('Refresh token was not issued for this client and resource.');
+      throw new OAuthGrantError('Refresh token was not issued for this client and resource.');
     }
     const scopes = input.scopes ? parseScopes(input.scopes, []) : refresh.scopes;
-    if (scopes.some((scope) => !refresh.scopes.includes(scope))) throw new Error('Requested scope exceeds the original grant.');
+    if (scopes.some((scope) => !refresh.scopes.includes(scope))) throw new OAuthGrantError('Requested scope exceeds the original grant.');
     if (!refresh.consumedAt) {
       await sql`
         update private.mcp_oauth_refresh_tokens set consumed_at = now()
@@ -440,17 +442,19 @@ export async function authenticateMcpOAuthAccessToken(token: string): Promise<Te
 }
 
 export async function revokeMcpOAuthToken(clientId: string, token: string): Promise<void> {
+  let claims;
   try {
-    const claims = verifyAccessTokenSignature(token);
-    if (claims.client_id === clientId) {
-      await db()`
-        update private.mcp_oauth_access_tokens set revoked_at = coalesce(revoked_at, now())
-        where token_id = ${claims.jti} and client_id = ${clientId}
-      `;
-      return;
-    }
+    claims = verifyAccessTokenSignature(token);
   } catch {
-    // The value may be a refresh token; revocation is deliberately idempotent.
+    // The value may be an opaque refresh token.
+  }
+  if (claims) {
+    if (claims.client_id !== clientId) return;
+    await db()`
+      update private.mcp_oauth_access_tokens set revoked_at = coalesce(revoked_at, now())
+      where token_id = ${claims.jti} and client_id = ${clientId}
+    `;
+    return;
   }
   await db()`
     update private.mcp_oauth_refresh_tokens set revoked_at = coalesce(revoked_at, now())

@@ -8,7 +8,7 @@ vi.mock('@/lib/repository', () => {
     getOrganizationPolicy: async () => DEFAULT_POLICY,
     listOrganizationAdAccounts: async () => [{ provider: 'microsoft', accountId: '777', name: 'Selected', enabled: true }],
     loadEnabledAccountIds: async () => ({ microsoft: new Set(['777']) }),
-    loadProviderCredentials: async () => ({ microsoft: { refreshToken: 'not-a-real-token' } }),
+    loadProviderCredentials: async () => ({ microsoft: { connectionId: 'fixture', refreshToken: 'not-a-real-token' } }),
     PostgresAuditStore: class {}, PostgresPendingStore: class {}, PostgresFindingsStore: class {},
   };
   return { ...repository, loadProviderRuntimeState: async () => ({

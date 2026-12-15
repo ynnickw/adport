@@ -1,9 +1,10 @@
+import { transientDatabaseCode } from '@/lib/database-errors';
 import {
   exchangeMcpAuthorizationCode,
   exchangeMcpRefreshToken,
   getMcpOAuthClient,
 } from '@/lib/mcp/oauth-repository';
-import { oauthError, validateRedirectUri, validateResource, verifyAccessTokenSignature } from '@/lib/mcp/oauth';
+import { OAuthGrantError, oauthError, validateRedirectUri, validateResource, verifyAccessTokenSignature } from '@/lib/mcp/oauth';
 import { captureProductEvent } from '@/lib/product-analytics/product-analytics';
 
 function tokenResponse(pair: Awaited<ReturnType<typeof exchangeMcpAuthorizationCode>>) {
@@ -27,17 +28,17 @@ export async function POST(request: Request) {
   } catch {
     return oauthError('invalid_request', 'Token requests must use form encoding.');
   }
-  const clientId = String(form.get('client_id') ?? '');
-  const client = clientId ? await getMcpOAuthClient(clientId) : undefined;
-  if (!client) return oauthError('invalid_client', 'Unknown client_id.', 401);
+  const grantType = String(form.get('grant_type') ?? '');
   try {
+    const clientId = String(form.get('client_id') ?? '');
+    const client = clientId ? await getMcpOAuthClient(clientId) : undefined;
+    if (!client) return oauthError('invalid_client', 'Unknown client_id.', 401);
     const resource = validateResource(String(form.get('resource') ?? ''));
-    const grantType = String(form.get('grant_type') ?? '');
     if (grantType === 'authorization_code') {
       const code = String(form.get('code') ?? '');
       const codeVerifier = String(form.get('code_verifier') ?? '');
       const redirectUri = validateRedirectUri(String(form.get('redirect_uri') ?? ''));
-      if (!code || !codeVerifier) throw new Error('code and code_verifier are required.');
+      if (!code || !codeVerifier) throw new OAuthGrantError('code and code_verifier are required.');
       const pair = await exchangeMcpAuthorizationCode({ clientId, code, codeVerifier, redirectUri, resource });
       try {
         const claims = verifyAccessTokenSignature(pair.accessToken);
@@ -50,7 +51,7 @@ export async function POST(request: Request) {
     }
     if (grantType === 'refresh_token') {
       const refreshToken = String(form.get('refresh_token') ?? '');
-      if (!refreshToken) throw new Error('refresh_token is required.');
+      if (!refreshToken) throw new OAuthGrantError('refresh_token is required.');
       const pair = await exchangeMcpRefreshToken({
         clientId,
         refreshToken,
@@ -62,10 +63,14 @@ export async function POST(request: Request) {
     }
     return oauthError('unsupported_grant_type', 'Supported grant types are authorization_code and refresh_token.');
   } catch (error) {
+    const code = transientDatabaseCode(error);
+    const grant = error instanceof OAuthGrantError;
     oauthDiagnostic('token_exchange_rejected', {
-      grantType: String(form.get('grant_type') ?? 'unknown'),
-      reason: error instanceof Error ? error.message : 'The grant is invalid.',
+      grantType: ['authorization_code', 'refresh_token'].includes(grantType) ? grantType : 'unknown',
+      reason: grant ? error.reason : code ?? 'internal_error',
     });
-    return oauthError('invalid_grant', error instanceof Error ? error.message : 'The grant is invalid.');
+    if (grant) return oauthError('invalid_grant', error.message);
+    return code ? oauthError('temporarily_unavailable', 'Token service temporarily unavailable.', 503)
+      : oauthError('server_error', 'Token exchange could not complete.', 500);
   }
 }

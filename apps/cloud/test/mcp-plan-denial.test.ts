@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { HttpError } from '@/lib/http';
 import type { TenantPrincipal } from '@/lib/types';
 
 const mocks = vi.hoisted(() => ({
@@ -61,7 +62,7 @@ describe('hosted MCP entitlement explanation', () => {
   });
 
   it('does not let an unauthenticated UI resource request reach either server', async () => {
-    mocks.principal.mockRejectedValueOnce(new Error('Unauthorized'));
+    mocks.principal.mockRejectedValueOnce(new HttpError('Unauthorized', 401));
     const response = await POST(new Request('https://app.adport.test/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'resources/read', params: { uri: 'ui://adport/insight-card-v3.html' } }) }));
     expect(response.status).toBe(401); expect(response.headers.get('www-authenticate')).toContain('resource_metadata=');
     expect(mocks.runtime).not.toHaveBeenCalled(); expect(mocks.uiServer).not.toHaveBeenCalled(); expect(mocks.server).not.toHaveBeenCalled();
@@ -124,4 +125,12 @@ describe('hosted MCP entitlement explanation', () => {
   it('does not invent a plan limit when entitlement information is absent', async () => {
     expect((await serverOptions({ ...freePrincipal, entitlement: undefined })).scopeDenials).toBeUndefined();
   });
+});
+
+it('does not prompt for reauthorization or disclose infrastructure failures', async () => {
+  mocks.principal.mockRejectedValueOnce(Object.assign(new Error('private connection details'), { code: 'QUEUE_TIMEOUT' }));
+  const response = await POST(new Request('https://app.adport.test/mcp', { method: 'POST' }));
+  expect(response.status).toBe(503);
+  expect(response.headers.has('www-authenticate')).toBe(false);
+  expect(await response.text()).not.toContain('private connection details');
 });

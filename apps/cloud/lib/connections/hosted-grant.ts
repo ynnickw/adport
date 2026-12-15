@@ -1,9 +1,10 @@
 import 'server-only';
+import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { db } from '@/lib/db';
 import { decryptSecret, encryptSecret } from '@/lib/crypto';
-import type { CloudProvider, HostedOAuthGrant, StoredProviderCredential } from '../types';
+import type { CloudProvider, HostedOAuthGrant, StoredMicrosoftCredential, StoredProviderCredential } from '../types';
 
 type TokenFetch = (url: string, init: { method: 'POST'; redirect: 'error'; signal: AbortSignal; headers: Record<string, string>; body: URLSearchParams }) => Promise<Pick<Response, 'ok' | 'json'>>;
 const tokenResponse = z.object({
@@ -27,6 +28,15 @@ export async function requestGrantTokens(url: string, body: URLSearchParams, sen
 
 type GrantTokens = Pick<HostedOAuthGrant, 'accessToken' | 'refreshToken' | 'expiresAt'>;
 
+// Existing Microsoft vault rows only have a refresh token. Derive the same
+// identity for concurrent readers until the first locked rotation persists it.
+export function microsoftGrant(stored: StoredMicrosoftCredential): HostedOAuthGrant {
+  return {
+    grantId: stored.grantId ?? createHash('sha256').update(stored.refreshToken).digest('hex'),
+    accessToken: stored.accessToken ?? '', expiresAt: stored.expiresAt ?? 0, refreshToken: stored.refreshToken,
+  };
+}
+
 /** Lock before contacting a rotating-token issuer. Concurrent Cloud workers reuse the first refresh. */
 export function hostedAccessToken(organizationId: string, provider: CloudProvider, initial: HostedOAuthGrant & { connectionId: string },
   refresh: (refreshToken: string) => Promise<GrantTokens>) {
@@ -40,9 +50,11 @@ export function hostedAccessToken(organizationId: string, provider: CloudProvide
         select ciphertext from private.provider_credentials
         where organization_id = ${organizationId} and provider = ${provider} and connection_id = ${initial.connectionId} for update`;
       if (!row) throw new Error('This connection was removed.');
-      const current = decryptSecret<StoredProviderCredential>(row.ciphertext, aad);
-      if (!('grantId' in current) || current.grantId !== initial.grantId) throw new Error('The provider grant changed. Retry with the current connection.');
-      if (usable(current)) return current;
+      const stored = decryptSecret<StoredProviderCredential>(row.ciphertext, aad);
+      const current = provider === 'microsoft' ? { ...stored, ...microsoftGrant(stored as StoredMicrosoftCredential) } : stored;
+      if (!('grantId' in current) || current.grantId !== initial.grantId || current.expiresAt === undefined || current.accessToken === undefined) throw new Error('The provider grant changed. Retry with the current connection.');
+      const grant = { accessToken: current.accessToken, refreshToken: current.refreshToken, expiresAt: current.expiresAt };
+      if (usable(grant)) return grant;
       const { accessToken, refreshToken, expiresAt } = await refresh(current.refreshToken);
       const updated = { ...current, accessToken, refreshToken, expiresAt };
       await sql`update private.provider_credentials set ciphertext = ${encryptSecret(updated, aad)}, updated_at = now()

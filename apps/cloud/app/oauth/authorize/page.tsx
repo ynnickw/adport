@@ -37,8 +37,11 @@ export default async function AuthorizePage({ searchParams }: {
   const supabase = await createClient();
   const { data } = await supabase.auth.getUser();
   if (!data.user) redirect(`/login?return_to=${encodeURIComponent(`/oauth/authorize?${params.toString()}`)}`);
-  const principal = await sessionPrincipal();
   const projects = await listProjectAccess(data.user.id);
+  if (!projects.length) {
+    return <AuthorizationError message="Sign in with the invited account and accept your Adport invitation before connecting." />;
+  }
+  const principal = await sessionPrincipal();
   const providers = await connectedCatalogProviders(projects.map(project => project.id));
   const credentialScopes = principal.grantedScopes ?? principal.scopes;
   const grantedScopes = authorization.scopes.filter((scope) => credentialScopes.includes(scope));

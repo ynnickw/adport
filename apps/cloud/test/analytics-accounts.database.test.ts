@@ -7,7 +7,7 @@ import { saveAccountSelection, stageAccountSelection } from '@/lib/connections/a
 import { applyOrganizationPlanLimits } from '@/lib/billing/billing';
 import { getOrganizationUsage } from '@/lib/billing/usage';
 import { createProject, listOrganizationProjects, organizationActiveAccounts } from '@/lib/organizations/workspaces';
-import { disconnectHostedConnection, hostedAccessToken } from '@/lib/connections/hosted-grant';
+import { disconnectHostedConnection, hostedAccessToken, microsoftGrant } from '@/lib/connections/hosted-grant';
 import { getOrganizationEntitlement } from '@/lib/billing/plans';
 import { listOrganizationAdAccounts, loadProviderCredential, setOrganizationAdAccountEnabled, syncDiscoveredAccounts, upsertProviderConnection } from '@/lib/repository';
 import type { TenantPrincipal } from '@/lib/types';
@@ -137,5 +137,24 @@ suite('analytics accounts do not consume advertising capacity', () => {
     expect(await loadProviderCredential(sibling, 'matomo')).toMatchObject({ grantId: replacement.grantId });
     expect(await disconnectHostedConnection(sibling, 'matomo', { ...replacement, connectionId })).toBe(false);
     expect(await loadProviderCredential(sibling, 'matomo')).toBeUndefined();
+  });
+
+  it('serializes Microsoft refresh across runtimes and refuses a replaced grant', async () => {
+    const legacy = { refreshToken: 'initial', clientId: 'fixture' };
+    const connect = (credential: typeof legacy) => upsertProviderConnection({ organizationId: sibling, userId, provider: 'microsoft', credential });
+    const connectionId = await connect(legacy);
+    let exchanges = 0;
+    const runtime = () => hostedAccessToken(sibling, 'microsoft', { ...microsoftGrant(legacy), connectionId }, async token => {
+      expect(token).toBe('initial');
+      exchanges++;
+      return { accessToken: 'new', refreshToken: 'rotated', expiresAt: Date.now() / 1000 + 3600 };
+    });
+    expect(await Promise.all([runtime()(), runtime()()])).toEqual(['new', 'new']);
+    expect(exchanges).toBe(1);
+    expect(await loadProviderCredential(sibling, 'microsoft')).toMatchObject({ refreshToken: 'rotated', clientId: 'fixture' });
+    const stale = runtime();
+    await connect({ ...legacy, refreshToken: 'replacement' });
+    await expect(stale()).rejects.toThrow(/grant changed/);
+    expect(exchanges).toBe(1);
   });
 });
