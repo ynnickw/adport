@@ -9,6 +9,9 @@ export function db() {
     max: 10,
     idle_timeout: 20,
     connect_timeout: 10,
+    queue_timeout: 10,
+    query_timeout: 30,
+    cancel_timeout: 5,
     prepare: false,
     // Type Date, boolean, Buffer and bigint parameters on the client, as
     // postgres 3 did. Version 4 leaves them to the server, which reads them as

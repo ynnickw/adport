@@ -1,3 +1,4 @@
+import { transientDatabaseCode } from '@/lib/database-errors';
 import { NextResponse } from 'next/server';
 import {
   EBAY_ACCOUNT_DELETION_TOPIC,
@@ -50,15 +51,19 @@ async function readBody(request: Request): Promise<string | undefined> {
  */
 export async function POST(request: Request): Promise<Response> {
   if (!env().EBAY_DELETION_VERIFICATION_TOKEN || !ebayNotificationApp()) return status(404);
-  const body = await readBody(request);
-  if (body === undefined) return status(413);
+  let stage = 'body';
   try {
+    const body = await readBody(request);
+    if (body === undefined) return status(413);
+    stage = 'verification';
     if (!await verifyEbayNotification(body, request.headers.get('x-ebay-signature'))) return status(412);
+    stage = 'parse';
     const notice = ebayDeletionNoticeSchema.safeParse(JSON.parse(body));
     if (!notice.success || notice.data.metadata.topic !== EBAY_ACCOUNT_DELETION_TOPIC || !notice.data.notification.data?.userId) {
       return status(204);
     }
     const { notificationId, data } = notice.data.notification;
+    stage = 'deletion';
     const removed = await deleteEbayUserConnections({ userId: data.userId!, notificationId });
     if (removed.connections || removed.pendingAuthorizations) {
       console.info(JSON.stringify({ level: 'info', message: 'eBay account deletion removed connections', ...removed }));
@@ -66,10 +71,11 @@ export async function POST(request: Request): Promise<Response> {
     return status(204);
   } catch (error) {
     // Not acknowledged: eBay redelivers the notice, so a transient failure cannot drop a deletion.
+    const code = transientDatabaseCode(error);
     console.error(JSON.stringify({
       level: 'error', message: 'eBay account deletion notice failed',
-      reason: error instanceof EbayNotificationUnavailableError ? error.message : 'internal error',
+      stage, reason: code ?? (error instanceof EbayNotificationUnavailableError ? error.message : 'internal error'),
     }));
-    return status(error instanceof EbayNotificationUnavailableError ? 503 : 500);
+    return status(code || error instanceof EbayNotificationUnavailableError ? 503 : 500);
   }
 }

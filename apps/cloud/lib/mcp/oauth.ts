@@ -3,6 +3,10 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { env } from '@/lib/env';
 
+export class OAuthGrantError extends Error {
+  constructor(message: string, readonly reason = 'invalid_grant') { super(message); }
+}
+
 export const MCP_OAUTH_SCOPES = ['tools:read', 'tools:write'] as const;
 export type McpOAuthScope = (typeof MCP_OAUTH_SCOPES)[number];
 
@@ -82,12 +86,12 @@ export function validateRedirectUri(value: string): string {
   try {
     url = new URL(value);
   } catch {
-    throw new Error('redirect_uri must be an absolute URL.');
+    throw new OAuthGrantError('redirect_uri must be an absolute URL.');
   }
-  if (url.hash || url.username || url.password) throw new Error('redirect_uri must not contain credentials or a fragment.');
+  if (url.hash || url.username || url.password) throw new OAuthGrantError('redirect_uri must not contain credentials or a fragment.');
   const loopback = url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]';
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) {
-    throw new Error('redirect_uri must use HTTPS or HTTP on a loopback host.');
+    throw new OAuthGrantError('redirect_uri must use HTTPS or HTTP on a loopback host.');
   }
   return url.toString();
 }
@@ -101,23 +105,23 @@ export function validateRedirectUris(values: string[]): string[] {
 export function parseScopes(value: string | null | undefined, fallback: readonly McpOAuthScope[] = MCP_OAUTH_SCOPES): McpOAuthScope[] {
   const requested = value?.trim() ? value.trim().split(/\s+/) : [...fallback];
   if (!requested.length || requested.some((scope) => !(MCP_OAUTH_SCOPES as readonly string[]).includes(scope))) {
-    throw new Error('scope contains an unsupported value.');
+    throw new OAuthGrantError('scope contains an unsupported value.');
   }
   return [...new Set(requested)] as McpOAuthScope[];
 }
 
 export function validateResource(value: string | null | undefined): string {
-  if (!value) throw new Error('resource is required.');
+  if (!value) throw new OAuthGrantError('resource is required.');
   let actual: URL;
   let expected: URL;
   try {
     actual = new URL(value);
     expected = new URL(mcpResourceUrl());
   } catch {
-    throw new Error('resource must be an absolute URL.');
+    throw new OAuthGrantError('resource must be an absolute URL.');
   }
   if (actual.hash || actual.search || actual.origin !== expected.origin || actual.pathname !== expected.pathname) {
-    throw new Error(`resource must identify ${expected.toString()}.`);
+    throw new OAuthGrantError(`resource must identify ${expected.toString()}.`);
   }
   return expected.toString();
 }
@@ -145,7 +149,7 @@ export function validateAuthorizationRequest(params: URLSearchParams, client: Mc
 }
 
 export function pkceChallenge(verifier: string): string {
-  if (!/^[A-Za-z0-9._~-]{43,128}$/.test(verifier)) throw new Error('code_verifier is invalid.');
+  if (!/^[A-Za-z0-9._~-]{43,128}$/.test(verifier)) throw new OAuthGrantError('code_verifier is invalid.');
   return createHash('sha256').update(verifier).digest('base64url');
 }
 

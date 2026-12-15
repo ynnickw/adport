@@ -243,3 +243,14 @@ describe('eBay account deletion notices', () => {
     expect((await post(body, signatureHeader(body))).status).toBe(404);
   });
 });
+
+it('returns a retryable response for a verified callback when the database stalls', async () => {
+  ebay();
+  const body = notice();
+  state.credentials.push({ digest: ebayUserDigest(USER_ID), connectionId: 'c', organizationId: 'o' });
+  repository.removeProviderConnection.mockRejectedValueOnce(Object.assign(new Error('private'), { code: 'QUERY_TIMEOUT' }));
+  const response = await post(body, signatureHeader(body));
+  expect(response.status).toBe(503);
+  expect(await response.text()).toBe('');
+  expect(repository.recordAudit).not.toHaveBeenCalled();
+});

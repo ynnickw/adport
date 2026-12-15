@@ -53,7 +53,7 @@ export interface StoredTikTokCredential {
   sandbox?: boolean;
 }
 
-export interface StoredMicrosoftCredential {
+export interface StoredMicrosoftCredential extends Partial<HostedOAuthGrant> {
   refreshToken: string;
   developerToken?: string;
   clientId?: string;

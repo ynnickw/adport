@@ -1,4 +1,5 @@
 import 'server-only';
+import { randomUUID } from 'node:crypto';
 import { GA4_SCOPES, GSC_SCOPES, GTM_SCOPES } from '@adport/core';
 import { createClientSecret, type AppleCredentials } from '@adport/provider-apple';
 import { DEFAULT_GRAPH_VERSION } from '@adport/provider-meta';
@@ -316,7 +317,7 @@ const microsoft: OAuthAdapter<'microsoft'> = {
     });
     const body = (await response.json().catch(() => ({}))) as { refresh_token?: string; error?: string };
     if (!response.ok || !body.refresh_token) throw providerMessage('Microsoft', 'token exchange', body.error);
-    return { refreshToken: body.refresh_token };
+    return { refreshToken: body.refresh_token, grantId: randomUUID() };
   },
   // The identity platform exposes no app-initiated refresh-token revocation; the
   // user removes Adport under their Microsoft account's app permissions.

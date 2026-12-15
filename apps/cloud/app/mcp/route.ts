@@ -1,3 +1,4 @@
+import { transientDatabaseCode } from '@/lib/database-errors';
 import { createMcpServer, createMcpUiServer, ADPORT_UI_RESOURCE_DOMAINS } from '@adport/mcp';
 import { apiPrincipal } from '@/lib/auth/principal';
 import { createTenantRuntime } from '@/lib/runtime/runtime';
@@ -70,8 +71,11 @@ async function handle(request: Request): Promise<Response> {
     if (uiOnly) recordMcpUiResponse(discoveryMethod, response.status);
     return response;
   } catch (error) {
-    const status = error instanceof HttpError ? error.status : 401;
-    const message = error instanceof Error ? error.message : 'Unauthorized';
+    const code = transientDatabaseCode(error);
+    const status = error instanceof HttpError ? error.status : code ? 503 : 500;
+    const message = error instanceof HttpError && status < 500 ? error.message
+      : 'Adport could not confirm the request outcome. Check any submitted changes before retrying.';
+    if (status >= 500) console.error(JSON.stringify({ area: 'mcp', status, reason: code ?? 'internal_error' }));
     const headers = new Headers({ 'cache-control': 'no-store' });
     if (status === 401) {
       headers.set('www-authenticate', `Bearer resource_metadata="${protectedResourceMetadataUrl()}", scope="tools:read tools:write"`);
