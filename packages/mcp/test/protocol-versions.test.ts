@@ -7,7 +7,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { describe, expect, it } from 'vitest';
-import { createMcpServer, createMcpUiServer } from '../src/index.js';
+import { ADPORT_UI_RESOURCE_URIS, createMcpServer, createMcpUiServer } from '../src/index.js';
 import { ADPORT_SUMMARY_UI_URI, ADPORT_UI_URI } from '../src/ui/index.js';
 
 describe('official MCP HTTP protocol entries', () => {
@@ -19,8 +19,11 @@ describe('official MCP HTTP protocol entries', () => {
       const resource = (await client.readResource({ uri: ADPORT_UI_URI })).contents[0]!;
       expect(resource).toMatchObject({ mimeType: 'text/html;profile=mcp-app', _meta: { ui: { domain: 'fixture.claudemcpcontent.com' } } });
       if (!('text' in resource)) throw new Error('The UI resource must contain HTML text.');
-      for (const uri of ['ui://adport/insight-card-v46.html', 'ui://adport/insight-card-v45.html', 'ui://adport/insight-card-v44.html', 'ui://adport/insight-card-v43.html', 'ui://adport/insight-card-v42.html', 'ui://adport/insight-card-v41.html', 'ui://adport/insight-card-v40.html', 'ui://adport/insight-card-v36.html', 'ui://adport/summary-card-v46.html', 'ui://adport/summary-card-v45.html', 'ui://adport/summary-card-v44.html', 'ui://adport/summary-card-v43.html', 'ui://adport/summary-card-v42.html', 'ui://adport/summary-card-v41.html', 'ui://adport/summary-card-v40.html', 'ui://adport/summary-card-v36.html']) {
+      for (const uri of ADPORT_UI_RESOURCE_URIS) {
         expect((await client.readResource({ uri })).contents[0]).toMatchObject({ mimeType: resource.mimeType, text: resource.text });
+      }
+      for (const uri of ['ui://adport/summary-card-v31.html', 'ui://adport/insight-card-v1.html', 'ui://adport/insight-card-v999.html']) {
+        await expect(client.readResource({ uri })).rejects.toThrow(/Resource not found/);
       }
       expect(resource._meta).not.toHaveProperty('openai/widgetDomain');
       await expect(client.callTool({ name: 'mock_set_campaign_status', arguments: { account_id: 'mock-1', campaign_id: 'c1', status: 'PAUSED' } })).rejects.toThrow();
@@ -59,7 +62,10 @@ describe('official MCP HTTP protocol entries', () => {
       const resource = await client.readResource({ uri: ADPORT_UI_URI });
       expect(resource.contents[0]).toMatchObject({ mimeType: 'text/html;profile=mcp-app' });
       expect(resource.contents[0]).toHaveProperty('text');
-      expect((await client.listResources()).resources.map(value => value.uri)).toEqual([ADPORT_UI_URI, 'ui://adport/insight-card-v46.html', 'ui://adport/insight-card-v45.html', 'ui://adport/insight-card-v44.html', 'ui://adport/insight-card-v43.html', 'ui://adport/insight-card-v42.html', 'ui://adport/insight-card-v41.html', 'ui://adport/insight-card-v40.html', 'ui://adport/insight-card-v39.html', 'ui://adport/insight-card-v38.html', 'ui://adport/insight-card-v37.html', 'ui://adport/insight-card-v36.html', 'ui://adport/insight-card-v35.html', 'ui://adport/insight-card-v34.html', 'ui://adport/insight-card-v33.html', 'ui://adport/insight-card-v32.html', 'ui://adport/insight-card-v31.html', 'ui://adport/insight-card-v30.html', 'ui://adport/insight-card-v29.html', 'ui://adport/insight-card-v28.html', 'ui://adport/insight-card-v27.html', 'ui://adport/insight-card-v26.html', 'ui://adport/insight-card-v25.html', 'ui://adport/insight-card-v24.html', 'ui://adport/insight-card-v23.html', 'ui://adport/insight-card-v22.html', 'ui://adport/insight-card-v21.html', 'ui://adport/insight-card-v20.html', 'ui://adport/insight-card-v19.html', 'ui://adport/insight-card-v18.html', 'ui://adport/insight-card-v17.html', 'ui://adport/insight-card-v16.html', 'ui://adport/insight-card-v15.html', 'ui://adport/insight-card-v14.html', 'ui://adport/insight-card-v13.html', 'ui://adport/insight-card-v12.html', 'ui://adport/insight-card-v11.html', 'ui://adport/insight-card-v10.html', 'ui://adport/insight-card-v9.html', 'ui://adport/insight-card-v8.html', 'ui://adport/insight-card-v7.html', 'ui://adport/insight-card-v6.html', 'ui://adport/insight-card-v5.html', 'ui://adport/insight-card-v4.html', 'ui://adport/insight-card-v3.html', 'ui://adport/insight-card-v2.html', ADPORT_SUMMARY_UI_URI, 'ui://adport/summary-card-v46.html', 'ui://adport/summary-card-v45.html', 'ui://adport/summary-card-v44.html', 'ui://adport/summary-card-v43.html', 'ui://adport/summary-card-v42.html', 'ui://adport/summary-card-v41.html', 'ui://adport/summary-card-v40.html', 'ui://adport/summary-card-v39.html', 'ui://adport/summary-card-v38.html', 'ui://adport/summary-card-v37.html', 'ui://adport/summary-card-v36.html', 'ui://adport/summary-card-v35.html', 'ui://adport/summary-card-v34.html', 'ui://adport/summary-card-v33.html', 'ui://adport/summary-card-v32.html', 'ui://adport/summary-card-v30.html']);
+      expect((await client.listResources()).resources.map(value => value.uri).sort()).toEqual([
+        ADPORT_UI_URI, ADPORT_SUMMARY_UI_URI, 'ui://adport/summary-card-v30.html',
+        'ui://adport/insight-card-v34.html', 'ui://adport/insight-card-v36.html',
+      ].sort());
       for (const uri of [ADPORT_SUMMARY_UI_URI, 'ui://adport/summary-card-v46.html', 'ui://adport/summary-card-v45.html', 'ui://adport/summary-card-v44.html', 'ui://adport/summary-card-v43.html', 'ui://adport/summary-card-v42.html', 'ui://adport/summary-card-v41.html', 'ui://adport/summary-card-v40.html', 'ui://adport/summary-card-v39.html', 'ui://adport/summary-card-v38.html', 'ui://adport/summary-card-v37.html', 'ui://adport/summary-card-v36.html', 'ui://adport/summary-card-v35.html', 'ui://adport/summary-card-v34.html', 'ui://adport/summary-card-v33.html', 'ui://adport/summary-card-v32.html']) {
         const summary = await client.readResource({ uri });
         expect(summary.contents[0]).toMatchObject({
@@ -67,7 +73,9 @@ describe('official MCP HTTP protocol entries', () => {
           _meta: { ui: { csp: { connectDomains: [], resourceDomains: ['https://app.adport.dev'] } } },
         });
       }
-      expect((await client.listResourceTemplates()).resourceTemplates).toEqual([]);
+      expect((await client.listResourceTemplates()).resourceTemplates.map(template => template.uriTemplate)).toEqual([
+        'ui://adport/insight-card-v{version}.html', 'ui://adport/summary-card-v{version}.html',
+      ]);
       const input = { account_id: 'mock-1', campaign_id: 'c1', status: 'PAUSED' };
       const preview = await client.callTool({ name: 'mock_set_campaign_status', arguments: input });
       expect(preview.isError).not.toBe(true);
