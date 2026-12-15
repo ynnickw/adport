@@ -37,10 +37,11 @@ describe('unscoped and read-only creative previews', () => {
     } finally { dom.window.close(); }
   });
 
-  it.each(['google', 'meta', 'tiktok', 'apple', 'microsoft', 'reddit', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x'])('keeps %s previews branded and view-only', provider => {
+  it.each(['google', 'meta', 'tiktok', 'apple', 'microsoft', 'reddit', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x'])('keeps %s provider marks and view-only controls', provider => {
     const { dom, document } = widget({ creatives: [{ ...creative, provider }] });
     try {
-      expect(document.querySelector('.brand')?.textContent).toBe('adport.');
+      expect(document.querySelector('.brand')).toBeNull();
+      expect(document.querySelector('h2')?.textContent).toBe('Ad previews');
       expect(document.querySelector('.creative-heading svg')).not.toBeNull();
       expect(document.querySelector('.creative-status')?.textContent).toBe('ACTIVE');
       expect(document.querySelector('button,form,input,textarea,select')).toBeNull();

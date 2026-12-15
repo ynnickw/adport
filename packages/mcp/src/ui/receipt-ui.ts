@@ -1,10 +1,11 @@
 export const RECEIPT_UI_STYLES = String.raw`
     .receipt { margin:12px 0; min-width:0 }
     .receipt-state { margin:0 0 8px; font-size:12px; font-weight:600 }
-    .receipt-counts { display:flex; flex-wrap:wrap; gap:14px; margin:8px 0 }
+    .receipt-counts { display:flex; flex-wrap:wrap; gap:32px; margin:8px 0 }
     .receipt-counts div { display:grid; gap:3px }
     .receipt-counts dt { color:var(--muted); font-size:11px }
-    .receipt-counts dd { margin:0; font-size:15px; font-variant-numeric:tabular-nums }
+    .receipt-counts dd { margin:0; font-size:18px; font-weight:600; font-variant-numeric:tabular-nums }
+    .receipt-counts .failed { color:var(--red) }
     .receipt-progress { display:block; width:100%; height:5px; margin:10px 0; accent-color:var(--orange) }
     .receipt-items { display:grid; max-height:240px; overflow:auto; scrollbar-width:thin }
     .receipt-item { display:flex; align-items:baseline; justify-content:space-between; gap:12px; padding:8px 0; border-top:1px solid var(--line); font-size:11px; overflow-wrap:anywhere }
@@ -39,13 +40,16 @@ export const RECEIPT_UI_SCRIPT = String.raw`
       return {counts,items,state,native,percent,pending:pending&&!failed&&!partial,complete,exists:counts.some(item=>item.label!=='Total') || items.length>0 || pending || failed || partial || complete || /^(UNKNOWN|REQUEST_STATUS_UNKNOWN)$/i.test(native)&&typeof detail.request_id==='string'};
     }
     function receiptMarkup(input,showState=true) {
-      const receipt=receiptInfo(input);if(!receipt.exists)return '';
+      return receiptBody(receiptInfo(input),showState,showState);
+    }
+    function receiptBody(receipt,showState,showPending) {
+      if(!receipt.exists)return '';
       const total=receipt.counts.find(item=>item.label==='Total')?.value,processed=receipt.counts.find(item=>item.label==='Processed')?.value;
       const progress=typeof total==='number'&&total>0&&typeof processed==='number'&&processed<=total?'<progress class="receipt-progress" max="'+total+'" value="'+processed+'" aria-label="Reported processed items"></progress>':typeof receipt.percent==='number'?'<p class="operation-note">'+receipt.percent+'% processed</p><progress class="receipt-progress" max="100" value="'+receipt.percent+'" aria-label="Provider-reported progress"></progress>':'';
-      return '<section class="receipt" aria-label="Operation receipt">'+(showState&&receipt.state?'<p class="receipt-state" role="status">'+esc(receipt.state)+'</p>':'')+(receipt.counts.length?'<dl class="receipt-counts">'+receipt.counts.map(item=>'<div><dt>'+esc(item.label)+'</dt><dd>'+esc(item.value)+'</dd></div>').join('')+'</dl>':'')+progress+(showState&&receipt.pending?'<p class="operation-note">Accepted work is not confirmed as processed.</p>':'')+(receipt.items.length?'<div class="receipt-items" role="region" aria-label="Individual results" tabindex="0">'+receipt.items.map(item=>'<div class="receipt-item"><div>'+esc(item.label)+(item.message?'<p>'+esc(item.message)+'</p>':'')+'</div><span>'+esc(item.status)+'</span></div>').join('')+'</div>':'')+'</section>';
+      return '<section class="receipt" aria-label="Operation receipt">'+(showState&&receipt.state?'<p class="receipt-state" role="status">'+esc(receipt.state)+'</p>':'')+(receipt.counts.length?'<dl class="receipt-counts">'+receipt.counts.map(item=>'<div><dt>'+esc(item.label)+'</dt><dd'+(item.label==='Failed'&&item.value>0?' class="failed"':'')+'>'+esc(item.value)+'</dd></div>').join('')+'</dl>':'')+progress+(showPending&&receipt.pending?'<p class="operation-note">Accepted work is not confirmed as processed.</p>':'')+(receipt.items.length?'<div class="receipt-items" role="region" aria-label="Individual results" tabindex="0">'+receipt.items.map(item=>'<div class="receipt-item"><div>'+esc(item.label)+(item.message?'<p>'+esc(item.message)+'</p>':'')+'</div><span>'+esc(item.status)+'</span></div>').join('')+'</div>':'')+'</section>';
     }
     function renderReceipt(data,meta) {
-      const value=data.value ?? data.data ?? data;
-      app.innerHTML=chrome(operationHeader(human(String(meta.tool||'Processing status').replace(/^[a-z]+_/,'').replaceAll('_',' ')),meta.accountId,meta.provider)+notices({...data,errors:arr(data.errors).filter(item=>typeof item==='string'||typeof item?.message==='string'),warnings:arr(data.warnings).filter(item=>typeof item==='string'||typeof item?.message==='string')})+(receiptMarkup(value)||'<p class="operation-note">No processing outcome was reported.</p>')+'<details><summary>Details</summary><pre>'+esc(JSON.stringify(value,null,2))+'</pre></details>','');
+      const value=data.value ?? data.data ?? data, receipt=receiptInfo(value);
+      app.innerHTML=chrome(operationHeader(human(String(meta.tool||'Processing status').replace(/^[a-z]+_/,'').replaceAll('_',' ')),meta.accountId,meta.provider)+notices({...data,errors:arr(data.errors).filter(item=>typeof item==='string'||typeof item?.message==='string'),warnings:arr(data.warnings).filter(item=>typeof item==='string'||typeof item?.message==='string')})+(receiptBody(receipt,false,true)||'<p class="operation-note">No processing outcome was reported.</p>')+'<details><summary>Details</summary><pre>'+esc(JSON.stringify(value,null,2))+'</pre></details>',receipt.exists ? receipt.state : undefined,undefined,true);
     }
 `;

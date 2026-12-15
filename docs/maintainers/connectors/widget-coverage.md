@@ -1,7 +1,7 @@
 # Shared Adport widgets
 
-The compact operation review uses the same `adport.` header, provider marks,
-host-aware surfaces, and orange pill controls as the other widget views. Hold to
+Widgets use content headings, provider marks and a single outer surface. Host
+icons identify Adport. The compact review retains orange pill controls. Hold to
 apply takes 900 ms; releasing, leaving, cancelling, changing the review, or pressing
 Escape cancels the hold. Keyboard and assistive-technology activation are supported.
 

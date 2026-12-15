@@ -138,12 +138,12 @@ describe('shipped MCP iframe', () => {
     ui.render('accounts', { accounts: [] });
     expect(ui.app.innerHTML).not.toContain('Synthetic demo');
   });
-  it('keeps every view compact without marketing headings or footers', () => {
+  it('keeps summary views compact without marketing headings or footers', () => {
     const ui = widget();
-    for (const view of ['accounts', 'report', 'operation', 'insights'] as const) {
+    for (const view of ['accounts', 'report', 'operation', 'insights', 'records', 'receipt', 'data', 'planning'] as const) {
       ui.render(view, {});
       expect(ui.app.innerHTML).not.toMatch(/<h1|class="hero"|class="foot"|EVIDENCE BEFORE ACTION|Performance,|Normalized metrics/);
-      expect(ui.app.innerHTML).toContain('<b>adport<span class="wordmark-dot" aria-hidden="true">.</span></b>');
+      expect(ui.app.innerHTML).not.toContain('wordmark-dot');
     }
   });
 
@@ -265,13 +265,13 @@ describe('shipped MCP iframe', () => {
       const globals = { toolResponseMetadata: { [key]: envelope } };
       for (const ui of [widget(globals), widget()]) {
         ui.globals(globals);
-        expect(ui.app.innerHTML).toContain('Action blocked');
+        expect(ui.app.innerHTML).toContain('Report unavailable');
         expect(ui.app.innerHTML).toContain('Account &lt;outside&gt; is not connected.');
       }
     }
     const ui = widget();
     ui.globals({ toolOutput: payload });
-    expect(ui.app.innerHTML).toContain('Action blocked');
+    expect(ui.app.innerHTML).toContain('Report unavailable');
   });
 
   it('reads JSON content error envelopes without replacing them with stale success output', () => {
@@ -309,7 +309,7 @@ describe('shipped MCP iframe', () => {
     const ui = widget();
     ui.render('report', { error: 'POLICY_VIOLATION', message: 'Not connected.' });
     ui.elapse();
-    expect(ui.app.innerHTML).toContain('Action blocked');
+    expect(ui.app.innerHTML).toContain('Report unavailable');
     expect(ui.app.innerHTML).not.toContain('Result not received');
   });
 
