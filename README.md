@@ -69,7 +69,7 @@ For other clients that support stdio MCP, use:
 
 Start with a request such as “Report my campaign performance for the last seven days. Keep currencies separate.” For a change, ask “Preview pausing this campaign and show the before and after.”
 
-For managed connections, use the [ChatGPT app](https://chatgpt.com/plugins/plugin_asdk_app_6ac8e34c80f88191ab5020c82b00e652), [Claude plugin](https://claude.ai/plugins/id/99f7efba-b360-4b90-828f-f66eea23771b%40anthropic-plugin-directory), or [hosted MCP setup](plugins/adport/README.md) for compatible clients. Hosted MCP uses Cloud OAuth; its availability and permissions are separate from local stdio.
+For managed connections, use the [ChatGPT app](https://chatgpt.com/plugins/plugin_asdk_app_6ac8e34c80f88191ab5020c82b00e652), [Claude plugin](https://claude.ai/plugins/id/99f7efba-b360-4b90-828f-f66eea23771b%40anthropic-plugin-directory), [Antigravity plugin](plugins/antigravity/README.md), [Cursor configuration](mcp.json), or [hosted MCP setup](plugins/adport/README.md) for compatible clients. Hosted MCP uses Cloud OAuth; its availability and permissions are separate from local stdio.
 
 ## Providers
 

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "adport",
+  "displayName": "Adport",
+  "version": "0.1.0",
+  "description": "Analyze connected ad accounts, compare campaign performance and preview changes to ads and budgets with Adport.",
+  "author": {
+    "name": "Yannick Westermann Labs",
+    "url": "https://adport.dev"
+  },
+  "homepage": "https://adport.dev",
+  "repository": "https://github.com/ynnickw/adport",
+  "license": "Apache-2.0",
+  "logo": "assets/icon.svg",
+  "keywords": ["advertising", "paid-media", "google-ads", "meta-ads", "mcp"],
+  "suggestedPrompts": [
+    "List my connected ad accounts",
+    "Compare campaign spend and conversions for the last two full weeks",
+    "Audit my campaigns and suggest changes without applying them"
+  ]
+}
