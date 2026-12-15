@@ -13,7 +13,7 @@ export function UpgradeButton({ kind, message, required, label, className = 'inl
   const context = useUpgradeContext();
   const [open, setOpen] = useState(false);
   const requirements: PlanRequirements = kind === 'active_accounts' ? { activeAccounts: required }
-    : kind === 'members' ? { members: required } : kind === 'retention' ? { retentionDays: required } : { writeAccess: true };
+    : kind === 'members' ? { members: required } : { retentionDays: required };
   const limit: PlanLimitDetails = { kind, message, currentPlan: catalog[context.planId].name, recommendedPlan: recommendUpgradePlan(context.planId, requirements) };
   return <><Button className={className} type="button" disabled={disabled} onClick={event => { event.currentTarget.focus({ preventScroll: true }); setOpen(true); }}>{label ?? 'Compare plans'}</Button>{open ? <PlanLimitModal limit={limit} source="compare_modal" onClose={() => setOpen(false)} /> : null}</>;
 }

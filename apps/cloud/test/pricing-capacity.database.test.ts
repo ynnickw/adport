@@ -72,7 +72,7 @@ describeDatabase('editing seats and competitive account allowances', () => {
     expect((await editingMemberCapacity(project)).count).toBe(2);
   });
 
-  for (const id of ['premium', 'agency'] as const) {
+  for (const id of ['reader', 'operator', 'premium', 'agency'] as const) {
     it(`enforces the ${PLANS[id].maxActiveAccounts}-account ${PLANS[id].name} allowance in the API and database`, async () => {
       const plan = PLANS[id]; const max = plan.maxActiveAccounts!;
       await db()`update public.organization_subscriptions set plan = ${id}, status = 'active' where organization_id = ${company}`;
@@ -82,7 +82,7 @@ describeDatabase('editing seats and competitive account allowances', () => {
         await db()`insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name)
           values (${project}, ${connection}, 'google', ${`pricing-${i}`}, 'Local quota account') on conflict do nothing`;
       }
-      const enable = (i: number) => setOrganizationAdAccountEnabled({ principal: principal(), provider: 'google', accountId: `pricing-${i}`, enabled: true, maxActiveAccounts: max, currentPlan: plan.name, recommendedPlan: id === 'premium' ? 'agency' : 'enterprise' });
+      const enable = (i: number) => setOrganizationAdAccountEnabled({ principal: principal(), provider: 'google', accountId: `pricing-${i}`, enabled: true, maxActiveAccounts: max, currentPlan: plan.name, recommendedPlan: id === 'reader' ? 'operator' : id === 'operator' ? 'premium' : id === 'premium' ? 'agency' : 'enterprise' });
       for (let i = 0; i < max; i++) await enable(i);
       await expect(enable(max)).rejects.toMatchObject({ code: 'PLAN_LIMIT' });
       await expect(db()`update public.organization_ad_accounts set enabled = true where organization_id = ${project} and account_id = ${`pricing-${max}`}`).rejects.toThrow('Organization active account limit');

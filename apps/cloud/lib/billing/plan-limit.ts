@@ -1,6 +1,6 @@
 import catalog from './plan-catalog.json';
 
-export const PLAN_LIMIT_KINDS = ['active_accounts', 'members', 'retention', 'write_access'] as const;
+export const PLAN_LIMIT_KINDS = ['active_accounts', 'members', 'retention'] as const;
 export type PlanLimitKind = (typeof PLAN_LIMIT_KINDS)[number];
 export const UPGRADE_PLAN_IDS = ['operator', 'premium', 'agency', 'enterprise'] as const;
 export type UpgradePlanId = (typeof UPGRADE_PLAN_IDS)[number];
@@ -14,7 +14,6 @@ export const PLAN_LIMIT_TITLES: Record<PlanLimitKind, string> = {
   active_accounts: 'More account slots',
   members: 'More editing seats',
   retention: 'Longer audit history',
-  write_access: 'Enable ad changes',
 };
 
 export interface PlanLimitDetails {
@@ -27,7 +26,7 @@ export interface PlanLimitDetails {
   projectId?: string;
 }
 
-export interface PlanRequirements { activeAccounts?: number; members?: number; retentionDays?: number; writeAccess?: boolean; }
+export interface PlanRequirements { activeAccounts?: number; members?: number; retentionDays?: number; }
 
 export function recommendUpgradePlan(current: keyof typeof catalog, required?: PlanRequirements): UpgradePlanId {
   const candidates = PLAN_ORDER.slice(PLAN_ORDER.indexOf(current) + 1) as UpgradePlanId[];
@@ -35,8 +34,7 @@ export function recommendUpgradePlan(current: keyof typeof catalog, required?: P
     const plan = catalog[id];
     return (!required?.activeAccounts || plan.maxActiveAccounts === null || plan.maxActiveAccounts >= required.activeAccounts)
       && (!required?.members || plan.maxMembers === null || plan.maxMembers >= required.members)
-      && (!required?.retentionDays || plan.maxRetentionDays >= required.retentionDays)
-      && (!required?.writeAccess || plan.writeAccess);
+      && (!required?.retentionDays || plan.maxRetentionDays >= required.retentionDays);
   }) ?? 'enterprise';
 }
 

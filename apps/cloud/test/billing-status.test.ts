@@ -13,7 +13,7 @@ describe('billing lifecycle messages', () => {
     expect(billingStatus({ ...active, status: 'past_due' }).message).toContain('still active');
     expect(billingStatus({ ...active, status: 'past_due', cancelAtPeriodEnd: true }).label).toBe('Payment overdue');
     expect(billingStatus({ ...active, status: 'unpaid' }).message).toContain('unavailable');
-    expect(billingStatus({ ...active, status: 'paused' }).message).toContain('read only');
+    expect(billingStatus({ ...active, status: 'paused' }).message).toContain('Free limits');
     expect(billingStatus({ ...active, status: 'incomplete_expired' }).label).toBe('Free access');
   });
 });

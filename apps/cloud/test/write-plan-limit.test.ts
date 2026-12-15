@@ -12,7 +12,7 @@ vi.mock('@/lib/auth/principal', () => ({
 vi.mock('@/lib/runtime/runtime', () => ({ createTenantRuntime: async () => ({ registry: { get: mocks.get, call: mocks.call }, ctx: {} }) }));
 import { POST } from '@/app/api/v1/tools/[tool]/route';
 
-const principal: TenantPrincipal = { organizationId: 'project', userId: 'user', role: 'owner', scopes: ['tools:read'], grantedScopes: ['tools:read', 'tools:write'], entitlement: { planId: 'reader', planName: 'Free', writeAccess: false } };
+const principal: TenantPrincipal = { organizationId: 'project', userId: 'user', role: 'owner', scopes: ['tools:read'], grantedScopes: ['tools:read', 'tools:write'], entitlement: { planId: 'reader', planName: 'Free', writeAccess: true } };
 const invoke = () => POST(new Request('https://app.adport.test/api/v1/tools/campaign_pause', { method: 'POST', body: '{}' }), { params: Promise.resolve({ tool: 'campaign_pause' }) });
 beforeEach(() => {
   vi.clearAllMocks();
@@ -23,14 +23,12 @@ beforeEach(() => {
 });
 
 describe('REST write entitlement denial', () => {
-  it('returns a clear, priced 402 upgrade response before running a Free write', async () => {
+  it('runs a Free editor’s authorized request through the tool registry', async () => {
+    mocks.principal.mockResolvedValue({ ...principal, scopes: ['tools:read', 'tools:write'] });
     const response = await invoke();
-    expect(response.status).toBe(402);
-    const body = await response.json();
-    expect(body).toMatchObject({ code: 'PLAN_LIMIT', planLimit: { kind: 'write_access', recommendedPlan: 'operator', canManageBilling: true } });
-    expect(body.error).toContain('Pro (€19/month)');
-    expect(new URL(body.planLimit.upgradeUrl).searchParams.get('projectId')).toBe('project');
-    expect(mocks.call).not.toHaveBeenCalled();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ preview: true });
+    expect(mocks.call).toHaveBeenCalledOnce();
   });
   it.each(['viewer', 'read-only credential', 'paid member without a seat'])('keeps %s as a permission denial without an upsell', async reason => {
     mocks.principal.mockResolvedValue({ ...principal, ...(reason === 'viewer' ? { role: 'viewer' } : reason === 'read-only credential' ? { grantedScopes: ['tools:read'] } : { entitlement: { planId: 'operator', planName: 'Pro', writeAccess: true } }) });

@@ -31,7 +31,7 @@ const freePrincipal: TenantPrincipal = {
   role: 'owner',
   scopes: ['tools:read'],
   grantedScopes: ['tools:read', 'tools:write'],
-  entitlement: { planId: 'reader', planName: 'Free', writeAccess: false },
+  entitlement: { planId: 'reader', planName: 'Free', writeAccess: true },
 };
 
 beforeEach(() => {
@@ -69,7 +69,7 @@ describe('hosted MCP entitlement explanation', () => {
 
   it('keeps forged resource headers on business calls in the normal scope and policy server', async () => {
     await POST(new Request('https://app.adport.test/mcp', { method: 'POST', headers: { 'content-type': 'application/json', 'mcp-method': 'resources/read' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'some_write', arguments: {} } }) }));
-    expect(mocks.runtime).toHaveBeenCalledOnce(); expect(mocks.uiServer).not.toHaveBeenCalled(); expect(mocks.server).toHaveBeenCalledWith(expect.objectContaining({ scopes: ['tools:read'], scopeDenials: { 'tools:write': expect.objectContaining({ code: 'PLAN_LIMIT' }) } }));
+    expect(mocks.runtime).toHaveBeenCalledOnce(); expect(mocks.uiServer).not.toHaveBeenCalled(); expect(mocks.server).toHaveBeenCalledWith(expect.objectContaining({ scopes: ['tools:read'] }));
   });
 
   it('selects Claude metadata without requiring an initialize request', async () => {
@@ -94,28 +94,11 @@ describe('hosted MCP entitlement explanation', () => {
     expect(options.notConnectedMessage).not.toMatch(/adport connect|--demo/);
   });
 
-  it('explains Free write access with a priced, organization-specific upgrade link without granting access', async () => {
-    const options = await serverOptions();
-    const denial = options.scopeDenials['tools:write'];
-    expect(options.scopes).toEqual(['tools:read']);
-    expect(denial.code).toBe('PLAN_LIMIT');
-    expect(denial.data.planLimit).toEqual({
-      kind: 'write_access', currentPlan: 'Free', recommendedPlan: 'operator', message: denial.message,
-      canManageBilling: true, projectId: 'fictional-org',
-      upgradeUrl: new URL('/dashboard/billing?intent=write_access&plan=operator&projectId=fictional-org', process.env.ADPORT_CLOUD_BASE_URL).href,
-    });
-    expect(denial.message).toContain('Pro (€19/month)');
-    expect(denial.message).toContain('No changes were made.');
+  it('allows a Free editor to use the granted write scope without an upgrade', async () => {
+    const options = await serverOptions({ ...freePrincipal, scopes: ['tools:read', 'tools:write'] });
+    expect(options.scopes).toContain('tools:write');
+    expect(options.scopeDenials).toBeUndefined();
     expect(mocks.capture).not.toHaveBeenCalled();
-    denial.onDenied();
-    expect(mocks.capture).toHaveBeenCalledExactlyOnceWith({ organizationId: freePrincipal.organizationId, userId: freePrincipal.userId }, { event: 'plan_limit_reached', limit_kind: 'write_access', recommended_plan: 'operator', surface: 'mcp' });
-  });
-
-  it('asks a project owner who is not the organization owner to share the link', async () => {
-    mocks.membership.mockResolvedValue([{ role: 'admin' }]);
-    const denial = (await serverOptions()).scopeDenials['tools:write'];
-    expect(denial.data.planLimit.canManageBilling).toBe(false);
-    expect(denial.message).toContain('Ask your organization owner');
   });
 
   it('does not mislabel a missing OAuth write scope as a plan limit', async () => {

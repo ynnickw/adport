@@ -66,7 +66,8 @@ export class AccountScopedProvider implements AdProvider {
   readonly id: string;
   readonly acquisitionAnalytics?: AcquisitionAnalytics;
 
-  constructor(private readonly provider: AdProvider, private readonly allowed: ReadonlySet<string>, private readonly accounts: readonly Account[] = []) {
+  constructor(private readonly provider: AdProvider, private readonly allowed: ReadonlySet<string>, private readonly accounts: readonly Account[] = [],
+    private readonly reportingOnly: readonly string[] = []) {
     this.id = provider.id;
     const analytics = provider.acquisitionAnalytics;
     if (analytics) this.acquisitionAnalytics = {
@@ -94,15 +95,22 @@ export class AccountScopedProvider implements AdProvider {
     return this.provider.report({ ...query, accountIds });
   }
 
+  private assertWritable(operation: WriteOperation) {
+    for (const id of [operation.accountId, ...operation.affectedAccountIds ?? []]) {
+      assertAllowed(this.id, this.allowed, id);
+      if (this.reportingOnly.some(value => canonicalAccountId(this.id, value) === canonicalAccountId(this.id, id))) {
+        throw new AdportError('POLICY_VIOLATION', 'This account uses a legacy reporting-only slot. Free supports changes on two ad accounts. Disable another account or upgrade to edit all three.');
+      }
+    }
+  }
+
   async previewWrite(operation: WriteOperation, guard: WriteGuard) {
-    assertAllowed(this.id, this.allowed, operation.accountId);
-    for (const id of operation.affectedAccountIds ?? []) assertAllowed(this.id, this.allowed, id);
+    this.assertWritable(operation);
     return this.provider.previewWrite(operation, guard);
   }
 
   async applyWrite(operation: WriteOperation, guard: WriteGuard) {
-    assertAllowed(this.id, this.allowed, operation.accountId);
-    for (const id of operation.affectedAccountIds ?? []) assertAllowed(this.id, this.allowed, id);
+    this.assertWritable(operation);
     return this.provider.applyWrite(operation, guard);
   }
 

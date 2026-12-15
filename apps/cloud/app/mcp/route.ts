@@ -5,7 +5,6 @@ import { HttpError } from '@/lib/http';
 import { oauthIssuerUrl, protectedResourceMetadataUrl } from '@/lib/mcp/oauth';
 import { getMcpOAuthClient } from '@/lib/mcp/oauth-repository';
 import { mcpUiDomain } from '@/lib/mcp/ui-domain';
-import { adWritePlanLimit } from '@/lib/billing/write-plan-limit';
 import { env } from '@/lib/env';
 import { routeMcpProjects } from '@/lib/mcp/projects';
 import { principalToolSelection } from '@/lib/assistants/tool-catalog';
@@ -13,7 +12,6 @@ import { narrowToolSelectionFromUrl } from '@/lib/mcp/tool-url-filter';
 import { diagnoseMcpRejection, recordMcpUiResponse } from '@/lib/mcp/transport-diagnostics';
 import { inspectMcpRequest, type McpDiscoveryMethod } from '@/lib/mcp/ui-request';
 import { mcpPostOnlyResponse, serveMcpHttp } from '@/lib/mcp/http';
-import { capturePlanLimitReached } from '@/lib/product-analytics/plan-limit-analytics';
 
 async function handle(request: Request): Promise<Response> {
   let discoveryMethod: McpDiscoveryMethod | undefined;
@@ -30,15 +28,6 @@ async function handle(request: Request): Promise<Response> {
     const requestShape = await inspectMcpRequest(request);
     const uiOnly = requestShape.uiOnly;
     discoveryMethod = requestShape.discoveryMethod;
-    const writeLimit = uiOnly || scopedToOrganizations ? undefined : await adWritePlanLimit(principal, env().ADPORT_CLOUD_BASE_URL);
-    const writePlanDenial = writeLimit
-      ? {
-          code: 'PLAN_LIMIT',
-          message: writeLimit.message,
-          data: { planLimit: writeLimit },
-          onDenied: () => capturePlanLimitReached(principal, writeLimit, 'mcp'),
-        }
-      : undefined;
     const uiOptions = {
       name: 'adport-cloud',
       uiDomain: mcpUiDomain(oauthClient?.redirectUris ?? []),
@@ -64,7 +53,6 @@ async function handle(request: Request): Promise<Response> {
           : 'This connection is scoped to one Adport project. Use accounts_list to find authorized accounts and capabilities_list to check tool availability.',
         productionOnly: true,
         scopes: toolScopes,
-        scopeDenials: writePlanDenial ? { 'tools:write': writePlanDenial } : undefined,
         notConnectedMessage: 'This provider is not connected or available in the selected Adport project. Open Connections in the Adport dashboard to connect a supported provider, then Accounts to enable agent access.'
           + (principal.oauthTokenId ? ' Use projects_list to find projects with this provider.' : '')
           + ' Local CLI credentials do not connect this cloud workspace.',

@@ -82,7 +82,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
         connections={connections.map(connectionView)}
         accounts={accounts.map((account) => ({
           provider: account.provider, accountId: account.accountId, name: account.name,
-          currency: account.currency, status: account.status, enabled: account.enabled,
+          currency: account.currency, status: account.status, enabled: account.enabled, reportingOnly: account.reportingOnly,
         }))}
         maxActiveAccounts={entitlement.plan.maxActiveAccounts}
         organizationActiveCount={usage.enabledAccounts}

@@ -42,7 +42,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
       <section className="settings-section">
         <h2>Capacity and access</h2>
         <p>Organization capacity is configured by your instance operator. Project roles, provider permissions, approvals and spending policies are unchanged.</p>
-        {!entitlement.plan.writeAccess ? <p className="inline-note">Ask your instance operator to complete the self-managed organization setup.</p> : null}
+        {entitlement.plan.id === 'reader' ? <p className="inline-note">Ask your instance operator to complete the self-managed organization setup.</p> : null}
         <a href="/source">Corresponding source and license</a>
       </section>
       <PlanUsage plan={entitlement.plan} usage={usage} organizationName={tenant.organizationGroupName} canManage={false} currentProjectId={tenant.organizationId} />
@@ -95,7 +95,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
     if (hasSubscription && configured) freeAction = entitlement.cancelAtPeriodEnd || entitlement.cancelAt
       ? <span className="pricing-action pricing-action-current">Cancellation scheduled</span>
       : <BillingForm action={changeProjectSubscriptionForm.bind(null, tenant.organizationId, 'reader', interval)} label="Downgrade to Free" pendingLabel="Opening cancellation…" className="pricing-action" />;
-    else if (complimentary && !entitlement.providerCustomerId) freeAction = <BillingForm action={changeProjectSubscriptionForm.bind(null, tenant.organizationId, 'reader', interval)} label="Switch to Free" pendingLabel="Switching…" className="pricing-action" confirmation={{ title: 'Switch to Free?', description: 'Your complimentary access will end. Free includes 3 active ad accounts, read-only ad tools, and 30 days of audit history. Your campaigns keep running.', confirmLabel: 'Switch to Free' }} />;
+    else if (complimentary && !entitlement.providerCustomerId) freeAction = <BillingForm action={changeProjectSubscriptionForm.bind(null, tenant.organizationId, 'reader', interval)} label="Switch to Free" pendingLabel="Switching…" className="pricing-action" confirmation={{ title: 'Switch to Free?', description: 'Your complimentary access will end. Free includes changes on 2 active ad accounts, 1 editor and 30 days of audit history. Excess accounts lose agent access. Your campaigns keep running.', confirmLabel: 'Switch to Free' }} />;
   }
   const pricing = <div className="billing-plans" id="plans"><DashboardPricing key={`${tenant.organizationId}:${interval}`} currentPlanId={entitlement.plan.id} requestedPlan={requestedPlan} initialInterval={interval} billingLinks={{ monthly: queryPath('monthly'), annual: queryPath('annual') }} actions={actions} notes={notes} canManageBilling={canManage} freeAction={freeAction} intent={intent}
     context={intent ? <div className="paywall-context"><p><strong>{PLAN_LIMIT_TITLES[intent]}</strong>{requestedPlan && requestedPlan !== entitlement.plan.id ? ` · ${PLANS[requestedPlan].name} was selected for this request.` : ''}</p></div> : undefined} /></div>;
@@ -111,6 +111,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
       <div className="settings-row">
         <div className="settings-row-copy">
           <div className="plan-current-line"><strong>{entitlement.plan.name}</strong><span className={`status ${lifecycle.tone}`}>{complimentary ? 'Complimentary' : lifecycle.label}</span></div>
+          <p className="settings-note">Run reports and approve changes on {entitlement.plan.id === 'reader' ? PLANS.reader.maxActiveAccounts : entitlement.plan.maxActiveAccounts ?? 'unlimited'} active ad accounts with {entitlement.plan.maxMembers ?? 'unlimited'} {entitlement.plan.maxMembers === 1 ? 'editor' : 'editors'}. Includes {entitlement.plan.maxRetentionDays} days of audit history.</p>
           {lifecycle.message ? <p className="settings-note" role="status">{lifecycle.message}</p> : hasSubscription && entitlement.currentPeriodEnd
             ? <p className="settings-note">{entitlement.status === 'trialing' ? 'Trial ends' : 'Current period ends'} {formatDate(entitlement.currentPeriodEnd)}.</p> : null}
         </div>

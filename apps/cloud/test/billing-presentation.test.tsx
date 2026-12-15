@@ -31,7 +31,7 @@ const render = async (query: { plan?: string; intent?: string; billing?: string;
 
 describe('dashboard pricing presentation', () => {
   it('shows dashboard cards with unchanged prices and contextual upgrade before usage', async () => {
-    const html = await render({ intent: 'write_access', plan: 'operator' });
+    const html = await render({ intent: 'active_accounts', plan: 'operator' });
     expect(html).toContain('pricing-card-featured');
     for (const price of ['€19', '€39', '€79', '€0']) expect(html).toContain(price);
     expect(html).toContain('Continue with Pro');
@@ -42,6 +42,10 @@ describe('dashboard pricing presentation', () => {
     const html = await render({ billing: 'annual', intent: 'active_accounts', plan: 'premium' });
     for (const total of [190, 390, 790]) expect(html).toContain(`€${total} billed yearly`);
     expect(html).toContain('Continue with Growth');
+    expect(html).toContain('2 active ad accounts · 1 editor');
+    expect(html).toContain('No card required');
+    expect(html).not.toContain('€0 billed yearly');
+    expect(html).not.toContain('Read-only access.');
     const links = mocks.pricing.mock.calls.at(-1)![0].billingLinks;
     for (const interval of ['monthly', 'annual']) {
       const params = new URL(links[interval], 'https://app.adport.test').searchParams;

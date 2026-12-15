@@ -306,7 +306,7 @@ describeDatabase('company organizations and isolated projects', () => {
     await processStripeEvent(billingEvent);
     canonical.mockRestore();
     const enabled = await db()<Array<{ count: number }>>`select count(*)::int as count from public.organization_ad_accounts where organization_id in ${db()([firstProject, secondProject])} and enabled`;
-    expect(enabled[0]?.count).toBe(3);
+    expect(enabled[0]?.count).toBe(2);
     expect((await getOrganizationEntitlement(secondProject)).plan.id).toBe('reader');
     delete process.env.STRIPE_OPERATOR_PRICE_ID;
     resetEnvForTests();

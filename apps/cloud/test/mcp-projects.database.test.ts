@@ -156,15 +156,25 @@ describeDatabase('all-project MCP authorization and HTTP routing', () => {
     expect(await call(all.accessToken, 'accounts_list', { project_id: future })).toMatchObject({ error: 'POLICY_VIOLATION' });
   });
 
-  it('returns the current pricing explanation for the selected project after a downgrade', async () => {
+  it('routes a Free editor through preview and single-use approval after a downgrade', async () => {
     await db()`update public.organization_subscriptions set plan = 'reader' where organization_id = ${company}`;
+    const preview = vi.spyOn(GoogleAdsProvider.prototype, 'previewWrite').mockResolvedValue({
+      summary: 'Free preview', changes: [], coercions: [], budgetDeltas: [], serverValidated: true,
+    });
+    const apply = vi.spyOn(GoogleAdsProvider.prototype, 'applyWrite').mockResolvedValue({ applied: true, resourceIds: ['1'] });
     try {
-      expect(await call(all.accessToken, 'campaign_set_budget', { project_id: second, provider: 'google', account_id: '1234567890', campaign_id: '1', daily_budget: 1 })).toMatchObject({
-        error: 'PLAN_LIMIT', code: 'PLAN_LIMIT',
-        planLimit: { kind: 'write_access', projectId: second, canManageBilling: true, recommendedPlan: 'operator' },
-        message: expect.stringContaining('Pro (€19/month)'),
-      });
+      const args = { project_id: second, provider: 'google', account_id: '1234567890', campaign_id: '1', daily_budget: 1 };
+      const result = await call(all.accessToken, 'campaign_set_budget', args);
+      expect(result).toMatchObject({ pending_operation_id: expect.any(String) });
+      expect(preview).toHaveBeenCalledOnce();
+      expect(apply).not.toHaveBeenCalled();
+      const approved = { ...args, pending_operation_id: result.pending_operation_id };
+      expect(await call(all.accessToken, 'campaign_set_budget', approved)).toMatchObject({ status: 'applied' });
+      await call(all.accessToken, 'campaign_set_budget', approved);
+      expect(apply).toHaveBeenCalledOnce();
     } finally {
+      preview.mockRestore();
+      apply.mockRestore();
       await db()`update public.organization_subscriptions set plan = 'agency' where organization_id = ${company}`;
     }
   });
@@ -215,7 +225,7 @@ describeDatabase('all-project MCP authorization and HTTP routing', () => {
     expect(await call(grant.accessToken, 'campaign_set_budget', {
       project_id: separate, provider: 'google', account_id: '1234567890', campaign_id: '1', daily_budget: 1,
     }))
-      .toMatchObject({ error: 'PLAN_LIMIT', planLimit: { projectId: separate } });
+      .toMatchObject({ error: 'NOT_CONNECTED' });
     expect((await listMcpOAuthGrants(separate)).find(connection => connection.organizationGrantId === scope.oauthOrganizationGrantId)?.toolSelection).toEqual(target.selection);
     await saveToolSelection(scope, { profile: 'reporting', providers: ['google'] });
     expect(await loadToolSelection((await authenticateMcpOAuthAccessToken(all.accessToken))!)).toMatchObject({ profile: 'full' });

@@ -166,7 +166,9 @@ export async function applyOrganizationPlanLimits(sql: BillingSql, organizationI
     set data_retention_days = least(setting.data_retention_days, ${PLANS[effectivePlan].maxRetentionDays})
     from public.organizations project
     where setting.organization_id = project.id and project.organization_group_id = ${organizationId}`;
-  const maxActiveAccounts = PLANS[effectivePlan].maxActiveAccounts;
+  const maxActiveAccounts = effectivePlan === 'reader'
+    ? (await sql<Array<{ capacity: number }>>`select private.free_account_limit(${organizationId}) as capacity`)[0]!.capacity
+    : PLANS[effectivePlan].maxActiveAccounts;
   if (maxActiveAccounts !== null) {
     const accounts = await sql<Array<{ organizationId: string; provider: string; accountId: string }>>`
       select account.organization_id, account.provider, account.account_id from public.organization_ad_accounts account

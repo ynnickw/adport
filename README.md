@@ -143,7 +143,7 @@ All three deployment choices use the shared provider tools and write-safety engi
 | Credentials and approvals | Own provider applications | Own provider applications | Managed where available |
 | Writes | Local policy and provider permissions | Project roles, operator capacity, provider permissions and policy | Project roles, plan, provider permissions and policy |
 | Data and operations | Local data; no telemetry | Your infrastructure, storage, backups and updates | Managed encrypted credentials, approvals and audit records |
-| Cost and source | [Apache-2.0](LICENSE), free | [AGPL-3.0](apps/cloud/LICENSE), your infrastructure and provider costs | Free read-only plan; paid plans add writes and higher limits |
+| Cost and source | [Apache-2.0](LICENSE), free | [AGPL-3.0](apps/cloud/LICENSE), your infrastructure and provider costs | Manage 2 ad accounts free with 1 editor. Paid plans add accounts, editors and audit history. |
 
 See [Cloud pricing](https://adport.dev/pricing), [team access](docs/cloud/organizations-and-projects.md), [licensing](docs/licensing.md), and the [deployment model](docs/cloud/deployment-model.md).
 
