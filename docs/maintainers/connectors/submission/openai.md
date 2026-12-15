@@ -78,7 +78,7 @@ When the submission portal generates its token, set `OPENAI_APPS_CHALLENGE_TOKEN
 
 - [ ] Verified publisher identity matches Yannick Westermann Labs and adport.dev.
 - [ ] Production domain and MCP endpoint are live over HTTPS.
-- [ ] https://adport.dev/support is live and the plugin logo is uploaded from `plugins/adport/assets/icon.svg`.
+- [ ] https://adport.dev/support is live and the plugin logo is uploaded from `plugins/adport-codex/assets/icon.svg`.
 - [ ] The OpenAI project uses global rather than EU data residency.
 - [ ] Apps Management is Write and the selected publisher identity is verified.
 - [ ] The exact portal domain-challenge token is configured and verified.

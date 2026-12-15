@@ -20,7 +20,8 @@ packages/
   {provider}/                one advertising-platform adapter per workspace
   cli/                       terminal adapter over the shared registry
   mcp/                       stdio adapter and embedded MCP views
-plugins/adport/               distributable agent plugin and its own submission copy
+plugins/adport/               Claude directory plugin
+plugins/adport-codex/         Codex plugin with the shared Adport guidance
 supabase/                    local database configuration and migration history
 scripts/
   repository/                source-tree and contributor checks
