@@ -286,7 +286,7 @@ export const OPERATION_UI_SCRIPT = String.raw`
       else send({jsonrpc:'2.0',id:id++,method:'ui/update-model-context',params:{structuredContent:{adport_operation:facts}}});
     }
     function renderFailure(data,meta,isWrite) {
-      const phase=errorPhase(data),title=phase==='expired'?'Preview expired':phase==='blocked'?'Action blocked'
+      const phase=errorPhase(data),title=phase==='expired'?'Preview expired':phase==='blocked'?(meta.view==='report'?'Report unavailable':'Action blocked')
         :phase!=='unconfirmed'?operationPhases[phase]:isWrite?'Outcome unconfirmed':data.error==='UNREADABLE_TOOL_RESULT'?'Result unreadable':'Request failed';
       app.innerHTML=chrome(operationHeader(title,meta.accountId,meta.provider)+'<p class="operation-note" role="alert">'+esc(data.message || (isWrite?'Check the result before retrying.':'See the tool response for details.'))+'</p>'+(phase==='unconfirmed' && isWrite?'<p class="operation-note">Check the current state before retrying.</p>':'')+'<details><summary>Details</summary><pre>'+esc(JSON.stringify(data,null,2))+'</pre></details>','');
     }

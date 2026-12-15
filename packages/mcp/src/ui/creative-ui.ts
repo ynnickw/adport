@@ -1,9 +1,15 @@
 export const CREATIVE_UI_STYLES = String.raw`
     .shell:has(.creative-grid-single) { max-width:320px }
-    .creative-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr)); gap:10px; max-height:430px; overflow:auto; overscroll-behavior:contain; align-items:start; scrollbar-width:thin }
+    .creative-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr)); gap:14px; max-height:430px; overflow:auto; overscroll-behavior:contain; align-items:start; scrollbar-width:thin }
     .creative-grid:focus-visible { outline:2px solid var(--orange); outline-offset:3px; border-radius:10px }
     .creative-grid-single { grid-template-columns:minmax(0,280px); max-height:none }
-    .creative-card { min-width:0; padding:10px; border:1px solid var(--line); border-radius:12px }
+    .creative-card { min-width:0; padding:5px 0; position:relative }
+    .creative-grid:not(.creative-grid-single) .creative-card::before { content:""; position:absolute; inset:0 auto 0 -7px; border-left:1px solid var(--line) }
+    @media(max-width:450px) {
+      .creative-grid { grid-template-columns:minmax(0,1fr); gap:0 }
+      .creative-card + .creative-card { border-top:1px solid var(--line); padding-top:12px }
+      .creative-card { padding-bottom:12px }
+    }
     .creative-heading { display:flex; align-items:center; gap:6px; min-width:0; margin-bottom:8px }
     .creative-heading .logo { width:18px; height:18px; padding:2px; border:0; border-radius:4px; background:transparent }
     .creative-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; font-weight:600 }

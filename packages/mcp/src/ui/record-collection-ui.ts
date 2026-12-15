@@ -1,13 +1,13 @@
 /** Shared presentation for comparable, read-only records inside the widget. */
 export const RECORD_COLLECTION_STYLES = String.raw`
-    .collection-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.65rem 1rem; margin:.35rem 0 .85rem }
+    .collection-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.65rem 1rem; margin:0 0 .65rem }
     .collection-heading .operation-heading { margin:0 }
     .collection-filter { min-width:0; width:12rem; max-width:100%; padding:.45rem .65rem; border:1px solid var(--line); border-radius:.5rem; background:var(--soft); color:var(--ink); font:inherit; font-size:.8rem }
     .collection-filter::placeholder { color:var(--muted) }
     .collection-filter:focus-visible,.collection-scroll:focus-visible { outline:2px solid var(--orange); outline-offset:2px }
-    .collection-scroll { overflow:auto; max-height:24rem; scrollbar-width:thin; border:1px solid var(--line); border-radius:.65rem }
+    .collection-scroll { overflow:auto; max-height:24rem; scrollbar-width:thin }
     .collection-scroll .workflow-table { font-size:.8125rem; line-height:1.4; font-variant-numeric:tabular-nums }
-    .collection-scroll .workflow-table :is(td,th) { padding:.48rem .7rem }
+    .collection-scroll .workflow-table :is(td,th) { padding:.48rem .25rem }
     .collection-scroll .workflow-table thead th { background:var(--soft); font-size:.75rem; font-weight:600 }
     .collection-scroll .workflow-table tbody th { font-weight:600 }
     .collection-scroll .workflow-table tbody tr:last-child > * { border-bottom:0 }
@@ -16,9 +16,15 @@ export const RECORD_COLLECTION_STYLES = String.raw`
     @media (max-width:480px) {
       .collection-filter { flex:1 1 9rem }
       .collection-scroll .workflow-table:not(.workflow-stack) :is(td,th) { padding:.45rem .5rem }
-      .collection-scroll .workflow-stack tbody :is(td,th) { padding:.2rem .65rem }
+      .collection-scroll .workflow-stack tbody :is(td,th) { padding:.2rem 0 }
       .collection-scroll .workflow-stack tbody th { display:block }
       .collection-scroll .workflow-stack tbody th .workflow-cell-label { display:none }
+      .collection-scroll .keyword-rows tbody tr:not([hidden]) { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:0 8px }
+      .collection-scroll .keyword-rows tbody th { grid-column:1/3 }
+      .collection-scroll .keyword-rows tbody td { display:block; font-size:11px; color:var(--muted) }
+      .keyword-rows td:nth-child(3) { grid-area:1/3/3; color:var(--ink) }
+      .keyword-rows td:nth-child(-n+3) .workflow-cell-label { display:none }
+      .keyword-rows td:last-child .workflow-cell-label { display:inline; margin-right:4px }
     }
 `;
 
@@ -144,7 +150,7 @@ export const RECORD_COLLECTION_UI = String.raw`
         }).join('') + '</tr>';
       });
       return '<div class="collection-scroll" role="region" aria-label="Returned records" tabindex="0"><table class="workflow-table' +
-        (paths.length > 3 ? ' workflow-stack' : '') + '" role="table" aria-label="' + esc(title) + '">' + workflowHeader(headers) +
+        (headers.join('|') === 'Value|Match type|Status|ID' ? ' workflow-stack keyword-rows' : paths.length > 3 ? ' workflow-stack' : '') + '" role="table" aria-label="' + esc(title) + '">' + workflowHeader(headers) +
         '<tbody id="record-collection-rows" role="rowgroup">' + rows.join('') + '</tbody></table></div>';
     }
 

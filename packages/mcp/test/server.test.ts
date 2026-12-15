@@ -398,7 +398,7 @@ describe('adport MCP server', () => {
     expect(content.mimeType).toBe('text/html;profile=mcp-app');
     expect(content.text).toContain('ui/initialize');
     expect(content.text).toContain('ui/notifications/tool-result');
-    expect(content.text).toContain('<b>adport<span class="wordmark-dot" aria-hidden="true">.</span></b>');
+    expect(content.text).not.toContain('wordmark-dot');
     expect(content.text).not.toContain('evidence before action');
     // The sole external URL is a validated dashboard navigation link, never a network dependency.
     expect(content.text?.replaceAll('https://app.adport.dev/dashboard/analytics', '')).not.toMatch(/https?:\/\//);
