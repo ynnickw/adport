@@ -102,9 +102,9 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
     await processStripeEvent(event('ended', snapshot(), 'customer.subscription.deleted'));
     const entitlement = await getOrganizationEntitlement(organization);
     expect(entitlement.plan.id).toBe('reader');
-    expect((await applyPlanToPrincipal({ organizationId: organization, role: 'owner', scopes: ['tools:read', 'tools:write'] })).scopes).toEqual(['tools:read']);
+    expect((await applyPlanToPrincipal({ organizationId: organization, role: 'owner', scopes: ['tools:read', 'tools:write'] })).scopes).toEqual(['tools:read', 'tools:write']);
     const [accounts] = await db()<Array<{ count: number }>>`select count(*)::int as count from public.organization_ad_accounts where organization_id = ${organization} and enabled`;
-    expect(accounts?.count).toBe(3);
+    expect(accounts?.count).toBe(2);
     const [settings] = await db()<Array<{ dataRetentionDays: number }>>`select data_retention_days from public.organization_settings where organization_id = ${organization}`;
     expect(settings?.dataRetentionDays).toBe(30);
   });
@@ -213,7 +213,7 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
     expect((await getOrganizationEntitlement(organization)).plan.id).toBe('reader');
     const [accounts] = await db()<Array<{ count: number }>>`select count(*)::int as count from public.organization_ad_accounts where organization_id = ${organization} and enabled`;
     const [settings] = await db()<Array<{ days: number }>>`select data_retention_days as days from public.organization_settings where organization_id = ${organization}`;
-    expect(accounts?.count).toBe(3); expect(settings?.days).toBe(30);
+    expect(accounts?.count).toBe(2); expect(settings?.days).toBe(30);
     await endComplimentaryPlan(organization, owner);
     const [audit] = await db()<Array<{ count: number }>>`select count(*)::int as count from public.audit_events where organization_id = ${organization} and tool = 'end_complimentary_plan' and actor_user_id = ${owner}`;
     expect(audit?.count).toBe(1); expect(stripe.create).not.toHaveBeenCalled();

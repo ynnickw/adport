@@ -61,12 +61,14 @@ export async function getOrganizationEntitlement(organizationId: string, sql: po
     cancelAt: Date | null;
     canceledAt: Date | null;
     cancellationReason: string | null;
+    freeAccountLimit: number;
     billingOrganizationId: string;
     billingProvider: string | null;
   }>>`
     select subscription.plan, subscription.status, subscription.billing_provider, subscription.provider_customer_id, subscription.provider_subscription_id,
       subscription.current_period_end, subscription.cancel_at_period_end, subscription.cancel_at,
-      subscription.canceled_at, subscription.cancellation_reason, project.organization_group_id as billing_organization_id
+      subscription.canceled_at, subscription.cancellation_reason, project.organization_group_id as billing_organization_id,
+      private.free_account_limit(project.organization_group_id) as free_account_limit
     from public.organizations project
     join public.organization_subscriptions subscription on subscription.organization_id = project.organization_group_id
     where project.id = ${organizationId} and project.archived_at is null
@@ -81,7 +83,10 @@ export async function getOrganizationEntitlement(organizationId: string, sql: po
     cancelAtPeriodEnd: false,
   };
   const entitledPlan = subscriptionHasAccess(subscription.status) ? subscription.plan : 'reader';
-  return { ...subscription, plan: PLANS[entitledPlan] };
+  const plan = entitledPlan === 'reader' && rows[0]?.freeAccountLimit
+    ? { ...PLANS.reader, maxActiveAccounts: rows[0].freeAccountLimit }
+    : PLANS[entitledPlan];
+  return { ...subscription, plan };
 }
 
 export async function applyPlanToPrincipal(principal: TenantPrincipal): Promise<TenantPrincipal> {

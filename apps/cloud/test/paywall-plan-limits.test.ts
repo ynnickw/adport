@@ -19,8 +19,8 @@ import { POST as callRestTool } from '@/app/api/v1/tools/[tool]/route';
 
 const actor = { userId: 'actor', organizationId: '11111111-1111-4111-8111-111111111111' };
 const paidProjectId = '22222222-2222-4222-8222-222222222222';
-const free: TenantPrincipal = { ...actor, role: 'owner', scopes: ['tools:read'], grantedScopes: ['tools:read', 'tools:write'], entitlement: { planId: 'reader', planName: 'Free', writeAccess: false } };
-const account = { principal: free, provider: 'google' as const, accountId: 'private-account-id', enabled: true, maxActiveAccounts: 3, currentPlan: 'Free', recommendedPlan: 'operator' as const };
+const free: TenantPrincipal = { ...actor, role: 'owner', scopes: ['tools:read'], grantedScopes: ['tools:read', 'tools:write'], entitlement: { planId: 'reader', planName: 'Free', writeAccess: true } };
+const account = { principal: free, provider: 'google' as const, accountId: 'private-account-id', enabled: true, maxActiveAccounts: 2, currentPlan: 'Free', recommendedPlan: 'operator' as const };
 const handler = vi.fn(async () => ({ ok: true }));
 const registry = new ToolRegistry();
 registry.register(defineTool({ name: 'write_test', namespace: 'core', description: 'Fixture', input: z.object({}), annotations: { readOnly: false }, handler }));
@@ -29,7 +29,7 @@ const runtime = { registry, ctx: {} } as AdportRuntime;
 let capacity: number;
 
 beforeEach(() => {
-  vi.clearAllMocks(); capacity = 3;
+  vi.clearAllMocks(); capacity = 2;
   mocks.sql.mockImplementation(async (parts: TemplateStringsArray) => {
     const query = parts.join(' ');
     if (query.includes('for update of company')) return [{ id: 'company' }];
@@ -54,7 +54,7 @@ describe('server-originated paywall events', () => {
     await expect(setOrganizationAdAccountEnabled(account)).rejects.toMatchObject({ code: 'PLAN_LIMIT' });
     expect(mocks.capture).toHaveBeenCalledExactlyOnceWith(actor, { event: 'plan_limit_reached', limit_kind: 'active_accounts', recommended_plan: 'operator', surface: 'dashboard' });
     expect(JSON.stringify(mocks.capture.mock.calls)).not.toContain(account.accountId);
-    capacity = 2;
+    capacity = 1;
     await setOrganizationAdAccountEnabled(account);
     expect(mocks.capture).toHaveBeenCalledTimes(1);
   });
@@ -66,24 +66,22 @@ describe('server-originated paywall events', () => {
     expect(mocks.capture).toHaveBeenCalledTimes(1);
   });
 
-  it('records REST write rejections without executing the tool or treating permission failures as paywalls', async () => {
+  it('keeps REST write rejections without executing the tool or treating permission failures as paywalls', async () => {
     const request = () => new Request('https://app.adport.test/api/v1/tools/write_test', { method: 'POST', body: '{}' });
     const params = { params: Promise.resolve({ tool: 'write_test' }) };
     const response = await callRestTool(request(), params);
-    expect(response.status).toBe(402);
-    expect(mocks.capture).toHaveBeenCalledExactlyOnceWith(actor, { event: 'plan_limit_reached', limit_kind: 'write_access', recommended_plan: 'operator', surface: 'api' });
+    expect(response.status).toBe(403);
     expect(handler).not.toHaveBeenCalled();
     mocks.principal.mockResolvedValue({ ...free, grantedScopes: ['tools:read'] });
     expect((await callRestTool(request(), params)).status).toBe(403);
-    expect(mocks.capture).toHaveBeenCalledTimes(1);
+    expect(mocks.capture).not.toHaveBeenCalled();
   });
 
-  it('attributes organization-scoped MCP rejection to the selected project, not the connection default', async () => {
+  it('respects the selected project’s permissions without a plan upsell', async () => {
     const scoped = routeMcpProjects(runtime, { ...free, organizationId: paidProjectId });
-    await expect(scoped.registry.call('write_test', { project_id: actor.organizationId }, scoped.ctx)).rejects.toMatchObject({ code: 'PLAN_LIMIT' });
-    expect(mocks.capture).toHaveBeenCalledExactlyOnceWith(actor, { event: 'plan_limit_reached', limit_kind: 'write_access', recommended_plan: 'operator', surface: 'mcp' });
+    await expect(scoped.registry.call('write_test', { project_id: actor.organizationId }, scoped.ctx)).rejects.toMatchObject({ code: 'POLICY_VIOLATION' });
     expect(handler).not.toHaveBeenCalled();
     await expect(scoped.registry.call('write_test', { project_id: '99999999-9999-4999-8999-999999999999' }, scoped.ctx)).rejects.toBeInstanceOf(AdportError);
-    expect(mocks.capture).toHaveBeenCalledTimes(1);
+    expect(mocks.capture).not.toHaveBeenCalled();
   });
 });

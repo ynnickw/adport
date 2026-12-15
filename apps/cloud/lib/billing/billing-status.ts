@@ -9,12 +9,12 @@ export function billingStatus(entitlement: Pick<OrganizationEntitlement, 'status
   }
   if (entitlement.status === 'canceled' || entitlement.status === 'incomplete_expired') return {
     label: 'Free access', tone: 'neutral', message: entitlement.cancellationReason === 'payment_failed'
-      ? 'Your subscription ended after payment attempts failed. Your accounts remain connected with Free, read-only access.'
-      : 'Your subscription has ended. Your accounts remain connected with Free, read-only access.',
+      ? 'Your subscription ended after payment attempts failed. Free limits now apply. Your campaigns keep running.'
+      : 'Your subscription has ended. Free limits now apply. Your campaigns keep running.',
   };
   if (entitlement.status === 'past_due') return { label: 'Payment overdue', tone: 'warn', message: 'Your plan is still active while Stripe retries payment. Update your payment method in Manage billing to prevent an interruption.' };
   if (entitlement.status === 'unpaid') return { label: 'Payment required', tone: 'warn', message: 'Paid access is unavailable because payment is outstanding. Open Manage billing to review the invoice and update your payment method.' };
   if (entitlement.status === 'incomplete') return { label: 'Payment required', tone: 'warn', message: 'Your subscription needs payment confirmation before paid access can start. Open Manage billing to continue.' };
-  if (entitlement.status === 'paused') return { label: 'Subscription paused', tone: 'neutral', message: 'Your subscription is paused and ad tools are read only. Open Manage billing or contact support to resume.' };
+  if (entitlement.status === 'paused') return { label: 'Subscription paused', tone: 'neutral', message: 'Your subscription is paused. Free limits now apply. Open Manage billing or contact support to resume.' };
   return { label: entitlement.status === 'trialing' ? 'Trial active' : 'Active', tone: '', message: null };
 }

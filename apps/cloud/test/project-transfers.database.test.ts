@@ -219,9 +219,9 @@ describeDatabase('project transfers between organizations', () => {
   it('leaves access and connections intact when the destination lacks account capacity', async () => {
     const projectId = await createProject(owner, source, 'Capacity check');
     await addEnabledAccounts(projectId, 1);
-    await addEnabledAccounts(freeDestination, 3);
+    await addEnabledAccounts(freeDestination, 2);
     const key = await createApiKey({ organizationId: projectId, userId: sourceOnly, name: 'Capacity test key', scopes: ['tools:read'] });
-    await expect(transferProject({ ...request(projectId), destinationOrganizationId: freeDestination })).rejects.toThrow('Free team would have 4 enabled ad accounts');
+    await expect(transferProject({ ...request(projectId), destinationOrganizationId: freeDestination })).rejects.toThrow('Free team would have 3 enabled ad accounts');
     expect((await resolveMembership(sourceOnly, projectId)).role).toBe('owner');
     expect(await authenticateApiKey(key.key)).toMatchObject({ organizationId: projectId });
     expect((await getOrganizationEntitlement(projectId)).billingOrganizationId).toBe(source);

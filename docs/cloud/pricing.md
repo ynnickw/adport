@@ -4,10 +4,14 @@ The shared public catalog is `apps/cloud/lib/billing/plan-catalog.json`. The das
 
 | Public plan | Stable internal ID | Monthly EUR | Annual EUR | Active accounts | Editing members | Audit days |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Free | reader | 0 | 0 | 3 | 1 | 30 |
+| Free | reader | 0 | 0 | 2 | 1 | 30 |
 | Pro | operator | 19 | 190 | 5 | 2 | 90 |
 | Growth | premium | 39 | 390 | 20 | 5 | 365 |
 | Business | agency | 79 | 790 | 60 | 15 | 730 |
+
+Every plan includes reporting, previews, approved changes, budget limits and account protection. The historical ID `reader` identifies Free. A credential still needs explicit write scope, an eligible editor and provider permissions. Read-only credentials and viewers stay read-only. Analytics and tracking sources do not consume advertising slots.
+
+Organizations on Free when the two-account plan launched keep three reporting slots, including after an upgrade and return to Free. Of the enabled ad accounts across all active projects, the first two by discovery date can make changes. The third is marked **Reporting only** in Accounts. Disable another active account to change which two can be edited. This exception is per organization and does not transfer with a project. New organizations get two slots. Downgrading disables excess accounts in Adport without changing live campaigns.
 
 Allowances are shared per organization, across unlimited projects. Read-only viewers do not consume editing seats. Owners and admins count; a member editing multiple projects consumes one seat. A project-level editor cannot hide behind an organization viewer role. Database triggers and authenticated handlers enforce promotions and concurrent invitations. Existing read-only access is retained after a downgrade; write scopes are limited to the plan's editing seats, ordered by owner/admin/member, membership age, then user ID. Owners retain organization/billing rights even when their ad access is read-only. Organization settings lets owners choose which people remain editors by changing others to Viewer.
 
@@ -46,7 +50,7 @@ Before promoting a release, run the lifecycle database tests against local Supab
 
 ## Release and rollback
 
-Apply the organization/project and consent dependencies, followed by `20261031161752_cloud_competitive_pricing_and_viewer_seats.sql`, before deploying this cloud code. The pricing migration adds no public API grants. It keeps plan IDs and existing tenant IDs intact. The capacity-count function is VOLATILE so quota triggers see changes made by the current statement.
+Apply the organization/project and consent dependencies, followed by `20261031161752_cloud_competitive_pricing_and_viewer_seats.sql`, before deploying this cloud code. Apply `20261215104957_free_account_management.sql` before deploying the two-account Free plan. It snapshots organizations eligible for a third reporting slot and updates the database capacity check. The pricing migrations add no public API grants. It keeps plan IDs and existing tenant IDs intact. The capacity-count function is VOLATILE so quota triggers see changes made by the current statement.
 
 Current-price variables are separate from the original variables, so preparing them does not alter checkout in an older deployment. Keep the legacy map during future catalog changes. Do not rewrite subscription items or delete old products to publish a new catalog. Verify the new values by retrieving the Stripe prices, not by trusting their names.
 

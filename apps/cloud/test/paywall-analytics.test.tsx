@@ -86,7 +86,7 @@ describe('consented paywall tracking', () => {
   });
 
   it('tracks contextual billing views but stops sending after withdrawal', async () => {
-    const view = render(<ProductAnalytics projectId={projectId}><PaywallImpression limit_kind="write_access" recommended_plan="operator" source="billing_page" /></ProductAnalytics>);
+    const view = render(<ProductAnalytics projectId={projectId}><PaywallImpression limit_kind="active_accounts" recommended_plan="operator" source="billing_page" /></ProductAnalytics>);
     await waitFor(() => expect(billingEvents()).toHaveLength(1));
     act(() => window.dispatchEvent(new Event(ANALYTICS_PREFERENCES_EVENT)));
     fireEvent.click(await screen.findByRole('button', { name: 'Decline analytics' }));

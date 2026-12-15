@@ -39,7 +39,7 @@ describe('optional product analytics', () => {
 
   it('delivers only enumerated paywall properties and rechecks consent for each event', async () => {
     const events: ProductEvent[] = [
-      { event: 'plan_limit_reached', limit_kind: 'write_access', recommended_plan: 'operator', surface: 'mcp' },
+      { event: 'plan_limit_reached', limit_kind: 'active_accounts', recommended_plan: 'operator', surface: 'mcp' },
       { event: 'paywall_shown', limit_kind: 'active_accounts', recommended_plan: 'premium', source: 'limit_modal' },
       { event: 'upgrade_clicked', limit_kind: 'active_accounts', target_plan: 'premium', source: 'limit_modal', interval: 'annual', action: 'checkout' },
     ];

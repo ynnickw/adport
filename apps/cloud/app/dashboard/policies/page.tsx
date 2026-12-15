@@ -45,7 +45,7 @@ export default async function PoliciesPage({ searchParams }: { searchParams: Pro
           writeAccess={entitlement.plan.writeAccess}
           accounts={accounts.map(account => ({
             provider: account.provider, accountId: account.accountId, name: account.name,
-            currency: account.currency, status: account.status, enabled: account.enabled,
+            currency: account.currency, status: account.status, enabled: account.enabled, reportingOnly: account.reportingOnly,
           }))}
         />
       </section>

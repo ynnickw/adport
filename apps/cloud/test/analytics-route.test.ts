@@ -56,7 +56,7 @@ describe('analytics preferences endpoint', () => {
     for (const invalid of [
       { ...interaction, message: 'private account information' },
       { ...interaction, recommended_plan: 'unknown' },
-      { event: 'plan_limit_reached', limit_kind: 'write_access', recommended_plan: 'operator', surface: 'mcp' },
+      { event: 'plan_limit_reached', limit_kind: 'active_accounts', recommended_plan: 'operator', surface: 'mcp' },
       { event: 'upgrade_clicked', target_plan: 'operator', source: 'billing_page', interval: 'monthly', action: 'checkout', url: 'https://private.example' },
     ]) expect((await POST(request({ ...billing, interaction: invalid }))).status).toBe(400);
     expect((await POST(request({ ...billing, userId: 'spoofed' }))).status).toBe(400);

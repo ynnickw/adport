@@ -14,7 +14,7 @@ const descriptions: Record<string, string> = {
   Organization: 'Manage your organization and its members.',
   'Project team': 'Manage who can access this project.',
   Policies: 'Control the safeguards for your AI assistants’ ad changes.',
-  'Plan & billing': 'One subscription covers every project in your organization. Read-only viewers are free.',
+  'Plan & billing': 'Every plan includes reports and approved ad changes. Account and editor limits are shared across projects.',
   'Developer settings': 'Connect scripts, services, and custom AI integrations.',
   'Account settings': 'Manage your profile, sign-in and privacy preferences.',
 };

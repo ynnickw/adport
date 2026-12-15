@@ -4,7 +4,7 @@ import type { UpgradePlanId } from '@/lib/billing/plan-limit';
 import { PricingAgentMarks, PricingProviderStack } from './pricing-integrations';
 
 const COPY = {
-  operator: ['For owners and small teams', 'Operate your ads with a preview before every change.'],
+  operator: ['For owners and small teams', 'Manage more ad accounts with a teammate.'],
   premium: ['For growing teams', 'Keep brands, departments, and projects organized in one place.'],
   agency: ['For larger teams', 'Coordinate more accounts and people across your organization.'],
   enterprise: ['For your organization', 'More room for your accounts, team, and audit history.'],
@@ -27,7 +27,7 @@ export function PlanCard({ planId, interval = 'monthly', badge, featured = false
     <div className="pricing-card-body">
       <div className="pricing-amount">{price === null ? <strong className="pricing-custom-amount">Let’s talk</strong> : <><strong data-monthly={plan.monthlyPriceEur ?? undefined} data-annual={annualPrice ?? undefined}><span className="pricing-value">€{price}</span></strong><span>/ month</span></>}</div>
       <p className="pricing-billing-note">{price === null ? 'A plan tailored to your organization' : interval === 'annual' ? `€${plan.annualPriceEur} billed yearly` : 'Billed monthly'}</p>
-      <div className="pricing-limits"><span><strong>{plan.maxActiveAccounts ?? 'Unlimited'}</strong> active ad accounts</span><span><strong>{plan.maxMembers ?? 'Unlimited'}</strong> editing members</span>{compact ? <span><strong>{plan.maxRetentionDays}</strong> days of audit history</span> : null}</div>
+      <div className="pricing-limits"><span><strong>{plan.maxActiveAccounts ?? 'Unlimited'}</strong> active ad accounts</span><span><strong>{plan.maxMembers ?? 'Unlimited'}</strong> editors</span>{compact ? <span><strong>{plan.maxRetentionDays}</strong> days of audit history</span> : null}</div>
       {action}{note ? <p className="pricing-trial-note">{note}</p> : null}
       {!compact ? <><p className="pricing-list-title">Included with {plan.name}</p>
       <ul className="pricing-features">{features.map(feature => <li key={feature}><Check /><span>{feature}</span></li>)}

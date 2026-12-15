@@ -1,6 +1,7 @@
 import { PiArrowUpRight } from 'react-icons/pi';
 import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
 import { InfoTooltip } from '../ui/info-tooltip';
+import catalog from '@/lib/billing/plan-catalog.json';
 import type { PlanDefinition } from '@/lib/billing/plans';
 import type { OrganizationUsage } from '@/lib/billing/usage';
 import { selectProjectAction } from '@/app/dashboard/projects/actions';
@@ -27,6 +28,7 @@ export function SidebarPlanUsage({ plan, usage }: { plan: PlanDefinition; usage:
 export function PlanUsage({ plan, usage, organizationName, canManage, projectUsage, currentProjectId }: { plan: PlanDefinition; usage: OrganizationUsage; organizationName: string; canManage: boolean; projectUsage?: Array<{ id: string; name: string; enabledAccounts: number }>; currentProjectId?: string }) {
   return <section className="settings-section plan-usage" id="usage" aria-labelledby="plan-usage-heading">
     <div className="settings-section-head"><h2 id="plan-usage-heading">Usage <InfoTooltip label="About organization usage">Allowances are shared across every project in {organizationName}. Each enabled ad account in a project uses one account slot. Analytics and tracking connections do not use ad-account slots. Owners, admins, and editing members use team seats. Read-only viewers are free.</InfoTooltip></h2></div>
+    {plan.id === 'reader' && plan.maxActiveAccounts !== catalog.reader.maxActiveAccounts ? <p className="settings-note">Your original Free plan keeps three reporting slots. The two earliest imported active ad accounts also support changes.</p> : null}
     <ul className="settings-list">
       <li className="settings-row usage-row">
         <strong>Enabled ad accounts</strong>

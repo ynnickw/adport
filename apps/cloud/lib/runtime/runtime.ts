@@ -108,7 +108,7 @@ async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRun
       inventory.filter(account => account.provider === provider.id).map(account => ({
         provider: account.provider, id: account.accountId, name: account.name,
         currency: account.currency ?? undefined, status: account.status ?? undefined,
-      }))) : provider;
+      })), inventory.filter(account => account.provider === provider.id && account.reportingOnly).map(account => account.accountId)) : provider;
   const persistTokens = (provider: keyof ProviderCredentialMap) => {
     let expected = credentials[provider]!;
     return async (tokens: Parameters<typeof rotateProviderTokens>[0]['tokens']) => {

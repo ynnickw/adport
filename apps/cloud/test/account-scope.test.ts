@@ -54,6 +54,20 @@ describe('AccountScopedProvider', () => {
       .rejects.toMatchObject({ code: 'POLICY_VIOLATION' });
     expect(raw.previewWrite).not.toHaveBeenCalled();
   });
+  it('preserves reads but rejects previews and applies involving a reporting-only account', async () => {
+    const raw = provider();
+    const scoped = new AccountScopedProvider(raw, new Set(['1234567890', '9999999999']), [], ['1234567890']);
+    await scoped.report({ accountIds: ['1234567890'], level: 'campaign', metrics: ['spend'], dateRange: 'last_7_days' });
+    expect(raw.report).toHaveBeenCalledOnce();
+    for (const target of [{ accountId: '123-456-7890' }, { accountId: '9999999999', affectedAccountIds: ['1234567890'] }]) {
+      const op = { tool: 'google_test_share', provider: 'google', ...target, kind: 'update' as const, payload: {} };
+      await expect(scoped.previewWrite(op, { forcePausedCreation: true })).rejects.toThrow('reporting-only');
+      await expect(scoped.applyWrite(op, { forcePausedCreation: true })).rejects.toThrow('reporting-only');
+    }
+    expect(raw.previewWrite).not.toHaveBeenCalled();
+    expect(raw.applyWrite).not.toHaveBeenCalled();
+  });
+
   it('checks every operation destination before provider preview and apply', async () => {
     const raw = provider(), scoped = new AccountScopedProvider(raw, new Set(['1234567890'])), operation = { tool: 'google_test_share', provider: 'google', accountId: '1234567890', affectedAccountIds: ['9999999999'], kind: 'update' as const, payload: {} };
     await expect(scoped.previewWrite(operation, { forcePausedCreation: true })).rejects.toMatchObject({ code: 'POLICY_VIOLATION' });await expect(scoped.applyWrite(operation, { forcePausedCreation: true })).rejects.toMatchObject({ code: 'POLICY_VIOLATION' });expect(raw.previewWrite).not.toHaveBeenCalled();expect(raw.applyWrite).not.toHaveBeenCalled();
