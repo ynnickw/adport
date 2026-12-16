@@ -1,3 +1,4 @@
+import { alertBillingFailure } from '@/lib/billing/alerts';
 import { processStripeEvent, stripeClient } from '@/lib/billing/billing';
 import { env } from '@/lib/env';
 import { isSelfManaged } from '@/lib/deployment';
@@ -20,6 +21,7 @@ export async function POST(request: Request) {
     const result = await processStripeEvent(event);
     return Response.json({ received: true, result });
   } catch (error) {
+    await alertBillingFailure('webhook');
     console.error('Stripe webhook processing failed:', event.id, error instanceof Error ? error.message : 'unknown error');
     return Response.json({ error: 'Stripe webhook processing failed. Please retry.' }, { status: 500 });
   }

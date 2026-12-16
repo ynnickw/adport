@@ -26,6 +26,15 @@ describe('billing actions and ownership', () => {
     mocks.portal.mockResolvedValue({ url: 'https://billing.stripe.com/session' });
     mocks.change.mockResolvedValue('https://billing.stripe.com/confirm');
   });
+  it('rejects direct checkout, downgrade and portal calls for managed organizations', async () => {
+    mocks.entitlement.mockResolvedValue({ billingOrganizationId: 'shared-company', managedAnnual: true, providerCustomerId: 'cus_existing' });
+    await expect(startSubscription('agency', 'annual')).rejects.toThrow(/managed/);
+    await changeProjectSubscriptionForm('project', 'reader', 'annual', {}, new FormData());
+    await openProjectBillingPortalForm('project', {}, new FormData());
+    expect(mocks.checkout).not.toHaveBeenCalled();
+    expect(mocks.change).not.toHaveBeenCalled();
+    expect(mocks.portal).not.toHaveBeenCalled();
+  });
   it('uses the shared billing organization when checkout starts inside a project', async () => {
     await expect(startSubscription('premium', 'annual')).rejects.toThrow('redirect:');
     expect(mocks.checkout).toHaveBeenCalledWith('shared-company', 'owner', 'premium', 'annual');

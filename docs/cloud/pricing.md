@@ -57,3 +57,7 @@ Current-price variables are separate from the original variables, so preparing t
 To roll back the public offer, deploy the preceding pricing code/catalog and keep all historical webhook mappings. Do not blindly roll back organization migrations or remove IDs used by existing subscriptions. Keep current portal switching disabled until the rollback's price mappings are verified.
 
 Local validation uses isolated Supabase, Stripe test-mode prices and Stripe CLI webhook forwarding. The test completed a Growth checkout, verified the signed subscription webhook, and verified read/write seat boundaries without modifying advertising accounts. Never complete a live checkout as a payment test.
+
+## Managed annual Enterprise agreements
+
+Follow the [managed billing runbook](annual-billing.md). Contract-specific prices are bound to one organization and customer in the private database. They are excluded from public checkout and portal changes. Unmanaged Enterprise installations retain their existing allowances.

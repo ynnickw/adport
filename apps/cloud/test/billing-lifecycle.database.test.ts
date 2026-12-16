@@ -1,3 +1,6 @@
+import postgres from 'postgres';
+import { GoogleAdsRestClient } from '@adport/provider-google';
+import { readReport } from '@/lib/runtime/reads';
 import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import type Stripe from 'stripe';
@@ -93,6 +96,68 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
     await db()`delete from public.audit_events where organization_id = ${organization} and event = 'subscription_updated'`;
     await db()`delete from private.billing_checkout_attempts where organization_id = ${organization}`;
   });
+
+  it('binds an annual invoice to the approved company, price and limits under concurrent delivery', async () => {
+    const operator = postgres(process.env.SUPABASE_DB_URL!, { max: 1 });
+    const managed = 'cus' + '_' + run.replaceAll('-', '');
+    const price = { id: 'price_annualTest', recurring: { interval: 'year', interval_count: 1 } };
+    const annual = snapshot({ customer: managed, collection_method: 'send_invoice',
+      items: { data: [{ price, quantity: 1, current_period_end: periodEnd }] } });
+    try {
+      await db()`update public.organization_subscriptions set provider_customer_id = null, provider_subscription_id = null,
+        billing_provider = null where organization_id = ${organization}`;
+      await expect(db()`select private.register_annual_contract(${organization}, ${managed}, ${price.id}, 7, 2)`).rejects.toThrow(/permission denied/);
+      await expect(operator`select private.register_annual_contract(${organization}, ${managed}, ${price.id}, 6, 2)`).rejects.toThrow(/below current usage/);
+      await operator`select private.register_annual_contract(${organization}, ${managed}, ${price.id}, 7, 2)`;
+      await expect(subscriptionCheckoutUrl(organization, owner, 'agency', 'annual')).rejects.toThrow(/managed/);
+      current = [{ ...annual, collection_method: 'charge_automatically' }];
+      await expect(processStripeEvent(event('annual', annual))).rejects.toThrow(/annual agreement/);
+      current = [snapshot({ customer: managed, collection_method: 'send_invoice' })];
+      await expect(processStripeEvent(event('annual', annual))).rejects.toThrow(/annual agreement/);
+      expect((await getOrganizationEntitlement(organization)).plan.id).toBe('agency');
+      current = [annual];
+      const results = await Promise.all(Array.from({ length: 12 }, () => processStripeEvent(event('annual', annual))));
+      expect(results.filter(result => result === 'processed')).toHaveLength(1);
+      expect((await getOrganizationEntitlement(organization)).plan).toMatchObject({ id: 'enterprise', maxMembers: 2, maxActiveAccounts: 7 });
+      await expect(db()`insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name, enabled)
+        select organization_id, id, 'google', 'overflow', 'overflow', true from public.connections where organization_id = ${organization} and provider = 'google'`).rejects.toThrow(/limit reached/);
+      current = [{ ...annual, status: 'past_due' }];
+      await reconcileOrganizationSubscription(organization, managed);
+      expect((await getOrganizationEntitlement(organization)).plan.id).toBe('enterprise');
+    } finally {
+      await operator`delete from private.annual_contracts where organization_id = ${organization}`;
+      await operator.end();
+    }
+  });
+
+  it('serves 30 concurrent reports over a full Business inventory with mocked Google transport', async () => {
+    vi.stubEnv('GOOGLE_ADS_CLIENT_ID', 'isolated-client-id');
+    vi.stubEnv('GOOGLE_ADS_CLIENT_SECRET', 'isolated-secret');
+    resetEnvForTests();
+    const search = vi.spyOn(GoogleAdsRestClient.prototype, 'search').mockImplementation(async id => [
+      { campaign: { id, name: 'Local fixture', status: 'ENABLED' }, metrics: { clicks: '2', impressions: '20', costMicros: '1000000' } },
+    ]);
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('External fetch disabled')));
+    try {
+      await db()`insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name, enabled)
+        select organization_id, id, 'google', 'load-' || n, 'fixture', true from public.connections cross join generate_series(1,53) n
+        where organization_id = ${organization} and provider = 'google'`;
+      const results = await Promise.all(Array.from({ length: 30 }, () =>
+        readReport({ organizationId: organization, userId: owner, role: 'owner', scopes: ['tools:read'] }, 'last_7_days')));
+      for (const result of results) {
+        expect(result).toMatchObject({ ok: true, warnings: [] });
+        if (result.ok) expect(result.data.rows).toHaveLength(60);
+      }
+      expect(search).toHaveBeenCalledTimes(1800);
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      search.mockRestore();
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      resetEnvForTests();
+      await db()`delete from public.organization_ad_accounts where organization_id = ${organization} and account_id like 'load-%'`;
+    }
+  }, 30_000);
 
   it('preserves paid access until a scheduled cancellation actually ends', async () => {
     current = [snapshot({ cancel_at_period_end: true, cancel_at: periodEnd })];

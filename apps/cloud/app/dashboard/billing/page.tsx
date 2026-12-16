@@ -48,6 +48,19 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
       <PlanUsage plan={entitlement.plan} usage={usage} organizationName={tenant.organizationGroupName} canManage={false} currentProjectId={tenant.organizationId} />
     </main>;
   }
+  if (entitlement.managedAnnual) {
+    return <main className="page plan-page settings-page">
+      <DashboardPageHeader title="Annual billing" showDescription description="Adport manages your annual agreement. Stripe sends invoices and payment links to your billing contact." />
+      <section className="settings-section">
+        <h2>{entitlement.plan.name} access</h2>
+        {!entitlement.providerSubscriptionId && <p>Your current access stays in place while we set up your subscription.</p>}
+        {entitlement.status === 'past_due' && <p>Payment is overdue. Use the link in your Stripe invoice or contact Adport for help.</p>}
+        {entitlement.cancelAtPeriodEnd && <p>Your subscription is scheduled to end at the end of its billing period.</p>}
+        <p>Contact Adport to change your limits, update invoice details or discuss renewal.</p>
+      </section>
+      <PlanUsage plan={entitlement.plan} usage={usage} organizationName={tenant.organizationGroupName} canManage={false} currentProjectId={tenant.organizationId} />
+    </main>;
+  }
   const configured = billingConfigured();
   const canManage = tenant.organizationRole === 'owner';
   const hasSubscription = Boolean(entitlement.providerSubscriptionId && !subscriptionEnded(entitlement.status));

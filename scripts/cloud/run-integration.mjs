@@ -5,6 +5,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { restoreDrill } from './restore-drill.mjs';
 import { freePort, startDisposableStack } from './disposable-stack.mjs';
 
 const root = path.resolve(import.meta.dirname, '../..');
@@ -103,6 +104,7 @@ try {
     await new Promise(resolve => setTimeout(resolve, 500));
   }
   command('pnpm', ['--filter', '@adport/cloud', 'exec', 'vitest', 'run', '--maxWorkers=1', 'database', 'integration'], { env, stdio: 'inherit' });
+  if (process.argv.includes('--restore-drill')) restoreDrill(command, project);
   exitCode = 0;
 } finally {
   app?.kill('SIGTERM');

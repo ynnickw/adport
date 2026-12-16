@@ -4,6 +4,7 @@ import { subscriptionEnded, type OrganizationEntitlement, type BillingInterval }
 import { trialEligible } from '@/lib/billing/plan-change';
 
 export interface BillingOptions {
+  managedAnnual?: boolean;
   hasSubscription: boolean;
   portalAvailable: boolean;
   trialEligible: boolean;
@@ -13,8 +14,9 @@ export interface BillingOptions {
 export function upgradeBillingOptions(entitlement: OrganizationEntitlement): BillingOptions {
   const hasSubscription = Boolean(entitlement.providerSubscriptionId && !subscriptionEnded(entitlement.status));
   return {
+    ...(entitlement.managedAnnual ? { managedAnnual: true } : {}),
     hasSubscription,
-    portalAvailable: hasSubscription && Boolean(entitlement.providerCustomerId) && billingConfigured(),
+    portalAvailable: !entitlement.managedAnnual && hasSubscription && Boolean(entitlement.providerCustomerId) && billingConfigured(),
     trialEligible: trialEligible(entitlement.plan.id, entitlement.providerSubscriptionId),
     available: {
       operator: { monthly: billingPlanConfigured('operator', 'monthly'), annual: billingPlanConfigured('operator', 'annual') },

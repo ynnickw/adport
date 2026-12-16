@@ -1,3 +1,4 @@
+import { alertBillingFailure } from '@/lib/billing/alerts';
 import { timingSafeEqual } from 'node:crypto';
 import { reconcileBillingSubscriptions } from '@/lib/billing/billing';
 import { env } from '@/lib/env';
@@ -12,6 +13,12 @@ export async function GET(request: Request) {
   const supplied = Buffer.from(request.headers.get('authorization') ?? '');
   const expected = Buffer.from(`Bearer ${secret}`);
   if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) return Response.json({ error: 'Unauthorized.' }, { status: 401 });
-  const result = await reconcileBillingSubscriptions();
-  return Response.json(result, { status: result.failed ? 500 : 200 });
+  try {
+    const result = await reconcileBillingSubscriptions();
+    if (result.failed) await alertBillingFailure('reconciliation');
+    return Response.json(result, { status: result.failed ? 500 : 200 });
+  } catch {
+    await alertBillingFailure('reconciliation');
+    return Response.json({ error: 'Billing reconciliation failed.' }, { status: 500 });
+  }
 }

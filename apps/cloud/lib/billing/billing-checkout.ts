@@ -34,6 +34,7 @@ async function sessionForAttempt(sql: postgres.TransactionSql, organizationId: s
 async function guardExistingSubscription(sql: postgres.TransactionSql, organizationId: string) {
   const defaultProjectId = await lockBillingOrganization(sql, organizationId);
   const entitlement = await getOrganizationEntitlement(defaultProjectId, sql);
+  if (entitlement.managedAnnual) throw new Error('Annual contracts are managed by Adport.');
   if (entitlement.providerCustomerId) {
     const current = await currentStripeSubscription(entitlement.providerCustomerId, organizationId, entitlement.providerSubscriptionId);
     if (current && !subscriptionEnded(current.status)) throw new Error('Your Stripe subscription already exists. Refresh billing or open the billing portal.');
