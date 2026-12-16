@@ -108,6 +108,7 @@ export interface ProviderCredentialMap {
    * SHA-256 digest of the immutable eBay user ID that marketplace account deletion notices are matched against.
    */
   ebay: { refreshToken: string; refreshTokenExpiresAt?: number; userDigest?: string };
+  amazon: { refreshToken: string };
 }
 
 /** The indexed digest that lets a provider's account deletion notice find a stored grant. */
@@ -118,9 +119,9 @@ export function credentialSubjectDigest(provider: CloudProvider, credential: Sto
 export type CloudProvider = keyof ProviderCredentialMap;
 export type StoredProviderCredential = ProviderCredentialMap[CloudProvider];
 
-export const CLOUD_PROVIDERS = ['ga4', 'gsc', 'matomo', 'posthog', 'gtm', 'google', 'meta', 'tiktok', 'microsoft', 'reddit', 'apple', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x', 'openai', 'gravity', 'ebay'] as const satisfies readonly CloudProvider[];
+export const CLOUD_PROVIDERS = ['ga4', 'gsc', 'matomo', 'posthog', 'gtm', 'google', 'meta', 'tiktok', 'microsoft', 'reddit', 'apple', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x', 'openai', 'gravity', 'ebay', 'amazon'] as const satisfies readonly CloudProvider[];
 /** Providers whose connection is established through the Adport-owned OAuth application. */
-export const OAUTH_PROVIDERS = ['gravity', 'matomo', 'posthog', 'ga4', 'gsc', 'gtm', 'google', 'meta', 'tiktok', 'microsoft', 'reddit', 'apple', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x', 'ebay'] as const satisfies readonly CloudProvider[];
+export const OAUTH_PROVIDERS = ['gravity', 'matomo', 'posthog', 'ga4', 'gsc', 'gtm', 'google', 'meta', 'tiktok', 'microsoft', 'reddit', 'apple', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x', 'ebay', 'amazon'] as const satisfies readonly CloudProvider[];
 export type OAuthProvider = (typeof OAUTH_PROVIDERS)[number];
 const credentialProviders = ['openai', 'gravity', 'matomo'] as const satisfies readonly CloudProvider[];
 export type CredentialProvider = (typeof credentialProviders)[number];

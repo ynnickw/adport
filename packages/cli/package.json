@@ -44,6 +44,7 @@
     "@adport/provider-pinterest": "workspace:*",
     "@adport/provider-linkedin": "workspace:*",
     "@adport/provider-gravity": "workspace:*",
+    "@adport/provider-amazon": "workspace:*",
     "@adport/provider-ebay": "workspace:*",
     "@adport/provider-openai": "workspace:*",
     "@adport/provider-x": "workspace:*",

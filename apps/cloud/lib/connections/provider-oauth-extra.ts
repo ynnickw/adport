@@ -3,11 +3,12 @@ import { buildSnapchatAuthUrl, exchangeSnapchatCode, SNAPCHAT_SCOPE } from '@adp
 import { buildSpotifyAuthUrl, exchangeSpotifyCode } from '@adport/provider-spotify';
 import { buildPinterestAuthUrl, exchangePinterestCode, pinterestAuthorizationScopes, type PinterestAuthorizationOptions } from '@adport/provider-pinterest';
 import { buildLinkedInAuthUrl, exchangeLinkedInCode } from '@adport/provider-linkedin';
+import { AMAZON_SCOPE, buildAmazonAuthUrl, exchangeAmazonCode } from '@adport/provider-amazon';
 import { env } from '@/lib/env';
 import type { OAuthAdapter } from './provider-oauth';
 
-type Provider = 'snapchat' | 'spotify' | 'pinterest' | 'linkedin';
-const prefixes = { snapchat: 'SNAPCHAT', spotify: 'SPOTIFY', pinterest: 'PINTEREST', linkedin: 'LINKEDIN' } as const;
+type Provider = 'snapchat' | 'spotify' | 'pinterest' | 'linkedin' | 'amazon';
+const prefixes = { snapchat: 'SNAPCHAT', spotify: 'SPOTIFY', pinterest: 'PINTEREST', linkedin: 'LINKEDIN', amazon: 'AMAZON_ADS' } as const;
 
 export function cloudProviderApp(provider: Provider): { clientId: string; clientSecret: string } {
   const value = env(), prefix = prefixes[provider];
@@ -59,6 +60,15 @@ export const extraOAuthAdapters = {
     configured: () => configured('linkedin'),
     authorizationUrl({ state }) { const app = appForConsent('linkedin'); return buildLinkedInAuthUrl(app.clientId, app.redirectUri, state); },
     async exchange({ code }) { return exchangeLinkedInCode({ ...appForConsent('linkedin'), code }); },
+    async revoke() { return false; },
+  },
+  // Login with Amazon grants are valid in every API region; profiles are discovered per regional host.
+  amazon: {
+    provider: 'amazon', flowLabel: 'Login with Amazon (Amazon Ads API)', scopes: [AMAZON_SCOPE],
+    pkce: false, codeParam: 'code', manualRevocationUrl: 'https://www.amazon.com/ap/adam',
+    configured: () => configured('amazon'),
+    authorizationUrl({ state }) { const app = appForConsent('amazon'); return buildAmazonAuthUrl({ clientId: app.clientId, redirectUri: app.redirectUri, state, region: env().AMAZON_ADS_OAUTH_REGION }); },
+    async exchange({ code }) { return { refreshToken: await exchangeAmazonCode({ ...appForConsent('amazon'), code, region: env().AMAZON_ADS_OAUTH_REGION }) }; },
     async revoke() { return false; },
   },
 } satisfies { [P in Provider]: OAuthAdapter<P> };

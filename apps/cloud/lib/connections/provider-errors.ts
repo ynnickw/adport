@@ -1,7 +1,7 @@
 import { AdportError } from '@adport/core';
 import { providerLabel } from './providers';
 
-const PROVIDER_PATTERN = /\b(google|meta|facebook|tiktok|apple|microsoft|reddit|snapchat|spotify|pinterest|linkedin|x)\b/i;
+const PROVIDER_PATTERN = /\b(google|meta|facebook|tiktok|apple|microsoft|reddit|snapchat|spotify|pinterest|linkedin|amazon|x)\b/i;
 const AUTH_PATTERN = /\b(401|invalid_grant|expired|revoked|malformed access token|code 190|40105|40102)\b/i;
 const GOOGLE_ACCOUNT_ACCESS_PATTERN = /\b(user_permission_denied|caller does not have permission|user doesn't have permission|login-customer-id)\b/i;
 const HTTP_PATTERN = /HTTP\s+(\d{3})|\((\d{3})\)/;
