@@ -25,6 +25,7 @@ async function requireBillingOwner(projectId?: string) {
   if (!billingOrganizationId) throw new Error('Billing organization not found.');
   const organization = await requireOrganizationAdmin(principal.userId!, billingOrganizationId);
   requireOwner(organization.role);
+  if (entitlement.managedAnnual) throw new Error('Annual contracts are managed by Adport.');
   return { principal, entitlement, billingOrganizationId };
 }
 

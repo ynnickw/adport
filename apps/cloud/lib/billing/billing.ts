@@ -127,7 +127,23 @@ async function syncLockedSubscription(sql: BillingSql, organizationId: string, d
   // A pending or failed payment must not remove an existing manual grant.
   if (manualGrant && !subscriptionHasAccess(subscription.status)) return { updated: false };
   const item = subscription.items.data[0];
-  const mappedPlan = planForPrice(item?.price.id);
+  const [contract] = await sql<Array<{ customerId: string; priceId: string }>>`
+    select customer_id, price_id from private.annual_contracts where organization_id = ${organizationId}
+  `;
+  if (contract) {
+    if (contract.customerId !== customerId || subscription.metadata.organizationId !== organizationId
+      || (previous.providerSubscriptionId && previous.providerSubscriptionId !== subscription.id)
+      || subscription.collection_method !== 'send_invoice' || subscription.items.has_more
+      || subscription.items.data.length !== 1 || item?.quantity !== 1 || item.price.id !== contract.priceId
+      || item.price.recurring?.interval !== 'year' || item.price.recurring.interval_count !== 1) {
+      throw new Error('Stripe subscription does not match the managed annual agreement.');
+    }
+    // Invoiced subscriptions activate on agreed credit terms. Active is not evidence of payment.
+    if (!previous.providerSubscriptionId && subscription.status !== 'active') {
+      throw new Error('Initial annual subscription requires review.');
+    }
+  }
+  const mappedPlan = contract ? 'enterprise' : planForPrice(item?.price.id);
   if (!mappedPlan && !subscriptionEnded(subscription.status)) throw new Error('Stripe subscription price is not mapped to an Adport plan.');
   const plan = mappedPlan ?? previous.plan;
   if (!['active', 'trialing', 'past_due', 'unpaid', 'incomplete', 'canceled', 'paused', 'incomplete_expired'].includes(subscription.status)) throw new Error('Unrecognized Stripe subscription status.');
@@ -168,7 +184,9 @@ export async function applyOrganizationPlanLimits(sql: BillingSql, organizationI
     where setting.organization_id = project.id and project.organization_group_id = ${organizationId}`;
   const maxActiveAccounts = effectivePlan === 'reader'
     ? (await sql<Array<{ capacity: number }>>`select private.free_account_limit(${organizationId}) as capacity`)[0]!.capacity
-    : PLANS[effectivePlan].maxActiveAccounts;
+    : effectivePlan === 'enterprise'
+      ? (await sql<Array<{ capacity: number }>>`select max_accounts as capacity from private.annual_contracts where organization_id = ${organizationId}`)[0]?.capacity ?? null
+      : PLANS[effectivePlan].maxActiveAccounts;
   if (maxActiveAccounts !== null) {
     const accounts = await sql<Array<{ organizationId: string; provider: string; accountId: string }>>`
       select account.organization_id, account.provider, account.account_id from public.organization_ad_accounts account
@@ -224,7 +242,8 @@ export async function processStripeEvent(event: Stripe.Event): Promise<'processe
 export async function reconcileBillingSubscriptions() {
   const organizations = await db()<Array<{ organizationId: string; providerCustomerId: string }>>`
     select subscription.organization_id, subscription.provider_customer_id from public.organization_subscriptions subscription
-    where subscription.billing_provider = 'stripe' and subscription.provider_customer_id is not null
+    where subscription.provider_customer_id is not null and (subscription.billing_provider = 'stripe'
+      or exists (select 1 from private.annual_contracts contract where contract.organization_id = subscription.organization_id))
     order by subscription.last_reconciliation_attempt_at nulls first, subscription.organization_id limit 50
   `;
   let updated = 0;

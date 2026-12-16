@@ -17,6 +17,14 @@ const tenant = { organizationId: 'project', organizationGroupId: 'company', orga
 const render = async (query = {}) => renderToStaticMarkup(await BillingPage({ searchParams: Promise.resolve({ view: 'plans', ...query }) }));
 beforeEach(() => { vi.clearAllMocks(); mocks.tenant.mockResolvedValue(tenant); mocks.entitlement.mockResolvedValue(base); mocks.details.mockResolvedValue({ interval: 'monthly' }); mocks.usage.mockResolvedValue({ editingMembers: 2 }); });
 describe('plan management in the dashboard', () => {
+  it('shows managed capacity without checkout or portal controls', async () => {
+    mocks.entitlement.mockResolvedValue({ ...base, managedAnnual: true, plan: PLANS.enterprise });
+    const html = await render({ plan: 'operator', billing: 'monthly' });
+    expect(html).toContain('Annual billing');
+    expect(html).toContain('Enterprise access');
+    expect(mocks.forms).not.toHaveBeenCalled();
+    expect(mocks.details).not.toHaveBeenCalled();
+  });
   it('uses instance-operated capacity instead of hosted purchase controls in self-managed mode', async () => {
     vi.stubEnv('ADPORT_DEPLOYMENT_MODE', 'self-managed');
     vi.stubEnv('ADPORT_CLOUD_BASE_URL', 'https://self-managed.example.test');

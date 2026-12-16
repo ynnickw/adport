@@ -38,6 +38,7 @@ export const PLANS: Record<PlanId, PlanDefinition> = catalog as Record<PlanId, P
 
 export interface OrganizationEntitlement {
   billingOrganizationId?: string;
+  managedAnnual?: boolean;
   billingProvider?: string | null;
   plan: PlanDefinition;
   status: SubscriptionStatus;
@@ -62,15 +63,20 @@ export async function getOrganizationEntitlement(organizationId: string, sql: po
     canceledAt: Date | null;
     cancellationReason: string | null;
     freeAccountLimit: number;
+    managedAnnual: boolean;
+    maxAccounts: number | null;
+    maxEditors: number | null;
     billingOrganizationId: string;
     billingProvider: string | null;
   }>>`
-    select subscription.plan, subscription.status, subscription.billing_provider, subscription.provider_customer_id, subscription.provider_subscription_id,
+    select contract.organization_id is not null as managed_annual, contract.max_accounts, contract.max_editors,
+      subscription.plan, subscription.status, subscription.billing_provider, subscription.provider_customer_id, subscription.provider_subscription_id,
       subscription.current_period_end, subscription.cancel_at_period_end, subscription.cancel_at,
       subscription.canceled_at, subscription.cancellation_reason, project.organization_group_id as billing_organization_id,
       private.free_account_limit(project.organization_group_id) as free_account_limit
     from public.organizations project
     join public.organization_subscriptions subscription on subscription.organization_id = project.organization_group_id
+    left join private.annual_contracts contract on contract.organization_id = subscription.organization_id
     where project.id = ${organizationId} and project.archived_at is null
     limit 1
   `;
@@ -85,7 +91,9 @@ export async function getOrganizationEntitlement(organizationId: string, sql: po
   const entitledPlan = subscriptionHasAccess(subscription.status) ? subscription.plan : 'reader';
   const plan = entitledPlan === 'reader' && rows[0]?.freeAccountLimit
     ? { ...PLANS.reader, maxActiveAccounts: rows[0].freeAccountLimit }
-    : PLANS[entitledPlan];
+    : entitledPlan === 'enterprise' && rows[0]?.managedAnnual
+      ? { ...PLANS.enterprise, maxActiveAccounts: rows[0].maxAccounts, maxMembers: rows[0].maxEditors }
+      : PLANS[entitledPlan];
   return { ...subscription, plan };
 }
 

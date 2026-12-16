@@ -33,6 +33,13 @@ function UpgradePaywall({ limit, onClose, source }: { limit: PlanLimitDetails; o
     document.body.style.overflow = 'hidden';
     return () => { document.body.style.overflow = previous; };
   }, []);
+  if (context.billingOptions?.managedAnnual) {
+    return <Dialog title={PLAN_LIMIT_TITLES[limit.kind]} onClose={onClose} portal>
+      <p>{limit.message}</p>
+      {canManage ? <a className="button" href="mailto:yannick@adport.dev?subject=Annual%20plan%20limits">Contact Adport about your limits</a>
+        : <p>Ask an organization owner to request more capacity from Adport.</p>}
+    </Dialog>;
+  }
   async function copy(plan: PaidPlanId) {
     track(upgradeInteraction(plan, 'share'));
     try { await navigator.clipboard.writeText(new URL(path(plan), window.location.origin).href); setCopyFailedFor(undefined); toast('Plan link copied.'); }
