@@ -57,7 +57,7 @@
     "@adport/provider-posthog": "workspace:*"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "tsup": "^9.0.0",
     "typescript": "^5.8.0",
     "vitest": "^5.1.2"

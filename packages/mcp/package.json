@@ -52,9 +52,9 @@
     "@adport/provider-ebay": "workspace:*",
     "@adport/provider-openai": "workspace:*",
     "@adport/provider-x": "workspace:*",
-    "@modelcontextprotocol/ext-apps": "^2.0.4",
+    "@modelcontextprotocol/ext-apps": "^2.1.0",
     "zod": "^4.6.7",
-    "@modelcontextprotocol/server": "^2.4.0",
+    "@modelcontextprotocol/server": "^2.5.0",
     "@adport/provider-gtm": "workspace:*",
     "@adport/provider-analytics": "workspace:*",
     "@adport/provider-matomo": "workspace:*",
@@ -62,12 +62,12 @@
   },
   "devDependencies": {
     "@types/jsdom": "^30.0.0",
-    "@types/node": "^26.6.11",
-    "jsdom": "31.0.1",
+    "@types/node": "^26.6.12",
+    "jsdom": "31.3.0",
     "tsup": "^9.0.0",
     "typescript": "^5.8.0",
     "vitest": "^5.1.2",
-    "@modelcontextprotocol/client": "^2.4.0"
+    "@modelcontextprotocol/client": "^2.5.0"
   },
   "repository": {
     "type": "git",
