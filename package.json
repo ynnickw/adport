@@ -28,6 +28,6 @@
     "test:cloud-integration": "node scripts/cloud/run-integration.mjs"
   },
   "devDependencies": {
-    "turbo": "2.11.13"
+    "turbo": "2.11.14"
   }
 }
