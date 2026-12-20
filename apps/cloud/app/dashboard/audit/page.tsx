@@ -2,7 +2,7 @@ import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
 import { AUDIT_FILTERS, decodeAuditCursor, listAuditEventPage } from '@/lib/runtime/audit-history';
 import { AuditHistory } from './history-view';
 
-export const metadata = { title: 'Audit log' };
+export const metadata = { title: 'History' };
 
 export default async function AuditPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [tenant, params] = await Promise.all([requireDashboardTenant(), searchParams]);

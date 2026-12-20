@@ -7,6 +7,7 @@ export const AUDIT_FILTERS = [
   { id: 'previews', label: 'Previews' },
   { id: 'applied', label: 'Applied' },
   { id: 'rejected', label: 'Rejected' },
+  { id: 'unconfirmed', label: 'Unconfirmed' },
   { id: 'admin', label: 'Connections & admin' },
 ] as const;
 
@@ -17,6 +18,9 @@ type Boundary = { direction: 'older' | 'newer'; position: Position };
 interface AuditEventRow {
   id: string;
   event: string;
+  steps?: Array<{ event: string; phase: string | null; outcome: string | null; time: string; summary: string; actor: string | null; key: boolean }> | null;
+  phase?: string | null;
+  outcome?: string | null;
   provider: string;
   tool: string;
   accountId: string;
@@ -46,9 +50,21 @@ export function decodeAuditCursor(value: unknown, projectId: string, filter: Aud
 
 export async function listAuditEventPage(projectId: string, filter: AuditFilter, boundary?: Boundary) {
   const sql = db();
-  const scope = filter === 'all' ? sql`` : filter === 'admin'
-    ? sql`and event not in ('validated', 'applied', 'rejected')`
-    : sql`and event = ${filter === 'previews' ? 'validated' : filter}`;
+  const scopes = {
+    // Pick the latest event before applying the cursor, even if a change spans pages.
+    all: sql`and (a.pending_id is null or not exists (
+      select 1 from public.audit_events later
+      where later.organization_id = a.organization_id and later.pending_id = a.pending_id
+        and (later.created_at, later.id) > (a.created_at, a.id)
+    ))`,
+    previews: sql`and event = 'validated'`,
+    applied: sql`and event = 'applied'`,
+    rejected: sql`and event = 'rejected'`,
+    unconfirmed: sql`and event = 'note' and details->>'phase' = 'apply_failed' and details->>'outcome' = 'UNCONFIRMED'`,
+    admin: sql`and event not in ('validated', 'applied', 'rejected')
+      and (event <> 'note' or coalesce(details->>'phase', '') not in ('apply_started', 'apply_failed'))`,
+  };
+  const scope = scopes[filter];
   const newer = boundary?.direction === 'newer';
   const edge = !boundary ? sql`` : newer
     ? sql`and (created_at, id) > (${boundary.position.timestamp}::text::timestamptz, ${boundary.position.id}::text::bigint)`
@@ -56,8 +72,17 @@ export async function listAuditEventPage(projectId: string, filter: AuditFilter,
   // PostgreSQL timestamps carry microseconds and IDs are bigint; JavaScript Date/number must not make the cursor.
   const batch = await sql<AuditEventRow[]>`
     select id::text as id, event, provider, tool, account_id, summary, actor_user_id, api_key_id, created_at,
+      details->>'phase' as phase, details->>'outcome' as outcome,
+      case when a.pending_id is not null then (
+        select jsonb_agg(jsonb_build_object(
+          'event', step.event, 'phase', step.details->>'phase', 'outcome', step.details->>'outcome',
+          'time', step.created_at, 'summary', step.summary, 'actor', step.actor_user_id, 'key', step.api_key_id is not null
+        ) order by step.created_at, step.id)
+        from public.audit_events step
+        where step.organization_id = a.organization_id and step.pending_id = a.pending_id
+      ) end as steps,
       to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_timestamp
-    from public.audit_events
+    from public.audit_events a
     where organization_id = ${projectId} ${scope} ${edge}
     order by ${newer ? sql`created_at asc, id asc` : sql`created_at desc, id desc`}
     limit ${AUDIT_PAGE_SIZE + 1}
@@ -75,7 +100,7 @@ export async function listAuditEventPage(projectId: string, filter: AuditFilter,
       : sql`(created_at, id) > (${first.cursorTimestamp}::text::timestamptz, ${first.id}::text::bigint)`;
     const [result] = await sql<Array<{ found: boolean }>>`
       select exists (
-        select 1 from public.audit_events where organization_id = ${projectId} ${scope} and ${check}
+        select 1 from public.audit_events a where organization_id = ${projectId} ${scope} and ${check}
       ) as found
     `;
     opposite = result?.found ?? false;
