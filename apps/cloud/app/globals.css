@@ -2016,3 +2016,27 @@ input.control-checkbox:disabled { cursor: not-allowed; opacity: .45; }
 .first-answer-platforms .provider-logo { width: 1.25rem; height: 1.25rem; border-radius: .35rem; }
 .onboarding-title h1 > .provider-logo { display: inline-grid; vertical-align: middle; width: 1em; height: 1em; margin-right: .28em; }
 .onboarding-title h1 > .provider-logo svg { width: .7em; height: .7em; }
+
+.review-dates { color: var(--muted); font-size: .875rem; margin: .65rem 0 1.2rem; }
+.review-block { margin-bottom: 1rem; container-type: inline-size; }
+.review-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; padding: 1.25rem; }
+@container (max-width: 640px) { .review-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 310px) { .review-grid { grid-template-columns: minmax(0, 1fr); } }
+@container data-table (max-width: 700px) {
+  table.stack-on-mobile td > :is(.finding-details, .finding-actions, .history-details, .impact-link) { grid-column: 2; min-width: 0; }
+  table.stack-on-mobile td > .finding-actions:has(.review-preview) { grid-column: 1 / -1; }
+}
+.review-grid > div { display: grid; gap: .3rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.review-grid strong { font-size: 1.55rem; letter-spacing: -.035em; }
+.review-grid span, .review-grid small, .review-details { color: var(--muted); font-size: .8125rem; }
+.review-note, .review-preview { background: var(--signal-wash); padding: 1rem 1.2rem; font-size: .875rem; }
+.review-preview { border-radius: .8rem; margin-block: .8rem; }
+.review-link { color: var(--signal-ink); font-size: .8125rem; font-weight: 600; }
+.finding-actions { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; font-size: .8125rem; }
+.finding-actions:not(:empty) { margin-top: .6rem; }
+.review-preview { overflow-wrap: anywhere; }
+.review-preview .link-button { margin-top: .8rem; }
+.review-note { overflow-wrap: anywhere; }
+.review-details { padding: .8rem 1.25rem; border-top: 1px solid var(--line-soft); }
+.review-details summary { cursor: pointer; width: fit-content; }
+.review-details p { margin: .5rem 0 0; }

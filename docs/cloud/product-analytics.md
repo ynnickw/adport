@@ -55,3 +55,11 @@ Before enabling analytics on a deployment, apply the consent migration (`2026103
 Rollback: set `POSTHOG_ENABLED=false` and redeploy. Keep consent preferences so a disabled period does not cause users to be prompted again. Changing the salt breaks identity continuity; do not rotate casually or attempt to merge historical identities using raw IDs.
 
 Authoritative API contract: [PostHog capture API](https://posthog.com/docs/api/capture#single-event), [anonymous/profile-free events](https://posthog.com/docs/data/anonymous-vs-identified-events).
+
+## Repeat usage
+
+Successful report events include a boolean `has_rows`. Audit runs and dismissals count as audit activity. A nested recommendation counts once under its actual preview or apply outcome. The briefing page uses the existing consented dashboard event. The local CLI and local MCP collect nothing.
+
+Run `node scripts/analytics/retention.mjs < /path/to/events.json` with an authorized, complete PostHog JSON event export. Keep the export outside Git. Include timestamp, distinct_id, event and properties for production tool outcomes and agent connections. Use a consistent observation window and allow at least seven days of follow-up. Results omit identifiers.
+
+Counts describe observed consented activity, including dashboard report loads. A briefing reads two windows, so compare distinct dates rather than raw calls. Reports without the new flag are excluded. Weeks start Monday UTC. Second-day use means two different UTC dates in the export. A subsequent apply in the same project and recovery in the same user, project, surface and category are directional signals only. They cannot link individual operations. Inactivity covers projects with a recorded authorization in the export and no recent observed success. Missing consent, revoked access or incomplete exports can look like inactivity.

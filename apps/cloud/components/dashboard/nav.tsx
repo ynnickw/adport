@@ -97,8 +97,8 @@ export function ContextNav({ canManage = false }: { canManage?: boolean }) {
       ? [{ label: 'Ad accounts', href: '/dashboard/accounts' }, { label: 'Ad platforms', href: '/dashboard/connections' }, { label: 'Analytics & tracking', href: '/dashboard/analytics' }]
       : ['/dashboard/approvals', '/dashboard/audit'].includes(pathname)
         ? [{ label: 'Pending changes', href: '/dashboard/approvals' }, { label: 'History', href: '/dashboard/audit' }]
-        : ['/dashboard/reports', '/dashboard/findings'].includes(pathname)
-          ? [{ label: 'Overview', href: '/dashboard' }, { label: 'Campaign report', href: '/dashboard/reports' }, { label: 'Findings', href: '/dashboard/findings' }] : [];
+        : ['/dashboard/reports', '/dashboard/findings', '/dashboard/briefing'].includes(pathname)
+          ? [{ label: 'Overview', href: '/dashboard' }, { label: 'Campaign report', href: '/dashboard/reports' }, { label: 'Weekly briefing', href: '/dashboard/briefing' }, { label: 'Findings', href: '/dashboard/findings' }] : [];
   if (!tabs.length) return null;
   return <header className="workspace-bar">
     <nav ref={navigation} className="section-tabs" aria-label="Section navigation">{tabs.map(item => <DashboardLink href={item.href} key={item.href} aria-current={pathname === item.href ? 'page' : undefined}>{item.label}</DashboardLink>)}</nav>

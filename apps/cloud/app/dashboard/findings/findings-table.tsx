@@ -1,5 +1,6 @@
 'use client';
 
+import { FindingActions } from './finding-actions';
 import { useState } from 'react';
 import type { AuditFinding } from '@adport/core';
 import { Button, Disclosure } from '@/components/ui/controls';
@@ -14,15 +15,14 @@ const Severity = {
 } as const;
 const statusLabels = { open: 'Open', dismissed: 'Dismissed', applied: 'Applied' } as const;
 
-type FindingRow = Pick<AuditFinding, 'id' | 'title' | 'detail' | 'recommendation' | 'severity' | 'provider' | 'accountId' | 'entity' | 'status' | 'updatedAt'> & { updatedLabel: string; updatedTitle?: string };
+type FindingRow = Pick<AuditFinding, 'id' | 'title' | 'detail' | 'recommendation' | 'severity' | 'provider' | 'accountId' | 'entity' | 'status' | 'updatedAt'> & { actionable?: boolean; updatedLabel: string; updatedTitle?: string };
 
-export function FindingsTable({ findings }: { findings: FindingRow[] }) {
+export function FindingsTable({ findings, projectId }: { findings: FindingRow[]; projectId?: string }) {
   const [view, setView] = useState<'open' | 'resolved' | 'all'>('open');
   const open = findings.filter(finding => finding.status === 'open').length;
   const visible = findings.filter(finding => view === 'all' || (finding.status === 'open') === (view === 'open'))
     .sort((a, b) => (view === 'open' ? Severity[a.severity].rank - Severity[b.severity].rank : 0) || b.updatedAt.localeCompare(a.updatedAt));
   return <>
-    <div className="card-head"><h2>Audit findings</h2></div>
     <FilterButtons className="connection-filters" label="Filter findings" value={view} onChange={setView}
       options={([['open', 'Open', open], ['resolved', 'Resolved', findings.length - open], ['all', 'All', findings.length]] as const)
         .map(([value, label, count]) => ({ value, label, count }))} />
@@ -33,6 +33,7 @@ export function FindingsTable({ findings }: { findings: FindingRow[] }) {
           <Disclosure className="history-details finding-details" label="Details">
             {finding.detail ? <p>{finding.detail}</p> : null}<p><strong>Recommendation</strong><br />{finding.recommendation}</p>
           </Disclosure>
+          {projectId && finding.status === 'open' && <FindingActions key={finding.updatedAt} projectId={projectId} finding={finding} />}
         </DataCell>
         <DataCell label="Platform"><Provider name={finding.provider} /><div className="cell-sub">{finding.accountId}</div></DataCell>
         <DataCell label="Status"><span className={`status ${finding.status === 'open' ? 'warn' : 'neutral'}`}>{statusLabels[finding.status]}</span></DataCell>

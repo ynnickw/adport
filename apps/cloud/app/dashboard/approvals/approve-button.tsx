@@ -7,7 +7,7 @@ import { useToast } from '@/components/ui/toast';
 
 const holdDurationMs = 900;
 
-export function ApproveButton({ projectId, pendingId, showReceipt = false }: { projectId: string; pendingId: string; showReceipt?: boolean }) {
+export function ApproveButton({ projectId, pendingId, finding, showReceipt = false }: { projectId: string; pendingId: string; finding?: { id: string; updatedAt: string }; showReceipt?: boolean }) {
   const router = useRouter();
   const toast = useToast();
   const [pending, setPending] = useState(false);
@@ -42,7 +42,10 @@ export function ApproveButton({ projectId, pendingId, showReceipt = false }: { p
     setPending(true);
     setError('');
     try {
-      const response = await fetch(`/api/approvals/${pendingId}?` + new URLSearchParams({ projectId }), { method: 'POST' });
+      const response = finding ? await fetch('/api/dashboard/findings?' + new URLSearchParams({ projectId }), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'apply', pending: pendingId, id: finding.id, updatedAt: finding.updatedAt }),
+      }) : await fetch(`/api/approvals/${pendingId}?` + new URLSearchParams({ projectId }), { method: 'POST' });
       const result = await response.json();
       if (!response.ok) {
         setError(response.status < 500 && typeof result.error === 'string' ? result.error : 'Check the audit history before trying again.');

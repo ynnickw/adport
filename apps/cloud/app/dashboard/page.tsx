@@ -37,7 +37,7 @@ export default async function OverviewPage({ searchParams }: { searchParams?: Pr
   const topFinding = findings[0];
   return (
     <main className="page overview-page">
-      <DashboardPageHeader title="Overview" />
+      <DashboardPageHeader title="Overview" action={usableAccounts.length ? <Link href="/dashboard/briefing" className="button secondary small">Weekly briefing →</Link> : undefined} />
       {canManage && onboarding.currentStep !== 'complete' && usableAccounts.length > 0 && assistantStatus && !assistantStatus.authorized ? <SetupChecklist key={`${tenant.userId}:${tenant.organizationId}`} userId={tenant.userId} projectId={tenant.organizationId} projectName={tenant.organizationName} connected={Boolean(connected.length)} accountsEnabled={Boolean(usableAccounts.length)} assistantAuthorized={assistantStatus.authorized} assistantVerified={assistantStatus.verified} /> : null}
       {connections.length === 0 ? (
         <div className="card">

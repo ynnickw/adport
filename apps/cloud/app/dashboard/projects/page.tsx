@@ -24,7 +24,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
     <SuccessToast message={transferred ? `${transferred.name} moved to ${tenant.organizationGroupName}.` : undefined} />
     <DashboardPageHeader title="Projects"
       action={canManage ? <NewProjectButton organizationId={tenant.organizationGroupId} organizationName={tenant.organizationGroupName} /> : undefined} />
-    <ProjectManager key={tenant.organizationGroupId} projects={projects} currentProjectId={tenant.organizationId} defaultProjectId={defaultProjectId} organizationName={tenant.organizationGroupName} canManage={canManage}
+    <ProjectManager key={tenant.organizationGroupId} projects={projects} accessibleIds={tenant.projects.filter(p => p.organizationId === tenant.organizationGroupId && !p.archivedAt).map(p => p.id)} currentProjectId={tenant.organizationId} defaultProjectId={defaultProjectId} organizationName={tenant.organizationGroupName} canManage={canManage}
       initialStatus={transferred?.archivedAt ? 'archived' : 'active'}
       defaultProjectOrganizationId={isOwner ? tenant.organizationGroupId : undefined}
       transfer={destinations ? { sourceId: tenant.organizationGroupId, destinations } : undefined}
