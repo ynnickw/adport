@@ -62,7 +62,7 @@ export function AuditHistory({ filter, result, paged, currentUserId }: {
                     <DataCell label="Time" className="nowrap"><time dateTime={new Date(entry.createdAt).toISOString()} title={formatDate(entry.createdAt)}>{formatRelative(entry.createdAt, now)}</time></DataCell>
                     <DataCell label="Event"><EventStatus entry={entry} /></DataCell>
                     <DataCell label="Provider">{entry.provider === 'cloud' ? <span className="history-actor">Adport</span> : <Provider name={entry.provider} />}</DataCell>
-                    <DataCell label="Summary">{entry.summary}<Disclosure className="history-details" label={entry.steps && entry.steps.length > 1 ? `View ${entry.steps.length} steps` : 'Details'}>
+                    <DataCell label="Summary">{entry.summary}{entry.event === 'applied' && entry.provider !== 'cloud' && entry.accountId !== '*' ? <div className="impact-link"><Link prefetch={false} className="review-link" href={`/dashboard/briefing?change=${entry.id}`}>Compare results →</Link></div> : null}<Disclosure className="history-details" label={entry.steps && entry.steps.length > 1 ? `View ${entry.steps.length} steps` : 'Details'}>
                       {entry.steps && entry.steps.length > 1 ? <ol className="history-steps">
                         {entry.steps.map((step, index) => <li key={index}>
                           <EventStatus entry={step} /> · {step.key ? 'API key' : step.actor ? step.actor === currentUserId ? 'You' : 'Teammate' : 'Adport'}

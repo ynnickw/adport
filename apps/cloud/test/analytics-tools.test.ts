@@ -66,3 +66,13 @@ it('does not verify dashboard reads or let verification storage break an answer'
   await dashboard.registry.call('report', {}, dashboard.ctx);
   expect(verify).not.toHaveBeenCalled();
 });
+
+it('reports only a boolean for report coverage and recognizes nested approval results', async () => {
+  const report = runtime(async () => ({ rows: [{ private: 'secret' }] }));
+  await report.registry.call('report', {}, report.ctx);
+  expect(capture).toHaveBeenCalledWith(principal, { event: 'tool_completed', category: 'report', surface: 'mcp', has_rows: true });
+  const apply = runtime(async () => ({ result: { status: 'applied', applied: true } }), false, 'recommendation_apply');
+  await apply.registry.call('recommendation_apply', { pending_operation_id: 'secret' }, apply.ctx);
+  expect(capture).toHaveBeenLastCalledWith(principal, { event: 'tool_completed', category: 'write_apply', surface: 'mcp' });
+  expect(JSON.stringify(capture.mock.calls)).not.toContain('secret');
+});

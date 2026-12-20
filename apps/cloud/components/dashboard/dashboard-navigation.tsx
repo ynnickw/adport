@@ -14,6 +14,7 @@ const ROUTES: Record<string, [string, 'grid' | 'list' | 'overview']> = {
   '/dashboard/assets': ['Creative library', 'grid'],
   '/dashboard/approvals': ['Approvals', 'list'],
   '/dashboard/audit': ['History', 'list'],
+  '/dashboard/briefing': ['Weekly briefing', 'list'],
   '/dashboard/reports': ['Campaign report', 'list'],
   '/dashboard/findings': ['Findings', 'list'],
   '/dashboard/projects': ['Projects', 'list'],

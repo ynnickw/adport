@@ -14,7 +14,7 @@ import {
 import { usesAdAccountSlot } from './providers';
 import type { CloudProvider } from '../types';
 
-function canonicalAccountId(provider: string, accountId: string): string {
+export function canonicalAccountId(provider: string, accountId: string): string {
   if (provider === 'google') return accountId.replaceAll('-', '');
   if (provider === 'meta') return accountId.replace(/^act_/, '');
   return accountId;

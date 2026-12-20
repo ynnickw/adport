@@ -1,4 +1,5 @@
 import 'server-only';
+import { canonicalAccountId } from '../connections/account-scope';
 import type { Account, ReportRow, DatePreset, DateRange } from '@adport/core';
 import { createTenantRuntime } from './runtime';
 import { listConnections } from '../repository';
@@ -46,17 +47,18 @@ export async function readAccounts(principal: TenantPrincipal): Promise<ReadResu
 }
 
 /** Server-side campaign report across connected providers, via the shared registry. */
-export async function readReport(principal: TenantPrincipal, dateRange: DatePreset | DateRange): Promise<ReadResult<{ rows: ReportRow[]; truncated: boolean; summary?: DashboardReportSummary }>> {
+export async function readReport(principal: TenantPrincipal, dateRange: DatePreset | DateRange, scope?: { provider: string; account: string }): Promise<ReadResult<{ rows: ReportRow[]; truncated: boolean; summary?: DashboardReportSummary }>> {
   const connected = await hasConnectedProvider(principal.organizationId);
   if (!connected) return { ok: true, data: { rows: [], truncated: false }, connected, warnings: [] };
   try {
     const runtime = await createTenantRuntime(principal);
     const result = await runtime.registry.call('report', {
+      ...(scope ? { provider: scope.provider, account_ids: [scope.account] } : {}),
       level: 'campaign', metrics: ['spend', 'impressions', 'clicks', 'conversions', 'roas'], date_range: dateRange,
       limit: 250, continue_on_error: true,
     }, runtime.ctx) as { rows: ReportRow[]; truncated: boolean; summary: DashboardReportSummary; errors: Array<{ provider: string; message: string }> };
     result.errors.forEach((error) => message(new Error(error.message), error.provider));
-    return { ok: true, data: { rows: result.rows, truncated: result.truncated, summary: result.summary }, connected, warnings: warnings(result.errors) };
+    return { ok: true, data: { rows: scope ? result.rows.filter(row => row.provider === scope.provider && canonicalAccountId(row.provider, row.accountId) === canonicalAccountId(row.provider, scope.account)) : result.rows, truncated: result.truncated, summary: result.summary }, connected, warnings: warnings(result.errors) };
   } catch (error) {
     return { ok: false, error: message(error), connected, warnings: [] };
   }

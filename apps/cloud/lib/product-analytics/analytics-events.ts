@@ -23,7 +23,7 @@ export const productEventSchema = z.discriminatedUnion('event', [
   z.object({ event: z.literal('provider_connection_failed'), provider, stage: z.enum(['authorization', 'verification']) }).strict(),
   z.object({ event: z.literal('account_access_changed'), provider, enabled: z.boolean() }).strict(),
   z.object({ event: z.literal('agent_connected'), agent: z.enum(['chatgpt', 'codex', 'claude', 'cursor', 'other']) }).strict(),
-  z.object({ event: z.literal('tool_completed'), category: z.enum(['report', 'audit', 'read', 'write_preview', 'write_apply']), surface: z.enum(['dashboard', 'mcp', 'api']) }).strict(),
+  z.object({ event: z.literal('tool_completed'), has_rows: z.boolean().optional(), category: z.enum(['report', 'audit', 'read', 'write_preview', 'write_apply']), surface: z.enum(['dashboard', 'mcp', 'api']) }).strict(),
   z.object({ event: z.literal('tool_failed'), category: z.enum(['report', 'audit', 'read', 'write_preview', 'write_apply']), surface: z.enum(['dashboard', 'mcp', 'api']), reason: z.enum(['policy', 'invalid_input', 'provider', 'other']) }).strict(),
   z.object({ event: z.literal('organization_created') }).strict(),
   z.object({ event: z.literal('project_created') }).strict(),
