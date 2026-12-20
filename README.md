@@ -10,7 +10,7 @@
     <a href="https://glama.ai/mcp/servers/ynnickw/adport"><img src="https://glama.ai/mcp/servers/ynnickw/adport/badges/score.svg" alt="Glama MCP server score" /></a>
   </p>
   <p><strong><a href="#quick-start">Run locally</a> · <a href="docs/cloud/self-managed.md">Self-host the dashboard</a> · <a href="https://app.adport.dev/login?mode=signup">Try Adport Cloud</a></strong></p>
-  <p><a href="docs/README.md">Documentation</a> · <a href="#connect-an-ai-agent">Connect an assistant</a> · <a href="#providers">Providers</a> · <a href="#how-write-approval-works">Write safety</a> · <a href="https://github.com/ynnickw/adport/releases">Releases</a> · <a href="#contributing-and-support">Contribute</a></p>
+  <p><a href="https://adport-docs.vercel.app/">Documentation</a> · <a href="#connect-an-ai-agent">Connect an assistant</a> · <a href="#providers">Providers</a> · <a href="#how-write-approval-works">Write safety</a> · <a href="https://github.com/ynnickw/adport/releases">Releases</a> · <a href="#contributing-and-support">Contribute</a></p>
 </div>
 
 | I want to… | Start here |
