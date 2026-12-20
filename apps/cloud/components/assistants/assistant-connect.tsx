@@ -108,7 +108,7 @@ export function AssistantConnect({ baseUrl, projectName, initialAgent = 'chatgpt
             {selected.open ? <a className="button" href={selected.open.href} target="_blank" rel="noreferrer">{selected.open.label} <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a> : null}</>}
         {!listing && selected.id === 'codex' ? <div className="assistant-login-fallback"><p>Sign-in didn’t open? Run <code>codex mcp login adport</code>.</p><CopyButton value="codex mcp login adport" label="Copy sign-in command" /></div> : null}
         {!listing ? <p className="inline-note">Authorize <strong>{projectName}</strong> or its organization.{selected.id === 'mcp' ? <> Your admin can provide an API key for clients that require one.</> : null}</p> : null}
-      </div> : status.hasAccounts ? <AssistantPrompt projectName={projectName} verified={status.verified} /> : <div className="setup-connect-instructions">
+      </div> : status.hasAccounts ? <AssistantPrompt projectName={projectName} verified={status.verified} providers={status.providers} /> : <div className="setup-connect-instructions">
         <h3>Enable account access</h3>
         <p>{canManageAccounts ? 'Enable an account whenever you’re ready to give your assistant data to work with.' : 'Ask a project owner or admin to enable an account for this project.'}</p>
         {canManageAccounts ? accountAction ?? <Link className="button secondary" href="/dashboard/accounts">Add accounts</Link> : null}

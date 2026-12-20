@@ -13,7 +13,17 @@ import { WorkspaceLogoEditor } from './workspace-logo-editor';
 import { ProjectTransfer, type ProjectTransferOptions } from './project-transfer';
 import { workspaceLogoUrl } from '@/lib/organizations/workspace-logos';
 
-interface ManagedProject { id: string; name: string; logoPath?: string | null; archivedAt: Date | null; enabledAccounts?: number; }
+interface ManagedProject { id: string; name: string; logoPath?: string | null; archivedAt: Date | null; enabledAccounts?: number; broken?: number; waiting?: number; openFindings?: number; }
+
+function attention(project: ManagedProject) {
+  if (project.archivedAt) return [];
+  return [
+    project.broken && `${project.broken} to reconnect`,
+    project.waiting && `${project.waiting} awaiting approval`,
+    project.openFindings && `${project.openFindings} open finding${project.openFindings === 1 ? '' : 's'}`,
+    project.enabledAccounts === 0 && 'No enabled ad accounts',
+  ].filter(Boolean);
+}
 
 export function ProjectManager({ projects, currentProjectId, defaultProjectId, organizationName, canManage, dangerZone, transfer,
   defaultProjectOrganizationId, initialStatus = 'active' }: {
@@ -28,23 +38,27 @@ export function ProjectManager({ projects, currentProjectId, defaultProjectId, o
   initialStatus?: 'active' | 'archived';
 }) {
   const [query, setQuery] = useState('');
-  const [status, setStatus] = useState(initialStatus);
+  const [status, setStatus] = useState<'active' | 'attention' | 'archived'>(initialStatus);
   const [editingId, setEditingId] = useState<string | null>(null);
   const editing = projects.find(project => project.id === editingId);
   const editingDefault = editing?.id === defaultProjectId;
   const search = query.trim().toLocaleLowerCase();
-  const visible = projects.filter(project => Boolean(project.archivedAt) === (status === 'archived') && project.name.toLocaleLowerCase().includes(search));
+  const visible = projects.filter(project => (status === 'attention' ? attention(project).length > 0 : Boolean(project.archivedAt) === (status === 'archived')) && project.name.toLocaleLowerCase().includes(search));
+  const attentionCount = projects.filter(project => attention(project).length).length;
   const activeCount = projects.filter(project => !project.archivedAt).length;
   return <>
     <section className="settings-section project-directory" aria-label={`Projects in ${organizationName}`}>
       <ListToolbar divided filters={<FilterButtons label="Project status" value={status} onChange={setStatus} options={[
         { value: 'active', label: 'Active', count: activeCount },
+        ...(canManage && (attentionCount || status === 'attention') ? [{ value: 'attention' as const, label: 'Needs attention', count: attentionCount }] : []),
         ...(canManage ? [{ value: 'archived' as const, label: 'Archived', count: projects.length - activeCount }] : []),
       ]} />}>
         <SearchField aria-label="Search projects" placeholder="Find a project…" value={query} onChange={event => setQuery(event.target.value)} />
       </ListToolbar>
       <div className="row-list">{visible.map(project => <div className="row-item project-row" key={project.id}>
-        <div className="identity"><WorkspaceLogo name={project.name} logoUrl={workspaceLogoUrl('project', project.id, project.logoPath)} className="project-monogram" /><div><div className="project-row-title"><strong>{project.name}</strong>{project.id === currentProjectId ? <span className="status neutral">Current</span> : null}</div><div className="cell-sub">{project.archivedAt ? 'Archived' : project.id === defaultProjectId ? 'Default project' : 'Project'}{project.enabledAccounts !== undefined ? ` · ${project.enabledAccounts} enabled ${project.enabledAccounts === 1 ? 'ad account' : 'ad accounts'}` : ''}</div></div></div>
+        <div className="identity"><WorkspaceLogo name={project.name} logoUrl={workspaceLogoUrl('project', project.id, project.logoPath)} className="project-monogram" /><div><div className="project-row-title"><strong>{project.name}</strong>{project.id === currentProjectId ? <span className="status neutral">Current</span> : null}</div><div className="cell-sub">{project.archivedAt ? 'Archived' : project.id === defaultProjectId ? 'Default project' : 'Project'}{project.enabledAccounts !== undefined ? ` · ${project.enabledAccounts} enabled ${project.enabledAccounts === 1 ? 'ad account' : 'ad accounts'}` : ''}</div>
+          {canManage && attention(project).length > 0 ? <div className="cell-sub project-attention">{attention(project).join(' · ')}</div> : null}
+        </div></div>
         <div className="row-actions">
           {canManage || project.id === currentProjectId && dangerZone ? <Button type="button" className="button secondary small" aria-label={`Settings for ${project.name}`} onClick={event => { event.currentTarget.focus({ preventScroll: true }); setEditingId(project.id); }}>Settings</Button> : null}
         </div>

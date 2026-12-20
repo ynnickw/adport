@@ -112,6 +112,7 @@ export type Database = {
           id: string
           key_prefix: string
           last_used_at: string | null
+          last_read_at: string | null
           verified_at: string | null
           name: string
           organization_id: string
@@ -126,6 +127,7 @@ export type Database = {
           id?: string
           key_prefix: string
           last_used_at?: string | null
+          last_read_at?: string | null
           verified_at?: string | null
           name: string
           organization_id: string
@@ -140,6 +142,7 @@ export type Database = {
           id?: string
           key_prefix?: string
           last_used_at?: string | null
+          last_read_at?: string | null
           verified_at?: string | null
           name?: string
           organization_id?: string

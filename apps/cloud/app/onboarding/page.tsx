@@ -48,9 +48,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
   const currentProject = tenant.projects.find(project => project.id === tenant.organizationId);
   const workspace = currentProject?.defaultProjectId === tenant.organizationId && ['owner', 'admin'].includes(tenant.organizationRole)
     ? { organizationName: tenant.organizationGroupName, projectName: tenant.organizationName } : undefined;
-  const startWithNames = workspace && tenant.organizationRole === 'owner' && state.currentStep === 'welcome' && !state.completedAt && !state.skippedAt
-    && resumeStep === 'connect' && !requestedStep && !params.connected && !params.accounts_saved && !params.error && !selectionUnavailable;
-  const initialStep = selection ? 'accounts' : startWithNames ? 'workspace' : requestedStep ?? resumeStep;
+  const initialStep = selection ? 'accounts' : requestedStep ?? resumeStep;
   const accountsEnabled = params.access_enabled === '1' && enabledAccounts.some(account => account.provider === params.accounts_saved);
   const initialAssistantStatus = !selection && (accountsEnabled || (!params.accounts_saved && !params.connected && (initialStep === 'agent' || initialStep === 'complete')))
     ? await getAssistantConnectionStatus({ ...tenant, scopes: [] }, state.selectedAgent ?? 'chatgpt').catch(() => undefined) : undefined;

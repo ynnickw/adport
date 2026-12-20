@@ -223,7 +223,7 @@ export async function createMcpAuthorizationCode(
 async function issueTokenPair(
   sql: postgres.TransactionSql,
   input: { organizationId: string | null; organizationGroupId: string | null; organizationGrantId: string | null;
-    userId: string; clientId: string; scopes: McpOAuthScope[]; resource: string; verifiedAt?: Date | null },
+    userId: string; clientId: string; scopes: McpOAuthScope[]; resource: string; verifiedAt?: Date | null; lastReadAt?: Date | null },
 ): Promise<McpOAuthTokenPair> {
   const access = await sql`select access.role from private.project_memberships access
     join public.organizations project on project.id = access.organization_id
@@ -247,10 +247,10 @@ async function issueTokenPair(
   `;
   await sql`
     insert into private.mcp_oauth_refresh_tokens
-      (token_hash, organization_id, organization_group_id, organization_grant_id, user_id, client_id, scopes, resource, expires_at, verified_at)
+      (token_hash, organization_id, organization_group_id, organization_grant_id, user_id, client_id, scopes, resource, expires_at, verified_at, last_read_at)
     values
       (${digestState(refreshToken)}, ${input.organizationId}, ${input.organizationGroupId}, ${input.organizationGrantId}, ${input.userId}, ${input.clientId},
-       ${input.scopes}, ${input.resource}, to_timestamp(${now + REFRESH_TOKEN_SECONDS}), ${input.verifiedAt ?? null})
+       ${input.scopes}, ${input.resource}, to_timestamp(${now + REFRESH_TOKEN_SECONDS}), ${input.verifiedAt ?? null}, ${input.lastReadAt ?? null})
   `;
   const accessToken = signAccessToken({
     sub: input.userId,
@@ -351,8 +351,9 @@ export async function exchangeMcpRefreshToken(input: {
       consumedAt: Date | null;
       revokedAt: Date | null;
       verifiedAt: Date | null;
+      lastReadAt: Date | null;
     }>>`
-      select token_hash, organization_id, organization_group_id, organization_grant_id, user_id, client_id, scopes, resource, expires_at, consumed_at, revoked_at, verified_at
+      select token_hash, organization_id, organization_group_id, organization_grant_id, user_id, client_id, scopes, resource, expires_at, consumed_at, revoked_at, verified_at, last_read_at
       from private.mcp_oauth_refresh_tokens
       where token_hash = ${tokenHash}
       for update

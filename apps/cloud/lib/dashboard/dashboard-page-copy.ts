@@ -7,7 +7,7 @@ const descriptions: Record<string, string> = {
   'AI assistants': 'Connect assistants and manage their access to this project.',
   'Creative library': 'Upload and organize the creative assets in this project.',
   Approvals: 'Review proposed ad changes before they are applied.',
-  History: 'Review recorded activity and changes across the project.',
+  History: 'Review change previews, provider outcomes, connections and access updates. Read-only queries aren’t logged here.',
   'Campaign report': 'Spend keeps its account currency. Conversion definitions and attribution can differ by platform.',
   Findings: 'Review findings and follow their resolution.',
   Projects: 'Manage projects within your organization.',

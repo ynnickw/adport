@@ -1,26 +1,37 @@
 'use client';
 
 import { useState } from 'react';
+import { Provider } from '../ui/ui';
 import { CopyButton } from '../ui/copy-button';
+import { providerLabel } from '../connections/logos';
 
-export function AssistantPrompt({ projectName, verified }: { projectName: string; verified: boolean }) {
+export function AssistantPrompt({ projectName, verified, providers = [] }: {
+  projectName: string; verified: boolean; providers?: string[];
+}) {
   const [failedPrompt, setFailedPrompt] = useState<string>();
-  const project = JSON.stringify(projectName);
-  const content = verified ? {
-    title: 'Review your performance',
-    description: 'Paste the starter prompt into a chat to review the last 7 days.',
-    prompt: `Use Adport for the project ${project}. Review the last 7 days of performance across its enabled ad accounts. Show spend, conversions, and the biggest changes to investigate. Keep each currency separate and suggest what to review next. If this project is not available, ask me to reconnect to it. Do not make any ad changes.`,
-    label: 'Copy starter prompt',
-  } : {
-    title: 'Try a test read',
-    description: 'This is optional. Paste this prompt in a chat to check access.',
-    prompt: `Use Adport to list the enabled ad accounts available in the project ${project}. Confirm their names and ad platforms. If this project or its accounts are not available, tell me which connection or access step is needed. Do not make any ad changes.`,
-    label: 'Copy verification prompt',
-  };
-
-  return <div className="setup-first-question">
-    <div><h3>{content.title}</h3><p>{content.description}</p></div>
-    <CopyButton key={content.label + content.prompt} value={content.prompt} label={content.label} onCopyFailure={() => setFailedPrompt(content.prompt)} />
-    {failedPrompt === content.prompt ? <textarea className="setup-prompt-fallback" aria-label="Prompt to copy manually" readOnly rows={4} value={content.prompt} onFocus={event => event.currentTarget.select()} /> : null}
+  const [topic, setTopic] = useState('performance');
+  const platforms = providers.map(providerLabel).join(', ');
+  const questions = [
+    { id: 'performance', label: 'Performance', title: 'What changed this week?', ask: 'Compare the last 7 complete days with the previous 7. Show spend, clicks and conversions where available, then explain the biggest campaign change and one thing to investigate.' },
+    { id: 'audit', label: 'Account audit', title: 'What needs my attention?', ask: 'Run an Adport audit. Rank the top three findings by severity, show evidence and suggest a next step for each. Flag any accounts you could not check.' },
+    { id: 'access', label: 'Access', title: 'Which accounts can I use?', ask: 'List the available accounts by platform and flag missing access.' },
+  ];
+  const question = questions.find(item => item.id === topic)!;
+  const prompt = `Use Adport for project ${JSON.stringify(projectName)}. Check access to its enabled ${platforms || 'ad'} accounts first. ${question.ask} Keep currencies separate. If access is missing, explain how to connect. Do not make any ad changes.`;
+  return <div className="first-answer">
+    <div className="first-answer-topics" role="group" aria-label="Suggested questions">
+      {questions.map(item => <button key={item.id} type="button" aria-pressed={topic === item.id} onClick={() => setTopic(item.id)}>{item.label}</button>)}
+    </div>
+    <div className="setup-first-question">
+      <div><h3>{question.title}</h3><p className="first-answer-platforms">
+        <span>{projectName}</span>
+        {providers.map(name => <Provider key={name} name={name} />)}
+      </p></div>
+      <CopyButton key={prompt} className="first-answer-copy" value={prompt} label="Copy prompt" onCopyFailure={() => setFailedPrompt(prompt)} />
+    </div>
+    <p className="first-answer-help">Paste into your assistant{verified ? '.' : ' to get your first answer and verify access.'} No ad changes.</p>
+    <details key={prompt} open={failedPrompt === prompt}><summary>View prompt</summary>
+      <textarea className="setup-prompt-fallback" aria-label="Prompt to copy manually" readOnly rows={5} value={prompt} onFocus={event => event.currentTarget.select()} />
+    </details>
   </div>;
 }

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { SetupChecklist } from '@/components/dashboard/setup-checklist';
 import { OnboardingFlow } from '@/app/onboarding/onboarding-flow';
 import type { AssistantConnectionStatus } from '@/lib/assistants/assistant-connection';
 import type { OAuthProviderView } from '@/app/dashboard/connections/provider-connections';
@@ -29,20 +30,23 @@ const savedGoogleAccount = {
 beforeEach(() => { vi.clearAllMocks(); vi.stubGlobal('fetch', vi.fn(async () => Response.json({ updated: true }))); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-it('starts a first workspace with independent names and preserves the dashboard destination', async () => {
-  render(<OnboardingFlow {...props} initialStep="workspace" workspace={{ organizationName: 'My organization', projectName: 'General' }} />);
-  expect(screen.getByRole('heading', { name: 'Name your workspace' })).toBeTruthy();
-  expect(screen.getByRole('list', { name: 'Project setup progress' }).querySelector('[aria-current="step"]')?.textContent).toContain('Workspace');
+it('starts with platforms and lets owners edit names without leaving setup', async () => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
+  render(<OnboardingFlow {...props} initialStep="connect" workspace={{ organizationName: 'My organization', projectName: 'General' }} />);
+  expect(screen.getByRole('heading', { name: 'Connect a platform' })).toBeTruthy();
+  expect(screen.getByRole('list', { name: 'Project setup progress' }).querySelector('[aria-current="step"]')?.textContent).toContain('Platform');
+  fireEvent.click(screen.getByRole('button', { name: 'Edit workspace names' }));
   const organizationName = screen.getByRole('textbox', { name: 'Organization name' });
   const projectName = screen.getByRole('textbox', { name: 'First project name' });
   expect(organizationName).toHaveProperty('value', 'My organization');
   expect(projectName).toHaveProperty('value', 'General');
   fireEvent.change(organizationName, { target: { value: 'Northstar Studio' } });
   fireEvent.change(projectName, { target: { value: 'Paid media' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Continue to platforms' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save names' }));
   await waitFor(() => expect(saveNames).toHaveBeenCalledOnce());
   expect(Object.fromEntries(saveNames.mock.calls[0]![1])).toEqual({
-    projectId: 'project', organizationName: 'Northstar Studio', projectName: 'Paid media', return_to: '/dashboard/agents', advance: '1',
+    projectId: 'project', organizationName: 'Northstar Studio', projectName: 'Paid media', return_to: '/dashboard/agents',
   });
 });
 
@@ -117,4 +121,15 @@ it('can continue with an existing connection before a test read', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Continue to dashboard' }));
   await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/dashboard/agents'));
   expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0]?.[1]?.body))).toEqual({ currentStep: 'agent', selectedAgent: 'chatgpt', setupKind: 'first_project', skip: true });
+});
+
+it('guides authorized users to a first read and hides the checklist after verification', () => {
+  const setup = { userId: 'user', projectId: 'project', projectName: 'Northstar', connected: true, accountsEnabled: true };
+  const view = render(<SetupChecklist {...setup} assistantAuthorized={false} assistantVerified={false} />);
+  expect(screen.getByRole('link', { name: 'Connect assistant' })).toBeTruthy();
+  view.rerender(<SetupChecklist {...setup} assistantAuthorized assistantVerified={false} />);
+  expect(screen.getByText(/Which ad accounts can I access in Northstar/)).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Verify assistant' }).getAttribute('href')).toContain('step=agent');
+  view.rerender(<SetupChecklist {...setup} assistantAuthorized assistantVerified />);
+  expect(screen.queryByLabelText('Project setup')).toBeNull();
 });

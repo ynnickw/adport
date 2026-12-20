@@ -5,7 +5,7 @@ import { type ToolCategory, type ToolSelection, type ToolProvider } from '@adpor
 import { CLOUD_PROVIDERS } from '@/lib/types';
 import { Button, Checkbox } from '../ui/controls';
 import { InfoTooltip } from '../ui/info-tooltip';
-import { providerLabel } from '@/lib/connections/providers';
+import { Provider } from '../ui/ui';
 import { SPECIALIST_CATEGORY_OPTIONS, standardToolSelection, TOOL_PROFILE_OPTIONS } from '@/lib/mcp/tool-selection';
 
 export function ToolCatalogFields({ initialSelection, suggestedProviders, disabled = false, manage = false, onSelectionChange }: {
@@ -106,7 +106,7 @@ export function ToolCatalogFields({ initialSelection, suggestedProviders, disabl
             <label className="assistant-radio-card"><input type="radio" name={`${platformControlsId}-mode`} checked={!allPlatforms} onChange={() => updatePlatforms(chosen)} /><span>Choose platforms</span></label>
           </div>
           {!allPlatforms ? <div className="tool-platform-options assistant-platform-options">{CLOUD_PROVIDERS.map(provider => <label className="tool-platform-option" key={provider}>
-            <Checkbox checked={chosen.includes(provider)} onChange={event => toggle(provider, event.target.checked)} /><span>{providerLabel(provider)}</span>
+            <Checkbox checked={chosen.includes(provider)} onChange={event => toggle(provider, event.target.checked)} /><Provider name={provider} />
           </label>)}</div> : null}
           {providers?.length === 0 ? <p className="field-hint">No platform tools will be available.</p> : null}
         </fieldset> : null}
