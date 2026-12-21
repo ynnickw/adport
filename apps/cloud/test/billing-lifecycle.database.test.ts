@@ -10,7 +10,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 const stripe = vi.hoisted(() => ({ list: vi.fn(), listSessions: vi.fn(), retrieveSubscription: vi.fn(), create: vi.fn(), retrieve: vi.fn(), expire: vi.fn(), customer: vi.fn(), capture: vi.fn() }));
 vi.mock('stripe', () => ({ default: class {
   subscriptions = { list: stripe.list, retrieve: stripe.retrieveSubscription };
-  customers = { create: stripe.customer };
+  customers = { create: stripe.customer, retrieve: async () => ({ tax_exempt: 'none' }) };
+  taxIds = { list: async () => ({ data: [{ id: 'txi_seller', type: 'eu_vat', value: 'DE123456789' }] }) };
   checkout = { sessions: { create: stripe.create, retrieve: stripe.retrieve, expire: stripe.expire, list: stripe.listSessions } };
 } }));
 vi.mock('@/lib/product-analytics/product-analytics', () => ({ captureProductEvent: stripe.capture }));
@@ -353,7 +354,11 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
     await freeCustomer();
     const urls = await Promise.all([subscriptionCheckoutUrl(organization, owner, 'operator', 'monthly'), subscriptionCheckoutUrl(organization, owner, 'operator', 'monthly')]);
     expect(urls[0]).toBe(urls[1]); expect(stripe.customer).toHaveBeenCalledTimes(1); expect(stripe.create).toHaveBeenCalledTimes(1);
-    expect(stripe.create.mock.calls[0]![0]).toMatchObject({ subscription_data: { trial_period_days: 7, metadata: { analyticsActorUserId: owner } } });
+    expect(stripe.create.mock.calls[0]![0]).toMatchObject({
+      name_collection: { business: { enabled: true, optional: true } }, tax_id_collection: { enabled: true },
+      customer_update: { address: 'auto', name: 'auto' },
+      subscription_data: { invoice_settings: { account_tax_ids: ['txi_seller'] }, trial_period_days: 7, metadata: { analyticsActorUserId: owner } },
+    });
   });
   it('survives a lost Stripe response using the persisted attempt and exact idempotency key', async () => {
     await freeCustomer();

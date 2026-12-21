@@ -5,6 +5,7 @@ import { db } from '@/lib/db';
 import { env } from '@/lib/env';
 import { currentStripeSubscription, lockBillingOrganization, stripeClient, stripePriceId } from './billing';
 import { getOrganizationEntitlement, subscriptionEnded, type BillingInterval, type PlanId } from './plans';
+import { businessCheckout } from './business-checkout';
 import { trialEligible } from '@/lib/billing/plan-change';
 
 type PaidPlan = Extract<PlanId, 'operator' | 'premium' | 'agency'>;
@@ -73,7 +74,7 @@ export async function subscriptionCheckoutUrl(organizationId: string, userId: st
           const subscription = subscriptionId ? await stripeClient().subscriptions.retrieve(subscriptionId) : undefined;
           if (!subscription || !subscriptionEnded(subscription.status)) throw new Error('Checkout is already complete. Refresh billing while confirmation finishes.');
         }
-        if (session.status === 'open' && previous.plan === plan && previous.interval === interval && session.url) return { url: session.url };
+        if (session.status === 'open' && previous.plan === plan && previous.interval === interval && previous.parameters.subscription_data?.metadata?.businessCheckout === '1' && session.url) return { url: session.url };
         if (session.status === 'open') {
           // Stripe rejects expiration if payment completed meanwhile. In that case
           // the transaction fails instead of opening another payable session.
@@ -88,16 +89,18 @@ export async function subscriptionCheckoutUrl(organizationId: string, userId: st
       customerId = customer.id;
       await sql`update public.organization_subscriptions set provider_customer_id = ${customerId} where organization_id = ${organizationId}`;
     }
+    const business = await businessCheckout(stripeClient(), customerId);
     const baseUrl = env().ADPORT_CLOUD_BASE_URL;
     const parameters: Stripe.Checkout.SessionCreateParams = {
       mode: 'subscription', customer: customerId, client_reference_id: organizationId,
       // Expire before Stripe may prune the idempotency key after 24 hours.
       expires_at: Math.floor(Date.now() / 1000) + 23 * 60 * 60,
       line_items: [{ price: stripePriceId(plan, interval), quantity: 1 }],
-      billing_address_collection: 'required', allow_promotion_codes: true,
+      billing_address_collection: 'required', allow_promotion_codes: true, ...business.fields,
       metadata: { organizationId, plan, interval },
       subscription_data: {
-        metadata: { organizationId, plan, interval, analyticsActorUserId: userId },
+        ...business.invoice,
+        metadata: { organizationId, plan, interval, analyticsActorUserId: userId, businessCheckout: '1' },
         ...(trialEligible(entitlement.plan.id, entitlement.providerSubscriptionId) ? { trial_period_days: 7 } : {}),
       },
       success_url: new URL('/dashboard/billing?checkout=complete', baseUrl).toString(),
