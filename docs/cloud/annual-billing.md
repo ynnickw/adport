@@ -1,8 +1,25 @@
 # Managed annual subscriptions
 
-An operator arranges a single annual Stripe Billing subscription per organization. The customer receives the finalized invoice and its hosted payment page directly from Stripe. A reusable Payment Link can create additional subscriptions and does not bind an existing organization. A one-off invoice does not renew. Keep both out of this workflow.
+An operator arranges a single annual Stripe Billing subscription per organization. Choose either customer-completed checkout or an invoice sent by Stripe before registering the agreement. A reusable Payment Link can create additional subscriptions and does not bind an existing organization. A one-off invoice does not renew. Keep both out of this workflow.
 
-## Before collecting money
+## Customer-completed annual checkout
+
+Use a dedicated Stripe customer without a saved card or email, a fixed yearly price, and the agreed account and editor limits. Confirm the amount, renewal and tax treatment. Follow the preflight checks below. In the same operator transaction as registration, before committing, set the checkout fields for this contract only. Never create a second subscription manually for this mode.
+
+Generate 32 random bytes encoded as unpadded base64url. Keep the token private. Bind its lowercase SHA-256 hex digest as a parameter, check exactly one row changed, and commit only on success.
+
+```sql
+update private.annual_contracts
+set checkout_digest = :'digest', checkout_until = now() + interval '30 days'
+where organization_id = :'organization_id'::uuid and customer_id = :'stripe_customer'
+  and price_id = :'annual_price' and checkout_digest is null;
+```
+
+Share the private URL `https://app.adport.dev/pay#<token>` only with the authorized billing contact. Opening it starts or resumes Stripe Checkout. A completed session cannot be reopened. Only a paid session for the registered customer and matching subscription activates the negotiated limits. Stripe handles recurring card collection. Checkout returns the buyer to the hosted invoice. Verify VAT details and invoice wording separately. The optional PO is collected on the session and is not automatically printed on the invoice.
+
+To revoke an unused link, set checkout_until to the past and expire any open Stripe session. Check for payment before releasing a reservation. Never clear the digest on an active contract because it selects the collection method.
+
+## Invoice-first workflow
 
 1. Confirm the signed order, contracting entity, registered address, finance contact, PO reference, currency, VAT treatment, net fee, start date, renewal, payment deadline and capacity. Verify the seller account in the Stripe Dashboard. Check the seller ID and address on a draft PDF, validate the buyer’s tax information, and review each invoice’s tax calculation. Displaying a VAT number does not calculate tax.
 2. Apply the managed annual contracts migration before releasing the application. Rehearse all steps with sandbox Stripe objects and an isolated organization. Verify the webhook URL, signing secret and hourly reconciliation. Test with a failed payment, repeated event, missed webhook, renewal and cancellation. Confirm recovery from backup separately.

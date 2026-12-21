@@ -50,7 +50,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   }
   if (entitlement.managedAnnual) {
     return <main className="page plan-page settings-page">
-      <DashboardPageHeader title="Annual billing" showDescription description="Adport manages your annual agreement. Stripe sends invoices and payment links to your billing contact." />
+      <DashboardPageHeader title="Annual billing" showDescription description="Adport manages your annual agreement. Stripe handles payment and invoicing." />
       <section className="settings-section">
         <h2>{entitlement.plan.name} access</h2>
         {!entitlement.providerSubscriptionId && <p>Your current access stays in place while we set up your subscription.</p>}

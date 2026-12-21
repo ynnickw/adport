@@ -1,7 +1,8 @@
 import postgres from 'postgres';
 import { GoogleAdsRestClient } from '@adport/provider-google';
 import { readReport } from '@/lib/runtime/reads';
-import { randomUUID } from 'node:crypto';
+import { annualCheckout, annualReceipt } from '@/lib/billing/annual-checkout';
+import { createHash, randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import type Stripe from 'stripe';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -78,8 +79,8 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
     stripe.create.mockImplementation(async (parameters, options) => {
       const existing = keys.get(options.idempotencyKey);
       if (existing) return structuredClone(sessions.get(existing));
-      const id = `cs_fixture_${sessions.size}`;
-      const session = { id, status: 'open', url: `https://checkout.stripe.com/offline/${id}`, metadata: parameters.metadata } as Stripe.Checkout.Session;
+      const id = `cs_test_fixture${sessions.size}`;
+      const session = { id, customer: parameters.customer, client_reference_id: parameters.client_reference_id, status: 'open', url: `https://checkout.stripe.com/offline/${id}`, metadata: parameters.metadata } as Stripe.Checkout.Session;
       keys.set(options.idempotencyKey, id); sessions.set(id, session); return structuredClone(session);
     });
     stripe.retrieve.mockImplementation(async id => structuredClone(sessions.get(id)));
@@ -124,6 +125,54 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
       current = [{ ...annual, status: 'past_due' }];
       await reconcileOrganizationSubscription(organization, managed);
       expect((await getOrganizationEntitlement(organization)).plan.id).toBe('enterprise');
+    } finally {
+      await operator`delete from private.annual_contracts where organization_id = ${organization}`;
+      await operator.end();
+    }
+  });
+
+  it('allows one managed checkout and grants access only for its paid subscription', async () => {
+    const operator = postgres(process.env.SUPABASE_DB_URL!, { max: 1 });
+    const managed = 'cus' + '_' + run.replaceAll('-', '');
+    const token = 'x'.repeat(43);
+    const digest = createHash('sha256').update(token).digest('hex');
+    const price = { id: 'price_checkoutTest', recurring: { interval: 'year', interval_count: 1 } };
+    const annual = snapshot({ customer: managed, collection_method: 'charge_automatically',
+      items: { data: [{ price, quantity: 1, current_period_end: periodEnd }] } });
+    try {
+      current = [];
+      await db()`update public.organization_subscriptions set provider_customer_id = null, provider_subscription_id = null,
+        billing_provider = null where organization_id = ${organization}`;
+      await operator`select private.register_annual_contract(${organization}, ${managed}, ${price.id}, 100, 15)`;
+      await operator`update private.annual_contracts set checkout_digest = ${digest}, checkout_until = now() - interval '1 day'
+        where organization_id = ${organization}`;
+      expect(await annualCheckout(token)).toBeNull();
+      await operator`update private.annual_contracts set checkout_until = now() + interval '30 days' where organization_id = ${organization}`;
+      expect(await annualCheckout('y'.repeat(43))).toBeNull();
+      expect(await reconcileOrganizationSubscription(organization, managed)).toBe(false);
+      const urls = await Promise.all(Array.from({ length: 5 }, () => annualCheckout(token)));
+      expect(new Set(urls).size).toBe(1);
+      expect(urls[0]).toContain('checkout.stripe.com');
+      expect(stripe.create).toHaveBeenCalledTimes(1);
+      expect(stripe.create.mock.calls[0]![0]).toMatchObject({ customer: managed, mode: 'subscription',
+        billing_address_collection: 'required', tax_id_collection: { enabled: true, required: 'if_supported' },
+        name_collection: { business: { enabled: true } }, line_items: [{ price: price.id, quantity: 1 }],
+        subscription_data: { metadata: { organizationId: organization } } });
+      const first = [...sessions.values()][0]!;
+      first.status = 'expired';
+      expect(await annualCheckout(token)).not.toBe(urls[0]);
+      expect(stripe.create).toHaveBeenCalledTimes(2);
+      const second = [...sessions.values()][1]!;
+      current = [annual];
+      Object.assign(second, { status: 'complete', subscription: annual.id, payment_status: 'unpaid' });
+      expect(await annualCheckout(token)).toBeNull();
+      await expect(processStripeEvent(event('checkoutPaid', annual))).rejects.toThrow(/unconfirmed/);
+      expect((await getOrganizationEntitlement(organization)).plan.id).toBe('agency');
+      Object.assign(second, { payment_status: 'paid', invoice: { customer: managed, hosted_invoice_url: 'https://invoice.stripe.com/example' } });
+      expect(await processStripeEvent(event('checkoutPaid', annual))).toBe('processed');
+      expect(await annualReceipt(second.id)).toBe('https://invoice.stripe.com/example');
+      expect((await getOrganizationEntitlement(organization)).plan).toMatchObject({ id: 'enterprise', maxMembers: 15, maxActiveAccounts: 100 });
+      expect(await annualCheckout(token)).toBeNull();
     } finally {
       await operator`delete from private.annual_contracts where organization_id = ${organization}`;
       await operator.end();
