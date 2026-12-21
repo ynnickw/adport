@@ -122,21 +122,30 @@ async function syncLockedSubscription(sql: BillingSql, organizationId: string, d
   // A new checkout reserves its customer explicitly before Stripe can notify us.
   if (manualGrant && !previous.providerCustomerId) return { updated: false };
   if (previous.providerCustomerId && previous.providerCustomerId !== customerId) throw new Error('Stripe customer does not match this organization.');
+  const [contract] = await sql<Array<{ customerId: string; priceId: string; checkout: boolean; checkoutSession: string | null }>>`
+    select customer_id, price_id, checkout_digest is not null as checkout, checkout_session from private.annual_contracts where organization_id = ${organizationId}
+  `;
   const subscription = await currentStripeSubscription(customerId, organizationId, previous.providerSubscriptionId);
+  if (!subscription && contract?.checkout && !previous.providerSubscriptionId) return { updated: false };
   if (!subscription) throw new Error('Stripe subscription not found; access was left unchanged.');
   // A pending or failed payment must not remove an existing manual grant.
   if (manualGrant && !subscriptionHasAccess(subscription.status)) return { updated: false };
   const item = subscription.items.data[0];
-  const [contract] = await sql<Array<{ customerId: string; priceId: string }>>`
-    select customer_id, price_id from private.annual_contracts where organization_id = ${organizationId}
-  `;
   if (contract) {
     if (contract.customerId !== customerId || subscription.metadata.organizationId !== organizationId
       || (previous.providerSubscriptionId && previous.providerSubscriptionId !== subscription.id)
-      || subscription.collection_method !== 'send_invoice' || subscription.items.has_more
+      || subscription.collection_method !== (contract.checkout ? 'charge_automatically' : 'send_invoice') || subscription.items.has_more
       || subscription.items.data.length !== 1 || item?.quantity !== 1 || item.price.id !== contract.priceId
       || item.price.recurring?.interval !== 'year' || item.price.recurring.interval_count !== 1) {
       throw new Error('Stripe subscription does not match the managed annual agreement.');
+    }
+    if (contract.checkout && !previous.providerSubscriptionId) {
+      if (!contract.checkoutSession) throw new Error('Missing annual checkout.');
+      const session = await stripeClient().checkout.sessions.retrieve(contract.checkoutSession);
+      if (session.status !== 'complete' || session.payment_status !== 'paid' || session.subscription !== subscription.id
+        || session.customer !== customerId || session.client_reference_id !== organizationId) {
+        throw new Error('Annual checkout payment is unconfirmed.');
+      }
     }
     // Invoiced subscriptions activate on agreed credit terms. Active is not evidence of payment.
     if (!previous.providerSubscriptionId && subscription.status !== 'active') {
