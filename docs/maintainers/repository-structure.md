@@ -15,6 +15,7 @@ apps/cloud/                  hosted dashboard, REST, OAuth and remote MCP
     db.ts env.ts http.ts ... cross-cutting infrastructure, repository and shared types
   scripts/                   application-specific maintenance commands
   test/                      unit and opt-in integration tests
+apps/docs/                   generator for the public documentation site
 packages/
   core/                      registry, policy, credentials, audit and reports
   {provider}/                one advertising-platform adapter per workspace

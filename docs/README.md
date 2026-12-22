@@ -1,13 +1,17 @@
 # Adport documentation
 
+Read these guides with search at [docs.adport.dev](https://docs.adport.dev/). The site is built from the Markdown files in this repository. [`apps/docs/navigation.mjs`](../apps/docs/navigation.mjs) lists the published pages.
+
 ## Get started
 
-- [Weekly briefing and change impact](cloud/weekly-review.md) · compare results, review findings and approve a pause
-
-- [Quick start](../README.md#quick-start): install and report from the terminal
+- [Quick start](quick-start.md): connect an account and run a first report with Adport Cloud or the CLI
+- [Connect an AI assistant](connect-an-assistant.md): ChatGPT, Claude, Codex, Cursor and other clients
+- [Preview and approve changes](approving-changes.md): what is checked, and the limits that apply by default
+- [Projects and roles](projects-and-roles.md): separate clients and limit who can change ads
+- [Weekly briefing and change impact](cloud/weekly-review.md): compare results, review findings and approve a pause
+- [CLI reference](cli.md): commands and options
 - [Self-host Adport](self-hosting.md): local CLI and MCP, credentials and data ownership
-- [Connect an AI agent](../README.md#connect-an-ai-agent): local stdio and hosted MCP
-- [Provider connection guide](providers.md): required application credentials and permissions
+- [Connect an ad platform](providers.md): required application credentials and permissions
 - [Hosted provider onboarding](providers/cloud-onboarding.md): managed authorization and availability
 - [Support](../SUPPORT.md) and [private security reports](../SECURITY.md)
 

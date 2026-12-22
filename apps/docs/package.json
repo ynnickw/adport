@@ -1,0 +1,15 @@
+{
+  "name": "@adport/docs",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Generator for the public documentation site",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "node --experimental-strip-types build.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "marked": "18.4.0"
+  }
+}
