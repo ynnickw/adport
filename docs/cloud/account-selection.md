@@ -1,53 +1,101 @@
-# Cloud account selection
+# Account selection
 
-Cloud OAuth authorization and adding accounts to Adport are separate steps for all providers.
+Signing in to a platform does not give an assistant access to all your ad accounts. You choose the accounts afterwards, and only those reach Adport.
 
-Connect, Reconnect and Re-authorize open a centered 540 × 740 popup (clamped to available screen space) from both Connections and onboarding. The provider's real consent page remains a top-level window, not an iframe. Browsers may choose a tab instead. After the server validates consent and discovers accounts, the popup sends only a same-origin navigation destination to the initiating window and closes after acknowledgment. Account selection happens in the main window.
+## How it works
 
-Popup delivery uses a random per-attempt BroadcastChannel identifier stored in the existing single-use OAuth transaction return path. It does not change provider callback URLs, OAuth state/PKCE validation, credentials, or database schema. The popup has no opener, and the existing `Cross-Origin-Opener-Policy: same-origin` remains enabled. Completion messages never contain OAuth codes, access tokens, or refresh tokens. Destinations are restricted to account selection, onboarding, and the two connection/account dashboard pages.
+1. **Sign in.** An owner or admin connects a platform and gives consent in a popup.
+2. **Adport finds the accounts** once and opens the selection page.
+3. **Choose accounts:** single ones, all or none. If there is only one, Adport shows its details without a list.
+4. **Save.** Adport keeps only the selected accounts and deletes the list it found.
 
-When popups or BroadcastChannel are unavailable, the ordinary link opens authorization in the same tab. While a popup is pending, a visible same-tab fallback remains available; the listener expires after ten minutes. If the main window was closed, the completion page provides a Continue button. Provider-denied consent and verification errors return through the same popup completion flow when a valid transaction can be identified.
+Accounts you did not select cannot be listed, enabled, reported on or changed. To select others later, authorize the platform again.
 
-1. The owner/admin authorizes the provider.
-2. Adport discovers the accounts once and opens `/account-selection`.
-3. With multiple accounts, the user selects accounts individually, selects all, or continues without any. With exactly one account, Adport shows its details without checkboxes or bulk-selection controls.
-4. Saving replaces that provider's Adport inventory with only the selected accounts and deletes the discovery snapshot.
-5. Unselected accounts cannot be listed, enabled, reported on, or mutated through the Cloud runtime. Re-authorizing is required to discover/select them again.
+## Import or enable
 
-**Add and enable N accounts** explicitly imports the selection and enables assistant access in one transaction. The picker shows the available allowance across projects. **Import without enabling** adds new accounts as disabled and preserves access for existing enabled accounts. Older API clients that omit `enableAccess` retain this import-only behavior.
+| Button | Effect |
+| --- | --- |
+| **Add and enable N accounts** | Imports the accounts and lets assistants use them |
+| **Import without enabling** | Imports new accounts as disabled. Accounts that were already enabled stay enabled |
 
-The server locks the shared organization allowance before saving, validates the selected IDs, and checks the resulting enabled count. A capacity failure rolls back inventory changes, Page choices, and snapshot consumption together. The user can choose fewer accounts or import without enabling. Provider consent may grant broader upstream access; the narrower selection is enforced by Adport, not represented as a provider-side permission revocation.
+The page shows how many accounts your organization can still enable across all projects. If you choose too many, nothing is saved. Choose fewer, or import without enabling.
 
-## Verified setup
+> [!NOTE]
+> The platform may have granted Adport more access than you selected. The selection is a limit in Adport. It does not revoke anything at the platform.
 
-Onboarding carries the chosen assistant from welcome to a compact connection panel. After account activation it moves directly to that panel. A successful, nonempty `accounts_list` or `report` call over the hosted MCP transport records verification on the credential. Authentication, discovery, dashboard reads, failed/partial reads and synthetic responses do not count. Verification remains attached to an OAuth grant through refresh rotation; expired or revoked grants do not count. Setup completion requires an enabled, connected account and a verified credential belonging to the signed-in user and selected assistant in this project. Client metadata identifies the assistant for UX only, never for authorization; API keys and unrecognized clients use **Other assistant**.
+## If the popup does not open
 
-**Set up later** records `skipped_at`, independently of `completed_at`. Skipped projects keep a small setup checklist on Overview. Dismissal is stored per user/project in that browser; the permanent **Connect assistant** button remains available and opens the same connection panel in a modal. Its status refreshes while visible and when the user returns to the tab.
+- **Popups blocked:** use the link to continue in the same tab. It stays visible while the popup is open.
+- **Main window closed:** choose **Continue** in the popup after signing in.
+- **Selection expired:** the list of accounts is valid for 30 minutes. Authorize the platform again.
 
-Adport Cloud links to the published ChatGPT and Claude plugins when `ADPORT_CLOUD_BASE_URL` is `https://app.adport.dev`. Deployments can supply their own approved listing with `ADPORT_APPROVED_CHATGPT_LISTING_URL` or `ADPORT_APPROVED_CLAUDE_LISTING_URL`. Destinations must use HTTPS on `chatgpt.com` or `claude.ai`, respectively. Invalid configuration falls back to manual setup.
+If you refuse consent or the check fails, you return to Adport with the error.
 
-## Security and lifecycle
+## Finish the setup
 
-- Encrypted discovery snapshots live in a private, RLS-protected table, not public account inventory.
-- A snapshot is bound to the initiating user, organization, connection and authorization generation. It expires after 30 minutes; expired data is purged every 10 minutes.
-- Save rechecks session membership/role and validates submitted IDs against the snapshot. Clients cannot submit account metadata.
-- Save is atomic and single-use. Concurrent saves serialize; reauthorization invalidates previous snapshots. Stale callback verification cannot update a newer connection generation.
-- While account selection is pending, the provider is excluded from normal Cloud runtime access. No new account is automatically enabled.
-- Ordinary MCP/REST account lists use saved inventory, not upstream discovery. Reads and writes retain the existing account-scope and two-step mutation guards.
-- Existing inventory is preserved on migration. Re-authorize to review and remove previously imported accounts. Historical audit records remain subject to existing retention rules.
-- The standalone picker also works before onboarding is complete and returns users to their original onboarding/dashboard path.
+After you enable an account, Adport opens the panel to connect your assistant. Setup is complete when an account is connected and enabled, and your chosen assistant has read real data in this project.
 
-## Rollout
+| Counts as real data | Does not count |
+| --- | --- |
+| An `accounts_list` or `report` call over hosted MCP that succeeds and returns data | Signing in, listing tools, opening the dashboard, failed or partial reads, test data |
 
-Apply `supabase/migrations/20260831152537_provider_account_selection.sql` before deploying the application changes. The migration adds a nullable column and a private snapshot table; it does not delete existing accounts or change existing enabled selections.
+**Set up later** keeps a short checklist on Overview. You can hide it in your browser. **Connect assistant** always opens the same panel.
 
-The migration must be deployed before the application. Re-authorize an existing connection to enter the new selection flow; deployment alone does not change saved accounts.
+## Operator setup
 
-## Verification
+1. **Apply the migration** `supabase/migrations/20260831152537_provider_account_selection.sql`.
+2. **Deploy the application** after it.
 
-- Workspace build, tests and typecheck passed.
-- Cloud suite: 173 passing tests, including single-account confirmation for all 11 providers. Optional general database/HTTP suites were skipped; dedicated selection database tests were run separately against local Adport.
-- Selection database suite: 9 passing tests for subset persistence, encryption, tenant/user/role restrictions, fabricated IDs, expiry, replay, reauthorization, selecting none, concurrent saves, and direct browser-role denial.
-- Browser test: a newly created local user opened the picker before finishing onboarding, selected one of two fixture accounts, saved through the real API, and returned to onboarding with only the selected account. Database confirmed one saved account and zero remaining snapshots. Reopening the old picker returned the unavailable state without excluded account details.
-- Local Supabase security advisor: no error-level issues.
-- Temporary browser test user, organization and fixture script were removed after verification. No production accounts, credentials, campaigns, or billing settings were changed.
+The migration adds a nullable column and a private snapshot table. Existing accounts and enabled selections do not change. To review accounts that were imported earlier, authorize the platform again.
+
+### Links to the assistant listings
+
+If `ADPORT_CLOUD_BASE_URL` is `https://app.adport.dev`, the setup links to Adport's published ChatGPT and Claude plugins. Other installations can set their own approved listing:
+
+| Variable | Allowed address |
+| --- | --- |
+| `ADPORT_APPROVED_CHATGPT_LISTING_URL` | HTTPS on `chatgpt.com` |
+| `ADPORT_APPROVED_CLAUDE_LISTING_URL` | HTTPS on `claude.ai` |
+
+With an invalid value, users see the manual setup.
+
+## Technical details
+
+<!-- accordion -->
+
+### Account list and saving
+
+- **The list of found accounts** is an encrypted snapshot in a private table with RLS. It is bound to the user, organization, connection and sign-in. It expires after 30 minutes, and expired data is deleted every 10 minutes.
+- **Saving** checks the session, the role and the IDs against the snapshot. Clients cannot submit account details.
+- **It works once.** If two people save at the same time, one goes after the other. A new sign-in makes older snapshots invalid, and a late callback cannot change a newer connection.
+- **Limits:** the server locks the organization's shared allowance first. If the limit is reached, accounts, Page choices and the snapshot all stay unchanged.
+- **Older API clients** that leave out `enableAccess` only import.
+
+### Until you save
+
+While a selection is open, the platform cannot be used in Adport Cloud. MCP and REST list only saved accounts. They do not search the platform again.
+
+Old audit records follow the normal retention rules. The selection page also works during onboarding and returns you to where you started.
+
+### Popup
+
+The popup measures 540 × 740 pixels, or less on small screens. It shows the platform's real consent page, not an iframe. Some browsers open a tab instead.
+
+- **Message to the main window:** a `BroadcastChannel` with a random name for each attempt carries only the next address on the same site. It never contains OAuth codes or tokens.
+- **Allowed addresses:** account selection, onboarding, and the two pages for connections and accounts.
+- **Protection:** the popup has no opener, and `Cross-Origin-Opener-Policy: same-origin` stays on. The channel name is stored in the single-use OAuth transaction. State, PKCE and callback addresses do not change.
+- **Time limit:** the main window listens for ten minutes.
+
+### Setup status
+
+- **Verification** is stored on the assistant's credential and survives token refreshes. Expired or revoked access does not count. The credential must belong to the signed-in user and the chosen assistant in this project.
+- **The assistant's name** is used only for display, never for permissions. API keys and unknown clients appear as **Other assistant**.
+- **Set up later** is saved as `skipped_at`, separately from `completed_at`. Hiding the checklist is saved for each user and project in the browser.
+
+### What was tested
+
+- **Automated tests** cover partial and empty selections, encryption, access by tenant, user and role, invented IDs, expiry, replay, new sign-ins and saving at the same time. They also cover a single account for all 11 platforms that existed then.
+- **In a browser,** a test user selected one of two test accounts on a local installation. Only that account was saved, and the old selection page no longer worked.
+- **Not used:** production accounts, credentials or campaigns.
+
+<!-- /accordion -->

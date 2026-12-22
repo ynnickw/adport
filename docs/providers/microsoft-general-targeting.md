@@ -1,7 +1,14 @@
-# Microsoft campaign and ad-group targeting
+# Microsoft Ads targeting
 
-`microsoft_targeting_context` and `microsoft_update_targeting` expose one scoped
-workflow through CLI, REST and MCP. Use a target such as:
+See and change who a campaign or ad group reaches: location, schedule, device, age and gender. Each change is previewed first.
+
+## Change targeting
+
+1. **Read the campaign or ad group.** `microsoft_targeting_context` returns its targeting, where each setting comes from, and a `context_hash`.
+2. **Preview one change.** Call `microsoft_update_targeting` with the same `target`, the hash as `expected_context_hash`, `acknowledge_delivery_effects: true` and one `change`.
+3. **Compare the targeting before and after,** then approve it. If the targeting changed since you read it, Adport rejects the change.
+
+The `target` is a campaign or an ad group:
 
 ```json
 {
@@ -11,124 +18,110 @@ workflow through CLI, REST and MCP. Use a target such as:
 }
 ```
 
-Campaign targets use `type: "Campaign"` with `campaign_id`. IDs are decimal
-strings. Read the context first, then supply its `context_hash` as
-`expected_context_hash`, the same `target`,
-`acknowledge_delivery_effects: true` and one `change`. Every mutation uses the
-shared preview/apply approval and audit engine. Microsoft has no targeting dry
-run, so previews read native configuration and prepare a local review.
+For a campaign, use `"type": "Campaign"` and only the `campaign_id`.
 
-## Read owned and inherited configuration
+> [!WARNING]
+> Targeting cannot be paused. On a running campaign, edits and removals can take effect immediately. With [paused creation](../approving-changes.md) on, you can only add targeting to a paused campaign or ad group.
 
-The reader verifies the native account, campaign and optional ad-group
-hierarchy. It reads seven concrete families: Age, Gender, Device, DayTime,
-Location, LocationIntent and Radius. Both owned and campaign criteria are shown
-for ad groups; `effective: false` marks an overridden or inapplicable row.
-Inherited criterion IDs cannot be edited through an ad-group target.
-`effective` identifies the selected source, not proof of native eligibility or
-delivery. A retained location intent without geographic criteria is inapplicable.
+## Ad groups replace campaign settings
 
-`criterion_types` filters displayed rows. `page_size` defaults to 50 and accepts
-up to 200. **Load more** appends records without replacing mounted cards or
-scroll position. Continuations bind the account, target, filters, page size and
-configuration hash. Changed configuration requires refreshing the first page.
-Internal complete reads are bounded to 20,000 criteria per entity; other native
-families are outside this snapshot and are not submitted by these mutations.
+An ad group's own setting replaces the campaign's setting of the same type. The two are not combined.
 
-Ad-group criteria override campaign criteria of the same type. They do not
-intersect with campaign criteria to provide a narrower layer automatically.
-Locations, negative locations and radii form **one geographic family**: adding
-any ad-group geographic criterion stops inheriting all campaign geographic
-criteria. For example, adding only an ad-group country exclusion can remove an
-inherited positive country restriction. The review shows before/after positive
-location, exclusion and radius counts, the source and representative IDs.
-Location intent alone does not change which entity supplies geographic targets;
-an ad-group intent is ignored while campaign geography is inherited.
+- **Locations, excluded locations and radius targets count as one group.** If you add just one of them to an ad group, it stops using all of the campaign's locations. For example, excluding one country in an ad group can remove the campaign's limit to another country.
+- **Schedule and devices** are replaced separately. If you remove an ad group's last time window, or all its devices, the campaign's settings can apply again.
+- **Without any setting** at either level, that type adds no limit.
 
-Schedule and device overrides work independently. Removing the last own
-schedule, or the complete own device set, can restore campaign inheritance.
-Without applicable criteria at either level, that family imposes no additional
-restriction, subject to native campaign eligibility and defaults.
+In the results, `effective: false` marks a setting that is replaced or does not apply. `effective: true` shows which setting is used, not that the ads are running.
 
-## Changes prepared by agents
+## What you can change
 
-| `change.action` | Required fields and behavior |
+| `change.action` | What it does |
 | --- | --- |
-| `add` | `targets`: 1–1,000 typed criteria. Unmentioned criteria remain. Duplicate selections are rejected. |
-| `set_bid` | `criterion_id`, `criterion_type`, `bid_adjustment_percent`. Edits one owned biddable criterion, preserving its definition. |
-| `remove` | `criterion_ids`: 1–1,000 exact owned IDs. Location intent cannot be removed; devices must be removed as a complete set. |
-| `set_location_intent` | Exact `criterion_id` and `intent_option`: `PeopleIn` or `PeopleInOrSearchingForOrViewingPages`. No bid is submitted. |
-| `set_schedule_clock` | `use_searcher_time_zone`: changes only that entity's native schedule-clock flag. |
+| `add` | Adds 1 to 1,000 `targets`. Existing ones stay |
+| `set_bid` | Changes the bid adjustment of one target. Needs `criterion_id`, `criterion_type` and `bid_adjustment_percent` |
+| `remove` | Removes 1 to 1,000 targets by their `criterion_ids` |
+| `set_location_intent` | Chooses who counts as being in a location. Needs `criterion_id` and an `intent_option`: `PeopleIn`, or `PeopleInOrSearchingForOrViewingPages` (the default) |
+| `set_schedule_clock` | Chooses whose clock the schedule follows, with `use_searcher_time_zone` |
 
-Targets use the existing shared Microsoft target schemas. Location targets can
-be included or excluded; other negative demographic/device formats are not
-authored here. Use `microsoft_geo_locations_file` for current geographical IDs.
-Radius distance is a native integer in Miles or Kilometers; it is not a currency
-amount. Audience targeting and its TargetAndBid/BidOnly setting remain separate
-tools. Specialized Performance Max device exclusions, Video/CTV devices,
-profiles, placements and topics are distinct native workflows.
+You can only edit settings that belong to the level you selected. To change an inherited setting, select the campaign.
 
-Native target criteria are Active and have no independent pause. Under default
-`paused_creation`, additions require a paused campaign or a paused ad group.
-This tool never pauses or activates a parent silently. Edits and removals on an
-enabled hierarchy can affect delivery immediately, so the review includes
-observed parent status and before/after effective targeting.
+### Locations
 
-## Device percentages and schedules
+Locations can be included or excluded. `microsoft_geo_locations_file` returns a link to Microsoft's current list of location IDs and shows when the link expires. A radius is a whole number of `Miles` or `Kilometers`.
 
-Despite its native name, `BidMultiplier.Multiplier` carries percentage points:
-`20` means +20%, and `-20` means −20%. It is neither the ratio `1.2` nor currency
-micros. Supported edits use whole integers: −90 through 900 for ordinary
-biddable types, and −100 through 900 for devices. A device adjustment of −100%
-excludes that device. At least one of Computers, Smartphones and Tablets must
-remain included; creation and deletion use the complete three-device set.
-Automated bidding can treat adjustments as signals rather than direct overrides.
-Missing native percentages remain **Not reported**, never assumed to be zero.
+The location intent cannot be removed. Set it back to the default instead.
 
-DayTime intervals use quarter-hour minute values: Zero, Fifteen, Thirty or
-FortyFive. End time must follow start within one day, with `24:00` as a valid
-end. Split overnight windows across days. A resulting schedule cannot overlap,
-exceed seven intervals per day or exceed 49 per week. Intervals are immutable:
-changing hours requires separate reviewed removal and addition. Pause delivery
-before a replacement that could temporarily broaden reach.
+### Bid adjustments
 
-The schedule clock follows the native `AdScheduleUseSearcherTimeZone` flag of
-the entity whose schedule is effective. True uses each searcher's local time;
-false uses the account's current native timezone. The deprecated campaign
-`TimeZone` field is not used to infer this. Missing clock/timezone evidence is
-explicit, and edits that require an unverified clock are rejected. The review
-shows the clock before and after an override or inheritance change. Changing an
-ad-group clock while its schedule is inherited does not change the campaign's
-effective clock.
+An adjustment is a percentage in whole numbers: `20` means 20% more and `-20` means 20% less. It is not a multiplier such as `1.2`, and not an amount of money.
 
-## Apply and verify
+| Target | Range |
+| --- | --- |
+| Most types | -90 to 900 |
+| Devices | -100 to 900. `-100` excludes the device |
 
-Each approval submits **one native mutation request** with the documented
-Targets selector and the appropriate Campaign/AdGroup fields. There is no
-invented atomic multi-request schedule replacement. Native partial errors and
-uncertain outcomes retain acknowledged or affected IDs and are never retried
-automatically. Exact input arguments, policy and expiry remain bound to the
-pending operation.
+With automated bidding, Microsoft can treat an adjustment as a signal only. If Microsoft returns no value, Adport shows **Not reported** and does not assume zero.
 
-Apply independently reads the full selected context again. It verifies created,
-updated and removed criteria, unmentioned returned criteria, inherited campaign
-criteria for ad-group edits, parent statuses/settings/budgets and account
-timezone configuration. A hash cannot lock concurrent native changes; an
-unconfirmed readback requires reconciliation before another mutation.
+### Devices
 
-The older campaign-specific targeting tools remain compatible and reuse the
-same target definitions and wire builder. For new work, use the scoped context
-and update pair to review inheritance and detect configuration drift. Local
-generic target/clock writes cannot bypass these typed checks. Hosted connections
-need the specialist tools enabled through Full tool access.
+Computers, smartphones and tablets are always added or removed together. At least one of them must stay included.
 
-Contracts were checked against Microsoft's
-[targeting guide](https://learn.microsoft.com/en-us/advertising/guides/show-ads-target-audience?view=bingads-13),
-[bid adjustment definition](https://learn.microsoft.com/en-us/advertising/campaign-management-service/bidmultiplier?view=bingads-13),
-[device rules](https://learn.microsoft.com/en-us/advertising/campaign-management-service/devicecriterion?view=bingads-13),
-[schedule definition](https://learn.microsoft.com/en-us/advertising/campaign-management-service/daytimecriterion?view=bingads-13)
-and the pinned official
-[REST SDK](https://github.com/BingAds/BingAds-Python-SDK/blob/4b6fb31cedf75f7067bbd4aafb0a07c9a2f7e22a/openapi_client/api/campaign_management_service_api.py).
-Native QA uses only a disposable paused ad group under a paused QA campaign,
-with no ads or conversion events. Synthetic SDK/DOM tests remain separate from
-actual Claude/ChatGPT host execution and do not prove every campaign variant.
+### Schedule
+
+- **Times:** quarter hours, written as `Zero`, `Fifteen`, `Thirty` or `FortyFive`. A window can end at `24:00`.
+- **Overnight windows:** split them at midnight.
+- **Limits:** at most seven windows a day and 49 a week, without overlap.
+- **Changing hours:** a window cannot be edited. Remove it and add a new one in two approvals. Pause the campaign first if the gap could show your ads more widely.
+- **Clock:** the schedule follows either the searcher's local time or the ad account's time zone. An ad group's clock only matters if the ad group has its own schedule.
+
+## Technical details
+
+<!-- accordion -->
+
+### What is read
+
+The tool covers seven types: Age, Gender, Device, DayTime, Location, LocationIntent and Radius. Use `criterion_types` to filter them. Other types are neither shown nor changed.
+
+- **Pages:** `page_size` is 50 by default and at most 200. **Load more** only works while the account, target, filters and settings stay the same.
+- **Limit:** up to 20,000 targets per campaign or ad group.
+
+### How a change is checked
+
+Each approval sends one request to Microsoft. There is no way to replace a whole schedule in one step. Afterwards, Adport reads the full targeting again and compares it, including inherited settings, status, budgets and the account's time zone.
+
+If the result is partial or unclear, Adport keeps the IDs it knows and does not try again. Read the targeting again before the next change. Microsoft offers no lock against changes made at the same time.
+
+### Schedule clock
+
+The clock follows Microsoft's `AdScheduleUseSearcherTimeZone` setting. Adport does not use the campaign's old `TimeZone` field. If the clock or time zone is unknown, changes that depend on it are rejected.
+
+Microsoft calls the bid field `BidMultiplier.Multiplier`, although it holds a percentage.
+
+### Older campaign tools
+
+These still work, but only for campaigns. The newer pair above also shows inheritance and detects changes made in between.
+
+| Tool | What it does |
+| --- | --- |
+| `microsoft_campaign_targets` | Reads one type of target |
+| `microsoft_add_campaign_targets`, `microsoft_remove_campaign_targets` | Adds or removes targets |
+| `microsoft_set_campaign_target_bid` | Changes a bid adjustment |
+| `microsoft_set_campaign_location_intent` | Sets the location intent |
+
+### Not covered
+
+[Audience targeting](microsoft-audiences.md) has its own tools. Device exclusions for Performance Max, video and connected TV devices, profiles, placements and topics are not covered. You can exclude locations, and devices through a bid adjustment, but not ages or genders.
+
+In Adport Cloud, set **Tool access** to **Full** for these tools.
+
+### What was tested
+
+On a paused test campaign, these worked with the older campaign tools: creating, editing and removing schedules, creating and removing device, age, gender and radius targets, and changing the location intent. Microsoft's errors 2957 and 2965 confirmed the rules for devices and location intent.
+
+Including and excluding locations was only covered by automated tests in that check, not on a live account. The newer tools are tested live only with a paused ad group without ads. This does not prove every type of campaign.
+
+### Microsoft references
+
+[Targeting guide](https://learn.microsoft.com/en-us/advertising/guides/show-ads-target-audience?view=bingads-13), [bid adjustments](https://learn.microsoft.com/en-us/advertising/campaign-management-service/bidmultiplier?view=bingads-13), [devices](https://learn.microsoft.com/en-us/advertising/campaign-management-service/devicecriterion?view=bingads-13), [schedule](https://learn.microsoft.com/en-us/advertising/campaign-management-service/daytimecriterion?view=bingads-13) and [REST SDK](https://github.com/BingAds/BingAds-Python-SDK/blob/4b6fb31cedf75f7067bbd4aafb0a07c9a2f7e22a/openapi_client/api/campaign_management_service_api.py).
+
+<!-- /accordion -->

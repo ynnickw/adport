@@ -1,69 +1,55 @@
-# X promoted-account ads
+# X Ads promoted accounts
 
-These tools manage the native association between an existing X profile and an
-ad group. The promoted account ID identifies that association; `user_id`
-identifies the profile. Profile content stays live on X. This workflow does not
-upload artwork, edit a profile or publish a post.
+Promote an X profile to gain followers. The profile stays live as it is: these tools do not edit it, upload artwork or publish a post.
 
-| Tool | Purpose |
+## Promote a profile
+
+1. **Find a line item** with `x_list_line_items`. It needs the objective `FOLLOWERS` and the product type `PROMOTED_ACCOUNT`.
+2. **Choose the profile** with `x_promotable_users`. It needs `FULL` access.
+3. **Check both** with `x_promoted_account_context`. Supply the account, line item and `user_id`.
+4. **Preview and approve** with `x_create_promoted_account`. Pass the returned hash as `expected_context_hash`, `acknowledge_active_association: true` and `acknowledge_live_profile: true`.
+
+> [!IMPORTANT]
+> X creates the ad as active, and it cannot be paused on its own. With the paused-creation rule on, the line item itself must be paused. A paused campaign is not enough.
+
+A profile that is already promoted in the line item is rejected. Budgets and settings of the line item and campaign stay the same.
+
+## View or remove profile ads
+
+| Tool | What it does |
 | --- | --- |
-| `x_promoted_accounts` | Page through one ad group's associations, profile links and removal actions. |
-| `x_get_promoted_account` | Read one exact association, its parents and `context_hash`, including tombstones. |
-| `x_promoted_account_context` | Review a profile, parent configuration and complete bounded existing inventory. |
-| `x_create_promoted_account` | Preview/apply an association for the selected profile. |
-| `x_delete_promoted_account` | Preview/apply removal of that one association. |
+| `x_promoted_accounts` | Lists the profile ads of one line item, with links to the profiles |
+| `x_get_promoted_account` | Reads one, including removed ones, and returns its `context_hash` |
+| `x_delete_promoted_account` | Removes one after your approval |
 
-They are specialist creative tools in the same registry used by MCP, CLI and
-Cloud REST. Hosted access still depends on the selected project, connection
-profile and scopes. Capability discovery can explain a hidden tool without
-executing it or changing access.
+Removing the ad keeps the profile, its posts and your other ads. There is no way to rename, edit or pause a profile ad.
 
-## Agent workflow
+## Technical details
 
-Find an existing `FOLLOWERS` ad group with product type `PROMOTED_ACCOUNT` using
-`x_list_line_items`. Select a current `FULL` identity from `x_promotable_users`.
-Call `x_promoted_account_context` with the selected account, ad group and user ID.
-The context requires complete identity and association inventories; missing or
-repeated continuation markers cannot establish absence.
+<!-- accordion -->
 
-Pass the returned hash as `expected_context_hash`, together with
-`acknowledge_active_association: true` and `acknowledge_live_profile: true`, to
-`x_create_promoted_account`. Review the result, then pass the identical arguments
-and returned `pending_operation_id` to apply. Native creation has no independent
-paused status. Under `paused_creation`, the ad group must currently be PAUSED,
-even if the campaign is paused. Existing parent settings and budgets are retained
-and their existing pools participate in the shared caps.
+### IDs and status
 
-The hash binds profile identity, its FULL association, parent configuration and
-the sorted live ad inventory. It does not snapshot live profile copy or artwork.
-A selected identity change, revoked permission, changed parent or new association
-requires a fresh context and preview. Existing live user associations are rejected
-before submission. Native account/content eligibility is still decided by X;
-the local preview is not server validation.
+The promoted account ID is the ad. The `user_id` is the profile. A removed ad has `deleted: true`, but X can still return `entity_status: ACTIVE` for it.
 
-## Viewing and removal
+### What the hash covers
 
-The shared widget shows profile references and cursor-based **Load more**. It
-does not invent profile imagery. Read-only grants hide removal actions. The
-ordinary creative action obtains a new policy preview and a separate approval;
-it cannot bypass project access or the pending-operation gate.
+The hash covers the profile's identity, its `FULL` access, the line item and campaign settings, and the profile ads that already exist. If one changes, you need a new check and preview. It does not cover the text or images of the live profile.
 
-Read the exact association or use its gallery action to obtain removal context.
-Deleting the association retains the profile, posts, other ads and parent
-delivery/budgets. Native tombstones can still have `entity_status: ACTIVE`;
-`deleted: true` establishes disassociation. This endpoint has no PUT operation,
-so there is no standalone rename, copy edit or association-pause tool.
+Adport must be able to read the complete lists of profiles and ads. If X's page data is missing or repeats, it does not assume that a profile is not promoted yet.
 
-Single-resource POST uses the native `line_item_id` and `user_id` query fields.
-DELETE targets the association ID. Both check native receipts and independently
-read back the selected association and parents. Uncertain outcomes retain known
-IDs, consume the original approval and are never replayed automatically.
+### How changes are checked
 
-## Verification boundary
+After a change, Adport reads the ad, line item and campaign again. If the result is unclear, it returns the known IDs, uses up the approval and does not try again. Existing budgets count towards your limits. X decides about eligibility, and the preview is not a check by X.
 
-Wire, policy, pagination and SDK/DOM tests use synthetic native responses. They
-cover both widget bridges, access scopes, approvals and receipts. These checks
-do not establish successful native writes or actual Claude/ChatGPT rendering.
+### If a tool is missing
 
-Reference: [official X campaign-management API](https://docs.x.com/x-ads-api/campaign-management/reference),
-checked against [provider-owned source at09e643bc](https://github.com/xdevplatform/docs/blob/09e643bc80f16cfbbee3340db214e682daec4e97/x-ads-api/campaign-management/reference.mdx).
+In Adport Cloud, the [project, connection profile and permissions](../concepts.md) decide which tools your assistant sees. Asking which tools exist does not turn them on.
+
+### What was tested
+
+Profile ads are tested with example data only. They are not confirmed with a live X account or in Claude and ChatGPT.
+
+Reference: [X campaign management](https://docs.x.com/x-ads-api/campaign-management/reference), checked against [X's documentation source](https://github.com/xdevplatform/docs/blob/09e643bc80f16cfbbee3340db214e682daec4e97/x-ads-api/campaign-management/reference.mdx).
+
+<!-- /accordion -->

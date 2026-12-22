@@ -1,87 +1,63 @@
-# X Account Media usage and deletion
+# X Ads Account Media
 
-Account Media is a native X source asset. It has a different ID and lifecycle
-from a media-library entry, an upload receipt, an Adport project file and a
-`media_creative` ad association. The tools use one shared MCP/CLI/REST definition
-and the existing preview, pending token, policy and audit flow.
+See which ads use a file in X Account Media, remove those ads one by one, and then delete the file safely.
 
-| Tool | Native operation |
-| --- | --- |
-| `x_account_media_usage` | Exact source GET and complete account-wide `media_creatives` GET |
-| `x_delete_account_media` | Exact source DELETE, tombstone GET and usage readback |
+## Delete a file
 
-These specialist tools require the Full tool profile on a hosted connection.
-They do not change connection grants or the tool profile themselves.
+1. **Find the file** with `x_account_media` or `x_get_account_media`.
+2. **Check where it is used** with `x_account_media_usage`. Supply `account_id` and `account_media_id`. Look at the list of ads and at `can_delete`.
+3. **Remove the ads** that still use it. Read each one with `x_get_media_creative` and remove it with `x_delete_media_creative`. Each removal needs its own approval.
+4. **Check the usage again.** It returns a new `context_hash`.
+5. **Preview the deletion** with `x_delete_account_media`. Pass `account_media_id`, `expected_context_hash` and `acknowledge_source_deletion: true`.
+6. **Approve it,** then read the file again to confirm.
 
-## Agent workflow
+> [!WARNING]
+> An ad under a paused or deleted line item still counts as long as it has `deleted: false`. Remove it before you delete the file.
 
-1. Find the native source with `x_account_media` or `x_get_account_media`.
-2. Call `x_account_media_usage` with its `account_id` and `account_media_id`.
-   Hosted calls also include the selected `project_id`. Inspect the source,
-   references, `can_delete` and `context_hash`.
-3. If any reference has `deleted: false`, inspect its exact
-   `x_get_media_creative` context and separately preview/apply
-   `x_delete_media_creative` after approval. Repeat for every reference the user
-   wants removed, then read source usage again. A paused or deleted parent does
-   not make a non-deleted association safe to ignore.
-4. Preview `x_delete_account_media` with `account_media_id`,
-   `expected_context_hash` and `acknowledge_source_deletion: true`.
-5. Review source deletion, then apply identical arguments plus the returned
-   `pending_operation_id`. Read the source/usage again to reconcile its state.
+Deleting a file is not a way to pause ads. Adport never removes the ads for you, and does not combine both steps in one approval.
 
-The usage card shows **Delete asset** only for an undeleted source with complete
-usage and no non-deleted references. It opens the normal review card and requires
-separate held approval. Read-only connections show the source without mutation
-controls. The account-wide source gallery does not scan every asset's usage or
-add deletion buttons automatically.
+## What stays
 
-Source deletion is not an ad pause. There is no automatic cascade or combined
-approval for detaching ads and deleting their source. Every mutation passes the
-same policy engine. The operation sends no media-library/project-file deletion,
-publication or parent status/budget request. Native byte-retention and restore
-behavior are not inferred from the deletion tombstone.
+The deletion only affects the entry in Account Media. It does not touch:
 
-## Completeness and reconciliation
+- the X media library or your Adport files
+- posts
+- the status or budget of line items and campaigns
 
-The native association GET has no documented source-ID filter. Usage therefore
-reads the account-wide inventory with `with_deleted=true`, including associations
-under deleted parents, and selects the exact `account_media_id`. It requires an
-explicit terminal cursor, unique IDs and valid account scope. Missing/repeated
-markers, oversized pages, invalid rows or more than ten pages of 1,000 records
-reject the operation. Partial results never authorize deletion.
+Adport cannot tell whether X keeps a copy of the file or can restore it.
 
-Context binds source configuration and all matching references, sorted by ID.
-Timestamps and unrelated assets do not invalidate it. At preview and apply the
-source and complete usage are read again. The native API has no atomic lock;
-concurrent changes can still occur after those reads.
+## If the tools are missing
 
-Reference details return 50 rows by default, up to 100 with `reference_limit`.
-When `references_truncated` is true, call again with `next_reference_offset` as
-`reference_offset` and the original `expected_context_hash`. Changed context
-rejects the later page. Eligibility and `reference_total` always use the complete
-scan, including dependencies outside the returned page. Paging details does not
-turn a partial scan into permission to delete, and large inventories do not fill
-the host response with thousands of reference rows.
+In Adport Cloud, `x_account_media_usage` and `x_delete_account_media` need the **Full** [tool profile](../concepts.md). The button **Delete asset** only appears when all uses are known and no ad uses the file. Read-only connections do not show it.
 
-DELETE is sent once. Adport checks the exact returned source/configuration and
-deleted flag, independently reads its tombstone, and checks that matching
-references remain unchanged. A malformed receipt, unknown transport outcome or
-failed readback preserves known source IDs and reports unconfirmed completion.
-The approval cannot be replayed; inspect native state before a new preview.
+## Technical details
 
-## Contract and verification limits
+<!-- accordion -->
 
-Contracts were checked on 2026-11-06 against the official
-[Account Media reference](https://docs.x.com/x-ads-api/creatives/reference#account-media)
-and [Media Creatives reference](https://docs.x.com/x-ads-api/campaign-management/reference#media-creatives),
-pinned to [xdevplatform/docs](https://github.com/xdevplatform/docs/tree/09e643bc80f16cfbbee3340db214e682daec4e97).
-Wire, context, policy, receipt and synthetic MCP/OpenAI widget tests cover the
-implementation. Positive native source deletion and actual Claude/ChatGPT checks
-remain unverified. The existing QA account is rejected and its native inventories
-are empty; no source IDs are fabricated for testing.
+### How usage is found
 
-The formal reference does not document Account Media POST/PUT. Legacy guides do
-not establish a verified mapping from a media-library key to an Account Media ID.
-This feature does not invent source creation, replacement, VAST authoring or
-implicit registration. Existing uploads and media-library registration remain
-separate workflows.
+X cannot filter ads by file. Adport therefore reads all direct-media ads in the account with `with_deleted=true`, also those under deleted line items. It reads up to ten pages of 1,000 ads. If the list is longer, incomplete or contradictory, it stops. A partial result never allows a deletion.
+
+### Many ads
+
+The result shows 50 ads, or up to 100 with `reference_limit`. If `references_truncated` is true, call the tool again with `next_reference_offset` as `reference_offset` and the same `expected_context_hash`. `reference_total` and `can_delete` always cover all ads.
+
+### What the hash covers
+
+The hash covers the file's configuration and every ad that uses it. Adport reads both again at the preview and when you approve. X offers no lock, so someone else can still make a change after that.
+
+### If the result is unclear
+
+Adport sends the deletion once, reads the file again and checks that the ads did not change. If something cannot be confirmed, it returns the ID and the approval is used up. Check the file in X before you start again.
+
+### What is not covered
+
+X's reference does not document how to create or change Account Media with the API. Adport therefore does not create, replace or register files there, and does not create VAST ads.
+
+### What was tested
+
+Usage checks and deletion are tested with example data only. They are not confirmed live or in Claude and ChatGPT. The available X account is rejected and has no files.
+
+References, checked on 2026-11-06: [Account Media](https://docs.x.com/x-ads-api/creatives/reference#account-media), [Media Creatives](https://docs.x.com/x-ads-api/campaign-management/reference#media-creatives) and the [documentation source](https://github.com/xdevplatform/docs/tree/09e643bc80f16cfbbee3340db214e682daec4e97).
+
+<!-- /accordion -->

@@ -1,51 +1,61 @@
-# Reporting semantics
+# Report metrics
 
-Adport normalizes provider reports into a shared row shape. Normalization makes one query surface possible; it does not make every provider's measurement methodology identical.
+Adport puts reports from every platform into the same shape. The numbers still follow each platform's own way of measuring, so check a few things before you compare them.
 
-## Row identity and units
+## Metrics
 
-Every row includes `provider`, `accountId`, an entity (`level`, `id`, `name`, optional `status`), and requested metrics.
+| Metric | Unit | Notes |
+| --- | --- | --- |
+| `spend`, `conversion_value` | Account currency | Normal amounts, not micros |
+| `cpc`, `cpm`, `cpa` | Account currency | Normal amounts, not micros |
+| `impressions`, `clicks` | Count | |
+| `conversions` | Count | Can be a fraction on some platforms |
+| `ctr` | Percent | Clicks / impressions × 100 |
+| `roas` | Ratio | Conversion value / spend. `1` means that the tracked value equals the spend |
 
-- `spend`, `conversion_value`, `cpc`, `cpm`, and `cpa` are decimal values in the ad account's currency. They are not micros and Adport does not apply exchange rates.
-- `impressions`, `clicks`, and `conversions` are counts. Some providers return fractional attributed conversions; callers must not assume conversions are integers.
-- `ctr` is a percentage (`clicks / impressions × 100`), not a 0–1 ratio.
-- `roas` is a ratio (`conversion_value / spend`), so `1` means tracked value equals spend.
-- Missing metrics remain absent. Adport does not turn an unavailable value into zero.
+Each row also names the `provider`, the `accountId` and the entity with its `level`, `id`, `name` and, if known, `status`.
 
-Never sum monetary values across accounts with different currencies. Group by provider, account, and currency first, or convert outside Adport using an explicitly sourced exchange rate and timestamp.
+A missing metric stays missing. Adport does not turn it into zero.
 
-## Dates and time zones
+## Currencies
 
-Explicit ranges are ISO dates and inclusive at both ends. Presets resolve as follows:
+Adport does not convert currencies.
 
-- `today`: current UTC calendar date;
-- `yesterday`: previous UTC calendar date;
-- `last_7_days`: the seven completed UTC dates before today;
-- `last_30_days`: the thirty completed UTC dates before today;
-- `this_month`: first UTC date of the current month through today.
+> [!WARNING]
+> Never add up money from accounts with different currencies. Group by currency first, or convert outside Adport with a known exchange rate and date.
 
-Providers may interpret report dates in an account time zone. Adport currently sends the resolved calendar dates to each provider and does not shift hourly data between zones. For decisions near midnight, record the provider account time zone and use an explicit range. Cross-provider daily comparisons can have boundary skew when accounts use different zones.
+## Dates
 
-The dashboard Overview range picker uses these same presets and supports custom
-inclusive dates. Apply updates both the summary and campaign activity; Cancel
-preserves the current report. The selected range is retained in the page URL for
-refreshing or sharing within an authorized project. Invalid, reversed and future
-dates are rejected before any provider report is read. Overview does not filter
-by hours within a day.
+A range such as `2026-11-01..2026-11-30` includes both days. The presets use UTC:
 
-## Attribution and freshness
+| Preset | Days |
+| --- | --- |
+| `today` | The current day |
+| `yesterday` | The day before |
+| `last_7_days` | The seven complete days before today |
+| `last_30_days` | The thirty complete days before today |
+| `this_month` | From the first of the month to today |
 
-Conversions and conversion value retain each provider's configured attribution model, window, identity rules, and postback latency. A Meta conversion and a Google conversion can both be valid without representing the same causal event. Adport does not deduplicate cross-platform conversions or restate them under a common attribution model.
+Adport sends these dates to the platform, which may read them in the account's own time zone. Daily numbers from accounts in different time zones can therefore be shifted. For decisions about a single day, note the account's time zone and use an exact range.
 
-Recent dates can change as providers backfill modeled or delayed conversions. Record the query time and date range for any approval or exported analysis. Treat ROAS and CPA comparisons as directional unless account currency, conversion definitions, attribution windows, and data freshness are aligned.
+The date picker in the dashboard uses the same presets. It does not filter by hour. The selected range is part of the page address, so you can share it with people in the project.
 
-## Safe comparison checklist
+## Conversions
 
-Before shifting budget based on a normalized report, confirm:
+Each platform decides which conversions it counts: its attribution model, time window, identity rules and delay all differ.
 
-1. account currencies match or were explicitly converted;
-2. the date range covers completed days in the relevant account time zones;
-3. conversion actions and conversion-value definitions are comparable;
-4. attribution windows and view-through treatment are understood;
-5. low-volume rows have enough observations to support the decision;
-6. the proposed change still passes Adport's preview, budget caps, protected-account rules, and approval gate.
+- **Double counting:** Meta and Google can both count the same sale. Adport does not remove the duplicate.
+- **Late data:** recent days can still change, because platforms add delayed or modeled conversions.
+- **ROAS and CPA:** treat a comparison between platforms as a direction, not as an exact result.
+
+## Before you move budget
+
+Check these points:
+
+1. **Currency:** the accounts match, or you converted them.
+2. **Dates:** the range covers complete days in each account's time zone.
+3. **Conversions:** the actions and their values mean the same thing.
+4. **Attribution:** you know the time windows and whether views count.
+5. **Volume:** there is enough data to support the decision.
+
+Then [preview the change](approving-changes.md). Your limits still apply.

@@ -1,48 +1,94 @@
 # Meta custom conversions
 
-These seven specialist measurement tools share one definition layer across CLI, MCP and REST. Hosted connections discover them through `capabilities_list`; a connection needs the corresponding tool access and write permission before mutations are available. They manage account-owned custom-conversion definitions. They do not send events, install tracking, attach conversions to ad sets or change delivery/budgets.
+Define which website events count as a conversion in Meta Ads, check how a definition performs and keep the list tidy.
 
-| Tool | Behavior |
+## Create a custom conversion
+
+1. **Choose the pixel.** It must be available to the selected ad account. Its ID is the `event_source_id`.
+2. **Describe the event.** Supply Meta's `rule` as JSON and a category in `custom_event_type`.
+3. **Preview and approve** `meta_create_custom_conversion`. Adport then reads the new definition again to confirm it.
+
+```prompt
+Preview a Meta custom conversion for visits to the page "/thank-you". Use my website pixel and the lead category.
+```
+
+These tools only support website pixels, not app, offline or messaging events. Creating a definition installs no tracking, sends no events and adds nothing to an ad set.
+
+## Tools
+
+### Look at conversions
+
+| Tool | What it does |
 | --- | --- |
-| `meta_list_custom_conversions` | List native definitions, with `next_cursor` continued as `cursor` and the same account/filters |
-| `meta_get_custom_conversion` | Read configuration and `snapshot_hash` for metadata editing |
-| `meta_custom_conversion_stats` | Read native `aggregation`, `data` and `timestamp` for an explicit ISO time range |
-| `meta_custom_conversion_usage` | Inspect visible selected-account ad-set references and return `context_hash` |
-| `meta_create_custom_conversion` | Create a website conversion from an account-available Pixel and native JSON rule |
-| `meta_update_custom_conversion` | Edit supplied name, description or native default value |
-| `meta_delete_custom_conversion` | Delete after a fresh usage check, then verify native archived state or complete account-list absence |
+| `meta_list_custom_conversions` | Lists the definitions of an ad account |
+| `meta_get_custom_conversion` | Shows one definition with its settings |
+| `meta_custom_conversion_stats` | Reads Meta's statistics for a time range you choose |
+| `meta_custom_conversion_usage` | Shows which ad sets in the selected account use it |
 
-## Ownership and reads
+An empty statistics page means Meta returned no data. It does not prove that there were no events.
 
-Every conversion read verifies the exact numeric ID and native `account_id`. Foreign-owned shared conversions are rejected; an account's access to a shared definition does not establish ownership. IDs remain strings. Pagination follows the fixed account or conversion edge and extracts only a validated cursor from Meta's next URL; tokens and alternate filters in that URL are never exposed or replayed. Pages contain at most 100 records.
+### Change conversions
 
-The configuration hash includes rule/source identity, metadata, native default value and archive/availability flags. Event activity timestamps and the Pixel's display name are excluded. A hash detects changes between reads, preview and apply; Meta does not provide an atomic compare-and-set.
+| Tool | What it does |
+| --- | --- |
+| `meta_create_custom_conversion` | Creates a website conversion |
+| `meta_update_custom_conversion` | Changes the name, description or default value |
+| `meta_delete_custom_conversion` | Deletes a definition that no visible ad set uses |
 
-Stats preserve the native aggregation data, including numeric strings, without summing, interpreting currency or fabricating missing counts. A successful empty stats page is empty data, not proof of zero events. The native object structure is bounded for safe transport. Rule grammar, permissions, eligibility and platform limits remain authoritative at Meta.
+> [!WARNING]
+> A new default value can affect measurement and optimization wherever the conversion is used. Edits and deletions need `acknowledge_shared_effects: true`.
 
-## Preview and apply
+- **The rule, pixel and category** cannot be changed. Create a new conversion instead.
+- **Fields you leave out** stay as they are. An empty description clears it.
+- **Shared conversions** that belong to another account cannot be read or changed.
 
-All three mutations use the normal policy engine, audit log, expiring pending token and identical-argument apply. These endpoints do not advertise `validate_only` in the official SDK: previews perform reads only and explicitly report `serverValidated: false`. The apply path rechecks ownership and required snapshots before its single mutation request. Uncertain responses are not automatically retried. If Meta returned an ID before readback failed, the error retains that ID for reconciliation.
+### Default value
 
-Creation accepts an `event_source_id` found in the selected account's native Pixel inventory, sets `action_source_type: website`, and sends the native `rule` JSON object string plus `custom_event_type`. This named tool supports website Pixel sources; app, offline, messaging and other action sources are not implemented by it. It validates JSON structure and safe numeric representation locally, while Meta validates rule operators and eligibility. Native rule expressions are never executed by Adport. Creation independently reads back the owned ID, name, Pixel, rule, event category and supplied description.
+`default_conversion_value` goes to Meta exactly as you enter it. Meta does not document clearly whether it uses whole units or cents, so Adport does not convert it. The result shows the value you sent and the value Meta reports. If they differ, you get a warning. Check the value in Meta before you rely on it.
 
-Updates require `expected_snapshot_hash` and `acknowledge_shared_effects: true`. Omitted fields are preserved; an empty description clears it. The documented update endpoint accepts only name, description and default conversion value. It does not expose rule, source, category or archive-state editing. Adport rejects these unsupported input fields and checks metadata plus immutable configuration after the update. Changing a default value may affect measurement/optimization wherever the conversion is used.
+## Delete a conversion
 
-`default_conversion_value` is an optional **native API request value**, forwarded unchanged. The SDK types requests as a float and reads as an integer; it does not establish unit equivalence. Adport does not infer cents, micros or a currency conversion. Receipts expose both requested and reported native values; a difference produces an explicit warning that equivalence is unverified. Do not rely on a unit conversion inferred from this field name. If the field is omitted from a metadata edit, its existing reported value must be preserved by readback.
+1. **Check where it is used** with `meta_custom_conversion_usage`.
+2. **Remove it from those ad sets.** Adport refuses the deletion if it finds a use, if the check could not finish or if the conversion is archived or unavailable.
+3. **Preview and approve** the deletion. Adport checks the usage again first.
 
-## Usage and deletion
+> [!CAUTION]
+> A deleted conversion cannot be restored. Adport only sees the selected ad account, so check yourself whether other accounts use it. Meta may keep historical reports.
 
-Usage scans up to 50 native pages/5,000 selected-account ad sets, including active, paused, campaign-paused, archived, deleted, in-process and issue statuses. It inspects `promoted_object.custom_conversion_id`, verifies ad-set ownership, rejects unsafe/repeated IDs or cursors, and reports `scan_complete`. This is selected-account visibility; it does not establish global sharing, historical use or an atomic usage lock.
+## Technical details
 
-Deletion requires `expected_context_hash` from usage and `acknowledge_shared_effects: true`. It refuses visible references, incomplete scans, stale context and any conversion not explicitly available/unarchived. It rechecks usage during apply, issues native node `DELETE`, and verifies either archived state or absence from a complete account inventory. A node 400/403 is not deletion proof. There is no restore operation; native historical reporting may be retained. Other-account and concurrent use remains possible and is stated in the review.
+<!-- accordion -->
 
-## Contract evidence and verification limits
+### Hashes against outdated changes
 
-The wire formats were checked against Meta's official released Business SDKs, with the same relevant methods in both versions:
+To edit, pass the `snapshot_hash` as `expected_snapshot_hash`. To delete, pass the `context_hash` from the usage check as `expected_context_hash`. The hash covers the rule, source, details, default value and archive state, but not the last event time or the pixel's name. Meta offers no lock, so someone else can still change the conversion at the same moment.
 
-- [v25.0.3 AdAccount creation/list contract](https://github.com/meta/facebook-python-business-sdk/blob/542e10e31c40f7925f9ac03c000922a2fd0a2365/facebook_business/adobjects/adaccount.py)
-- [v25.0.3 CustomConversion CRUD/stats contract](https://github.com/meta/facebook-python-business-sdk/blob/542e10e31c40f7925f9ac03c000922a2fd0a2365/facebook_business/adobjects/customconversion.py)
-- [v26.0.3 CustomConversion CRUD/stats contract](https://github.com/meta/facebook-python-business-sdk/blob/99b5e2db19e60e63f753154b36dad684cbbd3088/facebook_business/adobjects/customconversion.py)
-- [v26.0.3 native stats result fields and enums](https://github.com/meta/facebook-python-business-sdk/blob/99b5e2db19e60e63f753154b36dad684cbbd3088/facebook_business/adobjects/customconversionstatsresult.py)
+### Previews and unclear results
 
-Contract tests verify request encoding, ownership, local-only previews, partial edits, usage bounds, uncertain results and readback. SDK/widget tests verify both host bridges using synthetic responses, including pagination that appends records while preserving existing nodes and scroll. These checks do not prove account eligibility, successful native mutations or execution inside actual Claude/ChatGPT web clients.
+Meta offers no `validate_only` check here. Previews only read data and show `serverValidated: false`. Adport checks the JSON structure, and Meta checks the rule and whether the account is eligible when you approve. See [Approve changes](../approving-changes.md).
+
+If a result is unclear, Adport does not try again. If Meta already returned an ID, the error contains it.
+
+### What the usage check covers
+
+It reads up to 5,000 ad sets or 50 pages of the selected account, in every state, and looks at `promoted_object.custom_conversion_id`. `scan_complete` shows whether everything was read. It does not cover past use.
+
+After a deletion (`DELETE`), Adport confirms that the conversion is archived or missing from the full list. An error 400 or 403 does not count as proof.
+
+### Statistics and long lists
+
+Statistics keep Meta's `aggregation`, `data` and `timestamp` unchanged. Adport does not add them up or guess a currency.
+
+A page has at most 100 definitions. Pass `next_cursor` as `cursor` with the same account and filters to read more. New conversions are sent with `action_source_type: website`.
+
+### Permissions in Adport Cloud
+
+The assistant finds these tools with `capabilities_list`. The connection must allow the tools, and changes also need write permission.
+
+### What was tested
+
+The request formats were checked against Meta's Business SDK, and tests cover ownership, previews, edits, usage limits and unclear results with made-up responses. This does not prove that an account is eligible or that a change works in a live account.
+
+Meta's SDK: [v25.0.3 account](https://github.com/meta/facebook-python-business-sdk/blob/542e10e31c40f7925f9ac03c000922a2fd0a2365/facebook_business/adobjects/adaccount.py), [v25.0.3 custom conversion](https://github.com/meta/facebook-python-business-sdk/blob/542e10e31c40f7925f9ac03c000922a2fd0a2365/facebook_business/adobjects/customconversion.py), [v26.0.3 custom conversion](https://github.com/meta/facebook-python-business-sdk/blob/99b5e2db19e60e63f753154b36dad684cbbd3088/facebook_business/adobjects/customconversion.py) and [v26.0.3 statistics](https://github.com/meta/facebook-python-business-sdk/blob/99b5e2db19e60e63f753154b36dad684cbbd3088/facebook_business/adobjects/customconversionstatsresult.py).
+
+<!-- /accordion -->

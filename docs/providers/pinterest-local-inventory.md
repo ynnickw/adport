@@ -1,128 +1,124 @@
-# Pinterest local stores and inventory
+# Pinterest local inventory
 
-Agents can manage physical stores and their per-store inventory in an explicit
-advertiser-owned RETAIL catalog. The tools share the MCP, CLI and REST registry,
-preview/apply policy and append-only audit. Existing catalog permissions and
-native program eligibility are required; no account grants are changed.
+Manage your physical stores in a Pinterest retail catalog, and set the price and availability of each product per store.
 
-| Tool | Native operation |
+## Before you start
+
+You need the catalog permission and a catalog of the type `RETAIL`. See [Catalogs and feeds](pinterest-catalogs.md). Pinterest decides whether your account can use local inventory.
+
+## Manage stores
+
+| Tool | What it does |
 | --- | --- |
-| `pinterest_local_stores` | `GET /catalogs/{catalog_id}/local_stores` |
-| `pinterest_local_store_context` | Fresh owned catalog and store configuration |
-| `pinterest_create_local_stores` | `POST /catalogs/{catalog_id}/local_stores` |
-| `pinterest_update_local_stores` | `PATCH /catalogs/{catalog_id}/local_stores` |
-| `pinterest_delete_local_stores` | `DELETE /catalogs/{catalog_id}/local_stores` |
-| `pinterest_local_inventory` | Read-only `POST /catalogs/{catalog_id}/local_inventory_items/query` |
-| `pinterest_local_inventory_context` | Current stores, inventory and exact request |
-| `pinterest_create_local_inventory` | Local inventory batch `CREATE` |
-| `pinterest_update_local_inventory` | Local inventory batch `UPDATE` |
-| `pinterest_upsert_local_inventory` | Local inventory batch `UPSERT` |
-| `pinterest_delete_local_inventory` | Local inventory batch `DELETE` |
-| `pinterest_apply_local_inventory_batch` | Mixed local inventory operations |
-| `pinterest_local_inventory_batch_status` | `GET /catalogs/{catalog_id}/supplemental_items/batch/{batch_id}` |
-| `pinterest_reconcile_local_inventory_batch` | Native status plus independent pair readback |
+| `pinterest_local_stores` | Lists stores, or up to 100 `store_ids` |
+| `pinterest_local_store_context` | Checks a planned change and returns a hash |
+| `pinterest_create_local_stores` | Adds stores with `store_code`, `name` and `country` |
+| `pinterest_update_local_stores` | Changes only the settings you supply |
+| `pinterest_delete_local_stores` | Permanently deletes stores |
 
-The inventory mutation endpoint is
-`POST /catalogs/{catalog_id}/local_inventory_items/batch`. These catalog-ID paths
-come from the current pinned OpenAPI. The prose guide still contains older
-catalog-less route examples; Adport does not use them or fall back to the token
-owner's catalog.
+Address, city, region, postal code and coordinates are optional.
 
-## Stores
+1. **Check the change.** Send the `action` and `stores` to `pinterest_local_store_context`.
+2. **Preview it** with the matching tool, the same `stores` and the hash as `expected_context_hash`.
+3. **Approve it.**
 
-List stores with `account_id`, `catalog_id` and optional `store_ids` (up to 100).
-The friendly IDs map to native comma-separated `ids`. `page_size` defaults to 25,
-with a maximum of 250. Pass `next_cursor` as `bookmark` with identical selection.
-The widget appends cards and preserves scroll. Missing native bookmarks leave
-completeness unknown; they cannot establish absence.
+> [!WARNING]
+> Store and inventory changes can affect ads that use the catalog. A deleted store cannot be restored.
 
-Store creation requires a merchant `store_code`, `name` and native `country`.
-Optional fields cover address, city, region, postal code and coordinates. Store
-IDs remain strings even above JavaScript's safe integer range. Adport bounds
-batches to 100 stores and 2 MiB, and complete lookups to 10,000 rows. Creation
-checks the complete code inventory and catalog capacity before preview and apply.
-Existing codes cannot be overwritten. Native concurrent writes are not frozen.
+- **Existing store codes** cannot be overwritten.
+- **To change a code,** add `acknowledge_store_code_change: true`. Two stores cannot swap codes. Pinterest does not promise to move the inventory to the new code.
+- **To delete a store,** send its `id`, `confirm_store_code`, `confirm_name` and `confirm_permanent_deletion: true`.
 
-Call `pinterest_local_store_context` with a create, update or delete `action` and
-the same `stores` array intended for the write. Pass its hash as
-`expected_context_hash`. All writes require `acknowledge_catalog_effects: true`
-and `confirm_publication: true`. The normal second call adds only the pending
-operation token. Store previews can be approved in the widget.
+## Set prices and availability
 
-UPDATE supplies native `id` plus only changed settings. Omitted and unknown native
-configuration is independently checked after apply. Changing `store_code` also
-requires `acknowledge_store_code_change: true` and complete uniqueness checks;
-code swaps are blocked because transient native collisions cannot be assumed
-safe. A code change does not promise migration of existing inventory.
+An inventory entry is one product in one store. It is identified by `item_id` and `store_code`. Adport also needs the `store_id` to check that the code belongs to your store.
 
-DELETE requires `id`, the current `confirm_store_code`, current `confirm_name`
-and `confirm_permanent_deletion: true`. A native success must be followed by
-absence from a complete ID-filtered list. There is no exposed restore endpoint.
-Both native 204 and per-ID 200 responses are handled. Partial/error responses
-retain known IDs and safe per-store results without claiming full completion or
-automatically replaying the mutation. Store changes can affect inventory and
-ads using the catalog; no bid, budget or campaign status is changed.
+| Field | Value |
+| --- | --- |
+| `price` | Text, including any currency. Required for `CREATE` and `UPSERT` |
+| `availability` | `in stock`, `out of stock` or `preorder`. Required for `CREATE` and `UPSERT` |
+| `sale_price` | Optional |
+| `ad_link` | Optional |
 
-## Local inventory
+1. **Read the current entries** with `pinterest_local_inventory`.
+2. **Check the change.** Send the `operations` to `pinterest_local_inventory_context`.
+3. **Preview it** with one of the tools below, then approve through your assistant.
+4. **Check the result** later. See below.
 
-An inventory row is identified by **both** `item_id` and `store_code`. Adport
-also requires `store_id` to verify that code against the current owned store;
-it removes this verification-only field from native query and mutation bodies.
-The same SKU at two stores is two distinct records. Local inventory has no
-country/language body fields; vertical catalog-item market inputs are not reused.
+| Tool | What it does |
+| --- | --- |
+| `pinterest_create_local_inventory` | Adds entries |
+| `pinterest_update_local_inventory` | Changes only the fields you supply |
+| `pinterest_upsert_local_inventory` | Replaces whole entries, or adds them |
+| `pinterest_delete_local_inventory` | Permanently deletes entries |
+| `pinterest_apply_local_inventory_batch` | Runs different operations in one batch |
 
-Read up to 1,000 unique pairs in `item_filters`. `limit` defaults to 24 and allows
-up to 100. Continue with `next_cursor` as `cursor` and the same selection. This
-pages the requested pairs, not the complete catalog. Native store metadata and
-price/availability remain visible. Private ad links are represented by origin
-and fingerprint. No media preview, Pin identity or publication state is invented.
+## Check the result
 
-To write, call `pinterest_local_inventory_context` with `operations` containing
-the pair, `store_id`, `operation` and, except DELETE, `attributes`. Use its hash
-with the mixed batch tool, or the matching named tool's `items` array, which
-omits `operation`. The same account/catalog/store/project/configuration and exact
-request are checked again at apply.
+Inventory changes are processed later, so the first answer is **Processing pending**. Keep the `batch_receipt`: both tools need it.
 
-Native attributes are `price`, `availability`, optional `sale_price` and optional
-`ad_link`. CREATE and UPSERT require price and availability. UPDATE changes only
-supplied attributes and preserves omitted ones. Prices stay strings, including
-any currency; no budget-micro conversion or currency default is inserted. Native
-availability values are `in stock`, `out of stock` and `preorder`. Nullable clears,
-update masks and other attributes are not invented.
+| Tool | What it does |
+| --- | --- |
+| `pinterest_local_inventory_batch_status` | Shows the status of the batch and of each entry |
+| `pinterest_reconcile_local_inventory_batch` | Reads the entries again and compares them with your request |
 
-UPDATE and DELETE require positively read current pairs. Missing query rows do
-not prove absence. CREATE refuses a positively existing pair; an unconfirmed
-current pair requires `acknowledge_unconfirmed_existing: true`. Native CREATE
-duplicate handling is not an Adport atomic-absence guarantee. UPSERT requires
-`acknowledge_replacement: true` and all replacement attributes; unconfirmed
-current pairs also require the acknowledgement above.
+`COMPLETED` can still include failed or missing entries. After a deletion, a missing entry is not proof that it is gone. None of these results proves that an ad is eligible or published.
 
-Every write requires publication and catalog-effect acknowledgements. DELETE
-additionally requires permanent-deletion confirmation. Batches contain up to
-1,000 unique pairs and 2 MiB. Inventory arguments can contain private ad links,
-so context/preview results do not copy them into widget metadata. The agent
-performs the second call after review. The widget can display the safe preview
-and subsequent **Processing pending** receipt.
+## Technical details
 
-## Results
+<!-- accordion -->
 
-Keep the signed `batch_receipt` for status and reconciliation. It binds the
-application, advertiser, catalog, owner context, private project scope and exact
-pair manifest. Normal OAuth refresh rotation preserves it; current catalog
-ownership is still required. Its 30-day Adport expiry does not promise Pinterest's
-native retention period. Opaque native batch IDs are preserved without numeric
-coercion, including on malformed mutation responses.
+### Confirmations
 
-Overall batch status and per-pair results remain separate: `COMPLETED` can include
-failed or missing pairs. Reconciliation independently checks requested attributes
-and omitted UPDATE fields. Missing pairs after DELETE leave independent absence
-unconfirmed. HTTP 401/403 readback is unavailable, not successful. Native diagnostic
-codes and attributes remain visible; freeform messages and source URLs are hidden.
-No mutation is automatically replayed after failure or uncertainty, and neither
-native success nor configuration readback proves ad eligibility or publication.
+| Change | Needs |
+| --- | --- |
+| Every store and inventory change | `acknowledge_catalog_effects: true` and `confirm_publication: true` |
+| Inventory `DELETE` | Also `confirm_permanent_deletion: true` |
+| Inventory `UPSERT` | Also `acknowledge_replacement: true` |
+| `CREATE` or `UPSERT` when the current entry cannot be read | Also `acknowledge_unconfirmed_existing: true` |
 
-Contracts were inspected 2026-11-06 against the [Pinterest-owned OpenAPI
-5.28.0](https://github.com/pinterest/api-description/blob/51aca009f10a90283ccdf3956d509fc995ebac23/v5/openapi.json).
-Wire, shared-policy and simulated host-bridge tests exercise these paths. Native
-catalog access/mutations and actual Claude/ChatGPT verification remain separate
-requirements; a passing contract test is not proof of them.
+`UPDATE` and `DELETE` only work if Adport can read the current entry. `CREATE` refuses an entry that exists, but Adport cannot guarantee that nobody adds it at the same moment.
+
+### Limits
+
+| Limit | Value |
+| --- | --- |
+| Stores per change | 100, and 2 MiB of data |
+| Stores per page | 25 by default, up to 250. Pass `next_cursor` as `bookmark` |
+| Stores checked for duplicate codes | 10,000 rows |
+| Inventory entries per read or batch | 1,000 different pairs, and 2 MiB per batch |
+| Inventory entries per page | 24 by default, up to 100. Pass `next_cursor` as `cursor` |
+| Receipt | Valid for 30 days in Adport. Pinterest may keep its data for a shorter time |
+
+Inventory reads take the pairs in `item_filters`. They do not list the whole catalog. A list without a bookmark may be incomplete, so it does not prove that something is missing.
+
+### Building a request
+
+The single tools take `items` without `operation`. Mixed batches take `operations` with the pair, `store_id`, `operation` and, except for `DELETE`, `attributes`. Unlike [catalog items](pinterest-catalog-items.md), inventory has no country or language. Fields cannot be cleared.
+
+### Private links
+
+`ad_link` can be private. Results show only its origin and a fingerprint, and the review widget does not contain the request, so your assistant makes the second call. Store changes can be approved in the widget.
+
+### If the result is unclear
+
+Adport keeps the known IDs and the result of each store, and never repeats a change automatically. A deleted store only counts as gone when it is missing from a complete list. If a check returns HTTP 401 or 403, the result counts as not available.
+
+The receipt survives a normal token renewal, but access to the catalog is checked each time. Pinterest has no lock against changes by others.
+
+### Pinterest endpoints
+
+| Path under `/catalogs/{catalog_id}` | Use |
+| --- | --- |
+| `/local_stores` | Read and change stores |
+| `/local_inventory_items/query` | Read inventory |
+| `/local_inventory_items/batch` | Change inventory |
+| `/supplemental_items/batch/{batch_id}` | Batch status |
+
+Pinterest's written guide still shows older paths without a catalog. Adport does not use them.
+
+### What was tested
+
+Contract, policy and simulated widget tests cover these tools. Live catalog access and changes, and tests inside Claude and ChatGPT, have not been verified. The formats were checked on 2026-11-06 against Pinterest's [OpenAPI 5.28.0](https://github.com/pinterest/api-description/blob/51aca009f10a90283ccdf3956d509fc995ebac23/v5/openapi.json).
+
+<!-- /accordion -->

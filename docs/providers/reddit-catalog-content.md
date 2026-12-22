@@ -1,167 +1,124 @@
-# Reddit catalog products, sets and import diagnostics
+# Reddit catalog products and sets
 
-These tools share the MCP, CLI and REST registry and the normal project/account
-authorization. Start with the exact Business/catalog grants described in
-[Reddit Business catalogs](reddit-catalogs.md). An advertiser connection alone
-does not authorize Business assets. Each child read/write independently checks
-the native catalog's Business identity; global child endpoints also verify the
-child's catalog relationship.
+Look through the products in a Reddit catalog, add or edit them, group them into sets, and find out why an import failed.
 
-| Tool | Native v3 operation |
+You need [access to the catalog](reddit-catalogs.md#give-access-to-a-catalog) first. A connected ad account is not enough.
+
+## Browse products
+
+| Tool | What it shows |
 | --- | --- |
-| `reddit_catalog_products` | `GET /product_catalogs/{catalog_id}/products` |
-| `reddit_catalog_product_sets` | `GET /product_catalogs/{catalog_id}/product_sets` |
-| `reddit_get_catalog_product_set` | `GET /product_sets/{product_set_id}` |
-| `reddit_catalog_product_set_products` | `GET /product_sets/{product_set_id}/products` |
-| `reddit_create_catalog_product_set` | `POST /product_catalogs/{catalog_id}/product_sets` |
-| `reddit_update_catalog_product_set` | `PATCH /product_sets/{product_set_id}` |
-| `reddit_delete_catalog_product_set` | `DELETE /product_sets/{product_set_id}` |
-| `reddit_catalog_imports` | `GET /product_catalogs/{catalog_id}/catalog_imports` |
-| `reddit_catalog_import_issues` | `GET /catalog_imports/{import_id}/issues` |
-| `reddit_catalog_import_report` | `GET /catalog_imports/{import_id}/report` |
-| `reddit_catalog_product_context` | Exhausted selected-SKU `GET /product_catalogs/{catalog_id}/products` |
-| `reddit_create_catalog_products` | `POST /product_catalogs/{catalog_id}/products/batch_upsert` |
-| `reddit_update_catalog_products` | `POST /product_catalogs/{catalog_id}/products/batch_upsert` |
-| `reddit_delete_catalog_products` | `POST /product_catalogs/{catalog_id}/products/batch_delete` |
+| `reddit_catalog_products` | Products with title, description, price, brand, availability, approval and issues |
+| `reddit_catalog_product_sets` | The product sets of a catalog, with readable filters |
+| `reddit_get_catalog_product_set` | One set with its `configuration_hash` |
+| `reddit_catalog_product_set_products` | The products in one set |
 
-## Browse products and sets
+You can filter products by `ids`, `approval_decision` or `search`. Products in a set can also be filtered by `issue_code`.
 
-Paged tools accept `project_id`, `account_id`, `business_id`, `catalog_id`,
-`page_size` (default 20, maximum 1,000) and a returned `cursor`. Set product reads
-also need `product_set_id`. The native `next_url` is returned as `next_cursor`;
-follow it through the same tool, preserving the selection. Foreign origins or
-resource paths, non-advancing cursors, duplicate IDs and contradictory native
-parent relationships are rejected. Each page rechecks access. `complete` refers
-to native pagination exhaustion for that selection, not a frozen inventory.
+Previews only show images that Reddit hosts. A missing preview does not prove that the product has no image. Missing values stay unavailable, and a missing count is not zero.
 
-Product views support selected `ids`, `approval_decision` and `search`; set
-product views additionally support `issue_code`. Opaque product SKUs retain
-commas, Unicode and slashes, up to Reddit's 128-character limit. The `ids`
-parameter is repeated for each SKU, as the current OpenAPI requires. Product
-views show the reported title, description, price, brand, availability, approval and issues; absent
-fields remain unavailable. They do not claim to expose every product attribute.
+## Add, edit or delete products
 
-Widgets embed native Reddit-hosted product preview images and display landing
-links. Arbitrary merchant image hosts are not added to the shared widget CSP.
-Read data retains safe native image links, but a missing/blocked preview is not
-proof that a product has no image. Load more appends cards without rebuilding
-existing nodes or discarding scroll. This is covered by both synthetic host
-bridges, separately from actual Claude/ChatGPT execution.
+1. **Read the products** with `reddit_catalog_product_context` and up to 100 `product_ids`. It tells you which exist and returns a `selection_hash`.
+2. **Preview the change** with the hash as `expected_selection_hash` and `acknowledge_shared_effects: true`.
+3. **Check the exact products,** then approve.
 
-Set lists retain raw native filters and configuration hashes in `product_sets`;
-their visible records use readable filter descriptions. Native counts are
-snapshots and do not affect configuration hashes. Missing counts are not zero.
+| Tool | What it does |
+| --- | --- |
+| `reddit_create_catalog_products` | Adds products that do not exist yet |
+| `reddit_update_catalog_products` | Edits existing products. Supply the `id` and the fields to change in `products` |
+| `reddit_delete_catalog_products` | Deletes products. Also needs `acknowledge_permanent_deletion: true` |
 
-## Create, edit and delete sets
+- **Product IDs** are your own article numbers (SKUs), not Reddit's `reddit.id`.
+- **A new product needs** a title, description, price, page address, image address and availability.
+- **Prices** include the currency, such as `19.99 EUR`. Adport does not convert them.
+- **Optional fields** include variants, sale prices, more images, app links and custom labels. `null` clears an optional field.
 
-1. Read `reddit_get_catalog` and retain its `configuration_hash`.
-2. Preview `reddit_create_catalog_product_set` with exact scope, `name`,
-   `filter`, `expected_catalog_configuration_hash` and
-   `acknowledge_shared_effects: true`.
-3. Review and apply identical arguments with the returned
-   `pending_operation_id`.
+> [!WARNING]
+> A catalog feed can overwrite your edits or bring back a product you deleted. Changes can also affect product sets and running ads.
 
-The filter is one JSON string following Reddit's documented grammar, for example
-`{"and":[{"brand":{"eq":"Acme"}},{"price":{"lt":"20.00"}}]}`.
-It is serialized once in the native `{ "data": { ... } }` body. Adport validates
-documented fields/operators and bounds the filter to 64 KiB, 500 rule nodes and
-eight nesting levels. It never evaluates filter code. Reviews show readable
-conditions; the exact JSON remains in the operation details and bound arguments.
+## Group products into sets
 
-For edits, read `reddit_get_catalog_product_set`, then preview
-`reddit_update_catalog_product_set` with `expected_configuration_hash`, the
-selected `name` and/or replacement `filter`, and shared-effects acknowledgement.
-Only supplied fields are sent. Omitted configuration is preserved and checked
-through an independent exact readback. Hashes bind account/Business/catalog/set
-configuration; project permission is a separate required check. JSON object-key
-order and whitespace are ignored, while rule/value and array order are retained.
+A product set selects products with a filter. This one contains Acme products under 20.00:
 
-For permanent deletion, use the current hash, exact `confirm_name`,
-`acknowledge_shared_effects: true` and `acknowledge_remove_set: true`. Native
-DELETE 204 is followed by an independent exact GET 404. A permission error is
-not absence. The set definition is deleted; dependent ads and matching products
-are not enumerated or frozen. No restore/global usage guarantee is claimed.
+```json
+{"and":[{"brand":{"eq":"Acme"}},{"price":{"lt":"20.00"}}]}
+```
 
-These are shared catalog changes. They can affect set membership and existing
-ads using the set. They submit no ads, spend or conversion events. Native
-receipt/readback failures preserve known resource IDs and are never replayed
-automatically. Reconcile current state before another mutation.
+1. **Read the catalog** with `reddit_get_catalog` and keep its `configuration_hash`.
+2. **Preview the set.** Call `reddit_create_catalog_product_set` with a `name`, the `filter`, the hash as `expected_catalog_configuration_hash` and `acknowledge_shared_effects: true`.
+3. **Check the conditions** in the preview, then approve.
 
-## Imports and reports
+| Tool | What it does |
+| --- | --- |
+| `reddit_update_catalog_product_set` | Changes the name or the filter. Fields you leave out stay |
+| `reddit_delete_catalog_product_set` | Deletes the set permanently. The ads that use it are not listed |
 
-`reddit_catalog_imports` supports repeated `feed_ids` and comma-separated native
-`statuses`. Counts remain native snapshots. Issues and reports use global import
-IDs, so Adport first establishes positive membership in the selected catalog's
-native import history. This preflight is bounded to ten pages of up to 1,000
-rows each; failure to find the selected ID within that bound refuses the global
-request rather than treating it as an empty/clean result.
+Sets are shared. A changed or deleted set can affect the ads that use it.
 
-`reddit_catalog_import_issues` pages native severity/code/field/line/product
-diagnostics and redacts credential-like text. Every returned issue must belong
-to the selected import. `reddit_catalog_import_report` returns an unexpired
-HTTPS native download URL only after membership proof. Adport does not fetch
-that host or forward Reddit credentials. Native 204 is reported as unavailable,
-which is not evidence of a clean import.
+## Find import problems
 
-## Manual product management
+| Tool | What it shows |
+| --- | --- |
+| `reddit_catalog_imports` | Past imports. Filter with `feed_ids` and `statuses` |
+| `reddit_catalog_import_issues` | Errors and warnings by field, line and product |
+| `reddit_catalog_import_report` | A link to Reddit's full report, valid for a limited time |
 
-Agents can create, edit and delete catalog products through the same MCP, CLI
-and REST tools. Read `reddit_catalog_product_context` with exact external
-`product_ids` first. It verifies the granted Business/catalog and exhausts
-targeted native pagination before reporting each SKU present or absent. Retain
-its `selection_hash`. This is a selection of at most 100 SKUs, separate from
-the paged creative gallery; it is not a global inventory or usage snapshot.
+If no report is available, that does not mean the import had no errors.
 
-Preview a named mutation with `expected_selection_hash` and
-`acknowledge_shared_effects: true`, review the exact products, then apply the
-identical arguments with `pending_operation_id`. Creation requires every SKU
-absent and complete title, description, price, landing URL, image URL and
-availability. Prices retain the native string including currency, such as
-`19.99 EUR`; no currency conversion is inferred. Optional fields cover all 45
-documented writable attributes, including custom labels/numbers, variants,
-additional images, platform links, sale prices and expiration.
+## Technical details
 
-Updates require existing SKUs. Supply an `id` and the selected fields in each
-`products` entry. Adport merges them with all currently known writable fields
-and sends that complete configuration, excluding Reddit-owned metadata. Unknown
-native fields refuse an update rather than silently dropping configuration.
-Null can clear a nullable optional attribute; required authoring fields must
-remain complete. Native strings and safe integers are bounded, URLs require
-HTTP(S) without embedded credentials, and batches are capped at 100 products
-and 1 MB of serialized UTF-8 data.
+<!-- accordion -->
 
-Deletion additionally requires `acknowledge_permanent_deletion: true` and
-`product_ids`. These are external merchant SKUs, **not** `reddit.id` UUIDs.
-Opaque commas, Unicode and slashes are preserved. Native deletion receipts
-distinguish `DELETED` from `NOT_FOUND`; the latter is not claimed as a deletion
-by this request. Every mutation rechecks the snapshot immediately before its
-one native POST and independently verifies complete known configuration or
-exhausted absence afterward. Missing optional values and null are equivalent
-for comparison; missing required copy/price/URLs are not accepted.
+### Limits
 
-Reddit has no conditional batch-write or atomicity guarantee. Another writer
-can race preflight, including turning native creation into an update. Such a
-contradictory receipt is not certified as a successful creation. Scheduled
-feeds can overwrite edits or recreate deleted products. The preview explains
-these effects on shared sets/ads. Partial or malformed receipts, native errors
-and failed readbacks retain selected SKUs and safely identified native statuses;
-ID-less invalid entries are not assigned to input rows by response position.
-No batch or failed item is replayed automatically. Re-read each selected SKU
-before preparing another operation.
+| Item | Limit |
+| --- | --- |
+| Rows per page (`page_size`) | 20 by default, up to 1,000 |
+| Products per change | 100, and 1 MB in total |
+| Product ID | 128 characters. Commas, slashes and Unicode are allowed |
+| Set filter | 64 KiB, 500 rules, 8 levels deep |
+| Search for an import by ID | Ten pages of up to 1,000 imports each. Not found means the request is refused |
 
-## Verification and remaining scope
+Pass `next_cursor` as `cursor` with the same selection to read the next page. `complete` means that Reddit has no more pages for this selection. It is not a frozen copy of the catalog.
 
-[Feed management](reddit-catalog-feeds.md) uses these same catalog grants.
-The v3 OpenAPI refreshed on 2026-11-06 includes title and description in both
-batch-upsert input and native Product output, resolving the earlier contract
-discrepancy. Manual product authoring uses that refreshed contract.
+### Product edits
 
-Wire, policy, scope, pagination and synthetic SDK/widget checks cover these
-tools. Positive native catalog-content writes and actual Claude/ChatGPT host
-execution remain unverified. These tools do not activate ads or ingest events.
+Adport combines your changes with all 45 known fields and sends the complete product. If Reddit returns a field Adport does not know, the edit is refused so nothing is lost. Addresses must be HTTP or HTTPS without a login.
 
-Contracts refreshed 2026-11-06 from the official
-[v3 OpenAPI](https://ads-api.reddit.com/api/v3/openapi.json),
-[product catalog guide](https://ads-api.reddit.com/docs/v3/guides/programs/product-catalogs),
-[filter grammar](https://ads-api.reddit.com/docs/v3/guides/programs/product-catalogs/filter-products)
-and [catalog requirements](https://business.reddithelp.com/articles/Knowledge/catalog-requirements).
+Reddit does not guarantee that a batch succeeds as a whole. If someone adds the same product at the same moment, your creation can turn into an edit, and Adport then does not report it as created. For deletions, Reddit answers `DELETED` or `NOT_FOUND` for each product.
+
+If the result is unclear, read each product again before the next change. Adport does not send a batch twice.
+
+### Product sets
+
+- **Edit:** needs `expected_configuration_hash` and `acknowledge_shared_effects: true`.
+- **Delete:** also needs the exact name as `confirm_name` and `acknowledge_remove_set: true`. It counts as done when Reddit answers 204 and the set then returns 404. A permission error does not count.
+- **The hash** ignores spaces and the order of fields in the filter, but not the order of rules. Counts are not part of it.
+
+### Import checks
+
+Imports have IDs that are valid across Reddit, so Adport first checks that an import belongs to your catalog. Text that looks like a password is hidden in issues. Adport does not download the report itself.
+
+### Reddit API calls
+
+| Tools | Request |
+| --- | --- |
+| Browse products, product context | `GET /product_catalogs/{catalog_id}/products` |
+| Create or edit products | `POST /product_catalogs/{catalog_id}/products/batch_upsert` |
+| Delete products | `POST /product_catalogs/{catalog_id}/products/batch_delete` |
+| List or create sets | `GET` or `POST /product_catalogs/{catalog_id}/product_sets` |
+| Read, edit or delete a set | `GET`, `PATCH` or `DELETE /product_sets/{product_set_id}` |
+| Products in a set | `GET /product_sets/{product_set_id}/products` |
+| Imports | `GET /product_catalogs/{catalog_id}/catalog_imports` |
+| Issues and report | `GET /catalog_imports/{import_id}/issues` and `GET /catalog_imports/{import_id}/report` |
+
+### What was tested
+
+Automated tests cover these tools. Changing products or sets on a live Reddit account has not been verified yet.
+
+### Reddit references
+
+Read on 2026-11-06: [v3 API definition](https://ads-api.reddit.com/api/v3/openapi.json), [product catalogs](https://ads-api.reddit.com/docs/v3/guides/programs/product-catalogs), [filters](https://ads-api.reddit.com/docs/v3/guides/programs/product-catalogs/filter-products) and [catalog requirements](https://business.reddithelp.com/articles/Knowledge/catalog-requirements).
+
+<!-- /accordion -->

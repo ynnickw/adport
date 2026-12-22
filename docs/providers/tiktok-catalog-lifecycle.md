@@ -1,158 +1,144 @@
-# TikTok catalog creation and deletion
+# TikTok catalogs
 
-Agents can create empty catalogs and delete explicitly writable catalogs through
-the shared MCP, CLI and REST registry. Native writes use the normal preview,
-pending-operation token, account policy and audit path. They create no ads,
-products, tracking events or spend.
+Give a project access to a TikTok product catalog, create a new one, move an existing one to a Business Center, or delete it.
 
-| Tool | Native v1.3 operation |
+## Project-scoped catalog access
+
+TikTok catalogs belong to a Business Center, not to an advertiser. Connecting an advertiser therefore gives your assistant no catalogs. A project owner or admin allows each one:
+
+1. **Open Accounts → TikTok catalog access** and choose the advertiser.
+2. **Enter the Business Center ID and catalog ID,** and choose read, or read and write.
+3. **Select Review access.** Adport reads that catalog from TikTok.
+4. **Select Confirm access.**
+
+Access applies to one project, advertiser, Business Center and catalog. An assistant cannot give itself more access, and there is no option to allow a whole Business Center.
+
+You can revoke access at any time, also after the advertiser was disabled or disconnected. New access needs a connected and enabled advertiser.
+
+## Tools
+
+| Tool | What it does |
 | --- | --- |
-| `tiktok_catalog_creation_context` | Read the exact creation delegation and `GET /catalog/available_country/get/` |
-| `tiktok_create_catalog` | `POST /catalog/create/`, exact-ID configuration readback, then adoption of that new ID |
-| `tiktok_delete_catalog` | `POST /catalog/delete/`, followed by exact filtered catalog absence |
-| `tiktok_catalog_migration_context` | Exact transfer delegation, `GET /bc/get/` Admin role and destination absence |
-| `tiktok_migrate_catalog` | `POST /catalog/capitalize/`, followed by exact destination catalog readback |
+| `tiktok_catalog_access` | Shows which catalogs the project may use |
+| `tiktok_catalog_creation_context` | Shows whether you may create catalogs, and the available countries |
+| `tiktok_create_catalog` | Creates an empty catalog |
+| `tiktok_catalog_migration_context` | Checks a transfer to a Business Center |
+| `tiktok_migrate_catalog` | Transfers an advertiser's catalog to a Business Center |
+| `tiktok_delete_catalog` | Deletes a catalog permanently |
+
+To read or rename a catalog and work with its products, see [Browse and import TikTok products](tiktok-catalog-products.md).
+
+## Create a catalog
+
+First, an owner or admin allows it:
+
+1. **Open Accounts → TikTok catalog access** and choose the advertiser.
+2. **Choose New catalogs,** enter the Business Center ID and select **Create and manage new catalogs**.
+3. **Review and confirm** the access.
+
+This lets the project create catalogs in that Business Center and manage the ones it creates. It gives no access to catalogs that already exist.
+
+Then your assistant creates the catalog:
+
+1. **Read the options** with `tiktok_catalog_creation_context`, using `project_id`, `account_id` and `bc_id`. Keep `expected_creation_access_hash` and `expected_regions_hash`.
+2. **Preview** `tiktok_create_catalog` with these values, `name`, `catalog_type`, `catalog_conf` and `acknowledge_new_catalog_management: true`.
+3. **Check the type, country and currency,** then approve. They cannot be changed later.
+4. **Add products** with the returned catalog ID.
+
+A new catalog is empty. Creating it adds no ads, events or spend.
+
+### Catalog settings
+
+| Field in `catalog_conf` | Use |
+| --- | --- |
+| `currency` | Required |
+| `is_multi_country` | Required for `ECOM`, `HOTEL`, `FLIGHT` and `DESTINATION`. Leave it out for other types |
+| `region_code` | Required for a catalog with one country. Leave it out for several countries |
+| `channel` | Optional: `PARTNER` or `CLIENT` |
+| `additional_config_list` | Only for `MINI_SERIES`: up to 100 more pairs of country and currency |
+
+Types are `ECOM`, `HOTEL`, `FLIGHT`, `DESTINATION`, `ENTERTAINMENT`, `AUTO_VEHICLE`, `AUTO_MODEL`, `MINI_SERIES`, `GENERIC` and `ONLINE_TO_OFFLINE`.
+
+TikTok decides which types you can use. Entertainment, mini-series and some types with several countries need TikTok's permission first.
 
 ## Transfer an advertiser-owned catalog
 
-Transfer authorization is separate from catalog read/write and creation grants.
-In **Accounts → TikTok catalog access**, an owner/admin chooses **Transfer a
-catalog**, supplies the source advertiser's catalog ID and destination Business
-Center ID, and explicitly attests source ownership and whole-catalog/shared
-effects. The normal preview/apply flow saves only this exact transfer delegation.
-An agent cannot grant itself this access. Existing grants keep their meanings.
+Some catalogs belong to an advertiser instead of a Business Center. A transfer moves the whole catalog, with its products, product sets and video templates.
 
-TikTok's public catalog read endpoint requires a Business Center ID. Adport does
-not claim an independent pre-transfer source lookup: ownership is **owner
-attested**, and TikTok enforces source-advertiser ownership on apply. Destination
-Admin is checked independently using the exact `bc/get` response. Do not use a
-destination role, arbitrary catalog ID or creation grant as proof of source
-ownership. If source ownership is uncertain, do not attest or apply a transfer.
+1. **Allow the transfer.** In **Accounts → TikTok catalog access**, an owner or admin chooses **Transfer a catalog**. They enter the catalog ID and Business Center ID, and confirm that the advertiser owns the catalog.
+2. **Check it** with `tiktok_catalog_migration_context`, using `account_id`, the destination `bc_id` and `catalog_id`.
+3. **Preview** `tiktok_migrate_catalog` with the same IDs, both returned hashes, `confirm_catalog_id` and the two confirmations below. Then approve it.
+4. **Check the catalog** in its new Business Center.
+5. **Give the project access** if you want to keep working with it. The transfer does not do that.
 
-1. Read `tiktok_catalog_migration_context` with `account_id`, destination `bc_id`
-   and source `catalog_id`. It rejects catalogs already in that destination.
-2. Preview `tiktok_migrate_catalog` using both returned hashes, the same IDs,
-   `confirm_catalog_id`, `acknowledge_shared_effects: true` and
-   `acknowledge_source_ownership_not_independently_verified: true`.
-3. After reviewing the whole-catalog effects and verification limits, apply the
-   identical arguments with the pending token. The grant, destination role and
-   absence are rechecked before one native transfer attempt.
-4. Inspect the returned destination catalog. If ongoing access is wanted, the
-   owner separately grants read/write access to that exact catalog. Migration
-   neither adopts the catalog nor broadens other project grants.
+The two confirmations are `acknowledge_shared_effects: true` and `acknowledge_source_ownership_not_independently_verified: true`.
 
-The transfer includes the current products, product sets and video templates;
-shared consumers may be affected. Native transfer and readback are not atomic.
-Unconfirmed outcomes retain the exact catalog ID and are never automatically
-retried or rolled back. No ad activation, budget change or event submission is
-part of this operation. Source attestation is not provider certification.
-
-Contracts refreshed 2026-11-19 from TikTok's official
-[migration reference](https://business-api.tiktok.com/portal/docs/migrate-a-catalog-to-a-bc/v1.3)
-and [Business Center SDK contract](https://github.com/tiktok/tiktok-business-api-sdk/blob/main/yml_files/bc_get.yml).
-Wire, policy, owner-route/UI and disposable database checks cover this flow;
-a native transfer requires an identified owner-controlled source catalog and
-separate exact delegation, and is not claimed by those tests.
-
-## Owner delegation
-
-Creation is separate from read/write access to an existing catalog. A project
-owner/admin can open **Accounts → TikTok catalog access**, select the advertiser,
-choose **New catalogs**, enter the exact Business Center ID and select
-**Create and manage new catalogs**. Review and confirm the normal guarded access
-change. Adport checks the native region endpoint for that exact Business Center;
-this does not certify native catalog creation eligibility or grant TikTok user
-permissions.
-
-This delegates creation in the selected project/advertiser/Business Center and
-read/write management of verified new catalog IDs. It does not enumerate or
-authorize existing Business Center catalogs. To use an existing catalog, grant
-that exact catalog separately. Revoking creation delegation leaves previously
-adopted catalog grants independent; revoke those separately when appropriate.
-Creation delegation can be revoked after advertiser disablement/disconnection,
-without native credentials. New grants require an enabled, connected advertiser.
-
-MCP/API tokens cannot administer their own grants. The owner route requires a
-signed-in owner/admin, `connections:manage`, a valid origin and an exact reviewed
-hash/token. It registers only permission administration and cannot invoke native
-creation/deletion. The local CLI/stdio owner uses the existing
-`tiktok_catalog_access_snapshot` and `tiktok_set_catalog_access` with
-`resource_kind: "catalog_creation"`, `bc_id`, and `mode: "create"` or `"none"`.
-Omit `catalog_id` for creation delegation. Existing catalog grants keep their
-read/write/none selection and exact `catalog_id`.
-
-## Agent creation
-
-1. Read `tiktok_catalog_creation_context` with `project_id`, `account_id` and
-   `bc_id`. Keep `expected_creation_access_hash` and `expected_regions_hash`.
-2. Request a `tiktok_create_catalog` preview with those arguments/hashes, `name`,
-   `catalog_type`, `catalog_conf`, and `acknowledge_new_catalog_management: true`.
-3. Review the immutable configuration and new catalog's project access. Apply
-   the identical arguments with its `pending_operation_id` after approval.
-4. Use the returned catalog ID with the normal catalog/product/feed/video tools.
-   Their exact resource grant is available only after successful native readback
-   and adoption.
-
-The structural schema supports all ten documented catalog types: `ECOM`,
-`HOTEL`, `FLIGHT`, `DESTINATION`, `ENTERTAINMENT`, `AUTO_VEHICLE`, `AUTO_MODEL`,
-`MINI_SERIES`, `GENERIC` and `ONLINE_TO_OFFLINE`. This does not establish native
-eligibility for every type. Entertainment and mini-series require allowlisting,
-as do some multi-country types. Native type-specific region/currency rules are
-authoritative.
-
-`catalog_conf.currency` is required. For `ECOM`, `HOTEL`, `FLIGHT` and
-`DESTINATION`, Adport requires an explicit `is_multi_country` choice even though
-TikTok defaults it to false. Single-country catalogs require `region_code`;
-multi-country catalogs omit it. Other types omit `is_multi_country`. Optional
-`channel` accepts `PARTNER` or `CLIENT`; omitted channel uses the native default.
-Only `MINI_SERIES` accepts `additional_config_list` with distinct additional
-region/currency pairs. Adport bounds that list to 100 entries. Chosen regions
-must appear in the current native Business Center region response.
-
-The preview includes the immutable type, region, currency, channel, additional
-regions and new project read/write access. Apply rechecks the delegation and
-region snapshot, sends one create, independently verifies the returned catalog
-ID/Business Center/configuration, and then adopts that ID. Readback maps native
-`catalog_conf.country` to the creation request's `region_code`; additional
-region order is not significant. Missing/different selected configuration leaves
-the outcome unconfirmed.
-
-Adoption rechecks active account and exact creation delegation inside the private
-store transaction. It cannot overwrite any existing catalog grant or revocation
-tombstone. Owner changes and adoption use the same lock order; stale/revoked
-creation permissions cannot authorize a later adoption. Private tables retain
-RLS and have no `anon`/`authenticated` privileges. Local files use scope hashes,
-private permissions and creation/child resource locks.
-
-Native creation and the local access receipt are not one atomic transaction.
-If native creation succeeds but readback/adoption fails, the error retains its
-known ID. Reconcile that catalog and owner access before another create; no
-request is automatically replayed. Do not infer failure means no catalog exists.
+> [!WARNING]
+> Adport cannot check who owns the catalog before the transfer. If you are not sure, do not confirm it. Others who use the catalog can be affected, and Adport does not undo a transfer.
 
 ## Permanent deletion
 
-Read `tiktok_get_catalog`, then request `tiktok_delete_catalog` with its current
-`configuration_hash` as `expected_configuration_hash`, exact
-`confirm_catalog_name`, `acknowledge_shared_effects: true` and
-`acknowledge_delete_products_and_feeds: true`, alongside the normal scope.
-The review identifies the catalog/Business Center/type and whole-container
-impact. Apply uses the identical arguments and pending token.
+1. **Read the catalog** with `tiktok_get_catalog` and keep its `configuration_hash`.
+2. **Preview** `tiktok_delete_catalog` with the hash as `expected_configuration_hash` and the exact name in `confirm_catalog_name`.
+3. **Confirm the effects** with `acknowledge_shared_effects: true` and `acknowledge_delete_products_and_feeds: true`, then approve.
 
-Deletion affects the whole shared catalog and its current contents, including
-products and feeds; existing ads or other consumers may be affected. The
-configuration snapshot does not enumerate or freeze dependent contents. No
-native restore endpoint or global/atomic usage guarantee is claimed. Apply
-rechecks configuration/name/access, verifies the native deletion receipt ID, and
-independently checks absence from the exact filtered catalog view. Native
-permission errors and contradictory pagination remain errors, not absence.
-Uncertain results retain the catalog ID and are never replayed. Adport catalog
-access remains a separate owner setting and can be revoked without native access.
+> [!WARNING]
+> Deleting a catalog also deletes its products and feeds. Running ads and others who use the catalog can be affected. TikTok offers no way to restore it.
 
-Contracts were refreshed on 2026-11-05 from official docs:
-[create](https://business-api.tiktok.com/portal/docs?id=1740306481704961),
-[delete](https://business-api.tiktok.com/portal/docs?id=1740310064588801),
-[available regions](https://business-api.tiktok.com/portal/docs?id=1740491257516034)
-and [catalog readback](https://business-api.tiktok.com/portal/docs?id=1740315452868610).
-Wire, policy, local-file, isolated Postgres, owner route/UI and synthetic
-OpenAI/MCP widget tests cover these paths. Positive native creation/deletion and
-actual Claude/ChatGPT host checks remain pending.
+Adport does not list everything that uses the catalog. The project's access setting stays until you revoke it.
+
+## Technical details
+
+<!-- accordion -->
+
+### Access rules
+
+- Only a signed-in owner or admin with `connections:manage` can change access. Assistant tokens and API keys cannot.
+- Changes need read and write access to the catalog and an Adport plan that allows changes. An owner on the Reader plan can still set up access.
+- Access changes are previewed, recorded in the history and subject to protected accounts.
+- If an advertiser is disabled or disconnected, Adport blocks its catalogs. Removing an imported advertiser deletes its catalog access.
+- The hosted access table is private. It uses row-level security and gives no rights to `anon` or `authenticated`.
+
+### Revoke creation or transfer access
+
+Permission to create, permission to transfer, and access to a catalog are three separate settings. If you revoke the permission to create, access to catalogs the project already created stays. Revoke that separately.
+
+### Command line
+
+The local owner uses `tiktok_catalog_access_snapshot` and `tiktok_set_catalog_access`. These two tools do not exist in Adport Cloud.
+
+- **For one catalog:** set `catalog_id` and choose read, write or none.
+- **To allow creation:** set `resource_kind: "catalog_creation"`, `bc_id` and `mode: "create"`, or `"none"` to revoke. Leave out `catalog_id`.
+- **Files:** settings are private files under `ADPORT_HOME/catalog-access/tiktok`, by default in `~/.config/adport`. Symlinks and files copied from another scope are rejected.
+
+### How a new catalog is checked
+
+Adport checks your permission and the available countries again when you approve, and sends one request. It then compares the new catalog's ID, Business Center and settings, and gives the project access to it. TikTok returns `region_code` as `catalog_conf.country`.
+
+These steps can fail separately. If you get an error with a catalog ID, the catalog may exist. Check it and its access before you create another. Access you revoked earlier is never restored this way.
+
+### How a transfer is checked
+
+Adport checks with `bc/get` that your TikTok user is an Admin of the destination, and that the catalog is not already there. TikTok itself checks that the advertiser owns the catalog. An unclear transfer is not sent again or rolled back.
+
+### How a deletion is checked
+
+The name, settings and access are checked again when you approve. Adport reports success only if TikTok confirms the ID and the catalog can no longer be found. The hash covers the catalog's settings, not its products.
+
+### API endpoints
+
+| Tool | Endpoint (v1.3) |
+| --- | --- |
+| `tiktok_catalog_creation_context` | `GET /catalog/available_country/get/` |
+| `tiktok_create_catalog` | `POST /catalog/create/` |
+| `tiktok_delete_catalog` | `POST /catalog/delete/` |
+| `tiktok_catalog_migration_context` | `GET /bc/get/` |
+| `tiktok_migrate_catalog` | `POST /catalog/capitalize/` |
+
+### What was tested
+
+Requests, access rules and the approval screens are tested with simulated responses. Creating, transferring and deleting a catalog on a live account, and use in Claude and ChatGPT, are not yet verified.
+
+Formats were checked on 2026-11-05 for [create](https://business-api.tiktok.com/portal/docs?id=1740306481704961), [delete](https://business-api.tiktok.com/portal/docs?id=1740310064588801), [available regions](https://business-api.tiktok.com/portal/docs?id=1740491257516034) and [reading a catalog](https://business-api.tiktok.com/portal/docs?id=1740315452868610). The [transfer](https://business-api.tiktok.com/portal/docs/migrate-a-catalog-to-a-bc/v1.3) and [Business Center](https://github.com/tiktok/tiktok-business-api-sdk/blob/main/yml_files/bc_get.yml) formats were checked on 2026-11-19.
+
+<!-- /accordion -->

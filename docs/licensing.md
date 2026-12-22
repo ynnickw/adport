@@ -1,6 +1,8 @@
 # Licensing and attribution
 
-Adport uses a mixed open-source model. Both licenses are open-source licenses; neither limits use to noncommercial purposes.
+The packages, command line and MCP server are Apache-2.0. The dashboard is AGPL-3.0. Both are open-source licenses, and both allow commercial use.
+
+## Which license applies
 
 | Source | License |
 | --- | --- |
@@ -9,11 +11,18 @@ Adport uses a mixed open-source model. Both licenses are open-source licenses; n
 | Cloud database migrations and local Supabase configuration in [`supabase/`](../supabase) | [AGPL-3.0-only](../supabase/LICENSE) |
 | Plugin and repository tooling | [Apache-2.0](../LICENSE), except separately licensed material |
 
-The Cloud application consumes the Apache-licensed packages, not the reverse. The `private` field in its npm manifest prevents publication; the Cloud source remains open. Operators can run a modified or unmodified Cloud deployment under its license. When offering a modified AGPL program to users over a network, follow the corresponding-source requirements in section 13 of the AGPL.
+- **Direction:** the dashboard uses the Apache-licensed packages, not the other way round.
+- **npm:** the `private` field in the dashboard's manifest only prevents publishing it to npm. The source is open.
+- **Running it:** you can run the dashboard as it is or modified, under its license.
+
+> [!IMPORTANT]
+> If you offer a modified version of an AGPL program to users over a network, section 13 of the AGPL requires you to offer them its source.
 
 ## Existing grants
 
-Versions published before this mixed-license distribution remain under the terms originally granted. The combined Cloud distribution preserves prior Apache-2.0 grants, notices and attribution for previously published contributions, including the [Apache license text](../apps/cloud/LICENSE-APACHE-2.0) and [Cloud notice](../apps/cloud/NOTICE). No previously granted license is revoked; new contributions to Cloud-covered paths use the AGPL boundary. See the [contribution guide](../CONTRIBUTING.md).
+Versions published before this split keep the terms they were published under. No license is revoked.
+
+The dashboard keeps the earlier Apache-2.0 grants, notices and attribution, including the [Apache license text](../apps/cloud/LICENSE-APACHE-2.0) and the [Cloud notice](../apps/cloud/NOTICE). New contributions to its paths are AGPL-3.0. See the [contribution guide](../CONTRIBUTING.md).
 
 ## Third-party material
 
@@ -21,4 +30,6 @@ Versions published before this mixed-license distribution remain under the terms
 - Advertising and analytics provider marks belong to their respective owners. They identify connected platforms, not endorsement. See [provider brand assets](maintainers/provider-brand-assets.md) for sources and guidelines.
 - Third-party dependencies retain their own licenses.
 
-The source licenses do not convey advertising-network API access, platform approval, hosted credentials or commercial Cloud service access. Follow each provider's authorization requirements. See [self-hosting](self-hosting.md) for the supported deployment choices.
+## What the licenses do not include
+
+The source code does not come with access to an ad platform's API, a platform's approval, hosted credentials or the Adport Cloud service. Follow each platform's requirements. See [self-hosting](self-hosting.md) for the ways to run Adport.

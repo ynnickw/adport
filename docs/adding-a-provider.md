@@ -1,10 +1,11 @@
 # Add an advertising provider
 
-This guide walks through adding a new advertising platform to Adport: a provider package, its registration in the CLI and MCP server, tests, and documentation. Hosted Cloud support is a separate, maintainer-led step at the end.
+Add a new ad platform to Adport: a provider package, its registration in the command line and MCP server, tests and documentation. Maintainers add support for Adport Cloud afterwards.
 
-Open a [discussion](https://github.com/ynnickw/adport/discussions) or issue first. Many advertising APIs need an approved developer application, a test account or a partner agreement, and it is worth agreeing on scope before you write code.
+> [!IMPORTANT]
+> Open a [discussion](https://github.com/ynnickw/adport/discussions) or issue first. Many advertising APIs need an approved developer application, a test account or a partner agreement, and it is worth agreeing on scope before you write code.
 
-**Reference implementations**
+## Look at an example
 
 - [`packages/gravity`](../packages/gravity) is the smallest complete advertising provider: an API-key client, normalized reporting, campaign tools and guarded writes in five source files.
 - The [eBay pull request (#262)](https://github.com/ynnickw/adport/pull/262) shows every file touched when a provider ships end to end, including Cloud.
@@ -87,8 +88,9 @@ Default tests never contact a real advertising API.
 
 ## 8. Document it
 
-- `docs/providers/<id>.md`: prerequisites, credentials, `adport connect <id>`, supported tools and verification limits.
-- A section in [`docs/providers.md`](providers.md), a row in the provider table in the [README](../README.md) and in [`docs/README.md`](README.md).
+- `docs/providers/<id>.md`: how to connect, what an assistant can read and change, and what was tested. Follow [Write documentation pages](maintainers/writing-docs.md).
+- An entry in [`apps/docs/navigation.mjs`](../apps/docs/navigation.mjs), so the page is published.
+- A row in the credentials table in [`docs/providers.md`](providers.md), in the provider table in the [README](../README.md) and in [`docs/README.md`](README.md).
 - Brand mark sources in [provider brand assets](maintainers/provider-brand-assets.md).
 
 ## 9. Hosted Cloud (maintainers)

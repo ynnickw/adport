@@ -1,64 +1,121 @@
-# Deployment model
+# Compare the options
 
-Adport has one shared provider/tool/policy layer and three deployment choices. The self-hosted CLI remains local and bring-your-own-credentials. The managed Cloud application is implemented in `apps/cloud`, can also run locally, and is in public early access. Hosted users can [create a free account](https://app.adport.dev/login?mode=signup).
+You can use Adport from your own command line, run the dashboard yourself, or use Adport Cloud. All three have the same tools and the same approval rules.
 
-## Standalone local CLI and MCP
+| | Local command line | Self-hosted dashboard | Adport Cloud |
+| --- | --- | --- | --- |
+| Best for | One person on their own machine | Teams that run their own infrastructure | Teams that want no setup |
+| You run | CLI and local MCP server | Docker app and your own Supabase | Nothing |
+| Platform apps | Your own | Your own, with your own approvals | Adport's |
+| Credentials | A file on your machine | Encrypted in your database | Encrypted in Adport's database |
+| Approvals and history | Local files | Your database | Adport's database |
+| MCP connection | stdio | HTTP | HTTP |
+| Adport account | Not needed | Not needed | Needed |
+| Billing | None | None. You set the capacity | By plan |
+| License | Apache-2.0 | AGPL-3.0 | Managed service |
+| Start here | [Install the CLI](../self-hosting.md) | [Deploy the dashboard](self-managed.md) | [Create a free account](https://app.adport.dev/login?mode=signup) |
 
-- The operator runs the CLI and stdio MCP server on infrastructure they control.
-- Provider credentials remain in `${ADPORT_HOME:-~/.config/adport}/credentials.json` with file mode `0600`.
-- Provider calls go directly from that installation to the advertising platform.
-- Pending operations and audit JSONL files remain local.
-- No Adport Cloud account, Supabase project, hosted OAuth callback, or remote MCP endpoint is involved.
+Adport Cloud is in public early access.
 
-## Self-managed Cloud
+## Local command line
 
-The independent AGPL Cloud application can be [built and operated with Docker](self-managed.md) against your own Supabase instance. Self-managed deployments explicitly disable commercial hosted billing and product telemetry. Instance operators configure their organization capacity using the existing entitlement schema; shared permissions, policy and approval checks remain unchanged. Provider approvals and credentials must be obtained independently.
+- **Credentials** stay in `${ADPORT_HOME:-~/.config/adport}/credentials.json` with file mode `0600`.
+- **Requests** go directly from your machine to the ad platform.
+- **Pending changes and the audit log** (JSONL files) stay on your machine.
+- **Not involved:** an Adport Cloud account, Supabase, a hosted sign-in callback or a remote MCP endpoint.
 
-## Managed Cloud mode
+## Self-hosted dashboard
 
-The cloud application is a Next.js 16 service backed by Supabase Auth and Postgres.
+You build and run the AGPL application [with Docker](self-managed.md) and your own Supabase. Adport's billing and product telemetry are switched off.
 
-1. Supabase Auth establishes the user session.
-2. Every request resolves an organization membership and role on the server.
-3. Browser reads use explicit RLS policies and least-privilege PostgREST grants.
-4. Transactional server work uses the restricted `adport_backend` database role. It cannot read the Auth schema directly; narrowly scoped security-definer functions provide member lookup.
-5. Provider credentials are encrypted with AES-256-GCM using tenant/provider-bound additional authenticated data. OAuth state is hashed, one-time, PKCE-bound, and expires after 10 minutes.
-6. A tenant runtime decrypts only that organization's connected providers and constructs the existing provider modules.
-7. REST and remote MCP call the same `ToolRegistry` and `PolicyEngine` as the CLI. There is no cloud-only mutation path.
-8. Pending approvals and audit events are persisted in Postgres. The exact operation hash, tenant, provider, expiry, and policy are checked again before apply.
+You set the capacity of each organization. Permissions, limits and approvals work as in Adport Cloud. You need your own platform apps and approvals.
 
-The Cloud runtime supports multiple advertising and analytics providers. See the [hosted onboarding guide](../providers/cloud-onboarding.md) for the current list, application configuration, manual credential requirements, review status and rollout gates. OAuth integrations use server-configured applications and provider consent; manual integrations use provider-issued credentials accepted server-side. Provider application secrets remain server-side. Google Ads requests only `https://www.googleapis.com/auth/adwords`; the separately gated Google Tag Manager connection uses the Google application with appropriate editing and publishing scopes. Apple Ads uses Adport's approved service-provider authorization-code flow. Microsoft and Reddit refresh-token rotations are persisted immediately; disconnect revokes the grant at the provider where an API exists before deleting the encrypted copy.
+## Adport Cloud
 
-## Tenant and service controls
+You sign in to each platform in the browser, and most platforms need no app of your own. A few use a credential that the platform issues, such as an API key. [Platform sign-in](../providers/cloud-onboarding.md) lists the settings behind each connection.
 
-- Confirmed self-serve signups receive an organization with a default project. Invited users join the organization that invited them. Memberships use owner, admin, member, and viewer roles.
-- Owners and admins can invite members. Only owners can grant admin access, and the final owner cannot be removed or demoted.
-- Hosted MCP uses OAuth 2.1 discovery, dynamic client registration, S256 PKCE, explicit workspace consent, audience-bound one-hour access tokens, and rotating refresh tokens. Manual API keys remain available for REST and legacy MCP clients; only a keyed digest and prefix are stored. Tool discovery is filtered by the grant's read/write scopes.
-- Requests are rate-limited by a keyed subject hash.
-- Provider secrets, encryption keys, Supabase administrative keys, and OAuth client secrets are server-only.
-- Google disconnect revokes at Google before deleting the local encrypted refresh token. If revocation fails, the token remains available for retry.
-- Manual-provider disconnect removes the encrypted copy and explicitly tells the user that provider-side revocation is still required.
-- Safety settings and member changes commit atomically with their audit event.
-- Audit, pending-operation, OAuth-transaction, and rate-limit retention is enforced by a scheduled Postgres job.
-- Organization deletion cascades through tenant data and deletes the Auth user when no memberships remain.
+## Access and security
 
-## Local cryptography and production key management
+This applies to the self-hosted dashboard and to Adport Cloud.
 
-Local development reads a 256-bit master key from `ADPORT_CLOUD_ENCRYPTION_KEY`. This keeps the local stack reproducible but is not the intended production key-delivery mechanism.
+| Area | How it works |
+| --- | --- |
+| Sign-up | A confirmed new user gets an organization with a default project. Invited users join the organization that invited them |
+| Roles | Owner, admin, member and viewer. Owners and admins invite members, but only owners can make someone an admin. The last owner cannot be removed or demoted |
+| MCP access | OAuth 2.1 with dynamic client registration, S256 PKCE and explicit consent. Access tokens last one hour and refresh tokens rotate |
+| API keys | Available for REST and older MCP clients. Only a keyed digest and a prefix are stored |
+| Tools | An assistant sees only tools that match its read or write permission |
+| Secrets | App secrets, encryption keys and Supabase administrative keys stay on the server |
+| Rate limits | Counted by a keyed hash of the caller |
 
-Before production, provide that value through a managed secret/KMS boundary, restrict decrypt permission to the cloud runtime identity, define rotation and recovery procedures, and record the key version stored with each ciphertext. A production database login should inherit only `adport_backend`; do not run application queries as a database owner. Use TLS for browser, API, database, and provider traffic.
+### Disconnecting and deleting
+
+- **Google Ads:** Adport revokes the access at Google first, then deletes its copy. If that fails, the token stays so you can try again.
+- **Other platforms with a revocation API,** such as Microsoft and Reddit: Adport revokes the access before it deletes its copy.
+- **Connections with a pasted credential:** Adport deletes its copy and tells you to revoke the credential at the platform.
+- **Deleting an organization** deletes its data. A user without any other membership is deleted too.
+- **Old records** (audit events, pending changes, sign-in attempts and rate limits) are removed by a scheduled database job.
 
 ## Production deployment checklist
 
-For each hosted environment, verify the following before expanding access. This checklist describes deployment requirements; it is not a current approval or completion record:
+Check these points for every hosted environment before you give more people access. This is a list of requirements, not a record of what is done.
 
-- a hosted Supabase project and dedicated backend database login;
-- managed secrets/KMS, backup policy, monitoring, alerting, and incident response;
-- exact production domains, OAuth redirect URIs, CSP and edge rate limits;
-- reviewed/approved provider applications and production developer access;
-- the published privacy policy, terms, deletion path, and subprocessor records;
-- Google OAuth verification evidence: exact scope match, public/unlisted end-to-end video, reviewer credentials, clear navigation instructions, and source-account proof for demonstrated writes/removals;
-- a staging project for unverified OAuth changes so production users are not exposed to unverified scopes; and
-- restore, revocation, retention, tenant-isolation, and operational runbooks tested before launch.
+### Infrastructure
 
-Apple Ads Cloud uses interactive delegated OAuth through Adport's approved service-provider registration. The application signs its client secret with a server-side ES256 private key, exchanges the returned authorization code for a tenant refresh token, and mints one-hour bearer tokens without exposing application key material to tenants. The local CLI continues to support Apple's self-managed API-user client-credentials flow.
+- A hosted Supabase project and a separate database login for the application
+- Managed secrets or KMS, backups, monitoring, alerting and incident response
+- Exact production domains, OAuth redirect addresses, CSP and rate limits at the edge
+- TLS for browser, API, database and platform traffic
+
+### Platform approval
+
+- Reviewed and approved platform apps with production developer access
+- Evidence for Google's OAuth verification: exact scopes, a public or unlisted video of the whole flow, reviewer credentials, clear navigation steps, and proof from the source account for changes and removals shown
+- A staging project for OAuth changes that are not verified yet, so production users never see unverified scopes
+
+### Legal and recovery
+
+- Published privacy policy, terms, deletion path and subprocessor records
+- Tested runbooks for restore, revocation, retention, tenant isolation and operation
+
+## Encryption key in production
+
+Local development reads a 256-bit master key from `ADPORT_CLOUD_ENCRYPTION_KEY`. A plain variable is not meant for production.
+
+1. **Deliver the key** through a managed secret store or KMS.
+2. **Restrict decryption** to the identity that runs the application.
+3. **Define** how you rotate and recover the key.
+4. **Record the key version** that is stored with each encrypted value.
+5. **Use a database login** that inherits only `adport_backend`. Do not run the application as a database owner.
+
+## Technical details
+
+<!-- accordion -->
+
+### Architecture
+
+The application is a Next.js 16 service with Supabase Auth and Postgres.
+
+1. **Sign-in:** Supabase Auth creates the user session.
+2. **Membership:** the server looks up the organization membership and role for every request.
+3. **Browser reads** use RLS policies and minimal PostgREST grants.
+4. **Server work** uses the restricted database role `adport_backend`. It cannot read the Auth schema directly. Narrow security-definer functions look up members.
+5. **Runtime:** Adport decrypts only the connected platforms of that organization.
+6. **Tools:** REST and remote MCP use the same `ToolRegistry` and `PolicyEngine` as the CLI. There is no separate path for changes.
+7. **Approvals:** pending changes and audit events are stored in Postgres. Before a change is applied, the exact operation hash, tenant, platform, expiry and policy are checked again.
+
+Safety settings and member changes are saved together with their audit event.
+
+### Encryption and sign-in to platforms
+
+Platform credentials are encrypted with AES-256-GCM and bound to the tenant and platform. The OAuth state is hashed, works once, is bound with PKCE and expires after 10 minutes.
+
+Platform app secrets stay on the server. Google Ads requests only `https://www.googleapis.com/auth/adwords`. Google Tag Manager is a separate connection with its own editing and publishing scopes. New refresh tokens from Microsoft and Reddit are saved immediately. MCP access tokens are bound to their audience.
+
+### Apple Ads
+
+Adport Cloud uses Apple's authorization-code sign-in through Adport's approved service-provider registration. The server signs its client secret with an ES256 private key and exchanges the code for a refresh token. It then creates bearer tokens that last one hour. The key is never shown to customers.
+
+The local CLI uses Apple's client-credentials flow with your own API user.
+
+<!-- /accordion -->

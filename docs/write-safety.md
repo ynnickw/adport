@@ -1,57 +1,116 @@
 # Write safety and audit contract
 
-Every Adport mutation uses the same `ToolRegistry` definition and the same policy engine, whether invoked from the CLI, stdio MCP server, cloud REST API, or remote MCP endpoint. A provider or adapter must not expose a separate write path.
+This page describes the exact behavior behind every change, for developers and security reviews. If you only want to use previews, read [Approve changes](approving-changes.md).
 
-Providers can add `fieldChanges` to a preview when they have read the previous values. These explicit field/before/after strings drive the widget comparison; the UI does not infer creative copy changes by parsing arrows or JSON. Optional `notes` describe shared impact. The complete native change list remains in Details and in the shared CLI/MCP response, and authoritative budget comparisons continue to use integer micros.
+The command line, the local MCP server, the hosted MCP server and the REST API share the same tools and the same policy engine. No platform has a separate way to write.
 
-## Two-step operation
+## The two calls
 
-1. Call a write tool without `pending_operation_id`. Adport checks static policy, asks the provider to build or validate a write plan, applies required coercions such as paused creation, checks budget deltas, writes a `validated` audit event, and returns the preview plus a pending id and expiry.
-2. Review the summary, field changes, coercions, and budget deltas.
-3. Call the same tool with identical arguments and the returned pending id. Adport rejects expired ids, provider or argument mismatches, newly protected accounts, and policy violations. After final preflight checks, it atomically consumes the approval and records an apply-start note before calling the provider. Concurrent calls with the same approval can cause only one provider apply attempt.
+1. **Preview.** Call a write tool without `pending_operation_id`. Adport checks the policy, lets the platform validate the change, applies adjustments such as paused creation and checks the budget difference. It records a `validated` event and returns the preview, an ID and an expiry time.
+2. **Review.** Check the summary, the changed fields, the adjustments and the budget difference.
+3. **Apply.** Call the same tool with the same arguments and the ID. Adport checks again, uses up the approval, records the start and calls the platform once.
 
-In MCP Apps hosts, the preview widget can show an **Approve and apply** button. It sends the original validated arguments and pending id through the same MCP write tool; it is not a separate or privileged write path. The button shows only after the server returns an eligible pending operation. If the host cannot confirm the result, check the operation status before trying again, since a timed-out write may still have succeeded. Hosts may also impose their own tool-permission prompt, which Adport cannot suppress.
+### When the second call is rejected
 
-Self-hosted pending operations are file-backed under `${ADPORT_HOME:-~/.config/adport}/pending/`. Cloud pending operations are tenant-scoped Postgres rows. Both expire after the configured TTL (15 minutes by default), and both bind the tool, provider, account, operation kind, canonicalized payload, effective safety policy and apply protocol into the operation hash. Changing the safety policy requires a new preview before applying. Tokens issued before policy binding or the single-attempt apply protocol was introduced also require a new preview; they cannot cross between old and new apply implementations during deployment.
+- The ID has expired.
+- The platform or an argument differs from the preview.
+- The account has been protected in the meantime.
+- The change breaks the policy, or the policy changed after the preview.
 
-An approval stays consumed after a timeout, partial write, failed readback or audit failure. Adport never automatically reopens it or replays the provider write. A missing pending approval is not proof of success: inspect native resource state and audit events before requesting another preview. Confirmed changes have an `applied` event. Apply-start and unconfirmed-failure records are `note` events with `details.phase` (`apply_started` or `apply_failed`) and an explicit outcome. A failed start audit prevents the provider call. If completion auditing fails after a confirmed native result, the error preserves the resource IDs and distinguishes that state from an unknown provider result. Provider error messages, submitted values, signed URLs and recovery receipts are excluded from failure audit details; only the error code and bounded recognized native resource IDs are retained.
+Two calls at the same time with the same approval lead to one attempt at most.
 
-Custom pending stores must implement `consume(id, expectedHash)` as an atomic, single-use check of the matching, unexpired approval. A get-then-delete implementation is insufficient across concurrent callers. The file store atomically renames the pending file out of circulation; Postgres locks and conditionally consumes the tenant-owned row before leaving its short transaction. Native provider calls run after that transaction has committed.
+> [!NOTE]
+> Some platforms can test a change on their side. Adport uses this where it exists, but it does not replace the approval.
 
-## Policy controls
+## Policy
 
-Run `adport policy` to see the active values and their source. Current controls include:
+`adport policy` shows the active values and where they come from.
 
-- `require_validation`: always `true`; the preview gate cannot be disabled;
-- `protected_accounts`: accounts on which all writes are rejected;
-- `paused_creation`: coerces supported new campaigns to paused and reports the coercion;
-- `max_budget_delta_pct`: limits relative changes where a current budget is known;
-- `max_daily_budget_micros`: limits the configured budget amount in shared policy units;
-- `pending_ttl_minutes`: limits the approval window.
+| Setting | What it does |
+| --- | --- |
+| `require_validation` | Always `true`. The preview cannot be turned off |
+| `protected_accounts` | Rejects every change to these accounts |
+| `paused_creation` | Creates new campaigns paused, where supported, and says so in the preview |
+| `max_budget_delta_pct` | Limits how far a known budget can change, in percent |
+| `max_daily_budget_micros` | Limits the configured daily budget |
+| `pending_ttl_minutes` | How long an approval is valid. The default is 15 |
 
-In the cloud dashboard, optional budget limits have explicit on/off switches. Turning a limit off saves `null`; it does not disable the preview gate. Policies apply to the selected project. New projects start with the built-in defaults, and their current safeguards appear during assistant setup. Local CLI/stdio MCP configuration remains independent of cloud settings.
+- **Adport Cloud:** the policy belongs to a project. New projects start with the defaults. Turning off a budget limit saves `null` and keeps the preview.
+- **Local:** the policy file does not depend on Adport Cloud.
+- **Spend on a single day:** a limit covers the configured amount, not what the platform delivers. Budgets that average over time are marked in the review, for example [Pinterest average daily budgets](providers/pinterest-budgets.md).
 
-Configured-budget limits do not guarantee a ceiling on provider delivery spend
-for an individual day. Providers with average or flexible daily amounts must
-identify that mode in the review. For example, [Pinterest average daily
-budgets](providers/pinterest-budgets.md) retain native nominal micros for the
-shared caps and require explicit variable-spend/averaging acknowledgements.
+## When a result is unknown
 
-Provider-native validation is used where available, but a provider dry run is not the approval. The Adport pending id remains required.
+An approval stays used up after a timeout, a partial change, a failed check or a failed audit entry. Adport never opens it again and never repeats the call.
 
-## Append-only audit trail
+A missing approval does not prove success. Check the resource on the platform and the audit events before you ask for a new preview.
 
-Self-hosted audit files live under `${ADPORT_HOME:-~/.config/adport}/audit/` as monthly `audit-YYYY-MM.jsonl` files. Cloud audit events use an organization-scoped Postgres identity table and include the actor user or API key. Each write entry contains:
+| Event | What it means |
+| --- | --- |
+| `applied` | The change is confirmed |
+| `note` with `details.phase` `apply_started` | The call to the platform was about to start |
+| `note` with `details.phase` `apply_failed` | The outcome is not confirmed. The entry says what is known |
 
-- `ts`: ISO timestamp;
-- `event`: `validated`, `applied`, `rejected`, or `note`;
-- `provider`, `tool`, and `accountId`;
-- optional `pendingId`;
-- human-readable `summary`;
-- optional structured `details` such as created resource ids.
+If the start cannot be recorded, the platform is not called. If the platform confirmed the change and only the last entry failed, the error keeps the resource IDs and says so.
 
-`adport audit note` appends a record for a relevant change made outside Adport. `adport audit export` reads the source log and emits JSONL or a JSON array to stdout; it never rewrites the original files.
+## Audit trail
 
-The local log is append-only by application behavior, not tamper-evident storage. Cloud rows are not exposed for browser mutation and are deleted only by configured retention or tenant deletion. Archive exports in an access-controlled system if regulatory retention, immutability, signatures, or centralized review is required.
+| | Local | Adport Cloud |
+| --- | --- | --- |
+| Where | `audit/audit-YYYY-MM.jsonl` in the Adport folder | A Postgres table for each organization |
+| Who | Not recorded | The user or API key |
+| Deleted | Never by Adport | After the configured retention, or with the organization |
 
-Cross-account tools declare their additional account inputs in the shared definition. Destination IDs are included in the policy operation and approval hash, checked against protected accounts, and checked against the selected Cloud project before reads or writes. Hosted encrypted approvals preserve this binding. Currently TikTok audience sharing uses this mechanism.
+Each entry contains:
+
+| Field | Content |
+| --- | --- |
+| `ts` | Time in ISO format |
+| `event` | `validated`, `applied`, `rejected` or `note` |
+| `provider`, `tool`, `accountId` | What was called and for which account |
+| `pendingId` | The approval, if there is one |
+| `summary` | A readable description |
+| `details` | Further data, such as the IDs of created resources |
+
+`adport audit note` records a change you made outside Adport. `adport audit export` prints the log as JSONL or JSON and does not alter it.
+
+> [!IMPORTANT]
+> Adport only adds to the local log, but the file is not protected against tampering. If you need signatures, fixed retention or central review, archive the exports in a controlled system.
+
+## Technical details
+
+<!-- accordion -->
+
+### What an approval is bound to
+
+The hash of an operation covers the tool, platform, account, kind of operation, normalized arguments, active policy and apply protocol. Changing the policy therefore requires a new preview. Approvals from before the policy or the single-attempt protocol were part of the hash also need a new preview.
+
+### Where approvals are stored
+
+Local approvals are files in `pending/` in the Adport folder. Cloud approvals are Postgres rows that belong to one tenant. Both expire after `pending_ttl_minutes`.
+
+### Custom approval stores
+
+A custom store must implement `consume(id, expectedHash)` as one atomic step that checks and uses up the matching, unexpired approval. Reading and then deleting is not enough when several callers run at once.
+
+The file store renames the pending file. Postgres locks and consumes the row in a short transaction. The platform is called after that transaction has been committed.
+
+### Field changes in a preview
+
+A provider can add `fieldChanges` when it has read the previous values. They hold the field and its value before and after, and the widget shows them. Optional `notes` describe shared effects. The full list of changes stays in **Details** and in the response. Budget comparisons use whole micros.
+
+### Approve button in ChatGPT and Claude
+
+Where the client supports MCP Apps, the preview can show **Approve and apply**. The button appears only when an operation can be approved. It calls the same tool with the original arguments and ID, so it has no extra rights.
+
+If the client cannot confirm the result, check the status before you try again. The client may also show its own confirmation, which Adport cannot turn off.
+
+### What failure records leave out
+
+Error messages from the platform, submitted values, signed addresses and recovery receipts are not stored. Only the error code and a limited number of recognized resource IDs are kept.
+
+### Changes that involve two accounts
+
+Tools that work across accounts declare the other accounts in their definition. Their IDs are part of the approval hash. They are checked against protected accounts and against the selected Cloud project before anything is read or written. TikTok audience sharing works this way.
+
+<!-- /accordion -->

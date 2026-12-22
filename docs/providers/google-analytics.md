@@ -1,28 +1,98 @@
-# Google Analytics 4 and Search Console
+# GA4 and Search Console
 
-Both connections live under **Analytics & tracking** and are excluded from connected ad-account limits. Each project selects the properties its users and agents may read. Credentials remain encrypted in the existing tenant-isolated cloud vault.
+Ask your assistant which sources bring visits, conversions and revenue, and how your site performs in Google Search. Both connections only read data.
 
-Use `analytics_goals` to list GA4 key events and `analytics_acquisition_report` to read sessions, conversions and purchase revenue by session source, medium and campaign. Both use the selected property. Dates use its reporting timezone. [Examples and migration from the earlier GA4 tools](website-analytics.md)
+## Connect
 
-Search Console answers organic Google Search questions by date, query, page, country, device or search appearance. `gsc_search_analytics` returns clicks, impressions, CTR and average position, with Pacific Time dates. It returns top rows rather than an exhaustive query export. `gsc_sitemaps` reads submitted sitemap status; `gsc_inspect_url` reads index status for a URL inside a selected property.
+GA4 and Search Console are two separate connections. Neither uses an ad account slot.
 
-Website analytics and Search Console reads request read-only Google scopes. There are no GA4 configuration changes, sitemap submissions or indexing requests. GA4 and Search Console do not replace Google Tag Manager's tracking configuration tools.
+<!-- tabs -->
 
-## Hosted OAuth setup
+### Adport Cloud
 
-Enable Google Analytics Admin API, Google Analytics Data API and Google Search Console API in the application project. Configure a dedicated web OAuth client with **Use this client for an AI-powered agent** enabled for Adport’s agent workflows. Keep human-driven Google API workflows on a separate client, as described in [Google’s client isolation guidance](https://support.google.com/cloud/answer/15549257#agentic-client). Register these exact callbacks:
+1. **Open Accounts → Analytics & tracking** in your project and choose Google Analytics 4 or Google Search Console.
+2. **Sign in with Google** and approve read access.
+3. **Choose the properties** your project may read, then save.
 
-- `https://app.adport.dev/api/oauth/ga4/callback`
-- `https://app.adport.dev/api/oauth/gsc/callback`
+Repeat the steps to connect the other one.
 
-Set `GOOGLE_ANALYTICS_CLIENT_ID` and `GOOGLE_ANALYTICS_CLIENT_SECRET` together in the server environment. These can use an independent application without changing the Ads/GTM verification submission. If both are absent, self-hosted deployments can reuse their Google Ads application; an incomplete pair is rejected.
+### Command line
 
-Only `https://www.googleapis.com/auth/analytics.readonly` and `https://www.googleapis.com/auth/webmasters.readonly` are requested, independently. State, PKCE, granular-consent checks and the existing one-time OAuth transaction flow apply. Disconnect removes the local grant; provider-wide revocation remains a manual Google account action because it can affect other services.
+1. **Enable the APIs** in your own Google Cloud project. GA4 needs the Google Analytics Data API and the Google Analytics Admin API. Search Console needs the Google Search Console API.
+2. **Create an OAuth client** of type **Desktop app**.
+3. **Set the client secret** in your shell as `GA4_CLIENT_SECRET` or `GSC_CLIENT_SECRET`.
+4. **Connect** and enter the matching client ID:
 
-Search Console is available to every project using its non-sensitive read-only scope. Publish the Google OAuth application for external users before connecting customer properties.
+   ```sh
+   adport connect ga4
+   adport connect gsc
+   ```
 
-Adport Cloud's `analytics.readonly` application is verified, and GA4 connections are available to all Cloud projects. Each connection still requires Google consent and selection of the properties Adport can read. This approval does not cover Google Ads, Tag Manager or additional Analytics scopes.
+<!-- /tabs -->
 
-Self-hosters must keep `GA4_OAUTH_ENABLED=false` until their own application's required Google approval is complete, then set it to `true`. `ANALYTICS_TEST_ORGANIZATION_IDS` permits explicitly listed internal projects to use GA4 during verification; Adport's approval does not transfer to another application.
+## Try it
 
-For local BYO setup, see [the analytics package](../../packages/analytics/README.md).
+```prompt
+Show GA4 sessions, conversions and revenue by source and campaign for the last seven days.
+```
+
+```prompt
+Which search queries brought the most clicks to our site last month? Include the average position.
+```
+
+```prompt
+Check if Google has indexed the page I name.
+```
+
+## What you can do
+
+| Tool | What it does |
+| --- | --- |
+| `analytics_goals` | Lists your GA4 key events |
+| `analytics_acquisition_report` | Shows GA4 sessions, conversions and purchase revenue by source, medium and campaign |
+| `gsc_search_analytics` | Shows clicks, impressions, CTR and average position by date, query, page, country, device or search appearance |
+| `gsc_get_site` | Shows one Search Console property and your access level |
+| `gsc_sitemaps` | Shows the status of submitted sitemaps |
+| `gsc_inspect_url` | Shows the index status of an address in your property |
+
+Adport cannot change GA4 settings, submit sitemaps or ask Google to index a page. To change tags, use [Google Tag Manager](google-tag-manager.md).
+
+## Read the reports
+
+| Topic | GA4 | Search Console |
+| --- | --- | --- |
+| Dates | The property's reporting time zone | Pacific Time |
+| Covers | All sources of website traffic | Only organic Google Search |
+| Completeness | See [website analytics](website-analytics.md) | Top rows, not every query |
+
+- **Search Console** may leave out anonymized queries. CTR is a fraction, and position is an average.
+- **URL inspection** shows Google's stored view of a page. It does not request indexing.
+
+[Website analytics](website-analytics.md) has examples, the comparison with ad spend, and the move from the earlier GA4 tools.
+
+## Technical details
+
+<!-- accordion -->
+
+### Permissions and disconnecting
+
+GA4 requests only `https://www.googleapis.com/auth/analytics.readonly`. Search Console requests only `https://www.googleapis.com/auth/webmasters.readonly`. Adport Cloud stores the credentials encrypted for each project.
+
+Disconnecting removes the access from Adport. To revoke it at Google, use your Google account settings. Adport does not do this for you, because it can affect other Google services you connected.
+
+### Availability in Adport Cloud
+
+GA4 is available to all Cloud projects, because Google verified Adport's application for the read-only Analytics scope. Search Console is available too, and its read-only scope is not classed as sensitive. This approval does not cover Google Ads, Tag Manager or other Analytics scopes.
+
+### Credentials from the environment
+
+Without a stored connection, the CLI and MCP server read a complete set of three variables:
+
+| Source | Variables |
+| --- | --- |
+| GA4 | `GA4_CLIENT_ID`, `GA4_CLIENT_SECRET`, `GA4_REFRESH_TOKEN` |
+| Search Console | `GSC_CLIENT_ID`, `GSC_CLIENT_SECRET`, `GSC_REFRESH_TOKEN` |
+
+See [the analytics package](../../packages/analytics/README.md). To set up Google for your own hosted installation, see [platform sign-in](cloud-onboarding.md#google-analytics-4-and-search-console).
+
+<!-- /accordion -->
