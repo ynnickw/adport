@@ -1,4 +1,4 @@
-import { withAlertsDeadline } from './alerts/load';
+import { withDashboardDeadline } from './load';
 import { Shell } from '@/components/dashboard/shell';
 import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
 import { countPendingOperations } from '@/lib/repository';
@@ -19,11 +19,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const destination = safeDashboardReturnPath((await headers()).get(REQUEST_PATH_HEADER));
   const url = new URL(destination, 'https://adport.invalid');
   const layout = renderLayout(children, destination, url.pathname);
-  // The sidebar shares the plan and usage reads with Alerts. Bound both render paths.
-  if (url.pathname !== '/dashboard/alerts') return layout;
-  return withAlertsDeadline(layout, {
-    projectId: url.searchParams.get('projectId'), alert: url.searchParams.get('alert'), report: url.searchParams.get('report'),
-  });
+  // Bound the sidebar as well as the page, since either can stall navigation.
+  if (url.pathname !== '/dashboard/alerts' && url.pathname !== '/dashboard/agents') return layout;
+  return withDashboardDeadline(layout, url.pathname, Object.fromEntries(url.searchParams));
 }
 
 async function renderLayout(children: React.ReactNode, destination: string, pathname: string) {
