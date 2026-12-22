@@ -12,6 +12,7 @@ const PLAN_IDS = ['reader', 'operator', 'premium', 'agency'] as const;
 const GROUPS: Array<{ name: string; theme: string; rows: Array<[string, (plan: Omit<PlanDefinition, 'id'>) => string | number | boolean | null]> }> = [
   { name: 'Plan & limits', theme: 'limits', rows: [['Active ad accounts', plan => plan.maxActiveAccounts], ['Editors', plan => plan.maxMembers], ['Isolated projects', () => 'Unlimited'], ['Read-only viewers', () => 'Unlimited']] },
   { name: 'Reporting & connections', theme: 'connections', rows: [['Cross-platform reporting', () => true], ['MCP, CLI, REST & dashboard', () => true], ['Project-scoped agent connections', () => true]] },
+  { name: 'Alerts & scheduled reports', theme: 'operations', rows: [['Active email alerts', plan => plan.maxAlerts], ['Alert checks', plan => plan.alertCheckHours === 1 ? 'Hourly' : plan.alertCheckHours === 24 ? 'Daily' : `Every ${plan.alertCheckHours} hours`], ['Active scheduled reports by email', plan => plan.maxScheduledReports]] },
   { name: 'Ad operations', theme: 'operations', rows: [['Read-only tools & account reports', () => true], ['Preview and apply ad changes', plan => plan.writeAccess], ['Budget caps & protected accounts for writes', plan => plan.writeAccess], ['Campaign creation, paused by policy', plan => plan.writeAccess]] },
   { name: 'Audit & collaboration', theme: 'collaboration', rows: [['Audit history', plan => `${plan.maxRetentionDays} days`], ['Roles & project permissions', () => true], ['Read-only access without ad changes', () => true]] },
 ];

@@ -1,4 +1,5 @@
 import 'server-only';
+import { internalEmailSender } from '@/lib/email/send';
 import { env } from '@/lib/env';
 import { renderEmail } from '@/lib/email/layout';
 
@@ -23,7 +24,7 @@ async function sendAlert(subject: string, text: string, key: string) {
       headers: { authorization: 'Bearer ' + RESEND_API_KEY, 'content-type': 'application/json',
         'idempotency-key': key },
       body: JSON.stringify({
-        from: 'Adport Support <onboarding@resend.dev>', to: [SUPPORT_NOTIFICATION_EMAIL],
+        from: internalEmailSender(), to: [SUPPORT_NOTIFICATION_EMAIL],
         subject, text, html: renderEmail({ preheader: subject, heading: subject, body: text }),
       }),
     });

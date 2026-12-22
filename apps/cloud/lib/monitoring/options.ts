@@ -1,0 +1,41 @@
+import type { AlertWindow, MetricName, ReportFrequency } from '@adport/core';
+
+// Browser-safe labels shared by the dashboard, emails and tool previews.
+export const METRIC_LABELS: Record<MetricName, string> = {
+  spend: 'Spend', cpa: 'Cost per conversion (CPA)', roas: 'ROAS', conversions: 'Conversions', conversion_value: 'Conversion value',
+  clicks: 'Clicks', impressions: 'Impressions', ctr: 'Click-through rate (CTR)', cpc: 'Cost per click (CPC)', cpm: 'Cost per 1,000 impressions (CPM)',
+};
+export const WINDOW_LABELS: Record<AlertWindow, string> = {
+  today: 'Today so far', '1_day': '1 complete day', '3_days': '3 complete days', '7_days': '7 complete days',
+  '14_days': '14 complete days', '30_days': '30 complete days',
+};
+export const FREQUENCY_LABELS: Record<ReportFrequency, string> = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly' };
+export const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const;
+
+const MONEY = new Set<MetricName>(['spend', 'cpa', 'conversion_value', 'cpc', 'cpm']);
+const RATIOS = new Set<MetricName>(['cpa', 'roas', 'ctr', 'cpc', 'cpm']);
+const CONVERSION_METRICS = new Set<MetricName>(['cpa', 'roas', 'conversions', 'conversion_value']);
+export const isMoney = (metric: MetricName) => MONEY.has(metric);
+export const isRatio = (metric: MetricName) => RATIOS.has(metric);
+export const dependsOnConversions = (metric: MetricName) => CONVERSION_METRICS.has(metric);
+export const supportsToday = (metric: MetricName, condition: 'above' | 'below') => condition === 'above' && !isRatio(metric);
+
+/** A missing metric is N/A, never zero. A missing currency is never guessed. */
+export function formatMetric(metric: MetricName, value: number | null | undefined, currency?: string | null): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return 'N/A';
+  const number = (digits: number) => new Intl.NumberFormat('en', { maximumFractionDigits: digits }).format(value);
+  if (metric === 'roas') return number(2) + '×';
+  if (metric === 'ctr') return number(2) + '%';
+  if (!isMoney(metric)) return number(1);
+  return currency ? new Intl.NumberFormat('en', { style: 'currency', currency }).format(value) : number(2) + ' (account currency)';
+}
+
+export function describeCondition(alert: { metric: MetricName; condition: 'above' | 'below'; threshold: number; currency?: string | null }): string {
+  return `${METRIC_LABELS[alert.metric]} ${alert.condition} ${formatMetric(alert.metric, alert.threshold, alert.currency)}`;
+}
+
+export function describeSchedule(schedule: { frequency: ReportFrequency; weekday: number | null; hour: number; time_zone: string } & { day_of_month: number | null }): string {
+  const day = schedule.frequency === 'weekly' ? ` on ${WEEKDAYS[schedule.weekday! - 1]}`
+    : schedule.frequency === 'monthly' ? ` on day ${schedule.day_of_month}` : '';
+  return `${FREQUENCY_LABELS[schedule.frequency]}${day} at ${String(schedule.hour).padStart(2, '0')}:00 (${schedule.time_zone})`;
+}

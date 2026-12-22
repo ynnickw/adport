@@ -8,6 +8,7 @@ import { RouteLoading } from '../ui/route-loading';
 const ROUTES: Record<string, [string, 'grid' | 'list' | 'overview']> = {
   '/dashboard': ['Overview', 'overview'],
   '/dashboard/accounts': ['Ad accounts', 'list'],
+  '/dashboard/alerts': ['Alerts & reports', 'list'],
   '/dashboard/analytics': ['Analytics & tracking', 'list'],
   '/dashboard/connections': ['Ad platforms', 'list'],
   '/dashboard/agents': ['AI assistants', 'list'],

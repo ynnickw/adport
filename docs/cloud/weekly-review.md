@@ -2,6 +2,8 @@
 
 Open **Overview → Weekly briefing** to compare the last seven complete calendar days with the previous seven. Each account gets its own spend, conversion, cost per conversion and click totals. Adport does not convert currencies. Use **Projects → Compare projects** for an organization-wide review of projects you can access. Open **Details** for exact dates. Select **Pending approval** to find projects with pending changes.
 
+To get this comparison by email, add a [scheduled report](alerts-and-reports.md#scheduled-reports).
+
 ## Start with evidence
 
 Look for campaigns with spend and zero tracked conversions. Check tracking, conversion delays and attribution settings before changing a campaign. A missing metric is shown as N/A. If a provider fails or the report is truncated, fix coverage in the campaign report before comparing periods.

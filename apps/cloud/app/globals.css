@@ -2047,3 +2047,29 @@ input.control-checkbox:disabled { cursor: not-allowed; opacity: .45; }
 .checkout-vat legend { font-weight: 600; margin-bottom: .5rem; }
 .checkout-vat fieldset input { display: block; width: 100%; min-width: 0; margin-top: .25rem; padding: .5rem; border: 1px solid var(--border); border-radius: .4rem; background: var(--raised); color: var(--ink); }
 .checkout-vat fieldset p { margin: 0; line-height: 1.45; color: var(--muted); }
+
+/* ── Alerts and scheduled reports ───────────────────────────────────── */
+.monitoring-notice { margin-bottom: 1rem; }
+.monitoring-card + .monitoring-card { margin-top: 1.4rem; }
+.monitoring-table { position: relative; } /* Keeps the hidden header inside the page scroller. */
+.monitoring-table td { vertical-align: top; }
+.monitoring-table .cell-sub { overflow-wrap: anywhere; white-space: normal; }
+.monitoring-table strong { overflow-wrap: anywhere; }
+.monitoring-value { font-variant-numeric: tabular-nums; }
+.monitoring-actions { flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 760px) { table.monitoring-table.stack-on-mobile td { row-gap: .25rem; } }
+@media (min-width: 1100px) {
+  .monitoring-table { table-layout: fixed; }
+  .monitoring-table th:nth-child(4) { width: 18%; }
+  .monitoring-table th:nth-child(5) { width: 22%; }
+  .monitoring-actions { flex-wrap: nowrap; white-space: nowrap; }
+}
+.monitoring-dialog .form { display: grid; gap: 1rem; }
+.monitoring-dialog .form > .field-hint { margin: 0; }
+.monitoring-recipients { min-width: 0; margin: 0; padding: 0; border: 0; }
+.monitoring-recipients legend { margin-bottom: .38rem; padding: 0; color: var(--ink-soft); font: 650 .875rem/1.4 var(--font-sans); }
+.monitoring-recipients > div { display: grid; max-height: 11rem; overflow-y: auto; border: 1px solid var(--line); border-radius: .5rem; }
+.monitoring-recipients label { display: flex; min-height: 2.75rem; align-items: center; gap: .6rem; padding: .35rem .8rem; }
+.monitoring-recipients label + label { border-top: 1px solid var(--line-soft); }
+.monitoring-recipients label > span { min-width: 0; overflow-wrap: anywhere; }
+.monitoring-recipients .field-hint { margin: .4rem 0 0; }

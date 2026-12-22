@@ -1,6 +1,7 @@
 import 'server-only';
 import { db } from '@/lib/db';
 import { escapeEmailHtml, renderEmail } from '@/lib/email/layout';
+import { internalEmailSender } from '@/lib/email/send';
 import { env } from '@/lib/env';
 import type { TenantPrincipal } from '../types';
 
@@ -77,7 +78,7 @@ export async function notifyWebsiteSupportMessage(input: {
     method: 'POST',
     headers: { authorization: `Bearer ${value.RESEND_API_KEY}`, 'content-type': 'application/json' },
     body: JSON.stringify({
-      from: 'Adport Support <onboarding@resend.dev>',
+      from: internalEmailSender(),
       to: [value.SUPPORT_NOTIFICATION_EMAIL],
       reply_to: input.email,
       subject: `[Adport website ${input.kind}] ${subject}`,
@@ -104,7 +105,7 @@ export async function notifySupportMessage(input: {
     method: 'POST',
     headers: { authorization: `Bearer ${value.RESEND_API_KEY}`, 'content-type': 'application/json' },
     body: JSON.stringify({
-      from: 'Adport Support <onboarding@resend.dev>',
+      from: internalEmailSender(),
       to: [value.SUPPORT_NOTIFICATION_EMAIL],
       reply_to: input.senderEmail,
       subject: `[Adport ${input.feedback.kind}] ${input.feedback.subject}`,

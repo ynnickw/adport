@@ -1,6 +1,6 @@
 'use client';
 
-import { PiBriefcase, PiChartBar, PiCheckCircle, PiClockCounterClockwise, PiCreditCard, PiGear, PiImages, PiLifebuoy, PiLightbulb, PiLinkSimple, PiRobot, PiShieldCheck, PiSquaresFour, PiUsers } from 'react-icons/pi';
+import { PiBell, PiBriefcase, PiChartBar, PiCheckCircle, PiClockCounterClockwise, PiCreditCard, PiGear, PiImages, PiLifebuoy, PiLightbulb, PiLinkSimple, PiRobot, PiShieldCheck, PiSquaresFour, PiUsers } from 'react-icons/pi';
 import { Button } from '@/components/ui/controls';
 
 import { DashboardLink, useDashboardPath } from '@/components/dashboard/dashboard-navigation';
@@ -16,6 +16,7 @@ const icon = {
   reports: <PiChartBar aria-hidden="true" />,
   findings: <PiLightbulb aria-hidden="true" />,
   approvals: <PiCheckCircle aria-hidden="true" />,
+  alerts: <PiBell aria-hidden="true" />,
   audit: <PiClockCounterClockwise aria-hidden="true" />,
   policies: <PiShieldCheck aria-hidden="true" />,
   team: <PiUsers aria-hidden="true" />,
@@ -30,6 +31,7 @@ const PRIMARY_ITEMS: NavItem[] = [
   { label: 'Overview', href: '/dashboard', icon: icon.overview, exact: true },
   { label: 'AI assistants', href: '/dashboard/agents', icon: icon.agents },
   { label: 'Accounts', href: '/dashboard/accounts', icon: icon.accounts, paths: ['/dashboard/accounts', '/dashboard/connections', '/dashboard/analytics'] },
+  { label: 'Alerts & reports', href: '/dashboard/alerts', icon: icon.alerts },
   { label: 'Creative library', href: '/dashboard/assets', icon: icon.library },
   { label: 'Approvals', href: '/dashboard/approvals', icon: icon.approvals, paths: ['/dashboard/approvals', '/dashboard/audit'] },
 ];
