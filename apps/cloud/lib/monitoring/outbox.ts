@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type postgres from 'postgres';
 import { db } from '@/lib/db';
 import { emailReady, sendEmail } from '../email/send';
+import { withEmailLogos } from './email-logos';
 import type { MonitoringMessage } from './messages';
 
 const MAX_ATTEMPTS = 5;
@@ -25,7 +26,7 @@ export async function enqueueEmail(sql: postgres.TransactionSql, email: {
   return rows.length === 1;
 }
 
-interface ClaimedEmail { id: string; attempts: number; expired: boolean; message: MonitoringMessage | null; email: string | null }
+interface ClaimedEmail { id: string; organizationId: string; logoPath: string | null; attempts: number; expired: boolean; message: MonitoringMessage | null; email: string | null }
 
 /**
  * Claim one email and re-check access at the last moment: the person must still
@@ -41,7 +42,8 @@ async function claimEmail(token: string): Promise<ClaimedEmail | undefined> {
     )
     update private.monitoring_emails item set claim_token = ${token}, claimed_until = now() + interval '2 minutes', attempts = item.attempts + 1
     from due where item.id = due.id
-    returning item.id, item.attempts, item.message, item.created_at < now() - make_interval(hours => ${EXPIRY_HOURS}) as expired, (
+    returning item.id, item.organization_id, (select logo_path from public.organizations where id = item.organization_id) as logo_path,
+      item.attempts, item.message, item.created_at < now() - make_interval(hours => ${EXPIRY_HOURS}) as expired, (
       select member.email from private.organization_member_directory(item.organization_id) member
       join public.organizations project on project.id = item.organization_id and project.archived_at is null
       where member.user_id = item.user_id
@@ -72,7 +74,8 @@ export async function sendDueEmails(deadline: number): Promise<OutboxResult> {
     if (!email) break;
     if (!email.message || !email.email) { await finish(email.id, token, 'skipped', 'The recipient no longer has access, or the item was turned off.'); result.skipped++; continue; }
     if (email.expired) { await finish(email.id, token, 'failed', 'Not delivered within 23 hours.'); result.failed++; continue; }
-    const outcome = await sendEmail({ to: email.email, ...email.message });
+    const artwork = await withEmailLogos(email.message.html, email.organizationId, email.logoPath);
+    const outcome = await sendEmail({ to: email.email, ...email.message, ...artwork });
     if (outcome.status === 'sent') { await finish(email.id, token, 'sent', null, outcome.id); result.sent++; }
     else if (outcome.status === 'rejected' || email.attempts >= MAX_ATTEMPTS) { await finish(email.id, token, 'failed', outcome.detail); result.failed++; }
     else {

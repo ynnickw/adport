@@ -1,6 +1,7 @@
 interface EmailLayout {
   preheader: string;
   heading: string;
+  context?: string;
   body: string;
   action?: { label: string; href: string };
   detail?: string;
@@ -15,7 +16,7 @@ export function escapeEmailHtml(value: string): string {
 
 // Strings passed to the layout are trusted markup. Escape app-supplied values
 // at the call site. Supabase escapes its variables when it renders the result.
-export function renderEmail({ preheader, heading, body, action, detail, styles = '' }: EmailLayout): string {
+export function renderEmail({ preheader, heading, context = '', body, action, detail, styles = '' }: EmailLayout): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -51,7 +52,7 @@ ${styles}  </style>
           adport<span aria-hidden="true" style="color:#ff6b00;font-size:1.3em;line-height:0">.</span>
         </td></tr>
         <tr><td bgcolor="#ffffff" class="email-content" style="padding:32px;border:1px solid #e6e0d9;border-top:0;border-radius:0 0 12px 12px;text-align:left">
-          <h1 class="email-title" style="margin:0 0 14px;color:#292925;font-size:32px;line-height:38px;font-weight:700;letter-spacing:-0.8px;overflow-wrap:anywhere">${heading}</h1>
+          ${context}<h1 class="email-title" style="margin:0 0 14px;color:#292925;font-size:32px;line-height:38px;font-weight:700;letter-spacing:-0.8px;overflow-wrap:anywhere">${heading}</h1>
           <div class="email-copy" style="color:#424245;font-size:16px;line-height:26px;overflow-wrap:anywhere">${body}</div>
 ${action ? `          <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:24px">
             <tr><td bgcolor="#ff6b00" style="border-radius:7px;mso-padding-alt:12px 22px">

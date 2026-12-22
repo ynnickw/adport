@@ -139,3 +139,48 @@ it('retries a failed campaign lookup without clearing the alert draft', async ()
   expect(body(1)).toEqual(body(0));
   expect(fetchMock).toHaveBeenCalledTimes(2);
 });
+
+it('hands an unsaved draft to MCP without guessing a missing threshold or submitting it', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  render(<MonitoringManager {...props} />);
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  click('New alert');
+  click('Set up with AI');
+  click('Copy setup prompt');
+  await screen.findByText('Copied!');
+  const first: string = writeText.mock.calls[0]![0];
+  expect(first).toContain('Ask me for the threshold');
+  expect(first).not.toContain('"threshold":');
+  expect(first).not.toContain('team@example.test');
+  click('Back to alert');
+  fireEvent.change(screen.getByLabelText('Threshold (EUR)'), { target: { value: '250' } });
+  fireEvent.click(screen.getByText('Send to'));
+  fireEvent.click(screen.getByLabelText('team@example.test'));
+  click('Set up with AI');
+  click('Copy setup prompt');
+  await screen.findByText('Copied!');
+  const prompt: string = writeText.mock.calls[1]![0];
+  expect(prompt).toContain('Wait for my explicit approval');
+  expect(prompt).toContain('pending_operation_id');
+  expect(prompt).toContain('alerts_list');
+  expect(fetchMock).not.toHaveBeenCalled();
+  click('Back to alert');
+  click('Create alert');
+  await waitFor(() => expect(refresh).toHaveBeenCalled());
+  expect(prompt).toContain(JSON.stringify(body().alert, null, 2));
+});
+
+it('keeps the existing alert ID and offers manual copying if clipboard permission is denied', async () => {
+  vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn().mockRejectedValue(new Error('Denied')) } });
+  render(<MonitoringManager {...props} linked={{ kind: 'alert', id: alert.id }} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Set up with AI' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Copy setup prompt' }));
+  await screen.findByText(/Couldn’t copy automatically/);
+  const field = screen.getByLabelText('Setup prompt') as HTMLTextAreaElement;
+  expect(field.closest('details')?.open).toBe(true);
+  expect(field.value).toContain('"alert_id": "a1"');
+  expect(field.value).toContain('"conversion_delay_days": 1');
+  expect(field.value).toContain('Europe/Berlin');
+  expect(fetchMock).not.toHaveBeenCalled();
+});

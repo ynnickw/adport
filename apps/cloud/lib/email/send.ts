@@ -5,7 +5,8 @@ import { env } from '@/lib/env';
 
 const TIMEOUT_MS = 10_000;
 
-export interface OutgoingEmail { to: string; subject: string; html: string; text: string; replyTo?: string; unsubscribeUrl?: string }
+export interface InlineImage { id: string; data: Uint8Array }
+export interface OutgoingEmail { images?: InlineImage[]; to: string; subject: string; html: string; text: string; replyTo?: string; unsubscribeUrl?: string }
 export type EmailResult = { status: 'sent'; id: string | null } | { status: 'retry' | 'rejected'; detail: string };
 
 let client: { key: string; ses: SESv2Client } | undefined;
@@ -39,6 +40,10 @@ export async function sendEmail(input: OutgoingEmail): Promise<EmailResult> {
       FromEmailAddress: sender.from, Destination: { ToAddresses: [input.to] }, ...(input.replyTo ? { ReplyToAddresses: [input.replyTo] } : {}),
       Content: { Simple: {
         Subject: utf8(input.subject), Body: { Html: utf8(input.html), Text: utf8(input.text) },
+        ...(input.images?.length ? { Attachments: input.images.map(({ id, data }) => ({
+          ContentId: id, ContentType: 'image/png', FileName: id.split('@')[0] + '.png', RawContent: data,
+          ContentDisposition: 'INLINE' as const, ContentTransferEncoding: 'BASE64' as const,
+        })) } : {}),
         ...(input.unsubscribeUrl ? { Headers: [
           { Name: 'List-Unsubscribe', Value: `<${input.unsubscribeUrl}>` }, { Name: 'List-Unsubscribe-Post', Value: 'List-Unsubscribe=One-Click' },
         ] } : {}),

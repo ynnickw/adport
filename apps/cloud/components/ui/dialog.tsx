@@ -8,7 +8,7 @@ import { useToastHost } from './toast';
 
 const subscribe = () => () => {};
 
-export function Dialog({ title, children, onClose, className = '', portal = false, closeLabel = `Close ${title}` }: { title: string; children: React.ReactNode; onClose: () => void; className?: string; portal?: boolean; closeLabel?: string }) {
+export function Dialog({ title, headerAction, children, onClose, className = '', portal = false, closeLabel = `Close ${title}` }: { title: string; headerAction?: React.ReactNode; children: React.ReactNode; onClose: () => void; className?: string; portal?: boolean; closeLabel?: string }) {
   const ref = useRef<HTMLDialogElement>(null);
   const toastHost = useRef<HTMLDivElement>(null);
   const registerToastHost = useToastHost();
@@ -35,7 +35,7 @@ export function Dialog({ title, children, onClose, className = '', portal = fals
       const rect = event.currentTarget.getBoundingClientRect();
       if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) onClose();
     }}>
-    <div className="dialog-heading"><h2 id={titleId}>{title}</h2><Button type="button" className="icon-button" aria-label={closeLabel} onClick={onClose}><PiX aria-hidden="true" /></Button></div>
+    <div className="dialog-heading"><h2 id={titleId}>{title}</h2>{headerAction}<Button type="button" className="icon-button" aria-label={closeLabel} onClick={onClose}><PiX aria-hidden="true" /></Button></div>
     {children}
     <div ref={toastHost} />
   </dialog>;

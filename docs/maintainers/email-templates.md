@@ -11,6 +11,11 @@ The app sends through Amazon SES with `SES_REGION`, `SES_ACCESS_KEY_ID`,
 in that region. Without these values no app email is sent. Supabase Auth has its
 own sender settings.
 
+Monitoring emails use inline PNGs for the project logo and provider marks.
+The outbox checks access before loading the current project’s private upload.
+It embeds each logo once per email through SES and keeps the names visible
+when artwork is missing or blocked. No public bucket or image host is needed.
+
 ## Edit and verify
 
 Edit Auth copy in `scripts/email/build-auth-templates.mjs` and subjects in

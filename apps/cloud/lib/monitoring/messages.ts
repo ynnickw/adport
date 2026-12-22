@@ -13,13 +13,14 @@ const date = (value: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric
 export const formatRange = (range: DateRange) => range.start === range.end ? date(range.start) : `${date(range.start)} to ${date(range.end)}`;
 
 type Block = string[] | { html: string; lines: string[] };
+const providerMark = (provider: string) => /^[a-z0-9_]+$/.test(provider) ? `<!--logo:provider-${provider}-->` : '';
 const note = (text: string) => `<div class="email-detail" style="font-size:14px;line-height:21px;color:#5e5e63">${escape(text)}</div>`;
 const highlight = (heading: string, lines: string[]) => ({
   lines: [heading, ...lines],
   html: `<div style="border-left:3px solid #ff6b00;padding-left:13px"><strong>${escape(heading)}</strong>${lines.map(note).join('')}</div>`,
 });
 
-function compose(input: { subject: string; heading: string; preheader: string; blocks: Block[]; links: MessageLinks; action: string; about: string; off: string }): MonitoringMessage {
+function compose(input: { projectName: string; provider?: string; subject: string; heading: string; preheader: string; blocks: Block[]; links: MessageLinks; action: string; about: string; off: string }): MonitoringMessage {
   const { links } = input;
   const html = renderEmail({
     styles: `    .report-metrics td { padding-left: 5px; }
@@ -29,7 +30,8 @@ function compose(input: { subject: string; heading: string; preheader: string; b
       .report-metrics td { padding-left: 3px; }
     }
 `,
-    preheader: escape(input.preheader), heading: escape(input.heading),
+    context: `<div class="email-detail" style="margin-bottom:12px;font-size:14px;line-height:24px;font-weight:bold;color:#5e5e63;overflow-wrap:anywhere"><!--logo:project-->${escape(input.projectName)}</div>`,
+    preheader: escape(input.preheader), heading: (input.provider ? providerMark(input.provider) : '') + escape(input.heading),
     body: input.blocks.map((block, index) => {
       const content = Array.isArray(block) ? block.map(escape).join('<br>') : block.html;
       return `<div${index ? ' style="margin-top:20px"' : ''}>${content}</div>`;
@@ -67,6 +69,7 @@ export function alertMessage(kind: 'triggered' | 'recovered', input: {
   const [dates, explanation] = windowLines(rule, range);
 
   return compose({
+    projectName: input.projectName,
     subject: `${triggered ? 'Alert' : 'Recovered'}: ${rule.name}`,
     heading: rule.name,
     preheader: triggered ? `${value}. Alert set for ${condition}.` : `${value}. The alert condition is no longer met.`,
@@ -78,7 +81,7 @@ export function alertMessage(kind: 'triggered' | 'recovered', input: {
           <div style="margin:3px 0;font-size:30px;line-height:36px;font-weight:bold">${escape(formatMetric(rule.metric, input.value, input.currency))}</div>
           ${details.map(note).join('')}</div>`,
       },
-      { lines: target, html: `<strong>${escape(providerLabel(rule.provider))} · ${escape(input.accountName)}</strong>${input.accountName !== rule.accountId ? note(`Account ID ${rule.accountId}`) : ''}${target.slice(2).map(note).join('')}` },
+      { lines: target, html: `<strong>${providerMark(rule.provider)}${escape(providerLabel(rule.provider))} · ${escape(input.accountName)}</strong>${input.accountName !== rule.accountId ? note(`Account ID ${rule.accountId}`) : ''}${target.slice(2).map(note).join('')}` },
       { lines: [dates, explanation], html: `<strong>${escape(formatRange(range))}</strong>${note(rule.timeZone)}${note(explanation)}` },
       [triggered ? 'We’ll email you when this alert recovers. Your campaigns are unchanged.' : 'The condition is no longer met. We’ll email you if it triggers again.'],
     ],
@@ -90,6 +93,8 @@ export function failingMessage(input: { projectName: string; provider: string; r
   const label = providerLabel(input.provider);
   const names = input.alerts.slice(0, 10), rest = input.alerts.length - names.length;
   return compose({
+    projectName: input.projectName,
+    provider: input.provider,
     subject: `Alerts cannot check ${label}`, heading: `${label} checks failed`,
     preheader: `No data for over 24 hours in ${input.projectName}.`,
     blocks: [
@@ -130,7 +135,7 @@ export function reportMessage(input: {
     return {
       lines: [title, ...rows.map(row => row.text), ...warnings],
       html: `<table class="report-metrics" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed;text-align:right;font-size:14px;line-height:24px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere">
-        <caption style="text-align:left;font-size:16px;font-weight:bold;padding-bottom:8px">${escape(title)}</caption>
+        <caption style="text-align:left;font-size:16px;font-weight:bold;padding-bottom:8px">${providerMark(provider)}${escape(title)}</caption>
         <thead style="font-size:12px"><tr><th width="29%" align="left" scope="col">Metric</th><th width="25%" scope="col" align="right">Current</th><th width="26%" scope="col" align="right">Previous</th><th width="20%" scope="col" align="right">Change</th></tr></thead>
         <tbody>${rows.map(row => row.html).join('')}</tbody></table>${warnings.map(note).join('')}`,
     };
@@ -139,6 +144,7 @@ export function reportMessage(input: {
   const comparison = `Compared with: ${formatRange(periods.before)}`;
   const caveat = 'Only complete days in each account’s time zone are included. Recent conversions may arrive later. N/A means no value was reported.';
   return compose({
+    projectName: input.projectName,
     subject: `${input.name}: ${formatRange(periods.after)}${failed.length ? ' (incomplete)' : ''}`,
     heading: input.name, preheader: `${input.projectName}, ${formatRange(periods.after)}.`,
     blocks: [

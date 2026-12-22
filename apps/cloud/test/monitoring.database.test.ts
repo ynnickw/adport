@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import { randomUUID } from 'node:crypto';
 import { SESv2Client, SESv2ServiceException, type SendEmailCommandInput } from '@aws-sdk/client-sesv2';
 import { createClient } from '@supabase/supabase-js';
@@ -19,6 +20,7 @@ import { sendDueEmails } from '@/lib/monitoring/outbox';
 import { runMonitoring } from '@/lib/monitoring/run';
 import { ProjectMonitoring } from '@/lib/monitoring/service';
 import { deleteAlert, leaveMonitoring, listAlerts, listSchedules, saveAlert, saveSchedule } from '@/lib/monitoring/store';
+import { updateWorkspaceLogo } from '@/lib/organizations/workspace-logos.server';
 import { createProject, saveOrganizationMember } from '@/lib/organizations/workspaces';
 import { resolveMembership, upsertProviderConnection } from '@/lib/repository';
 
@@ -28,7 +30,7 @@ describeDatabase('alerts and scheduled reports', () => {
   const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
   const users: string[] = [], emails: string[] = [];
   let company = '', project = '', other = '';
-  let sent: Array<{ to: string[]; subject: string; text: string; headers: string[] }> = [];
+  let sent: Array<{ html: string; images: string[]; to: string[]; subject: string; text: string; headers: string[] }> = [];
   let mailStatus = 200;
   const owner = (organizationId = project) => ({ organizationId, userId: users[0]!, role: 'owner' as const, scopes: ['tools:read', 'tools:write'] });
   const row = (metrics: Report['rows'][number]['metrics'], query: { provider: string; accountIds?: string[]; level: string }, id = 'c1'): Report['rows'][number] =>
@@ -46,7 +48,8 @@ describeDatabase('alerts and scheduled reports', () => {
     // Fail closed: nothing in this suite may reach the real email service.
     vi.spyOn(SESv2Client.prototype, 'send').mockImplementation(async (command: { input: unknown }) => {
       const { Destination, Content } = command.input as SendEmailCommandInput, simple = Content!.Simple!;
-      sent.push({ to: Destination!.ToAddresses!, subject: simple.Subject!.Data!, text: simple.Body!.Text!.Data!, headers: (simple.Headers ?? []).map(header => header.Name!) });
+      sent.push({ html: simple.Body!.Html!.Data!, images: (simple.Attachments ?? []).filter(part => part.ContentDisposition === 'INLINE').map(part => part.ContentId!),
+        to: Destination!.ToAddresses!, subject: simple.Subject!.Data!, text: simple.Body!.Text!.Data!, headers: (simple.Headers ?? []).map(header => header.Name!) });
       if (mailStatus !== 200) throw new SESv2ServiceException({ name: mailStatus === 429 ? 'TooManyRequestsException' : 'InternalFailure', $fault: 'server', $metadata: { httpStatusCode: mailStatus } });
       return { MessageId: randomUUID() };
     });
@@ -86,6 +89,21 @@ describeDatabase('alerts and scheduled reports', () => {
       for (const id of users) await admin.auth.admin.deleteUser(id);
     }
     await closeDbForTests();
+  });
+
+  it('embeds a private project logo and provider mark in the SES message without storage links', async () => {
+    const png = await sharp({ create: { width: 80, height: 40, channels: 4, background: '#ff660080' } }).png().toBuffer();
+    await updateWorkspaceLogo(users[0]!, 'project', project, new File([new Uint8Array(png)], 'logo.png', { type: 'image/png' }));
+    try {
+      await newAlert();
+      spend(150);
+      await runMonitoring(20_000);
+      expect(sent[0]!.images).toEqual(['project@adport', 'provider-google@adport']);
+      for (const id of sent[0]!.images) expect(sent[0]!.html).toContain(`src="cid:${id}"`);
+      expect(sent[0]!.html).not.toContain('workspace-logos');
+    } finally {
+      await updateWorkspaceLogo(users[0]!, 'project', project, null);
+    }
   });
 
   it('emails once per incident, stays quiet while it lasts and reports the recovery', async () => {

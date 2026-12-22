@@ -34,6 +34,8 @@ it('labels incomplete reports and preserves missing metrics in the table and tex
       previous: { spend: 400, conversions: null, cpa: null, clicks: 0 }, current: { spend: 500, conversions: null, cpa: null, clicks: 12 } }],
   });
   expect(message.html).toContain('<caption');
+  expect(message.html).toContain('<!--logo:provider-meta-->');
+  expect(message.html).toContain('<!--logo:project-->');
   expect(message.html).toContain('Shop &lt;US&gt;');
   expect(message.html).toContain('&lt;b&gt;Spend&lt;/b&gt;');
   for (const content of [message.html, message.text]) {
