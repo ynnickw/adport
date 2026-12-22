@@ -144,7 +144,13 @@ export function createToolRegistry(options: Pick<CreateContextOptions, 'provider
     const module = modules.find(entry => entry.provider.id === id);
     return !module || module.tools.some(tool => tool.name === statusTool && tool.annotations.readOnly === false);
   });
-  registry.register(adGroupTools(registry, adGroupSources, writableAdGroupSources));
+  const budgetAdGroupSources = adGroupSources.filter(id => {
+    const budget = adGroupMapping(id).budget;
+    if (!budget) return false;
+    const module = modules.find(entry => entry.provider.id === id);
+    return !module || module.tools.some(tool => tool.name === budget.tool && tool.annotations.readOnly === false);
+  });
+  registry.register(adGroupTools(registry, adGroupSources, writableAdGroupSources, budgetAdGroupSources));
   const adSources = options.adProviders ?? AD_PROVIDERS.filter(id => modules.some(module =>
     module.provider.id === id && module.tools.some(tool => tool.name === adMapping(id).list)));
   const writableAdSources = adSources.filter(id => {

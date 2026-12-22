@@ -54,11 +54,11 @@ describe('dynamic local toolsets and stdio catalog flags', () => {
     await Promise.all([server.connect(st), client.connect(ct)]);
     try {
       const bootTools = (await client.listTools()).tools.map(t => t.name);
-      expect(bootTools.length).toBeLessThanOrEqual(15);
+      expect(bootTools.length).toBeLessThanOrEqual(16);
       expect(bootTools).toEqual(expect.arrayContaining([
         'accounts_list', 'report', 'capabilities_list',
         'campaigns_list', 'campaign_set_status', 'campaign_set_budget',
-        'ad_groups_list', 'ad_group_set_status', 'ads_list', 'ad_set_status',
+        'ad_groups_list', 'ad_group_set_status', 'ad_group_set_budget', 'ads_list', 'ad_set_status',
         'toolsets_list', 'toolset_enable', 'toolset_disable',
       ]));
       expect(bootTools).not.toContain('meta_create_lookalike_audience');

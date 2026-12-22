@@ -72,9 +72,11 @@ it('gives every change and decision aid a card, leaves lookups without one, and 
           ? { provider: 'meta', account_id: '1234567890', campaign_id: '123', daily_budget: 25 }
           : source.name === 'ad_group_set_status'
             ? { provider: 'meta', account_id: '1234567890', ad_group_id: '123', status: 'paused' }
-            : source.name === 'ad_set_status'
-              ? { provider: 'meta', account_id: '1234567890', ad_id: '123', status: 'paused' }
-              : { account_id: 'example', name: 'Example', status: 'PAUSED', arbitrary_setting: { enabled: false } };
+            : source.name === 'ad_group_set_budget'
+              ? { provider: 'meta', account_id: '1234567890', ad_group_id: '123', daily_budget: 25 }
+              : source.name === 'ad_set_status'
+                ? { provider: 'meta', account_id: '1234567890', ad_id: '123', status: 'paused' }
+                : { account_id: 'example', name: 'Example', status: 'PAUSED', arbitrary_setting: { enabled: false } };
       const media = { scopeId: 'example', get: async () => undefined, previewWrite: async () => planned, applyWrite: async () => ({ applied: true, resourceIds: [] }) } as unknown as NonNullable<typeof base.ctx.media>;
       const preview = await source.handler(args as never, { ...base.ctx, engine, media });
       const applied = await source.handler({ ...args, pending_operation_id: 'pending' } as never, { ...base.ctx, engine, media });

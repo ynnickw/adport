@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { creativeSchema, type Creative } from '../creatives.js';
 import { AdportError } from '../errors.js';
 import type { AdProvider, WriteOperation } from '../provider.js';
 import {
@@ -48,6 +49,7 @@ const adsOutput = z.object({
   provider: z.string(),
   account_id: id,
   ads: z.array(adItem),
+  creatives: z.array(creativeSchema).optional(),
   truncated: z.boolean(),
 });
 const record = z.record(z.string(), z.unknown());
@@ -106,17 +108,25 @@ function adGroupRead(provider: AdGroupProvider, accountId: string, limit: number
   return { account_id: accountId, ...(campaignId ? { campaign_id: campaignId } : {}) };
 }
 
-function adRead(provider: AdEntityProvider, accountId: string, limit: number, campaignId?: string, adGroupId?: string) {
+function adRead(provider: AdEntityProvider, accountId: string, limit: number, campaignId?: string, adGroupId?: string, includeCreatives = false) {
   if (provider === 'google') {
+    if (campaignId && !numericId.test(campaignId)) {
+      throw new AdportError('INVALID_INPUT', 'Google campaign_id must be a positive integer string.');
+    }
+    if (adGroupId && !numericId.test(adGroupId)) {
+      throw new AdportError('INVALID_INPUT', 'Google ad_group_id must be a positive integer string.');
+    }
+    if (includeCreatives) {
+      return {
+        account_id: accountId,
+        ...(campaignId ? { campaign_id: campaignId } : {}),
+        ...(adGroupId ? { ad_group_id: adGroupId } : {}),
+        limit: Math.min(limit, 200),
+      };
+    }
     const where: string[] = [];
-    if (campaignId) {
-      if (!numericId.test(campaignId)) throw new AdportError('INVALID_INPUT', 'Google campaign_id must be a positive integer string.');
-      where.push(`campaign.id = ${campaignId}`);
-    }
-    if (adGroupId) {
-      if (!numericId.test(adGroupId)) throw new AdportError('INVALID_INPUT', 'Google ad_group_id must be a positive integer string.');
-      where.push(`ad_group.id = ${adGroupId}`);
-    }
+    if (campaignId) where.push(`campaign.id = ${campaignId}`);
+    if (adGroupId) where.push(`ad_group.id = ${adGroupId}`);
     return {
       customer_id: accountId,
       resource: 'ad_group_ad',
@@ -146,14 +156,14 @@ function adRead(provider: AdEntityProvider, accountId: string, limit: number, ca
     return { account_id: accountId, campaign_id: campaignId, ad_group_id: adGroupId, limit: Math.min(limit + 1, 200) };
   }
   if (provider === 'reddit') return {
-    account_id: accountId, include_post_details: false, page_size: Math.min(limit + 1, 100),
+    account_id: accountId, include_post_details: includeCreatives, page_size: Math.min(limit + 1, 50),
     ...(campaignId ? { campaign_ids: [campaignId] } : {}),
     ...(adGroupId ? { ad_group_ids: [adGroupId] } : {}),
   };
   if (provider === 'snapchat') return { account_id: accountId, limit: Math.min(limit + 1, 1000), ...(adGroupId ? { ad_squad_id: adGroupId } : {}) };
   if (provider === 'spotify') return { account_id: accountId, limit: Math.min(limit + 1, 100), offset: 0, ...(adGroupId ? { ad_set_ids: [adGroupId] } : {}) };
   if (provider === 'pinterest') return {
-    account_id: accountId, include_pin_details: false, page_size: Math.min(limit + 1, 250),
+    account_id: accountId, include_pin_details: includeCreatives, page_size: Math.min(limit + 1, includeCreatives ? 50 : 250),
     ...(campaignId ? { campaign_ids: [campaignId] } : {}),
     ...(adGroupId ? { ad_group_ids: [adGroupId] } : {}),
   };
@@ -213,7 +223,7 @@ function nativeEntityStatusProvider(registry: ToolRegistry, provider: AdProvider
 // so "whole units x 100" would set a budget 100x too high.
 const META_OFFSET_ONE_CURRENCIES = new Set(['CLP', 'COP', 'CRC', 'HUF', 'IDR', 'ISK', 'JPY', 'KRW', 'PYG', 'TWD', 'VND']);
 
-async function assertCentCurrency(provider: AdProvider, accountId: string): Promise<void> {
+async function assertCentCurrency(provider: AdProvider, accountId: string, fallbackTool: 'meta_set_budget' | 'meta_set_lifetime_budget' = 'meta_set_budget'): Promise<void> {
   const normalized = accountId.replace(/^act_/, '');
   const account = (await provider.listAccounts()).find(entry => entry.id.replace(/^act_/, '') === normalized);
   const currency = account?.currency?.toUpperCase();
@@ -222,9 +232,10 @@ async function assertCentCurrency(provider: AdProvider, accountId: string): Prom
     decimals = currency ? new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits : undefined;
   } catch { decimals = undefined; }
   if (!currency || decimals !== 2 || META_OFFSET_ONE_CURRENCIES.has(currency)) {
-    throw new AdportError('INVALID_INPUT', `campaign_set_budget cannot convert Meta budgets for account ${accountId}`
+    const field = fallbackTool === 'meta_set_lifetime_budget' ? 'lifetime_budget_cents' : 'daily_budget_cents';
+    throw new AdportError('INVALID_INPUT', `Shared budget tools cannot convert Meta budgets for account ${accountId}`
       + (currency ? ` (currency ${currency})` : ' (currency unknown)')
-      + '. Use meta_set_budget with daily_budget_cents in the currency\'s minimum unit.');
+      + `. Use ${fallbackTool} with ${field} in the currency's minimum unit.`);
   }
 }
 
@@ -247,7 +258,7 @@ function nativeStatusProvider(registry: ToolRegistry, provider: AdProvider, sour
   return nativeDelegatedProvider(provider, action.tool, payload);
 }
 
-function convertBudgetAmount(amount: number, unit: 'whole' | 'cents' | 'micros', source: CampaignProvider,
+function convertBudgetAmount(amount: number, unit: 'whole' | 'cents' | 'micros', source: string,
   fieldName: 'daily_budget' | 'total_budget'): number {
   if (unit === 'whole') return amount;
   if (unit === 'cents') {
@@ -278,20 +289,19 @@ function nativeBudgetProvider(registry: ToolRegistry, provider: AdProvider, sour
     throw new AdportError('INVALID_INPUT', 'Provide exactly one of daily_budget or total_budget.');
   }
   const extra = hasTotal ? budget.totalExtra : budget.extra;
-  if (hasTotal && !extra) {
-    throw new AdportError('INVALID_INPUT', source === 'meta'
-      ? 'Use meta_set_lifetime_budget to update Meta lifetime campaign budgets.'
-      : `Total/lifetime campaign budgets are unavailable via campaign_set_budget for ${source}; provide daily_budget instead.`);
+  if (hasTotal && !extra && !budget.totalTool) {
+    throw new AdportError('INVALID_INPUT', `Total/lifetime campaign budgets are unavailable via campaign_set_budget for ${source}; provide daily_budget instead.`);
   }
   const amount = hasTotal ? input.total_budget! : input.daily_budget!;
   const fieldName = hasTotal ? 'total_budget' : 'daily_budget';
-  const toolName = source + '_set_budget';
+  const toolName = hasTotal && budget.totalTool ? budget.totalTool : source + '_set_budget';
+  const amountField = hasTotal && budget.totalAmountField ? budget.totalAmountField : budget.amountField;
   const definition = registry.get(toolName);
   const converted = convertBudgetAmount(amount, budget.unit, source, fieldName);
   const nativeInput = definition.input.safeParse({
     account_id: accountId,
     [budget.idField]: campaignId,
-    [budget.amountField]: converted,
+    [amountField]: converted,
     ...extra,
   });
   if (!nativeInput.success || nativeInput.data.account_id !== accountId || definition.namespace !== source || definition.annotations.readOnly !== false) {
@@ -299,8 +309,46 @@ function nativeBudgetProvider(registry: ToolRegistry, provider: AdProvider, sour
     throw new AdportError('INVALID_INPUT', `Invalid campaign budget input for ${source}.${reason}`);
   }
   const { account_id: _accountId, pending_operation_id: _pending, ...payload } = nativeInput.data;
+  const fallbackTool = toolName === 'meta_set_lifetime_budget' ? 'meta_set_lifetime_budget' : 'meta_set_budget';
   return nativeDelegatedProvider(provider, toolName, payload,
-    budget.unit === 'cents' ? () => assertCentCurrency(provider, accountId) : undefined);
+    budget.unit === 'cents' ? () => assertCentCurrency(provider, accountId, fallbackTool) : undefined);
+}
+
+function nativeAdGroupBudgetProvider(registry: ToolRegistry, provider: AdProvider, source: AdGroupProvider,
+  accountId: string, adGroupId: string, input: { daily_budget?: number; total_budget?: number }): AdProvider {
+  const budget = adGroupMapping(source).budget;
+  if (!budget) {
+    throw new AdportError('INVALID_INPUT', `Shared ad-group budget updates are unavailable for ${source}.`);
+  }
+  const hasDaily = input.daily_budget !== undefined;
+  const hasTotal = input.total_budget !== undefined;
+  if (hasDaily === hasTotal) {
+    throw new AdportError('INVALID_INPUT', 'Provide exactly one of daily_budget or total_budget.');
+  }
+  const extra = hasTotal ? budget.totalExtra : budget.extra;
+  if (hasTotal && !extra && !budget.totalTool && !budget.preservesType) {
+    throw new AdportError('INVALID_INPUT', `Total/lifetime ad-group budgets are unavailable via ad_group_set_budget for ${source}; provide daily_budget instead.`);
+  }
+  const amount = hasTotal ? input.total_budget! : input.daily_budget!;
+  const fieldName = hasTotal ? 'total_budget' : 'daily_budget';
+  const toolName = hasTotal && budget.totalTool ? budget.totalTool : budget.tool;
+  const amountField = hasTotal && budget.totalAmountField ? budget.totalAmountField : budget.amountField;
+  const definition = registry.get(toolName);
+  const converted = convertBudgetAmount(amount, budget.unit, source, fieldName);
+  const nativeInput = definition.input.safeParse({
+    account_id: accountId,
+    [budget.idField]: adGroupId,
+    [amountField]: converted,
+    ...extra,
+  });
+  if (!nativeInput.success || nativeInput.data.account_id !== accountId || definition.namespace !== source || definition.annotations.readOnly !== false) {
+    const reason = nativeInput.success ? '' : ` ${nativeInput.error.issues[0]?.message ?? ''}`;
+    throw new AdportError('INVALID_INPUT', `Invalid ad-group budget input for ${source}.${reason}`);
+  }
+  const { account_id: _accountId, pending_operation_id: _pending, ...payload } = nativeInput.data;
+  const fallbackTool = toolName === 'meta_set_lifetime_budget' ? 'meta_set_lifetime_budget' : 'meta_set_budget';
+  return nativeDelegatedProvider(provider, toolName, payload,
+    budget.unit === 'cents' ? () => assertCentCurrency(provider, accountId, fallbackTool) : undefined);
 }
 
 export function campaignTools(registry: ToolRegistry, sources: readonly CampaignProvider[],
@@ -346,7 +394,7 @@ export function campaignTools(registry: ToolRegistry, sources: readonly Campaign
   })];
   if (writeSources.length) tools.push(guardedWriteTool({
     name: 'campaign_set_status', namespace: 'campaigns', sourceProviders: writeSources, catalog,
-    description: 'Pause or activate one campaign. For LinkedIn activation, use linkedin_set_campaign_status with advertiser consent.',
+    description: 'Pause or activate one campaign.',
     provider: 'campaigns', kind: 'update', openWorld: true,
     payload: z.strictObject({
       provider: z.enum(writeSources),
@@ -361,14 +409,14 @@ export function campaignTools(registry: ToolRegistry, sources: readonly Campaign
   }));
   if (budgetSources.length) tools.push(guardedWriteTool({
     name: 'campaign_set_budget', namespace: 'campaigns', sourceProviders: budgetSources, catalog,
-    description: 'Update a campaign’s daily budget (or total_budget on Gravity, LinkedIn, OpenAI, Reddit, Snapchat, X) in whole account currency units. For Meta ad-set or lifetime budgets and Spotify ad-set budgets, use the provider tool.',
+    description: 'Update a campaign’s daily or total/lifetime budget in whole account currency units. Some providers support daily budgets only.',
     provider: 'campaigns', kind: 'update', openWorld: true,
     payload: z.strictObject({
       provider: z.enum(budgetSources),
       account_id: id,
       campaign_id: id,
       daily_budget: z.number().positive().finite().optional().describe('Daily budget in whole account currency units (e.g. 50 for 50.00). Provide either daily_budget or total_budget.'),
-      total_budget: z.number().positive().finite().optional().describe('Total/lifetime budget in whole account currency units (Gravity, LinkedIn, OpenAI, Reddit, Snapchat, X). Provide either daily_budget or total_budget.'),
+      total_budget: z.number().positive().finite().optional().describe('Total/lifetime budget in whole account currency units (where supported by the provider). Provide either daily_budget or total_budget.'),
     }),
     contextTarget(ctx, input) {
       return { accountId: input.account_id, provider: nativeBudgetProvider(registry, ctx.providers.get(input.provider),
@@ -379,15 +427,16 @@ export function campaignTools(registry: ToolRegistry, sources: readonly Campaign
 }
 
 export function adGroupTools(registry: ToolRegistry, sources: readonly AdGroupProvider[],
-  writeSources: readonly AdGroupProvider[]): AnyToolDefinition[] {
+  writeSources: readonly AdGroupProvider[],
+  budgetSources: readonly AdGroupProvider[] = writeSources.filter(id => Boolean(adGroupMapping(id).budget))): AnyToolDefinition[] {
   const tools: AnyToolDefinition[] = [];
   if (sources.length) tools.push(defineTool({
     name: 'ad_groups_list', namespace: 'campaigns', sourceProviders: sources, catalog,
-    description: 'List ad groups, ad sets, ad squads or X line items (ID, name, status, campaign ID) for one provider and ad account. Microsoft requires campaign_id.',
+    description: 'List ad groups, ad sets, ad squads or line items (ID, name, status, campaign ID) for one provider and ad account. Some providers require campaign_id.',
     input: z.strictObject({
       provider: z.enum(sources),
       account_id: id,
-      campaign_id: id.optional().describe('Filter to one campaign (required for Microsoft).'),
+      campaign_id: id.optional().describe('Filter to one campaign (required by providers that scope ad groups by campaign).'),
       limit: z.number().int().min(1).max(500).default(100),
     }),
     output: adGroupsOutput,
@@ -437,13 +486,13 @@ export function adGroupTools(registry: ToolRegistry, sources: readonly AdGroupPr
   }));
   if (writeSources.length) tools.push(guardedWriteTool({
     name: 'ad_group_set_status', namespace: 'campaigns', sourceProviders: writeSources, catalog,
-    description: 'Pause or activate one ad group, ad set, ad squad or X line item. Microsoft requires campaign_id.',
+    description: 'Pause or activate one ad group, ad set, ad squad or line item. Some providers require campaign_id.',
     provider: 'campaigns', kind: 'update', openWorld: true,
     payload: z.strictObject({
       provider: z.enum(writeSources),
       account_id: id,
       ad_group_id: id,
-      campaign_id: id.optional().describe('Parent campaign ID (required for Microsoft).'),
+      campaign_id: id.optional().describe('Parent campaign ID (required by providers that scope ad-group updates by campaign).'),
       status: z.enum(['paused', 'active']),
     }),
     contextTarget(ctx, input) {
@@ -458,6 +507,22 @@ export function adGroupTools(registry: ToolRegistry, sources: readonly AdGroupPr
       };
     },
   }));
+  if (budgetSources.length) tools.push(guardedWriteTool({
+    name: 'ad_group_set_budget', namespace: 'campaigns', sourceProviders: budgetSources, catalog,
+    description: 'Update an ad group, ad set, ad squad or line item budget in whole account currency units. Provide either daily_budget or total_budget; providers that preserve the existing budget schedule apply the amount to the configured schedule.',
+    provider: 'campaigns', kind: 'update', openWorld: true,
+    payload: z.strictObject({
+      provider: z.enum(budgetSources),
+      account_id: id,
+      ad_group_id: id,
+      daily_budget: z.number().positive().finite().optional().describe('Daily budget in whole account currency units (e.g. 25 for 25.00). Provide either daily_budget or total_budget.'),
+      total_budget: z.number().positive().finite().optional().describe('Total/lifetime budget in whole account currency units (where supported by the provider). Provide either daily_budget or total_budget.'),
+    }),
+    contextTarget(ctx, input) {
+      return { accountId: input.account_id, provider: nativeAdGroupBudgetProvider(registry, ctx.providers.get(input.provider),
+        input.provider, input.account_id, input.ad_group_id, input) };
+    },
+  }));
   return tools;
 }
 
@@ -466,29 +531,35 @@ export function adTools(registry: ToolRegistry, sources: readonly AdEntityProvid
   const tools: AnyToolDefinition[] = [];
   if (sources.length) tools.push(defineTool({
     name: 'ads_list', namespace: 'campaigns', sourceProviders: sources, catalog,
-    description: 'List ad IDs, names, configured status and parent IDs for one provider and ad account. A truncated result may omit ads. Some providers require campaign_id or ad_group_id.',
+    description: 'List ad IDs, names, configured status and parent IDs for one provider and ad account. Set include_creatives=true to include creative copy, landing URLs and media preview URLs where supported. A truncated result may omit ads. Some providers require campaign_id or ad_group_id.',
     input: z.strictObject({
       provider: z.enum(sources),
       account_id: id,
       campaign_id: id.optional().describe('Filter to one campaign (required by providers that scope ads by campaign).'),
       ad_group_id: id.optional().describe('Filter to one ad group or ad set (required by providers that scope ads by ad group).'),
+      include_creatives: z.boolean().default(false).describe('Include creative copy, landing URLs and media preview URLs when supported by the provider.'),
       limit: z.number().int().min(1).max(500).default(100),
     }),
     output: adsOutput,
     presentation: 'records',
     annotations: { readOnly: true, openWorld: true },
-    async handler({ provider, account_id, campaign_id, ad_group_id, limit }, ctx) {
+    async handler({ provider, account_id, campaign_id, ad_group_id, include_creatives, limit }, ctx) {
       ctx.providers.get(provider);
       const mapping = adMapping(provider);
-      const tool = registry.get(mapping.list);
+      const useCreativeTool = Boolean(include_creatives && mapping.creativeTool);
+      const targetToolName = useCreativeTool ? mapping.creativeTool! : mapping.list;
+      const tool = registry.get(targetToolName);
       if (tool.namespace !== provider || !tool.annotations.readOnly) {
         throw new AdportError('INVALID_INPUT', 'Ad listing is unavailable on this provider connection.');
       }
-      const result = await registry.call(tool.name, adRead(provider, account_id, limit, campaign_id, ad_group_id), ctx);
+      const result = await registry.call(tool.name, adRead(provider, account_id, limit, campaign_id, ad_group_id, include_creatives), ctx);
       const resultRecord = record.safeParse(result).data;
-      const data = rows.safeParse(mapping.collection ? resultRecord?.[mapping.collection] : result);
+      const collection = useCreativeTool ? 'creatives' : mapping.collection;
+      const data = rows.safeParse(collection ? resultRecord?.[collection] : result);
       if (!data.success) throw new AdportError('PROVIDER_ERROR', 'The provider returned an invalid ad list.');
-      const [idField, nameField, statusField, campaignField, adGroupField] = mapping.fields ?? ['id', 'name', 'status', 'campaign_id', 'ad_group_id'];
+      const [idField, nameField, statusField, campaignField, adGroupField] = useCreativeTool
+        ? (['id', 'name', 'status', 'campaign_id', 'ad_group_id'] as const)
+        : (mapping.fields ?? ['id', 'name', 'status', 'campaign_id', 'ad_group_id']);
       let filtered = data.data;
       if (campaign_id && ['tiktok', 'snapchat', 'spotify', 'openai', 'gravity'].includes(provider)) {
         filtered = filtered.filter(row => {
@@ -496,8 +567,9 @@ export function adTools(registry: ToolRegistry, sources: readonly AdEntityProvid
           return cid === null || cid === campaign_id;
         });
       }
-      const ads = filtered.slice(0, limit).map(row => {
-        if (provider === 'google') {
+      const sliced = filtered.slice(0, limit);
+      const ads = sliced.map(row => {
+        if (provider === 'google' && !useCreativeTool) {
           const groupAd = record.safeParse(row.adGroupAd ?? row.ad_group_ad).data;
           const ad = record.safeParse(groupAd?.ad).data;
           const camp = record.safeParse(row.campaign).data;
@@ -523,19 +595,34 @@ export function adTools(registry: ToolRegistry, sources: readonly AdEntityProvid
           ad_group_id: (adGroupField ? parseOptionalId(row[adGroupField]) : null) ?? ad_group_id ?? null,
         };
       });
+      let creatives: Creative[] | undefined;
+      if (include_creatives) {
+        if (mapping.creativeCard) {
+          const rawCreatives = z.array(creativeSchema).safeParse(resultRecord?.creatives);
+          if (!rawCreatives.success) throw new AdportError('PROVIDER_ERROR', 'The provider returned invalid creative details.');
+          const keptIds = new Set(ads.map(entry => entry.id));
+          creatives = rawCreatives.data.filter(entry => keptIds.has(entry.id)).slice(0, limit);
+        } else {
+          creatives = [];
+        }
+      }
       const providerTruncated = resultRecord?.truncated === true;
-      return { provider, account_id, ads, truncated: providerTruncated || filtered.length > limit };
+      return {
+        provider, account_id, ads,
+        ...(creatives !== undefined ? { creatives } : {}),
+        truncated: providerTruncated || filtered.length > limit,
+      };
     },
   }));
   if (writeSources.length) tools.push(guardedWriteTool({
     name: 'ad_set_status', namespace: 'campaigns', sourceProviders: writeSources, catalog,
-    description: 'Pause or activate one ad. Google requires ad_group_id. For Microsoft ads (which require ad_type), use microsoft_set_ad_status.',
+    description: 'Pause or activate one ad. Some providers require ad_group_id.',
     provider: 'campaigns', kind: 'update', openWorld: true,
     payload: z.strictObject({
       provider: z.enum(writeSources),
       account_id: id,
       ad_id: id,
-      ad_group_id: id.optional().describe('Parent ad group ID (required for Google).'),
+      ad_group_id: id.optional().describe('Parent ad group ID (required by providers that scope ad updates by ad group).'),
       status: z.enum(['paused', 'active']),
     }),
     contextTarget(ctx, input) {

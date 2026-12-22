@@ -288,6 +288,7 @@ const DYNAMIC_BOOT_TOOLS = new Set([
   'campaign_set_budget',
   'ad_groups_list',
   'ad_group_set_status',
+  'ad_group_set_budget',
   'ads_list',
   'ad_set_status',
 ]);

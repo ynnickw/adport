@@ -83,9 +83,11 @@ describe('catalog runtime boundaries', () => {
     expect(classifyTool('google_negative_keyword_lists', 'google').exposure).toBe('specialist');
     expect(classifyTool('meta_set_ad_set_status', 'meta').exposure).toBe('specialist');
     expect(classifyTool('meta_set_ad_status', 'meta').exposure).toBe('specialist');
-    // meta_set_budget also owns ad-set budgets, so it stays in Standard beside campaign_set_budget.
-    expect(classifyTool('meta_set_budget', 'meta').exposure).toBe('standard');
-    expect(classifyTool('spotify_set_budget', 'spotify').exposure).toBe('standard');
+    // Ad-group/ad-set budgets and ad listings are unified in Standard via ad_group_set_budget and ads_list.
+    expect(classifyTool('meta_set_budget', 'meta').exposure).toBe('specialist');
+    expect(classifyTool('meta_set_lifetime_budget', 'meta').exposure).toBe('specialist');
+    expect(classifyTool('meta_list_ads', 'meta').exposure).toBe('specialist');
+    expect(classifyTool('spotify_set_budget', 'spotify').exposure).toBe('specialist');
 
     // Reporting stays lean (core + reporting + campaigns_list), excluding specialist reads unless requested.
     expect(toolInSelection(byName.get('meta_insights')!, { profile: 'reporting', providers: null })).toBe(true);

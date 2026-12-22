@@ -214,9 +214,10 @@ it('rejects sub-cent precision on cent/whole-cent providers and binds budget app
   await expect(context.registry.call('campaign_set_budget', approved, context.ctx)).resolves.toMatchObject({ status: 'applied' });
   expect(apply).toHaveBeenCalledTimes(1);
 
-  // Spotify budgets live on ad sets and remain on spotify_set_budget in Standard.
+  // Spotify budgets live on ad sets and are unified under ad_group_set_budget in Standard and Full.
   const spotifyStandard = selectRuntimeCatalog(context, { profile: 'standard', providers: ['spotify'] });
-  expect(spotifyStandard.registry.list().map(t => t.name)).toContain('spotify_set_budget');
+  expect(spotifyStandard.registry.list().map(t => t.name)).toContain('ad_group_set_budget');
+  expect(spotifyStandard.registry.list().map(t => t.name)).not.toContain('spotify_set_budget');
   expect(spotifyStandard.registry.list().map(t => t.name)).not.toContain('campaign_set_budget');
 });
 
@@ -265,9 +266,17 @@ it('validates daily_budget vs total_budget exclusivity, rejects unsupported tota
       provider, account_id: '1234567890', campaign_id: '1234', total_budget: 50,
     }, context.ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT', message: expect.stringContaining('daily_budget') });
   }
+  const meta = context.ctx.providers.get('meta');
+  vi.spyOn(meta, 'listAccounts').mockResolvedValue([{ provider: 'meta', id: '1234567890', name: 'USD', currency: 'USD' }]);
+  const metaCall = vi.spyOn(meta, 'previewWrite').mockResolvedValue(preview);
   await expect(context.registry.call('campaign_set_budget', {
     provider: 'meta', account_id: '1234567890', campaign_id: '1234', total_budget: 50,
-  }, context.ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT', message: expect.stringContaining('meta_set_lifetime_budget') });
+  }, context.ctx)).resolves.toMatchObject({ status: 'pending_validation' });
+  expect(metaCall).toHaveBeenLastCalledWith(expect.objectContaining({
+    tool: 'meta_set_lifetime_budget',
+    accountId: '1234567890',
+    payload: { object_id: '1234', lifetime_budget_cents: 5000 },
+  }), expect.any(Object));
 
   const args = { provider: 'reddit', account_id: '1234567890', campaign_id: '1234', total_budget: 50 };
   const result = await context.registry.call('campaign_set_budget', args, context.ctx) as { pending_operation_id: string };
@@ -279,16 +288,19 @@ it('validates daily_budget vs total_budget exclusivity, rejects unsupported tota
     .resolves.toMatchObject({ status: 'applied' });
   expect(apply).toHaveBeenCalledTimes(1);
 
-  // Full profile excludes duplicate native status/budget writes while delegating shared calls cleanly.
+  // Full profile excludes duplicate native status/budget writes while keeping Meta minor-unit tools for zero-decimal currencies.
   const full = selectRuntimeCatalog(context, { profile: 'full', providers: null });
   const fullNames = full.registry.list().map(t => t.name);
   expect(fullNames).toEqual(expect.arrayContaining([
-    'campaigns_list', 'campaign_set_status', 'campaign_set_budget',
+    'campaigns_list', 'campaign_set_status', 'campaign_set_budget', 'ad_group_set_budget',
     'meta_list_campaigns', 'meta_set_budget', 'meta_set_lifetime_budget',
-    'linkedin_set_campaign_status', 'spotify_set_budget',
+    'linkedin_set_campaign_status',
   ]));
   expect(fullNames).not.toContain('google_set_budget');
   expect(fullNames).not.toContain('meta_set_campaign_status');
+  expect(fullNames).not.toContain('spotify_set_budget');
+  expect(fullNames).not.toContain('tiktok_set_ad_group_budget');
+  expect(fullNames).not.toContain('x_set_line_item_budget');
   await expect(full.registry.call('campaign_set_budget', {
     provider: 'reddit', account_id: '1234567890', campaign_id: '1234', total_budget: 75,
   }, full.ctx)).resolves.toMatchObject({ status: 'pending_validation' });
@@ -324,7 +336,69 @@ it('refuses Meta shared budgets when the account currency has no cent minor unit
   }
   expect(call).not.toHaveBeenCalled();
   const standard = selectRuntimeCatalog(context, { profile: 'standard', providers: ['meta'] });
-  expect(standard.registry.list().map(t => t.name)).toEqual(expect.arrayContaining(['campaign_set_budget', 'meta_set_budget']));
+  const standardNames = standard.registry.list().map(t => t.name);
+  expect(standardNames).toEqual(expect.arrayContaining(['campaign_set_budget', 'ad_group_set_budget', 'ads_list']));
+  expect(standardNames).not.toContain('meta_set_budget');
+  expect(standardNames).not.toContain('meta_set_lifetime_budget');
+  expect(standardNames).not.toContain('meta_list_ads');
+  const full = selectRuntimeCatalog(context, { profile: 'full', providers: ['meta'] });
+  expect(full.registry.list().map(t => t.name)).toEqual(expect.arrayContaining(['campaign_set_budget', 'ad_group_set_budget', 'meta_set_budget', 'meta_set_lifetime_budget', 'meta_list_ads']));
+});
+
+const adGroupBudgetCases = [
+  ['meta', 'meta_set_budget', 'object_id', 'daily_budget_cents', 2550, {}, { daily_budget: 25.5 }],
+  ['meta', 'meta_set_lifetime_budget', 'object_id', 'lifetime_budget_cents', 50000, {}, { total_budget: 500 }],
+  ['pinterest', 'pinterest_set_ad_group_budget', 'ad_group_id', 'budget_micros', 30_000_000, {}, { daily_budget: 30 }],
+  ['reddit', 'reddit_set_ad_group_budget', 'ad_group_id', 'budget_micros', 40_000_000, {}, { total_budget: 40 }],
+  ['snapchat', 'snapchat_set_adsquad_budget', 'ad_squad_id', 'budget_micros', 20_000_000, {}, { daily_budget: 20 }],
+  ['spotify', 'spotify_set_budget', 'ad_set_id', 'budget_micros', 15_000_000, {}, { total_budget: 15 }],
+  ['tiktok', 'tiktok_set_ad_group_budget', 'ad_group_id', 'budget', 50, {}, { daily_budget: 50 }],
+  ['x', 'x_set_line_item_budget', 'line_item_id', 'budget_micros', 12_000_000, { budget_type: 'DAILY' }, { daily_budget: 12 }],
+  ['x', 'x_set_line_item_budget', 'line_item_id', 'budget_micros', 90_000_000, { budget_type: 'TOTAL' }, { total_budget: 90 }],
+] as const;
+
+it.each(adGroupBudgetCases)('translates shared ad_group_set_budget into %s (%s) before preview', async (provider, nativeTool, idField, amountField, converted, extra, budgetInput) => {
+  const context = await runtime();
+  const selected = selectRuntimeCatalog(context, { profile: 'standard', providers: [provider] });
+  const names = selected.registry.list().map(t => t.name);
+  expect(names).toContain('ad_group_set_budget');
+  expect(names).not.toContain(nativeTool);
+  const adapter = context.ctx.providers.get(provider);
+  if (provider === 'meta') {
+    vi.spyOn(adapter, 'listAccounts').mockResolvedValue([{ provider: 'meta', id: '1234567890', name: 'USD', currency: 'USD' }]);
+  }
+  const call = vi.spyOn(adapter, 'previewWrite').mockResolvedValue(preview);
+  const apply = vi.spyOn(adapter, 'applyWrite');
+  const id = provider === 'spotify' ? '11111111-1111-4111-8111-111111111111' : '1234567890';
+  await expect(selected.registry.call('ad_group_set_budget', {
+    provider, account_id: id, ad_group_id: id, ...budgetInput,
+  }, selected.ctx)).resolves.toMatchObject({ status: 'pending_validation' });
+  expect(call).toHaveBeenLastCalledWith(expect.objectContaining({
+    tool: nativeTool,
+    accountId: id,
+    payload: { [idField]: id, [amountField]: converted, ...extra },
+  }), expect.any(Object));
+  expect(apply).not.toHaveBeenCalled();
+});
+
+it('binds ad_group_set_budget approvals and enforces Meta cent currency checks', async () => {
+  const context = await runtime();
+  const meta = context.ctx.providers.get('meta');
+  vi.spyOn(meta, 'listAccounts').mockResolvedValue([{ provider: 'meta', id: '1234567890', name: 'EUR', currency: 'EUR' }]);
+  vi.spyOn(meta, 'previewWrite').mockResolvedValue(preview);
+  const apply = vi.spyOn(meta, 'applyWrite').mockResolvedValue({ applied: true, resourceIds: ['55'] });
+  const args = { provider: 'meta', account_id: '1234567890', ad_group_id: '55', total_budget: 250 };
+  const result = await context.registry.call('ad_group_set_budget', args, context.ctx) as { pending_operation_id: string };
+  await expect(context.registry.call('ad_group_set_budget', { ...args, daily_budget: 250, total_budget: undefined, pending_operation_id: result.pending_operation_id }, context.ctx))
+    .rejects.toMatchObject({ code: 'PENDING_MISMATCH' });
+  await expect(context.registry.call('ad_group_set_budget', { ...args, pending_operation_id: result.pending_operation_id }, context.ctx))
+    .resolves.toMatchObject({ status: 'applied' });
+  expect(apply).toHaveBeenCalledTimes(1);
+
+  vi.spyOn(meta, 'listAccounts').mockResolvedValue([{ provider: 'meta', id: '1234567890', name: 'JPY', currency: 'JPY' }]);
+  await expect(context.registry.call('ad_group_set_budget', {
+    provider: 'meta', account_id: '1234567890', ad_group_id: '55', total_budget: 5000,
+  }, context.ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT', message: expect.stringContaining('meta_set_lifetime_budget') });
 });
 
 const adGroupStatusCases = [
@@ -510,6 +584,54 @@ it('compacts read outputSchemas in compact mode while keeping runtime responses 
     const res = await compactClient.callTool({ name: 'ads_list', arguments: { provider: 'meta', account_id: '123' } });
     expect(res.isError).not.toBe(true);
     expect(res.structuredContent).toMatchObject({ ads: [{ id: 'ad1', name: 'Promo' }] });
+    expect(res.structuredContent).not.toHaveProperty('creatives');
+
+    // include_creatives=true returns creative copy, media, and landing URLs from ads_list in Standard.
+    const withCreatives = await compactClient.callTool({ name: 'ads_list', arguments: { provider: 'meta', account_id: '123', include_creatives: true } });
+    expect(withCreatives.isError).not.toBe(true);
+    expect(withCreatives.structuredContent).toMatchObject({
+      ads: [{ id: 'ad1', name: 'Promo' }],
+      creatives: [{ id: 'ad1', provider: 'meta', account_id: '123', name: 'Promo', type: 'IMAGE' }],
+    });
+
+    // Google include_creatives=true delegates to google_ads instead of google_gaql.
+    const google = context.ctx.providers.get('google') as AdProvider & { listAds(i: unknown): Promise<unknown> };
+    const googleAdsSpy = vi.spyOn(google, 'listAds').mockResolvedValue({
+      creatives: [{
+        id: '20', provider: 'google', account_id: '1234567890', name: 'RSA 1', type: 'RESPONSIVE_SEARCH_AD',
+        status: 'ENABLED', campaign_id: '1', ad_group_id: '10',
+        headlines: ['Fast Ads'], descriptions: ['Control your spend'], landing_urls: ['https://adport.dev'],
+        media: [], actions: [],
+      }],
+      truncated: false,
+    });
+    const googleRes = await compactClient.callTool({
+      name: 'ads_list',
+      arguments: { provider: 'google', account_id: '1234567890', campaign_id: '1', ad_group_id: '10', include_creatives: true },
+    });
+    expect(googleRes.isError).not.toBe(true);
+    expect(googleAdsSpy).toHaveBeenCalledWith({ account_id: '1234567890', campaign_id: '1', ad_group_id: '10', limit: 100 });
+    expect(googleRes.structuredContent).toMatchObject({
+      ads: [{ id: '20', name: 'RSA 1', status: 'ENABLED', campaign_id: '1', ad_group_id: '10' }],
+      creatives: [{ id: '20', headlines: ['Fast Ads'], landing_urls: ['https://adport.dev'] }],
+    });
+
+    // Directory compliance: narrowed shared tools must never name excluded providers, and shared writes stay destructiveHint=true.
+    const excludedProviders = /\b(apple|ebay|gravity|linkedin|microsoft|openai|pinterest|reddit|snapchat|spotify|tiktok)\b/i;
+    const sharedTools = new Set([
+      'campaigns_list', 'campaign_set_status', 'campaign_set_budget',
+      'ad_groups_list', 'ad_group_set_status', 'ad_group_set_budget',
+      'ads_list', 'ad_set_status',
+    ]);
+    for (const tool of compactTools) {
+      if (sharedTools.has(tool.name)) {
+        expect(tool.description, tool.name).not.toMatch(excludedProviders);
+        expect(JSON.stringify(tool.inputSchema), tool.name).not.toMatch(excludedProviders);
+        if (tool.annotations?.readOnlyHint === false) {
+          expect(tool.annotations.destructiveHint, tool.name).toBe(true);
+        }
+      }
+    }
   } finally {
     await fullClient.close();
     await compactClient.close();

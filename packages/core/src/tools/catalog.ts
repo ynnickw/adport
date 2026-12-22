@@ -57,18 +57,17 @@ const STANDARD_TOOLS = new Set([
   'google_set_bidding_strategy', 'google_create_ad_group', 'google_add_keywords',
   'google_set_keyword_status', 'google_remove_keywords', 'google_create_responsive_search_ad',
   'google_add_campaign_negative_keywords',
-  'meta_get_campaign', 'meta_insights', 'meta_list_ads',
+  'meta_get_campaign', 'meta_insights',
   'meta_list_pages', 'meta_advertisable_applications', 'meta_create_campaign', 'meta_create_ad_set', 'meta_create_ad', 'meta_create_link_creative',
   'meta_list_creatives', 'meta_list_images', 'meta_list_videos', 'meta_upload_image', 'meta_upload_video',
-  'meta_set_budget',
-  'meta_set_lifetime_budget', 'meta_set_ad_set_bidding', 'meta_update_ad', 'meta_update_targeting', 'meta_search_targeting',
-  'apple_keywords', 'apple_negative_keywords', 'apple_ads', 'apple_creatives',
+  'meta_set_ad_set_bidding', 'meta_update_ad', 'meta_update_targeting', 'meta_search_targeting',
+  'apple_keywords', 'apple_negative_keywords', 'apple_creatives',
   'apple_product_pages', 'apple_create_campaign', 'apple_create_ad_group', 'apple_create_keywords',
   'apple_create_negative_keywords', 'apple_create_creative', 'apple_create_ad',
   'apple_set_bid', 'apple_set_campaign_schedule',
 ]);
 
-const COMMON_OPERATIONS = /^(?:list_campaigns|get_campaign|campaigns|report|insights|list_ad_sets|get_ad_set|list_ad_groups|ad_groups|list_ads|get_ad|list_creatives|get_creative|list_images|list_videos|list_funding_instruments|list_campaign_groups|create_campaign|create_campaign_draft|create_ad_set|create_ad_set_draft|create_ad_group|create_ad|create_ad_draft|create_creative|create_creative_draft|set_campaign_status|set_budget|set_ad_set_budget|set_ad_set_delivery|search_targeting|upload_image|upload_video)$/;
+const COMMON_OPERATIONS = /^(?:list_campaigns|get_campaign|campaigns|report|insights|list_ad_sets|get_ad_set|list_ad_groups|ad_groups|get_ad|list_creatives|get_creative|list_images|list_videos|list_funding_instruments|list_campaign_groups|create_campaign|create_campaign_draft|create_ad_set|create_ad_set_draft|create_ad_group|create_ad|create_ad_draft|create_creative|create_creative_draft|set_campaign_status|set_budget|set_ad_set_delivery|search_targeting|upload_image|upload_video)$/;
 
 const REPORTING_INVENTORY_TOOLS = new Set(['campaigns_list', 'ad_groups_list', 'ads_list']);
 

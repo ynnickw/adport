@@ -108,17 +108,20 @@ it('counts the advertised Standard catalog and keeps the native campaign tools i
   const names = standardResult.tools.map(tool => tool.name);
   expect(names).toEqual(expect.arrayContaining([
     'campaigns_list', 'campaign_set_status', 'campaign_set_budget',
-    'ad_groups_list', 'ad_group_set_status', 'ads_list', 'ad_set_status',
+    'ad_groups_list', 'ad_group_set_status', 'ad_group_set_budget', 'ads_list', 'ad_set_status',
     'google_gaql', 'linkedin_set_campaign_status',
   ]));
   expect(names).not.toContain('meta_list_campaigns');
   expect(names).not.toContain('meta_set_campaign_status');
   expect(names).not.toContain('meta_list_ad_sets');
   expect(names).not.toContain('meta_set_ad_set_status');
+  expect(names).not.toContain('meta_list_ads');
   expect(names).not.toContain('meta_set_ad_status');
+  expect(names).not.toContain('meta_set_budget');
+  expect(names).not.toContain('meta_set_lifetime_budget');
+  expect(names).not.toContain('google_ads');
   expect(names).not.toContain('google_set_ad_group_status');
   expect(names).not.toContain('google_set_ad_status');
-  expect(names).toContain('meta_set_budget');
   expect(names).not.toContain('google_set_budget');
   expect(standardResult.tools.find(tool => tool.name === 'campaign_set_status')?.inputSchema.properties?.provider).toEqual({
     type: 'string', enum: expect.arrayContaining([...providers]),
@@ -128,8 +131,8 @@ it('counts the advertised Standard catalog and keeps the native campaign tools i
   expect(standardResult.tools.find(tool => tool.name === 'campaigns_list')?.annotations)
     .toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: true });
   expect(fullResult.tools.map(tool => tool.name)).toEqual(expect.arrayContaining([
-    'meta_list_campaigns', 'meta_list_ad_sets', 'meta_set_budget', 'linkedin_set_campaign_status',
-    'campaign_set_status', 'campaign_set_budget', 'ad_groups_list', 'ad_group_set_status', 'ads_list', 'ad_set_status',
+    'meta_list_campaigns', 'meta_list_ad_sets', 'meta_list_ads', 'meta_set_budget', 'meta_set_lifetime_budget', 'linkedin_set_campaign_status',
+    'campaign_set_status', 'campaign_set_budget', 'ad_groups_list', 'ad_group_set_status', 'ad_group_set_budget', 'ads_list', 'ad_set_status',
   ]));
   expect(fullResult.tools.map(tool => tool.name)).not.toContain('meta_set_campaign_status');
   expect(fullResult.tools.map(tool => tool.name)).not.toContain('meta_set_ad_set_status');
