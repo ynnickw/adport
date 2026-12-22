@@ -1,5 +1,6 @@
 import 'server-only';
 import { createClient } from '@/lib/supabase/server';
+import { verifiedUser } from '@/lib/auth/saml';
 import { authenticateApiKey, enforceRateLimit, resolveMembership } from '../repository';
 import { authenticateMcpOAuthAccessToken, listMcpProjects } from '../mcp/oauth-repository';
 import { HttpError } from '@/lib/http';
@@ -11,7 +12,7 @@ export const PROJECT_COOKIE = 'adport_project';
 
 export async function sessionPrincipal(requestedOrganizationId?: string): Promise<TenantPrincipal> {
   const supabase = await createClient();
-  const { data, error } = await supabase.auth.getUser();
+  const { data, error } = await verifiedUser(supabase);
   if (error || !data.user) throw new HttpError('Authentication required.', 401);
   const selected = requestedOrganizationId ?? (await cookies()).get(PROJECT_COOKIE)?.value;
   const membership = await resolveMembership(data.user.id, selected).catch(error => {

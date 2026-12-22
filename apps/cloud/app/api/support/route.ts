@@ -4,6 +4,7 @@ import { createFeedbackMessage, notifySupportMessage, setFeedbackNotification } 
 import { db } from '@/lib/db';
 import { apiError, noStoreJson } from '@/lib/http';
 import { createClient } from '@/lib/supabase/server';
+import { verifiedUser } from '@/lib/auth/saml';
 
 const inputSchema = z.object({
   kind: z.enum(['support', 'feedback', 'bug']),
@@ -18,7 +19,7 @@ export async function POST(request: Request) {
     const input = inputSchema.parse(await request.json());
     const principal = await sessionPrincipal();
     const supabase = await createClient();
-    const { data: auth } = await supabase.auth.getUser();
+    const { data: auth } = await verifiedUser(supabase);
     if (!auth.user?.email) throw new Error('Authentication required.');
     const organizationRows = await db()<Array<{ name: string }>>`
       select name from public.organizations where id = ${principal.organizationId} limit 1

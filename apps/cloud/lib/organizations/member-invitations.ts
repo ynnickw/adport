@@ -10,7 +10,7 @@ import { sendMemberInvitationEmail } from './invitation-email';
 import { requireOrganizationAdmin, saveOrganizationMember, validateMemberProjects, type OrganizationRole } from './workspaces';
 
 type Sql = postgres.Sql | postgres.TransactionSql;
-type Recipient = { userId: string; email: string };
+type Recipient = { userId: string; email: string; samlGroup?: string };
 type Target = { scope: InviteProfileScope; targetId: string };
 type InvitationRequest = Target & { actorUserId: string } & (
   { email: string; role: OrganizationRole; projectIds?: string[] } | { promoteUserId: string; role: 'owner' }
@@ -142,12 +142,18 @@ export async function sendMemberInvitation(input: InvitationRequest): Promise<bo
 }
 
 function pendingForRecipient(sql: Sql, token: string, recipient: Recipient) {
-  return sql`token_hash = ${digestState(token)} and recipient_user_id = ${recipient.userId}
+  // A company identity may redeem the emailed token only for its own group.
+  // Promotions remain bound to the exact member UUID.
+  const identity = recipient.samlGroup
+    ? sql`invitation.organization_group_id = ${recipient.samlGroup} and (previous_role is null or recipient_user_id = ${recipient.userId})`
+    : sql`recipient_user_id = ${recipient.userId}`;
+  return sql`token_hash = ${digestState(token)} and ${identity}
     and email = ${recipient.email.trim().toLowerCase()} and sent_at is not null
     and canceled_at is null and accepted_at is null and expires_at > now()`;
 }
 
 export interface InvitationPreview {
+  organizationGroupId: string;
   organizationName: string;
   projectName: string | null;
   projectNames: string[];
@@ -157,7 +163,7 @@ export interface InvitationPreview {
 export async function previewMemberInvitation(token: string, recipient: Recipient): Promise<InvitationPreview | undefined> {
   const sql = db();
   const [invite] = await sql<InvitationPreview[]>`
-    select company.name as organization_name, project.name as project_name, invitation.role,
+    select invitation.organization_group_id, company.name as organization_name, project.name as project_name, invitation.role,
       array(select assigned.name from public.organizations assigned
         where assigned.id = any(invitation.project_ids) and assigned.archived_at is null order by assigned.name) as project_names
     from private.member_invitations invitation
@@ -171,10 +177,10 @@ export async function acceptMemberInvitation(token: string, recipient: Recipient
   return db().begin(async sql => {
     const pending = pendingForRecipient(sql, token, recipient);
     const [target] = await sql<Array<{ organizationGroupId: string }>>`
-      select organization_group_id from private.member_invitations where ${pending}`;
+      select organization_group_id from private.member_invitations invitation where ${pending}`;
     if (!target) throw new HttpError('This invitation is unavailable. Sign in with the invited email or ask the sender for a new link.', 404);
     await sql`select id from public.organization_groups where id = ${target.organizationGroupId} for update`;
-    const [invite] = await sql<Invitation[]>`select * from private.member_invitations where ${pending} for update`;
+    const [invite] = await sql<Invitation[]>`select * from private.member_invitations invitation where ${pending} for update`;
     if (!invite) throw new HttpError('This invitation is no longer available.', 409);
     const scope = await managedScope(sql, invite.invitedBy, { scope: invite.projectId ? 'project' : 'organization', targetId: invite.projectId ?? invite.organizationGroupId });
     requireInviteRole(scope, invite.role);
@@ -192,7 +198,7 @@ export async function acceptMemberInvitation(token: string, recipient: Recipient
       await saveOrganizationMember({ actorUserId: invite.invitedBy, organizationId: invite.organizationGroupId,
         userId: recipient.userId, role: invite.role, projectIds: invite.projectIds, acceptedBy: recipient.userId }, sql);
     }
-    await sql`update private.member_invitations set accepted_at = now() where id = ${invite.id}`;
+    await sql`update private.member_invitations set accepted_at = now(), recipient_user_id = ${recipient.userId} where id = ${invite.id}`;
     return invite.projectId ?? invite.projectIds[0] ?? scope.auditProjectId;
   });
 }

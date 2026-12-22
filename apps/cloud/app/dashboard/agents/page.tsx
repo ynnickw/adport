@@ -7,13 +7,21 @@ import { getAssistantListings } from '@/lib/assistants/assistant-listings.server
 import { AssistantConnections } from './assistant-connections';
 import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
 import { listAssistantGrants } from '@/lib/assistants/assistant-tool-catalog';
+import { withDashboardDeadline } from '../load';
 import { selectProjectAction } from '../projects/actions';
 import { Button } from '@/components/ui/controls';
 
 export const metadata = { title: 'AI assistants' };
 
-export default async function AgentsPage({ searchParams }: { searchParams?: Promise<{ projectId?: string; connection?: string; kind?: string; scope?: string }> } = {}) {
-  const [tenant, query] = await Promise.all([requireDashboardTenant(), searchParams ?? Promise.resolve({} as { projectId?: string; connection?: string; kind?: string; scope?: string })]);
+type AgentQuery = { projectId?: string; connection?: string; kind?: string; scope?: string };
+
+export default async function AgentsPage({ searchParams }: { searchParams?: Promise<AgentQuery> } = {}) {
+  const query = await searchParams ?? {};
+  return withDashboardDeadline(renderAgents(query), '/dashboard/agents', query);
+}
+
+async function renderAgents(query: AgentQuery) {
+  const tenant = await requireDashboardTenant();
   if (query.projectId && query.projectId !== tenant.organizationId) {
     const target = tenant.projects?.find(project => project.id === query.projectId);
     const destination = '/dashboard/agents?' + new URLSearchParams({ ...(query.connection ? { connection: query.connection } : {}), ...(query.kind ? { kind: query.kind } : {}), ...(query.scope ? { scope: query.scope } : {}) }) + '#connected-assistants';

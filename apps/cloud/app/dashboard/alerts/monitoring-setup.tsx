@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import type { AlertSaveInput, ScheduledReportSaveInput } from '@adport/core';
-import { PiBellRinging, PiCalendarDots, PiSparkle } from 'react-icons/pi';
+import { PiBellRinging, PiCalendarDots, PiRobot } from 'react-icons/pi';
 import { Button, Textarea } from '@/components/ui/controls';
 import { CopyButton } from '@/components/ui/copy-button';
 import { Dialog } from '@/components/ui/dialog';
@@ -31,7 +31,7 @@ function setupPrompt(setup: Setup, projectId: string, missing: string[]) {
 
 export function SetupButton({ saving, onClick }: { saving: boolean; onClick: () => void }) {
   return <Button type="button" className="button secondary small monitoring-assistant" disabled={saving} onClick={onClick}>
-    <PiSparkle aria-hidden="true" />Set up with AI
+    <PiRobot aria-hidden="true" />Set up with your agent
   </Button>;
 }
 
@@ -40,13 +40,13 @@ export function SetupDialog(props: Setup & { projectId: string; missing: string[
   const [copyFailed, setCopyFailed] = useState(false);
   const prompt = setupPrompt(props, projectId, missing);
   const Icon = kind === 'report' ? PiCalendarDots : PiBellRinging;
-  return <Dialog title="Set up with AI" className="monitoring-dialog monitoring-prompt" onClose={onBack}>
+  return <Dialog title="Set up with your agent" className="monitoring-dialog monitoring-prompt" onClose={onBack}>
     <div className="monitoring-fields">
-      <p className="monitoring-prompt-intro">Paste the prompt into an assistant with write access to Adport via MCP. It will preview the {kind === 'report' ? 'schedule' : 'alert'} for your approval.</p>
+      <p className="monitoring-prompt-intro">Paste this prompt into your agent’s chat. It needs write access to Adport through MCP and will preview the {kind === 'report' ? 'schedule' : 'alert'} for your approval.</p>
       <div className="monitoring-preview">
         <Icon aria-hidden="true" /><div>
           {children}
-          {missing.length ? <p>Your assistant will ask for {missing.join(', ')}.</p> : null}
+          {missing.length ? <p>Your agent will ask for {missing.join(', ')}.</p> : null}
         </div>
       </div>
       <div className="first-answer">

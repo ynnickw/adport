@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
+import { verifiedUser } from '@/lib/auth/saml';
 import { env } from '@/lib/env';
 import { enforceRateLimit } from '@/lib/repository';
 import { readImageUploadForm } from '@/lib/media/image-upload.server';
@@ -12,7 +13,7 @@ const paramsSchema = z.object({ kind: z.enum(['project', 'organization']), id: z
 type Context = { params: Promise<{ kind: string; id: string }> };
 
 async function actor(): Promise<string> {
-  const { data, error } = await (await createClient()).auth.getUser();
+  const { data, error } = await verifiedUser(await createClient());
   if (error || !data.user) throw new HttpError('Sign in to continue.', 401);
   return data.user.id;
 }

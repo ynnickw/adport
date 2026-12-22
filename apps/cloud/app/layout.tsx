@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import localFont from 'next/font/local';
 import './globals.css';
+import './sign-in.css';
 import { ToastProvider } from '@/components/ui/toast';
 
 // Same faces as adport.dev, self-hosted so the CSP stays font-src 'self'.

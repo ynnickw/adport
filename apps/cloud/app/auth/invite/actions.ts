@@ -6,13 +6,14 @@ import { PlanLimitError } from '@/lib/billing/plan-limit';
 import { enforceRateLimit } from '@/lib/repository';
 import { HttpError } from '@/lib/http';
 import { createClient } from '@/lib/supabase/server';
+import { samlConnection, verifiedUser } from '@/lib/auth/saml';
 
 const invitationToken = /^[A-Za-z0-9_-]{43}$/;
 
 async function confirmedRecipient() {
-  const { data, error } = await (await createClient()).auth.getUser();
+  const { data, error, samlGroup } = await verifiedUser(await createClient());
   return !error && data.user?.email && data.user.email_confirmed_at
-    ? { userId: data.user.id, email: data.user.email } : undefined;
+    ? { userId: data.user.id, email: data.user.email, samlGroup } : undefined;
 }
 
 export async function readInvitationAction(token: string) {
@@ -21,7 +22,9 @@ export async function readInvitationAction(token: string) {
   if (!recipient) return { status: 'sign-in' } as const;
   const invite = await previewMemberInvitation(token, recipient);
   if (!invite) return { status: 'unavailable' } as const;
-  return { status: 'ready', email: recipient.email, ...invite } as const;
+  const { organizationGroupId, ...preview } = invite;
+  const offerSso = !recipient.samlGroup && (await samlConnection(recipient.email))?.organizationGroupId === organizationGroupId;
+  return { status: 'ready', email: recipient.email, offerSso, ...preview } as const;
 }
 
 export async function acceptInvitationAction(_state: WorkspaceActionState, form: FormData): Promise<WorkspaceActionState> {

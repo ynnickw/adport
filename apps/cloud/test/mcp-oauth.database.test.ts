@@ -6,6 +6,7 @@ import {
   createMcpAuthorizationCode,
   exchangeMcpAuthorizationCode,
   exchangeMcpRefreshToken,
+  listMcpOAuthGrants,
   registerMcpOAuthClient,
   revokeMcpOAuthToken,
 } from '@/lib/mcp/oauth-repository';
@@ -86,7 +87,11 @@ describeDatabase('MCP OAuth persistence and token lifecycle', () => {
 
     const catalogConnection = { organizationId, userId, clientId, resource: mcpResourceUrl() };
     expect(await loadToolSelection(catalogConnection)).toEqual({ profile: 'full', providers: null });
+    const listedSelection = async () => (await listMcpOAuthGrants(organizationId, userId))
+      .find(grant => grant.clientId === clientId && grant.userId === userId)?.toolSelection;
+    expect(await listedSelection()).toEqual({ profile: 'full', providers: null });
     await saveToolSelection(catalogConnection, { profile: 'standard', providers: ['meta'] });
+    expect(await listedSelection()).toEqual({ profile: 'standard', providers: ['meta'] });
 
     const [second, concurrent] = await Promise.all([
       exchangeMcpRefreshToken({
@@ -107,6 +112,7 @@ describeDatabase('MCP OAuth persistence and token lifecycle', () => {
     expect(await loadToolSelection(refreshedPrincipal!)).toEqual({ profile: 'standard', providers: ['meta'] });
     await saveToolSelection(catalogConnection, { profile: 'reporting', providers: [] });
     expect(await loadToolSelection(refreshedPrincipal!)).toEqual({ profile: 'reporting', providers: [] });
+    expect(await listedSelection()).toEqual({ profile: 'reporting', providers: [] });
     expect(concurrent.scopes).toEqual(['tools:read']);
     expect(second.refreshToken).not.toBe(first.refreshToken);
     expect([second.reusedRotatedToken, concurrent.reusedRotatedToken].sort()).toEqual([false, true]);

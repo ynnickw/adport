@@ -1,3 +1,6 @@
+import { SamlSetup } from '@/components/organizations/saml-setup';
+import { db } from '@/lib/db';
+import { env } from '@/lib/env';
 import { Input } from '@/components/ui/controls';
 import { DialogTrigger } from '@/components/ui/dialog';
 import { MemberAccessFields } from '@/components/organizations/member-access-fields';
@@ -49,6 +52,9 @@ export default async function OrganizationPage() {
     getOrganizationEntitlement(tenant.organizationId),
     listPendingInvitations(tenant.userId, { scope: 'organization', targetId: tenant.organizationGroupId }),
   ]);
+  const connections = entitlement.plan.samlSso ? await db()<Array<{ domain: string }>>`
+    select domain from private.saml_connections where organization_group_id = ${tenant.organizationGroupId} order by domain
+  ` : [];
   const activeProjects = projects.filter(project => !project.archivedAt);
   const seatAvailable = entitlement.plan.maxMembers === null || usage.editingMembers < entitlement.plan.maxMembers;
   const isOwner = tenant.organizationRole === 'owner';
@@ -118,6 +124,8 @@ export default async function OrganizationPage() {
       })} />
     </section>
     <PendingMemberInvitations invitations={invitations} />
+    {entitlement.plan.samlSso ? <SamlSetup domains={connections.map(row => row.domain)} organization={tenant.organizationGroupName}
+      serviceUrl={new URL('/auth/v1/sso/saml', env().NEXT_PUBLIC_SUPABASE_URL).href} /> : null}
     <OrganizationMembership {...membership} canLeave={!isOwner || members.some(member => member.userId !== tenant.userId && member.role === 'owner')} />
   </main>;
 }

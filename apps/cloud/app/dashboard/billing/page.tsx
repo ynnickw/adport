@@ -123,7 +123,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
       <div className="settings-row">
         <div className="settings-row-copy">
           <div className="plan-current-line"><strong>{entitlement.plan.name}</strong><span className={`status ${lifecycle.tone}`}>{complimentary ? 'Complimentary' : lifecycle.label}</span></div>
-          <p className="settings-note">Run reports and approve changes on {entitlement.plan.id === 'reader' ? PLANS.reader.maxActiveAccounts : entitlement.plan.maxActiveAccounts ?? 'unlimited'} active ad accounts with {entitlement.plan.maxMembers ?? 'unlimited'} {entitlement.plan.maxMembers === 1 ? 'editor' : 'editors'}. Includes {entitlement.plan.maxRetentionDays} days of audit history.</p>
+          <p className="settings-note">Run reports and approve changes on {entitlement.plan.id === 'reader' ? PLANS.reader.maxActiveAccounts : entitlement.plan.maxActiveAccounts ?? 'unlimited'} active ad accounts with {entitlement.plan.maxMembers ?? 'unlimited'} {entitlement.plan.maxMembers === 1 ? 'editor' : 'editors'}. Includes {entitlement.plan.maxRetentionDays} days of audit history.{entitlement.plan.samlSso ? ' SAML single sign-on is included.' : null}</p>
           {lifecycle.message ? <p className="settings-note" role="status">{lifecycle.message}</p> : hasSubscription && entitlement.currentPeriodEnd
             ? <p className="settings-note">{entitlement.status === 'trialing' ? 'Trial ends' : 'Current period ends'} {formatDate(entitlement.currentPeriodEnd)}.</p> : null}
         </div>

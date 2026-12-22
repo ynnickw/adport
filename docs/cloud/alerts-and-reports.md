@@ -62,7 +62,7 @@ Owners, admins and editors can create, change, pause and delete alerts and repor
 
 ## Use an assistant
 
-Choose **New alert** or **New report**, or open an existing item. Select **Set up with AI**. You can leave an alert threshold blank and ask your assistant to help choose one.
+Choose **New alert** or **New report**, or open an existing item. Select **Set up with your agent**. You can leave an alert threshold blank and ask your assistant to help choose one.
 
 **View setup prompt** shows the draft, including the project, account selection and recipient emails. For a scheduled report, check the frequency, delivery time and time zone. A report covering all enabled accounts requires a connection with access to all platforms in the project.
 
