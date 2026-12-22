@@ -28,6 +28,23 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
+it.each(['alert', 'report'])('identifies the platform in the %s picker and keeps it when returning from setup', kind => {
+  render(<MonitoringManager {...props} accounts={[...props.accounts, { provider: 'reddit', accountId: '222', name: 'Main account', currency: 'USD' }]} />);
+  fireEvent.click(screen.getByRole('button', { name: 'New ' + kind }));
+  const picker = () => screen.getByRole('combobox', { name: /^Ad accounts?:/ });
+  if (kind === 'alert') expect(picker().querySelector('.provider-logo .google-logo')).toBeTruthy();
+  else expect(picker().textContent).toContain('All enabled ad accounts');
+  fireEvent.click(picker());
+  const choice = screen.getByRole('option', { name: /Main account.*222.*Reddit Ads/ });
+  expect(choice.querySelector('.provider-logo .reddit-logo')).toBeTruthy();
+  fireEvent.click(choice);
+  expect(picker().getAttribute('aria-description')).toBe('Reddit Ads');
+  fireEvent.click(screen.getByRole('button', { name: 'Set up with your agent' }));
+  expect((screen.getByLabelText('Setup prompt') as HTMLTextAreaElement).value).toContain('222');
+  fireEvent.click(screen.getByRole('button', { name: 'Back to ' + kind }));
+  expect(picker().querySelector('.provider-logo .reddit-logo')).toBeTruthy();
+});
+
 it('shows status, dates in the alert time zone and N/A for a missing value', () => {
   render(<MonitoringManager {...props} />);
   const row = screen.getByText('Brand CPA').closest('tr')!;
@@ -146,7 +163,7 @@ it('hands an unsaved draft to MCP without guessing a missing threshold or submit
   render(<MonitoringManager {...props} />);
   const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
   click('New alert');
-  click('Set up with AI');
+  click('Set up with your agent');
   click('Copy setup prompt');
   await screen.findByText('Copied!');
   const first: string = writeText.mock.calls[0]![0];
@@ -157,7 +174,7 @@ it('hands an unsaved draft to MCP without guessing a missing threshold or submit
   fireEvent.change(screen.getByLabelText('Threshold (EUR)'), { target: { value: '250' } });
   fireEvent.click(screen.getByText('Send to'));
   fireEvent.click(screen.getByLabelText('team@example.test'));
-  click('Set up with AI');
+  click('Set up with your agent');
   click('Copy setup prompt');
   await screen.findByText('Copied!');
   const prompt: string = writeText.mock.calls[1]![0];
@@ -174,7 +191,7 @@ it('hands an unsaved draft to MCP without guessing a missing threshold or submit
 it('keeps the existing alert ID and offers manual copying if clipboard permission is denied', async () => {
   vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn().mockRejectedValue(new Error('Denied')) } });
   render(<MonitoringManager {...props} linked={{ kind: 'alert', id: alert.id }} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Set up with AI' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Set up with your agent' }));
   fireEvent.click(screen.getByRole('button', { name: 'Copy setup prompt' }));
   await screen.findByText(/Couldn’t copy automatically/);
   const field = screen.getByLabelText('Setup prompt') as HTMLTextAreaElement;
@@ -195,7 +212,7 @@ it('copies the same monthly report draft that the form submits, with explicit al
   fireEvent.change(screen.getByLabelText('Time zone'), { target: { value: 'Europe/Berlin' } });
   fireEvent.click(screen.getByText('Send to'));
   fireEvent.click(screen.getByLabelText('team@example.test'));
-  click('Set up with AI');
+  click('Set up with your agent');
   click('Copy setup prompt');
   await screen.findByText('Copied!');
   const prompt: string = writeText.mock.calls[0]![0];
@@ -218,7 +235,7 @@ it('targets the existing paused report and asks for missing details instead of g
   fireEvent.change(screen.getByLabelText('Time zone'), { target: { value: 'Unknown' } });
   fireEvent.click(screen.getByText('Send to'));
   fireEvent.click(screen.getByLabelText('me@example.test'));
-  fireEvent.click(screen.getByRole('button', { name: 'Set up with AI' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Set up with your agent' }));
   const prompt = (screen.getByLabelText('Setup prompt') as HTMLTextAreaElement).value;
   expect(prompt).toContain('update this existing scheduled report by ID');
   expect(prompt).toContain('Ask me for the delivery time zone, recipient emails');

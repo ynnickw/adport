@@ -27,6 +27,23 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('project assistant access', () => {
+  it('bounds stalled permission reads and preserves the selected connection on retry', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mocks.grants.mockReturnValueOnce(new Promise(() => {}));
+    try {
+      const page = AgentsPage({ searchParams: Promise.resolve({ connection: 'client', kind: 'oauth', scope: 'project' }) });
+      await vi.advanceTimersByTimeAsync(8_000);
+      const html = renderToStaticMarkup(await page);
+      expect(html).toContain('Try again');
+      expect(html).toContain('action="/dashboard/agents"');
+      expect(html).toContain('name="connection" value="client"');
+      expect(html).not.toContain('No assistant connected');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('uses the server snapshot time for stable hydration across a minute boundary', () => {
     const now = Date.now();
     const initialGrants = [{ ...grant, createdAt: grant.createdAt.toISOString(), expiresAt: grant.expiresAt.toISOString(), lastUsedAt: new Date(now - 44000).toISOString(), status: 'active' as const }];

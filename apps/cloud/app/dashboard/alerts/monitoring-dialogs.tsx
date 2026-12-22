@@ -2,13 +2,13 @@
 
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import type { AlertSaveInput, AlertWindow, MetricName, ReportFrequency, ScheduledReportSaveInput } from '@adport/core';
-import { PiBellRinging, PiCalendarDots, PiEnvelopeSimple } from 'react-icons/pi';
+import { PiBellRinging, PiCalendarDots, PiEnvelopeSimple, PiStack } from 'react-icons/pi';
 import { Button, Checkbox, Disclosure, Input } from '@/components/ui/controls';
 import { Dialog } from '@/components/ui/dialog';
 import { LoadingStatus, Notice } from '@/components/ui/feedback';
 import { Select } from '@/components/ui/select';
 import { Field, Provider } from '@/components/ui/ui';
-import { providerLabel } from '@/lib/connections/providers';
+import { ProviderLogo, providerLabel } from '@/components/connections/logos';
 import { dependsOnConversions, describeCondition, describeSchedule, FREQUENCY_LABELS, isMoney, isRatio, METRIC_LABELS, supportsToday, WEEKDAYS, WINDOW_LABELS } from '@/lib/monitoring/options';
 import { alertRange, isTimeZone, nextRun, reportPeriod } from '@/lib/monitoring/timing';
 import { SetupButton, SetupDialog } from './monitoring-setup';
@@ -16,13 +16,16 @@ import type { AlertItem, MonitoringAccount, Mutate, ScheduleItem } from './monit
 
 const METRICS = Object.keys(METRIC_LABELS) as MetricName[], ALERT_WINDOWS = Object.keys(WINDOW_LABELS) as AlertWindow[], REPORT_FREQUENCIES = Object.keys(FREQUENCY_LABELS) as ReportFrequency[];
 const accountKey = (provider: string, id: string) => JSON.stringify([provider, id]);
+function accountBrand(provider: string) {
+  return { icon: <span className="provider-logo"><ProviderLogo name={provider} /></span>, description: providerLabel(provider) };
+}
 function accountOptions(accounts: MonitoringAccount[]) {
   const counts = new Map<string, number>();
   for (const { name } of accounts) counts.set(name, (counts.get(name) ?? 0) + 1);
   return accounts.map(({ provider, name, accountId }) => ({
     value: accountKey(provider, accountId),
     label: counts.get(name) === 1 ? name : `${name} (${accountId})`,
-    group: providerLabel(provider),
+    ...accountBrand(provider),
   }));
 }
 
@@ -106,7 +109,7 @@ export function AlertDialog({ alert, preset, projectId, accounts, members, userE
   const todayAllowed = supportsToday(metric, condition), activeWindow = window === 'today' && !todayAllowed ? '1_day' : window;
   const delayed = dependsOnConversions(metric) && activeWindow !== 'today';
   const options = accountOptions(accounts);
-  if (saved && !accounts.some(item => accountKey(item.provider, item.accountId) === saved)) options.unshift({ value: saved, label: `${alert!.ad_account_id} (not enabled)`, group: providerLabel(alert!.provider) });
+  if (saved && !accounts.some(item => accountKey(item.provider, item.accountId) === saved)) options.unshift({ value: saved, label: `${alert!.ad_account_id} (not enabled)`, ...accountBrand(alert!.provider) });
 
   useEffect(() => {
     if (scope !== 'campaign' || !selected) return;
@@ -215,8 +218,8 @@ export function ReportDialog({ schedule, projectId, accounts, members, userEmail
   const [hour, setHour] = useState(String(schedule?.hour ?? 8));
   const [timeZone, setTimeZone] = useState(() => schedule?.time_zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
   const [recipients, setRecipients] = useState(schedule?.recipients ?? members.filter(email => email === userEmail));
-  const options = [{ value: 'all', label: 'All enabled ad accounts' }, ...accountOptions(accounts)];
-  if (!options.some(option => option.value === saved)) options.push({ value: saved, label: `${schedule!.ad_account_id} (not enabled)`, group: providerLabel(schedule!.provider!) });
+  const options = [{ value: 'all', label: 'All enabled ad accounts', icon: <PiStack /> }, ...accountOptions(accounts)];
+  if (!options.some(option => option.value === saved)) options.push({ value: saved, label: `${schedule!.ad_account_id} (not enabled)`, ...accountBrand(schedule!.provider!) });
   const now = usePreviewTime();
   const zone = timeZone.trim(), validZone = isTimeZone(zone);
   const next = now && validZone ? nextRun({ frequency, timeZone: zone, weekday: Number(weekday), dayOfMonth: Number(monthDay), hour: Number(hour) }, now) : null;

@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/controls';
 import { Notice } from '@/components/ui/feedback';
 import { DashboardPageHeader } from '@/components/ui/ui';
 import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
-import { withAlertsDeadline } from './load';
+import { withDashboardDeadline } from '../load';
 import { monitoringDashboard } from '@/lib/monitoring/store';
 import { selectProjectAction } from '../projects/actions';
 import { MonitoringManager } from './monitoring-manager';
@@ -14,7 +14,7 @@ const id = (value: unknown) => typeof value === 'string' && /^[0-9a-f-]{36}$/i.t
 export default async function AlertsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const query = await searchParams;
   const projectId = id(query.projectId), alert = id(query.alert), report = id(query.report);
-  return withAlertsDeadline(renderAlerts(projectId, alert, report), { projectId, alert, report });
+  return withDashboardDeadline(renderAlerts(projectId, alert, report), '/dashboard/alerts', { projectId, alert, report });
 }
 
 async function renderAlerts(projectId?: string, alert?: string, report?: string) {

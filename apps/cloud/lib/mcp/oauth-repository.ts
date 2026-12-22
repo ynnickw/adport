@@ -16,9 +16,9 @@ import {
 } from '@/lib/mcp/oauth';
 import type { TenantPrincipal } from '../types';
 import type { ToolSelection } from '@adport/core';
-import { toolSelectionSchema } from '@/lib/mcp/tool-selection';
+import { LEGACY_TOOL_SELECTION, toolSelectionSchema } from '@/lib/mcp/tool-selection';
 import { HttpError } from '@/lib/http';
-import { loadToolSelection } from '../assistants/tool-catalog';
+import { catalogConnectionKey } from '../assistants/tool-catalog';
 import { mcpProjectLogoUrls } from './project-logos';
 import { resolveMembership } from '../repository';
 
@@ -81,7 +81,8 @@ export interface McpOAuthGrantSummary {
  * revocation; raw access and refresh tokens are never recoverable or returned.
  */
 export async function listMcpOAuthGrants(organizationId: string, viewerUserId?: string): Promise<McpOAuthGrantSummary[]> {
-  const grants = await db()<Array<Omit<McpOAuthGrantSummary, 'status'> & {
+  const grants = await db()<Array<Omit<McpOAuthGrantSummary, 'status' | 'toolSelection'> & {
+    grantSelection: unknown;
     consumedAt: Date | null;
     revokedAt: Date | null;
   }>>`
@@ -89,6 +90,9 @@ export async function listMcpOAuthGrants(organizationId: string, viewerUserId?: 
       refresh.client_id,
       refresh.organization_group_id,
       refresh.organization_grant_id,
+      case when grant_row.id is not null then jsonb_build_object(
+        'profile', grant_row.profile, 'providers', grant_row.providers, 'categories', grant_row.categories
+      ) end as grant_selection,
       case when refresh.user_id = ${viewerUserId ?? null} then grant_row.organization_group_ids end as organization_group_ids,
       refresh.user_id,
       client.client_name,
@@ -124,12 +128,27 @@ export async function listMcpOAuthGrants(organizationId: string, viewerUserId?: 
         where project.id = ${organizationId} and project.organization_group_id = any(grant_row.organization_group_ids))
     order by refresh.client_id, refresh.user_id, refresh.resource, refresh.organization_group_id, refresh.organization_grant_id, refresh.created_at desc
   `;
-  return Promise.all(grants.map(async ({ consumedAt, revokedAt, ...grant }) => ({
-    ...grant,
-    toolSelection: await loadToolSelection({ organizationId, userId: grant.userId, clientId: grant.clientId, resource: grant.resource,
-      oauthOrganizationGroupId: grant.organizationGroupId ?? undefined, oauthOrganizationGrantId: grant.organizationGrantId ?? undefined }),
-    status: revokedAt ? 'revoked' : grant.expiresAt.getTime() <= Date.now() ? 'expired' : consumedAt ? 'rotated' : 'active',
-  } as McpOAuthGrantSummary)));
+  // Multi-organization settings came from the identity-checked join above.
+  // Fetch all other settings together, including rotated and expired connections.
+  const keys = grants.map(grant => grant.organizationGrantId ? null : catalogConnectionKey({
+    organizationId, userId: grant.userId, clientId: grant.clientId, resource: grant.resource,
+    oauthOrganizationGroupId: grant.organizationGroupId ?? undefined,
+  }));
+  const requested = keys.filter(key => key !== null);
+  const settings = requested.length ? await db()<Array<{ connectionKey: string } & ToolSelection>>`
+    select connection_key, profile, providers, categories from private.mcp_tool_catalog_settings
+    where connection_key = any(${requested}::text[])
+  ` : [];
+  const selections = new Map(settings.map(row => [row.connectionKey, toolSelectionSchema.parse(row)]));
+  return grants.map(({ consumedAt, revokedAt, grantSelection, ...grant }, index): McpOAuthGrantSummary => {
+    const key = keys[index];
+    if (!key && !grantSelection) throw new HttpError('This assistant connection is no longer available.', 403);
+    return {
+      ...grant,
+      toolSelection: key ? selections.get(key) ?? LEGACY_TOOL_SELECTION : toolSelectionSchema.parse(grantSelection),
+      status: revokedAt ? 'revoked' : grant.expiresAt.getTime() <= Date.now() ? 'expired' : consumedAt ? 'rotated' : 'active',
+    };
+  });
 }
 
 export async function registerMcpOAuthClient(input: {
