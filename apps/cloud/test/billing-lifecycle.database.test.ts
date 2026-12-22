@@ -7,10 +7,10 @@ import { createClient } from '@supabase/supabase-js';
 import type Stripe from 'stripe';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const stripe = vi.hoisted(() => ({ list: vi.fn(), listSessions: vi.fn(), retrieveSubscription: vi.fn(), create: vi.fn(), retrieve: vi.fn(), expire: vi.fn(), customer: vi.fn(), capture: vi.fn() }));
+const stripe = vi.hoisted(() => ({ list: vi.fn(), listSessions: vi.fn(), retrieveSubscription: vi.fn(), create: vi.fn(), retrieve: vi.fn(), expire: vi.fn(), customer: vi.fn(), getCustomer: vi.fn(), capture: vi.fn() }));
 vi.mock('stripe', () => ({ default: class {
   subscriptions = { list: stripe.list, retrieve: stripe.retrieveSubscription };
-  customers = { create: stripe.customer, retrieve: async () => ({ tax_exempt: 'none' }) };
+  customers = { create: stripe.customer, retrieve: stripe.getCustomer };
   taxIds = { list: async () => ({ data: [{ id: 'txi_seller', type: 'eu_vat', value: 'DE123456789' }] }) };
   checkout = { sessions: { create: stripe.create, retrieve: stripe.retrieve, expire: stripe.expire, list: stripe.listSessions } };
 } }));
@@ -77,6 +77,7 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
     stripe.listSessions.mockImplementation(() => ({ async *[Symbol.asyncIterator]() { yield* structuredClone([...sessions.values()].filter(session => session.status === 'open')); } }));
     stripe.retrieveSubscription.mockImplementation(async id => structuredClone(current.find(subscription => subscription.id === id)));
     stripe.customer.mockResolvedValue({ id: customer });
+    stripe.getCustomer.mockResolvedValue({ tax_exempt: 'none' });
     stripe.create.mockImplementation(async (parameters, options) => {
       const existing = keys.get(options.idempotencyKey);
       if (existing) return structuredClone(sessions.get(existing));
@@ -353,12 +354,35 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
   it('reuses one customer and one payable Checkout session for simultaneous requests', async () => {
     await freeCustomer();
     const urls = await Promise.all([subscriptionCheckoutUrl(organization, owner, 'operator', 'monthly'), subscriptionCheckoutUrl(organization, owner, 'operator', 'monthly')]);
+    expect(stripe.create.mock.calls[0]![0].subscription_data).not.toHaveProperty('trial_period_days');
+    expect(stripe.create.mock.calls[0]![0]).not.toHaveProperty('tax_id_collection');
     expect(urls[0]).toBe(urls[1]); expect(stripe.customer).toHaveBeenCalledTimes(1); expect(stripe.create).toHaveBeenCalledTimes(1);
     expect(stripe.create.mock.calls[0]![0]).toMatchObject({
-      name_collection: { business: { enabled: true, optional: true } }, tax_id_collection: { enabled: true },
+      name_collection: { business: { enabled: true, optional: true } },
       customer_update: { address: 'auto', name: 'auto' },
-      subscription_data: { invoice_settings: { account_tax_ids: ['txi_seller'] }, trial_period_days: 7, metadata: { analyticsActorUserId: owner } },
+      subscription_data: { invoice_settings: { account_tax_ids: ['txi_seller'] }, metadata: { analyticsActorUserId: owner } },
     });
+  });
+  it('withdraws a payable link if VAT verification becomes pending and keeps it blocked on retry', async () => {
+    await freeCustomer();
+    await subscriptionCheckoutUrl(organization, owner, 'operator', 'monthly');
+    stripe.getCustomer.mockResolvedValue({ tax_exempt: 'none', address: { country: 'PL' },
+      tax_ids: { data: [{ type: 'eu_vat', value: 'PL0000000000', verification: { status: 'pending' } }] } });
+    for (let n = 0; n < 2; n++) {
+      await expect(subscriptionCheckoutUrl(organization, owner, 'operator', 'monthly')).rejects.toThrow(/pending/);
+    }
+    expect(stripe.expire).toHaveBeenCalledOnce();
+    expect(stripe.create).toHaveBeenCalledOnce();
+    expect([...sessions.values()].some(session => session.status === 'open')).toBe(false);
+  });
+  it('expires a previous trial link even for the same plan and interval', async () => {
+    await freeCustomer();
+    const old = await subscriptionCheckoutUrl(organization, owner, 'operator', 'monthly');
+    await db()`update private.billing_checkout_attempts set parameters = jsonb_set(parameters, '{subscription_data,trial_period_days}', '7'::jsonb)
+      where organization_id = ${organization}`;
+    expect(await subscriptionCheckoutUrl(organization, owner, 'operator', 'monthly')).not.toBe(old);
+    expect(stripe.expire).toHaveBeenCalledOnce();
+    expect(stripe.create.mock.calls.at(-1)![0].subscription_data).not.toHaveProperty('trial_period_days');
   });
   it('survives a lost Stripe response using the persisted attempt and exact idempotency key', async () => {
     await freeCustomer();

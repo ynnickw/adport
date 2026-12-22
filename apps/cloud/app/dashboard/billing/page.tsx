@@ -18,7 +18,7 @@ import { changeProjectSubscriptionForm, openProjectBillingPortalForm, startProje
 import { selectProjectAction } from '../projects/actions';
 import { Button } from '@/components/ui/controls';
 import { currentBillingDetails } from '@/lib/billing/billing-plan-changes';
-import { planChangeLabel, trialEligible as canStartTrial } from '@/lib/billing/plan-change';
+import { planChangeLabel } from '@/lib/billing/plan-change';
 
 export const metadata = { title: 'Plan' };
 
@@ -67,7 +67,6 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   const lifecycle = billingStatus(entitlement);
   const subscriptionReady = hasSubscription && ['active', 'trialing', 'past_due'].includes(entitlement.status);
   const checkoutPending = query.checkout === 'complete' && !subscriptionReady;
-  const trialEligible = canStartTrial(entitlement.plan.id, entitlement.providerSubscriptionId);
   const complimentary = entitlement.plan.id !== 'reader' && !entitlement.providerSubscriptionId;
   const details = canManage && configured && hasSubscription
     ? await currentBillingDetails(entitlement, tenant.organizationGroupId).catch(() => null) : null;
@@ -97,10 +96,10 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
       else if (selected) actions[optionInterval][id] = <span className="pricing-action pricing-action-current">Current plan</span>;
       else if (!canManage) actions[optionInterval][id] = <span className="pricing-action pricing-action-current">Owner approval needed</span>;
       else if (hasSubscription && ready) actions[optionInterval][id] = <BillingForm action={changeProjectSubscriptionForm.bind(null, tenant.organizationId, id, optionInterval)} label={changeLabel} pendingLabel="Opening plan change…" className={className} analytics={analytics} />;
-      else if (!hasSubscription && ready && !checkoutPending) actions[optionInterval][id] = <BillingForm action={startProjectSubscriptionForm.bind(null, tenant.organizationId, id, optionInterval)} label={complimentary ? changeLabel : requestedPlan === id ? `Continue with ${PLANS[id].name}` : trialEligible ? 'Start 7-day free trial' : `Subscribe to ${PLANS[id].name}`} pendingLabel="Opening checkout…" className={className} analytics={analytics} />;
+      else if (!hasSubscription && ready && !checkoutPending) actions[optionInterval][id] = <BillingForm checkout action={startProjectSubscriptionForm.bind(null, tenant.organizationId, id, optionInterval)} label={complimentary ? changeLabel : requestedPlan === id ? `Continue with ${PLANS[id].name}` : `Subscribe to ${PLANS[id].name}`} pendingLabel="Opening checkout…" className={className} analytics={analytics} />;
       else actions[optionInterval][id] = <span className="pricing-action pricing-action-current">{checkoutPending ? 'Confirming your plan…' : 'Checkout unavailable'}</span>;
       notes[optionInterval][id] = scheduled ? `Starts ${formatDate(details!.scheduled!.startsAt)}` : selected ? complimentary ? 'Complimentary access' : subscriptionInterval ? `Billed ${subscriptionInterval === 'annual' ? 'yearly' : 'monthly'}` : 'Your current plan'
-        : !canManage ? 'Your organization owner can change plans.' : hasSubscription ? 'Review the price and effective date in Stripe.' : complimentary ? 'Review the price in Stripe before subscribing.' : trialEligible ? '7-day free trial · cancel anytime' : 'Cancel anytime';
+        : !canManage ? 'Your organization owner can change plans.' : hasSubscription ? 'Review the price and effective date in Stripe.' : complimentary ? 'Review the price in Stripe before subscribing.' : 'Charged at checkout · cancel anytime';
     }
   }
   let freeAction: React.ReactNode;

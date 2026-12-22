@@ -27,7 +27,7 @@ function billingEvents() {
 function renderPaywall(canManageBilling = true) {
   return render(<StrictMode><ProductAnalytics projectId={projectId}>
     <UpgradeProvider value={{ planId: 'reader', projectId, canManageBilling, billingOptions: {
-      hasSubscription: false, portalAvailable: false, trialEligible: true,
+      hasSubscription: false, portalAvailable: false,
       available: { operator: { monthly: true, annual: true }, premium: { monthly: true, annual: true }, agency: { monthly: true, annual: true } },
     } }}><UpgradeButton kind="active_accounts" required={4} message="Private account details must not be sent" /></UpgradeProvider>
   </ProductAnalytics></StrictMode>);
@@ -57,7 +57,7 @@ describe('consented paywall tracking', () => {
     await waitFor(() => expect(billingEvents()).toEqual([{ action: 'billing', projectId, interaction: { event: 'paywall_shown', limit_kind: 'active_accounts', recommended_plan: 'operator', source: 'compare_modal' } }]));
     fireEvent.click(screen.getByRole('button', { name: /Yearly/ }));
     expect(billingEvents()).toHaveLength(1);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Start 7-day free trial' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Subscribe to Pro' })[0]!);
     await waitFor(() => expect(mocks.checkout).toHaveBeenCalledOnce());
     expect(billingEvents()[1]).toEqual({ action: 'billing', projectId, interaction: { event: 'upgrade_clicked', limit_kind: 'active_accounts', target_plan: 'operator', source: 'compare_modal', interval: 'annual', action: 'checkout' } });
     expect(JSON.stringify(billingEvents())).not.toContain('Private account details');

@@ -1,6 +1,6 @@
 # Self-service company billing
 
-Pro, Growth and Business share one Checkout flow. Use the authenticated billing page with `?plan=premium&billing=annual` for annual Growth. Eligible Free accounts receive seven trial days. Confirm timing before sharing the link if the buyer requests an immediate charge. The [managed annual contract](annual-billing.md) flow grants Enterprise entitlements and must stay separate.
+Pro, Growth and Business share one Checkout flow. Use the authenticated billing page with `?plan=premium&billing=annual` for annual Growth. New subscriptions are charged when the buyer confirms payment in Stripe. Existing trial end dates stay unchanged. The [managed annual contract](annual-billing.md) flow grants Enterprise entitlements and must stay separate.
 
 ## Before rollout
 
@@ -10,7 +10,9 @@ Pro, Growth and Business share one Checkout flow. Use the authenticated billing 
 
 ## Reviewing an EU VAT ID
 
-Stripe [validates EU IDs asynchronously](https://docs.stripe.com/tax/checkout/tax-ids). Reconciliation checks active and trialing customers and flags outstanding decisions for support. It does not apply tax exemptions or delay Stripe invoice finalization. For immediate billing, review the customer before payment. For a trial, finish review before the first charge.
+An owner can select **Add an EU VAT ID** before opening Stripe. Enter the registered business name and address, including the country prefix on the VAT ID. Adport saves this information to the organization’s Stripe customer. Checkout stays blocked for pending or failed verification, mismatches, and outstanding reverse-charge review, even if the owner later unchecks the box. Buyers with approved details can continue without re-entering them. Stripe Checkout does not accept new VAT IDs at payment time.
+
+Stripe [validates EU IDs asynchronously](https://docs.stripe.com/tax/checkout/tax-ids). Reconciliation checks active and trialing customers and flags outstanding decisions for support. It does not apply tax exemptions or delay Stripe invoice finalization. New submissions trigger an internal review notification. Review the saved customer in Stripe before payment and ask the owner to retry after approval. If the ID is incorrect, correct it in Stripe and recheck the identity before retrying.
 
 1. Match the billing organization to its existing Stripe customer. Check the legal name, billing address, country and current verification status. Resolve mismatches and pending or unavailable results before approving reverse charge.
 2. Confirm the applicable tax treatment. For an eligible cross-border sale, set the customer’s reverse-charge status and invoice footer, including “Steuerschuldnerschaft des Leistungsempfängers (Reverse charge)”. Preserve other required invoice text. Review existing subscriptions and any open sessions before changing customer-wide settings.
