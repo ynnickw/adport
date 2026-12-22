@@ -76,3 +76,25 @@ it('reports only a boolean for report coverage and recognizes nested approval re
   expect(capture).toHaveBeenLastCalledWith(principal, { event: 'tool_completed', category: 'write_apply', surface: 'mcp' });
   expect(JSON.stringify(capture.mock.calls)).not.toContain('secret');
 });
+
+it('bounds stalled MCP reads while waiting for a submitted write exactly once', async () => {
+  vi.useFakeTimers();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    const read = runtime(() => new Promise(() => {}));
+    let finish!: () => void;
+    const submitted = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
+    const write = runtime(submitted, false, 'test_write');
+    const pending = write.registry.call('test_write', { pending_operation_id: 'fixture' }, write.ctx);
+    const failure = expect(read.registry.call('report', {}, read.ctx)).rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
+    await vi.advanceTimersByTimeAsync(90_000);
+    await failure;
+    expect(submitted).toHaveBeenCalledOnce();
+    finish();
+    await pending;
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    warn.mockRestore();
+    vi.useRealTimers();
+  }
+});

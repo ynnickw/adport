@@ -1,10 +1,11 @@
+import { getDashboardEntitlement } from '@/lib/billing/usage';
+import { dashboardPage } from '../load';
 import { policySchema } from '@adport/core';
 import { PiShieldCheck } from 'react-icons/pi';
 import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
 import { DashboardPageHeader } from '@/components/ui/ui';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
 import { canAdminister, requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
-import { getOrganizationEntitlement } from '@/lib/billing/plans';
 import { listOrganizationAdAccounts } from '@/lib/repository';
 import { db } from '@/lib/db';
 import { safeDashboardReturnPath } from '@/lib/auth/return-path';
@@ -12,14 +13,16 @@ import { PolicyForm } from './policy-form';
 
 export const metadata = { title: 'Policies' };
 
-export default async function PoliciesPage({ searchParams }: { searchParams: Promise<{ setup?: string; return_to?: string }> }) {
+export default dashboardPage('/dashboard/policies', metadata.title, PoliciesPage);
+
+async function PoliciesPage({ searchParams }: { searchParams: Promise<{ setup?: string; return_to?: string }> }) {
   const tenant = await requireDashboardTenant();
   const [settings, accounts, entitlement, params] = await Promise.all([
     db()<Array<{ policy: unknown; dataRetentionDays: number }>>`
       select policy, data_retention_days from public.organization_settings where organization_id = ${tenant.organizationId}
     `,
     listOrganizationAdAccounts(tenant.organizationId),
-    getOrganizationEntitlement(tenant.organizationId),
+    getDashboardEntitlement(tenant.organizationId),
     searchParams,
   ]);
   const policy = policySchema.parse(settings[0]?.policy ?? {});

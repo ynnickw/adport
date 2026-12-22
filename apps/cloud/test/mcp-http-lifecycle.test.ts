@@ -129,3 +129,24 @@ describe('stateless hosted MCP HTTP lifecycle with the real SDK', () => {
     const response = await POST(post('resources/list', {}, true, 1, '2099-01-01'));expect(response.status).toBe(400);const body = JSON.parse(await finite(response));expect(body.error.data.supported).toContain('2026-07-28');expect(body.error.data.requested).toBe('2099-01-01');
   });
 });
+
+it('returns 503 for stalled MCP setup and never dispatches after it resumes', async () => {
+  vi.useFakeTimers();
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    let finish!: (value: TenantPrincipal) => void;
+    mocks.principal.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const response = POST(post('tools/call', { name: 'media_delete' }));
+    await vi.advanceTimersByTimeAsync(12_000);
+    const result = await response;
+    expect(result.status).toBe(503);
+    expect(await result.text()).toContain('before running the tool');
+    finish(principal);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(mocks.runtime).not.toHaveBeenCalled();
+    expect(mocks.servers).toHaveLength(0);
+  } finally {
+    log.mockRestore();
+    vi.useRealTimers();
+  }
+});

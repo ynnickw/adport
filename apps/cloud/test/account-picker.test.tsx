@@ -14,7 +14,7 @@ vi.mock('@/lib/connections/provider-oauth', () => ({ oauthAvailability: () => Ob
 vi.mock('@/lib/connections/account-selection', () => ({ getAccountSelection: mocks.selection }));
 vi.mock('@/lib/repository', () => ({ listOrganizationAdAccounts: mocks.inventory, listConnections: mocks.connections }));
 vi.mock('@/lib/billing/plans', () => ({ getOrganizationEntitlement: async () => ({ plan: { maxActiveAccounts: 3 } }) }));
-vi.mock('@/lib/billing/usage', () => ({ getOrganizationUsage: async () => ({ enabledAccounts: 2, editingMembers: 1, projects: 1, viewers: 0 }) }));
+vi.mock('@/lib/billing/usage', async original => ({ ...await original<typeof import('@/lib/billing/usage')>(), getOrganizationUsage: async () => ({ enabledAccounts: 2, editingMembers: 1, projects: 1, viewers: 0 }) }));
 vi.mock('@/app/dashboard/agents/agent-setup-guide', () => ({ AgentSetupGuide: () => null }));
 
 const accounts: AccountAccessItem[] = OAUTH_PROVIDERS.map((provider, index) => ({

@@ -1,5 +1,6 @@
 'use client';
 
+import { dashboardReadSignal } from '@/lib/dashboard/read-signal';
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import type { AlertSaveInput, AlertWindow, MetricName, ReportFrequency, ScheduledReportSaveInput } from '@adport/core';
 import { PiBellRinging, PiCalendarDots, PiEnvelopeSimple, PiStack } from 'react-icons/pi';
@@ -116,7 +117,7 @@ export function AlertDialog({ alert, preset, projectId, accounts, members, userE
     const controller = new AbortController();
     setCampaigns({ account });
     fetch('/api/dashboard/monitoring?' + new URLSearchParams({ projectId }), {
-      method: 'POST', headers: { 'content-type': 'application/json' }, signal: controller.signal,
+      method: 'POST', headers: { 'content-type': 'application/json' }, signal: dashboardReadSignal(controller.signal, 20_000),
       body: JSON.stringify({ action: 'campaigns', provider: selected.provider, ad_account_id: selected.accountId }),
     }).then(async response => {
       const data = await response.json() as { campaigns?: Array<{ id: string; name: string }>; truncated?: boolean; error?: string };

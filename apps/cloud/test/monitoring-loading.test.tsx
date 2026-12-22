@@ -36,3 +36,21 @@ it('offers retry on a database timeout but propagates unexpected failures', asyn
   dashboard.mockRejectedValueOnce(new Error('unexpected'));
   await expect(AlertsPage({ searchParams: Promise.resolve({}) })).rejects.toThrow('unexpected');
 });
+
+it('keeps only the requested date range on overview retry and gives provider reports more time', async () => {
+  const { dashboardPage } = await import('@/app/dashboard/load');
+  vi.useFakeTimers();
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const stalled = (_props: { searchParams: Promise<Record<string, string>> }) => new Promise<React.ReactElement>(() => {});
+  const params = { searchParams: Promise.resolve({ range: 'custom', from: '2026-11-18', to: '2026-11-20', token: 'private' }) };
+  const overview = dashboardPage('/dashboard', 'Overview', stalled)(params);
+  const report = dashboardPage('/dashboard/reports', 'Reports', stalled)(params);
+  await vi.advanceTimersByTimeAsync(8_000);
+  const html = renderToStaticMarkup(await overview);
+  expect(html).toContain('2026-11-18');
+  expect(html).not.toContain('private');
+  expect(vi.getTimerCount()).toBe(1);
+  await vi.advanceTimersByTimeAsync(17_000);
+  expect(renderToStaticMarkup(await report)).toContain('Try again');
+  expect(vi.getTimerCount()).toBe(0);
+});

@@ -1,5 +1,6 @@
 'use client';
 
+import { dashboardReadSignal } from '@/lib/dashboard/read-signal';
 import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
 import type { ToolProvider, ToolSelection } from '@adport/core/tool-catalog';
 import { Button } from '@/components/ui/controls';
@@ -46,7 +47,7 @@ export function AssistantConnections({ organizationId, currentUserId, initialGra
     const controller = new AbortController();
     request.current = controller;
     try {
-      const response = await fetch(`/api/api-keys?organization_id=${organizationId}&view=connections`, { cache: 'no-store', signal: controller.signal });
+      const response = await fetch(`/api/api-keys?organization_id=${organizationId}&view=connections`, { cache: 'no-store', signal: dashboardReadSignal(controller.signal) });
       const data = await response.json() as { oauthGrants?: OAuthGrantSummary[]; error?: string };
       if (!response.ok) throw new Error(data.error ?? 'Unable to load assistant connections.');
       if (!controller.signal.aborted) {

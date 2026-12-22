@@ -1,10 +1,13 @@
+import { dashboardPage } from '../load';
 import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
 import { AUDIT_FILTERS, decodeAuditCursor, listAuditEventPage } from '@/lib/runtime/audit-history';
 import { AuditHistory } from './history-view';
 
 export const metadata = { title: 'History' };
 
-export default async function AuditPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+export default dashboardPage('/dashboard/audit', metadata.title, AuditPage);
+
+async function AuditPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [tenant, params] = await Promise.all([requireDashboardTenant(), searchParams]);
   const filter = AUDIT_FILTERS.find(item => item.id === params.show) ?? AUDIT_FILTERS[0];
   const direction = params.older !== undefined && params.newer === undefined ? 'older' : params.newer !== undefined && params.older === undefined ? 'newer' : undefined;

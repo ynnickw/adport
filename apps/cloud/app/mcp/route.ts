@@ -1,3 +1,4 @@
+import { ReadTimeout, withinReadDeadline } from '@/lib/read-deadline';
 import { transientDatabaseCode } from '@/lib/database-errors';
 import { createMcpServer, createMcpUiServer, ADPORT_UI_RESOURCE_DOMAINS } from '@adport/mcp';
 import { apiPrincipal } from '@/lib/auth/principal';
@@ -16,17 +17,25 @@ import { mcpPostOnlyResponse, serveMcpHttp } from '@/lib/mcp/http';
 
 async function handle(request: Request): Promise<Response> {
   let discoveryMethod: McpDiscoveryMethod | undefined;
+  // Only race setup reads. A late resolution must never reach tool dispatch,
+  // and already submitted writes must return their actual outcome.
+  const deadline = Date.now() + 12_000;
+  let stage = 'authentication';
+  function setup<T>(read: Promise<T>, step: string) {
+    stage = step;
+    return withinReadDeadline(read, Math.max(0, deadline - Date.now()));
+  }
   try {
-    const principal = await apiPrincipal(request);
+    const principal = await setup(apiPrincipal(request), 'authentication');
     if (request.method !== 'POST') return mcpPostOnlyResponse();
     const scopedToOrganizations = Boolean(principal.oauthOrganizationGroupId || principal.oauthOrganizationGrantId);
     const toolScopes = scopedToOrganizations ? principal.grantedScopes ?? principal.scopes : principal.scopes;
     // Each HTTP request has a fresh server, so initialize/clientInfo cannot
     // identify the host on subsequent resources/read requests.
-    const oauthClient = principal.oauthTokenId && principal.clientId
-      ? await getMcpOAuthClient(principal.clientId)
-      : undefined;
-    const requestShape = await inspectMcpRequest(request);
+    const [oauthClient, requestShape] = await setup(Promise.all([
+      principal.oauthTokenId && principal.clientId ? getMcpOAuthClient(principal.clientId) : undefined,
+      inspectMcpRequest(request),
+    ]), 'client');
     const uiOnly = requestShape.uiOnly;
     discoveryMethod = requestShape.discoveryMethod;
     const uiOptions = {
@@ -43,8 +52,8 @@ async function handle(request: Request): Promise<Response> {
     let server: ReturnType<typeof createMcpServer>;
     if (uiOnly) server = createMcpUiServer(uiOptions);
     else {
-      const catalog = narrowToolSelectionFromUrl(await principalToolSelection(principal), new URL(request.url));
-      const tenantRuntime = await createTenantRuntime(principal, { surface: 'mcp', catalog, discoveryProjectIds: principal.oauthProjectIds });
+      const catalog = narrowToolSelectionFromUrl(await setup(principalToolSelection(principal), 'catalog'), new URL(request.url));
+      const tenantRuntime = await setup(createTenantRuntime(principal, { surface: 'mcp', catalog, discoveryProjectIds: principal.oauthProjectIds }), 'runtime');
       const runtime = principal.oauthTokenId ? routeMcpProjects(tenantRuntime, principal, catalog) : tenantRuntime;
       server = createMcpServer({
         ...uiOptions,
@@ -66,16 +75,20 @@ async function handle(request: Request): Promise<Response> {
         scopes: toolScopes,
       },
     };
+    if (Date.now() >= deadline) throw new ReadTimeout();
+    stage = 'transport';
     const response = await serveMcpHttp(server, request, requestOptions);
     await diagnoseMcpRejection(request, response, 'transport', discoveryMethod);
     if (uiOnly) recordMcpUiResponse(discoveryMethod, response.status);
     return response;
   } catch (error) {
-    const code = transientDatabaseCode(error);
+    const timedOut = error instanceof ReadTimeout && stage !== 'transport';
+    const code = timedOut ? 'setup_timeout' : transientDatabaseCode(error);
     const status = error instanceof HttpError ? error.status : code ? 503 : 500;
-    const message = error instanceof HttpError && status < 500 ? error.message
+    const message = timedOut ? 'Adport timed out before running the tool. Please try again.'
+      : error instanceof HttpError && status < 500 ? error.message
       : 'Adport could not confirm the request outcome. Check any submitted changes before retrying.';
-    if (status >= 500) console.error(JSON.stringify({ area: 'mcp', status, reason: code ?? 'internal_error' }));
+    if (status >= 500) console.error(JSON.stringify({ area: 'mcp', status, stage, reason: code ?? 'internal_error' }));
     const headers = new Headers({ 'cache-control': 'no-store' });
     if (status === 401) {
       headers.set('www-authenticate', `Bearer resource_metadata="${protectedResourceMetadataUrl()}", scope="tools:read tools:write"`);

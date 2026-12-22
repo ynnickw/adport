@@ -1,3 +1,4 @@
+import { dashboardPage } from '../load';
 import { DashboardPageHeader } from '@/components/ui/ui';
 import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
 import { listOrganizationProjects } from '@/lib/organizations/workspaces';
@@ -8,7 +9,9 @@ import { DangerZone } from '../team/danger-zone';
 
 export const metadata = { title: 'Projects' };
 
-export default async function ProjectsPage({ searchParams }: { searchParams: Promise<{ transferred?: string }> }) {
+export default dashboardPage('/dashboard/projects', metadata.title, ProjectsPage);
+
+async function ProjectsPage({ searchParams }: { searchParams: Promise<{ transferred?: string }> }) {
   const [tenant, params] = await Promise.all([requireDashboardTenant(), searchParams]);
   const isOwner = tenant.organizationRole === 'owner';
   const canManage = ['owner', 'admin'].includes(tenant.organizationRole);

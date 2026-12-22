@@ -41,7 +41,7 @@ export async function recordAssistantRead(principal: TenantPrincipal): Promise<v
 }
 
 /** Scope the check to this signed-in user and project, including credential revocation. */
-export async function getAssistantConnectionStatus(principal: TenantPrincipal, agent?: string): Promise<AssistantConnectionStatus> {
+export async function getAssistantConnectionStatus(principal: TenantPrincipal, agent?: string, knownProviders?: string[]): Promise<AssistantConnectionStatus> {
   if (!principal.userId) throw new Error('A user session is required.');
   const [connections, accounts] = await Promise.all([
     db()<Array<{ clientName: string; clientUri: string | null; kind: string; verifiedAt: Date | null; lastReadAt: Date | null; coversProject: boolean }>>`
@@ -72,7 +72,7 @@ export async function getAssistantConnectionStatus(principal: TenantPrincipal, a
         and 'tools:read' = any(key.scopes)
       order by covers_project desc, last_read_at desc nulls last, verified_at desc nulls last, client_name
     `,
-    db()<Array<{ provider: string }>>`
+    knownProviders ? knownProviders.map(provider => ({ provider })) : db()<Array<{ provider: string }>>`
         select distinct account.provider from public.organization_ad_accounts account
         join public.connections connection on connection.id = account.connection_id
           and connection.organization_id = account.organization_id and connection.provider = account.provider

@@ -34,6 +34,10 @@ export function LiveData({ organizationId, connected, initialRange = 'last_7_day
     setFailure(undefined);
     if (!connected) return;
     const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort();
+      setFailure({ query: rangeQuery, message: 'Campaign data took too long to load. Retry the report or choose a shorter date range.' });
+    }, 25_000);
     void fetch(`/api/dashboard/summary?organization_id=${organizationId}&${rangeQuery}`, { cache: 'no-store', signal: controller.signal })
       .then(async response => {
         const body = await response.json() as Summary & { error?: string };
@@ -41,8 +45,8 @@ export function LiveData({ organizationId, connected, initialRange = 'last_7_day
         if (!controller.signal.aborted) setResult({ query: rangeQuery, data: body });
       }).catch((reason: unknown) => {
         if (!controller.signal.aborted) setFailure({ query: rangeQuery, message: reason instanceof Error ? reason.message : 'Unable to load campaign data.' });
-      });
-    return () => controller.abort();
+      }).finally(() => clearTimeout(timer));
+    return () => { clearTimeout(timer); controller.abort(); };
   }, [connected, organizationId, rangeQuery, attempt]);
 
   function changeRange(next: OverviewRange) {

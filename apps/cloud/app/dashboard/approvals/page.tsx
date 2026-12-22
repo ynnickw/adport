@@ -1,3 +1,4 @@
+import { dashboardPage } from '../load';
 import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
 import { getOrganizationPolicy, listPendingOperations } from '@/lib/repository';
 import { applyPlanToPrincipal } from '@/lib/billing/plans';
@@ -8,7 +9,9 @@ import { ApprovalQueue } from './approval-queue';
 
 export const metadata = { title: 'Approvals' };
 
-export default async function ApprovalsPage({ searchParams }: { searchParams: Promise<{ projectId?: string }> }) {
+export default dashboardPage('/dashboard/approvals', metadata.title, ApprovalsPage);
+
+async function ApprovalsPage({ searchParams }: { searchParams: Promise<{ projectId?: string }> }) {
   const [tenant, query] = await Promise.all([requireDashboardTenant(), searchParams]);
   const projectId = tenant.organizationId;
   if (query.projectId && query.projectId !== projectId) {

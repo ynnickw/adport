@@ -1,3 +1,4 @@
+import { dashboardPage } from '../load';
 import { PiArrowLeft } from 'react-icons/pi';
 import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
 import { redirect } from 'next/navigation';
@@ -20,7 +21,9 @@ import { isCloudProvider } from '@/lib/types';
 
 export const metadata = { title: 'Analytics & tracking' };
 
-export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<{
+export default dashboardPage('/dashboard/analytics', metadata.title, AnalyticsPage);
+
+async function AnalyticsPage({ searchParams }: { searchParams: Promise<{
   connected?: string; accounts_saved?: string; access_enabled?: string; error?: string;
   select_provider?: string; selection_id?: string; selection_unavailable?: string;
 }> }) {

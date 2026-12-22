@@ -1,3 +1,4 @@
+import { dashboardPage } from '../load';
 import { DashboardPageHeader } from '@/components/ui/ui';
 import { canAdminister, requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
 import { listOrganizationMembers } from '@/lib/organizations/tenant-admin';
@@ -8,7 +9,9 @@ import { listPendingInvitations } from '@/lib/organizations/member-invitations';
 
 export const metadata = { title: 'Team' };
 
-export default async function TeamPage() {
+export default dashboardPage('/dashboard/team', metadata.title, TeamPage);
+
+async function TeamPage() {
   const tenant = await requireDashboardTenant();
   const [members, invitations] = await Promise.all([
     listOrganizationMembers(tenant.organizationId),

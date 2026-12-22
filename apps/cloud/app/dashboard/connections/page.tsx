@@ -1,3 +1,4 @@
+import { dashboardPage } from '../load';
 import { DashboardPageHeader } from '@/components/ui/ui';
 import { SuccessToast } from '@/components/ui/toast';
 import { canAdminister, requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
@@ -10,7 +11,9 @@ import { SyntheticReviewer } from '@/components/assistants/synthetic-reviewer';
 
 export const metadata = { title: 'Platforms' };
 
-export default async function ConnectionsPage({ searchParams }: { searchParams: Promise<{ connected?: string; error?: string }> }) {
+export default dashboardPage('/dashboard/connections', metadata.title, ConnectionsPage);
+
+async function ConnectionsPage({ searchParams }: { searchParams: Promise<{ connected?: string; error?: string }> }) {
   const tenant = await requireDashboardTenant();
   if (isSyntheticReviewer(tenant.organizationId)) return <SyntheticReviewer tenant={tenant} />;
   const [connections, params] = await Promise.all([listConnections(tenant.organizationId, tenant.userId), searchParams]);

@@ -17,7 +17,7 @@ type AgentQuery = { projectId?: string; connection?: string; kind?: string; scop
 
 export default async function AgentsPage({ searchParams }: { searchParams?: Promise<AgentQuery> } = {}) {
   const query = await searchParams ?? {};
-  return withDashboardDeadline(renderAgents(query), '/dashboard/agents', query);
+  return withDashboardDeadline(renderAgents(query), '/dashboard/agents', query, metadata.title);
 }
 
 async function renderAgents(query: AgentQuery) {

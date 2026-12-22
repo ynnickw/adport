@@ -1,3 +1,4 @@
+import { dashboardPage } from '../load';
 import { Empty, DashboardPageHeader, formatDate, formatRelative } from '@/components/ui/ui';
 import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
 import { PostgresFindingsStore } from '@/lib/repository';
@@ -10,7 +11,9 @@ import { FindingsTable } from './findings-table';
 
 export const metadata = { title: 'Findings' };
 
-export default async function FindingsPage() {
+export default dashboardPage('/dashboard/findings', metadata.title, FindingsPage);
+
+async function FindingsPage() {
   const tenant = await requireDashboardTenant();
   const principal = await applyPlanToPrincipal({ ...tenant, scopes: ['tools:read', 'tools:write'] });
   const projectId = tenant.role !== 'viewer' && principal.scopes.includes('tools:write') ? tenant.organizationId : undefined;

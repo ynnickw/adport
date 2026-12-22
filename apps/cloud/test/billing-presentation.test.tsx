@@ -5,7 +5,7 @@ import { PLANS } from '@/lib/billing/plans';
 const mocks = vi.hoisted(() => ({ tenant: vi.fn(), entitlement: vi.fn(), pricing: vi.fn() }));
 vi.mock('@/lib/auth/dashboard-tenant', () => ({ requireDashboardTenant: mocks.tenant }));
 vi.mock('@/lib/billing/plans', async original => ({ ...await original<typeof import('@/lib/billing/plans')>(), getOrganizationEntitlement: mocks.entitlement }));
-vi.mock('@/lib/billing/usage', () => ({ getOrganizationUsage: async () => ({ activeAccounts: 3, editingMembers: 1 }) }));
+vi.mock('@/lib/billing/usage', async original => ({ ...await original<typeof import('@/lib/billing/usage')>(), getOrganizationUsage: async () => ({ activeAccounts: 3, editingMembers: 1 }) }));
 vi.mock('@/lib/organizations/workspaces', () => ({ listOrganizationProjects: async () => [] }));
 vi.mock('@/lib/billing/billing', () => ({ billingConfigured: () => true, billingPlanConfigured: () => true }));
 vi.mock('@/app/dashboard/billing/actions', () => ({ startProjectSubscriptionForm: () => undefined, openProjectBillingPortalForm: () => undefined, changeProjectSubscriptionForm: () => undefined }));

@@ -1,3 +1,4 @@
+import { dashboardPage } from '../load';
 import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
 import { billingConfigured, billingPlanConfigured } from '@/lib/billing/billing';
 import { isSelfManaged } from '@/lib/deployment';
@@ -8,10 +9,10 @@ import { DashboardPageHeader, formatDate } from '@/components/ui/ui';
 import { PlanUsage } from '@/components/billing/plan-usage';
 import { PAID_PLAN_IDS, type PaidPlanId } from '@/components/billing/pricing-comparison';
 import { DashboardPricing } from '@/components/billing/dashboard-pricing';
-import { getOrganizationUsage } from '@/lib/billing/usage';
+import { getDashboardEntitlement, getOrganizationUsage } from '@/lib/billing/usage';
 import { listOrganizationProjects } from '@/lib/organizations/workspaces';
 import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
-import { getOrganizationEntitlement, PLANS, subscriptionEnded, recommendedUpgradePlan, type BillingInterval } from '@/lib/billing/plans';
+import { PLANS, subscriptionEnded, recommendedUpgradePlan, type BillingInterval } from '@/lib/billing/plans';
 import { isPlanUpgrade, PLAN_LIMIT_TITLES, type PlanLimitKind, type UpgradePlanId } from '@/lib/billing/plan-limit';
 import type { UpgradeClickedEvent } from '@/lib/product-analytics/analytics-events';
 import { changeProjectSubscriptionForm, openProjectBillingPortalForm, startProjectSubscriptionForm } from './actions';
@@ -22,7 +23,9 @@ import { planChangeLabel } from '@/lib/billing/plan-change';
 
 export const metadata = { title: 'Plan' };
 
-export default async function BillingPage({ searchParams }: { searchParams: Promise<{ checkout?: string; billing?: string; plan?: string; intent?: string; projectId?: string; view?: string }> }) {
+export default dashboardPage('/dashboard/billing', metadata.title, BillingPage);
+
+async function BillingPage({ searchParams }: { searchParams: Promise<{ checkout?: string; billing?: string; plan?: string; intent?: string; projectId?: string; view?: string }> }) {
   const [tenant, query] = await Promise.all([requireDashboardTenant(), searchParams]);
   if (query.projectId && !tenant.projects.some(project => project.id === query.projectId && project.organizationId === tenant.organizationGroupId)) {
     const target = tenant.projects.find(project => project.id === query.projectId);
@@ -35,7 +38,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
       {target ? <form action={selectProjectAction}><input type="hidden" name="projectId" value={target.id} /><input type="hidden" name="return_to" value={destination} /><Button type="submit" className="button">View {target.organizationName} plans</Button></form> : <Link className="button secondary" href="/dashboard/billing">View your current plan</Link>}
     </main>;
   }
-  const [entitlement, usage] = await Promise.all([getOrganizationEntitlement(tenant.organizationId), getOrganizationUsage(tenant.organizationId)]);
+  const [entitlement, usage] = await Promise.all([getDashboardEntitlement(tenant.organizationId), getOrganizationUsage(tenant.organizationId)]);
   if (isSelfManaged()) {
     return <main className="page plan-page settings-page">
       <DashboardPageHeader title="Self-managed instance" showDescription description="This installation is operated independently. Adport Cloud subscriptions and hosted billing are not used." />
