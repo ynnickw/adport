@@ -5,7 +5,6 @@ import { db } from '@/lib/db';
 import { env } from '@/lib/env';
 import { currentStripeSubscription, lockBillingOrganization, stripeClient, stripePriceId } from './billing';
 import { getOrganizationEntitlement, subscriptionEnded, type BillingInterval, type PlanId } from './plans';
-import { alertVatReview } from './alerts';
 import { businessCheckout, VatHold, type vatDetails } from './business-checkout';
 
 type PaidPlan = Extract<PlanId, 'operator' | 'premium' | 'agency'>;
@@ -105,7 +104,7 @@ export async function subscriptionCheckoutUrl(organizationId: string, userId: st
         await sql`delete from private.billing_checkout_attempts where organization_id = ${organizationId}`;
       }
       // Commit the Stripe customer binding even while verification is pending.
-      return { hold: error, customerId };
+      return { hold: error };
     }
     if (reusable?.url) {
       if (Boolean(previous?.parameters.customer_update) === Boolean(business.fields.customer_update)) return { url: reusable.url };
@@ -134,10 +133,7 @@ export async function subscriptionCheckoutUrl(organizationId: string, userId: st
     if (!attempt) throw new Error('Checkout attempt could not be saved.');
     return { attemptId: attempt.id };
   });
-  if (prepared.hold) {
-    if (prepared.hold.reason) await alertVatReview(prepared.customerId, prepared.hold.reason);
-    throw prepared.hold;
-  }
+  if (prepared.hold) throw prepared.hold;
   if (prepared.url) return prepared.url;
   return db().begin(async sql => {
     await guardExistingSubscription(sql, organizationId);

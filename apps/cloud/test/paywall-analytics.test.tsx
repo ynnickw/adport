@@ -66,6 +66,23 @@ describe('consented paywall tracking', () => {
     await waitFor(() => expect(billingEvents().filter(event => event.interaction.event === 'paywall_shown')).toHaveLength(2));
   });
 
+  it('checks pending VAT automatically without repeating the upgrade interaction', async () => {
+    renderPaywall();
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, options]) => options?.body?.includes('"action":"page"'))).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Compare plans' }));
+    await waitFor(() => expect(billingEvents().some(event => event.interaction.event === 'paywall_shown')).toBe(true));
+    mocks.checkout.mockResolvedValueOnce({ vatPending: true }).mockResolvedValueOnce({ error: 'Finished checking' });
+    vi.useFakeTimers();
+    try {
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Subscribe to Pro' })); });
+      expect(screen.getByText('Checking your VAT ID automatically…')).toBeTruthy();
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+      expect(screen.getByText('Finished checking')).toBeTruthy();
+      expect(mocks.checkout).toHaveBeenCalledTimes(2);
+      expect(billingEvents().filter(event => event.interaction.event === 'upgrade_clicked')).toHaveLength(1);
+    } finally { vi.useRealTimers(); }
+  });
+
   it.each([false, null])('makes no billing analytics requests without opt-in (%s)', async enabled => {
     preference = enabled;
     renderPaywall();

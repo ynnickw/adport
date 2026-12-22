@@ -4,7 +4,7 @@ import { businessCheckout, vatReview, vatDetails } from '@/lib/billing/business-
 
 function buyer(status = 'verified', country = 'PL', prefix = 'PL') {
   return {
-    name: 'Test business', livemode: true, address: { country, line1: 'Test street', city: 'Warsaw', postal_code: '00-001' },
+    id: 'cus_test', name: 'Test business', livemode: true, address: { country, line1: 'Test street', city: 'Warsaw', postal_code: '00-001' },
     tax_exempt: 'reverse', invoice_settings: { footer: 'Reverse charge' },
     tax_ids: { data: [{ type: 'eu_vat', value: prefix + '0000000000', verification: { status } }] },
   } as Stripe.Customer;
@@ -27,11 +27,11 @@ describe('company billing', () => {
       invoice: { invoice_settings: { account_tax_ids: ['txi_de'] } },
     });
   });
-  it('holds new IDs before checkout and keeps verified foreign buyers on hold until reviewed', async () => {
+  it('blocks unverifiable identities and submits new IDs for verification', async () => {
     const customer = buyer();
     customer.tax_exempt = 'none';
     const stripe = client(customer);
-    await expect(businessCheckout(stripe, 'cus_test')).rejects.toThrow(/review/);
+    await expect(businessCheckout(stripe, 'cus_test')).rejects.toThrow(/registry/);
     customer.tax_ids = undefined;
     stripe.customers.update = vi.fn().mockResolvedValue(customer);
     stripe.customers.createTaxId = vi.fn().mockResolvedValue({});
@@ -43,6 +43,32 @@ describe('company billing', () => {
     form.set('vat', 'invalid');
     expect(() => vatDetails(form)).toThrow(/country prefix/);
   });
+  it('sets reverse charge and preserves existing invoice text for a verified matching business', async () => {
+    const customer = buyer();
+    customer.tax_exempt = 'none';
+    customer.invoice_settings.footer = 'Existing terms';
+    const vat = customer.tax_ids!.data[0]!;
+    Object.assign(vat.verification!, { verified_name: 'TEST BUSINESS', verified_address: 'WARSAW\nTEST STREET\n00-001' });
+    const stripe = client(customer);
+    stripe.customers.update = vi.fn().mockResolvedValue({ ...customer, tax_exempt: 'reverse', invoice_settings: { footer: 'Reverse charge' } });
+    await expect(businessCheckout(stripe, 'cus_test')).resolves.toMatchObject({ fields: {} });
+    expect(stripe.customers.update).toHaveBeenCalledWith('cus_test', {
+      tax_exempt: 'reverse', invoice_settings: { footer: expect.stringMatching(/^Existing terms\nSteuerschuldnerschaft/) }, expand: ['tax_ids'],
+    });
+  });
+  it.each([['Other company', 'Test street Warsaw 00-001'], ['Test business', 'Test street 2 Warsaw 00-001']])(
+    'rejects mismatched registration %s / %s', async (name, address) => {
+      const customer = buyer();
+      customer.tax_exempt = 'none';
+      Object.assign(customer.tax_ids!.data[0]!.verification!, { verified_name: name, verified_address: address });
+      await expect(businessCheckout(client(customer), 'cus_test')).rejects.toThrow(/do not match/);
+    });
+  it('does not apply reverse charge to a German buyer', async () => {
+    const customer = buyer('verified', 'DE', 'DE');
+    customer.tax_exempt = 'none';
+    customer.invoice_settings.footer = null;
+    await expect(businessCheckout(client(customer), 'cus_test')).resolves.toMatchObject({ fields: {} });
+  });
   it('preserves approved details and explicitly includes the seller ID', async () => {
     expect(await businessCheckout(client(buyer()), 'cus_test')).toEqual({
       fields: {}, invoice: { invoice_settings: { account_tax_ids: ['txi_de'] } },
@@ -51,7 +77,7 @@ describe('company billing', () => {
   });
   it.each(['pending', 'unverified', 'unavailable'])('blocks stale reverse charge while %s', async status => {
     expect(vatReview(buyer(status))).toBe(status);
-    await expect(businessCheckout(client(buyer(status)), 'cus_test')).rejects.toThrow(/pending|review/);
+    await expect(businessCheckout(client(buyer(status)), 'cus_test')).rejects.toThrow(/pending|verify/);
   });
   it('flags country mismatches, domestic reverse charge and missing wording', () => {
     expect(vatReview(buyer('verified', 'FR'))).toMatch(/mismatch/);
@@ -61,6 +87,6 @@ describe('company billing', () => {
     customer.invoice_settings.footer = null;
     expect(vatReview(customer)).toMatch(/footer/);
     customer.tax_exempt = 'none';
-    expect(vatReview(customer)).toMatch(/awaiting/);
+    expect(vatReview(customer)).toMatch(/missing reverse/);
   });
 });

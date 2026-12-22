@@ -30,7 +30,7 @@ async function requireBillingOwner(projectId?: string) {
   return { principal, entitlement, billingOrganizationId };
 }
 
-export interface BillingActionState { error?: string; }
+export interface BillingActionState { error?: string; vatPending?: boolean; }
 
 export async function changeProjectSubscriptionForm(projectId: string | undefined, plan: PlanId, interval: BillingInterval, _state: BillingActionState, _form: FormData): Promise<BillingActionState> {
   let url: string;
@@ -72,7 +72,10 @@ export async function startSubscriptionForm(plan: PlanId, interval: BillingInter
 export async function startProjectSubscriptionForm(projectId: string | undefined, plan: PlanId, interval: BillingInterval, _state: BillingActionState, _form: FormData): Promise<BillingActionState> {
   let url: string;
   try { url = await checkoutUrl(plan, interval, projectId, _form); }
-  catch (error) { return { error: error instanceof VatHold ? error.message : 'Checkout could not be opened. Please try again or contact support.' }; }
+  catch (error) {
+    if (error instanceof VatHold && error.reason === 'pending') return { vatPending: true };
+    return { error: error instanceof VatHold ? error.message : 'Checkout could not be opened. Please try again or contact support.' };
+  }
   redirect(url);
 }
 
