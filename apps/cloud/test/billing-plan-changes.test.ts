@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PLANS, type OrganizationEntitlement } from '@/lib/billing/plans';
-import { planChangeLabel, trialEligible } from '@/lib/billing/plan-change';
+import { planChangeLabel } from '@/lib/billing/plan-change';
 const mocks = vi.hoisted(() => ({ retrieve: vi.fn(), portal: vi.fn(), price: vi.fn(), schedule: vi.fn() }));
 vi.mock('@/lib/env', () => ({ env: () => ({ ADPORT_CLOUD_BASE_URL: 'https://app.adport.dev', STRIPE_BILLING_PORTAL_CONFIGURATION_ID: 'bpc_fixture' }) }));
 vi.mock('@/lib/billing/billing', () => ({
@@ -49,9 +49,8 @@ describe('confirmed subscription changes', () => {
     expect(await currentBillingDetails(entitlement, 'company')).toEqual({ interval: 'monthly' });
   });
 });
-it('labels upgrades, downgrades and interval changes, reserving trials for new Free accounts', () => {
+it('labels upgrades, downgrades and interval changes', () => {
   expect(planChangeLabel('premium', 'operator', 'monthly')).toBe('Downgrade to Pro');
   expect(planChangeLabel('premium', 'agency', 'annual')).toBe('Upgrade to Business');
   expect(planChangeLabel('premium', 'premium', 'annual')).toBe('Switch to yearly billing');
-  expect(trialEligible('reader', null)).toBe(true); expect(trialEligible('premium', null)).toBe(false); expect(trialEligible('reader', 'sub_old')).toBe(false);
 });

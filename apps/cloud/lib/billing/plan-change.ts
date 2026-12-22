@@ -7,7 +7,3 @@ export function planChangeLabel(current: PlanId, target: PlanId, interval: Billi
   if (current === target) return `Switch to ${interval === 'annual' ? 'yearly' : 'monthly'} billing`;
   return `${order.indexOf(target) > order.indexOf(current) ? 'Upgrade' : 'Downgrade'} to ${catalog[target].name}`;
 }
-
-export function trialEligible(plan: PlanId, subscriptionId: string | null): boolean {
-  return plan === 'reader' && !subscriptionId;
-}

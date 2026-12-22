@@ -27,7 +27,7 @@ function billingEvents() {
 function renderPaywall(canManageBilling = true) {
   return render(<StrictMode><ProductAnalytics projectId={projectId}>
     <UpgradeProvider value={{ planId: 'reader', projectId, canManageBilling, billingOptions: {
-      hasSubscription: false, portalAvailable: false, trialEligible: true,
+      hasSubscription: false, portalAvailable: false,
       available: { operator: { monthly: true, annual: true }, premium: { monthly: true, annual: true }, agency: { monthly: true, annual: true } },
     } }}><UpgradeButton kind="active_accounts" required={4} message="Private account details must not be sent" /></UpgradeProvider>
   </ProductAnalytics></StrictMode>);
@@ -57,13 +57,30 @@ describe('consented paywall tracking', () => {
     await waitFor(() => expect(billingEvents()).toEqual([{ action: 'billing', projectId, interaction: { event: 'paywall_shown', limit_kind: 'active_accounts', recommended_plan: 'operator', source: 'compare_modal' } }]));
     fireEvent.click(screen.getByRole('button', { name: /Yearly/ }));
     expect(billingEvents()).toHaveLength(1);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Start 7-day free trial' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Subscribe to Pro' })[0]!);
     await waitFor(() => expect(mocks.checkout).toHaveBeenCalledOnce());
     expect(billingEvents()[1]).toEqual({ action: 'billing', projectId, interaction: { event: 'upgrade_clicked', limit_kind: 'active_accounts', target_plan: 'operator', source: 'compare_modal', interval: 'annual', action: 'checkout' } });
     expect(JSON.stringify(billingEvents())).not.toContain('Private account details');
     fireEvent.click(screen.getByRole('button', { name: 'Continue with Free' }));
     fireEvent.click(screen.getByRole('button', { name: 'Compare plans' }));
     await waitFor(() => expect(billingEvents().filter(event => event.interaction.event === 'paywall_shown')).toHaveLength(2));
+  });
+
+  it('checks pending VAT automatically without repeating the upgrade interaction', async () => {
+    renderPaywall();
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, options]) => options?.body?.includes('"action":"page"'))).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Compare plans' }));
+    await waitFor(() => expect(billingEvents().some(event => event.interaction.event === 'paywall_shown')).toBe(true));
+    mocks.checkout.mockResolvedValueOnce({ vatPending: true }).mockResolvedValueOnce({ error: 'Finished checking' });
+    vi.useFakeTimers();
+    try {
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Subscribe to Pro' })); });
+      expect(screen.getByText('Checking your VAT ID automatically…')).toBeTruthy();
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+      expect(screen.getByText('Finished checking')).toBeTruthy();
+      expect(mocks.checkout).toHaveBeenCalledTimes(2);
+      expect(billingEvents().filter(event => event.interaction.event === 'upgrade_clicked')).toHaveLength(1);
+    } finally { vi.useRealTimers(); }
   });
 
   it.each([false, null])('makes no billing analytics requests without opt-in (%s)', async enabled => {

@@ -1,6 +1,8 @@
 import 'server-only';
 import Stripe from 'stripe';
 import type postgres from 'postgres';
+import { alertVatReview } from './alerts';
+import { vatReview } from './business-checkout';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';
 import { isSelfManaged } from '@/lib/deployment';
@@ -249,8 +251,8 @@ export async function processStripeEvent(event: Stripe.Event): Promise<'processe
 }
 
 export async function reconcileBillingSubscriptions() {
-  const organizations = await db()<Array<{ organizationId: string; providerCustomerId: string }>>`
-    select subscription.organization_id, subscription.provider_customer_id from public.organization_subscriptions subscription
+  const organizations = await db()<Array<{ organizationId: string; providerCustomerId: string; status: string }>>`
+    select subscription.organization_id, subscription.provider_customer_id, subscription.status from public.organization_subscriptions subscription
     where subscription.provider_customer_id is not null and (subscription.billing_provider = 'stripe'
       or exists (select 1 from private.annual_contracts contract where contract.organization_id = subscription.organization_id))
     order by subscription.last_reconciliation_attempt_at nulls first, subscription.organization_id limit 50
@@ -262,7 +264,21 @@ export async function reconcileBillingSubscriptions() {
   for (const organization of organizations) {
     if (Date.now() >= deadline) break;
     checked++;
-    try { if (await reconcileOrganizationSubscription(organization.organizationId, organization.providerCustomerId)) updated++; }
+    try {
+      if (await reconcileOrganizationSubscription(organization.organizationId, organization.providerCustomerId)) updated++;
+      // EU VAT validation is asynchronous. Re-read after Checkout, including
+      // later corrections in the portal, without changing access or tax status.
+      if (organization.status === 'active' || organization.status === 'trialing') {
+        const customer = await stripeClient().customers.retrieve(organization.providerCustomerId, { expand: ['tax_ids'] });
+        if (!customer.deleted) {
+          const reason = vatReview(customer);
+          if (reason) {
+            console.warn('Stripe VAT review needed', organization.organizationId, reason);
+            await alertVatReview(organization.providerCustomerId, reason);
+          }
+        }
+      }
+    }
     catch (error) {
       failed++;
       console.error('Stripe reconciliation failed for organization', organization.organizationId, error instanceof Error ? error.message : 'unknown error');

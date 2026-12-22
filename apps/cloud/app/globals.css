@@ -2040,3 +2040,10 @@ input.control-checkbox:disabled { cursor: not-allowed; opacity: .45; }
 .review-details { padding: .8rem 1.25rem; border-top: 1px solid var(--line-soft); }
 .review-details summary { cursor: pointer; width: fit-content; }
 .review-details p { margin: .5rem 0 0; }
+
+.checkout-vat { margin-bottom: .65rem; font-size: .8rem; text-align: left; }
+.checkout-vat > label { display: flex; align-items: center; gap: .4rem; cursor: pointer; }
+.checkout-vat fieldset { display: grid; gap: .6rem; min-width: 0; border: 0; padding: 0; margin: .8rem 0; }
+.checkout-vat legend { font-weight: 600; margin-bottom: .5rem; }
+.checkout-vat fieldset input { display: block; width: 100%; min-width: 0; margin-top: .25rem; padding: .5rem; border: 1px solid var(--border); border-radius: .4rem; background: var(--raised); color: var(--ink); }
+.checkout-vat fieldset p { margin: 0; line-height: 1.45; color: var(--muted); }
