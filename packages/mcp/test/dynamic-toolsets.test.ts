@@ -54,13 +54,57 @@ describe('dynamic local toolsets and stdio catalog flags', () => {
     await Promise.all([server.connect(st), client.connect(ct)]);
     try {
       const bootTools = (await client.listTools()).tools.map(t => t.name);
-      expect(bootTools.length).toBeLessThanOrEqual(12);
+      expect(bootTools.length).toBeLessThanOrEqual(15);
       expect(bootTools).toEqual(expect.arrayContaining([
-        'accounts_list', 'report', 'capabilities_list', 'campaigns_list', 'campaign_set_status', 'campaign_set_budget',
+        'accounts_list', 'report', 'capabilities_list',
+        'campaigns_list', 'campaign_set_status', 'campaign_set_budget',
+        'ad_groups_list', 'ad_group_set_status', 'ads_list', 'ad_set_status',
         'toolsets_list', 'toolset_enable', 'toolset_disable',
       ]));
       expect(bootTools).not.toContain('meta_create_lookalike_audience');
       expect(bootTools).not.toContain('google_create_experiment');
+      expect(client.getInstructions()).toContain('toolsets_list');
+
+      // Keyword search surfaces exact specialist tool names without loading entire categories.
+      const searched = await client.callTool({ name: 'toolsets_list', arguments: { query: 'lookalike audience' } });
+      expect(searched.isError).not.toBe(true);
+      expect(searched.structuredContent).toMatchObject({
+        matching_tools: expect.arrayContaining([
+          expect.objectContaining({ name: 'meta_create_lookalike_audience', provider: 'meta', enabled: false }),
+        ]),
+      });
+
+      // Exact per-tool enable unlocks only the requested tool, not the whole audiences category.
+      const singleEnable = await client.callTool({ name: 'toolset_enable', arguments: { tools: ['meta_create_lookalike_audience'] } });
+      expect(singleEnable.isError).not.toBe(true);
+      expect(singleEnable.structuredContent).toMatchObject({
+        enabled_tools: ['meta_create_lookalike_audience'],
+        newly_enabled_count: 1,
+      });
+      const afterSingleEnable = (await client.listTools()).tools.map(t => t.name);
+      expect(afterSingleEnable).toContain('meta_create_lookalike_audience');
+      expect(afterSingleEnable).not.toContain('meta_list_custom_audiences');
+
+      // Unknown tool names fail cleanly with INVALID_INPUT.
+      const unknownEnable = await client.callTool({ name: 'toolset_enable', arguments: { tools: ['does_not_exist'] } });
+      expect(unknownEnable.isError).toBe(true);
+
+      // Exact per-tool disable removes only that tool and never disables boot tools.
+      const singleDisable = await client.callTool({ name: 'toolset_disable', arguments: { tools: ['meta_create_lookalike_audience', 'accounts_list'] } });
+      expect(singleDisable.isError).not.toBe(true);
+      expect(singleDisable.structuredContent).toMatchObject({
+        disabled_tools: ['meta_create_lookalike_audience'],
+        disabled_count: 1,
+      });
+      expect((await client.listTools()).tools.map(t => t.name)).toContain('accounts_list');
+
+      // Non-provider namespaces (such as audit) can be targeted directly.
+      const auditEnable = await client.callTool({ name: 'toolset_enable', arguments: { provider: 'audit' } });
+      expect(auditEnable.isError).not.toBe(true);
+      expect(auditEnable.structuredContent).toMatchObject({
+        enabled_tools: expect.arrayContaining(['audit_run', 'recommendation_dismiss']),
+      });
+      await client.callTool({ name: 'toolset_disable', arguments: { provider: 'audit' } });
 
       const listed = await client.callTool({ name: 'toolsets_list', arguments: { provider: 'meta' } });
       expect(listed.isError).not.toBe(true);

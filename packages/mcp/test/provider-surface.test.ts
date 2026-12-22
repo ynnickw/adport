@@ -150,12 +150,11 @@ describe('all-provider shared tool surface', () => {
         expect(scanned.find(tool => tool.name === name)?.annotations?.openWorldHint, name).toBe(false);
       }
       // Delivery-affecting operations retain the more conservative external-action hint.
-      expect(scanned.find(tool => tool.name === 'campaign_set_status')?.annotations).toMatchObject({
-        readOnlyHint: false, destructiveHint: true, openWorldHint: true,
-      });
-      expect(scanned.find(tool => tool.name === 'meta_set_ad_set_status')?.annotations).toMatchObject({
-        readOnlyHint: false, destructiveHint: true, openWorldHint: true,
-      });
+      for (const name of ['campaign_set_status', 'ad_group_set_status', 'ad_set_status']) {
+        expect(scanned.find(tool => tool.name === name)?.annotations, name).toMatchObject({
+          readOnlyHint: false, destructiveHint: true, openWorldHint: true,
+        });
+      }
       // Unattached audience creation is additive; it still requires the write policy gate.
       for (const name of ['meta_create_custom_audience', 'meta_create_website_audience', 'meta_create_lookalike_audience']) {
         expect(scanned.find(tool => tool.name === name)?.annotations, name).toMatchObject({ readOnlyHint: false, destructiveHint: false });
