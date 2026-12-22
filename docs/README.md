@@ -2,6 +2,8 @@
 
 ## Get started
 
+- [Weekly briefing and change impact](cloud/weekly-review.md) · compare results, review findings and approve a pause
+
 - [Quick start](../README.md#quick-start): install and report from the terminal
 - [Self-host Adport](self-hosting.md): local CLI and MCP, credentials and data ownership
 - [Connect an AI agent](../README.md#connect-an-ai-agent): local stdio and hosted MCP

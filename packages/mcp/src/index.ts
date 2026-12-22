@@ -1,4 +1,4 @@
-import { McpServer } from '@modelcontextprotocol/server';
+import { McpServer, ResourceNotFoundError, ResourceTemplate } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { z } from 'zod';
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
@@ -133,6 +133,8 @@ export interface ToolScopeDenial {
   code: string;
   message: string;
   data?: Record<string, unknown>;
+  /** Optional host callback only when a registered tool invocation is denied. */
+  onDenied?: () => void;
 }
 
 type UiServerOptions = Pick<CreateServerOptions, 'name' | 'version' | 'icons' | 'uiDomain' | 'uiResourceDomains' | 'uiConnectDomains'>;
@@ -148,9 +150,9 @@ function registerUiResources(server: McpServer, uiDomain: string | null, uiResou
   // Only creative galleries make direct upload requests or render provider media.
   // Summary cards can still display project logos from the hosted storage origin.
   const summaryDomains = uiResourceDomains.filter(domain => domain === ADPORT_UI_DOMAIN || uiConnectDomains.includes(domain));
-  for (const uri of ADPORT_UI_RESOURCE_URIS) {
+  function metadata(uri: string) {
     const summary = uri.startsWith('ui://adport/summary-card-');
-    const resourceMeta = {
+    return {
       ui: {
         ...(uiDomain ? { domain: uiDomain } : {}),
         prefersBorder: false,
@@ -162,11 +164,32 @@ function registerUiResources(server: McpServer, uiDomain: string | null, uiResou
       ...(uri === REVIEWED_CAMPAIGN_UI_URI && uiDomain === ADPORT_UI_DOMAIN
         ? { 'openai/widgetDescription': REVIEWED_CAMPAIGN_WIDGET_DESCRIPTION } : {}),
     };
+  }
+
+  // Every old link serves the current HTML. Listing each one separately makes
+  // clients that preload resources download the same widget dozens of times.
+  // Keep every URI referenced by a live tool discoverable as a static resource.
+  const published = new Set([ADPORT_UI_URI, ADPORT_SUMMARY_UI_URI, ...reviewedPublisherResources.values()]);
+  const read = (uri: string) => {
+    if (!ADPORT_UI_RESOURCE_URIS.includes(uri)) throw new ResourceNotFoundError(uri);
+    return { contents: [{ uri, mimeType: RESOURCE_MIME_TYPE, text: ADPORT_UI_HTML, _meta: metadata(uri) }] };
+  };
+  for (const uri of published) {
+    const summary = uri.startsWith('ui://adport/summary-card-');
     const title = uri === ADPORT_UI_URI ? 'Adport insight card' : 'Adport insight card (previous URI)';
     registerAppResource(
       server, summary ? 'Adport summary card' : title, uri,
-      { description: summary ? 'Adport results.' : 'Adport cards and creative previews.', _meta: resourceMeta },
-      async () => ({ contents: [{ uri, mimeType: RESOURCE_MIME_TYPE, text: ADPORT_UI_HTML, _meta: resourceMeta }] }),
+      { description: summary ? 'Adport results.' : 'Adport cards and creative previews.', _meta: metadata(uri) },
+      async () => read(uri),
+    );
+  }
+  for (const kind of ['insight', 'summary']) {
+    const pattern = `ui://adport/${kind}-card-v{version}.html`;
+    server.registerResource(
+      `Adport ${kind} card compatibility links`,
+      new ResourceTemplate(pattern, { list: undefined }),
+      { description: 'Previously shared cards use the current widget.', mimeType: RESOURCE_MIME_TYPE, _meta: metadata(pattern) },
+      async uri => read(uri.href),
     );
   }
 }
@@ -393,6 +416,7 @@ export function createMcpServer({ runtime, catalog = { profile: 'full', provider
         ...(tool.pagination ? { pagination: { cursorInput: tool.pagination.cursorInput } } : {}),
       };
       if (scopeDenial) {
+        try { scopeDenial.onDenied?.(); } catch { /* Host side effects cannot change the denial. */ }
         const payload = provenance({
           error: scopeDenial.code,
           code: scopeDenial.code,

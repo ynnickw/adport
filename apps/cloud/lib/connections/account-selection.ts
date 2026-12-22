@@ -7,6 +7,7 @@ import { safeReturnPath } from '@/lib/auth/return-path';
 import { credentialSubjectDigest, type CloudProvider, type StoredMetaCredential, type StoredProviderCredential, type TenantPrincipal } from '../types';
 import { providerLabel, usesAdAccountSlot } from './providers';
 import { PlanLimitError, recommendUpgradePlan } from '../billing/plan-limit';
+import { capturePlanLimitReached } from '../product-analytics/plan-limit-analytics';
 import type { PlanId } from '../billing/plans';
 import { lockProjectOrganization } from '../organizations/member-capacity';
 import { requireProjectAdminAccess } from '../repository';
@@ -238,8 +239,10 @@ export async function saveAccountSelection(principal: TenantPrincipal, id: strin
         `;
         if (!capacity) throw new Error('Could not check account capacity. Try again.');
         if (activation.maxActiveAccounts !== null && capacity.used + capacity.additional > activation.maxActiveAccounts) {
-          throw new PlanLimitError({ kind: 'active_accounts', currentPlan: activation.currentPlan, recommendedPlan: recommendUpgradePlan(activation.currentPlanId, { activeAccounts: capacity.used + capacity.additional }),
+          const error = new PlanLimitError({ kind: 'active_accounts', currentPlan: activation.currentPlan, recommendedPlan: recommendUpgradePlan(activation.currentPlanId, { activeAccounts: capacity.used + capacity.additional }),
             message: `Your plan allows ${activation.maxActiveAccounts} enabled accounts across projects. Choose fewer accounts, disable another account, or import without enabling.` });
+          capturePlanLimitReached(principal, error.details, 'dashboard');
+          throw error;
         }
       }
       await sql`update public.organization_ad_accounts set enabled = true

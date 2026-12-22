@@ -17,6 +17,14 @@ const tenant = { organizationId: 'project', organizationGroupId: 'company', orga
 const render = async (query = {}) => renderToStaticMarkup(await BillingPage({ searchParams: Promise.resolve({ view: 'plans', ...query }) }));
 beforeEach(() => { vi.clearAllMocks(); mocks.tenant.mockResolvedValue(tenant); mocks.entitlement.mockResolvedValue(base); mocks.details.mockResolvedValue({ interval: 'monthly' }); mocks.usage.mockResolvedValue({ editingMembers: 2 }); });
 describe('plan management in the dashboard', () => {
+  it('shows managed capacity without checkout or portal controls', async () => {
+    mocks.entitlement.mockResolvedValue({ ...base, managedAnnual: true, plan: PLANS.enterprise });
+    const html = await render({ plan: 'operator', billing: 'monthly' });
+    expect(html).toContain('Annual billing');
+    expect(html).toContain('Enterprise access');
+    expect(mocks.forms).not.toHaveBeenCalled();
+    expect(mocks.details).not.toHaveBeenCalled();
+  });
   it('uses instance-operated capacity instead of hosted purchase controls in self-managed mode', async () => {
     vi.stubEnv('ADPORT_DEPLOYMENT_MODE', 'self-managed');
     vi.stubEnv('ADPORT_CLOUD_BASE_URL', 'https://self-managed.example.test');
@@ -39,7 +47,10 @@ describe('plan management in the dashboard', () => {
     expect(html).not.toContain('Start 7-day free trial');
     expect(html).not.toContain('One organization. Your whole team in control.');
     for (const [label, plan] of [['Downgrade to Pro', 'operator'], ['Upgrade to Business', 'agency'], ['Downgrade to Free', 'reader']]) {
-      await mocks.forms.mock.calls.find(([props]) => props.label === label)![0].action({}, new FormData());
+      const form = mocks.forms.mock.calls.find(([props]) => props.label === label)![0];
+      if (plan === 'agency') expect(form.analytics).toMatchObject({ event: 'upgrade_clicked', source: 'billing_page', target_plan: 'agency', interval: 'monthly', action: 'change_plan' });
+      else expect(form.analytics).toBeUndefined();
+      await form.action({}, new FormData());
       expect(mocks.change).toHaveBeenLastCalledWith('project', plan, 'monthly', {}, expect.any(FormData));
     }
     expect(mocks.checkout).not.toHaveBeenCalled();

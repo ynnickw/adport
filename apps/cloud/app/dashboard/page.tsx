@@ -1,9 +1,9 @@
 import { usesAdAccountSlot, providerConnectionsPath } from '@/lib/connections/providers';
 import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
-import { Empty, DashboardPageHeader, Provider, StatusPill } from '@/components/ui/ui';
-import { providerLabel } from '@/components/connections/logos';
+import { AssistantPrompt } from '@/components/assistants/assistant-prompt';
+import { Empty, formatRelative, formatDate, DashboardPageHeader, Provider, StatusPill } from '@/components/ui/ui';
 import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
-import { listConnections, listPendingOperations, listOrganizationAdAccounts } from '@/lib/repository';
+import { PostgresFindingsStore, listConnections, listPendingOperations, listOrganizationAdAccounts } from '@/lib/repository';
 import { PendingAccountSelections } from '@/components/connections/pending-account-selections';
 import { LiveData } from './live-data';
 import { isSyntheticReviewer } from '@/lib/assistants/synthetic-reviewer';
@@ -21,23 +21,24 @@ export default async function OverviewPage({ searchParams }: { searchParams?: Pr
   let initialRange: OverviewRange = 'last_7_days';
   try { initialRange = overviewRangeFromParams(new URLSearchParams(Object.entries(query).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))); } catch { /* Invalid shared links use the default reporting period. */ }
   if (isSyntheticReviewer(tenant.organizationId)) return <SyntheticReviewer tenant={tenant} />;
-  const [connections, pending, accounts, onboarding] = await Promise.all([
+  const [connections, pending, accounts, onboarding, assistantStatus, findings] = await Promise.all([
     listConnections(tenant.organizationId, tenant.userId),
     listPendingOperations(tenant.organizationId, 5),
     listOrganizationAdAccounts(tenant.organizationId),
     getOnboardingState(tenant.organizationId),
+    getAssistantConnectionStatus({ ...tenant, scopes: [] }).catch(() => undefined),
+    new PostgresFindingsStore(tenant.organizationId).list({ status: 'open' }),
   ]);
   const connected = connections.filter((connection) => connection.status === 'connected');
   const broken = connections.filter((connection) => connection.status === 'error');
   const usableAccounts = accounts.filter(account => usesAdAccountSlot(account.provider) && account.enabled && connected.some(connection => connection.provider === account.provider && !connection.accountSelectionId));
   const selectionPending = connected.some(connection => usesAdAccountSlot(connection.provider) && connection.accountSelectionId);
   const canManage = ['owner', 'admin'].includes(tenant.role);
-  const assistantStatus = canManage && onboarding.currentStep !== 'complete'
-    ? await getAssistantConnectionStatus({ ...tenant, scopes: [] }) : undefined;
+  const topFinding = findings[0];
   return (
     <main className="page overview-page">
-      <DashboardPageHeader title="Overview" />
-      {assistantStatus ? <SetupChecklist key={`${tenant.userId}:${tenant.organizationId}`} userId={tenant.userId} projectId={tenant.organizationId} projectName={tenant.organizationName} connected={Boolean(connected.length)} accountsEnabled={Boolean(usableAccounts.length)} assistantVerified={assistantStatus.verified} /> : null}
+      <DashboardPageHeader title="Overview" action={usableAccounts.length ? <Link href="/dashboard/briefing" className="button secondary small">Weekly briefing →</Link> : undefined} />
+      {canManage && onboarding.currentStep !== 'complete' && usableAccounts.length > 0 && assistantStatus && !assistantStatus.authorized ? <SetupChecklist key={`${tenant.userId}:${tenant.organizationId}`} userId={tenant.userId} projectId={tenant.organizationId} projectName={tenant.organizationName} connected={Boolean(connected.length)} accountsEnabled={Boolean(usableAccounts.length)} assistantAuthorized={assistantStatus.authorized} assistantVerified={assistantStatus.verified} /> : null}
       {connections.length === 0 ? (
         <div className="card">
           <Empty
@@ -61,7 +62,7 @@ export default async function OverviewPage({ searchParams }: { searchParams?: Pr
               {broken.map((connection) => (
                 <div className="attention-item critical" key={connection.provider}>
                   <span className="attention-dot" aria-hidden="true" />
-                  <p><strong>{providerLabel(connection.provider)} needs reconnecting.</strong> {connection.lastError ?? 'Verification failed.'}</p>
+                  <p><strong><Provider name={connection.provider} /> needs reconnecting.</strong> {connection.lastError ?? 'Verification failed.'}</p>
                   <Link className="button small secondary" href={providerConnectionsPath(connection.provider)}>Open connections</Link>
                 </div>
               ))}
@@ -71,6 +72,21 @@ export default async function OverviewPage({ searchParams }: { searchParams?: Pr
           {!usableAccounts.length && !selectionPending ? <section className="setup-next-step">
             <div><strong>{accounts.length ? 'Enable account access to get started' : 'Choose your ad accounts'}</strong><p>{canManage ? accounts.length ? 'Your platforms are connected. Choose which accounts Adport can use.' : 'The connection is ready. Add the accounts you want to use in this project.' : 'Ask a project owner or admin to make accounts available.'}</p></div>
             <Link className="button secondary small" href={accounts.length ? '/dashboard/accounts' : '/dashboard/connections'}>{accounts.length ? 'Open accounts' : 'Choose accounts'}</Link>
+          </section> : null}
+          {usableAccounts.length && assistantStatus?.authorized ? <section className="card assistant-overview">
+            <div className="card-head"><h2>{assistantStatus.clientName || 'Assistant'}</h2>
+              <Link href="/dashboard/agents">{assistantStatus.lastReadAt
+                ? <time title={formatDate(assistantStatus.lastReadAt)} dateTime={assistantStatus.lastReadAt}>Last read on this connection {formatRelative(assistantStatus.lastReadAt)}</time>
+                : assistantStatus.verified ? 'Read verified' : 'Connected · Awaiting first read'}</Link>
+            </div>
+            <div className="card-body"><AssistantPrompt projectName={tenant.organizationName} providers={assistantStatus.providers} verified={assistantStatus.verified} /></div>
+          </section> : usableAccounts.length && (!canManage || onboarding.currentStep === 'complete' || !assistantStatus) ? <section className="setup-next-step">
+            <strong>{assistantStatus ? 'Ask your assistant about campaign performance' : 'Assistant status unavailable'}</strong>
+            <Link className="button secondary small" href="/dashboard/agents">{assistantStatus ? 'Connect assistant' : 'Check connection'}</Link>
+          </section> : null}
+          {topFinding ? <section className="setup-next-step">
+            <div><strong><Provider name={topFinding.provider} /> · {topFinding.title}</strong><p>{topFinding.recommendation}</p></div>
+            <Link className="button secondary small" href="/dashboard/findings">Review findings ({findings.length})</Link>
           </section> : null}
           {usableAccounts.length ? <LiveData key={tenant.organizationId} organizationId={tenant.organizationId} connected initialRange={initialRange} /> : null}
           {(['advertising', 'analytics'] as const).map(category => {

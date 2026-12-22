@@ -1,7 +1,7 @@
 <div align="center">
   <a href="https://adport.dev"><img src=".github/assets/adport-logo.svg" width="56" height="56" alt="Adport website" /></a>
   <h1>Adport</h1>
-  <p><strong>Open-source ad management for AI agents.</strong><br />Connect your ad accounts, report on performance, and safely make changes through MCP or the CLI.</p>
+  <p><strong>Find wasted ad spend and control what changes.</strong><br />Compare campaigns across platforms, inspect the evidence, and preview budget changes against your limits. Adport is open source and works with AI assistants through MCP or directly in your terminal.</p>
   <p>
     <a href="https://github.com/ynnickw/adport/actions/workflows/ci.yml"><img src="https://github.com/ynnickw/adport/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
     <a href="https://www.npmjs.com/package/adport"><img src="https://img.shields.io/npm/v/adport" alt="npm version" /></a>
@@ -9,9 +9,16 @@
     <a href="apps/cloud/LICENSE"><img src="https://img.shields.io/badge/cloud-AGPL--3.0-blue" alt="Cloud: AGPL 3.0" /></a>
     <a href="https://glama.ai/mcp/servers/ynnickw/adport"><img src="https://glama.ai/mcp/servers/ynnickw/adport/badges/score.svg" alt="Glama MCP server score" /></a>
   </p>
-  <p><strong><a href="#quick-start">Quick start</a> · <a href="https://app.adport.dev/login?mode=signup">Try Adport Cloud</a> · <a href="docs/README.md">Documentation</a></strong></p>
-  <p><a href="https://adport.dev">Website</a> · <a href="https://github.com/ynnickw/adport/releases">Releases</a> · <a href="SUPPORT.md">Support</a> · <a href="CONTRIBUTING.md">Contributing</a></p>
+  <p><strong><a href="#quick-start">Run locally</a> · <a href="docs/cloud/self-managed.md">Self-host the dashboard</a> · <a href="https://app.adport.dev/login?mode=signup">Try Adport Cloud</a></strong></p>
+  <p><a href="https://adport-docs.vercel.app/">Documentation</a> · <a href="#connect-an-ai-agent">Connect an assistant</a> · <a href="#providers">Providers</a> · <a href="#how-write-approval-works">Write safety</a> · <a href="https://github.com/ynnickw/adport/releases">Releases</a> · <a href="#contributing-and-support">Contribute</a></p>
 </div>
+
+| I want to… | Start here |
+| --- | --- |
+| Compare my campaigns | [Weekly briefing](docs/cloud/weekly-review.md) · [Reporting guide](docs/reporting-semantics.md) |
+| Give an assistant read-only access | [Connect an AI agent](#connect-an-ai-agent) |
+| Review an ad change safely | [Preview and approval](#how-write-approval-works) |
+| Add support for a platform | [Provider development](docs/adding-a-provider.md) |
 
 ## See Adport in action
 
@@ -21,6 +28,10 @@
 
 ## What you can do
 
+> Which campaigns spent more this week but converted less? Show the evidence by account and currency. Preview a 10% budget cut for the worst performer and wait for my approval.
+
+Use this request with an assistant connected to Adport. [Check platform support](#providers) for budget changes and [how approvals work](#how-write-approval-works) before enabling writes.
+
 - **Report across ad accounts.** Use provider-native queries or normalized reports with explicit currencies and attribution limits.
 - **Review campaign changes before applying them.** Inspect supported updates to campaigns, budgets, and status, then approve the exact operation.
 - **Audit campaign performance.** Find wasted spend, low CTR, CPA outliers, and below-break-even ROAS. Review the evidence and track findings as open, dismissed, or applied.
@@ -28,12 +39,20 @@
 
 ## Quick start
 
-Requires **Node.js 22.13 or newer**. CI tests Node.js 22 and 24.
+### Explore without credentials
+
+Install with **Node.js 22.13 or newer**. Inspect the available tools and your local safety policy before connecting an account.
 
 ```sh
 npm install -g adport
 adport --version
+adport tools list
+adport policy
 ```
+
+On a fresh install, the default policy starts new campaigns paused, caps changes to existing positive budgets at 25% and expires approvals after 15 minutes. [Review the policy settings](docs/write-safety.md) before using a real account.
+
+### Run your first report
 
 To use a real account, follow the [provider connection guide](docs/providers.md) to create your own provider application or obtain its required credentials, then connect:
 
@@ -48,7 +67,19 @@ Use the appropriate connection ID from [supported providers](#providers). With n
 
 ## Connect an AI agent
 
-After installing the CLI and connecting a provider, add the local server to Claude Code:
+For managed connections, use the [ChatGPT app](https://chatgpt.com/plugins/plugin_asdk_app_6ac8e34c80f88191ab5020c82b00e652), [Claude plugin](https://claude.ai/plugins/id/99f7efba-b360-4b90-828f-f66eea23771b%40anthropic-plugin-directory), [Antigravity plugin](plugins/antigravity/README.md), [Cursor configuration](mcp.json), or [hosted MCP setup](plugins/adport/README.md) for compatible clients. Hosted MCP uses Cloud OAuth; its availability and permissions are separate from local stdio.
+
+### Local MCP
+
+For a read-only first session, connect the local server to Claude Code with the reporting profile.
+
+```sh
+claude mcp add adport -- adport mcp --profile reporting
+```
+
+Ask “Which campaigns drove the biggest increase in spend over the last seven days? Show each currency separately.”
+
+For the standard tool set, including guarded writes, use this command instead:
 
 ```sh
 claude mcp add adport -- adport mcp
@@ -67,9 +98,7 @@ For other clients that support stdio MCP, use:
 }
 ```
 
-Start with a request such as “Report my campaign performance for the last seven days. Keep currencies separate.” For a change, ask “Preview pausing this campaign and show the before and after.”
-
-For managed connections, use the [ChatGPT app](https://chatgpt.com/plugins/plugin_asdk_app_6ac8e34c80f88191ab5020c82b00e652), [Claude setup](https://adport.dev/resources/connect-ads-to-claude), or [hosted MCP setup](plugins/adport/README.md) for compatible clients. Hosted MCP uses Cloud OAuth; its availability and permissions are separate from local stdio.
+The standard profile lets you request a preview. Try “Preview pausing this campaign and show the before and after.”
 
 ## Providers
 
@@ -144,7 +173,7 @@ All three deployment choices use the shared provider tools and write-safety engi
 | Credentials and approvals | Own provider applications | Own provider applications | Managed where available |
 | Writes | Local policy and provider permissions | Project roles, operator capacity, provider permissions and policy | Project roles, plan, provider permissions and policy |
 | Data and operations | Local data; no telemetry | Your infrastructure, storage, backups and updates | Managed encrypted credentials, approvals and audit records |
-| Cost and source | [Apache-2.0](LICENSE), free | [AGPL-3.0](apps/cloud/LICENSE), your infrastructure and provider costs | Free read-only plan; paid plans add writes and higher limits |
+| Cost and source | [Apache-2.0](LICENSE), free | [AGPL-3.0](apps/cloud/LICENSE), your infrastructure and provider costs | Manage 2 ad accounts free with 1 editor. Paid plans add accounts, editors and audit history. |
 
 See [Cloud pricing](https://adport.dev/pricing), [team access](docs/cloud/organizations-and-projects.md), [licensing](docs/licensing.md), and the [deployment model](docs/cloud/deployment-model.md).
 
@@ -161,6 +190,8 @@ pnpm test
 pnpm typecheck
 ```
 
+Build a searchable, static documentation website with `python3 scripts/docs-site/build.py` (requires Pandoc 3). Open `output/docs/index.html` or serve the output directory on a static host.
+
 The repository pins pnpm in `package.json`. Advertising credentials are unnecessary for the default build and tests. Optional database and HTTP integration checks are documented in the [Cloud development guide](docs/cloud/local-development.md).
 
 | Path | Purpose |
@@ -171,12 +202,15 @@ The repository pins pnpm in `package.json`. Advertising credentials are unnecess
 | `apps/cloud` | Hosted dashboard, authorization, REST, remote MCP |
 | `supabase` | Database migrations and tenant-isolation checks |
 | `scripts` | Repository checks, release and connector tooling |
-| `plugins/adport` | Agent plugin manifests and skill |
+| `plugins/adport` | Claude directory plugin and skill |
+| `plugins/adport-codex` | Codex plugin and skill |
 | `docs` | User guides, operations, release and validation records |
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow and the [repository structure guide](docs/maintainers/repository-structure.md) for file ownership, generated assets, and directory conventions.
 
 ## Contributing and support
+
+New here? Browse [good first issues](https://github.com/ynnickw/adport/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) or [learn how to add a provider](docs/adding-a-provider.md). You can run the default tests without an ad account.
 
 Bug fixes, documentation, provider tests, and practical feedback from advertisers are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), the [roadmap](ROADMAP.md) and [governance](GOVERNANCE.md); commits require a DCO sign-off (`git commit -s`). The [release guide](docs/maintainers/releasing.md) explains versioning, verification, and publishing.
 

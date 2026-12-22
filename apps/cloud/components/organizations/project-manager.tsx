@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { changeDefaultProjectAction, updateProjectAction } from '@/app/dashboard/projects/actions';
+import { selectProjectAction, changeDefaultProjectAction, updateProjectAction } from '@/app/dashboard/projects/actions';
 import { Button, Input } from '../ui/controls';
 import { FilterButtons, ListToolbar, SearchField } from '../ui/list-controls';
 import { Dialog } from '../ui/dialog';
@@ -13,11 +13,22 @@ import { WorkspaceLogoEditor } from './workspace-logo-editor';
 import { ProjectTransfer, type ProjectTransferOptions } from './project-transfer';
 import { workspaceLogoUrl } from '@/lib/organizations/workspace-logos';
 
-interface ManagedProject { id: string; name: string; logoPath?: string | null; archivedAt: Date | null; enabledAccounts?: number; }
+interface ManagedProject { id: string; name: string; logoPath?: string | null; archivedAt: Date | null; enabledAccounts?: number; broken?: number; waiting?: number; openFindings?: number; }
 
-export function ProjectManager({ projects, currentProjectId, defaultProjectId, organizationName, canManage, dangerZone, transfer,
+function attention(project: ManagedProject) {
+  if (project.archivedAt) return [];
+  return [
+    project.broken && `${project.broken} to reconnect`,
+    project.waiting && `${project.waiting} awaiting approval`,
+    project.openFindings && `${project.openFindings} open finding${project.openFindings === 1 ? '' : 's'}`,
+    project.enabledAccounts === 0 && 'No enabled ad accounts',
+  ].filter(Boolean);
+}
+
+export function ProjectManager({ projects, accessibleIds = [], currentProjectId, defaultProjectId, organizationName, canManage, dangerZone, transfer,
   defaultProjectOrganizationId, initialStatus = 'active' }: {
   projects: ManagedProject[];
+  accessibleIds?: string[];
   currentProjectId: string;
   defaultProjectId: string;
   organizationName: string;
@@ -28,29 +39,41 @@ export function ProjectManager({ projects, currentProjectId, defaultProjectId, o
   initialStatus?: 'active' | 'archived';
 }) {
   const [query, setQuery] = useState('');
-  const [status, setStatus] = useState(initialStatus);
+  const [status, setStatus] = useState<'active' | 'attention' | 'waiting' | 'archived'>(initialStatus);
   const [editingId, setEditingId] = useState<string | null>(null);
   const editing = projects.find(project => project.id === editingId);
   const editingDefault = editing?.id === defaultProjectId;
   const search = query.trim().toLocaleLowerCase();
-  const visible = projects.filter(project => Boolean(project.archivedAt) === (status === 'archived') && project.name.toLocaleLowerCase().includes(search));
+  const visible = projects.filter(project => (status === 'waiting' ? !project.archivedAt && !!project.waiting : status === 'attention' ? attention(project).length > 0 : Boolean(project.archivedAt) === (status === 'archived')) && project.name.toLocaleLowerCase().includes(search));
+  const waiting = projects.filter(p => !p.archivedAt && p.waiting);
+  const attentionCount = projects.filter(project => attention(project).length).length;
   const activeCount = projects.filter(project => !project.archivedAt).length;
   return <>
     <section className="settings-section project-directory" aria-label={`Projects in ${organizationName}`}>
       <ListToolbar divided filters={<FilterButtons label="Project status" value={status} onChange={setStatus} options={[
         { value: 'active', label: 'Active', count: activeCount },
+        ...(canManage && (attentionCount || status === 'attention') ? [{ value: 'attention' as const, label: 'Needs attention', count: attentionCount }] : []),
+        ...(canManage && (waiting.length || status === 'waiting') ? [{ value: 'waiting' as const, label: 'Pending approval', count: waiting.length }] : []),
         ...(canManage ? [{ value: 'archived' as const, label: 'Archived', count: projects.length - activeCount }] : []),
       ]} />}>
         <SearchField aria-label="Search projects" placeholder="Find a project…" value={query} onChange={event => setQuery(event.target.value)} />
+        {canManage && accessibleIds.length > 1 && <a className="button secondary small" href="/dashboard/briefing?agency=1">Compare projects</a>}
       </ListToolbar>
       <div className="row-list">{visible.map(project => <div className="row-item project-row" key={project.id}>
-        <div className="identity"><WorkspaceLogo name={project.name} logoUrl={workspaceLogoUrl('project', project.id, project.logoPath)} className="project-monogram" /><div><div className="project-row-title"><strong>{project.name}</strong>{project.id === currentProjectId ? <span className="status neutral">Current</span> : null}</div><div className="cell-sub">{project.archivedAt ? 'Archived' : project.id === defaultProjectId ? 'Default project' : 'Project'}{project.enabledAccounts !== undefined ? ` · ${project.enabledAccounts} enabled ${project.enabledAccounts === 1 ? 'ad account' : 'ad accounts'}` : ''}</div></div></div>
+        <div className="identity"><WorkspaceLogo name={project.name} logoUrl={workspaceLogoUrl('project', project.id, project.logoPath)} className="project-monogram" /><div><div className="project-row-title"><strong>{project.name}</strong>{project.id === currentProjectId ? <span className="status neutral">Current</span> : null}</div><div className="cell-sub">{project.archivedAt ? 'Archived' : project.id === defaultProjectId ? 'Default project' : 'Project'}{project.enabledAccounts !== undefined ? ` · ${project.enabledAccounts} enabled ${project.enabledAccounts === 1 ? 'ad account' : 'ad accounts'}` : ''}</div>
+          {canManage && attention(project).length > 0 ? <div className="cell-sub project-attention">{attention(project).join(' · ')}</div> : null}
+        </div></div>
         <div className="row-actions">
+          {!project.archivedAt && accessibleIds.includes(project.id) && <form action={selectProjectAction}>
+            <input type="hidden" name="projectId" value={project.id} />
+            <input type="hidden" name="return_to" value={project.waiting ? '/dashboard/approvals' : project.broken ? '/dashboard/connections' : project.openFindings ? '/dashboard/findings' : '/dashboard/briefing'} />
+            <button className="button secondary small" type="submit">{project.waiting ? 'Review approvals' : project.broken ? 'Connections' : project.openFindings ? 'Findings' : 'Briefing'}</button>
+          </form>}
           {canManage || project.id === currentProjectId && dangerZone ? <Button type="button" className="button secondary small" aria-label={`Settings for ${project.name}`} onClick={event => { event.currentTarget.focus({ preventScroll: true }); setEditingId(project.id); }}>Settings</Button> : null}
         </div>
       </div>)}</div>
       {visible.length === 0 ? <div className="project-directory-empty">
-        <h2>{search ? 'No matching projects' : status === 'archived' ? 'No archived projects' : 'No active projects'}</h2>
+        <h2>{search ? 'No matching projects' : status === 'archived' ? 'No archived projects' : status === 'waiting' ? 'No changes waiting' : status === 'attention' ? 'No projects need attention' : 'No active projects'}</h2>
         {search ? <><p>Try another project name.</p><Button type="button" className="button secondary small" onClick={() => setQuery('')}>Clear search</Button></>
           : status === 'archived' ? <p>Projects you archive can be restored here.</p> : null}
       </div> : null}

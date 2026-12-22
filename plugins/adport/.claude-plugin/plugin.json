@@ -1,8 +1,7 @@
 {
   "name": "adport",
-  "version": "0.1.3",
-  "icon": "./assets/icon.svg",
-  "description": "Safely analyze and manage paid media across connected advertising platforms.",
+  "version": "0.1.4",
+  "description": "Read ad performance, preview and apply campaign changes, upload or delete media, and adjust budgets on connected accounts.",
   "author": {
     "name": "Adport",
     "email": "yannick@adport.dev",

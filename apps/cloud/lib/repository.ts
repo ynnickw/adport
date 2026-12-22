@@ -1,4 +1,5 @@
 import 'server-only';
+import catalog from './billing/plan-catalog.json';
 import type postgres from 'postgres';
 import { usesAdAccountSlot } from './connections/providers';
 import { randomBytes } from 'node:crypto';
@@ -16,6 +17,7 @@ import { db } from '@/lib/db';
 import { decryptSecret, digestApiKey, digestState, encryptSecret } from '@/lib/crypto';
 import { openPendingOperation, sealPendingOperation } from './runtime/pending-operation';
 import { PlanLimitError, type UpgradePlanId } from './billing/plan-limit';
+import { capturePlanLimitReached } from './product-analytics/plan-limit-analytics';
 import { lockProjectOrganization } from './organizations/member-capacity';
 import {
   credentialSubjectDigest,
@@ -645,6 +647,7 @@ export interface OrganizationAdAccount {
   currency: string | null;
   status: string | null;
   enabled: boolean;
+  reportingOnly?: boolean;
   discoveredAt: Date;
   lastSeenAt: Date;
 }
@@ -726,11 +729,28 @@ export async function syncDiscoveredAccounts(input: {
 
 export async function listOrganizationAdAccounts(organizationId: string, sql: postgres.Sql | postgres.TransactionSql = db()): Promise<OrganizationAdAccount[]> {
   return sql<OrganizationAdAccount[]>`
-    select organization_id, connection_id, provider, account_id, name, currency, status,
-      enabled, discovered_at, last_seen_at
-    from public.organization_ad_accounts
-    where organization_id = ${organizationId}
-    order by provider asc, name asc, account_id asc
+    -- Rank across all projects in the same order as a billing downgrade.
+    -- Compute this in the runtime snapshot so switching projects or credentials
+    -- cannot give a legacy reporting slot its own editing allowance.
+    with reporting_only as (
+      select a.organization_id, a.provider, a.account_id
+      from public.organizations current_project
+      join public.organizations p on p.organization_group_id = current_project.organization_group_id
+      join public.organization_ad_accounts a on a.organization_id = p.id
+      where current_project.id = ${organizationId} and p.archived_at is null
+        and a.enabled and private.provider_uses_ad_account_slot(a.provider)
+        and not exists (select 1 from public.organization_subscriptions s
+          where s.organization_id = p.organization_group_id and s.plan <> 'reader'
+            and s.status in ('active', 'trialing', 'past_due'))
+      order by a.discovered_at, a.provider, a.account_id, a.organization_id
+      offset ${catalog.reader.maxActiveAccounts}
+    )
+    select a.organization_id, a.connection_id, a.provider, a.account_id, a.name, a.currency, a.status,
+      a.enabled, a.discovered_at, a.last_seen_at, r.account_id is not null as reporting_only
+    from public.organization_ad_accounts a
+    left join reporting_only r using (organization_id, provider, account_id)
+    where a.organization_id = ${organizationId}
+    order by a.provider, a.name, a.account_id
   `;
 }
 
@@ -794,10 +814,12 @@ export async function setOrganizationAdAccountEnabled(input: {
           and private.provider_uses_ad_account_slot(account.provider)
       `;
       if ((totals[0]?.count ?? 0) >= input.maxActiveAccounts) {
-        throw new PlanLimitError({
+        const error = new PlanLimitError({
           kind: 'active_accounts', currentPlan: input.currentPlan, recommendedPlan: input.recommendedPlan,
           message: `This plan supports ${input.maxActiveAccounts} active ad account${input.maxActiveAccounts === 1 ? '' : 's'}. Disable another account first, or compare plans to activate more.`,
         });
+        capturePlanLimitReached(input.principal, error.details, 'dashboard');
+        throw error;
       }
     }
     await sql`

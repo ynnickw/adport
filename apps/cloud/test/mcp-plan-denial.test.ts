@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { HttpError } from '@/lib/http';
 import type { TenantPrincipal } from '@/lib/types';
 
 const mocks = vi.hoisted(() => ({
@@ -8,10 +9,12 @@ const mocks = vi.hoisted(() => ({
   uiServer: vi.fn(),
   oauthClient: vi.fn(),
   membership: vi.fn(),
+  capture: vi.fn(),
 }));
 
 vi.mock('@/lib/assistants/tool-catalog', () => ({ principalToolSelection: async () => ({ profile: 'full', providers: null }) }));
 vi.mock('@/lib/db', () => ({ db: () => mocks.membership }));
+vi.mock('@/lib/product-analytics/product-analytics', () => ({ captureProductEvent: mocks.capture }));
 vi.mock('@/lib/auth/principal', () => ({ apiPrincipal: mocks.principal }));
 vi.mock('@/lib/runtime/runtime', () => ({ createTenantRuntime: mocks.runtime }));
 vi.mock('@/lib/mcp/projects', () => ({ routeMcpProjects: (runtime: unknown) => runtime }));
@@ -29,7 +32,7 @@ const freePrincipal: TenantPrincipal = {
   role: 'owner',
   scopes: ['tools:read'],
   grantedScopes: ['tools:read', 'tools:write'],
-  entitlement: { planId: 'reader', planName: 'Free', writeAccess: false },
+  entitlement: { planId: 'reader', planName: 'Free', writeAccess: true },
 };
 
 beforeEach(() => {
@@ -59,7 +62,7 @@ describe('hosted MCP entitlement explanation', () => {
   });
 
   it('does not let an unauthenticated UI resource request reach either server', async () => {
-    mocks.principal.mockRejectedValueOnce(new Error('Unauthorized'));
+    mocks.principal.mockRejectedValueOnce(new HttpError('Unauthorized', 401));
     const response = await POST(new Request('https://app.adport.test/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'resources/read', params: { uri: 'ui://adport/insight-card-v3.html' } }) }));
     expect(response.status).toBe(401); expect(response.headers.get('www-authenticate')).toContain('resource_metadata=');
     expect(mocks.runtime).not.toHaveBeenCalled(); expect(mocks.uiServer).not.toHaveBeenCalled(); expect(mocks.server).not.toHaveBeenCalled();
@@ -67,7 +70,7 @@ describe('hosted MCP entitlement explanation', () => {
 
   it('keeps forged resource headers on business calls in the normal scope and policy server', async () => {
     await POST(new Request('https://app.adport.test/mcp', { method: 'POST', headers: { 'content-type': 'application/json', 'mcp-method': 'resources/read' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'some_write', arguments: {} } }) }));
-    expect(mocks.runtime).toHaveBeenCalledOnce(); expect(mocks.uiServer).not.toHaveBeenCalled(); expect(mocks.server).toHaveBeenCalledWith(expect.objectContaining({ scopes: ['tools:read'], scopeDenials: { 'tools:write': expect.objectContaining({ code: 'PLAN_LIMIT' }) } }));
+    expect(mocks.runtime).toHaveBeenCalledOnce(); expect(mocks.uiServer).not.toHaveBeenCalled(); expect(mocks.server).toHaveBeenCalledWith(expect.objectContaining({ scopes: ['tools:read'] }));
   });
 
   it('selects Claude metadata without requiring an initialize request', async () => {
@@ -92,25 +95,11 @@ describe('hosted MCP entitlement explanation', () => {
     expect(options.notConnectedMessage).not.toMatch(/adport connect|--demo/);
   });
 
-  it('explains Free write access with a priced, organization-specific upgrade link without granting access', async () => {
-    const options = await serverOptions();
-    const denial = options.scopeDenials['tools:write'];
-    expect(options.scopes).toEqual(['tools:read']);
-    expect(denial.code).toBe('PLAN_LIMIT');
-    expect(denial.data.planLimit).toEqual({
-      kind: 'write_access', currentPlan: 'Free', recommendedPlan: 'operator', message: denial.message,
-      canManageBilling: true, projectId: 'fictional-org',
-      upgradeUrl: new URL('/dashboard/billing?intent=write_access&plan=operator&projectId=fictional-org', process.env.ADPORT_CLOUD_BASE_URL).href,
-    });
-    expect(denial.message).toContain('Pro (€19/month)');
-    expect(denial.message).toContain('No changes were made.');
-  });
-
-  it('asks a project owner who is not the organization owner to share the link', async () => {
-    mocks.membership.mockResolvedValue([{ role: 'admin' }]);
-    const denial = (await serverOptions()).scopeDenials['tools:write'];
-    expect(denial.data.planLimit.canManageBilling).toBe(false);
-    expect(denial.message).toContain('Ask your organization owner');
+  it('allows a Free editor to use the granted write scope without an upgrade', async () => {
+    const options = await serverOptions({ ...freePrincipal, scopes: ['tools:read', 'tools:write'] });
+    expect(options.scopes).toContain('tools:write');
+    expect(options.scopeDenials).toBeUndefined();
+    expect(mocks.capture).not.toHaveBeenCalled();
   });
 
   it('does not mislabel a missing OAuth write scope as a plan limit', async () => {
@@ -136,4 +125,12 @@ describe('hosted MCP entitlement explanation', () => {
   it('does not invent a plan limit when entitlement information is absent', async () => {
     expect((await serverOptions({ ...freePrincipal, entitlement: undefined })).scopeDenials).toBeUndefined();
   });
+});
+
+it('does not prompt for reauthorization or disclose infrastructure failures', async () => {
+  mocks.principal.mockRejectedValueOnce(Object.assign(new Error('private connection details'), { code: 'QUEUE_TIMEOUT' }));
+  const response = await POST(new Request('https://app.adport.test/mcp', { method: 'POST' }));
+  expect(response.status).toBe(503);
+  expect(response.headers.has('www-authenticate')).toBe(false);
+  expect(await response.text()).not.toContain('private connection details');
 });

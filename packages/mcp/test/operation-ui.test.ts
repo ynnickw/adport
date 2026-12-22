@@ -18,7 +18,7 @@ describe('minimal guarded operation review', () => {
   it('renders the approval ticket with validation, expiry and the hold button', () => {
     const ui = widget(); send(ui, preview());
     const html = visible(ui.app.innerHTML);
-    expect(html).toContain('adport<span'); expect(html).toContain('Hold to apply');
+    expect(html).not.toContain('adport<span'); expect(html).toContain('Hold to apply');
     expect(html).toContain('$20.00'); expect(html).toContain('$30.00');
     expect(html).toContain('<article class="operation-ticket">');
     expect(html).toContain('Change preview');
@@ -241,6 +241,6 @@ describe('minimal guarded operation review', () => {
   });
   it.each([[], [{ id: '1', name: 'Campaign', unknown: { enabled: false } }], { data: [] }, { arbitrary: null }, null])('renders arbitrary read response shapes without an approval control: %j', value => {
     const ui = widget(); ui.render('data', { value }, 'meta_api_read');
-    expect(ui.app.innerHTML).toContain('adport<span'); expect(ui.app.innerHTML).toContain('Details'); expect(ui.app.innerHTML).not.toContain('data-approve');
+    expect(ui.app.innerHTML).not.toContain('adport<span'); expect(ui.app.innerHTML).toContain('Details'); expect(ui.app.innerHTML).not.toContain('data-approve');
   });
 });

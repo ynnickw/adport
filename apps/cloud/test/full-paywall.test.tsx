@@ -10,7 +10,7 @@ vi.mock('@/components/ui/dialog', () => ({ Dialog: ({ title, children, portal }:
 vi.mock('@/app/dashboard/billing/actions', () => ({ startProjectSubscriptionForm: mocks.checkout, changeProjectSubscriptionForm: mocks.portal }));
 vi.mock('@/app/dashboard/billing/billing-form', () => ({ BillingForm: (props: { label: string }) => { mocks.forms(props); return <button>{props.label}</button>; } }));
 
-const options: BillingOptions = { hasSubscription: false, portalAvailable: false, trialEligible: true, available: { operator: { monthly: true, annual: true }, premium: { monthly: true, annual: true }, agency: { monthly: true, annual: true } } };
+const options: BillingOptions = { hasSubscription: false, portalAvailable: false, available: { operator: { monthly: true, annual: true }, premium: { monthly: true, annual: true }, agency: { monthly: true, annual: true } } };
 const limit = { kind: 'active_accounts' as const, currentPlan: 'Free', recommendedPlan: 'premium' as const, message: 'Your selection needs 12 accounts.' };
 const render = (canManageBilling = true, billingOptions = options) => renderToStaticMarkup(<UpgradeProvider value={{ planId: 'reader', canManageBilling, projectId: 'project', billingOptions }}><PlanLimitModal limit={limit} onClose={() => {}} /></UpgradeProvider>);
 
@@ -40,7 +40,7 @@ describe('contextual upgrade paywall', () => {
     expect(html).not.toContain('Start 7-day free trial');
   });
   it('routes existing subscriptions to the billing portal without creating a second checkout', async () => {
-    render(true, { ...options, hasSubscription: true, portalAvailable: true, trialEligible: false });
+    render(true, { ...options, hasSubscription: true, portalAvailable: true });
     await mocks.forms.mock.calls[0]![0].action({}, new FormData());
     expect(mocks.portal).toHaveBeenCalledOnce();
     expect(mocks.portal).toHaveBeenCalledWith('project', 'premium', 'monthly', {}, expect.any(FormData));

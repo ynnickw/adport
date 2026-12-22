@@ -20,7 +20,7 @@ it.skipIf(!sql)('walks the retained log without gaps, including microsecond ties
     id bigint primary key, organization_id uuid not null, event text not null,
     provider text not null default 'cloud', tool text not null default 'fixture',
     account_id text not null default 'test', summary text not null default 'Fixture',
-    actor_user_id uuid, api_key_id uuid, created_at timestamptz not null
+    pending_id uuid, details jsonb, actor_user_id uuid, api_key_id uuid, created_at timestamptz not null
   )`;
   await sql!`create index audit_events_org_created_idx on public.audit_events (organization_id, created_at desc, id desc)`;
   await sql!`insert into public.audit_events (id, organization_id, event, created_at)
@@ -50,4 +50,21 @@ it.skipIf(!sql)('walks the retained log without gaps, including microsecond ties
   expect(rest.rows).toHaveLength(19);
   expect(rest.olderCursor).toBeUndefined();
   expect((await listAuditEventPage(project, 'admin')).rows.every(row => row.event === 'connected')).toBe(true);
+  await sql!`insert into public.audit_events (id, organization_id, event, details, created_at) values
+    (3, ${project}, 'note', '{"phase":"apply_started","outcome":"UNCONFIRMED"}', now()),
+    (4, ${project}, 'note', '{"phase":"apply_failed","outcome":"UNCONFIRMED"}', now()),
+    (5, ${project}, 'note', '{"phase":"apply_failed","outcome":"NOT_STARTED"}', now()),
+    (6, ${other}, 'note', '{"phase":"apply_failed","outcome":"UNCONFIRMED"}', now())`;
+  expect((await listAuditEventPage(project, 'unconfirmed')).rows).toMatchObject([{ id: '4', phase: 'apply_failed', outcome: 'UNCONFIRMED' }]);
+  expect((await listAuditEventPage(project, 'admin')).rows.every(row => row.event === 'connected')).toBe(true);
+  const pending = '33333333-3333-4333-8333-333333333333';
+  await sql!`insert into public.audit_events (id, organization_id, event, pending_id, created_at) values
+    (7, ${project}, 'validated', ${pending}, '2025-01-01'),
+    (8, ${project}, 'applied', ${pending}, '2030-01-01'),
+    (9, ${other}, 'applied', ${pending}, '2031-01-01')`;
+  const grouped = await listAuditEventPage(project, 'all');
+  expect(grouped.rows[0]).toMatchObject({ id: '8', steps: [{ event: 'validated' }, { event: 'applied' }] });
+  const boundary = { direction: 'older' as const, position: { timestamp: '2026-01-01T00:00:00.000000Z', id: '1' } };
+  expect((await listAuditEventPage(project, 'all', boundary)).rows).toHaveLength(0);
+  expect((await listAuditEventPage(project, 'previews', boundary)).rows[0]?.id).toBe('7');
 });

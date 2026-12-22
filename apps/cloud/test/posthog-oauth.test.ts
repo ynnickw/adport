@@ -20,6 +20,7 @@ it('publishes a public CIMD client that asks only for read scopes', async () => 
   const document = await metadata().json();
   expect(document).toEqual(posthogClientMetadata());
   expect(document).toMatchObject({ client_id: 'https://app.example.test/oauth/clients/posthog', client_name: 'Adport',
+    logo_uri: 'https://app.example.test/icon.svg',
     redirect_uris: ['https://app.example.test/api/oauth/posthog/callback'], token_endpoint_auth_method: 'none',
     'com.posthog': { scopes: ['project:read', 'action:read', 'event_definition:read', 'query:read'] } });
   expect(JSON.stringify(document)).not.toMatch(/write|secret/);

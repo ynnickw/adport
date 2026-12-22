@@ -39,6 +39,7 @@ export interface RequestScope {
  */
 export class MicrosoftAdsClient {
   private accessToken?: { token: string; expiresAt: number };
+  private refreshing?: Promise<string>;
   private refreshToken: string;
   readonly sandbox: boolean;
 
@@ -55,15 +56,31 @@ export class MicrosoftAdsClient {
     if (this.accessToken && this.accessToken.expiresAt > Date.now()) {
       return this.accessToken.token;
     }
+    this.refreshing ??= this.refreshAccessToken().finally(() => { this.refreshing = undefined; });
+    return this.refreshing;
+  }
+
+  private async refreshAccessToken(): Promise<string> {
+    const data = await this.exchangeRefreshToken(this.refreshToken);
+    if (data.refreshToken !== this.refreshToken) {
+      await this.onRefreshTokenRotated?.(data.refreshToken);
+      this.refreshToken = data.refreshToken;
+    }
+    this.accessToken = { token: data.accessToken, expiresAt: (data.expiresAt - 60) * 1000 };
+    return data.accessToken;
+  }
+
+  async exchangeRefreshToken(refreshToken: string) {
     const body = new URLSearchParams({
       client_id: this.credentials.clientId,
       scope: 'https://ads.microsoft.com/msads.manage',
-      refresh_token: this.refreshToken,
+      refresh_token: refreshToken,
       grant_type: 'refresh_token',
     });
     if (this.credentials.clientSecret) body.set('client_secret', this.credentials.clientSecret);
     const response = await this.fetchImpl(TOKEN_URL, {
       method: 'POST',
+      signal: AbortSignal.timeout(12_000),
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body,
     });
@@ -76,12 +93,11 @@ export class MicrosoftAdsClient {
       );
     }
     const data = JSON.parse(raw) as { access_token: string; expires_in: number; refresh_token?: string };
-    this.accessToken = { token: data.access_token, expiresAt: Date.now() + (data.expires_in - 60) * 1000 };
-    if (data.refresh_token && data.refresh_token !== this.refreshToken) {
-      this.refreshToken = data.refresh_token;
-      await this.onRefreshTokenRotated?.(data.refresh_token);
+    if (!data.access_token || !Number.isFinite(data.expires_in) || data.expires_in <= 0) {
+      throw new AdportError('PROVIDER_ERROR', 'Invalid Microsoft OAuth token response.');
     }
-    return this.accessToken.token;
+    return { accessToken: data.access_token, refreshToken: data.refresh_token || refreshToken,
+      expiresAt: Math.floor(Date.now() / 1000) + data.expires_in };
   }
 
   async request<T>(

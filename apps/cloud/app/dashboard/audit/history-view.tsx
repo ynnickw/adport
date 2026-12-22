@@ -9,6 +9,20 @@ import { DataCell, DataTable } from '@/components/ui/data-table';
 // Same colours as the adport.dev audit strip: previews orange, applied green, rejections red.
 const TONE: Record<string, string> = { validated: 'pending', rejected: 'critical', revoked: 'warn', deletion_requested: 'critical', note: 'neutral', member_removed: 'warn', api_key_revoked: 'warn' };
 const EVENT_LABEL: Record<string, string> = { validated: 'Previewed', applied: 'Applied', rejected: 'Rejected', connected: 'Connected', revoked: 'Revoked', note: 'Note' };
+type HistoryRow = Awaited<ReturnType<typeof listAuditEventPage>>['rows'][number];
+
+function EventStatus({ entry }: { entry: Pick<HistoryRow, 'event' | 'phase' | 'outcome'> & { tool?: string } }) {
+  if (entry.event === 'member_role_updated' && entry.tool === 'organization_invitation_accept') {
+    return <span className="status">Invitation accepted</span>;
+  }
+  if (entry.event === 'note') {
+    if (entry.phase === 'apply_started') return <span className="status neutral">Approval used</span>;
+    if (entry.phase === 'apply_failed' && entry.outcome === 'NOT_STARTED') return <span className="status warn">Not started</span>;
+    if (entry.phase === 'apply_failed' && entry.outcome === 'UNCONFIRMED') return <span className="status critical">Unconfirmed</span>;
+  }
+  return <span className={`status ${TONE[entry.event] ?? ''}`}>{EVENT_LABEL[entry.event] ?? sentenceCase(entry.event)}</span>;
+}
+
 function historyHref(filter: AuditFilter, direction?: 'older' | 'newer', cursor?: string) {
   const query = new URLSearchParams();
   if (filter !== 'all') query.set('show', filter);
@@ -27,7 +41,9 @@ export function AuditHistory({ filter, result, paged, currentUserId }: {
   const now = Date.now();
   return (
     <main className="page">
-      <DashboardPageHeader title="History" />
+      <DashboardPageHeader title="History" description={filter.id === 'unconfirmed'
+        ? 'The provider did not confirm these changes. Check the affected account before retrying. Some changes may have taken effect.'
+        : undefined} />
       <FilterLinks className="history-filters" label="Filter audit events" value={filter.id}
         options={AUDIT_FILTERS.map(item => ({ value: item.id, label: item.label, href: historyHref(item.id) }))} />
       <section className="card" aria-label="Audit events">
@@ -39,14 +55,22 @@ export function AuditHistory({ filter, result, paged, currentUserId }: {
           <Empty title="No matching activity" copy="No retained events match this filter." href={historyHref('all')} action="Show all events" />
         ) : (
           <>
-            <div className="card-head"><h2>{filter.id === 'all' ? 'Activity' : filter.label}</h2><span className="card-note">{rows.length} {rows.length === 1 ? 'event' : 'events'} · {newerCursor ? 'Older activity' : 'Latest activity'}</span></div>
+            <div className="card-head"><h2>{filter.id === 'all' ? 'Activity' : filter.label}</h2><span className="card-note">{rows.length} {rows.length === 1 ? 'entry' : 'entries'} · {newerCursor ? 'Older activity' : 'Latest activity'}</span></div>
             <DataTable responsive columns={['Time', 'Event', 'Provider', 'Summary', 'Actor']}>
                 {rows.map((entry) => (
                   <tr key={entry.id}>
                     <DataCell label="Time" className="nowrap"><time dateTime={new Date(entry.createdAt).toISOString()} title={formatDate(entry.createdAt)}>{formatRelative(entry.createdAt, now)}</time></DataCell>
-                    <DataCell label="Event"><span className={`status ${TONE[entry.event] ?? ''}`}>{EVENT_LABEL[entry.event] ?? sentenceCase(entry.event)}</span></DataCell>
+                    <DataCell label="Event"><EventStatus entry={entry} /></DataCell>
                     <DataCell label="Provider">{entry.provider === 'cloud' ? <span className="history-actor">Adport</span> : <Provider name={entry.provider} />}</DataCell>
-                    <DataCell label="Summary">{entry.summary}<Disclosure className="history-details" label="Details"><dl className="history-meta"><div><dt>Tool</dt><dd><code>{entry.tool}</code></dd></div><div><dt>Account</dt><dd><code>{entry.accountId}</code></dd></div><div><dt>Time</dt><dd>{formatDate(entry.createdAt)}</dd></div></dl></Disclosure></DataCell>
+                    <DataCell label="Summary">{entry.summary}{entry.event === 'applied' && entry.provider !== 'cloud' && entry.accountId !== '*' ? <div className="impact-link"><Link prefetch={false} className="review-link" href={`/dashboard/briefing?change=${entry.id}`}>Compare results →</Link></div> : null}<Disclosure className="history-details" label={entry.steps && entry.steps.length > 1 ? `View ${entry.steps.length} steps` : 'Details'}>
+                      {entry.steps && entry.steps.length > 1 ? <ol className="history-steps">
+                        {entry.steps.map((step, index) => <li key={index}>
+                          <EventStatus entry={step} /> · {step.key ? 'API key' : step.actor ? step.actor === currentUserId ? 'You' : 'Teammate' : 'Adport'}
+                          <time dateTime={step.time}>{new Date(step.time).toISOString().replace('T', ' ').replace('Z', ' UTC')}</time>
+                          {step.summary}
+                        </li>)}
+                      </ol> : null}
+                      <dl className="history-meta"><div><dt>Tool</dt><dd><code>{entry.tool}</code></dd></div><div><dt>{entry.provider === 'cloud' ? 'Target' : 'Account'}</dt><dd><code>{entry.accountId}</code></dd></div><div><dt>Time</dt><dd>{formatDate(entry.createdAt)}</dd></div></dl></Disclosure></DataCell>
                     <DataCell label="Actor"><span className="history-actor">{entry.apiKeyId ? 'API key' : entry.actorUserId ? entry.actorUserId === currentUserId ? 'You' : 'Teammate' : 'Adport'}</span></DataCell>
                   </tr>
                 ))}

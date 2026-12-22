@@ -7,7 +7,6 @@ import { Button, Checkbox, Input, Switch } from '@/components/ui/controls';
 import { Dialog } from '@/components/ui/dialog';
 import { SearchField } from '@/components/ui/list-controls';
 import { PlanLimitModal } from '@/components/billing/plan-limit-modal';
-import { UpgradeButton } from '@/components/billing/upgrade-button';
 import { Field, Provider } from '@/components/ui/ui';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
 import { useToast } from '@/components/ui/toast';
@@ -21,6 +20,7 @@ interface PolicyAccount {
   currency: string | null;
   status: string | null;
   enabled: boolean;
+  reportingOnly?: boolean;
 }
 
 type ReadOnlySelection = Pick<PolicySettingsDraft, 'protectedAccounts' | 'otherAccountIds'>;
@@ -52,7 +52,7 @@ function ReadOnlyAccountsDialog({ accounts, selection, editable, writeAccess, on
             }} />
           <Provider name={account.provider} />
           <span className="policy-account-copy"><strong>{account.name}</strong><small>{account.accountId}{account.currency ? ` · ${account.currency}` : ''}</small></span>
-          <span className={`status ${!account.enabled || isProtected || !writeAccess ? 'neutral' : ''}`}>{!account.enabled ? 'Disabled' : isProtected || !writeAccess ? 'Read only' : 'Preview required'}</span>
+          <span className={`status ${!account.enabled || isProtected || account.reportingOnly || !writeAccess ? 'neutral' : ''}`}>{!account.enabled ? 'Disabled' : isProtected || account.reportingOnly || !writeAccess ? 'Read only' : 'Preview required'}</span>
         </label>;
       })}</div> : <p className="settings-note">{accounts.length ? 'No matching ad accounts.' : 'Connect a platform to choose from its ad accounts.'}</p>}
       <Field label="Other account IDs" htmlFor={idsField} help="Use comma-separated IDs for accounts that are temporarily absent from this list.">
@@ -129,7 +129,6 @@ export function PolicyForm({ organizationId, canAdminister, policy, dataRetentio
     <form className="form" onSubmit={(event) => void save(event)}>
       <PlanLimitModal limit={planLimit} onClose={() => setPlanLimit(undefined)} />
       <fieldset className="form">
-        {!writeAccess ? <div className="policy-plan-note"><div><strong>{planName} is read only</strong><p>Your safeguards apply when write access is enabled.</p></div>{canAdminister ? <UpgradeButton kind="write_access" message="Paid plans let an assistant preview ad changes and apply them after approval. Your project’s safeguards still apply." className="button secondary small" /> : null}</div> : null}
         <section className="policy-section">
           <div className="policy-section-copy"><h3>Approvals</h3><p>Assistants preview ad changes. A signed-in project member with write access applies them from Approvals.</p></div>
           <div className="policy-controls">

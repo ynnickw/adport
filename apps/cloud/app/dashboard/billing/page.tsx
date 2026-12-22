@@ -12,12 +12,13 @@ import { getOrganizationUsage } from '@/lib/billing/usage';
 import { listOrganizationProjects } from '@/lib/organizations/workspaces';
 import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
 import { getOrganizationEntitlement, PLANS, subscriptionEnded, recommendedUpgradePlan, type BillingInterval } from '@/lib/billing/plans';
-import { PLAN_LIMIT_TITLES, type PlanLimitKind, type UpgradePlanId } from '@/lib/billing/plan-limit';
+import { isPlanUpgrade, PLAN_LIMIT_TITLES, type PlanLimitKind, type UpgradePlanId } from '@/lib/billing/plan-limit';
+import type { UpgradeClickedEvent } from '@/lib/product-analytics/analytics-events';
 import { changeProjectSubscriptionForm, openProjectBillingPortalForm, startProjectSubscriptionForm } from './actions';
 import { selectProjectAction } from '../projects/actions';
 import { Button } from '@/components/ui/controls';
 import { currentBillingDetails } from '@/lib/billing/billing-plan-changes';
-import { planChangeLabel, trialEligible as canStartTrial } from '@/lib/billing/plan-change';
+import { planChangeLabel } from '@/lib/billing/plan-change';
 
 export const metadata = { title: 'Plan' };
 
@@ -41,8 +42,21 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
       <section className="settings-section">
         <h2>Capacity and access</h2>
         <p>Organization capacity is configured by your instance operator. Project roles, provider permissions, approvals and spending policies are unchanged.</p>
-        {!entitlement.plan.writeAccess ? <p className="inline-note">Ask your instance operator to complete the self-managed organization setup.</p> : null}
+        {entitlement.plan.id === 'reader' ? <p className="inline-note">Ask your instance operator to complete the self-managed organization setup.</p> : null}
         <a href="/source">Corresponding source and license</a>
+      </section>
+      <PlanUsage plan={entitlement.plan} usage={usage} organizationName={tenant.organizationGroupName} canManage={false} currentProjectId={tenant.organizationId} />
+    </main>;
+  }
+  if (entitlement.managedAnnual) {
+    return <main className="page plan-page settings-page">
+      <DashboardPageHeader title="Annual billing" showDescription description="Adport manages your annual agreement. Stripe handles payment and invoicing." />
+      <section className="settings-section">
+        <h2>{entitlement.plan.name} access</h2>
+        {!entitlement.providerSubscriptionId && <p>Your current access stays in place while we set up your subscription.</p>}
+        {entitlement.status === 'past_due' && <p>Payment is overdue. Use the link in your Stripe invoice or contact Adport for help.</p>}
+        {entitlement.cancelAtPeriodEnd && <p>Your subscription is scheduled to end at the end of its billing period.</p>}
+        <p>Contact Adport to change your limits, update invoice details or discuss renewal.</p>
       </section>
       <PlanUsage plan={entitlement.plan} usage={usage} organizationName={tenant.organizationGroupName} canManage={false} currentProjectId={tenant.organizationId} />
     </main>;
@@ -53,7 +67,6 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   const lifecycle = billingStatus(entitlement);
   const subscriptionReady = hasSubscription && ['active', 'trialing', 'past_due'].includes(entitlement.status);
   const checkoutPending = query.checkout === 'complete' && !subscriptionReady;
-  const trialEligible = canStartTrial(entitlement.plan.id, entitlement.providerSubscriptionId);
   const complimentary = entitlement.plan.id !== 'reader' && !entitlement.providerSubscriptionId;
   const details = canManage && configured && hasSubscription
     ? await currentBillingDetails(entitlement, tenant.organizationGroupId).catch(() => null) : null;
@@ -78,14 +91,15 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
       const ready = billingPlanConfigured(id, optionInterval);
       const className = 'pricing-action' + (primaryPlan === id ? ' pricing-action-primary' : '');
       const changeLabel = planChangeLabel(entitlement.plan.id, id, optionInterval);
+      const analytics: UpgradeClickedEvent | undefined = isPlanUpgrade(entitlement.plan.id, id) ? { event: 'upgrade_clicked', limit_kind: intent, target_plan: id, source: 'billing_page', interval: optionInterval, action: hasSubscription ? 'change_plan' : 'checkout' } : undefined;
       if (scheduled) actions[optionInterval][id] = <span className="pricing-action pricing-action-current">Change scheduled</span>;
       else if (selected) actions[optionInterval][id] = <span className="pricing-action pricing-action-current">Current plan</span>;
       else if (!canManage) actions[optionInterval][id] = <span className="pricing-action pricing-action-current">Owner approval needed</span>;
-      else if (hasSubscription && ready) actions[optionInterval][id] = <BillingForm action={changeProjectSubscriptionForm.bind(null, tenant.organizationId, id, optionInterval)} label={changeLabel} pendingLabel="Opening plan change…" className={className} />;
-      else if (!hasSubscription && ready && !checkoutPending) actions[optionInterval][id] = <BillingForm action={startProjectSubscriptionForm.bind(null, tenant.organizationId, id, optionInterval)} label={complimentary ? changeLabel : requestedPlan === id ? `Continue with ${PLANS[id].name}` : trialEligible ? 'Start 7-day free trial' : `Subscribe to ${PLANS[id].name}`} pendingLabel="Opening checkout…" className={className} />;
+      else if (hasSubscription && ready) actions[optionInterval][id] = <BillingForm action={changeProjectSubscriptionForm.bind(null, tenant.organizationId, id, optionInterval)} label={changeLabel} pendingLabel="Opening plan change…" className={className} analytics={analytics} />;
+      else if (!hasSubscription && ready && !checkoutPending) actions[optionInterval][id] = <BillingForm checkout action={startProjectSubscriptionForm.bind(null, tenant.organizationId, id, optionInterval)} label={complimentary ? changeLabel : requestedPlan === id ? `Continue with ${PLANS[id].name}` : `Subscribe to ${PLANS[id].name}`} pendingLabel="Opening checkout…" className={className} analytics={analytics} />;
       else actions[optionInterval][id] = <span className="pricing-action pricing-action-current">{checkoutPending ? 'Confirming your plan…' : 'Checkout unavailable'}</span>;
       notes[optionInterval][id] = scheduled ? `Starts ${formatDate(details!.scheduled!.startsAt)}` : selected ? complimentary ? 'Complimentary access' : subscriptionInterval ? `Billed ${subscriptionInterval === 'annual' ? 'yearly' : 'monthly'}` : 'Your current plan'
-        : !canManage ? 'Your organization owner can change plans.' : hasSubscription ? 'Review the price and effective date in Stripe.' : complimentary ? 'Review the price in Stripe before subscribing.' : trialEligible ? '7-day free trial · cancel anytime' : 'Cancel anytime';
+        : !canManage ? 'Your organization owner can change plans.' : hasSubscription ? 'Review the price and effective date in Stripe.' : complimentary ? 'Review the price in Stripe before subscribing.' : 'Charged at checkout · cancel anytime';
     }
   }
   let freeAction: React.ReactNode;
@@ -93,9 +107,9 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
     if (hasSubscription && configured) freeAction = entitlement.cancelAtPeriodEnd || entitlement.cancelAt
       ? <span className="pricing-action pricing-action-current">Cancellation scheduled</span>
       : <BillingForm action={changeProjectSubscriptionForm.bind(null, tenant.organizationId, 'reader', interval)} label="Downgrade to Free" pendingLabel="Opening cancellation…" className="pricing-action" />;
-    else if (complimentary && !entitlement.providerCustomerId) freeAction = <BillingForm action={changeProjectSubscriptionForm.bind(null, tenant.organizationId, 'reader', interval)} label="Switch to Free" pendingLabel="Switching…" className="pricing-action" confirmation={{ title: 'Switch to Free?', description: 'Your complimentary access will end. Free includes 3 active ad accounts, read-only ad tools, and 30 days of audit history. Your campaigns keep running.', confirmLabel: 'Switch to Free' }} />;
+    else if (complimentary && !entitlement.providerCustomerId) freeAction = <BillingForm action={changeProjectSubscriptionForm.bind(null, tenant.organizationId, 'reader', interval)} label="Switch to Free" pendingLabel="Switching…" className="pricing-action" confirmation={{ title: 'Switch to Free?', description: 'Your complimentary access will end. Free includes changes on 2 active ad accounts, 1 editor and 30 days of audit history. Excess accounts lose agent access. Your campaigns keep running.', confirmLabel: 'Switch to Free' }} />;
   }
-  const pricing = <div className="billing-plans" id="plans"><DashboardPricing key={`${tenant.organizationId}:${interval}`} currentPlanId={entitlement.plan.id} requestedPlan={requestedPlan} initialInterval={interval} billingLinks={{ monthly: queryPath('monthly'), annual: queryPath('annual') }} actions={actions} notes={notes} canManageBilling={canManage} freeAction={freeAction}
+  const pricing = <div className="billing-plans" id="plans"><DashboardPricing key={`${tenant.organizationId}:${interval}`} currentPlanId={entitlement.plan.id} requestedPlan={requestedPlan} initialInterval={interval} billingLinks={{ monthly: queryPath('monthly'), annual: queryPath('annual') }} actions={actions} notes={notes} canManageBilling={canManage} freeAction={freeAction} intent={intent}
     context={intent ? <div className="paywall-context"><p><strong>{PLAN_LIMIT_TITLES[intent]}</strong>{requestedPlan && requestedPlan !== entitlement.plan.id ? ` · ${PLANS[requestedPlan].name} was selected for this request.` : ''}</p></div> : undefined} /></div>;
   return <main className="page plan-page settings-page">
     <DashboardPageHeader title="Plan & billing" action={<>
@@ -109,6 +123,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
       <div className="settings-row">
         <div className="settings-row-copy">
           <div className="plan-current-line"><strong>{entitlement.plan.name}</strong><span className={`status ${lifecycle.tone}`}>{complimentary ? 'Complimentary' : lifecycle.label}</span></div>
+          <p className="settings-note">Run reports and approve changes on {entitlement.plan.id === 'reader' ? PLANS.reader.maxActiveAccounts : entitlement.plan.maxActiveAccounts ?? 'unlimited'} active ad accounts with {entitlement.plan.maxMembers ?? 'unlimited'} {entitlement.plan.maxMembers === 1 ? 'editor' : 'editors'}. Includes {entitlement.plan.maxRetentionDays} days of audit history.</p>
           {lifecycle.message ? <p className="settings-note" role="status">{lifecycle.message}</p> : hasSubscription && entitlement.currentPeriodEnd
             ? <p className="settings-note">{entitlement.status === 'trialing' ? 'Trial ends' : 'Current period ends'} {formatDate(entitlement.currentPeriodEnd)}.</p> : null}
         </div>

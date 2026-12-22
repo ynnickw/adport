@@ -12,8 +12,8 @@ export default function GlobalError({ reset }: { error: Error & { digest?: strin
             </div>
             <div className="auth-body">
               <h1>Something went wrong</h1>
-              <p>The request failed safely. No provider operation was applied.</p>
-              <button className="button full" onClick={reset}>Try again</button>
+              <p>We couldn’t confirm the outcome. If you submitted a change, check the ad platform before trying again.</p>
+              <button className="button full" onClick={reset}>Reload view</button>
             </div>
           </section>
         </main>

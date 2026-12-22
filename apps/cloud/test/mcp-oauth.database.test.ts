@@ -121,6 +121,15 @@ describeDatabase('MCP OAuth persistence and token lifecycle', () => {
       clientId, refreshToken: first.refreshToken, resource: mcpResourceUrl(),
     })).rejects.toThrow(/already rotated/);
 
+    const refresh = (refreshToken: string) => exchangeMcpRefreshToken({ clientId, refreshToken, resource: mcpResourceUrl() });
+    await expect(refresh(first.refreshToken)).rejects.toMatchObject({ reason: 'rotated' });
+    await expect(refresh('unknown')).rejects.toMatchObject({ reason: 'unknown' });
+    await revokeMcpOAuthToken(clientId, concurrent.refreshToken);
+    await expect(refresh(concurrent.refreshToken)).rejects.toMatchObject({ reason: 'revoked' });
+    await db()`update private.mcp_oauth_refresh_tokens set created_at = now() - interval '2 days', expires_at = now() - interval '1 second'
+      where token_hash = ${digestState(second.refreshToken)}`;
+    await expect(refresh(second.refreshToken)).rejects.toMatchObject({ reason: 'expired' });
+
     await revokeMcpOAuthToken(clientId, second.accessToken);
     await expect(authenticateMcpOAuthAccessToken(second.accessToken)).resolves.toBeUndefined();
   });

@@ -1,6 +1,8 @@
 import 'server-only';
 import Stripe from 'stripe';
 import type postgres from 'postgres';
+import { alertVatReview } from './alerts';
+import { vatReview } from './business-checkout';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';
 import { isSelfManaged } from '@/lib/deployment';
@@ -122,12 +124,37 @@ async function syncLockedSubscription(sql: BillingSql, organizationId: string, d
   // A new checkout reserves its customer explicitly before Stripe can notify us.
   if (manualGrant && !previous.providerCustomerId) return { updated: false };
   if (previous.providerCustomerId && previous.providerCustomerId !== customerId) throw new Error('Stripe customer does not match this organization.');
+  const [contract] = await sql<Array<{ customerId: string; priceId: string; checkout: boolean; checkoutSession: string | null }>>`
+    select customer_id, price_id, checkout_digest is not null as checkout, checkout_session from private.annual_contracts where organization_id = ${organizationId}
+  `;
   const subscription = await currentStripeSubscription(customerId, organizationId, previous.providerSubscriptionId);
+  if (!subscription && contract?.checkout && !previous.providerSubscriptionId) return { updated: false };
   if (!subscription) throw new Error('Stripe subscription not found; access was left unchanged.');
   // A pending or failed payment must not remove an existing manual grant.
   if (manualGrant && !subscriptionHasAccess(subscription.status)) return { updated: false };
   const item = subscription.items.data[0];
-  const mappedPlan = planForPrice(item?.price.id);
+  if (contract) {
+    if (contract.customerId !== customerId || subscription.metadata.organizationId !== organizationId
+      || (previous.providerSubscriptionId && previous.providerSubscriptionId !== subscription.id)
+      || subscription.collection_method !== (contract.checkout ? 'charge_automatically' : 'send_invoice') || subscription.items.has_more
+      || subscription.items.data.length !== 1 || item?.quantity !== 1 || item.price.id !== contract.priceId
+      || item.price.recurring?.interval !== 'year' || item.price.recurring.interval_count !== 1) {
+      throw new Error('Stripe subscription does not match the managed annual agreement.');
+    }
+    if (contract.checkout && !previous.providerSubscriptionId) {
+      if (!contract.checkoutSession) throw new Error('Missing annual checkout.');
+      const session = await stripeClient().checkout.sessions.retrieve(contract.checkoutSession);
+      if (session.status !== 'complete' || session.payment_status !== 'paid' || session.subscription !== subscription.id
+        || session.customer !== customerId || session.client_reference_id !== organizationId) {
+        throw new Error('Annual checkout payment is unconfirmed.');
+      }
+    }
+    // Invoiced subscriptions activate on agreed credit terms. Active is not evidence of payment.
+    if (!previous.providerSubscriptionId && subscription.status !== 'active') {
+      throw new Error('Initial annual subscription requires review.');
+    }
+  }
+  const mappedPlan = contract ? 'enterprise' : planForPrice(item?.price.id);
   if (!mappedPlan && !subscriptionEnded(subscription.status)) throw new Error('Stripe subscription price is not mapped to an Adport plan.');
   const plan = mappedPlan ?? previous.plan;
   if (!['active', 'trialing', 'past_due', 'unpaid', 'incomplete', 'canceled', 'paused', 'incomplete_expired'].includes(subscription.status)) throw new Error('Unrecognized Stripe subscription status.');
@@ -166,7 +193,11 @@ export async function applyOrganizationPlanLimits(sql: BillingSql, organizationI
     set data_retention_days = least(setting.data_retention_days, ${PLANS[effectivePlan].maxRetentionDays})
     from public.organizations project
     where setting.organization_id = project.id and project.organization_group_id = ${organizationId}`;
-  const maxActiveAccounts = PLANS[effectivePlan].maxActiveAccounts;
+  const maxActiveAccounts = effectivePlan === 'reader'
+    ? (await sql<Array<{ capacity: number }>>`select private.free_account_limit(${organizationId}) as capacity`)[0]!.capacity
+    : effectivePlan === 'enterprise'
+      ? (await sql<Array<{ capacity: number }>>`select max_accounts as capacity from private.annual_contracts where organization_id = ${organizationId}`)[0]?.capacity ?? null
+      : PLANS[effectivePlan].maxActiveAccounts;
   if (maxActiveAccounts !== null) {
     const accounts = await sql<Array<{ organizationId: string; provider: string; accountId: string }>>`
       select account.organization_id, account.provider, account.account_id from public.organization_ad_accounts account
@@ -220,9 +251,10 @@ export async function processStripeEvent(event: Stripe.Event): Promise<'processe
 }
 
 export async function reconcileBillingSubscriptions() {
-  const organizations = await db()<Array<{ organizationId: string; providerCustomerId: string }>>`
-    select subscription.organization_id, subscription.provider_customer_id from public.organization_subscriptions subscription
-    where subscription.billing_provider = 'stripe' and subscription.provider_customer_id is not null
+  const organizations = await db()<Array<{ organizationId: string; providerCustomerId: string; status: string }>>`
+    select subscription.organization_id, subscription.provider_customer_id, subscription.status from public.organization_subscriptions subscription
+    where subscription.provider_customer_id is not null and (subscription.billing_provider = 'stripe'
+      or exists (select 1 from private.annual_contracts contract where contract.organization_id = subscription.organization_id))
     order by subscription.last_reconciliation_attempt_at nulls first, subscription.organization_id limit 50
   `;
   let updated = 0;
@@ -232,7 +264,21 @@ export async function reconcileBillingSubscriptions() {
   for (const organization of organizations) {
     if (Date.now() >= deadline) break;
     checked++;
-    try { if (await reconcileOrganizationSubscription(organization.organizationId, organization.providerCustomerId)) updated++; }
+    try {
+      if (await reconcileOrganizationSubscription(organization.organizationId, organization.providerCustomerId)) updated++;
+      // EU VAT validation is asynchronous. Re-read after Checkout, including
+      // later corrections in the portal, without changing access or tax status.
+      if (organization.status === 'active' || organization.status === 'trialing') {
+        const customer = await stripeClient().customers.retrieve(organization.providerCustomerId, { expand: ['tax_ids'] });
+        if (!customer.deleted) {
+          const reason = vatReview(customer);
+          if (reason) {
+            console.warn('Stripe VAT review needed', organization.organizationId, reason);
+            await alertVatReview(organization.providerCustomerId, reason);
+          }
+        }
+      }
+    }
     catch (error) {
       failed++;
       console.error('Stripe reconciliation failed for organization', organization.organizationId, error instanceof Error ? error.message : 'unknown error');

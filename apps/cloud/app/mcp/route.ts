@@ -1,3 +1,4 @@
+import { transientDatabaseCode } from '@/lib/database-errors';
 import { createMcpServer, createMcpUiServer, ADPORT_UI_RESOURCE_DOMAINS } from '@adport/mcp';
 import { apiPrincipal } from '@/lib/auth/principal';
 import { createTenantRuntime } from '@/lib/runtime/runtime';
@@ -5,7 +6,6 @@ import { HttpError } from '@/lib/http';
 import { oauthIssuerUrl, protectedResourceMetadataUrl } from '@/lib/mcp/oauth';
 import { getMcpOAuthClient } from '@/lib/mcp/oauth-repository';
 import { mcpUiDomain } from '@/lib/mcp/ui-domain';
-import { adWritePlanLimit } from '@/lib/billing/write-plan-limit';
 import { env } from '@/lib/env';
 import { routeMcpProjects } from '@/lib/mcp/projects';
 import { principalToolSelection } from '@/lib/assistants/tool-catalog';
@@ -29,14 +29,6 @@ async function handle(request: Request): Promise<Response> {
     const requestShape = await inspectMcpRequest(request);
     const uiOnly = requestShape.uiOnly;
     discoveryMethod = requestShape.discoveryMethod;
-    const writeLimit = uiOnly || scopedToOrganizations ? undefined : await adWritePlanLimit(principal, env().ADPORT_CLOUD_BASE_URL);
-    const writePlanDenial = writeLimit
-      ? {
-          code: 'PLAN_LIMIT',
-          message: writeLimit.message,
-          data: { planLimit: writeLimit },
-        }
-      : undefined;
     const uiOptions = {
       name: 'adport-cloud',
       uiDomain: mcpUiDomain(oauthClient?.redirectUris ?? []),
@@ -62,7 +54,6 @@ async function handle(request: Request): Promise<Response> {
           : 'This connection is scoped to one Adport project. Use accounts_list to find authorized accounts and capabilities_list to check tool availability.',
         productionOnly: true,
         scopes: toolScopes,
-        scopeDenials: writePlanDenial ? { 'tools:write': writePlanDenial } : undefined,
         notConnectedMessage: 'This provider is not connected or available in the selected Adport project. Open Connections in the Adport dashboard to connect a supported provider, then Accounts to enable agent access.'
           + (principal.oauthTokenId ? ' Use projects_list to find projects with this provider.' : '')
           + ' Local CLI credentials do not connect this cloud workspace.',
@@ -80,8 +71,11 @@ async function handle(request: Request): Promise<Response> {
     if (uiOnly) recordMcpUiResponse(discoveryMethod, response.status);
     return response;
   } catch (error) {
-    const status = error instanceof HttpError ? error.status : 401;
-    const message = error instanceof Error ? error.message : 'Unauthorized';
+    const code = transientDatabaseCode(error);
+    const status = error instanceof HttpError ? error.status : code ? 503 : 500;
+    const message = error instanceof HttpError && status < 500 ? error.message
+      : 'Adport could not confirm the request outcome. Check any submitted changes before retrying.';
+    if (status >= 500) console.error(JSON.stringify({ area: 'mcp', status, reason: code ?? 'internal_error' }));
     const headers = new Headers({ 'cache-control': 'no-store' });
     if (status === 401) {
       headers.set('www-authenticate', `Bearer resource_metadata="${protectedResourceMetadataUrl()}", scope="tools:read tools:write"`);

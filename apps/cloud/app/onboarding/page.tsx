@@ -48,9 +48,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
   const currentProject = tenant.projects.find(project => project.id === tenant.organizationId);
   const workspace = currentProject?.defaultProjectId === tenant.organizationId && ['owner', 'admin'].includes(tenant.organizationRole)
     ? { organizationName: tenant.organizationGroupName, projectName: tenant.organizationName } : undefined;
-  const startWithNames = workspace && tenant.organizationRole === 'owner' && state.currentStep === 'welcome' && !state.completedAt && !state.skippedAt
-    && resumeStep === 'connect' && !requestedStep && !params.connected && !params.accounts_saved && !params.error && !selectionUnavailable;
-  const initialStep = selection ? 'accounts' : startWithNames ? 'workspace' : requestedStep ?? resumeStep;
+  const initialStep = selection ? 'accounts' : requestedStep ?? resumeStep;
   const accountsEnabled = params.access_enabled === '1' && enabledAccounts.some(account => account.provider === params.accounts_saved);
   const initialAssistantStatus = !selection && (accountsEnabled || (!params.accounts_saved && !params.connected && (initialStep === 'agent' || initialStep === 'complete')))
     ? await getAssistantConnectionStatus({ ...tenant, scopes: [] }, state.selectedAgent ?? 'chatgpt').catch(() => undefined) : undefined;
@@ -59,7 +57,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
   return (
     <UpgradeProvider value={{ planId: entitlement.plan.id, canManageBilling: tenant.organizationRole === 'owner', projectId: tenant.organizationId, billingOptions: upgradeBillingOptions(entitlement) }}>
     <main className="onboarding-page">
-      <ProductAnalytics key={`${tenant.userId}:${tenant.organizationId}`} />
+      <ProductAnalytics key={tenant.userId} projectId={tenant.organizationId} noticeFirst>
       <OnboardingFlow key={JSON.stringify([tenant.organizationId, selection?.id, params.accounts_saved, params.access_enabled, params.connected, params.step === 'connect'])}
         organizationId={tenant.organizationId}
         projectName={tenant.organizationName}
@@ -82,13 +80,14 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
         connections={connections.map(connectionView)}
         accounts={accounts.map((account) => ({
           provider: account.provider, accountId: account.accountId, name: account.name,
-          currency: account.currency, status: account.status, enabled: account.enabled,
+          currency: account.currency, status: account.status, enabled: account.enabled, reportingOnly: account.reportingOnly,
         }))}
         maxActiveAccounts={entitlement.plan.maxActiveAccounts}
         organizationActiveCount={usage.enabledAccounts}
         returnTo={returnTo}
       />
       {!isSelfManaged() ? <SupportWidget /> : null}
+      </ProductAnalytics>
     </main>
     </UpgradeProvider>
   );

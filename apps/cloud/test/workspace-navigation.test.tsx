@@ -107,3 +107,16 @@ describe('default project settings', () => {
     expect(dialog.queryByRole('button', { name: 'Change default project' })).toBeNull();
   });
 });
+
+it('filters active projects to outstanding work without counting archived projects', () => {
+  const projects = [
+    { id: 'a', name: 'Alpha', archivedAt: null, waiting: 2 },
+    { id: 'b', name: 'Bravo', archivedAt: null, enabledAccounts: 2 },
+    { id: 'c', name: 'Charlie', archivedAt: new Date(), broken: 1 },
+  ];
+  render(<ProjectManager projects={projects} currentProjectId="a" defaultProjectId="a" organizationName="Studio" canManage />);
+  fireEvent.click(screen.getByText('Needs attention'));
+  expect(screen.getByText('2 awaiting approval')).toBeTruthy();
+  expect(screen.queryByText('Bravo')).toBeNull();
+  expect(screen.queryByText('Charlie')).toBeNull();
+});

@@ -6,6 +6,7 @@ import { safeProfileAvatarUrl } from '@/lib/organizations/member-profiles';
 import type { TenantPrincipal } from '../types';
 import { getOrganizationEntitlement, recommendedUpgradePlan } from '../billing/plans';
 import { PlanLimitError } from '../billing/plan-limit';
+import { capturePlanLimitReached } from '../product-analytics/plan-limit-analytics';
 import { lockProjectOrganization } from './member-capacity';
 import { requireProjectAdminAccess, resolveMembership } from '../repository';
 
@@ -149,11 +150,13 @@ export async function updateOrganizationSettings(
     await requireProjectAdminAccess(principal.userId, principal.organizationId, sql);
     const entitlement = await getOrganizationEntitlement(principal.organizationId, sql);
     if (dataRetentionDays > entitlement.plan.maxRetentionDays) {
-      throw new PlanLimitError({
+      const error = new PlanLimitError({
         kind: 'retention', currentPlan: entitlement.plan.name,
         recommendedPlan: recommendedUpgradePlan(entitlement.plan.id, { retentionDays: dataRetentionDays }),
         message: `${entitlement.plan.name} supports up to ${entitlement.plan.maxRetentionDays} days of retention. Upgrade for a longer audit history.`,
       });
+      capturePlanLimitReached(principal, error.details, 'dashboard');
+      throw error;
     }
     await sql`
       update public.organization_settings

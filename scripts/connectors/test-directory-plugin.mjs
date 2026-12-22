@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { test } from 'node:test';
+
+const claude = new URL('../../plugins/adport/', import.meta.url);
+const codex = new URL('../../plugins/adport-codex/', import.meta.url);
+
+test('Claude directory contains only its manifest, connector and user guidance', () => {
+  const files = readdirSync(claude, { recursive: true, withFileTypes: true })
+    .filter(entry => !entry.isDirectory());
+  assert.equal(files.length, 4);
+  for (const file of ['.claude-plugin/plugin.json', '.mcp.json', 'README.md', 'skills/adport/SKILL.md']) {
+    const content = readFileSync(new URL(file, claude), 'utf8');
+    assert.doesNotMatch(content, /\b(?:npm|npx|pnpm|yarn|install)\b|\.mcp\.json|--plugin-dir|\$[A-Z_]+\b/i);
+    if (file.endsWith('.json')) JSON.parse(content);
+  }
+});
+
+test('Codex and Claude share the hosted endpoint and approval rules', () => {
+  for (const file of ['.mcp.json', 'skills/adport/SKILL.md']) {
+    assert.equal(readFileSync(new URL(file, claude), 'utf8'), readFileSync(new URL(file, codex), 'utf8'));
+  }
+});
+
+test('Cursor and Antigravity use the registered remote and the shared approval guidance', () => {
+  const root = new URL('../../', import.meta.url);
+  const read = path => readFileSync(new URL(path, root), 'utf8');
+  const json = path => JSON.parse(read(path));
+  const [remote] = json('server.json').remotes;
+  assert.equal(remote.url, 'https://app.adport.dev/mcp');
+  const cursor = json('.cursor-plugin/plugin.json');
+  const agy = json('plugins/antigravity/plugin.json');
+  assert.deepEqual(json(cursor.mcpServers), { mcpServers: { adport: { url: remote.url } } });
+  assert.deepEqual(json('plugins/antigravity/mcp_config.json'), { mcpServers: { adport: { serverUrl: remote.url } } });
+  assert.equal(read('plugins/antigravity/skills/adport/SKILL.md'), read(cursor.skills + '/adport/SKILL.md'));
+  assert.equal(cursor.skills, 'plugins/adport/skills');
+  for (const path of [cursor.logo, 'plugins/antigravity/' + agy.logo]) {
+    assert.match(read(path), /<svg/);
+    assert.doesNotMatch(read(path), /<script|<foreignObject|href=/i);
+  }
+});

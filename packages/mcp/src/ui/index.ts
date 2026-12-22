@@ -16,7 +16,7 @@ import { PLANNING_UI } from './planning-ui.js';
 import { READ_PAGE_UI } from './read-page-ui.js';
 import { REPORT_CHART_SCRIPT, REPORT_CHART_STYLES } from './report-chart-ui.js';
 
-export const ADPORT_UI_VERSION = 47;
+export const ADPORT_UI_VERSION = 48;
 export const ADPORT_UI_URI = `ui://adport/insight-card-v${ADPORT_UI_VERSION}.html`;
 export const ADPORT_SUMMARY_UI_URI = `ui://adport/summary-card-v${ADPORT_UI_VERSION}.html`;
 export const ADPORT_UI_DOMAIN = 'https://app.adport.dev';
@@ -155,20 +155,24 @@ export const ADPORT_UI_HTML = String.raw`<!doctype html>
     html, body { margin: 0; min-width: 0; background: transparent; color: var(--ink); font-family: var(--sans) }
     body { padding: 2px; }
     button { font: inherit }
-    .shell { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); box-shadow: 0 10px 32px rgba(20,20,20,.07) }
-    .top { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:14px 16px 10px }
-    .brand { display:flex; align-items:center; gap:9px; min-width:0 }
-    .wordmark-dot { color:#ff6b00; font-size:1.3em; line-height:0 }
-    .brand b { font-size:12px; letter-spacing:-.02em }
-    .context { color:var(--muted); font-size:11px; text-align:right }
-    .content { padding:4px 16px 16px }
-    .kpis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin-bottom:15px }
-    .kpi { min-width:0; padding:12px; border-radius:13px; background:var(--soft); border:1px solid color-mix(in srgb,var(--line) 70%,transparent) }
+    .shell { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper) }
+    .context { float:right; max-width:45%; margin:3px 0 6px 10px; overflow-wrap:anywhere; color:var(--muted); font-size:11px; text-align:right }
+    .content { display:flow-root; padding:16px 16px 12px }
+    .content:has(> .operation-ticket) { padding:0 }
+    .content:has(> .operation-ticket) > .context { float:none; display:block; margin:12px 16px 0 }
+    .content > :is(.operation-heading,.collection-heading) + * { clear:both }
+    .operation-heading > div { min-width:0; overflow-wrap:anywhere }
+    .operation-heading .logo { width:23px; height:23px; padding:3px; border:0 }
+    .operation-heading:has(+ [role="alert"]) h2 { color:var(--red) }
+    .planning-table tr > :last-child:not(:first-child) { text-align:end; font-variant-numeric:tabular-nums }
+    .planning-scroll ~ .notice { background:none; padding:4px 0 }
+    .kpis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin-bottom:15px; border-bottom:1px solid var(--line) }
+    .kpi { min-width:0; padding:9px 0; background:none; border:0 }
     button.kpi { cursor:pointer; color:var(--ink); text-align:left }
-    button.kpi[aria-pressed="true"] { border-color:color-mix(in srgb,var(--orange) 65%,var(--line)) }
+    button.kpi[aria-pressed="true"] { box-shadow:inset 0 -2px var(--orange) }
     .kpi small { display:block; color:var(--faint); font:600 9px/1.2 var(--mono); letter-spacing:.11em; text-transform:uppercase }
-    .kpi strong { display:block; overflow:hidden; margin-top:8px; font-size:clamp(17px,3vw,24px); line-height:1; letter-spacing:-.04em; text-overflow:ellipsis }
-    .panel { min-width:0; padding:13px; border:1px solid var(--line); border-radius:14px }
+    .kpi strong { display:block; overflow:hidden; margin-top:8px; font-size:clamp(17px,3.2vw,24px); line-height:1; letter-spacing:-.04em; text-overflow:ellipsis }
+    .panel { min-width:0; padding:5px 0 }
     .panel-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px }
     .panel-head b { font-size:12px }
     .panel-head span { color:var(--faint); font:500 9px/1 var(--mono); text-transform:uppercase; letter-spacing:.1em }
@@ -185,8 +189,17 @@ export const ADPORT_UI_HTML = String.raw`<!doctype html>
     button:focus-visible { outline:2px solid var(--orange); outline-offset:2px }
     .notice { padding:10px 12px; margin:0 0 12px; border-radius:10px; background:var(--soft); color:var(--muted); font-size:12px; line-height:1.45 }
     .bar-value { color:var(--muted); font:600 10px/1 var(--mono); white-space:nowrap }
-    .list { display:grid; gap:7px }
-    .row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 11px; border:1px solid var(--line); border-radius:12px }
+    .list { display:grid; grid-template-columns:minmax(0,1fr) }
+    .row { display:flex; align-items:center; justify-content:space-between; gap:12px; min-width:0; padding:10px 0 }
+    .row + .row { border-top:1px solid var(--line) }
+    .row .logo,.bar-name .logo,.operation-ticket-provider .logo { border:0; padding:4px }
+    .row .pill { max-width:45%; white-space:normal; overflow-wrap:anywhere }
+    @media(max-width:450px) {
+      .row { flex-direction:column; align-items:flex-start; gap:5px }
+      .row .identity { width:100% }
+      .row .identity-copy :is(b,span) { white-space:normal; overflow-wrap:anywhere }
+      .row .pill { margin-left:39px; max-width:calc(100% - 39px) }
+    }
     .identity { display:flex; align-items:center; gap:10px; min-width:0 }
     .logo { display:grid; place-items:center; flex:0 0 auto; width:29px; height:29px; padding:6px; border:1px solid var(--line); border-radius:9px; color:var(--ink); background:var(--paper); font-weight:800; font-size:10px }
     .logo svg { display:block; width:100%; height:100% }
@@ -229,9 +242,9 @@ export const ADPORT_UI_HTML = String.raw`<!doctype html>
     summary { cursor:pointer; width:fit-content; padding:3px 0 }
     summary:focus-visible { outline:2px solid var(--orange); outline-offset:3px }
     details p { margin:8px 0; overflow-wrap:anywhere }
-    .empty { padding:26px 12px; text-align:center; color:var(--muted); font-size:12px }
-    .operation-heading { display:flex; align-items:center; gap:11px; margin:8px 0 22px; min-width:0 }
-    .operation-heading h2 { margin:0; font-size:15px; line-height:1.4; font-weight:650; letter-spacing:-.015em }
+    .empty { padding:6px 0; text-align:start; color:var(--muted); font-size:12px }
+    .operation-heading { display:flex; align-items:center; gap:8px; margin:0 0 10px; min-width:0 }
+    .operation-heading h2 { margin:0; font-size:14px; line-height:1.4; font-weight:650; letter-spacing:-.015em }
     .operation-heading p { margin:3px 0 0; color:var(--muted); font-size:12px; overflow-wrap:anywhere }
     .review-fields { margin:0; display:grid; gap:12px }
     .review-field { display:grid; grid-template-columns:minmax(90px,.8fr) minmax(0,2fr); gap:12px; align-items:baseline }
@@ -246,7 +259,7 @@ export const ADPORT_UI_HTML = String.raw`<!doctype html>
     .review-added { color:var(--green); background:color-mix(in srgb,var(--green) 10%,var(--paper)) }
     .review-removed { color:var(--red); background:color-mix(in srgb,var(--red) 10%,var(--paper)) }
     .operation-note { margin:10px 0; color:var(--muted); font-size:12px; line-height:1.5; overflow-wrap:anywhere }
-    .operation-ticket { border:1px solid var(--line); border-radius:9px; background:var(--paper); box-shadow:0 1px 2px #0000000a,0 24px 48px -32px #00000038 }
+    .operation-ticket { background:var(--paper) }
     .operation-ticket-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 16px; padding:17px 20px 0 }
     .operation-ticket-label,.operation-ticket-provider { display:inline-flex; align-items:center; gap:7px; font-size:13px; font-weight:750 }
     .operation-ticket-label i { width:9px; height:9px; border-radius:50%; background:var(--orange) }
@@ -258,10 +271,7 @@ export const ADPORT_UI_HTML = String.raw`<!doctype html>
     .operation-ticket-check::before { content:''; position:absolute; left:0; top:1px; width:18px; height:18px; border-radius:50%; background:color-mix(in srgb,var(--green) 12%,var(--paper)) }
     .operation-ticket-check::after { content:''; position:absolute; left:6px; top:4px; width:5px; height:8px; border:solid var(--green); border-width:0 2px 2px 0; transform:rotate(45deg) }
     .operation-ticket-notice { margin:14px 0 0; padding:9px 13px; border-inline-start:3px solid var(--orange); border-radius:0 8px 8px 0; background:color-mix(in srgb,var(--orange) 10%,var(--paper)); font-size:13px; line-height:1.5; overflow-wrap:anywhere }
-    .operation-footer { position:relative; margin-top:18px; padding:12px 20px 9px; border-top:2px dashed var(--line) }
-    .operation-footer::before,.operation-footer::after { content:''; position:absolute; top:-11px; width:19px; height:19px; border-radius:50%; background:var(--paper); box-shadow:inset 0 0 0 1px var(--line) }
-    .operation-footer::before { left:-10px; clip-path:inset(0 0 0 50%) }
-    .operation-footer::after { right:-10px; clip-path:inset(0 50% 0 0) }
+    .operation-footer { position:relative; margin-top:18px; padding:12px 20px 9px; border-top:1px solid var(--line) }
     .operation-ticket-controls { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 12px }
     .operation-ticket-expiry { margin:0 0 6px; color:var(--muted); font-size:13px }
     .operation-ticket-expiry time { color:var(--ink); font-weight:650; font-variant-numeric:tabular-nums }
@@ -284,7 +294,7 @@ export const ADPORT_UI_HTML = String.raw`<!doctype html>
       .operation-ticket-title,.operation-ticket-subject,.operation-ticket-body { margin-inline:14px }
     }
     @media (pointer:coarse) { .approve,.operation-details-toggle { min-height:44px } }
-    @media (max-width:620px) { .kpis { grid-template-columns:repeat(2,minmax(0,1fr)) }.top,.content { padding-left:12px; padding-right:12px } }
+    @media (max-width:450px) { .kpis { grid-template-columns:repeat(2,minmax(0,1fr)) }.content { padding-left:12px; padding-right:12px } }
     @media (max-width:420px) { .bar-row { grid-template-columns:minmax(0,1fr) auto; gap:5px }.bar-name { grid-column:1/-1 }.bar-name > span:last-child { white-space:normal }.bars { gap:12px } }
 ${CREATIVE_UI_STYLES}
 ${PROVIDER_GALLERY_STYLES}
@@ -304,7 +314,6 @@ ${TREND_UI_STYLES}
 </head>
 <body>
   <main id="app" class="shell" aria-live="polite">
-    <header class="top"><div class="brand"><b>adport<span class="wordmark-dot" aria-hidden="true">.</span></b></div></header>
     <section class="content"><div class="empty">Loading…</div></section>
   </main>
   <script>
@@ -352,11 +361,16 @@ ${TREND_UI_STYLES}
     const providerSvg = ${JSON.stringify(PROVIDER_LOGOS)};
     const logo = (id) => '<span class="logo '+esc(id)+'" aria-hidden="true">'+(providerSvg[id] || esc(initials(id)))+'</span>';
     let syntheticResult = false;
-    const chrome = (body, context) => '<header class="top"><div class="brand"><b>adport<span class="wordmark-dot" aria-hidden="true">.</span></b></div><span class="context">'+(syntheticResult?'Synthetic demo · ':'')+esc(context || '')+'</span></header><section class="content">'+body+'</section>';
+    function chrome(body, context, title, status=false) {
+      const label = [syntheticResult ? 'Synthetic demo' : '', context].filter(Boolean).join(' · ');
+      const attributes = status ? 'class="context receipt-state" role="status"' : 'class="context"';
+      const caption = label ? '<span '+attributes+'>'+esc(label)+'</span>' : '';
+      return '<section class="content">'+caption+(title ? operationHeader(title) : '')+body+'</section>';
+    }
     function renderAccounts(data, meta) {
       const accounts = arr(data.accounts), errors = arr(data.errors), names = meta.providerNames || {};
-      const body = notices(data)+(accounts.length ? '<div class="list">'+accounts.map(a => { const status=statusOf(a.status); return '<div class="row"><div class="identity">'+logo(a.provider)+'<div class="identity-copy"><b>'+esc(a.name || 'Ad account')+'</b><span>'+esc(providerName(a.provider,names))+' · '+esc(a.id)+(a.currency ? ' · '+esc(a.currency) : '')+'</span></div></div><span class="pill '+status.tone+'">'+esc(status.label)+'</span></div>'; }).join('')+'</div>' : '<div class="empty">'+(errors.length ? 'Account inventory could not be fully loaded.' : 'No accessible ad accounts were returned.')+'</div>');
-      app.innerHTML = chrome(body, accounts.length+' account'+(accounts.length===1?'':'s'));
+      const body = notices(data)+(accounts.length ? '<div class="list">'+accounts.map(a => { const status=statusOf(a.status); return '<div class="row"><div class="identity">'+logo(a.provider)+'<div class="identity-copy"><b>'+esc(a.name || 'Ad account')+'</b><span>'+esc(providerName(a.provider,names))+' · '+esc(a.id)+(a.currency ? ' · '+esc(a.currency) : '')+'</span></div></div><span class="pill '+status.tone+'">'+esc(status.label)+'</span></div>'; }).join('')+'</div>' : '<div class="empty">'+(errors.length ? 'Account inventory could not be fully loaded.' : 'No accessible ad accounts were returned. Check the connected account permissions.')+'</div>');
+      app.innerHTML = chrome(body, accounts.length+' account'+(accounts.length===1?'':'s'),'Ad accounts');
     }
     function renderReport(data,meta) {
       const groups = new Map();
@@ -399,7 +413,7 @@ ${TREND_UI_STYLES}
       const incomplete=data.summary?.complete===false&&!data.truncated&&arr(data.errors).length===0?
         '<p class="notice">Totals cover only the returned rows.</p>':'';
       trendResize?.disconnect();
-      app.innerHTML=chrome(incomplete+body+table,period+(currency?' · '+currency:''));
+      app.innerHTML=chrome(incomplete+body+table,period+(currency && !tabs?' · '+currency:''),'Performance');
       if(dated)mountReportTrend(rows,metric,currency,data);
       app.querySelectorAll('[data-group]').forEach(button=>button.addEventListener('click',()=>{state.reportGroup=choices[Number(button.dataset.group)].key;renderReport(data,meta);}));
       app.querySelectorAll('[data-metric]').forEach(button=>button.addEventListener('click',()=>{state.reportMetric=button.dataset.metric;renderReport(data,meta);}));

@@ -4,6 +4,7 @@ import { captureProductEvent } from '@/lib/product-analytics/product-analytics';
 import { redirect } from 'next/navigation';
 import { sessionPrincipal } from '@/lib/auth/principal';
 import { stripeClient } from '@/lib/billing/billing';
+import { VatHold, vatDetails } from '@/lib/billing/business-checkout';
 import { subscriptionCheckoutUrl } from '@/lib/billing/billing-checkout';
 import { getOrganizationEntitlement, type BillingInterval, type PlanId } from '@/lib/billing/plans';
 import { env } from '@/lib/env';
@@ -25,10 +26,11 @@ async function requireBillingOwner(projectId?: string) {
   if (!billingOrganizationId) throw new Error('Billing organization not found.');
   const organization = await requireOrganizationAdmin(principal.userId!, billingOrganizationId);
   requireOwner(organization.role);
+  if (entitlement.managedAnnual) throw new Error('Annual contracts are managed by Adport.');
   return { principal, entitlement, billingOrganizationId };
 }
 
-export interface BillingActionState { error?: string; }
+export interface BillingActionState { error?: string; vatPending?: boolean; }
 
 export async function changeProjectSubscriptionForm(projectId: string | undefined, plan: PlanId, interval: BillingInterval, _state: BillingActionState, _form: FormData): Promise<BillingActionState> {
   let url: string;
@@ -47,11 +49,14 @@ export async function changeProjectSubscriptionForm(projectId: string | undefine
   redirect(url);
 }
 
-async function checkoutUrl(plan: PlanId, interval: BillingInterval, projectId?: string): Promise<string> {
+async function checkoutUrl(plan: PlanId, interval: BillingInterval, projectId?: string, form?: FormData): Promise<string> {
   if (plan !== 'operator' && plan !== 'premium' && plan !== 'agency') throw new Error('Choose Pro, Growth, or Business.');
   if (interval !== 'monthly' && interval !== 'annual') throw new Error('Choose monthly or annual billing.');
   const { principal, billingOrganizationId } = await requireBillingOwner(projectId);
-  const url = await subscriptionCheckoutUrl(billingOrganizationId, principal.userId!, plan, interval);
+  const details = form && vatDetails(form);
+  const url = details
+    ? await subscriptionCheckoutUrl(billingOrganizationId, principal.userId!, plan, interval, details)
+    : await subscriptionCheckoutUrl(billingOrganizationId, principal.userId!, plan, interval);
   captureProductEvent(principal, { event: 'checkout_started', target_plan: plan, interval });
   return url;
 }
@@ -66,8 +71,11 @@ export async function startSubscriptionForm(plan: PlanId, interval: BillingInter
 
 export async function startProjectSubscriptionForm(projectId: string | undefined, plan: PlanId, interval: BillingInterval, _state: BillingActionState, _form: FormData): Promise<BillingActionState> {
   let url: string;
-  try { url = await checkoutUrl(plan, interval, projectId); }
-  catch { return { error: 'Checkout could not be opened. Please try again or contact support.' }; }
+  try { url = await checkoutUrl(plan, interval, projectId, _form); }
+  catch (error) {
+    if (error instanceof VatHold && error.reason === 'pending') return { vatPending: true };
+    return { error: error instanceof VatHold ? error.message : 'Checkout could not be opened. Please try again or contact support.' };
+  }
   redirect(url);
 }
 

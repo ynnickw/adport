@@ -1,12 +1,17 @@
-import { randomUUID } from 'node:crypto';
+import postgres from 'postgres';
+import { GoogleAdsRestClient } from '@adport/provider-google';
+import { readReport } from '@/lib/runtime/reads';
+import { annualCheckout, annualReceipt } from '@/lib/billing/annual-checkout';
+import { createHash, randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import type Stripe from 'stripe';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const stripe = vi.hoisted(() => ({ list: vi.fn(), listSessions: vi.fn(), retrieveSubscription: vi.fn(), create: vi.fn(), retrieve: vi.fn(), expire: vi.fn(), customer: vi.fn(), capture: vi.fn() }));
+const stripe = vi.hoisted(() => ({ list: vi.fn(), listSessions: vi.fn(), retrieveSubscription: vi.fn(), create: vi.fn(), retrieve: vi.fn(), expire: vi.fn(), customer: vi.fn(), getCustomer: vi.fn(), capture: vi.fn() }));
 vi.mock('stripe', () => ({ default: class {
   subscriptions = { list: stripe.list, retrieve: stripe.retrieveSubscription };
-  customers = { create: stripe.customer };
+  customers = { create: stripe.customer, retrieve: stripe.getCustomer };
+  taxIds = { list: async () => ({ data: [{ id: 'txi_seller', type: 'eu_vat', value: 'DE123456789' }] }) };
   checkout = { sessions: { create: stripe.create, retrieve: stripe.retrieve, expire: stripe.expire, list: stripe.listSessions } };
 } }));
 vi.mock('@/lib/product-analytics/product-analytics', () => ({ captureProductEvent: stripe.capture }));
@@ -72,11 +77,12 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
     stripe.listSessions.mockImplementation(() => ({ async *[Symbol.asyncIterator]() { yield* structuredClone([...sessions.values()].filter(session => session.status === 'open')); } }));
     stripe.retrieveSubscription.mockImplementation(async id => structuredClone(current.find(subscription => subscription.id === id)));
     stripe.customer.mockResolvedValue({ id: customer });
+    stripe.getCustomer.mockResolvedValue({ tax_exempt: 'none' });
     stripe.create.mockImplementation(async (parameters, options) => {
       const existing = keys.get(options.idempotencyKey);
       if (existing) return structuredClone(sessions.get(existing));
-      const id = `cs_fixture_${sessions.size}`;
-      const session = { id, status: 'open', url: `https://checkout.stripe.com/offline/${id}`, metadata: parameters.metadata } as Stripe.Checkout.Session;
+      const id = `cs_test_fixture${sessions.size}`;
+      const session = { id, customer: parameters.customer, client_reference_id: parameters.client_reference_id, status: 'open', url: `https://checkout.stripe.com/offline/${id}`, metadata: parameters.metadata } as Stripe.Checkout.Session;
       keys.set(options.idempotencyKey, id); sessions.set(id, session); return structuredClone(session);
     });
     stripe.retrieve.mockImplementation(async id => structuredClone(sessions.get(id)));
@@ -94,6 +100,116 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
     await db()`delete from private.billing_checkout_attempts where organization_id = ${organization}`;
   });
 
+  it('binds an annual invoice to the approved company, price and limits under concurrent delivery', async () => {
+    const operator = postgres(process.env.SUPABASE_DB_URL!, { max: 1 });
+    const managed = 'cus' + '_' + run.replaceAll('-', '');
+    const price = { id: 'price_annualTest', recurring: { interval: 'year', interval_count: 1 } };
+    const annual = snapshot({ customer: managed, collection_method: 'send_invoice',
+      items: { data: [{ price, quantity: 1, current_period_end: periodEnd }] } });
+    try {
+      await db()`update public.organization_subscriptions set provider_customer_id = null, provider_subscription_id = null,
+        billing_provider = null where organization_id = ${organization}`;
+      await expect(db()`select private.register_annual_contract(${organization}, ${managed}, ${price.id}, 7, 2)`).rejects.toThrow(/permission denied/);
+      await expect(operator`select private.register_annual_contract(${organization}, ${managed}, ${price.id}, 6, 2)`).rejects.toThrow(/below current usage/);
+      await operator`select private.register_annual_contract(${organization}, ${managed}, ${price.id}, 7, 2)`;
+      await expect(subscriptionCheckoutUrl(organization, owner, 'agency', 'annual')).rejects.toThrow(/managed/);
+      current = [{ ...annual, collection_method: 'charge_automatically' }];
+      await expect(processStripeEvent(event('annual', annual))).rejects.toThrow(/annual agreement/);
+      current = [snapshot({ customer: managed, collection_method: 'send_invoice' })];
+      await expect(processStripeEvent(event('annual', annual))).rejects.toThrow(/annual agreement/);
+      expect((await getOrganizationEntitlement(organization)).plan.id).toBe('agency');
+      current = [annual];
+      const results = await Promise.all(Array.from({ length: 12 }, () => processStripeEvent(event('annual', annual))));
+      expect(results.filter(result => result === 'processed')).toHaveLength(1);
+      expect((await getOrganizationEntitlement(organization)).plan).toMatchObject({ id: 'enterprise', maxMembers: 2, maxActiveAccounts: 7 });
+      await expect(db()`insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name, enabled)
+        select organization_id, id, 'google', 'overflow', 'overflow', true from public.connections where organization_id = ${organization} and provider = 'google'`).rejects.toThrow(/limit reached/);
+      current = [{ ...annual, status: 'past_due' }];
+      await reconcileOrganizationSubscription(organization, managed);
+      expect((await getOrganizationEntitlement(organization)).plan.id).toBe('enterprise');
+    } finally {
+      await operator`delete from private.annual_contracts where organization_id = ${organization}`;
+      await operator.end();
+    }
+  });
+
+  it('allows one managed checkout and grants access only for its paid subscription', async () => {
+    const operator = postgres(process.env.SUPABASE_DB_URL!, { max: 1 });
+    const managed = 'cus' + '_' + run.replaceAll('-', '');
+    const token = 'x'.repeat(43);
+    const digest = createHash('sha256').update(token).digest('hex');
+    const price = { id: 'price_checkoutTest', recurring: { interval: 'year', interval_count: 1 } };
+    const annual = snapshot({ customer: managed, collection_method: 'charge_automatically',
+      items: { data: [{ price, quantity: 1, current_period_end: periodEnd }] } });
+    try {
+      current = [];
+      await db()`update public.organization_subscriptions set provider_customer_id = null, provider_subscription_id = null,
+        billing_provider = null where organization_id = ${organization}`;
+      await operator`select private.register_annual_contract(${organization}, ${managed}, ${price.id}, 100, 15)`;
+      await operator`update private.annual_contracts set checkout_digest = ${digest}, checkout_until = now() - interval '1 day'
+        where organization_id = ${organization}`;
+      expect(await annualCheckout(token)).toBeNull();
+      await operator`update private.annual_contracts set checkout_until = now() + interval '30 days' where organization_id = ${organization}`;
+      expect(await annualCheckout('y'.repeat(43))).toBeNull();
+      expect(await reconcileOrganizationSubscription(organization, managed)).toBe(false);
+      const urls = await Promise.all(Array.from({ length: 5 }, () => annualCheckout(token)));
+      expect(new Set(urls).size).toBe(1);
+      expect(urls[0]).toContain('checkout.stripe.com');
+      expect(stripe.create).toHaveBeenCalledTimes(1);
+      expect(stripe.create.mock.calls[0]![0]).toMatchObject({ customer: managed, mode: 'subscription',
+        billing_address_collection: 'required', tax_id_collection: { enabled: true, required: 'if_supported' },
+        name_collection: { business: { enabled: true } }, line_items: [{ price: price.id, quantity: 1 }],
+        subscription_data: { metadata: { organizationId: organization } } });
+      const first = [...sessions.values()][0]!;
+      first.status = 'expired';
+      expect(await annualCheckout(token)).not.toBe(urls[0]);
+      expect(stripe.create).toHaveBeenCalledTimes(2);
+      const second = [...sessions.values()][1]!;
+      current = [annual];
+      Object.assign(second, { status: 'complete', subscription: annual.id, payment_status: 'unpaid' });
+      expect(await annualCheckout(token)).toBeNull();
+      await expect(processStripeEvent(event('checkoutPaid', annual))).rejects.toThrow(/unconfirmed/);
+      expect((await getOrganizationEntitlement(organization)).plan.id).toBe('agency');
+      Object.assign(second, { payment_status: 'paid', invoice: { customer: managed, hosted_invoice_url: 'https://invoice.stripe.com/example' } });
+      expect(await processStripeEvent(event('checkoutPaid', annual))).toBe('processed');
+      expect(await annualReceipt(second.id)).toBe('https://invoice.stripe.com/example');
+      expect((await getOrganizationEntitlement(organization)).plan).toMatchObject({ id: 'enterprise', maxMembers: 15, maxActiveAccounts: 100 });
+      expect(await annualCheckout(token)).toBeNull();
+    } finally {
+      await operator`delete from private.annual_contracts where organization_id = ${organization}`;
+      await operator.end();
+    }
+  });
+
+  it('serves 30 concurrent reports over a full Business inventory with mocked Google transport', async () => {
+    vi.stubEnv('GOOGLE_ADS_CLIENT_ID', 'isolated-client-id');
+    vi.stubEnv('GOOGLE_ADS_CLIENT_SECRET', 'isolated-secret');
+    resetEnvForTests();
+    const search = vi.spyOn(GoogleAdsRestClient.prototype, 'search').mockImplementation(async id => [
+      { campaign: { id, name: 'Local fixture', status: 'ENABLED' }, metrics: { clicks: '2', impressions: '20', costMicros: '1000000' } },
+    ]);
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('External fetch disabled')));
+    try {
+      await db()`insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name, enabled)
+        select organization_id, id, 'google', 'load-' || n, 'fixture', true from public.connections cross join generate_series(1,53) n
+        where organization_id = ${organization} and provider = 'google'`;
+      const results = await Promise.all(Array.from({ length: 30 }, () =>
+        readReport({ organizationId: organization, userId: owner, role: 'owner', scopes: ['tools:read'] }, 'last_7_days')));
+      for (const result of results) {
+        expect(result).toMatchObject({ ok: true, warnings: [] });
+        if (result.ok) expect(result.data.rows).toHaveLength(60);
+      }
+      expect(search).toHaveBeenCalledTimes(1800);
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      search.mockRestore();
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      resetEnvForTests();
+      await db()`delete from public.organization_ad_accounts where organization_id = ${organization} and account_id like 'load-%'`;
+    }
+  }, 30_000);
+
   it('preserves paid access until a scheduled cancellation actually ends', async () => {
     current = [snapshot({ cancel_at_period_end: true, cancel_at: periodEnd })];
     await processStripeEvent(event('scheduled'));
@@ -102,9 +218,9 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
     await processStripeEvent(event('ended', snapshot(), 'customer.subscription.deleted'));
     const entitlement = await getOrganizationEntitlement(organization);
     expect(entitlement.plan.id).toBe('reader');
-    expect((await applyPlanToPrincipal({ organizationId: organization, role: 'owner', scopes: ['tools:read', 'tools:write'] })).scopes).toEqual(['tools:read']);
+    expect((await applyPlanToPrincipal({ organizationId: organization, role: 'owner', scopes: ['tools:read', 'tools:write'] })).scopes).toEqual(['tools:read', 'tools:write']);
     const [accounts] = await db()<Array<{ count: number }>>`select count(*)::int as count from public.organization_ad_accounts where organization_id = ${organization} and enabled`;
-    expect(accounts?.count).toBe(3);
+    expect(accounts?.count).toBe(2);
     const [settings] = await db()<Array<{ dataRetentionDays: number }>>`select data_retention_days from public.organization_settings where organization_id = ${organization}`;
     expect(settings?.dataRetentionDays).toBe(30);
   });
@@ -213,7 +329,7 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
     expect((await getOrganizationEntitlement(organization)).plan.id).toBe('reader');
     const [accounts] = await db()<Array<{ count: number }>>`select count(*)::int as count from public.organization_ad_accounts where organization_id = ${organization} and enabled`;
     const [settings] = await db()<Array<{ days: number }>>`select data_retention_days as days from public.organization_settings where organization_id = ${organization}`;
-    expect(accounts?.count).toBe(3); expect(settings?.days).toBe(30);
+    expect(accounts?.count).toBe(2); expect(settings?.days).toBe(30);
     await endComplimentaryPlan(organization, owner);
     const [audit] = await db()<Array<{ count: number }>>`select count(*)::int as count from public.audit_events where organization_id = ${organization} and tool = 'end_complimentary_plan' and actor_user_id = ${owner}`;
     expect(audit?.count).toBe(1); expect(stripe.create).not.toHaveBeenCalled();
@@ -238,8 +354,35 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
   it('reuses one customer and one payable Checkout session for simultaneous requests', async () => {
     await freeCustomer();
     const urls = await Promise.all([subscriptionCheckoutUrl(organization, owner, 'operator', 'monthly'), subscriptionCheckoutUrl(organization, owner, 'operator', 'monthly')]);
+    expect(stripe.create.mock.calls[0]![0].subscription_data).not.toHaveProperty('trial_period_days');
+    expect(stripe.create.mock.calls[0]![0]).not.toHaveProperty('tax_id_collection');
     expect(urls[0]).toBe(urls[1]); expect(stripe.customer).toHaveBeenCalledTimes(1); expect(stripe.create).toHaveBeenCalledTimes(1);
-    expect(stripe.create.mock.calls[0]![0]).toMatchObject({ subscription_data: { trial_period_days: 7, metadata: { analyticsActorUserId: owner } } });
+    expect(stripe.create.mock.calls[0]![0]).toMatchObject({
+      name_collection: { business: { enabled: true, optional: true } },
+      customer_update: { address: 'auto', name: 'auto' },
+      subscription_data: { invoice_settings: { account_tax_ids: ['txi_seller'] }, metadata: { analyticsActorUserId: owner } },
+    });
+  });
+  it('withdraws a payable link if VAT verification becomes pending and keeps it blocked on retry', async () => {
+    await freeCustomer();
+    await subscriptionCheckoutUrl(organization, owner, 'operator', 'monthly');
+    stripe.getCustomer.mockResolvedValue({ tax_exempt: 'none', address: { country: 'PL' },
+      tax_ids: { data: [{ type: 'eu_vat', value: 'PL0000000000', verification: { status: 'pending' } }] } });
+    for (let n = 0; n < 2; n++) {
+      await expect(subscriptionCheckoutUrl(organization, owner, 'operator', 'monthly')).rejects.toThrow(/pending/);
+    }
+    expect(stripe.expire).toHaveBeenCalledOnce();
+    expect(stripe.create).toHaveBeenCalledOnce();
+    expect([...sessions.values()].some(session => session.status === 'open')).toBe(false);
+  });
+  it('expires a previous trial link even for the same plan and interval', async () => {
+    await freeCustomer();
+    const old = await subscriptionCheckoutUrl(organization, owner, 'operator', 'monthly');
+    await db()`update private.billing_checkout_attempts set parameters = jsonb_set(parameters, '{subscription_data,trial_period_days}', '7'::jsonb)
+      where organization_id = ${organization}`;
+    expect(await subscriptionCheckoutUrl(organization, owner, 'operator', 'monthly')).not.toBe(old);
+    expect(stripe.expire).toHaveBeenCalledOnce();
+    expect(stripe.create.mock.calls.at(-1)![0].subscription_data).not.toHaveProperty('trial_period_days');
   });
   it('survives a lost Stripe response using the persisted attempt and exact idempotency key', async () => {
     await freeCustomer();

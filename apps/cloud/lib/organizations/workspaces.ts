@@ -148,8 +148,12 @@ export async function changeDefaultProject({ actorUserId, organizationId, curren
 
 export async function listOrganizationProjects(userId: string, organizationId: string) {
   await requireOrganizationAdmin(userId, organizationId);
-  return db()<Array<{ id: string; name: string; logoPath: string | null; archivedAt: Date | null; enabledAccounts: number }>>`
+  return db()<Array<{ id: string; name: string; logoPath: string | null; archivedAt: Date | null; enabledAccounts: number; broken: number; waiting: number; openFindings: number }>>`
     select project.id, project.name, project.logo_path, project.archived_at,
+      (select count(*)::int from public.connections c where c.organization_id = project.id and c.status = 'error') as broken,
+      (select count(*)::int from public.pending_operations p where p.organization_id = project.id
+        and p.consumed_at is null and p.expires_at > now()) as waiting,
+      (select count(*)::int from public.findings f where f.organization_id = project.id and f.status = 'open') as open_findings,
       (select count(*)::int from public.organization_ad_accounts account where account.organization_id = project.id and account.enabled
         and private.provider_uses_ad_account_slot(account.provider)) as enabled_accounts
     from public.organizations project where project.organization_group_id = ${organizationId} order by project.created_at, project.id
@@ -249,7 +253,7 @@ export async function saveOrganizationMember(input: {
         where organization_group_id = ${input.organizationId} and role = 'owner'`;
       if (owners[0]!.count <= 1) throw new HttpError('The last organization owner cannot be demoted.', 409);
     }
-    await requireEditingSeat(sql, organization.defaultProjectId, input.role, target);
+    await requireEditingSeat(sql, organization.defaultProjectId, input.role, target, input.acceptedBy ?? input.actorUserId);
     const projectIds = ['owner', 'admin'].includes(input.role) ? [] : [...new Set(input.projectIds)];
     await validateMemberProjects(sql, input.organizationId, input.role, projectIds);
     if (input.existingOnly && input.role !== existing[0]?.role) await sql`

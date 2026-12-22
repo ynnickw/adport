@@ -11,6 +11,7 @@ import { getOnboardingState, updateOnboardingState } from '@/lib/organizations/o
 import { registerMcpOAuthClient, createMcpAuthorizationCode, exchangeMcpAuthorizationCode, exchangeMcpRefreshToken, revokeMcpOAuthToken } from '@/lib/mcp/oauth-repository';
 import { mcpResourceUrl, pkceChallenge } from '@/lib/mcp/oauth';
 import type { TenantPrincipal } from '@/lib/types';
+import { isLocalAdportTestDatabase } from './local-adport-database';
 
 const suite = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
 suite('verified onboarding through the real hosted MCP transport', () => {
@@ -29,7 +30,7 @@ suite('verified onboarding through the real hosted MCP transport', () => {
   }
   beforeAll(async () => {
     const url = new URL(process.env.SUPABASE_DB_URL!);
-    if (!['localhost', '127.0.0.1'].includes(url.hostname) || !['55322', '56322', '58322'].includes(url.port)) throw new Error('Use an explicit local Adport test database.');
+    if (!isLocalAdportTestDatabase(url)) throw new Error('Use an explicit local Adport test database.');
     process.env.GOOGLE_ADS_CLIENT_ID = 'local-fixture-client';
     process.env.GOOGLE_ADS_CLIENT_SECRET = 'local-fixture-secret';
     resetEnvForTests();
@@ -70,16 +71,17 @@ suite('verified onboarding through the real hosted MCP transport', () => {
     expect((await call(key.key, 'tools/list', {})).status).toBe(200);
     const failure = await call(key.key, 'tools/call', { name: 'report', arguments: { provider: 'google', account_ids: ['forbidden'] } });
     expect(failure.body.result.isError).toBe(true);
-    const [stored] = await db()`select last_used_at, verified_at from public.api_keys where id = ${key.id}`;
+    const [stored] = await db()`select last_used_at, last_read_at, verified_at from public.api_keys where id = ${key.id}`;
     expect(stored!.lastUsedAt).toBeInstanceOf(Date);
     expect(stored!.verifiedAt).toBeNull();
+    expect(stored!.lastReadAt).toBeNull();
   });
 
   it('verifies an actual account-list response, scoped to the user and project', async () => {
     const answer = await call(key.key, 'tools/call', { name: 'accounts_list', arguments: { provider: 'google' } });
     expect(answer.status).toBe(200); expect(answer.body.result.isError).not.toBe(true);
     expect(JSON.parse(answer.body.result.content[0].text).accounts).toMatchObject([{ id: '1234567890' }]);
-    expect(await getAssistantConnectionStatus(owner)).toMatchObject({ verified: true, hasAccounts: true });
+    expect(await getAssistantConnectionStatus(owner)).toMatchObject({ verified: true, hasAccounts: true, lastReadAt: expect.any(String), providers: ['google'] });
     expect(await getAssistantConnectionStatus(other)).toMatchObject({ authorized: false, verified: false, hasAccounts: false });
     expect((await getAssistantConnectionStatus({ ...owner, userId: other.userId })).verified).toBe(false);
     await expect(updateOnboardingState(owner, { currentStep: 'complete', complete: true, selectedAgent: 'claude' })).rejects.toThrow(/run a read/);
@@ -100,8 +102,11 @@ suite('verified onboarding through the real hosted MCP transport', () => {
     expect((await getAssistantConnectionStatus(owner)).verified).toBe(true);
     expect((await getAssistantConnectionStatus(owner, 'claude')).verified).toBe(true);
     expect((await getAssistantConnectionStatus(owner, 'codex')).verified).toBe(false);
+    const lastRead = (await getAssistantConnectionStatus(owner)).lastReadAt;
+    expect(lastRead).toBeTruthy();
     const rotated = await exchangeMcpRefreshToken({ clientId: client.clientId, refreshToken: tokens.refreshToken, resource: mcpResourceUrl() });
     expect((await getAssistantConnectionStatus(owner)).verified).toBe(true);
+    expect((await getAssistantConnectionStatus(owner)).lastReadAt).toBe(lastRead);
     await revokeMcpOAuthToken(client.clientId, rotated.refreshToken);
     expect((await getAssistantConnectionStatus(owner)).verified).toBe(false);
   });

@@ -4,6 +4,7 @@ export const RECORD_UI_STYLES = String.raw`
 ${RECORD_COLLECTION_STYLES}
     .record-list { display:grid; max-height:400px; overflow:auto; scrollbar-width:thin }
     .record-row { min-width:0; padding:10px 0; border-bottom:1px solid var(--line) }
+    .record-list > .record-row:only-child { padding-top:0 }
     .record-heading { display:flex; align-items:baseline; justify-content:space-between; gap:10px; min-width:0 }
     .record-heading strong { font-size:12px; line-height:1.5; overflow-wrap:anywhere }
     .record-heading > span { color:var(--muted); font-size:10px; white-space:nowrap }
@@ -18,7 +19,7 @@ ${RECORD_COLLECTION_STYLES}
     .record-provider { display:inline-flex }
     .record-provider .logo { width:26px; height:26px; padding:5px; border-radius:7px }
     .record-provider-name { color:var(--muted); font-size:11px; overflow-wrap:anywhere }
-    .project-row { display:grid; grid-template-columns:34px minmax(0,1fr); gap:7px 10px; padding:12px 0; border-bottom:1px solid var(--line) }
+    .project-row { display:grid; grid-template-columns:34px minmax(0,1fr); gap:7px 10px; padding:10px 0; border-bottom:1px solid var(--line) }
     .project-logo { display:grid; place-items:center; width:34px; height:34px; border:1px solid var(--line); border-radius:9px; background:var(--paper); color:var(--muted); font-size:14px; font-weight:600; overflow:hidden }
     .project-logo img { display:block; width:100%; height:100%; object-fit:contain }
     .project-copy { align-self:center; min-width:0 }
@@ -26,8 +27,8 @@ ${RECORD_COLLECTION_STYLES}
     .project-copy p { margin:3px 0 0; color:var(--muted); font-size:11px; line-height:1.5; overflow-wrap:anywhere }
     .project-platforms-empty { margin:0; color:var(--muted); font-size:11px }
     .project-row .record-providers { grid-column:2 }
-    @media(min-width:600px) {
-      .project-row { grid-template-columns:34px minmax(0,1fr) minmax(0,50%) }
+    @media(min-width:330px) {
+      .project-row { grid-template-columns:34px minmax(0,1fr) minmax(0,40%) }
       .project-row .record-providers { grid-column:3; grid-row:1; justify-content:flex-end; align-self:center }
     }
 `;

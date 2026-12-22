@@ -267,7 +267,7 @@ describeDatabase('Supabase tenant boundary', () => {
     const outcome = await processStripeEvent(billingEvent);
     canonical.mockRestore();
     expect(outcome).toBe('processed');
-    expect((await listOrganizationAdAccounts(firstOrgId)).filter((account) => account.enabled)).toHaveLength(3);
+    expect((await listOrganizationAdAccounts(firstOrgId)).filter((account) => account.enabled)).toHaveLength(2);
     const subscription = await db()<Array<{ plan: string; status: string }>>`
       select plan, status from public.organization_subscriptions where organization_id = ${firstOrgId}
     `;

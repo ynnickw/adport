@@ -13,7 +13,7 @@ import { GravityClient, GravityProvider, gravityTools } from '@adport/provider-g
 import { AmazonAdsClient, AmazonAdsProvider, amazonTools } from '@adport/provider-amazon';
 import { GravityMcpTransport } from '../connections/platforms/gravity-mcp';
 import { refreshGravity } from '../connections/platforms/gravity-oauth';
-import { hostedAccessToken } from '../connections/hosted-grant';
+import { hostedAccessToken, microsoftGrant } from '../connections/hosted-grant';
 import { matomoTokens } from '../connections/platforms/matomo-oauth';
 import { createHostedMatomoProvider } from '../connections/platforms/matomo';
 import { posthogTokens } from '../connections/platforms/posthog-oauth';
@@ -109,7 +109,7 @@ async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRun
       inventory.filter(account => account.provider === provider.id).map(account => ({
         provider: account.provider, id: account.accountId, name: account.name,
         currency: account.currency ?? undefined, status: account.status ?? undefined,
-      }))) : provider;
+      })), inventory.filter(account => account.provider === provider.id && account.reportingOnly).map(account => account.accountId)) : provider;
   const persistTokens = (provider: keyof ProviderCredentialMap) => {
     let expected = credentials[provider]!;
     return async (tokens: Parameters<typeof rotateProviderTokens>[0]['tokens']) => {
@@ -235,8 +235,19 @@ async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRun
   }
   if (credentials.microsoft) {
     const stored = credentials.microsoft;
-    const persist = persistTokens('microsoft');
-    const client = new MicrosoftAdsClient(hydrateMicrosoft(stored), refreshToken => persist({ refreshToken }));
+    const microsoftCredentials = hydrateMicrosoft(stored);
+    let client: MicrosoftAdsClient;
+    if (discovery) {
+      const persist = persistTokens('microsoft');
+      client = new MicrosoftAdsClient(microsoftCredentials, refreshToken => persist({ refreshToken }));
+    } else {
+      if (!stored.connectionId) throw new Error('The Microsoft connection is unavailable.');
+      const grant = { ...microsoftGrant(stored), connectionId: stored.connectionId };
+      client = new class extends MicrosoftAdsClient {
+        override getAccessToken = hostedAccessToken(principal.organizationId, 'microsoft', grant,
+          token => this.exchangeRefreshToken(token));
+      }(microsoftCredentials);
+    }
     const provider = new MicrosoftAdsProvider(client, {}, media);
     modules.push({ provider: scopeProvider(provider), tools: microsoftTools(provider) });
   }

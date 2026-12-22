@@ -70,7 +70,7 @@ supabase db advisors --local --type security --level info
 supabase db advisors --local --type performance --level warn
 ```
 
-The ordinary test run does not opt in to database tests just because a local environment file exists. From a clean checkout, `pnpm test:cloud-integration` uses a unique local Supabase project, unoccupied ports, dedicated fixture databases and a production-mode HTTP server. It runs the opt-in database and HTTP suites serially, then removes only that test project. This is also run in CI. Do not point tests at a shared local or deployed database.
+The ordinary test run does not opt in to database tests just because a local environment file exists. From a clean checkout, `pnpm test:cloud-integration` uses a unique local Supabase project, unoccupied ports, dedicated fixture databases and a production-mode HTTP server. It prefers port ranges below the usual ephemeral TCP range and, if startup fails, cleans up its own partial stack before retrying once on a different available range. It runs the opt-in database and HTTP suites serially, then removes only that test project. This is also run in CI. Do not point tests at a shared local or deployed database.
 
 The database suite verifies:
 

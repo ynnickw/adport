@@ -79,7 +79,7 @@ export const PROVIDER_GALLERY_UI = String.raw`
       const previous=providerGallery,previousWrite=previous?.meta.capabilities?.can_write,retain=meta.accountId && previous && previous.scope===galleryScope(meta) && app.querySelector('[data-provider-gallery]');
       if(!retain) providerGallery={scope:galleryScope(meta),data,meta,items:new Map(),sources:new Map(),seen:new Set(),busy:null,review:null};
       const gallery=providerGallery;gallery.data=data;gallery.meta=meta;
-      if(!retain) app.innerHTML=chrome('<div data-provider-notes></div><div class="creative-grid" data-provider-gallery role="region" aria-label="Creative previews" tabindex="0"></div><div data-provider-pages></div>','');
+      if(!retain) app.innerHTML=chrome('<div data-provider-notes></div><div class="creative-grid" data-provider-gallery role="region" aria-label="Creative previews" tabindex="0"></div><div data-provider-pages></div>','0 ads','Ad previews');
       const root=app.querySelector('[data-provider-gallery]');
       for(const item of galleryItems(data,meta)) {
         const key=galleryItemKey(item);gallery.sources.set(key,meta.refresh?.arguments);if(gallery.items.has(key)) {const old=gallery.items.get(key);if(galleryStable(old)!==galleryStable(item) || previousWrite!==meta.capabilities?.can_write) {const card=[...root.querySelectorAll('[data-creative-key]')].find(node=>node.dataset.creativeKey===key);gallery.items.set(key,item);if(card) {if(meta.capabilities?.can_write!==true) card.querySelector('[data-creative-editor]')?.remove();updateGalleryCard(card,old,item,gallery);}}continue;}
@@ -87,6 +87,7 @@ export const PROVIDER_GALLERY_UI = String.raw`
         const template=document.createElement('template');template.innerHTML=creativeCards([item],galleryMenu);const card=template.content.firstElementChild;card.dataset.creativeKey=key;root.append(card);bindGalleryCard(card,gallery);bindCreativeErrors(card);
       }
       root.querySelector('.empty')?.remove();if(!gallery.items.size) root.innerHTML='<div class="empty">No creatives to preview.</div>';
+      app.querySelector('.context').textContent=(syntheticResult?'Synthetic demo · ':'')+gallery.items.size+(gallery.items.size===1?' ad':' ads');
       root.classList.toggle('creative-grid-single',gallery.items.size===1);
       app.querySelector('[data-provider-notes]').innerHTML=notices({...data,truncated:false});
       if(meta.accountId) state.result={structuredContent:{...data,creatives:[...gallery.items.values()],_adport:meta}};

@@ -13,7 +13,7 @@ vi.mock('@/lib/billing/plans', () => ({ getOrganizationEntitlement: async () => 
 vi.mock('@/lib/billing/usage', () => ({ getOrganizationUsage: async () => ({}) }));
 vi.mock('@/components/dashboard/shell', () => ({ Shell: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
 vi.mock('@/components/organizations/project-switcher', () => ({ ProjectSwitcher: () => null }));
-vi.mock('@/components/product-analytics/product-analytics', () => ({ ProductAnalytics: () => null }));
+vi.mock('@/components/product-analytics/product-analytics', () => ({ ProductAnalytics: ({ children }: { children: ReactNode }) => children }));
 vi.mock('@/components/billing/plan-usage', () => ({ SidebarPlanUsage: () => null }));
 import PoliciesPage from '@/app/dashboard/policies/page';
 import DashboardLayout from '@/app/dashboard/layout';

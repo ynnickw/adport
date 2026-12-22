@@ -28,7 +28,7 @@ other projects remain. Archiving projects preserves their audit evidence.
 
 ## Company access
 
-Organization owners and admins see all current and future projects. Members and viewers see only their assigned projects. Within an assigned project, everyone shares its accounts, reports, approvals, and history; the role controls which actions are allowed. Member ad writes also require a paid editing seat and pass through the existing policy engine.
+Organization owners and admins see all current and future projects. Members and viewers see only their assigned projects. Within an assigned project, everyone shares its accounts, reports, approvals, and history; the role controls which actions are allowed. Member ad writes also require a available editing seat and pass through the existing policy engine.
 
 Removing a project member revokes that person’s single-project access tokens, refresh tokens, and unused authorization codes in the same transaction. Adding them back requires a new single-project authorization; grants to their other projects remain intact. An All projects grant immediately loses access to a removed project but continues to follow the user’s current and future assignments in that organization. Removing the person from the organization revokes the All projects grant too.
 
@@ -94,7 +94,7 @@ existing connections never gain broader access automatically.
 All-project grants include current and future projects the user can access in
 the selected organization. `projects_list` discovers those projects and their
 connected platforms. Other tools accept `project_id`; it is required when more
-than one project is available. Each call rechecks membership, role, paid editing
+than one project is available. Each call rechecks membership, role, available editing
 seat, enabled accounts and policy in the selected project. Removed or archived
 projects immediately disappear from discovery and cannot be called. Pending
 operations, credentials and audit events stay isolated in that project.

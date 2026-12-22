@@ -49,3 +49,18 @@ it.each(['invalid', 'ambiguous', 'other project', 'repeated'])('starts at latest
   await draw(kind === 'ambiguous' ? { older: token, newer: token } : { older: kind === 'repeated' ? [token, token] : kind === 'invalid' ? 'invalid' : token });
   expect(query).toHaveBeenCalledWith(project, 'all', undefined);
 });
+
+it('distinguishes provider attempts and invitation acceptance without exposing raw details', async () => {
+  const base = { createdAt: new Date(position.timestamp), cursorTimestamp: position.timestamp, provider: 'google', event: 'note', tool: 'google_add_keywords', accountId: 'test', summary: 'Fixture', actorUserId: null, apiKeyId: null };
+  query.mockResolvedValue({ rows: [
+    { ...base, id: '1', phase: 'apply_started', outcome: 'UNCONFIRMED' },
+    { ...base, id: '2', phase: 'apply_failed', outcome: 'UNCONFIRMED' },
+    { ...base, id: '3', phase: 'apply_failed', outcome: 'NOT_STARTED' },
+    { ...base, id: '4', provider: 'cloud', event: 'member_role_updated', tool: 'organization_invitation_accept' },
+  ], olderCursor: undefined, newerCursor: undefined });
+  const html = await draw({});
+  for (const label of ['Approval used', 'Unconfirmed', 'Not started', 'Invitation accepted']) expect(html).toContain('>' + label + '</span>');
+  expect(html).not.toContain('apply_failed');
+  expect(await draw({ show: 'unconfirmed' })).toContain('Check the affected account before retrying');
+  expect(query).toHaveBeenLastCalledWith(project, 'unconfirmed', undefined);
+});
