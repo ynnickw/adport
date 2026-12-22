@@ -1,6 +1,6 @@
 {
   "name": "@adport/provider-analytics",
-  "version": "0.20.3",
+  "version": "0.21.0",
   "description": "Read-only Google Analytics 4 and Search Console providers for adport",
   "keywords": [
     "adport",
