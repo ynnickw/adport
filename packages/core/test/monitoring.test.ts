@@ -28,7 +28,10 @@ describe('monitoring tools', () => {
   it('exist only where a scheduler runs', () => {
     const names = (options: Parameters<typeof createToolRegistry>[0]) => createToolRegistry(options).list().map(tool => tool.name);
     expect(names({})).not.toContain('alerts_list');
-    expect(names({ monitoringTools: true })).toEqual(expect.arrayContaining(monitoringTools().map(tool => tool.name)));
+    const reg = createToolRegistry({ monitoringTools: true });
+    expect(reg.list().map(tool => tool.name)).toEqual(expect.arrayContaining(monitoringTools().map(tool => tool.name)));
+    expect(reg.get('alert_save').annotations.destructive).toBe(true);
+    expect(reg.get('scheduled_report_save').annotations.destructive).toBe(true);
   });
 
   it('previews before saving and never touches an ad platform', async () => {

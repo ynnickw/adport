@@ -466,12 +466,12 @@ export function adTools(registry: ToolRegistry, sources: readonly AdEntityProvid
   const tools: AnyToolDefinition[] = [];
   if (sources.length) tools.push(defineTool({
     name: 'ads_list', namespace: 'campaigns', sourceProviders: sources, catalog,
-    description: 'List ad IDs, names, status and parent IDs for one provider and ad account without loading rich creative previews. Gravity requires ad_group_id; eBay requires campaign_id; Microsoft requires both.',
+    description: 'List ad IDs, names, configured status and parent IDs for one provider and ad account. A truncated result may omit ads. Some providers require campaign_id or ad_group_id.',
     input: z.strictObject({
       provider: z.enum(sources),
       account_id: id,
-      campaign_id: id.optional().describe('Filter to one campaign (required for Microsoft and eBay).'),
-      ad_group_id: id.optional().describe('Filter to one ad group or ad set (required for Gravity and Microsoft).'),
+      campaign_id: id.optional().describe('Filter to one campaign (required by providers that scope ads by campaign).'),
+      ad_group_id: id.optional().describe('Filter to one ad group or ad set (required by providers that scope ads by ad group).'),
       limit: z.number().int().min(1).max(500).default(100),
     }),
     output: adsOutput,
