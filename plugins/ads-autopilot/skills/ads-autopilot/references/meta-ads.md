@@ -70,7 +70,7 @@ Raise budgets in steps of 20% or less, and wait a few days between steps.
 Put parameters in the ad's **URL parameters** field:
 
 ```
-utm_source={{site_source_name}}&utm_medium=paid_social&utm_campaign={{campaign.name}}&utm_id={{campaign.id}}&utm_content={{ad.id}}
+utm_source=facebook&utm_medium=paid_social&utm_campaign={{campaign.name}}&utm_id={{campaign.id}}&utm_content={{ad.id}}&site={{site_source_name}}
 ```
 
 Names are fixed when the ad is first published, so use IDs for anything you want to join later. Editing parameters on a live ad can start the learning phase again.

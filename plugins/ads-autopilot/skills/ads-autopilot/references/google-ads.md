@@ -54,7 +54,7 @@ SELECT search_term_view.search_term, search_term_view.status, campaign.id, campa
 - Google hides rare searches. Give the campaign's own totals to the script with `--totals` to see how much clicks, cost and conversions the report leaves out. The hidden part can be the larger problem.
 - Save the rows as CSV and run `scripts/search_terms.py` for each campaign (`--campaign`) to find words that waste money across many searches. One search rarely has enough clicks to judge.
 - Sort candidates into: **exclude** (clearly the wrong intent), **add as keyword** (converts, not yet a keyword), **move** (served by the wrong ad group), **fix the page** (right intent, no conversions).
-- Before you exclude a word, check it against active keywords and against searches that converted. Negatives do not match close variants the way keywords do, so plurals and misspellings need their own entry.
+- Before you exclude a word, check it against active keywords and against searches that converted. Negatives do not match close variants the way keywords do, so plurals and synonyms need their own entry.
 - Name the match type for each negative. Phrase is a good start for a word with the wrong intent, exact for one bad search. Broad blocks every search that has all the words in any order.
 - Never suggest negatives without this report.
 
