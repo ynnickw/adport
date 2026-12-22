@@ -2,6 +2,7 @@ import 'server-only';
 import { cache } from 'react';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
+import { verifiedUser } from '@/lib/auth/saml';
 import { db } from '@/lib/db';
 import type { TenantPrincipal } from '../types';
 import { cookies, headers } from 'next/headers';
@@ -34,7 +35,7 @@ export interface DashboardTenant {
  */
 export const requireDashboardTenant = cache(async (): Promise<DashboardTenant> => {
   const supabase = await createClient();
-  const { data: auth } = await supabase.auth.getUser();
+  const { data: auth } = await verifiedUser(supabase);
   if (!auth.user) redirect('/?return_to=' + encodeURIComponent(safeReturnPath((await headers()).get(REQUEST_PATH_HEADER))));
   const projects = await listProjectAccess(auth.user.id);
   const selected = (await cookies()).get(PROJECT_COOKIE)?.value;

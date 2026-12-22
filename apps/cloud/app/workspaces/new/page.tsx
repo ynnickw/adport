@@ -7,11 +7,12 @@ import { AuthFrame } from '@/components/ui/ui';
 import { WorkspaceForm } from '@/components/organizations/workspace-form';
 import { listProjectAccess } from '@/lib/organizations/workspaces';
 import { createClient } from '@/lib/supabase/server';
+import { verifiedUser } from '@/lib/auth/saml';
 
 export const metadata = { title: 'Create an organization' };
 
 export default async function NewWorkspacePage() {
-  const { data } = await (await createClient()).auth.getUser();
+  const { data } = await verifiedUser(await createClient());
   if (!data.user) redirect('/?return_to=%2Fworkspaces%2Fnew');
   if ((await listProjectAccess(data.user.id)).length) redirect('/dashboard');
 

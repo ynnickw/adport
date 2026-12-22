@@ -39,6 +39,7 @@ export function PendingInvitation({ token }: { token: string }) {
       <WorkspaceForm action={acceptInvitationAction} label={`Accept as ${role.label}`}>
         <input type="hidden" name="token" value={token} />
       </WorkspaceForm>
+      {view.offerSso ? <p className="auth-switch"><Link href={'/login/sso?return_to=' + destination}>Accept with company SSO instead</Link></p> : null}
     </>;
   }
 
@@ -51,6 +52,7 @@ export function PendingInvitation({ token }: { token: string }) {
           : 'Sign in with the email address that received the invitation.'}</p>}
       <div className="form">
         <Link className="button" prefetch={false} href={'/login/email-link?return_to=' + destination}>Send me a sign-in link</Link>
+        <Link className="button secondary" href={'/login/sso?return_to=' + destination}>Sign in with company SSO</Link>
         <Link className="button secondary" prefetch={false} href={'/login?return_to=' + destination}>Other sign-in options</Link>
       </div>
     </>}

@@ -21,6 +21,7 @@ export function PlanCard({ planId, interval = 'monthly', badge, featured = false
   const annualPrice = plan.annualPriceEur !== null ? (plan.annualPriceEur / 12).toFixed(2) : plan.monthlyPriceEur;
   const price = interval === 'annual' ? annualPrice : plan.monthlyPriceEur;
   const features = ['Preview and approve ad changes', 'Budget caps & protected accounts', `${plan.maxRetentionDays}-day audit history`, 'Unlimited isolated projects', 'Free read-only viewers', 'MCP, CLI, REST & dashboard'];
+  if (plan.samlSso) features.push('SAML single sign-on');
   return <article className={`pricing-card${featured ? ' pricing-card-featured' : ''}`} aria-label={`${plan.name} plan`}>
     {badge ? <span className="pricing-recommended">{badge}</span> : null}
     <header className="pricing-card-header">{!compact ? <p className="pricing-eyebrow">{COPY[planId]![0]}</p> : null}<h3>{plan.name}</h3>{!compact ? <p className="pricing-description">{COPY[planId]![1]}</p> : null}</header>
@@ -31,7 +32,7 @@ export function PlanCard({ planId, interval = 'monthly', badge, featured = false
         <span><strong>{plan.maxAlerts ?? 'Unlimited'}</strong> active alerts</span>
         <span>Checked {plan.alertCheckHours === 1 ? 'hourly' : `every ${plan.alertCheckHours} hours`}</span>
         <span><strong>{plan.maxScheduledReports ?? 'Unlimited'}</strong> scheduled reports</span>
-      </> : <><span><strong>{plan.maxActiveAccounts ?? 'Unlimited'}</strong> active ad accounts</span><span><strong>{plan.maxMembers ?? 'Unlimited'}</strong> editors</span>{compact ? <span><strong>{plan.maxRetentionDays}</strong> days of audit history</span> : null}</>}</div>
+      </> : <><span><strong>{plan.maxActiveAccounts ?? 'Unlimited'}</strong> active ad accounts</span><span><strong>{plan.maxMembers ?? 'Unlimited'}</strong> editors</span>{compact ? <span><strong>{plan.maxRetentionDays}</strong> days of audit history</span> : null}{compact && plan.samlSso ? <span>SAML single sign-on</span> : null}</>}</div>
       {action}{note ? <p className="pricing-trial-note">{note}</p> : null}
       {!compact ? <><p className="pricing-list-title">Included with {plan.name}</p>
       <ul className="pricing-features">{features.map(feature => <li key={feature}><Check /><span>{feature}</span></li>)}

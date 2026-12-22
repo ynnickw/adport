@@ -174,6 +174,8 @@ All three deployment choices use the shared provider tools and write-safety engi
 | Data and operations | Local data; no telemetry | Your infrastructure, storage, backups and updates | Managed encrypted credentials, approvals and audit records |
 | Cost and source | [Apache-2.0](LICENSE), free | [AGPL-3.0](apps/cloud/LICENSE), your infrastructure and provider costs | Manage 2 ad accounts free with 1 editor. Paid plans add accounts, editors and audit history. |
 
+Business and Enterprise include [SAML single sign-on](docs/cloud/saml.md) with assisted setup.
+
 See [Cloud pricing](https://adport.dev/pricing), [team access](docs/cloud/organizations-and-projects.md), [licensing](docs/licensing.md), and the [deployment model](docs/cloud/deployment-model.md).
 
 ## Development

@@ -3,9 +3,10 @@ import { db } from '@/lib/db';
 import { HttpError } from '@/lib/http';
 import { MAX_PROFILE_PHOTO_BYTES, safeProfileAvatarUrl } from '@/lib/organizations/member-profiles';
 import { createClient } from '@/lib/supabase/server';
+import { verifiedUser } from '@/lib/auth/saml';
 
 export async function requireProfileUser(): Promise<string> {
-  const { data, error } = await (await createClient()).auth.getUser();
+  const { data, error } = await verifiedUser(await createClient());
   if (error || !data.user) throw new HttpError('Sign in to continue.', 401);
   return data.user.id;
 }

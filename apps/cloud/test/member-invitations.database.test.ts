@@ -135,4 +135,24 @@ describeDatabase('member invitation acceptance', () => {
       await db()`delete from public.organizations where id = ${newDefaultProjectId}`;
     }
   });
+
+  it('accepts a token with a distinct SAML identity only for the invited email and group', async () => {
+    const email = `saml-invite-${randomUUID()}@example.test`;
+    const { data, error } = await admin.auth.admin.createUser({ email, email_confirm: true });
+    if (error || !data.user) throw error;
+    users.push({ userId: data.user.id, email });
+    const separate = await admin.auth.admin.createUser({ email: `separate-${email}`, email_confirm: true });
+    if (separate.error || !separate.data.user) throw separate.error;
+    users.push({ userId: separate.data.user.id, email: `separate-${email}` });
+    const recipient = { userId: separate.data.user.id, email, samlGroup: targetId };
+    await sendMemberInvitation({ ...request(), email, role: 'viewer', projectIds: [targetId] });
+    const link = token();
+    await expect(previewMemberInvitation(link, { ...recipient, samlGroup: randomUUID() })).resolves.toBeUndefined();
+    await expect(previewMemberInvitation(link, { ...recipient, email: 'other@example.test' })).resolves.toBeUndefined();
+    await expect(previewMemberInvitation(link, { ...recipient, samlGroup: undefined })).resolves.toBeUndefined();
+    await expect(previewMemberInvitation(link, recipient)).resolves.toMatchObject({ role: 'viewer' });
+    await expect(acceptMemberInvitation(link, recipient)).resolves.toBe(targetId);
+    await expect(resolveMembership(data.user.id, targetId)).rejects.toThrow('access');
+    await expect(resolveMembership(recipient.userId, targetId)).resolves.toMatchObject({ role: 'viewer' });
+  });
 });

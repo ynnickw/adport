@@ -266,12 +266,15 @@ describeHttp('running cloud server', () => {
 });
 
 describeHttp('hosted OAuth broker over HTTP', () => {
-  it('serves the sign-in screen at the root and gates the dashboard', async () => {
+  it('serves email-first sign-in at the root and gates the dashboard', async () => {
     const root = await fetch(`${baseUrl}/`, { redirect: 'manual' });
     expect(root.status).toBe(200);
     const html = await root.text();
     expect(html).toContain('auth-card');
-    expect(html).toContain('name="password"');
+    expect(html).toContain('name="email"');
+    expect(html).not.toContain('name="password"');
+    expect(html).toContain('aria-label="Continue with Google"');
+    expect(html).toContain('aria-label="Continue with Microsoft"');
     const dashboard = await fetch(`${baseUrl}/dashboard/connections`, { redirect: 'manual' });
     expect([302, 307]).toContain(dashboard.status);
     expect(new URL(dashboard.headers.get('location')!, baseUrl).pathname).toBe('/');

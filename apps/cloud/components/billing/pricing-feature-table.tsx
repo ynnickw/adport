@@ -14,7 +14,7 @@ const GROUPS: Array<{ name: string; theme: string; rows: Array<[string, (plan: O
   { name: 'Reporting & connections', theme: 'connections', rows: [['Cross-platform reporting', () => true], ['MCP, CLI, REST & dashboard', () => true], ['Project-scoped agent connections', () => true]] },
   { name: 'Alerts & scheduled reports', theme: 'operations', rows: [['Active email alerts', plan => plan.maxAlerts], ['Alert checks', plan => plan.alertCheckHours === 1 ? 'Hourly' : plan.alertCheckHours === 24 ? 'Daily' : `Every ${plan.alertCheckHours} hours`], ['Active scheduled reports by email', plan => plan.maxScheduledReports]] },
   { name: 'Ad operations', theme: 'operations', rows: [['Read-only tools & account reports', () => true], ['Preview and apply ad changes', plan => plan.writeAccess], ['Budget caps & protected accounts for writes', plan => plan.writeAccess], ['Campaign creation, paused by policy', plan => plan.writeAccess]] },
-  { name: 'Audit & collaboration', theme: 'collaboration', rows: [['Audit history', plan => `${plan.maxRetentionDays} days`], ['Roles & project permissions', () => true], ['Read-only access without ad changes', () => true]] },
+  { name: 'Audit & collaboration', theme: 'collaboration', rows: [['Audit history', plan => `${plan.maxRetentionDays} days`], ['SAML single sign-on', plan => plan.samlSso], ['Roles & project permissions', () => true], ['Read-only access without ad changes', () => true]] },
 ];
 function Included({ value }: { value: boolean }) { return <span className={`comparison-check${value ? '' : ' comparison-no'}`} role="img" aria-label={value ? 'Included' : 'Not included'}>{value ? <PiCheckBold aria-hidden="true" /> : <PiXBold aria-hidden="true" />}</span>; }
 

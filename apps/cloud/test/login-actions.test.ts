@@ -21,7 +21,7 @@ describe('cloud social login', () => {
     mocks.createClient.mockResolvedValue({ auth: { signInWithOAuth: mocks.signInWithOAuth, signUp: mocks.signUp } });
   });
 
-  it.each(['google', 'github'] as const)('starts %s OAuth with the safe post-login path', async provider => {
+  it.each(['google', 'azure', 'github'] as const)('starts %s OAuth with the safe post-login path', async provider => {
     mocks.signInWithOAuth.mockResolvedValue({ data: { url: `https://${provider}.example/authorize` }, error: null });
     const formData = new FormData();
     formData.set('provider', provider);
@@ -31,6 +31,7 @@ describe('cloud social login', () => {
     expect(mocks.signInWithOAuth).toHaveBeenCalledWith({
       provider,
       options: {
+        ...(provider === 'azure' ? { scopes: 'email' } : {}),
         redirectTo: 'https://app.adport.dev/auth/callback?return_to=%2Foauth%2Fauthorize%3Fclient_id%3Dadp_client_test',
       },
     });
