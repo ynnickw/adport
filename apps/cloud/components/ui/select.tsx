@@ -1,12 +1,12 @@
 'use client';
 
 import { PiCheck } from 'react-icons/pi';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, Chevron } from './controls';
 import { useAnchoredLayer } from './anchored-layer';
 
-export interface SelectOption { value: string; label: string; group?: string; disabled?: boolean }
+export interface SelectOption { value: string; label: string; icon?: ReactNode; description?: string; group?: string; disabled?: boolean }
 interface SelectProps {
   options: SelectOption[];
   value?: string;
@@ -66,7 +66,7 @@ export function Select({ options, value, defaultValue, onValueChange, name, id, 
   return <span className={`select-control ${className}`}>
     {name ? <input type="hidden" name={name} value={selectedValue} disabled={disabled} /> : null}
     <Button ref={trigger} id={triggerId} type="button" role="combobox" className="select-trigger"
-      disabled={disabled || enabled.length === 0} aria-label={`${label}: ${selected?.label ?? 'Choose'}`} aria-required={required}
+      disabled={disabled || enabled.length === 0} aria-label={`${label}: ${selected?.label ?? 'Choose'}`} aria-description={selected?.description} aria-required={required}
       aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? listId : undefined}
       aria-activedescendant={open ? `${listId}-${active}` : undefined}
       onClick={() => open ? setOpen(false) : show()}
@@ -89,14 +89,17 @@ export function Select({ options, value, defaultValue, onValueChange, name, id, 
           if (match >= 0) { if (open) setActive(match); else select(match); }
         }
       }}>
-      <span>{selected?.label ?? 'Choose an option'}</span><Chevron />
+      {selected?.icon ? <span className="select-icon" aria-hidden="true">{selected.icon}</span> : null}
+      <span title={selected?.description ? `${selected.label} · ${selected.description}` : undefined}>{selected?.label ?? 'Choose an option'}</span><Chevron />
     </Button>
     {open ? createPortal(<div ref={list} className="floating-surface select-options" role="listbox" id={listId} aria-label={label} style={position}>
       {options.map((option, index) => <div key={option.value}>
         {option.group && option.group !== options[index - 1]?.group ? <div className="select-group">{option.group}</div> : null}
         <div role="option" id={`${listId}-${index}`} aria-selected={option.value === selectedValue} aria-disabled={option.disabled}
           data-active={active === index} onMouseDown={event => event.preventDefault()} onMouseMove={() => !option.disabled && setActive(index)} onClick={() => select(index)}>
-          <span>{option.label}</span>{option.value === selectedValue ? <PiCheck aria-hidden="true" /> : null}
+          {option.icon ? <span className="select-icon" aria-hidden="true">{option.icon}</span> : null}
+          <span>{option.label}{option.description ? <small>{option.description}</small> : null}</span>
+          {option.value === selectedValue ? <PiCheck aria-hidden="true" /> : null}
         </div>
       </div>)}
     </div>, trigger.current?.closest('dialog') ?? document.body) : null}
