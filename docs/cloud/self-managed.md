@@ -136,7 +136,9 @@ curl --fail --silent --show-error --max-time 300 \
   https://ads.example.org/api/monitoring/run
 ```
 
-One run takes at most about five minutes. Work that does not fit stays due for the next run. Overlapping or repeated calls do not send an email twice, because due items and emails are claimed in the database. There is one exception: if the connection to SES breaks after SES accepted an email, Adport cannot know and sends it again. The response counts checks, reports and emails. It returns HTTP 500 if Adport itself failed; an unavailable ad platform is only counted. Logs contain the platform and the kind of failure, never account data.
+Each run has about five minutes. Unfinished work stays due for the next run. Database claims prevent overlapping jobs from sending the same message twice. A duplicate is still possible if SES accepts a message but the connection drops before Adport receives the confirmation.
+
+The response counts checks, reports and emails. An Adport failure returns HTTP 500. An unavailable platform appears in the counts. Logs identify the platform and failure type without account data.
 
 ## Upgrades and operation
 

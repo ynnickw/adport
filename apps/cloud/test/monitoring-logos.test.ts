@@ -1,3 +1,5 @@
+import { PROVIDER_LOGOS } from '@adport/mcp';
+import sharp from 'sharp';
 import { randomUUID } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { withEmailLogos } from '@/lib/monitoring/email-logos';
@@ -30,4 +32,13 @@ it('never downloads another project’s logo and falls back if storage fails', a
   expect(failed.html).toEqual(wrong.html);
   expect(failed.html).not.toContain('cid:project');
   expect(failed.html).toContain('Shop &lt;West&gt;');
+});
+
+it('renders each bundled provider with contrast on its email tile', async () => {
+  for (const provider of Object.keys(PROVIDER_LOGOS)) {
+    const { images } = await withEmailLogos(`<!--logo:provider-${provider}-->`, projectId, null);
+    expect(images, provider).toHaveLength(1);
+    const { channels } = await sharp(images[0]!.data).stats();
+    expect(channels.some(channel => channel.max - channel.min > 50), provider).toBe(true);
+  }
 });

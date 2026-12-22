@@ -5,9 +5,9 @@ import type { InlineImage } from '../email/send';
 import { isProjectLogoPath } from '../organizations/project-logo-path';
 import { createAdminClient } from '../supabase/admin';
 
-// White brand marks use their tile color from the MCP account picker.
+// Use the tile colors from the MCP account picker for contrast.
 const backgrounds: Record<string, string> = {
-  reddit: '#ff4500', linkedin: '#0a66c2', x: '#111', openai: '#000', gravity: '#111', snapchat: '#fffc00',
+  reddit: '#ff4500', linkedin: '#0a66c2', pinterest: '#e60023', spotify: '#1ed760', x: '#111', openai: '#000', gravity: '#111', snapchat: '#fffc00',
 };
 const providerImages = new Map<string, Buffer>();
 
