@@ -10,7 +10,7 @@ vi.mock('@/lib/auth/dashboard-tenant', () => ({ requireDashboardTenant: mocks.te
 vi.mock('@/lib/db', () => ({ db: () => mocks.settings }));
 vi.mock('@/lib/repository', () => ({ listOrganizationAdAccounts: async () => [], countPendingOperations: async () => 0 }));
 vi.mock('@/lib/billing/plans', () => ({ getOrganizationEntitlement: async () => ({ plan: { name: 'Growth', maxRetentionDays: 90, writeAccess: true } }) }));
-vi.mock('@/lib/billing/usage', () => ({ getOrganizationUsage: async () => ({}) }));
+vi.mock('@/lib/billing/usage', async original => ({ ...await original<typeof import('@/lib/billing/usage')>(), getOrganizationUsage: async () => ({}) }));
 vi.mock('@/components/dashboard/shell', () => ({ Shell: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
 vi.mock('@/components/organizations/project-switcher', () => ({ ProjectSwitcher: () => null }));
 vi.mock('@/components/product-analytics/product-analytics', () => ({ ProductAnalytics: ({ children }: { children: ReactNode }) => children }));

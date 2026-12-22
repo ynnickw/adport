@@ -1,6 +1,10 @@
 import 'server-only';
 import { cache } from 'react';
 import { db } from '@/lib/db';
+import { getOrganizationEntitlement } from './plans';
+
+// Only share reads within a dashboard render. Writes always recheck the current plan.
+export const getDashboardEntitlement = cache((projectId: string) => getOrganizationEntitlement(projectId));
 
 export interface OrganizationUsage {
   enabledAccounts: number;

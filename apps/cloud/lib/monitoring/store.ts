@@ -3,7 +3,8 @@ import type postgres from 'postgres';
 import { AdportError, type AlertSaveInput, type AlertView, type AlertWindow, type MetricName, type ReportFrequency, type ScheduledReportSaveInput, type ScheduledReportView } from '@adport/core';
 import { db } from '@/lib/db';
 import { HttpError } from '@/lib/http';
-import { getOrganizationEntitlement, recommendedUpgradePlan, type PlanDefinition } from '../billing/plans';
+import { getDashboardEntitlement, getOrganizationUsage } from '../billing/usage';
+import { canWriteOnPlan, getOrganizationEntitlement, recommendedUpgradePlan, type PlanDefinition } from '../billing/plans';
 import { PlanLimitError } from '../billing/plan-limit';
 import { canonicalAccountId } from '../connections/account-scope';
 import { providerLabel, usesAdAccountSlot } from '../connections/providers';
@@ -325,20 +326,40 @@ const iso = (value: Date | null) => value?.toISOString() ?? null;
 
 export interface MonitoringList<T> { items: Array<T & { recipientIds: string[] }>; used: number; plan: PlanDefinition; emailReady: boolean }
 
-export async function listAlerts(projectId: string, scope: PlatformScope = null): Promise<MonitoringList<AlertView>> {
-  const sql = db();
-  const [{ plan }, members, used, rows] = await Promise.all([
-    getOrganizationEntitlement(projectId), projectMembers(projectId), enabledCount('alerts', projectId, sql),
-    sql<Array<AlertRule & { status: AlertView['status']; statusDetail: string | null; lastValue: number | null; rangeStart: string | null; rangeEnd: string | null;
-      lastCheckedAt: Date | null; nextCheckAt: Date; openedAt: Date | null; recoveredAt: Date | null }>>`
-      select rule.*, rule.range_start::text as range_start, rule.range_end::text as range_end, incident.opened_at,
-        (select max(resolved_at) from private.alert_incidents past where past.alert_rule_id = rule.id and past.resolution = 'recovered') as recovered_at
-      from private.alert_rules rule
-      left join private.alert_incidents incident on incident.alert_rule_id = rule.id and incident.resolved_at is null
-      where rule.organization_id = ${projectId} ${scope ? sql`and rule.provider = any(${[...scope]}::text[])` : sql``}
-      order by rule.created_at, rule.id`,
+// The layout already loads the plan and usage. Reuse those request-scoped reads
+// and keep the remaining queries in small groups, even on an empty project.
+export async function monitoringDashboard(tenant: { organizationId: string; userId: string; role: NonNullable<TenantPrincipal['role']> }) {
+  const { organizationId: projectId, userId, role } = tenant;
+  const [{ plan }, usage] = await Promise.all([getDashboardEntitlement(projectId), getOrganizationUsage(projectId)]);
+  const [members, accounts, canEdit] = await Promise.all([
+    projectMembers(projectId), availableAccounts(projectId), canWriteOnPlan(plan, projectId, userId, role),
   ]);
-  const waiting = await overPlanLimit('alerts', projectId, plan.maxAlerts);
+  const [alerts, schedules] = await Promise.all([
+    readAlerts(projectId, null, plan, members, usage.alerts),
+    readSchedules(projectId, null, plan, members, usage.scheduledReports),
+  ]);
+  return { alerts, schedules, accounts, members, canEdit };
+}
+
+export async function listAlerts(projectId: string, scope: PlatformScope = null): Promise<MonitoringList<AlertView>> {
+  const [{ plan }, members, used] = await Promise.all([
+    getOrganizationEntitlement(projectId), projectMembers(projectId), enabledCount('alerts', projectId, db()),
+  ]);
+  return readAlerts(projectId, scope, plan, members, used);
+}
+
+async function readAlerts(projectId: string, scope: PlatformScope, plan: PlanDefinition, members: Member[], used: number): Promise<MonitoringList<AlertView>> {
+  const sql = db();
+  const rows = await sql<Array<AlertRule & { status: AlertView['status']; statusDetail: string | null; lastValue: number | null; rangeStart: string | null; rangeEnd: string | null;
+    lastCheckedAt: Date | null; nextCheckAt: Date; openedAt: Date | null; recoveredAt: Date | null }>>`
+    select rule.*, rule.range_start::text as range_start, rule.range_end::text as range_end, incident.opened_at,
+      (select max(resolved_at) from private.alert_incidents past where past.alert_rule_id = rule.id and past.resolution = 'recovered') as recovered_at
+    from private.alert_rules rule
+    left join private.alert_incidents incident on incident.alert_rule_id = rule.id and incident.resolved_at is null
+    where rule.organization_id = ${projectId} ${scope ? sql`and rule.provider = any(${[...scope]}::text[])` : sql``}
+    order by rule.created_at, rule.id`;
+  const waiting = plan.maxAlerts !== null && used > plan.maxAlerts
+    ? await overPlanLimit('alerts', projectId, plan.maxAlerts) : new Set<string>();
   return { used, plan, emailReady: emailReady(), items: rows.map(row => {
     const recipients = emailsOf(row.recipientIds, members);
     const status = !row.enabled ? 'paused' : waiting.has(row.id) ? 'plan_limit' : !recipients.length ? 'no_recipients' : row.status;
@@ -355,14 +376,19 @@ export async function listAlerts(projectId: string, scope: PlatformScope = null)
 }
 
 export async function listSchedules(projectId: string, scope: PlatformScope = null): Promise<MonitoringList<ScheduledReportView>> {
-  const sql = db();
-  const [{ plan }, members, used, rows] = await Promise.all([
-    getOrganizationEntitlement(projectId), projectMembers(projectId), enabledCount('scheduled_reports', projectId, sql),
-    sql<Array<ReportSchedule & { status: ScheduledReportView['status']; statusDetail: string | null; lastRunAt: Date | null; nextRunAt: Date }>>`
-      select * from private.report_schedules where organization_id = ${projectId}
-        ${scope ? sql`and provider = any(${[...scope]}::text[])` : sql``} order by created_at, id`,
+  const [{ plan }, members, used] = await Promise.all([
+    getOrganizationEntitlement(projectId), projectMembers(projectId), enabledCount('scheduled_reports', projectId, db()),
   ]);
-  const waiting = await overPlanLimit('scheduled_reports', projectId, plan.maxScheduledReports);
+  return readSchedules(projectId, scope, plan, members, used);
+}
+
+async function readSchedules(projectId: string, scope: PlatformScope, plan: PlanDefinition, members: Member[], used: number): Promise<MonitoringList<ScheduledReportView>> {
+  const sql = db();
+  const rows = await sql<Array<ReportSchedule & { status: ScheduledReportView['status']; statusDetail: string | null; lastRunAt: Date | null; nextRunAt: Date }>>`
+    select * from private.report_schedules where organization_id = ${projectId}
+      ${scope ? sql`and provider = any(${[...scope]}::text[])` : sql``} order by created_at, id`;
+  const waiting = plan.maxScheduledReports !== null && used > plan.maxScheduledReports
+    ? await overPlanLimit('scheduled_reports', projectId, plan.maxScheduledReports) : new Set<string>();
   return { used, plan, emailReady: emailReady(), items: rows.map(row => {
     const recipients = emailsOf(row.recipientIds, members);
     const status = !row.enabled ? 'paused' : waiting.has(row.id) ? 'plan_limit' : !recipients.length ? 'no_recipients' : row.status;

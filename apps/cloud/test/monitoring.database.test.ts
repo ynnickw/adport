@@ -19,7 +19,7 @@ import { readUnsubscribe, unsubscribeUrl } from '@/lib/monitoring/links';
 import { sendDueEmails } from '@/lib/monitoring/outbox';
 import { runMonitoring } from '@/lib/monitoring/run';
 import { ProjectMonitoring } from '@/lib/monitoring/service';
-import { deleteAlert, leaveMonitoring, listAlerts, listSchedules, saveAlert, saveSchedule } from '@/lib/monitoring/store';
+import { deleteAlert, leaveMonitoring, listAlerts, listSchedules, monitoringDashboard, saveAlert, saveSchedule } from '@/lib/monitoring/store';
 import { updateWorkspaceLogo } from '@/lib/organizations/workspace-logos.server';
 import { createProject, saveOrganizationMember } from '@/lib/organizations/workspaces';
 import { resolveMembership, upsertProviderConnection } from '@/lib/repository';
@@ -273,6 +273,26 @@ describeDatabase('alerts and scheduled reports', () => {
         from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'private' and c.relname = ${table}`;
       expect(state).toEqual({ rls: true, anon: false, authenticated: false });
     }
+  });
+
+  it('loads both lists with shared organization usage, project-only details and current seat access', async () => {
+    const alert = await newAlert();
+    await newAlert({}, other);
+    const schedule = await saveSchedule(owner(), { frequency: 'weekly', weekday: 1, hour: 8, time_zone: 'UTC' });
+    const view = await monitoringDashboard(owner());
+    expect(view.canEdit).toBe(true);
+    expect(view.alerts).toMatchObject({ used: 2, items: [{ id: alert.id, recipients: [emails[0]] }] });
+    expect(view.schedules).toMatchObject({ used: 1, items: [{ id: schedule.id }] });
+    expect(view.accounts).toHaveLength(2);
+    expect(view.members.map(member => member.email)).toContain(emails[1]);
+    const viewer = await monitoringDashboard({ organizationId: project, userId: users[2]!, role: 'viewer' });
+    expect(viewer.canEdit).toBe(false);
+    await db()`update public.organization_subscriptions set plan = 'reader' where organization_id = ${company}`;
+    const member = await monitoringDashboard({ organizationId: project, userId: users[1]!, role: 'member' });
+    expect(member.canEdit).toBe(false);
+    const downgraded = await monitoringDashboard(owner(other));
+    expect(downgraded.alerts.items.map(item => item.status)).toEqual(['plan_limit']);
+    expect(downgraded.schedules).toMatchObject({ used: 1, items: [] });
   });
 
   it('enforces the plan across projects, also when requests race, and parks the newest after a downgrade', async () => {

@@ -115,18 +115,7 @@ export async function applyPlanToPrincipal(principal: TenantPrincipal): Promise<
   ]);
   if (principal.userId && !principal.role && !membership.length) throw new HttpError('Project access has been revoked.', 403);
   const role = principal.role ?? membership[0]?.role;
-  let writeAllowed = entitlement.plan.writeAccess && role !== 'viewer';
-  if (writeAllowed && principal.userId && entitlement.plan.maxMembers !== null) {
-    // A downgrade must not leave more people writing than the paid seat allowance.
-    // Preserve membership/admin rights; extra editors retain read-only ad access.
-    const seats = await db()<Array<{ userId: string }>>`
-      select member.user_id from public.organization_group_memberships member
-      join public.organizations project on project.organization_group_id = member.organization_group_id
-      where project.id = ${principal.organizationId} and member.role <> 'viewer'
-      order by case member.role when 'owner' then 0 when 'admin' then 1 else 2 end, member.created_at, member.user_id
-      limit ${entitlement.plan.maxMembers}`;
-    writeAllowed = seats.some(seat => seat.userId === principal.userId);
-  }
+  const writeAllowed = await canWriteOnPlan(entitlement.plan, principal.organizationId, principal.userId, role);
   return {
     ...principal,
     role,
@@ -138,6 +127,22 @@ export async function applyPlanToPrincipal(principal: TenantPrincipal): Promise<
     },
     scopes: principal.scopes.filter((scope) => scope !== 'tools:write' || writeAllowed),
   };
+}
+
+export async function canWriteOnPlan(plan: PlanDefinition, organizationId: string, userId: string | undefined, role: TenantPrincipal['role']): Promise<boolean> {
+  let writeAllowed = plan.writeAccess && role !== 'viewer';
+  if (writeAllowed && userId && plan.maxMembers !== null) {
+    // A downgrade must not leave more people writing than the paid seat allowance.
+    // Preserve membership/admin rights; extra editors retain read-only ad access.
+    const seats = await db()<Array<{ userId: string }>>`
+      select member.user_id from public.organization_group_memberships member
+      join public.organizations project on project.organization_group_id = member.organization_group_id
+      where project.id = ${organizationId} and member.role <> 'viewer'
+      order by case member.role when 'owner' then 0 when 'admin' then 1 else 2 end, member.created_at, member.user_id
+      limit ${plan.maxMembers}`;
+    writeAllowed = seats.some(seat => seat.userId === userId);
+  }
+  return writeAllowed;
 }
 
 export function formatPlanLimit(value: number | null, unit: string): string {
