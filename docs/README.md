@@ -1,6 +1,6 @@
 # Adport documentation
 
-Read these guides with search at [adport-docs.vercel.app](https://adport-docs.vercel.app/). The site is built from the Markdown files in this repository. [`apps/docs/navigation.mjs`](../apps/docs/navigation.mjs) lists the published pages.
+Read these guides with search at [docs.adport.dev](https://docs.adport.dev/). The site is built from the Markdown files in this repository. [`apps/docs/navigation.mjs`](../apps/docs/navigation.mjs) lists the published pages.
 
 ## Get started
 

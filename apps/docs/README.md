@@ -17,7 +17,7 @@ To deploy by hand, link this folder to the Vercel project once, then build and u
 
 ```sh
 vercel link
-DOCS_ORIGIN=https://adport-docs.vercel.app pnpm build
+pnpm build
 vercel deploy --prebuilt --prod
 ```
 
