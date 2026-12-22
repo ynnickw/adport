@@ -658,3 +658,5 @@ export async function runStdioServer(
     console.error('No ad providers connected. Run `adport connect <provider>` or configure provider environment variables.');
   }
 }
+
+export { PROVIDER_LOGOS } from './ui/provider-logos.js';

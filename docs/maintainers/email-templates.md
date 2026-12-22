@@ -1,8 +1,20 @@
 # Adport email templates
 
 Supabase Auth renders the customer-facing account emails. The dashboard and
-website support forms send internal notifications through Resend using the
-same layout in `apps/cloud/lib/email/layout.ts`.
+website support forms send internal notifications through Amazon SES using the
+same layout in `apps/cloud/lib/email/layout.ts`. [Alerts and scheduled
+reports](../cloud/alerts-and-reports.md) use it too, with their copy in
+`apps/cloud/lib/monitoring/messages.ts`.
+
+The app sends through Amazon SES with `SES_REGION`, `SES_ACCESS_KEY_ID`,
+`SES_SECRET_ACCESS_KEY` and `EMAIL_FROM`. The sender's domain must be verified
+in that region. Without these values no app email is sent. Supabase Auth has its
+own sender settings.
+
+Monitoring emails use inline PNGs for the project logo and provider marks.
+The outbox checks access before loading the current project’s private upload.
+It embeds each logo once per email through SES and keeps the names visible
+when artwork is missing or blocked. No public bucket or image host is needed.
 
 ## Edit and verify
 

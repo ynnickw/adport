@@ -34,6 +34,7 @@
     "@adport/provider-pinterest": "workspace:*",
     "@adport/provider-linkedin": "workspace:*",
     "@adport/provider-x": "workspace:*",
+    "@aws-sdk/client-sesv2": "^3.1194.0",
     "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.120.0",
     "@swc/helpers": "0.5.24",

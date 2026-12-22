@@ -9,6 +9,8 @@ The shared public catalog is `apps/cloud/lib/billing/plan-catalog.json`. The das
 | Growth | premium | 39 | 390 | 20 | 5 | 365 |
 | Business | agency | 79 | 790 | 60 | 15 | 730 |
 
+Alert and scheduled report allowances are in the same catalog (`maxAlerts`, `alertCheckHours`, `maxScheduledReports`). See [alerts and scheduled reports](alerts-and-reports.md#plan-limits).
+
 Every plan includes reporting, previews, approved changes, budget limits and account protection. The historical ID `reader` identifies Free. A credential still needs explicit write scope, an eligible editor and provider permissions. Read-only credentials and viewers stay read-only. Analytics and tracking sources do not consume advertising slots.
 
 Organizations on Free when the two-account plan launched keep three reporting slots, including after an upgrade and return to Free. Of the enabled ad accounts across all active projects, the first two by discovery date can make changes. The third is marked **Reporting only** in Accounts. Disable another active account to change which two can be edited. This exception is per organization and does not transfer with a project. New organizations get two slots. Downgrading disables excess accounts in Adport without changing live campaigns.

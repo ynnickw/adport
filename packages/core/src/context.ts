@@ -12,6 +12,8 @@ import { builtinTools } from './tools/builtin.js';
 import { ToolRegistry, type AnyToolDefinition, type ToolContext } from './tools/registry.js';
 import type { FindingsRepository } from './audit/store.js';
 import { mediaTools } from './tools/media.js';
+import { monitoringTools } from './tools/monitoring.js';
+import type { MonitoringService } from './monitoring.js';
 import type { MediaLibrary } from './media.js';
 import { ANALYTICS_PROVIDERS, toolInSelection, type ToolProvider, type ToolSelection } from './tools/catalog.js';
 import { capabilityTools } from './tools/capabilities.js';
@@ -39,6 +41,9 @@ export interface CreateContextOptions {
   /** Hosted runtimes inject tenant-scoped finding persistence. */
   findings?: FindingsRepository;
   media?: MediaLibrary;
+  /** Advertise alert and schedule tools. Only hosts with a scheduler set this. */
+  monitoringTools?: boolean;
+  monitoring?: MonitoringService;
 }
 
 export interface AdportRuntime {
@@ -89,13 +94,14 @@ export function selectRuntimeCatalog(runtime: AdportRuntime, selection: ToolSele
   } };
 }
 
-export function createToolRegistry(options: Pick<CreateContextOptions, 'providerModules' | 'analyticsProviders' | 'campaignProviders' | 'capabilityProviders'> = {}): ToolRegistry {
+export function createToolRegistry(options: Pick<CreateContextOptions, 'providerModules' | 'analyticsProviders' | 'campaignProviders' | 'capabilityProviders' | 'monitoringTools'> = {}): ToolRegistry {
   const modules = options.providerModules ?? [];
   const registry = new ToolRegistry();
   registry.register(builtinTools());
   registry.register(capabilityTools(options.capabilityProviders));
   registry.register(mediaTools());
   registry.register(auditTools());
+  if (options.monitoringTools) registry.register(monitoringTools());
 
   for (const module of modules) {
     registry.register(module.tools);
@@ -131,6 +137,7 @@ export async function createContext(options: CreateContextOptions = {}): Promise
     authorizeToolCall: options.authorizeToolCall,
     findings: options.findings,
     media: options.media,
+    monitoring: options.monitoring,
   };
   ctx.registry = registry;
   return { ctx, registry, policySource: source };

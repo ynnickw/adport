@@ -45,6 +45,7 @@ import { CLOUD_PROVIDERS, type CloudProvider, type HostedOAuthGrant, type Provid
 import { isSyntheticReviewer } from '../assistants/synthetic-reviewer';
 import { HttpError } from '@/lib/http';
 import { ProjectMediaLibrary } from '../media/media';
+import { ProjectMonitoring } from '../monitoring/service';
 import { instrumentCloudTools } from './analytics-tools';
 import { PostgresResourceSecretStore } from '../connections/resource-credentials';
 import { PostgresRedditCatalogAccessStore } from '../connections/platforms/reddit-catalog-access';
@@ -278,6 +279,8 @@ async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRun
     } : undefined,
     findings: new PostgresFindingsStore(principal.organizationId),
     media,
+    monitoringTools: true,
+    monitoring: new ProjectMonitoring(principal),
   });
   if (options.surface === 'mcp') completeMcpCatalog(runtime.registry, discoveryProjects, connected.has('gravity'));
   const selected = options.catalog ? selectRuntimeCatalog(runtime, options.catalog, false, {
@@ -293,6 +296,7 @@ function hostedRegistryOptions(projectIds: readonly string[]) {
     capabilityProviders: CLOUD_PROVIDERS,
     analyticsProviders: ANALYTICS_PROVIDERS.filter(id => projectIds.some(project => providerAllowedForOrganization(id, project))),
     campaignProviders: CAMPAIGN_PROVIDERS,
+    monitoringTools: true,
   };
 }
 

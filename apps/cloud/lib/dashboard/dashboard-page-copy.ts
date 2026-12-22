@@ -5,6 +5,7 @@ const descriptions: Record<string, string> = {
   'Ad platforms': 'Connect your advertising platforms, then manage ad-account access.',
   'Analytics & tracking': 'Manage the analytics and tracking sources available to your assistants.',
   'AI assistants': 'Connect assistants and manage their access to this project.',
+  'Alerts & reports': 'Get email alerts when metrics cross a threshold and schedule performance reports for your team.',
   'Creative library': 'Upload and organize the creative assets in this project.',
   Approvals: 'Review proposed ad changes before they are applied.',
   History: 'Review change previews, provider outcomes, connections and access updates. Read-only queries aren’t logged here.',

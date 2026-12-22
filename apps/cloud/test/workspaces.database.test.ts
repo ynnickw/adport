@@ -288,9 +288,9 @@ describeDatabase('company organizations and isolated projects', () => {
     const [connection] = await db()<Array<{ id: string }>>`select id from public.connections where organization_id = ${separate} and provider = 'google'`;
     await db()`insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name, enabled)
       values (${separate}, ${connection!.id}, 'google', 'other-business', 'Other business account', true)`;
-    expect(await getOrganizationUsage(firstProject)).toEqual({ enabledAccounts: 5, editingMembers: 2, projects: 3, viewers: 1 });
+    expect(await getOrganizationUsage(firstProject)).toEqual({ alerts: 0, scheduledReports: 0, enabledAccounts: 5, editingMembers: 2, projects: 3, viewers: 1 });
     expect(await getOrganizationUsage(secondProject)).toEqual(await getOrganizationUsage(firstProject));
-    expect(await getOrganizationUsage(separate)).toEqual({ enabledAccounts: 1, editingMembers: 1, projects: 1, viewers: 0 });
+    expect(await getOrganizationUsage(separate)).toEqual({ alerts: 0, scheduledReports: 0, enabledAccounts: 1, editingMembers: 1, projects: 1, viewers: 0 });
   });
 
   it('downscales the shared account allowance across every project on cancellation', async () => {

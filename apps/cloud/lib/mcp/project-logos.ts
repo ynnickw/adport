@@ -1,15 +1,10 @@
 import 'server-only';
-import { z } from 'zod';
+import { isProjectLogoPath } from '../organizations/project-logo-path';
 import { createAdminClient } from '@/lib/supabase/admin';
 
 /** Call only with projects selected by the caller's existing membership/grant. */
 export async function mcpProjectLogoUrls(projects: Array<{ id: string; logoPath: string | null }>): Promise<Map<string, string>> {
-  const paths = projects.flatMap(project => {
-    const parts = project.logoPath?.split('/');
-    return parts?.length === 3 && parts[0] === 'project' && parts[1] === project.id
-      && parts[2]!.endsWith('.png') && z.string().uuid().safeParse(parts[2]!.slice(0, -4)).success
-      ? [project.logoPath!] : [];
-  });
+  const paths = projects.flatMap(({ id, logoPath }) => isProjectLogoPath(id, logoPath) ? [logoPath] : []);
   if (!paths.length) return new Map();
   try {
     const { data, error } = await createAdminClient().storage.from('workspace-logos').createSignedUrls(paths, 15 * 60);

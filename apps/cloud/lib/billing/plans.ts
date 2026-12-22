@@ -28,6 +28,11 @@ export interface PlanDefinition {
   /** Owners, admins, and members with editing access. Read-only viewers are free. */
   maxMembers: number | null;
   maxRetentionDays: number;
+  /** Enabled alerts across the organization, and how often each is checked. */
+  maxAlerts: number | null;
+  alertCheckHours: number;
+  /** Enabled report schedules across the organization. */
+  maxScheduledReports: number | null;
   writeAccess: boolean;
   clientWorkspaces: boolean;
 }

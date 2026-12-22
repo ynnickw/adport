@@ -114,6 +114,32 @@ The command refuses hosted mode and organizations linked to billing. It cannot b
 
 Adport's product telemetry is off in this mode. The settings page shows that you operate the installation, instead of a checkout.
 
+## Email alerts and scheduled reports
+
+To enable [alerts and scheduled reports](alerts-and-reports.md), configure Amazon SES and an hourly job.
+
+Set these server variables:
+
+- `CRON_SECRET`: at least 32 random characters.
+- `SES_REGION`, `SES_ACCESS_KEY_ID` and `SES_SECRET_ACCESS_KEY`: the Amazon SES region and an IAM key that is only allowed to use `ses:SendEmail`. The SES account needs production access in that region, or it can only send to verified addresses.
+- `EMAIL_FROM`: the sender, for example `Adport <notifications@example.org>`. Verify its domain in the same SES region.
+
+If one of the email values is missing, alerts are checked but no email is sent. The dashboard then shows a notice.
+
+Apply `20261222120000_alerts_and_scheduled_reports.sql` before deploying the code.
+
+Vercel calls `/api/monitoring/run` hourly at minute 5. Elsewhere, call it every hour yourself:
+
+```sh
+curl --fail --silent --show-error --max-time 300 \
+  --header "Authorization: Bearer ${CRON_SECRET:?}" \
+  https://ads.example.org/api/monitoring/run
+```
+
+Each run has about five minutes. Unfinished work stays due for the next run. Database claims prevent overlapping jobs from sending the same message twice. A duplicate is still possible if SES accepts a message but the connection drops before Adport receives the confirmation.
+
+The response counts checks, reports and emails. An Adport failure returns HTTP 500. An unavailable platform appears in the counts. Logs identify the platform and failure type without account data.
+
 ## Upgrades and operation
 
 1. **Back up** the database, the Storage objects and the encryption and signing keys.

@@ -18,6 +18,7 @@ Read these guides with search at [docs.adport.dev](https://docs.adport.dev/). Th
 ## Work with advertising and analytics
 
 - [Reporting semantics](reporting-semantics.md): currencies, date ranges, attribution and comparison limits
+- [Alerts and scheduled reports](cloud/alerts-and-reports.md): email alerts for spend, CPA and ROAS, and daily, weekly or monthly reports
 - [Write safety and audit](write-safety.md): previews, approval binding, policy and audit records
 - [Creative editing and private media](creative-media.md): visual tools, project uploads and provider workflows
 - [Google Tag Manager](../packages/gtm/README.md): tracking configuration and guarded publishing

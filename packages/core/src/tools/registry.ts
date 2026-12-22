@@ -5,6 +5,7 @@ import { AdportError } from '../errors.js';
 import type { PolicyEngine } from '../policy/engine.js';
 import type { ProviderRegistry } from '../provider.js';
 import type { MediaLibrary } from '../media.js';
+import type { MonitoringService } from '../monitoring.js';
 import { classifyTool, type ToolCatalogMetadata, type ToolProvider, type ToolSelection } from './catalog.js';
 
 export interface ToolCatalogContext {
@@ -34,6 +35,8 @@ export interface ToolContext {
   /** Hosted runtimes inject a tenant-scoped findings repository. */
   findings?: FindingsRepository;
   media?: MediaLibrary;
+  /** Hosted projects with a scheduler inject alerts and report schedules. */
+  monitoring?: MonitoringService;
   /** Metadata discovery never invokes hidden handlers or changes access. */
   catalog?: ToolCatalogContext;
 }

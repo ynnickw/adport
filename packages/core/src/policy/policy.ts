@@ -24,8 +24,8 @@ export const policySchema = z.object({
 export type Policy = z.infer<typeof policySchema>;
 
 export function requiresDashboardApproval(policy: Policy, operation: { provider: string; tool: string }): boolean {
-  // Project file staging and browser-managed catalog permissions are not ad changes.
-  return policy.require_dashboard_approval === true && operation.provider !== 'media'
+  // Project files, alerts, report schedules and browser-managed catalog permissions are not ad changes.
+  return policy.require_dashboard_approval === true && operation.provider !== 'media' && operation.provider !== 'monitoring'
     && operation.tool !== 'tiktok_set_catalog_access' && operation.tool !== 'reddit_set_catalog_access';
 }
 

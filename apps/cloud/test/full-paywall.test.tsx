@@ -53,3 +53,15 @@ describe('contextual upgrade paywall', () => {
     expect(mocks.forms).not.toHaveBeenCalled();
   });
 });
+
+it.each(['alerts', 'scheduled_reports'] as const)('shows monitoring limits and check frequency on the %s cards', kind => {
+  const html = renderToStaticMarkup(<UpgradeProvider value={{ planId: 'reader', canManageBilling: true, billingOptions: options }}>
+    <PlanLimitModal limit={{ ...limit, kind }} onClose={() => {}} /></UpgradeProvider>);
+  const cards = html.split('Compare all features')[0]!;
+  for (const count of [5, 25, 100]) {
+    expect(cards).toContain(`<strong>${count}</strong> active alerts`);
+    expect(cards).toContain(`<strong>${count}</strong> scheduled reports`);
+  }
+  expect(cards).toContain('Checked every 6 hours');
+  expect(cards).toContain('Checked hourly');
+});

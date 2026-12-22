@@ -10,6 +10,8 @@ The weekly briefing compares the last seven days with the seven days before. Use
 
 The briefing uses complete calendar days and does not convert currencies. To compare all projects you can access, use **Projects → Compare projects**.
 
+To get this comparison by email, add a [scheduled report](alerts-and-reports.md#scheduled-reports).
+
 ## Look at the evidence first
 
 Start with campaigns that have spend and no conversions. Before you change one, check:

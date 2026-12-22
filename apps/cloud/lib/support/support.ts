@@ -1,6 +1,7 @@
 import 'server-only';
 import { db } from '@/lib/db';
 import { escapeEmailHtml, renderEmail } from '@/lib/email/layout';
+import { emailReady, sendEmail } from '@/lib/email/send';
 import { env } from '@/lib/env';
 import type { TenantPrincipal } from '../types';
 
@@ -38,10 +39,10 @@ export async function createFeedbackMessage(input: {
 
 export async function setFeedbackNotification(
   id: string,
-  input: { status: 'sent'; resendEmailId: string | null } | { status: 'failed'; error: string },
+  input: { status: 'sent'; messageId: string | null } | { status: 'failed'; error: string },
 ): Promise<void> {
   if (input.status === 'sent') {
-    await db()`update public.feedback set notification_status = 'sent', resend_email_id = ${input.resendEmailId}, notification_error = null where id = ${id}`;
+    await db()`update public.feedback set notification_status = 'sent', resend_email_id = ${input.messageId}, notification_error = null where id = ${id}`; // Holds the SES message ID; the column keeps its old name.
   } else {
     await db()`update public.feedback set notification_status = 'failed', notification_error = ${input.error.slice(0, 500)} where id = ${id}`;
   }
@@ -69,24 +70,15 @@ export async function notifyWebsiteSupportMessage(input: {
   pagePath?: string;
 }): Promise<void> {
   const value = env();
-  if (!value.RESEND_API_KEY || !value.SUPPORT_NOTIFICATION_EMAIL) throw new Error('Support email notifications are not configured.');
+  if (!emailReady() || !value.SUPPORT_NOTIFICATION_EMAIL) throw new Error('Support email notifications are not configured.');
   const subject = input.message.replace(/\s+/g, ' ').slice(0, 160);
   const details = [`Reply to: ${input.email}`];
   if (input.pagePath) details.push(`Page: ${input.pagePath}`);
-  const response = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { authorization: `Bearer ${value.RESEND_API_KEY}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      from: 'Adport Support <onboarding@resend.dev>',
-      to: [value.SUPPORT_NOTIFICATION_EMAIL],
-      reply_to: input.email,
-      subject: `[Adport website ${input.kind}] ${subject}`,
-      ...supportEmail('website', input.kind, feedbackLabels[input.kind], input.message, details),
-    }),
-    cache: 'no-store',
+  const result = await sendEmail({
+    to: value.SUPPORT_NOTIFICATION_EMAIL, replyTo: input.email, subject: `[Adport website ${input.kind}] ${subject}`,
+    ...supportEmail('website', input.kind, feedbackLabels[input.kind], input.message, details),
   });
-  await response.json().catch(() => null);
-  if (!response.ok) throw new Error('Support email delivery failed.');
+  if (result.status !== 'sent') throw new Error('Support email delivery failed.');
 }
 
 export async function notifySupportMessage(input: {
@@ -96,23 +88,14 @@ export async function notifySupportMessage(input: {
   senderEmail: string;
 }): Promise<string | null> {
   const value = env();
-  if (!value.RESEND_API_KEY || !value.SUPPORT_NOTIFICATION_EMAIL) throw new Error('Support email notifications are not configured.');
+  if (!emailReady() || !value.SUPPORT_NOTIFICATION_EMAIL) throw new Error('Support email notifications are not configured.');
   const details = [`From: ${input.senderName} (${input.senderEmail})`, `Workspace: ${input.organizationName}`];
   if (input.feedback.pagePath) details.push(`Page: ${input.feedback.pagePath}`);
   details.push(`Feedback ID: ${input.feedback.id}`);
-  const response = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { authorization: `Bearer ${value.RESEND_API_KEY}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      from: 'Adport Support <onboarding@resend.dev>',
-      to: [value.SUPPORT_NOTIFICATION_EMAIL],
-      reply_to: input.senderEmail,
-      subject: `[Adport ${input.feedback.kind}] ${input.feedback.subject}`,
-      ...supportEmail('dashboard', input.feedback.kind, input.feedback.subject, input.feedback.message, details),
-    }),
-    cache: 'no-store',
+  const result = await sendEmail({
+    to: value.SUPPORT_NOTIFICATION_EMAIL, replyTo: input.senderEmail, subject: `[Adport ${input.feedback.kind}] ${input.feedback.subject}`,
+    ...supportEmail('dashboard', input.feedback.kind, input.feedback.subject, input.feedback.message, details),
   });
-  const body = await response.json().catch(() => ({})) as { id?: string; message?: string; error?: { message?: string } };
-  if (!response.ok) throw new Error(body.message ?? body.error?.message ?? `Resend returned HTTP ${response.status}.`);
-  return body.id ?? null;
+  if (result.status !== 'sent') throw new Error(result.detail);
+  return result.id;
 }
