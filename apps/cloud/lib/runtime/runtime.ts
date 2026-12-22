@@ -1,5 +1,5 @@
 import 'server-only';
-import { ANALYTICS_PROVIDERS, CAMPAIGN_PROVIDERS, AdportError, createContext, createToolRegistry, selectRuntimeCatalog, PolicyEngine, toolProvider, type ToolRegistry, type ToolSelection, type AdportRuntime, type AnyToolDefinition, type ProviderModule } from '@adport/core';
+import { AD_GROUP_PROVIDERS, AD_PROVIDERS, ANALYTICS_PROVIDERS, CAMPAIGN_PROVIDERS, AdportError, createContext, createToolRegistry, selectRuntimeCatalog, PolicyEngine, toolProvider, type ToolRegistry, type ToolSelection, type AdportRuntime, type AnyToolDefinition, type ProviderModule } from '@adport/core';
 import { toolAccessPath } from '@/lib/assistants/tool-access-link';
 import { summarizeToolCatalog } from '@/lib/mcp/tool-selection';
 import { AppleAdsClient, AppleAdsProvider, appleTools } from '@adport/provider-apple';
@@ -296,6 +296,9 @@ function hostedRegistryOptions(projectIds: readonly string[]) {
     capabilityProviders: CLOUD_PROVIDERS,
     analyticsProviders: ANALYTICS_PROVIDERS.filter(id => projectIds.some(project => providerAllowedForOrganization(id, project))),
     campaignProviders: CAMPAIGN_PROVIDERS,
+    adGroupProviders: AD_GROUP_PROVIDERS,
+    adProviders: AD_PROVIDERS,
+    mediaTools: true,
     monitoringTools: true,
   };
 }

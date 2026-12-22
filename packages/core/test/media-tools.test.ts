@@ -30,8 +30,13 @@ describe('project media tools through the shared policy gate', () => {
   it('rejects readonly authorization, unsupported local management and oversized inline input before mutation', async () => {
     const f = fixture(), denied = await createContext({ engine: f.engine, media: f.media('project-a'), authorizeToolCall: () => { throw new Error('Read-only connection'); } });
     await expect(denied.registry.call('media_prepare_upload', metadata, denied.ctx)).rejects.toThrow('Read-only');
+    // Local runtimes without hosted media do not advertise dead media tools at all.
     const local = await createContext();
-    await expect(local.registry.call('media_prepare_upload', metadata, local.ctx)).rejects.toMatchObject({ code: 'NOT_CONNECTED' });
+    expect(local.registry.list().some(tool => tool.name.startsWith('media_'))).toBe(false);
+    await expect(local.registry.call('media_prepare_upload', metadata, local.ctx)).rejects.toMatchObject({ code: 'UNKNOWN_TOOL' });
+    // Explicitly advertised media tools without a backend still fail with NOT_CONNECTED.
+    const advertisedWithoutBackend = await createContext({ mediaTools: true });
+    await expect(advertisedWithoutBackend.registry.call('media_prepare_upload', metadata, advertisedWithoutBackend.ctx)).rejects.toMatchObject({ code: 'NOT_CONNECTED' });
     const runtime = await createContext({ engine: f.engine, media: f.media('project-a') });
     await expect(runtime.registry.call('media_upload', { ...metadata, byte_length: 1024 * 1024 + 1, data_base64: 'YQ==' }, runtime.ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
     expect(f.calls).toEqual([]);

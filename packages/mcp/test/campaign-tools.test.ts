@@ -326,3 +326,194 @@ it('refuses Meta shared budgets when the account currency has no cent minor unit
   const standard = selectRuntimeCatalog(context, { profile: 'standard', providers: ['meta'] });
   expect(standard.registry.list().map(t => t.name)).toEqual(expect.arrayContaining(['campaign_set_budget', 'meta_set_budget']));
 });
+
+const adGroupStatusCases = [
+  ['apple', 'apple_set_ad_group_status', 'ad_group_id', 'status', 'ENABLED', 'PAUSED', false],
+  ['google', 'google_set_ad_group_status', 'ad_group_id', 'status', 'ENABLED', 'PAUSED', false],
+  ['gravity', 'gravity_set_ad_group_status', 'ad_group_id', 'status', 'active', 'paused', false],
+  ['meta', 'meta_set_ad_set_status', 'ad_set_id', 'status', 'ACTIVE', 'PAUSED', false],
+  ['microsoft', 'microsoft_set_ad_group_status', 'ad_group_id', 'status', 'Active', 'Paused', true],
+  ['openai', 'openai_set_ad_group_status', 'ad_group_id', 'status', 'active', 'paused', false],
+  ['pinterest', 'pinterest_set_ad_group_status', 'ad_group_id', 'status', 'ACTIVE', 'PAUSED', false],
+  ['reddit', 'reddit_set_ad_group_status', 'ad_group_id', 'configured_status', 'ACTIVE', 'PAUSED', false],
+  ['snapchat', 'snapchat_set_adsquad_status', 'ad_squad_id', 'status', 'ACTIVE', 'PAUSED', false],
+  ['tiktok', 'tiktok_set_ad_group_status', 'ad_group_ids', 'operation_status', 'ENABLE', 'DISABLE', false],
+  ['x', 'x_set_line_item_status', 'line_item_id', 'status', 'ACTIVE', 'PAUSED', false],
+] as const;
+
+it.each(adGroupStatusCases)('translates shared ad_group_set_status into %s (%s) before preview', async (provider, nativeTool, idField, field, active, paused, needsCampaign) => {
+  const context = await runtime();
+  const selected = selectRuntimeCatalog(context, { profile: 'standard', providers: [provider] });
+  expect(selected.registry.list().map(t => t.name)).toContain('ad_group_set_status');
+  expect(selected.registry.list().map(t => t.name)).not.toContain(nativeTool);
+  const adapter = context.ctx.providers.get(provider);
+  const call = vi.spyOn(adapter, 'previewWrite').mockResolvedValue(preview);
+  const apply = vi.spyOn(adapter, 'applyWrite');
+  const id = '1234567890';
+  const baseArgs = { provider, account_id: id, ad_group_id: id, ...(needsCampaign ? { campaign_id: '999' } : {}) };
+  if (needsCampaign) {
+    await expect(selected.registry.call('ad_group_set_status', { provider, account_id: id, ad_group_id: id, status: 'paused' }, selected.ctx))
+      .rejects.toMatchObject({ code: 'INVALID_INPUT', message: expect.stringContaining('campaign_id') });
+  }
+  await expect(selected.registry.call('ad_group_set_status', { ...baseArgs, status: 'paused' }, selected.ctx))
+    .resolves.toMatchObject({ status: 'pending_validation' });
+  const expectedId = provider === 'tiktok' ? { [idField]: [id] } : { [idField]: id };
+  expect(call).toHaveBeenLastCalledWith(expect.objectContaining({
+    tool: nativeTool,
+    accountId: id,
+    payload: { ...expectedId, ...(needsCampaign ? { campaign_id: '999' } : {}), [field]: paused },
+  }), expect.any(Object));
+  await selected.registry.call('ad_group_set_status', { ...baseArgs, status: 'active' }, selected.ctx);
+  expect(call).toHaveBeenLastCalledWith(expect.objectContaining({
+    payload: { ...expectedId, ...(needsCampaign ? { campaign_id: '999' } : {}), [field]: active },
+  }), expect.any(Object));
+  expect(apply).not.toHaveBeenCalled();
+});
+
+const adStatusCases = [
+  ['apple', 'apple_set_ad_status', 'ad_id', 'status', 'ENABLED', 'PAUSED', false],
+  ['google', 'google_set_ad_status', 'ad_id', 'status', 'ENABLED', 'PAUSED', true],
+  ['gravity', 'gravity_set_ad_status', 'ad_id', 'status', 'active', 'paused', false],
+  ['meta', 'meta_set_ad_status', 'ad_id', 'status', 'ACTIVE', 'PAUSED', false],
+  ['openai', 'openai_set_ad_status', 'ad_id', 'status', 'active', 'paused', false],
+  ['pinterest', 'pinterest_set_ad_status', 'ad_id', 'status', 'ACTIVE', 'PAUSED', false],
+  ['reddit', 'reddit_set_ad_status', 'ad_id', 'configured_status', 'ACTIVE', 'PAUSED', false],
+  ['snapchat', 'snapchat_set_ad_status', 'ad_id', 'status', 'ACTIVE', 'PAUSED', false],
+  ['tiktok', 'tiktok_set_ad_status', 'ad_ids', 'operation_status', 'ENABLE', 'DISABLE', false],
+] as const;
+
+it.each(adStatusCases)('translates shared ad_set_status into %s (%s) before preview', async (provider, nativeTool, idField, field, active, paused, needsGroup) => {
+  const context = await runtime();
+  const selected = selectRuntimeCatalog(context, { profile: 'standard', providers: [provider] });
+  expect(selected.registry.list().map(t => t.name)).toContain('ad_set_status');
+  expect(selected.registry.list().map(t => t.name)).not.toContain(nativeTool);
+  const adapter = context.ctx.providers.get(provider);
+  const call = vi.spyOn(adapter, 'previewWrite').mockResolvedValue(preview);
+  const apply = vi.spyOn(adapter, 'applyWrite');
+  const id = '1234567890';
+  const baseArgs = { provider, account_id: id, ad_id: id, ...(needsGroup ? { ad_group_id: '777' } : {}) };
+  if (needsGroup) {
+    await expect(selected.registry.call('ad_set_status', { provider, account_id: id, ad_id: id, status: 'paused' }, selected.ctx))
+      .rejects.toMatchObject({ code: 'INVALID_INPUT', message: expect.stringContaining('ad_group_id') });
+  }
+  await expect(selected.registry.call('ad_set_status', { ...baseArgs, status: 'paused' }, selected.ctx))
+    .resolves.toMatchObject({ status: 'pending_validation' });
+  const expectedId = provider === 'tiktok' ? { [idField]: [id] } : { [idField]: id };
+  expect(call).toHaveBeenLastCalledWith(expect.objectContaining({
+    tool: nativeTool,
+    accountId: id,
+    payload: { ...expectedId, ...(needsGroup ? { ad_group_id: '777' } : {}), [field]: paused },
+  }), expect.any(Object));
+  await selected.registry.call('ad_set_status', { ...baseArgs, status: 'active' }, selected.ctx);
+  expect(call).toHaveBeenLastCalledWith(expect.objectContaining({
+    payload: { ...expectedId, ...(needsGroup ? { ad_group_id: '777' } : {}), [field]: active },
+  }), expect.any(Object));
+  expect(apply).not.toHaveBeenCalled();
+});
+
+it('binds ad_group_set_status and ad_set_status approvals strictly and keeps microsoft_set_ad_status explicit', async () => {
+  const context = await runtime();
+  const meta = context.ctx.providers.get('meta');
+  vi.spyOn(meta, 'previewWrite').mockResolvedValue(preview);
+  const apply = vi.spyOn(meta, 'applyWrite').mockResolvedValue({ applied: true, resourceIds: ['55'] });
+
+  const groupArgs = { provider: 'meta', account_id: '1234567890', ad_group_id: '55', status: 'paused' };
+  const groupPreview = await context.registry.call('ad_group_set_status', groupArgs, context.ctx) as { pending_operation_id: string };
+  await expect(context.registry.call('ad_group_set_status', { ...groupArgs, status: 'active', pending_operation_id: groupPreview.pending_operation_id }, context.ctx))
+    .rejects.toMatchObject({ code: 'PENDING_MISMATCH' });
+  await expect(context.registry.call('meta_set_ad_set_status', { account_id: groupArgs.account_id, ad_set_id: '55', status: 'PAUSED', pending_operation_id: groupPreview.pending_operation_id }, context.ctx))
+    .rejects.toMatchObject({ code: 'PENDING_MISMATCH' });
+  await expect(context.registry.call('ad_group_set_status', { ...groupArgs, pending_operation_id: groupPreview.pending_operation_id }, context.ctx))
+    .resolves.toMatchObject({ status: 'applied' });
+
+  const adArgs = { provider: 'meta', account_id: '1234567890', ad_id: '88', status: 'paused' };
+  const adPreview = await context.registry.call('ad_set_status', adArgs, context.ctx) as { pending_operation_id: string };
+  await expect(context.registry.call('ad_set_status', { ...adArgs, ad_id: '89', pending_operation_id: adPreview.pending_operation_id }, context.ctx))
+    .rejects.toMatchObject({ code: 'PENDING_MISMATCH' });
+  await expect(context.registry.call('ad_set_status', { ...adArgs, pending_operation_id: adPreview.pending_operation_id }, context.ctx))
+    .resolves.toMatchObject({ status: 'applied' });
+  expect(apply).toHaveBeenCalledTimes(2);
+
+  const msFull = selectRuntimeCatalog(context, { profile: 'full', providers: ['microsoft'] });
+  expect(msFull.registry.list().map(t => t.name)).toContain('microsoft_set_ad_status');
+  expect(msFull.registry.list().map(t => t.name)).not.toContain('ad_set_status');
+});
+
+it('normalizes ad_groups_list and ads_list across providers with parent validation and GAQL safety', async () => {
+  const context = await runtime();
+  const google = context.ctx.providers.get('google') as AdProvider & { gaqlSearch(q: unknown): Promise<unknown> };
+  const meta = context.ctx.providers.get('meta') as AdProvider & { creatives: { listAdSets(i: unknown): Promise<unknown>; listAds(i: unknown): Promise<unknown> } };
+  const x = context.ctx.providers.get('x') as AdProvider & { listLineItems(id: string): Promise<unknown> };
+
+  const googleRead = vi.spyOn(google, 'gaqlSearch')
+    .mockResolvedValueOnce([{ adGroup: { id: '10', name: 'Core Terms', status: 'ENABLED' }, campaign: { id: '1' } }])
+    .mockResolvedValueOnce([{ adGroupAd: { ad: { id: '20', name: 'RSA 1' }, status: 'ENABLED' }, campaign: { id: '1' }, adGroup: { id: '10' } }]);
+  vi.spyOn(meta.creatives, 'listAdSets').mockResolvedValue({ rows: [{ id: 'as1', name: 'Prospecting', status: 'ACTIVE', campaign_id: 'c1' }], truncated: false });
+  vi.spyOn(meta.creatives, 'listAds').mockResolvedValue({ creatives: [{ id: 'ad1', name: 'Video 1', status: 'ACTIVE', campaign_id: 'c1', ad_group_id: 'as1' }], truncated: false });
+  vi.spyOn(x, 'listLineItems').mockResolvedValue([
+    { id: 'li1', name: 'Line 1', entity_status: 'ACTIVE', campaign_id: 'cx1' },
+    { id: 'li2', name: 'Line 2', entity_status: 'PAUSED', campaign_id: 'cx2' },
+  ]);
+
+  await expect(context.registry.call('ad_groups_list', { provider: 'google', account_id: '1234567890', campaign_id: '1' }, context.ctx)).resolves.toEqual({
+    provider: 'google', account_id: '1234567890', ad_groups: [{ id: '10', name: 'Core Terms', status: 'ENABLED', campaign_id: '1' }], truncated: false,
+  });
+  await expect(context.registry.call('ads_list', { provider: 'google', account_id: '1234567890', campaign_id: '1', ad_group_id: '10' }, context.ctx)).resolves.toEqual({
+    provider: 'google', account_id: '1234567890', ads: [{ id: '20', name: 'RSA 1', status: 'ENABLED', campaign_id: '1', ad_group_id: '10' }], truncated: false,
+  });
+  expect(googleRead).toHaveBeenCalledTimes(2);
+
+  // Reject non-numeric Google filter IDs before GAQL interpolation.
+  await expect(context.registry.call('ad_groups_list', { provider: 'google', account_id: '1234567890', campaign_id: '1 OR 1=1' }, context.ctx))
+    .rejects.toMatchObject({ code: 'INVALID_INPUT' });
+
+  await expect(context.registry.call('ad_groups_list', { provider: 'meta', account_id: '1234567890' }, context.ctx)).resolves.toMatchObject({
+    ad_groups: [{ id: 'as1', name: 'Prospecting', status: 'ACTIVE', campaign_id: 'c1' }],
+  });
+  await expect(context.registry.call('ads_list', { provider: 'meta', account_id: '1234567890' }, context.ctx)).resolves.toMatchObject({
+    ads: [{ id: 'ad1', name: 'Video 1', status: 'ACTIVE', campaign_id: 'c1', ad_group_id: 'as1' }],
+  });
+  await expect(context.registry.call('ad_groups_list', { provider: 'x', account_id: '18ce54d4x5t', campaign_id: 'cx2' }, context.ctx)).resolves.toEqual({
+    provider: 'x', account_id: '18ce54d4x5t', ad_groups: [{ id: 'li2', name: 'Line 2', status: 'PAUSED', campaign_id: 'cx2' }], truncated: false,
+  });
+  await expect(context.registry.call('ad_groups_list', { provider: 'microsoft', account_id: '1234567890' }, context.ctx))
+    .rejects.toMatchObject({ code: 'INVALID_INPUT', message: expect.stringContaining('campaign_id') });
+  await expect(context.registry.call('ads_list', { provider: 'microsoft', account_id: '1234567890', campaign_id: '1' }, context.ctx))
+    .rejects.toMatchObject({ code: 'INVALID_INPUT', message: expect.stringContaining('ad_group_id') });
+  await expect(context.registry.call('ads_list', { provider: 'gravity', account_id: '1234567890' }, context.ctx))
+    .rejects.toMatchObject({ code: 'INVALID_INPUT', message: expect.stringContaining('ad_group_id') });
+  await expect(context.registry.call('ads_list', { provider: 'ebay', account_id: 'EBAY_US' }, context.ctx))
+    .rejects.toMatchObject({ code: 'INVALID_INPUT', message: expect.stringContaining('campaign_id') });
+});
+
+it('compacts read outputSchemas in compact mode while keeping runtime responses SDK-valid', async () => {
+  const context = await runtime();
+  const fullServer = createMcpServer({ runtime: context, catalog: { profile: 'standard', providers: ['google', 'meta'] }, compactOutputSchemas: false });
+  const compactServer = createMcpServer({ runtime: context, catalog: { profile: 'standard', providers: ['google', 'meta'] }, compactOutputSchemas: true });
+  const fullClient = new Client({ name: 'full-schema', version: '1' });
+  const compactClient = new Client({ name: 'compact-schema', version: '1' });
+  const [ct1, st1] = InMemoryTransport.createLinkedPair();
+  const [ct2, st2] = InMemoryTransport.createLinkedPair();
+  await Promise.all([fullServer.connect(st1), fullClient.connect(ct1), compactServer.connect(st2), compactClient.connect(ct2)]);
+  try {
+    const fullTools = (await fullClient.listTools()).tools;
+    const compactTools = (await compactClient.listTools()).tools;
+    const fullOutBytes = fullTools.reduce((sum, t) => sum + (t.outputSchema ? Buffer.byteLength(JSON.stringify(t.outputSchema)) : 0), 0);
+    const compactOutBytes = compactTools.reduce((sum, t) => sum + (t.outputSchema ? Buffer.byteLength(JSON.stringify(t.outputSchema)) : 0), 0);
+    expect(compactOutBytes).toBeLessThan(fullOutBytes * 0.4);
+    const meta = context.ctx.providers.get('meta') as AdProvider & { creatives: { listAds(i: unknown): Promise<unknown> } };
+    vi.spyOn(meta.creatives, 'listAds').mockResolvedValue({
+      ads: [{ id: 'ad1', name: 'Promo' }],
+      creatives: [{ id: 'ad1', provider: 'meta', account_id: '123', name: 'Promo', type: 'IMAGE', status: 'ACTIVE', headlines: [], descriptions: [], landing_urls: [], media: [], actions: [] }],
+      truncated: false,
+    });
+    const res = await compactClient.callTool({ name: 'ads_list', arguments: { provider: 'meta', account_id: '123' } });
+    expect(res.isError).not.toBe(true);
+    expect(res.structuredContent).toMatchObject({ ads: [{ id: 'ad1', name: 'Promo' }] });
+  } finally {
+    await fullClient.close();
+    await compactClient.close();
+    await fullServer.close();
+    await compactServer.close();
+  }
+});

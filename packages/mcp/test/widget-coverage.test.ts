@@ -15,7 +15,7 @@ it('maps every registered tool to a branded view and supplies a structured revie
   const home = mkdtempSync(join(tmpdir(), 'adport-widget-coverage-'));
   const previous = process.env.ADPORT_HOME; process.env.ADPORT_HOME = home;
   const client = new Client({ name: 'widget-coverage', version: '1' });
-  const runtime = withProjectRouting(await createMockContext({ providerModules: providerModules() }), {
+  const runtime = withProjectRouting(await createMockContext({ providerModules: providerModules(), mediaTools: true }), {
     list: async () => [], resolve: async () => { throw new Error('No provider access in this test'); },
   });
   const server = createMcpServer({ runtime, includeRawTools: true });
@@ -47,7 +47,7 @@ it('maps every registered tool to a branded view and supplies a structured revie
     // Exercise each actual guarded handler without making network requests or
     // duplicating the tool definitions. Input validation is covered by providers.
     let guarded = 0;
-    const base = await createMockContext({ providerModules: providerModules() });
+    const base = await createMockContext({ providerModules: providerModules(), mediaTools: true });
     for (const source of base.registry.list()) {
       if (!source.input.shape.pending_operation_id || source.namespace === 'audit') continue;
       guarded++;
@@ -60,7 +60,11 @@ it('maps every registered tool to a branded view and supplies a structured revie
         ? { provider: 'meta', account_id: '1234567890', campaign_id: '123', status: 'paused' }
         : source.name === 'campaign_set_budget'
           ? { provider: 'meta', account_id: '1234567890', campaign_id: '123', daily_budget: 25 }
-          : { account_id: 'example', name: 'Example', status: 'PAUSED', arbitrary_setting: { enabled: false } };
+          : source.name === 'ad_group_set_status'
+            ? { provider: 'meta', account_id: '1234567890', ad_group_id: '123', status: 'paused' }
+            : source.name === 'ad_set_status'
+              ? { provider: 'meta', account_id: '1234567890', ad_id: '123', status: 'paused' }
+              : { account_id: 'example', name: 'Example', status: 'PAUSED', arbitrary_setting: { enabled: false } };
       const media = { scopeId: 'example', get: async () => undefined, previewWrite: async () => planned, applyWrite: async () => ({ applied: true, resourceIds: [] }) } as unknown as NonNullable<typeof base.ctx.media>;
       const preview = await source.handler(args as never, { ...base.ctx, engine, media });
       const applied = await source.handler({ ...args, pending_operation_id: 'pending' } as never, { ...base.ctx, engine, media });
