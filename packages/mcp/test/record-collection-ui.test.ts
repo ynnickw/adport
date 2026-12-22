@@ -143,7 +143,7 @@ describe('shared record presentation', () => {
 
   it('keeps empty reads honest and gives metric queries their existing report view', () => {
     const empty = mount([]);
-    expect(empty.title).toBe('Google Ads query results');
+    expect(empty.document.querySelector('.line b')?.textContent).toBe('Google Ads query results');
     expect(empty.document.querySelector('table')).toBeNull();
     expect(empty.document.querySelector('main')?.textContent).toContain('No results returned');
     const report = mount([{ campaign: { name: 'Search' }, metrics: { clicks: '5' } }]);

@@ -7,7 +7,8 @@ import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, wi
 import { FileTikTokCatalogAccessStore, catalogGrant, TikTokClient, TikTokAdsProvider, tiktokTools } from '@adport/provider-tiktok';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
+import { ADPORT_UI_HTML } from '../src/ui/index.js';
+import { expectChangeCard } from './widget-harness.js';
 
 describe('TikTok product authoring SDK/widget contracts', () => {
   it.each(['openai', 'mcp'] as const)('shows safe agent reviews and applies removal through the %s widget bridge', async bridge => {
@@ -37,7 +38,7 @@ describe('TikTok product authoring SDK/widget contracts', () => {
         dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: result } }));return dom.window.document.querySelector('main')!;
       };
       const definitions = (await host.listTools()).tools;
-      for (const name of ['tiktok_catalog_product_schema', 'tiktok_catalog_product_context', 'tiktok_upsert_catalog_products', 'tiktok_update_catalog_products', 'tiktok_delete_catalog_products']) expect(definitions.find(tool => tool.name === name)?._meta?.['openai/outputTemplate']).toBe(ADPORT_UI_URI);
+      for (const name of ['tiktok_catalog_product_schema', 'tiktok_catalog_product_context', 'tiktok_upsert_catalog_products', 'tiktok_update_catalog_products', 'tiktok_delete_catalog_products']) expectChangeCard(definitions.find(tool => tool.name === name));
       const response = await host.callTool({ name: 'tiktok_catalog_product_context', arguments: { ...args, product_ids: [productId] } });expect(response.isError).not.toBe(true);
       const context = response.structuredContent as any, records = mount(response);expect(records.textContent).toContain('Product <script>');expect(Reflect.get(records.ownerDocument.defaultView!, 'executed')).toBeUndefined();expect(JSON.stringify(response)).not.toContain('PRIVATE-CAPABILITY');
       const common = { ...args, catalog_type: 'ECOM', expected_catalog_hash: context.expected_catalog_hash, expected_feed_hash: context.expected_feed_hash, expected_products_hash: context.products_hash, acknowledge_shared_effects: true, acknowledge_async_processing: true };

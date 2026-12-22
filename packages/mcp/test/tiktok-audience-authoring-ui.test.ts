@@ -9,7 +9,8 @@ import { tiktokTools } from '../../tiktok/src/tools.js';
 import { audienceAuthoringFixture, ruleInput, sourceIdentity } from '../../tiktok/test/audience-authoring-fixture.js';
 import { CUSTOM_ACCOUNT } from '../../tiktok/test/custom-audience-fixture.js';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
+import { ADPORT_UI_HTML } from '../src/ui/index.js';
+import { expectChangeCard } from './widget-harness.js';
 
 // Actual MCP SDK transport and shared widget; host bridges and native data are
 // synthetic. This does not establish actual Claude/ChatGPT host verification.
@@ -28,7 +29,7 @@ describe('TikTok audience authoring SDK/widgets', () => {
     };
     try {
       const names = ['tiktok_identities', 'tiktok_audience_sources', 'tiktok_rule_audience_context', 'tiktok_create_rule_audience', 'tiktok_create_lookalike_audience', 'tiktok_refresh_lookalike_audiences'], tools = (await host.listTools()).tools;
-      for (const name of names) { expect(tools.filter(tool => tool.name === name)).toHaveLength(1);expect(tools.find(tool => tool.name === name)?._meta?.['openai/outputTemplate']).toBe(ADPORT_UI_URI); }
+      for (const name of names) { expect(tools.filter(tool => tool.name === name)).toHaveLength(1);expectChangeCard(tools.find(tool => tool.name === name)); }
       const more = async (name: string, payload: Record<string, unknown>, nextName: string, nextArgs: Record<string, unknown>) => {
         const view = mount(await call(name, { ...scope, ...payload })), list = view.querySelector<HTMLElement>('[data-record-list]')!, card = list.firstElementChild, count = callTool.mock.calls.length;list.scrollTop = 41;
         view.querySelector<HTMLButtonElement>('[data-record-more]')!.click();view.querySelector<HTMLButtonElement>('[data-record-more]')!.click();await vi.waitFor(() => expect(view.textContent).toContain(nextName));expect(list.firstElementChild).toBe(card);expect(list.scrollTop).toBe(41);expect(callTool).toHaveBeenCalledTimes(count + 1);expect(callTool).toHaveBeenLastCalledWith(name, expect.objectContaining({ ...scope, ...payload, ...nextArgs }));expect(Reflect.get(view.ownerDocument.defaultView!, 'executed')).toBeUndefined();

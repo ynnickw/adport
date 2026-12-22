@@ -7,7 +7,8 @@ import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, wi
 import { XAdsClient, XAdsProvider, xTools } from '@adport/provider-x';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
+import { ADPORT_UI_HTML } from '../src/ui/index.js';
+import { expectChangeCard } from './widget-harness.js';
 
 // Synthetic X endpoint + real SDK/DOM bridges, not actual Claude/ChatGPT tests.
 describe.each(['mcp', 'openai'] as const)('X preroll CTA %s widget bridge', bridge => {
@@ -45,7 +46,7 @@ describe.each(['mcp', 'openai'] as const)('X preroll CTA %s widget bridge', brid
       };
       const approve = async (view: Element, before: number) => { expect(mutations).toHaveLength(before);const button = view.querySelector('[data-approve]')!;expect(button).not.toBeNull();button.dispatchEvent(new view.ownerDocument.defaultView!.MouseEvent('click', { bubbles: true }));expect(mutations).toHaveLength(before);button.dispatchEvent(new view.ownerDocument.defaultView!.KeyboardEvent('keydown', { key: ' ', bubbles: true }));await vi.waitFor(() => expect(view.querySelector('.operation-status')?.textContent).toBe('Applied'), { timeout: 3000 });expect(mutations).toHaveLength(before + 1); };
       const descriptors = (await host.listTools()).tools;
-      for (const name of ['x_preroll_ctas', 'x_get_preroll_cta', 'x_create_preroll_cta', 'x_update_preroll_cta', 'x_delete_preroll_cta']) expect(descriptors.find(tool => tool.name === name)?._meta?.['openai/outputTemplate']).toBe(ADPORT_UI_URI);
+      for (const name of ['x_preroll_ctas', 'x_get_preroll_cta', 'x_create_preroll_cta', 'x_update_preroll_cta', 'x_delete_preroll_cta']) expectChangeCard(descriptors.find(tool => tool.name === name));
       const selection = { line_item_id: 'l1', call_to_action: 'VISIT_SITE', call_to_action_url: 'https://example.test/original?q=A%2BB' }, context = await call('x_preroll_cta_context', selection), creating = mount(await call('x_create_preroll_cta', { ...selection, expected_context_hash: (context.structuredContent as Record<string, unknown>).context_hash, acknowledge_ad_group_scope: true }));
       expect(creating.textContent).toContain('All preroll ads in this ad group');expect(creating.textContent).toContain('PAUSED');await approve(creating, 0);
       rows.push({ ...rows[0]!, id: 'cta2', call_to_action: 'WATCH_NOW' });parent.entity_status = 'ACTIVE';

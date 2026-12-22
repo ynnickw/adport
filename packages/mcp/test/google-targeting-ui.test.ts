@@ -7,7 +7,8 @@ import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, wi
 import { GoogleAdsProvider, GoogleAdsRestClient, googleTools } from '@adport/provider-google';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
+import { ADPORT_UI_HTML } from '../src/ui/index.js';
+import { expectChangeCard } from './widget-harness.js';
 
 // Synthetic bridges exercise actual shared schemas/SDK/policy; no actual native host claim.
 describe('Google targeting native reviews and SDK/widget paging', () => {
@@ -42,7 +43,7 @@ describe('Google targeting native reviews and SDK/widget paging', () => {
       const call = async (name: string, args: Record<string, unknown>) => { const result = await host.callTool({ name, arguments: { project_id: project, account_id: account, ...args } });expect(result.isError).not.toBe(true);return result; }, callTool = vi.fn((name: string, args: Record<string, unknown>) => call(name, args));
       const mount = (result: unknown) => { const dom = new JSDOM(ADPORT_UI_HTML, { runScripts: 'dangerously', url: 'https://widget.example.test', beforeParse(window) { if (bridge === 'openai') Object.defineProperty(window, 'openai', { value: { callTool, notifyIntrinsicHeight() {} } }); } });doms.push(dom);
         if (bridge === 'mcp') vi.spyOn(dom.window.parent, 'postMessage').mockImplementation(message => { if (message.method === 'tools/call') void callTool(message.params.name, message.params.arguments).then(result => dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', id: message.id, result } }))); });dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: result } }));return dom.window.document.querySelector('main')!; };
-      for (const name of ['google_campaign_targeting', 'google_update_targeting']) expect((await host.listTools()).tools.find(tool => tool.name === name)?._meta?.['openai/outputTemplate']).toBe(ADPORT_UI_URI);
+      for (const name of ['google_campaign_targeting', 'google_update_targeting']) expectChangeCard((await host.listTools()).tools.find(tool => tool.name === name));
       const first = await call('google_campaign_targeting', { campaign_id: campaignId, page_size: 1 }), list = mount(first), cards = list.querySelector<HTMLElement>('[data-record-list]')!, firstCard = cards.firstElementChild;cards.scrollTop = 37;
       expect(list.textContent).toContain('<Native location 2840>');expect(list.querySelector('native')).toBeNull();list.querySelector<HTMLButtonElement>('[data-record-more]')!.click();list.querySelector<HTMLButtonElement>('[data-record-more]')!.click();await vi.waitFor(() => expect(list.textContent).toContain('<Native location 2276>'));expect(cards.firstElementChild).toBe(firstCard);expect(cards.scrollTop).toBe(37);expect(callTool).toHaveBeenCalledTimes(1);expect(mutations).toEqual([]);
       const args = { campaign_id: campaignId, expected_snapshot_hash: (first.structuredContent as any).snapshot_hash, acknowledge_delivery_effects: true, locations: { include: { add_ids: ['2826'], remove_ids: ['2840'] } }, ad_schedules: [{ day: 'MONDAY', start_hour: 0, start_minute: 0, end_hour: 24, end_minute: 0 }], device_bid_modifiers: [{ device: 'MOBILE', bid_modifier: 0.7 }], positive_geo_target_type: 'PRESENCE' }, preview = await call('google_update_targeting', args), view = mount(preview);

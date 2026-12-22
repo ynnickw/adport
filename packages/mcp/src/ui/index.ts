@@ -1,4 +1,5 @@
 import { ACQUISITION_UI } from './acquisition-ui.js';
+import { COMPACT_LINE_STYLES, COMPACT_LINE_UI } from './compact-line-ui.js';
 import { MEDIA_LIBRARY_UI, MEDIA_LIBRARY_STYLES } from './media-library-ui.js';
 import { MEDIA_UPLOAD_UI } from './media-upload-ui.js';
 import { TREND_UI_SCRIPT, TREND_UI_STYLES } from './trend-ui.js';
@@ -16,7 +17,7 @@ import { PLANNING_UI } from './planning-ui.js';
 import { READ_PAGE_UI } from './read-page-ui.js';
 import { REPORT_CHART_SCRIPT, REPORT_CHART_STYLES } from './report-chart-ui.js';
 
-export const ADPORT_UI_VERSION = 48;
+export const ADPORT_UI_VERSION = 49;
 export const ADPORT_UI_URI = `ui://adport/insight-card-v${ADPORT_UI_VERSION}.html`;
 export const ADPORT_SUMMARY_UI_URI = `ui://adport/summary-card-v${ADPORT_UI_VERSION}.html`;
 export const ADPORT_UI_DOMAIN = 'https://app.adport.dev';
@@ -76,6 +77,30 @@ export function viewForTool(name: string, readOnly: boolean): AdportView {
   if (/(?:_request_status|_upload_status|_experiment_operation|_offline_conversion_diagnostics|_get_media_upload)$/.test(name)) return 'receipt';
   return 'data';
 }
+
+const CARD_VIEWS: ReadonlySet<AdportView> = new Set(['report', 'operation', 'insights', 'creatives', 'planning']);
+
+// Reads that render a decision aid although their payload uses the data view.
+const CARD_TOOLS: ReadonlySet<string> = new Set([
+  'analytics_acquisition_report',
+  'apple_recommendations',
+  'google_keyword_historical_metrics',
+  'google_keyword_ideas',
+  'media_distribution_plan',
+  'microsoft_keyword_historical_metrics',
+  'microsoft_keyword_ideas',
+  'microsoft_keyword_traffic_estimates',
+]);
+
+/**
+ * Hosts mount a card for every call to a tool that declares one; a result cannot
+ * opt out. Lookups an agent makes while researching therefore declare none.
+ */
+export function showsCard(name: string, view: AdportView): boolean {
+  return CARD_VIEWS.has(view) || CARD_TOOLS.has(name);
+}
+
+export const CARD_INSTRUCTIONS = 'Lookup tools return data without a card. Use them for research and intermediate steps, and call report for the performance view the user should see, ideally once per answer.';
 
 export function toolTitle(name: string): string {
   if (name === 'accounts_list') return 'Show connected ad accounts';
@@ -295,6 +320,7 @@ export const ADPORT_UI_HTML = String.raw`<!doctype html>
     @media (pointer:coarse) { .approve,.operation-details-toggle { min-height:44px } }
     @media (max-width:450px) { .kpis { grid-template-columns:repeat(2,minmax(0,1fr)) }.content { padding-left:12px; padding-right:12px } }
     @media (max-width:420px) { .bar-row { grid-template-columns:minmax(0,1fr) auto; gap:5px }.bar-name { grid-column:1/-1 }.bar-name > span:last-child { white-space:normal }.bars { gap:12px } }
+${COMPACT_LINE_STYLES}
 ${CREATIVE_UI_STYLES}
 ${PROVIDER_GALLERY_STYLES}
 ${MEDIA_LIBRARY_STYLES}
@@ -409,6 +435,10 @@ ${TREND_UI_STYLES}
             available(metrics.spend)?money(metrics.spend,currency,6):null,metrics.clicks,metrics.conversions,
             available(revenue)&&metrics.spend>0?(revenue/metrics.spend).toFixed(2)+'×':available(metrics.roas)?metrics.roas+'×':null];
         }),'Returned performance rows')+'</details>':'';
+      if(!rows.length && !notices(data)) {
+        trendResize?.disconnect();
+        return renderLine({title:'Performance',text:'No rows returned for '+(period==='Selected period'?'this period':period)+'.'});
+      }
       const incomplete=data.summary?.complete===false&&!data.truncated&&arr(data.errors).length===0?
         '<p class="notice">Totals cover only the returned rows.</p>':'';
       trendResize?.disconnect();
@@ -417,6 +447,7 @@ ${TREND_UI_STYLES}
       app.querySelectorAll('[data-group]').forEach(button=>button.addEventListener('click',()=>{state.reportGroup=choices[Number(button.dataset.group)].key;renderReport(data,meta);}));
       app.querySelectorAll('[data-metric]').forEach(button=>button.addEventListener('click',()=>{state.reportMetric=button.dataset.metric;renderReport(data,meta);}));
     }
+${COMPACT_LINE_UI}
 ${OPERATION_UI_SCRIPT}
 ${RECEIPT_UI_SCRIPT}
 ${RECORD_UI_SCRIPT}

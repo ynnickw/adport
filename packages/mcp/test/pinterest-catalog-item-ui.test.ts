@@ -8,7 +8,8 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { pinterestTools } from '../../pinterest/src/tools.js';
 import { catalogItemFixture, CI_ACCOUNT, CI_ID, CI_NEW, CI_MEDIA, CI_PRIVATE } from '../../pinterest/test/catalog-item-fixture.js';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
+import { ADPORT_UI_HTML } from '../src/ui/index.js';
+import { expectChangeCard } from './widget-harness.js';
 
 // Real shared registry, policy and MCP SDK; native responses and both host
 // bridges are synthetic. Actual Claude/ChatGPT verification remains separate.
@@ -28,7 +29,7 @@ describe('Pinterest catalog item SDK/widgets', () => {
       view.querySelector<HTMLButtonElement>('[data-approve]')!.dispatchEvent(new view.ownerDocument.defaultView!.KeyboardEvent('keydown', { key: ' ', bubbles: true }));await vi.waitFor(() => expect(view.querySelector('.operation-status')?.textContent).toBe('Processing pending'), { timeout: 3000 });expect(f.writes()).toHaveLength(count);expect(Reflect.get(view.ownerDocument.defaultView!, 'executed')).toBeUndefined();expect(view.textContent).not.toContain('PRIVATE-LINK');
     };
     try {
-      const tools = (await host.listTools()).tools;for (const name of ['pinterest_catalog_items','pinterest_update_catalog_item_copy','pinterest_apply_catalog_items_batch','pinterest_reconcile_catalog_item_batch']) expect(tools.find(tool => tool.name === name)?._meta?.['openai/outputTemplate']).toBe(ADPORT_UI_URI);
+      const tools = (await host.listTools()).tools;for (const name of ['pinterest_catalog_items','pinterest_update_catalog_item_copy','pinterest_apply_catalog_items_batch','pinterest_reconcile_catalog_item_batch']) expectChangeCard(tools.find(tool => tool.name === name));
       const args = { ...scope, item_ids: [CI_ID, CI_NEW], limit: 1 }, view = mount(await call('pinterest_catalog_items', args)), grid = view.querySelector<HTMLElement>('[data-provider-gallery]')!, card = grid.firstElementChild;
       expect(view.querySelector('img')?.src).toBe('https://i.pinimg.com/600x/synthetic-preview.png');expect(view.innerHTML).not.toContain('merchant.example.test');grid.scrollTop = 67;view.querySelector<HTMLButtonElement>('[data-provider-more]')!.click();view.querySelector<HTMLButtonElement>('[data-provider-more]')!.click();await vi.waitFor(() => expect(view.textContent).toContain('Second product'));expect(grid.firstElementChild).toBe(card);expect(grid.scrollTop).toBe(67);expect(callTool).toHaveBeenCalledTimes(1);expect(callTool).toHaveBeenLastCalledWith('pinterest_catalog_items', { ...args, cursor: expect.any(String) });
       card!.querySelector<HTMLButtonElement>('[data-creative-action]')!.click();const form = card!.querySelector<HTMLFormElement>('[data-creative-editor]')!;form.querySelector<HTMLInputElement>('[data-field="0"]')!.value = 'Edited <script>globalThis.executed=true</script>';form.querySelector<HTMLInputElement>('[data-field="1"]')!.value = 'New description';form.dispatchEvent(new view.ownerDocument.defaultView!.Event('submit', { bubbles: true, cancelable: true }));await vi.waitFor(() => expect(view.querySelector('[data-approve]')).not.toBeNull());expect(f.writes()).toHaveLength(0);expect(f.itemState.minted).toBe(0);expect(callTool).toHaveBeenLastCalledWith('pinterest_update_catalog_item_copy', expect.objectContaining({ ...scope, source_id: CI_ID, expected_snapshot_hash: expect.any(String), title: 'Edited <script>globalThis.executed=true</script>', description: 'New description' }));expect(view.textContent).toContain('Original description');expect(view.textContent).toContain('New description');await approve(view, 1);

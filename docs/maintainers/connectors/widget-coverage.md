@@ -5,6 +5,30 @@ icons identify Adport. The compact review retains orange pill controls. Hold to
 apply takes 900 ms; releasing, leaving, cancelling, changing the review, or pressing
 Escape cancels the hold. Keyboard and assistive-technology activation are supported.
 
+## When a card appears
+
+MCP Apps hosts mount a card for every call to a tool that declares one. A result
+cannot opt out, so the decision is made per tool in `showsCard`
+(`packages/mcp/src/ui/index.ts`):
+
+- **Card:** every write (review and approval), `report`, creative galleries,
+  recommendations and audits, planning estimates, keyword research, the
+  acquisition report and the media distribution plan.
+- **No card:** every other read. Projects, accounts, campaign and audience lists,
+  single-record lookups, status checks, GAQL and native insight reads return the
+  same text and structured data for the assistant to use while it researches.
+
+The server instructions tell assistants to research with the lookup tools and to
+call `report` for the performance view the user should see. The record, receipt and
+account views below stay in the widget for earlier conversations and for hosts that
+cached older tool metadata.
+
+A card shrinks to one line when there is nothing to review: a change applied from
+chat, an empty read, a dismissed finding, or an error. Details stay one click
+away. These always keep the full card: warnings, policy adjustments, individual
+outcomes, partial results, pending processing, unconfirmed writes, and a change
+applied from its own review card.
+
 ## Tool coverage
 
 The 2026-11-04 connected catalog is captured in
@@ -27,8 +51,8 @@ fixture. No production accounts or provider writes are used.
 
 The fixture records current tool counts; the registry coverage test rejects drift.
 Local generic API dispatchers remain excluded from the hosted surface. Newly
-registered reads get the semantic data fallback unless they declare a specialized
-presentation.
+registered reads get the semantic data fallback, without a card, unless they declare
+a specialized presentation.
 
 ## Creative previews
 
@@ -142,8 +166,8 @@ Attempts are keyed to the pending token. A host echo cannot offer a second apply
 and a late response cannot replace a newer preview. Host facts include resource
 receipts and project/account scope, but never a reusable pending token.
 
-The current resources are `ui://adport/insight-card-v33.html` and
-`ui://adport/summary-card-v33.html`. Previously published URIs remain available
+The current resources are `ui://adport/insight-card-v49.html` and
+`ui://adport/summary-card-v49.html`. Previously published URIs remain available
 for cached conversations. Existing creative resource domains keep their configured CSP; provider logos
 and scripts are embedded.
 

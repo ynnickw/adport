@@ -393,10 +393,12 @@ describe('adport MCP server', () => {
     const applyFinding = tools.find((t) => t.name === 'recommendation_apply');
     expect(applyFinding?.annotations?.openWorldHint).toBe(true);
     expect(list?.title).toBe('Show connected ad accounts');
-    expect(list?._meta).toMatchObject({
+    expect(tools.find((t) => t.name === 'report')?._meta).toMatchObject({
       ui: { resourceUri: ADPORT_UI_URI },
       'ui/resourceUri': ADPORT_UI_URI,
     });
+    expect(list?._meta).not.toHaveProperty('ui');
+    expect(client.getInstructions()).toContain('call report for the performance view');
   });
 
   it('serves a self-contained MCP App with a narrow CSP', async () => {

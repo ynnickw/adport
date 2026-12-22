@@ -6,12 +6,12 @@ import { fullCampaignReplacement, withProjectRouting, type PolicyEngine } from '
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { expect, it } from 'vitest';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_URI, viewForTool } from '../src/ui/index.js';
+import { ADPORT_UI_URI, showsCard, viewForTool } from '../src/ui/index.js';
 import { PROVIDER_LOGOS } from '../src/ui/provider-logos.js';
 import { providerModules } from './provider-fixtures.js';
 import connectedCatalog from './fixtures/connected-tool-catalog.json';
 
-it('maps every registered tool to a branded view and supplies a structured review for every guarded preview and apply', async () => {
+it('gives every change and decision aid a card, leaves lookups without one, and supplies a structured review for every guarded preview and apply', async () => {
   const home = mkdtempSync(join(tmpdir(), 'adport-widget-coverage-'));
   const previous = process.env.ADPORT_HOME; process.env.ADPORT_HOME = home;
   const client = new Client({ name: 'widget-coverage', version: '1' });
@@ -35,14 +35,24 @@ it('maps every registered tool to a branded view and supplies a structured revie
     }
     for (const source of exposed) {
       const tool = scanned.find(item => item.name === source.name)!;
-      expect(tool._meta, source.name).toMatchObject({ ui: { resourceUri: ADPORT_UI_URI } });
-      expect(tool._meta?.['openai/outputTemplate'], source.name).toBe(ADPORT_UI_URI);
       const view = source.presentation ?? viewForTool(source.name, source.annotations.readOnly ?? false);
+      const card = showsCard(source.name, view);
+      expect(tool._meta?.['openai/outputTemplate'], source.name).toBe(card ? ADPORT_UI_URI : undefined);
+      if (card) expect(tool._meta, source.name).toMatchObject({ ui: { resourceUri: ADPORT_UI_URI } });
+      else expect(tool._meta, source.name).not.toHaveProperty('ui');
+      if (!source.annotations.readOnly) expect(card, source.name).toBe(true);
       if (source.name === 'projects_list') expect(view).toBe('data');
       if (!source.presentation && source.annotations.readOnly && !/^(accounts_list|report|audit_|recommendations_)/.test(source.name)) expect(['data','receipt']).toContain(view);
       if (source.sourceProviders) {
         for (const platform of source.sourceProviders) expect(PROVIDER_LOGOS[platform], source.name).toContain('<svg');
       } else if (source.namespace !== 'core' && source.namespace !== 'audit' && source.namespace !== 'mock') expect(PROVIDER_LOGOS[source.namespace], source.name).toContain('<svg');
+    }
+    const carded = (name: string) => scanned.find(tool => tool.name === name)?._meta?.ui !== undefined;
+    for (const name of ['projects_list', 'accounts_list', 'campaigns_list', 'google_gaql', 'meta_insights', 'google_conversion_actions', 'google_conversion_request_status']) {
+      expect(carded(name), name).toBe(false);
+    }
+    for (const name of ['report', 'recommendations_list', 'meta_list_ads', 'google_keyword_ideas', 'media_distribution_plan', 'apple_recommendations']) {
+      expect(carded(name), name).toBe(true);
     }
     // Exercise each actual guarded handler without making network requests or
     // duplicating the tool definitions. Input validation is covered by providers.

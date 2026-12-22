@@ -77,6 +77,10 @@ export const PROVIDER_GALLERY_UI = String.raw`
     }
     function renderProviderGallery(data,meta) {
       const previous=providerGallery,previousWrite=previous?.meta.capabilities?.can_write,retain=meta.accountId && previous && previous.scope===galleryScope(meta) && app.querySelector('[data-provider-gallery]');
+      if(!retain && !galleryItems(data,meta).length && !galleryNext(meta) && !notices({...data,truncated:false})) {
+        providerGallery=null;
+        return renderLine({title:'Ad previews',text:'No creatives to preview.',provider:meta.provider});
+      }
       if(!retain) providerGallery={scope:galleryScope(meta),data,meta,items:new Map(),sources:new Map(),seen:new Set(),busy:null,review:null};
       const gallery=providerGallery;gallery.data=data;gallery.meta=meta;
       if(!retain) app.innerHTML=chrome('<div data-provider-notes></div><div class="creative-grid" data-provider-gallery role="region" aria-label="Creative previews" tabindex="0"></div><div data-provider-pages></div>','0 ads','Ad previews');

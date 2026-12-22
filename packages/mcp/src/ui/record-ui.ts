@@ -205,6 +205,9 @@ ${RECORD_COLLECTION_UI}
       const shown=rows.slice(0,1000);
       const collection=entries&&!table&&recordCollection(shown,meta,rows.length);
       if(collection)return renderRecordCollection(data,displayMeta,collection,title,scope,clean,rows.length);
+      if(!rows.length && !galleryNext(meta) && !notices(data) && !campaignGoalSettings(data)) {
+        return renderLine({title,text:meta.tool==='google_custom_conversion_goals'?'No custom conversion goals returned.':'No results returned.',provider:meta.provider});
+      }
       const markup=shown.map((row,index)=>recordEntryMarkup(row,index,displayMeta,table)).join('');
       const content=rows.length?table?'<div class="workflow-scroll" role="region" aria-label="Returned records" tabindex="0"><table class="workflow-table workflow-stack" role="table">'+workflowHeader(entityHeaders)+
         '<tbody data-record-list role="rowgroup">'+markup+'</tbody></table></div>':

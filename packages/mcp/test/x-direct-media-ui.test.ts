@@ -7,7 +7,8 @@ import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, wi
 import { XAdsClient, XAdsProvider, xTools } from '@adport/provider-x';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
+import { ADPORT_UI_HTML } from '../src/ui/index.js';
+import { expectChangeCard } from './widget-harness.js';
 
 // Synthetic native API + real MCP SDK/DOM bridges. Not actual Claude/ChatGPT QA.
 describe.each(['mcp', 'openai'] as const)('X direct-media %s widget bridge', bridge => {
@@ -48,7 +49,7 @@ describe.each(['mcp', 'openai'] as const)('X direct-media %s widget bridge', bri
       };
       const approve = async (view: Element, before: number) => { expect(mutations).toHaveLength(before);const button = view.querySelector('[data-approve]')!;button.dispatchEvent(new view.ownerDocument.defaultView!.MouseEvent('click', { bubbles: true }));expect(mutations).toHaveLength(before);button.dispatchEvent(new view.ownerDocument.defaultView!.KeyboardEvent('keydown', { key: ' ', bubbles: true }));await vi.waitFor(() => expect(view.querySelector('.operation-status')?.textContent).toBe('Applied'), { timeout: 3000 });expect(mutations).toHaveLength(before + 1); };
       const descriptors = (await host.listTools()).tools;
-      for (const name of ['x_account_media', 'x_media_creatives', 'x_media_creative_context', 'x_create_media_creative', 'x_delete_media_creative']) expect(descriptors.find(tool => tool.name === name)?._meta?.['openai/outputTemplate']).toBe(ADPORT_UI_URI);
+      for (const name of ['x_account_media', 'x_media_creatives', 'x_media_creative_context', 'x_create_media_creative', 'x_delete_media_creative']) expectChangeCard(descriptors.find(tool => tool.name === name));
       const gallery = mount(await call('x_media_creatives', { line_item_id: 'l1', count: 1 })), grid = gallery.querySelector<HTMLElement>('[data-provider-gallery]')!, player = gallery.querySelector('video')!;grid.scrollTop = 63;player.currentTime = 7;
       expect(player.src).toBe(assets[0]!.media_url);expect(gallery.textContent).toContain('Media ad mc1');expect(gallery.querySelector('script')).toBeNull();
       gallery.querySelector<HTMLButtonElement>('[data-provider-more]')!.click();gallery.querySelector<HTMLButtonElement>('[data-provider-more]')!.click();await vi.waitFor(() => expect(gallery.querySelectorAll('article')).toHaveLength(2));expect(gallery.querySelector('video')).toBe(player);expect(player.currentTime).toBe(7);expect(grid.scrollTop).toBe(63);expect(callTool).toHaveBeenCalledTimes(1);

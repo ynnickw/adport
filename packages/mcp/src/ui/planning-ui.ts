@@ -134,6 +134,10 @@ export const PLANNING_UI = String.raw`
       const planning=projected||data.planning||{};
       const columns=arr(planning.columns).filter(value=>typeof value?.key==='string'&&typeof value?.label==='string').slice(0,12);
       const rows=arr(planning.rows),pageSize=100,pages=Math.max(1,Math.ceil(rows.length/pageSize));
+      const args=readPageArgs(meta,'data-planning-next');
+      if(!rows.length && !args && !data.truncated && !notices(data)) {
+        return renderLine({title:planning.title||'Planning estimates',text:'No planning values were returned for this selection.',provider:meta.provider,details:workflowDetails(data)});
+      }
       state.planningPage=Math.max(0,Math.min(state.planningPage,pages-1));
       const start=state.planningPage*pageSize,shown=rows.slice(start,start+pageSize);
       const notes=arr(planning.notes).filter(workflowText).map(note=>'<p class="notice">'+esc(note)+'</p>').join('');
@@ -148,7 +152,6 @@ export const PLANNING_UI = String.raw`
         (projected?'<table class="planning-table workflow-stack" role="table">':'<table class="planning-table">')+detailHeader+
         (projected?'<tbody role="rowgroup">':'<tbody>')+detailRows+'</tbody></table></div>':workflowEmpty('No planning values were returned for this selection.');
       const controls=pages>1?'<div class="planning-pages"><button type="button" data-planning-page="previous" '+(state.planningPage===0?'disabled':'')+'>Previous rows</button><span class="context">Rows '+(start+1)+'–'+(start+shown.length)+' of '+rows.length+'</span><button type="button" data-planning-page="next" '+(state.planningPage===pages-1?'disabled':'')+'>Next rows</button></div>':'';
-      const args=readPageArgs(meta,'data-planning-next');
       app.innerHTML=chrome(operationHeader(planning.title||'Planning estimates',meta.accountId,meta.provider)+notices({...data,notes:arr(data.notes).filter(note=>!arr(planning.notes).includes(note)),truncated:false})+
         '<div data-read-page-focus tabindex="-1">'+table+controls+(data.truncated?'<p class="notice">Partial native response. More estimates may exist.</p>':'')+notes+
         readPageMarkup(args,'data-planning-next','data-planning-status')+workflowDetails(data)+'</div>','Read-only estimates');

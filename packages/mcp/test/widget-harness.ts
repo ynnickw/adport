@@ -1,5 +1,13 @@
 import { runInNewContext } from 'node:vm';
-import { ADPORT_UI_HTML, structuredResult, type AdportView } from '../src/ui/index.js';
+import { expect } from 'vitest';
+import { ADPORT_UI_HTML, ADPORT_UI_URI, structuredResult, type AdportView } from '../src/ui/index.js';
+
+/** Every change must stay reviewable in a card. Which reads have one is covered
+ * for the whole registry in widget-coverage.test.ts. */
+export function expectChangeCard(tool: { annotations?: { readOnlyHint?: boolean }; _meta?: Record<string, unknown> } | undefined) {
+  expect(tool).toBeDefined();
+  if (!tool!.annotations?.readOnlyHint) expect(tool!._meta?.['openai/outputTemplate']).toBe(ADPORT_UI_URI);
+}
 
 /** The widget's inline script, from its first `<script>` to its last `</script>`
  * tag; the HTML is our own generated output, not untrusted markup. */
@@ -23,7 +31,7 @@ export function widget(initialGlobals?: Record<string, unknown>) {
   const app = {
     get innerHTML() { return html; },
     set innerHTML(value: string) { html = value; renders++; details.open = false; },
-    querySelector: (selector: string) => selector === 'details' && html.includes('<details>') ? details : null,
+    querySelector: (selector: string) => selector === 'details' && html.includes('<details') ? details : null,
     querySelectorAll: (selector: string) => {
       if (selector === '[data-metric]') {
         metrics.length = 0;

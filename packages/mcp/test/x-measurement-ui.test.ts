@@ -7,7 +7,8 @@ import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, wi
 import { XAdsClient, XAdsProvider, xTools } from '@adport/provider-x';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
+import { ADPORT_UI_HTML } from '../src/ui/index.js';
+import { expectChangeCard } from './widget-harness.js';
 
 describe('X measurement SDK and widget contract', () => {
   it('renders inert pixel data, preserves scoped paging and reviews exact tracking changes', async () => {
@@ -39,7 +40,7 @@ describe('X measurement SDK and widget contract', () => {
     await server.connect(st);await host.connect(ct);const doms: JSDOM[] = [];
     try {
       const tools = (await host.listTools()).tools;
-      for (const name of ['x_web_event_tags', 'x_app_event_tags', 'x_tracking_tags', 'x_conversion_stats']) { expect(tools.find(tool => tool.name === name)?.outputSchema).toMatchObject({ type: 'object', properties: { records: { type: 'array' } } });expect(tools.find(tool => tool.name === name)?._meta?.['openai/outputTemplate']).toBe(ADPORT_UI_URI); }
+      for (const name of ['x_web_event_tags', 'x_app_event_tags', 'x_tracking_tags', 'x_conversion_stats']) { expect(tools.find(tool => tool.name === name)?.outputSchema).toMatchObject({ type: 'object', properties: { records: { type: 'array' } } });expectChangeCard(tools.find(tool => tool.name === name)); }
       expect(tools.find(tool => tool.name === 'x_create_tracking_tag')?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });expect(tools.find(tool => tool.name === 'x_delete_tracking_tag')?.annotations?.destructiveHint).toBe(true);
       const callTool = vi.fn(async (name: string, args: Record<string, unknown>) => host.callTool({ name, arguments: args }));
       const mount = (result: unknown) => {

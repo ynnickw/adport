@@ -188,7 +188,7 @@ it('keeps the full hosted tools/list response within its wire budget on both tra
     }
     const unchanged = (tool: { name: string }) => !Object.hasOwn(publishedWidgetAliases, tool.name);
     expect(modern.tools.filter(unchanged)).toEqual(legacy.tools.filter(unchanged));
-    const latestSummary = legacy.tools.find(tool => tool.name === 'projects_list')?._meta?.['openai/outputTemplate'];
+    const latestSummary = legacy.tools.find(tool => tool.name === 'report')?._meta?.['openai/outputTemplate'];
     const latestCreative = legacy.tools.find(tool => tool.name === 'media_list')?._meta?.['openai/outputTemplate'];
     for (const [name, alias] of Object.entries(publishedWidgetAliases)) {
       expect(legacy.tools.find(tool => tool.name === name)?._meta?.['openai/outputTemplate'], name)
@@ -274,8 +274,9 @@ it('keeps the expanded publisher catalog below the metadata limit with GTM and S
       inputSchema: { properties: { video_id: {}, expected_library_hash: {}, pending_operation_id: {} } },
     });
     expect(toolsByName.get('projects_list')?.title).toBeUndefined();
-    expect(toolsByName.get('projects_list')?._meta?.ui).not.toHaveProperty('visibility');
-    const summaryUri = String(tools.find(tool => tool.name === 'projects_list')?._meta?.['openai/outputTemplate']);
+    expect(toolsByName.get('projects_list')?._meta?.ui).toBeUndefined();
+    expect(toolsByName.get('report')?._meta?.ui).not.toHaveProperty('visibility');
+    const summaryUri = String(tools.find(tool => tool.name === 'report')?._meta?.['openai/outputTemplate']);
     const mediaUri = String(tools.find(tool => tool.name === 'media_list')?._meta?.['openai/outputTemplate']);
     expect(summaryUri).not.toBe(mediaUri);
     expect(resourcesByUri.get(summaryUri)?._meta).toMatchObject({
@@ -288,9 +289,9 @@ it('keeps the expanded publisher catalog below the metadata limit with GTM and S
     // The publisher expands the referenced template into each tool definition.
     // Leave a per-tool allowance for its generated fields and serialization.
     const bytes = tools.reduce((total, tool) => {
-      const uri = String(tool._meta?.['openai/outputTemplate']);
-      const resource = resourcesByUri.get(uri);
-      expect(resource).toBeDefined();
+      const uri = tool._meta?.['openai/outputTemplate'] as string | undefined;
+      const resource = uri === undefined ? undefined : resourcesByUri.get(uri);
+      if (uri !== undefined) expect(resource, tool.name).toBeDefined();
       const definition = {
         name: tool.name,
         title: tool.title,
@@ -300,7 +301,7 @@ it('keeps the expanded publisher catalog below the metadata limit with GTM and S
         output_json_schema: tool.outputSchema,
         provided_tool_annotations: tool.annotations,
         metadata: tool._meta,
-        templates: [{
+        templates: uri === undefined ? [] : [{
           resource_uri: uri,
           meta: { 'openai/widgetDescription': resource?.description, ...resource?._meta },
         }],

@@ -19,7 +19,7 @@ function widget(initialGlobals?: Record<string, unknown>) {
   const app = {
     get innerHTML() { return html; },
     set innerHTML(value: string) { html = value; renders++; details.open = false; },
-    querySelector: (selector: string) => selector === 'details' && html.includes('<details>') ? details : null,
+    querySelector: (selector: string) => selector === 'details' && html.includes('<details') ? details : null,
     querySelectorAll: (selector: string) => {
       if (selector === '[data-planning-page]') {
         planningButtons.length = 0;
@@ -469,7 +469,7 @@ describe('shipped MCP iframe', () => {
     const ui = widget();
     ui.render('insights', { finding: { title: 'Review budget', status: 'dismissed' } });
     expect(ui.app.innerHTML).toContain('Review budget');
-    expect(ui.app.innerHTML).toContain('dismissed');
+    expect(ui.app.innerHTML).toContain('Dismissed');
   });
 
   it('accepts only parent messages and updates host theme/locale', () => {

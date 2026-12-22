@@ -7,7 +7,8 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { redditTools } from '../../reddit/src/tools.js';
 import { productFixture, newProduct, productScope } from '../../reddit/test/catalog-products-fixture.js';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
+import { ADPORT_UI_HTML } from '../src/ui/index.js';
+import { expectChangeCard } from './widget-harness.js';
 
 // Real MCP SDK, project routing and pending gate; synthetic OpenAI/MCP host bridges.
 // These checks do not establish actual Claude or ChatGPT execution.
@@ -23,7 +24,7 @@ describe('Reddit manual product SDK/widgets', () => {
       dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: result } }));return dom.window.document.querySelector('main')!;
     };
     try {
-      const tools = (await host.listTools()).tools;for (const name of ['reddit_catalog_product_context', 'reddit_create_catalog_products', 'reddit_update_catalog_products', 'reddit_delete_catalog_products']) expect(tools.find(tool => tool.name === name)?._meta?.['openai/outputTemplate']).toBe(ADPORT_UI_URI);
+      const tools = (await host.listTools()).tools;for (const name of ['reddit_catalog_product_context', 'reddit_create_catalog_products', 'reddit_update_catalog_products', 'reddit_delete_catalog_products']) expectChangeCard(tools.find(tool => tool.name === name));
       const product = { ...newProduct(), title: 'QA <script>globalThis.executed=true</script>', brand: 'Preserved brand' }, context = async () => { const result = await call('reddit_catalog_product_context', { ...scope, product_ids: [product.id] });return result.structuredContent as { selection_hash: string }; };
       const reviewApply = async (tool: string, payload: Record<string, unknown>, text: string[]) => {
         const args = { ...scope, expected_selection_hash: (await context()).selection_hash, acknowledge_shared_effects: true, ...payload }, before = f.writes().length, result = await call(tool, args);expect(f.writes()).toHaveLength(before);const view = mount(result);

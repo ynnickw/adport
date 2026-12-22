@@ -8,7 +8,8 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { xTools } from '../../x/src/tools.js';
 import { A, L, U, U2, association, campaign, line, mutations, promotedAccountFixture } from '../../x/test/promoted-account-fixture.js';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
+import { ADPORT_UI_HTML } from '../src/ui/index.js';
+import { expectChangeCard } from './widget-harness.js';
 
 // Real SDK + synthetic native responses and DOM host bridges, not actual hosts.
 describe.each(['openai', 'mcp'] as const)('X promoted-account %s widget bridge', bridge => {
@@ -29,7 +30,7 @@ describe.each(['openai', 'mcp'] as const)('X promoted-account %s widget bridge',
       };
       const approve = async (view: Element, before: number) => { expect(mutations(f)).toHaveLength(before);const button = view.querySelector('[data-approve]')!;button.dispatchEvent(new view.ownerDocument.defaultView!.MouseEvent('click', { bubbles: true }));expect(mutations(f)).toHaveLength(before);button.dispatchEvent(new view.ownerDocument.defaultView!.KeyboardEvent('keydown', { key: ' ', bubbles: true }));await vi.waitFor(() => expect(view.querySelector('.operation-status')?.textContent).toBe('Applied'), { timeout: 3000 });expect(mutations(f)).toHaveLength(before + 1); };
       const definitions = (await host.listTools()).tools;
-      for (const name of ['x_promoted_accounts', 'x_get_promoted_account', 'x_promoted_account_context', 'x_create_promoted_account', 'x_delete_promoted_account']) expect(definitions.find(tool => tool.name === name)?._meta?.['openai/outputTemplate']).toBe(ADPORT_UI_URI);
+      for (const name of ['x_promoted_accounts', 'x_get_promoted_account', 'x_promoted_account_context', 'x_create_promoted_account', 'x_delete_promoted_account']) expectChangeCard(definitions.find(tool => tool.name === name));
       expect((await reader.listTools()).tools.some(tool => ['x_create_promoted_account', 'x_delete_promoted_account'].includes(tool.name))).toBe(false);
       const readOnly = await reader.callTool({ name: 'x_promoted_accounts', arguments: { project_id: project, account_id: A, line_item_id: L } });expect(readOnly.isError).not.toBe(true);expect(mount(readOnly).querySelector('[data-creative-action]')).toBeNull();
       const gallery = mount(await call('x_promoted_accounts', { line_item_id: L, count: 1 })), grid = gallery.querySelector<HTMLElement>('[data-provider-gallery]')!, first = grid.querySelector('article')!;grid.scrollTop = 47;
