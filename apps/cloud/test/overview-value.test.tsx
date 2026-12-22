@@ -1,11 +1,10 @@
-import { renderToStaticMarkup } from 'react-dom/server';
+import { renderToReadableStream } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import OverviewPage from '@/app/dashboard/page';
 
 vi.mock('@/lib/auth/dashboard-tenant', () => ({ requireDashboardTenant: async () => ({
   role: 'owner', organizationId: 'project', userId: 'owner', organizationName: 'Northstar',
 }) }));
-vi.mock('@/lib/organizations/onboarding', () => ({ getOnboardingState: async () => ({ currentStep: 'complete' }) }));
 vi.mock('@/lib/assistants/synthetic-reviewer', () => ({ isSyntheticReviewer: () => false }));
 vi.mock('@/components/assistants/synthetic-reviewer', () => ({ SyntheticReviewer: () => null }));
 vi.mock('@/components/dashboard/dashboard-navigation', () => ({ DashboardLink: 'a' }));
@@ -16,17 +15,19 @@ vi.mock('@/lib/assistants/assistant-connection', () => ({
 }));
 vi.mock('@/lib/repository', () => ({
   listConnections: async () => [{ provider: 'google', status: 'connected' }],
-  listOrganizationAdAccounts: async () => [{ provider: 'google', enabled: true }],
-  listPendingOperations: async () => [],
-  PostgresFindingsStore: class {
-    async list({ status }: { status: string }) {
-      return status === 'open' ? [{ provider: 'google', title: 'Spend without conversions', recommendation: 'Review search terms for the Winter sale campaign before increasing its budget.' }] : [];
-    }
-  },
+}));
+vi.mock('@/app/dashboard/overview-data', () => ({
+  overviewAccounts: async () => ({ hasInventory: true, providers: ['google'] }),
+  pendingCount: async () => 8,
+  firstOpenFinding: async () => ({ total: 2, finding: { provider: 'google', title: 'Spend without conversions', recommendation: 'Review search terms for the Winter sale campaign before increasing its budget.' } }),
 }));
 
 it('shows the last confirmed connection read and a recommendation from open findings', async () => {
-  const html = renderToStaticMarkup(await OverviewPage());
+  const stream = await renderToReadableStream(await OverviewPage());
+  await stream.allReady;
+  const html = (await new Response(stream).text()).replaceAll('<!-- -->', '');
+  expect(html).toContain('8 changes waiting for approval');
+  expect(html).toContain('Review findings (2)');
   expect(html).toContain('Last read on this connection 5 minutes ago');
   expect(html).toContain('Spend without conversions');
   expect(html).toContain('Review search terms');

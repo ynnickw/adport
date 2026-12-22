@@ -2,8 +2,19 @@ import { sessionPrincipal } from '@/lib/auth/principal';
 import { readReport } from '@/lib/runtime/reads';
 import { apiError, HttpError, noStoreJson } from '@/lib/http';
 import { overviewRangeFromParams, validateOverviewRange } from '@/lib/dashboard/overview-range';
+import { ReadTimeout, withinReadDeadline } from '@/lib/read-deadline';
 
 export async function GET(request: Request) {
+  try {
+    return await withinReadDeadline(summary(request), 23_000);
+  } catch (error) {
+    if (!(error instanceof ReadTimeout)) throw error;
+    console.warn('Overview report timed out');
+    return noStoreJson({ error: 'Campaign data took too long to load. Retry the report or choose a shorter date range.' }, 504);
+  }
+}
+
+async function summary(request: Request) {
   try {
     const params = new URL(request.url).searchParams;
     const organizationId = params.get('organization_id') ?? undefined;

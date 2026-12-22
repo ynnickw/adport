@@ -14,7 +14,7 @@ const id = (value: unknown) => typeof value === 'string' && /^[0-9a-f-]{36}$/i.t
 export default async function AlertsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const query = await searchParams;
   const projectId = id(query.projectId), alert = id(query.alert), report = id(query.report);
-  return withDashboardDeadline(renderAlerts(projectId, alert, report), '/dashboard/alerts', { projectId, alert, report });
+  return withDashboardDeadline(renderAlerts(projectId, alert, report), '/dashboard/alerts', { projectId, alert, report }, metadata.title);
 }
 
 async function renderAlerts(projectId?: string, alert?: string, report?: string) {

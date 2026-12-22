@@ -1,5 +1,6 @@
 'use client';
 
+import { dashboardReadSignal } from '@/lib/dashboard/read-signal';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Button, Input } from '@/components/ui/controls';
 import { CopyButton } from '@/components/ui/copy-button';
@@ -18,7 +19,7 @@ export function MatomoOAuthForm({ organizationId, returnTo }: { organizationId: 
     const controller = new AbortController();
     const timeout = setTimeout(async () => {
       try {
-        const response = await fetch('/api/oauth/matomo/registration?' + new URLSearchParams({ instance }), { signal: controller.signal });
+        const response = await fetch('/api/oauth/matomo/registration?' + new URLSearchParams({ instance }), { signal: dashboardReadSignal(controller.signal) });
         if (!response.ok) throw new Error('Callback lookup failed.');
         const data = await response.json() as { redirect_uri?: string };
         if (!data.redirect_uri) throw new Error('Callback URL is missing.');

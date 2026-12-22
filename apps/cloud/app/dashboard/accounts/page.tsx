@@ -1,17 +1,17 @@
+import { dashboardPage } from '../load';
 import { PiArrowLeft } from 'react-icons/pi';
 import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { getAccountSelection } from '@/lib/connections/account-selection';
 import { ProviderAccountPicker } from '@/app/account-selection/provider-account-picker';
-import { getOrganizationUsage } from '@/lib/billing/usage';
+import { getDashboardEntitlement, getOrganizationUsage } from '@/lib/billing/usage';
 import { DashboardPageHeader } from '@/components/ui/ui';
 import { SuccessToast } from '@/components/ui/toast';
 import { Disclosure } from '@/components/ui/controls';
 import { PendingAccountSelections } from '@/components/connections/pending-account-selections';
 import { SupportLauncher } from '@/components/support/support-widget';
 import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
-import { getOrganizationEntitlement } from '@/lib/billing/plans';
 import { listConnections, listOrganizationAdAccounts } from '@/lib/repository';
 import { providerLabel, usesAdAccountSlot } from '@/lib/connections/providers';
 import { isCloudProvider } from '@/lib/types';
@@ -24,13 +24,15 @@ import { CatalogAccessManager } from './catalog-access-manager';
 
 export const metadata = { title: 'Accounts' };
 
-export default async function AccountsPage({ searchParams }: { searchParams: Promise<{ connected?: string; accounts_saved?: string; access_enabled?: string; error?: string; select_provider?: string; selection_id?: string; selection_unavailable?: string }> }) {
+export default dashboardPage('/dashboard/accounts', metadata.title, AccountsPage);
+
+async function AccountsPage({ searchParams }: { searchParams: Promise<{ connected?: string; accounts_saved?: string; access_enabled?: string; error?: string; select_provider?: string; selection_id?: string; selection_unavailable?: string }> }) {
   const tenant = await requireDashboardTenant();
   if (isSyntheticReviewer(tenant.organizationId)) return <SyntheticReviewer tenant={tenant} />;
   const [connections, inventory, entitlement, params, usage] = await Promise.all([
     listConnections(tenant.organizationId, tenant.userId),
     listOrganizationAdAccounts(tenant.organizationId),
-    getOrganizationEntitlement(tenant.organizationId),
+    getDashboardEntitlement(tenant.organizationId),
     searchParams,
     getOrganizationUsage(tenant.organizationId),
   ]);

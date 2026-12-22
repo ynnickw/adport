@@ -1,3 +1,4 @@
+import { dashboardPage } from '../load';
 import { notFound } from 'next/navigation';
 import { DashboardPageHeader } from '@/components/ui/ui';
 import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
@@ -11,7 +12,9 @@ import { LIBRARY_PAGE_SIZE } from './library-constants';
 
 export const metadata = { title: 'Creative library' };
 
-export default async function AssetsPage({ searchParams }: { searchParams: Promise<{ project_id?: string }> }) {
+export default dashboardPage('/dashboard/assets', metadata.title, AssetsPage);
+
+async function AssetsPage({ searchParams }: { searchParams: Promise<{ project_id?: string }> }) {
   const [tenant, params] = await Promise.all([requireDashboardTenant(), searchParams]);
   const project = tenant.projects.find(project => project.id === (params.project_id ?? tenant.organizationId));
   if (!project) notFound();

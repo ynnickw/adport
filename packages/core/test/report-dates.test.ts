@@ -57,3 +57,26 @@ describe('dated report observations', () => {
     expect(reads).toHaveBeenCalledOnce(); expect(reads.mock.calls[0]?.[0]).toMatchObject({ dateRange: 'last_7_days' });
   });
 });
+
+it('limits parallel aggregate reads and keeps provider ordering, failures and truncation', async () => {
+  const started: string[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const modules = ['alpha', 'beta', 'gamma', 'delta'].map(id => ({
+    provider: { ...provider(async () => {
+      started.push(id);
+      if (id === 'alpha') await gate;
+      if (id === 'beta') throw new Error('Unavailable');
+      return { rows: [{ provider: id, accountId: 'one', currency: 'EUR', entity: { level: 'campaign', id, name: id }, metrics: { spend: 4 } }] };
+    }), id }, tools: [],
+  }));
+  const runtime = await createContext({ providerModules: modules });
+  const pending = runtime.registry.call('report', { continue_on_error: true, limit: 2 }, runtime.ctx);
+  await vi.waitFor(() => expect(started).toEqual(['alpha', 'beta', 'gamma']));
+  release();
+  expect(await pending).toMatchObject({
+    rows: [{ provider: 'alpha' }, { provider: 'gamma' }],
+    errors: [{ provider: 'beta', message: 'Unavailable' }], truncated: true, summary: { complete: false },
+  });
+  expect(started).toHaveLength(4);
+});

@@ -1,3 +1,4 @@
+import { dashboardPage } from '../load';
 import { SamlSetup } from '@/components/organizations/saml-setup';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';
@@ -6,8 +7,7 @@ import { DialogTrigger } from '@/components/ui/dialog';
 import { MemberAccessFields } from '@/components/organizations/member-access-fields';
 import { TeamRolesTooltip } from '@/components/organizations/team-access-guide';
 import { InviteProfileField } from '@/components/organizations/invite-profile-field';
-import { getOrganizationUsage } from '@/lib/billing/usage';
-import { getOrganizationEntitlement } from '@/lib/billing/plans';
+import { getDashboardEntitlement, getOrganizationUsage } from '@/lib/billing/usage';
 import { DashboardPageHeader, sentenceCase } from '@/components/ui/ui';
 import { WorkspaceForm } from '@/components/organizations/workspace-form';
 import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
@@ -37,7 +37,9 @@ function OrganizationMembership({ id, name, canLeave }: { id: string; name: stri
   </section>;
 }
 
-export default async function OrganizationPage() {
+export default dashboardPage('/dashboard/organization', metadata.title, OrganizationPage);
+
+async function OrganizationPage() {
   const tenant = await requireDashboardTenant();
   const canManage = ['owner', 'admin'].includes(tenant.organizationRole);
   const membership = { id: tenant.organizationGroupId, name: tenant.organizationGroupName };
@@ -49,7 +51,7 @@ export default async function OrganizationPage() {
     listOrganizationTeam(tenant.userId, tenant.organizationGroupId),
     listOrganizationProjects(tenant.userId, tenant.organizationGroupId),
     getOrganizationUsage(tenant.organizationId),
-    getOrganizationEntitlement(tenant.organizationId),
+    getDashboardEntitlement(tenant.organizationId),
     listPendingInvitations(tenant.userId, { scope: 'organization', targetId: tenant.organizationGroupId }),
   ]);
   const connections = entitlement.plan.samlSso ? await db()<Array<{ domain: string }>>`

@@ -1,5 +1,6 @@
 'use client';
 
+import { dashboardReadSignal } from '@/lib/dashboard/read-signal';
 import { SuccessToast } from '@/components/ui/toast';
 
 import { useEffect, useRef, useState } from 'react';
@@ -18,7 +19,7 @@ type Grant = { scope: { accountId: string; businessId: string; resourceId: strin
 type Arguments = { organizationId: string; account_id: string; bc_id?: string; provider?: Provider; business_id?: string; catalog_id?: string; resource_kind?: 'catalog' | 'catalog_creation' | 'catalog_migration'; acknowledge_source_ownership?: true; acknowledge_shared_effects?: true; mode: string; expected_access_hash: string };
 type Review = { arguments: Arguments; result: { pending_operation_id: string; preview: { review: { fields: Array<{ label: string; before?: unknown; after: unknown }>; subject?: string } } } };
 async function loadGrants(url: string, signal?: AbortSignal, provider: Provider = 'tiktok') {
-  const response = await fetch(url, { signal, cache: 'no-store' }), data = await response.json();
+  const response = await fetch(url, { signal: dashboardReadSignal(signal), cache: 'no-store' }), data = await response.json();
   if (!response.ok || !Array.isArray(data.grants)) throw new Error(typeof data.error === 'string' ? data.error : 'Could not load catalog access.');
   const requested = new URLSearchParams(url.split('?')[1]);
   if (data.organizationId !== requested.get('organizationId') || data.account_id !== requested.get('account_id') || provider === 'reddit' && data.provider !== 'reddit' || data.grants.some((value: Grant) => value.scope?.accountId !== data.account_id || !(provider === 'tiktok' ? ['catalog', 'catalog_creation', 'catalog_migration'] : ['catalog', 'catalog_creation']).includes(value.scope.kind) || !validBusiness(value.scope.businessId, provider) || !validCatalog(value.scope.resourceId, provider) || !(value.scope.kind === 'catalog_creation' ? value.mode === 'create' && value.scope.resourceId === value.scope.businessId : value.scope.kind === 'catalog_migration' ? value.mode === 'migrate' : ['read', 'write'].includes(value.mode)) || !/^[a-f0-9]{64}$/.test(value.hash))) throw new Error('The catalog access response did not match this project and advertiser.');

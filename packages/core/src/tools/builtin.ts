@@ -108,10 +108,15 @@ export function builtinTools(): AnyToolDefinition[] {
           }
         }
         let providerTruncated = false;
-        for (const provider of providers) {
-          if (failedDiscovery.has(provider.id)) continue;
+        // Overlap independent platforms only when partial results are allowed.
+        // Keep daily requests sequential and merge in discovery order so a slow
+        // provider does not lose its place when the row limit is applied.
+        const width = input.continue_on_error && input.granularity === 'total' ? 3 : 1;
+        const readProvider = async (provider: typeof providers[number]) => {
+          const result = { rows: [] as ReportRow[], errors: [] as typeof errors, warnings: [] as typeof warnings };
+          if (failedDiscovery.has(provider.id)) return result;
           const accountIds = routedIds.get(provider.id) ?? query.accountIds;
-          if (accountIds?.length === 0) continue;
+          if (accountIds?.length === 0) return result;
           try {
             const providerRows: ReportRow[] = [];
             for (const period of periods) {
@@ -121,7 +126,7 @@ export function builtinTools(): AnyToolDefinition[] {
                 providerRows.push(...report.rows.map(row => input.granularity === 'day' ? { ...row, date: period.start } : row));
               } catch (error) {
                 if (!input.continue_on_error) throw error;
-                errors.push({ provider: provider.id, message: error instanceof Error ? error.message : String(error), ...(input.granularity === 'day' ? { date: period.start } : {}) });
+                result.errors.push({ provider: provider.id, message: error instanceof Error ? error.message : String(error), ...(input.granularity === 'day' ? { date: period.start } : {}) });
               }
             }
             let accounts: Account[] = accountMetadata.get(provider.id) ?? [];
@@ -130,17 +135,26 @@ export function builtinTools(): AnyToolDefinition[] {
                 accounts = await provider.listAccounts();
               } catch {
                 // Reporting can succeed even if account metadata is unavailable.
-                warnings.push({ provider: provider.id, message: 'Account currency lookup failed; unlabelled monetary values must remain separated by account.' });
+                result.warnings.push({ provider: provider.id, message: 'Account currency lookup failed; unlabelled monetary values must remain separated by account.' });
               }
             }
             const currencies = new Map(accounts.filter((a) => a.provider === provider.id).map((a) => [a.id, a.currency]));
-            rows.push(...providerRows.map((row) => {
+            result.rows.push(...providerRows.map((row) => {
               const currency = row.currency || currencies.get(row.accountId);
               return currency ? { ...row, currency } : row;
             }));
           } catch (error) {
             if (!input.continue_on_error) throw error;
-            errors.push({ provider: provider.id, message: error instanceof Error ? error.message : String(error) });
+            result.errors.push({ provider: provider.id, message: error instanceof Error ? error.message : String(error) });
+          }
+          return result;
+        };
+        for (let index = 0; index < providers.length; index += width) {
+          const batch = await Promise.all(providers.slice(index, index + width).map(readProvider));
+          for (const result of batch) {
+            rows.push(...result.rows);
+            errors.push(...result.errors);
+            warnings.push(...result.warnings);
           }
         }
         const truncated = providerTruncated || rows.length > input.limit;

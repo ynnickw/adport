@@ -214,3 +214,21 @@ it('copies the API tool search configuration with a placeholder for the key', as
   expect(await screen.findByText('Copied to clipboard.')).toBeTruthy();
   expect(screen.getAllByText('Copied to clipboard.')).toHaveLength(1);
 });
+
+it('stops a stuck overview request and lets the user retry without displaying late results', async () => {
+  vi.useFakeTimers();
+  try {
+    render(<LiveData organizationId="fixture" connected />);
+    await act(() => vi.advanceTimersByTimeAsync(25_000));
+    expect(requests[0]?.init?.signal?.aborted).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry report' }));
+    await act(async () => {
+      requests[1]!.resolve(report('New result', 7));
+      requests[0]!.resolve(report('Late result', 99));
+    });
+    expect(screen.getByText('New result')).toBeTruthy();
+    expect(screen.queryByText('Late result')).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});

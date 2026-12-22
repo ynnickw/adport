@@ -1,3 +1,4 @@
+import { dashboardPage } from '../load';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { type DashboardTenant, requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
@@ -9,7 +10,9 @@ import { Comparison } from './comparison';
 
 export const metadata = { title: 'Weekly briefing' };
 
-export default async function Briefing({ searchParams }: { searchParams: Promise<{ change?: string; agency?: string }> }) {
+export default dashboardPage('/dashboard/briefing', metadata.title, Briefing);
+
+async function Briefing({ searchParams }: { searchParams: Promise<{ change?: string; agency?: string }> }) {
   const tenant = await requireDashboardTenant();
   const { change, agency } = await searchParams;
   if (agency !== undefined) return Portfolio({ tenant, page: Number(agency) });

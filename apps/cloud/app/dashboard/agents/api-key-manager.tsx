@@ -1,5 +1,6 @@
 'use client';
 
+import { dashboardReadSignal } from '@/lib/dashboard/read-signal';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { ToolProvider, ToolSelection } from '@adport/core/tool-catalog';
 import { PiPlus } from 'react-icons/pi';
@@ -43,7 +44,7 @@ export function ApiKeyManager({ organizationId, suggestedProviders, catalogCount
     const { signal } = controller;
     setLoadError(undefined);
     try {
-      const response = await fetch(`/api/api-keys?organization_id=${organizationId}&view=keys`, { cache: 'no-store', signal });
+      const response = await fetch(`/api/api-keys?organization_id=${organizationId}&view=keys`, { cache: 'no-store', signal: dashboardReadSignal(signal) });
       const data = await response.json() as { keys?: KeySummary[]; error?: string };
       if (!response.ok) throw new Error(data.error ?? 'Unable to load API keys.');
       if (!signal.aborted) setKeys(data.keys ?? []);

@@ -1,3 +1,4 @@
+import { dashboardPage } from '../load';
 import { DashboardPageHeader } from '@/components/ui/ui';
 import { DashboardLink } from '@/components/dashboard/dashboard-navigation';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
@@ -8,7 +9,9 @@ import { ProfileEditor } from './profile-editor';
 
 export const metadata = { title: 'Account settings' };
 
-export default async function AccountSettingsPage() {
+export default dashboardPage('/dashboard/preferences', metadata.title, AccountSettingsPage);
+
+async function AccountSettingsPage() {
   const tenant = await requireDashboardTenant();
   const enabled = await analyticsPreference(tenant.userId);
   return <main className="page settings-page">

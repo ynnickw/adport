@@ -1,5 +1,6 @@
 'use client';
 
+import { dashboardReadSignal } from '@/lib/dashboard/read-signal';
 import { PiArrowUpRight } from 'react-icons/pi';
 import { useEffect, useId, useState, type KeyboardEvent } from 'react';
 import Link from 'next/link';
@@ -64,7 +65,7 @@ export function AssistantConnect({ baseUrl, projectName, initialAgent = 'chatgpt
       if (pending || document.hidden) return;
       pending = true;
       try {
-        const response = await fetch('/api/onboarding?' + new URLSearchParams({ agent }), { signal: controller.signal, cache: 'no-store' });
+        const response = await fetch('/api/onboarding?' + new URLSearchParams({ agent }), { signal: dashboardReadSignal(controller.signal), cache: 'no-store' });
         if (!response.ok) throw new Error();
         const next = await response.json() as AssistantConnectionStatus;
         if (!controller.signal.aborted) { setStatus(next); setChecked(true); onStatusChange?.(next); setError(undefined); }

@@ -1,3 +1,4 @@
+import { dashboardPage } from '../load';
 import { PiArrowRight } from 'react-icons/pi';
 import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
 import { DashboardPageHeader } from '@/components/ui/ui';
@@ -10,7 +11,9 @@ import { DeveloperReference } from './developer-reference';
 
 export const metadata = { title: 'Developer settings' };
 
-export default async function DeveloperPage() {
+export default dashboardPage('/dashboard/developer', metadata.title, DeveloperPage);
+
+async function DeveloperPage() {
   const tenant = await requireDashboardTenant();
   if (!canAdminister(tenant)) return <main className="page">
     <DashboardPageHeader title="Developer settings" />

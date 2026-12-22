@@ -7,6 +7,9 @@ let client: ReturnType<typeof postgres> | undefined;
 export function db() {
   client ??= postgres(env().SUPABASE_DB_URL, {
     max: 10,
+    // A transaction pooler can stall when a second query is sent before
+    // the first reply. Keep parallelism across sockets, not within one.
+    max_pipeline: 1,
     idle_timeout: 20,
     connect_timeout: 10,
     queue_timeout: 10,

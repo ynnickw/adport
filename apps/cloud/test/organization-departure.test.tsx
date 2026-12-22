@@ -19,7 +19,7 @@ vi.mock('@/lib/organizations/workspaces', () => ({
 }));
 vi.mock('@/lib/organizations/member-invitations', () => ({ listPendingInvitations: async () => [] }));
 vi.mock('@/lib/billing/plans', () => ({ getOrganizationEntitlement: async () => ({ plan: { maxMembers: 5 } }) }));
-vi.mock('@/lib/billing/usage', () => ({ getOrganizationUsage: async () => ({ editingMembers: 1, viewers: 0 }) }));
+vi.mock('@/lib/billing/usage', async original => ({ ...await original<typeof import('@/lib/billing/usage')>(), getOrganizationUsage: async () => ({ editingMembers: 1, viewers: 0 }) }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { getUser: mocks.auth } }) }));
 vi.mock('@/app/dashboard/actions', () => ({ signOut: vi.fn() }));
 vi.mock('@/app/dashboard/projects/actions', () => ({

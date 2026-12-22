@@ -1,7 +1,7 @@
 import { withDashboardDeadline } from './load';
 import { Shell } from '@/components/dashboard/shell';
 import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
-import { countPendingOperations } from '@/lib/repository';
+import { pendingCount } from './overview-data';
 import { redirect } from 'next/navigation';
 import { ProjectSwitcher } from '@/components/organizations/project-switcher';
 import { ProductAnalytics } from '@/components/product-analytics/product-analytics';
@@ -20,7 +20,6 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const url = new URL(destination, 'https://adport.invalid');
   const layout = renderLayout(children, destination, url.pathname);
   // Bound the sidebar as well as the page, since either can stall navigation.
-  if (url.pathname !== '/dashboard/alerts' && url.pathname !== '/dashboard/agents') return layout;
   return withDashboardDeadline(layout, url.pathname, Object.fromEntries(url.searchParams));
 }
 
@@ -32,7 +31,7 @@ async function renderLayout(children: React.ReactNode, destination: string, path
     }
   }
   const [pendingApprovals, entitlement, usage] = await Promise.all([
-    countPendingOperations(tenant.organizationId),
+    pendingCount(tenant.organizationId),
     getDashboardEntitlement(tenant.organizationId),
     getOrganizationUsage(tenant.organizationId),
   ]);

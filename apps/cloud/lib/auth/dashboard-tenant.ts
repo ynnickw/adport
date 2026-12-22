@@ -19,6 +19,7 @@ export interface DashboardTenant {
   organizationId: string;
   organizationName: string;
   role: NonNullable<TenantPrincipal['role']>;
+  onboardingStep?: string | null;
   onboardingCompletedAt: Date | null;
   onboardingSkippedAt: Date | null;
   organizationGroupId: string;
@@ -45,13 +46,14 @@ export const requireDashboardTenant = cache(async (): Promise<DashboardTenant> =
     organizationId: string;
     role: DashboardTenant['role'];
     organizationName: string;
+    onboardingStep: string | null;
     onboardingCompletedAt: Date | null;
     onboardingSkippedAt: Date | null;
     userName: string | null;
     userAvatarUrl: string | null;
   }>>`
     select membership.organization_id, membership.role, organization.name as organization_name,
-      onboarding.completed_at as onboarding_completed_at, onboarding.skipped_at as onboarding_skipped_at,
+      onboarding.current_step as onboarding_step, onboarding.completed_at as onboarding_completed_at, onboarding.skipped_at as onboarding_skipped_at,
       profile.display_name as user_name, private.profile_avatar_url(membership.user_id) as user_avatar_url
     from private.project_memberships membership
     join public.organizations organization on organization.id = membership.organization_id
@@ -73,6 +75,7 @@ export const requireDashboardTenant = cache(async (): Promise<DashboardTenant> =
     organizationId: membership.organizationId,
     organizationName: membership.organizationName,
     role: membership.role as DashboardTenant['role'],
+    onboardingStep: membership.onboardingStep,
     onboardingCompletedAt: membership.onboardingCompletedAt,
     onboardingSkippedAt: membership.onboardingSkippedAt,
     organizationGroupId: project.organizationId,

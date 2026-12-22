@@ -1,3 +1,4 @@
+import { overviewAccounts, firstOpenFinding } from '@/app/dashboard/overview-data';
 import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -56,6 +57,12 @@ suite('verified onboarding through the real hosted MCP transport', () => {
     for (const client of clients) await admin`delete from private.mcp_oauth_clients where client_id = ${client}`;
     for (const user of users) await admin`delete from auth.users where id = ${user}`;
     await closeDbForTests(); await admin.end();
+  });
+
+  it('limits the overview summary to the requested project', async () => {
+    expect(await overviewAccounts(owner.organizationId)).toEqual({ hasInventory: true, providers: ['google'] });
+    expect(await overviewAccounts(other.organizationId)).toEqual({ hasInventory: false, providers: [] });
+    expect(await firstOpenFinding(other.organizationId)).toBeUndefined();
   });
 
   it('keeps skips separate from verified completion and rejects crafted completion', async () => {
