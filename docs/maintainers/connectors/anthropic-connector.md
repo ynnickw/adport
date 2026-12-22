@@ -9,8 +9,9 @@ native-provider acceptance. Do not list demo tools as the production connector.
 ## Directory listing
 
 - **Name:** Adport
-- **Description:** Connect your advertising accounts once, then analyze performance and safely preview or apply governed changes from Claude.
-- **MCP endpoint:** `https://app.adport.dev/mcp`
+- **Description:** Compare Google Ads and Meta Ads performance and preview campaign changes before applying them.
+- **MCP endpoint:** `https://app.adport.dev/mcp/claude`
+- **Directory scope:** Standard Google Ads and Meta Ads tools, limited by the existing grant. Keep this URL free of query parameters. The shared OAuth resource and general client endpoint remain `https://app.adport.dev/mcp`.
 - **Transport:** Streamable HTTP
 - **Authentication:** OAuth 2.1 authorization code with PKCE and dynamic client registration
 - **OAuth callback support:** Claude's remote MCP callback must be accepted by the dynamic registration flow.

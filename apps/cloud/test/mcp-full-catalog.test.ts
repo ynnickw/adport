@@ -49,7 +49,7 @@ vi.mock('@/lib/repository', () => {
   }) };
 });
 
-async function listCatalog(selection: ToolSelection, modern: boolean, inspectResources = false) {
+async function listCatalog(selection: ToolSelection, modern: boolean, inspectResources = false, path = '/mcp') {
   catalog.selection.mockResolvedValue(selection);
   oauth.client.mockResolvedValue({ redirectUris: [
     modern ? 'https://chatgpt.com/connector/oauth/test' : 'https://claude.ai/api/mcp/auth_callback',
@@ -58,7 +58,7 @@ async function listCatalog(selection: ToolSelection, modern: boolean, inspectRes
     ? { versionNegotiation: { mode: { pin: '2026-07-28' } } } : {});
   const responseSizes: number[] = [];
   try {
-    await client.connect(new StreamableHTTPClientTransport(new URL('https://app.adport.test/mcp'), {
+    await client.connect(new StreamableHTTPClientTransport(new URL(path, 'https://app.adport.test'), {
       fetch: async (url, init) => {
         const request = new Request(url, init);
         const body = request.method === 'POST' ? await request.clone().json() as { method?: string } : undefined;
@@ -77,6 +77,19 @@ async function listCatalog(selection: ToolSelection, modern: boolean, inspectRes
     return { tools: result.tools, wireBytes: responseSizes[0]!, instructions: client.getInstructions(), resourcesByUri, serverVersion: client.getServerVersion()?.version };
   } finally { await client.close(); }
 }
+
+it('keeps the plain Claude Directory URL scoped to standard Google and Meta tools', async () => {
+  const full = { profile: 'full', providers: null } as const;
+  const previous = await listCatalog(full, false, false, '/mcp?profile=standard&providers=google,meta');
+  const directory = await listCatalog(full, false, false, '/mcp/claude');
+  expect(directory.tools).toEqual(previous.tools);
+  console.info(`Claude Directory: ${directory.tools.length} tools, ${directory.wireBytes} bytes`);
+  expect(directory.wireBytes).toBeLessThan(250_000);
+  const restricted = await listCatalog({ profile: 'reporting', providers: ['meta', 'apple'] }, false, false,
+    '/mcp/claude?profile=full&providers=apple,meta,google');
+  const expected = await listCatalog({ profile: 'reporting', providers: ['meta'] }, false);
+  expect(restricted.tools).toEqual(expected.tools);
+});
 
 it('returns only platforms supported by the hosted runtime in capability discovery', async () => {
   const runtime = await createTenantRuntime({ organizationId: projectId, scopes: ['tools:read'] }, { surface: 'mcp' });
