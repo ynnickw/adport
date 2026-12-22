@@ -1,6 +1,6 @@
 {
   "name": "adport",
-  "version": "0.20.3",
+  "version": "0.21.0",
   "description": "Command-line interface for the adport paid-media control plane",
   "keywords": [
     "adport",

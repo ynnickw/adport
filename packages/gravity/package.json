@@ -1,6 +1,6 @@
 {
   "name": "@adport/provider-gravity",
-  "version": "0.20.3",
+  "version": "0.21.0",
   "description": "Gravity advertiser API provider (ads in AI assistants) for adport",
   "keywords": [
     "adport",
