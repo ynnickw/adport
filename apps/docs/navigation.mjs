@@ -8,7 +8,7 @@ export const navigation = [
   { title: 'Get started', pages: [
     page('quick-start', 'docs/quick-start.md', 'Quick start', 'Connect an ad account and an AI assistant with Adport Cloud, or install the open-source CLI and run a first report.'),
     page('connect-an-assistant', 'docs/connect-an-assistant.md', 'Connect an assistant', 'Add the Adport MCP server to ChatGPT, Claude, Claude Code, Codex, Cursor or another client, and limit it to reports.'),
-    page('approving-changes', 'docs/approving-changes.md', 'Preview and approve changes', 'How an ad change is previewed, checked against your limits, approved and recorded, and which limits apply by default.'),
+    page('approving-changes', 'docs/approving-changes.md', 'Approve changes', 'How an ad change is previewed, checked against your limits, approved and recorded, and which limits apply by default.'),
     page('projects-and-roles', 'docs/projects-and-roles.md', 'Projects and roles', 'Separate clients or brands into projects, and choose who can view reports or change ads.'),
     page('weekly-briefing', 'docs/cloud/weekly-review.md', 'Weekly briefing', 'Compare the last seven days with the seven before, review findings and check results after a change.'),
   ] },
