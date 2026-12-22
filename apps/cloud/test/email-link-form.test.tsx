@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock('@/app/login/email-link/actions', () => ({ requestEmailLink: mocks.request }));
+vi.mock('@/app/login/sso/actions', () => ({ continueWithEmail: async (_state: unknown, form: FormData) => ({ email: form.get('email') }) }));
+vi.mock('@/app/login/forgot-password/actions', () => ({ requestPasswordReset: vi.fn() }));
 vi.mock('@/app/login/actions', () => ({ signIn: vi.fn(), signUp: vi.fn(), signInWithSocialProvider: vi.fn() }));
 import { EmailLinkForm } from '@/app/login/email-link/email-link-form';
 import EmailLinkPage from '@/app/login/email-link/page';
@@ -18,9 +20,9 @@ describe('returning without a password', () => {
     const returnTo = '/auth/invite?project_id=fixture';
     const html = renderToStaticMarkup(<AuthScreen mode="signin" returnTo={returnTo} />);
     expect(html).toContain('/login/email-link?return_to=' + encodeURIComponent(returnTo));
-    expect(html).toContain('Continue with Google');
-    expect(html).toContain('Continue with GitHub');
-    expect(html).toContain('type="password"');
+
+    expect(html).not.toContain('type="password"');
+    expect(html).not.toContain('company SSO');
   });
 
   it('uses a safe return destination in the email-link page', async () => {
@@ -56,4 +58,36 @@ describe('returning without a password', () => {
     await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(2));
     expect(await screen.findByRole('status')).toBeTruthy();
   });
+});
+
+it('moves from email to password and lets users change their address before signing in', async () => {
+  render(<AuthScreen mode="signin" returnTo="/dashboard/team" />);
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'first@example.test' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  expect(await screen.findByLabelText('Password')).toBeTruthy();
+  fireEvent.click(screen.getByText('Change'));
+  const field = screen.getByLabelText('Email') as HTMLInputElement;
+  expect(field.value).toBe('first@example.test');
+  fireEvent.change(field, { target: { value: 'other@example.test' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  expect(await screen.findByText('other@example.test')).toBeTruthy();
+  mocks.request.mockResolvedValue({ sent: true });
+  fireEvent.click(screen.getByText('Email sign-in link'));
+  expect(await screen.findByText(/Check your email/)).toBeTruthy();
+  const form = mocks.request.mock.calls[0]![1];
+  expect(form.get('email')).toBe('other@example.test');
+  expect(form.get('return_to')).toBe('/dashboard/team');
+  expect(form.has('password')).toBe(false);
+});
+
+it.each(['signin', 'signup'] as const)('shows Google and Microsoft and keeps GitHub collapsed on %s', mode => {
+  const { container } = render(<AuthScreen mode={mode} returnTo="/dashboard/team" />);
+  for (const [name, provider] of [['Google', 'google'], ['Microsoft', 'azure']]) {
+    const button = screen.getByRole('button', { name: `Continue with ${name}` });
+    expect(button.closest('details')).toBeNull();
+    const form = new FormData(button.closest('form')!);
+    expect(Object.fromEntries(form)).toMatchObject({ provider, mode, return_to: '/dashboard/team' });
+  }
+  expect(container.querySelector('details:not([open]) input[value=github]')).toBeTruthy();
+  expect(container.querySelector('input[type=password]')).toBeNull();
 });

@@ -62,16 +62,18 @@ Platform sign-in is configured separately from the command line. You can leave i
 
 If another process uses port 3000, set `ADPORT_CLOUD_BASE_URL` to the real port and register the same callback in each development app. See [Set up platform sign-in](../providers/cloud-onboarding.md) for every platform.
 
-## Google and GitHub sign-in
+## Google, Microsoft and GitHub sign-in
 
-The sign-in screen supports email and password, and Google and GitHub through Supabase Auth.
+The sign-in screen supports email and password, and Google, Microsoft and GitHub through Supabase Auth.
 
-1. **Create an OAuth application** at Google or GitHub.
+1. **Create an OAuth application** at Google, Microsoft or GitHub.
 2. **Enter it** under **Supabase Dashboard → Authentication → Sign In / Providers**.
-3. **Set the callback** at Google or GitHub to the address on that page: `https://<project-ref>.supabase.co/auth/v1/callback`.
+3. **Set the callback** at Google, Microsoft or GitHub to the address on that page: `https://<project-ref>.supabase.co/auth/v1/callback`.
 4. **Allow the app's own callback** in Supabase's redirect list, for each environment: `http://localhost:3000/auth/callback` and `https://app.adport.dev/auth/callback`.
 
 The client secrets belong in Supabase Auth, not in this repository or in Vercel. Google only needs the basic identity scopes. This is not the Google Ads application.
+
+For Microsoft, register a Web app in Entra for organizational and personal Microsoft accounts. Follow the [Supabase Azure guide](https://supabase.com/docs/guides/auth/social-login/auth-azure) to include the optional `xms_edov` and `email` claims and configure the Azure provider with the common tenant. Adport requests the email scope alongside OpenID. Rotate the secret in Supabase before its Entra expiration. This sign-in option works independently of organization SAML setup.
 
 After the email is confirmed, a new user gets an organization with a default project and is its owner. A user with an invitation can join that team.
 

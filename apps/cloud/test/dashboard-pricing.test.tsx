@@ -18,6 +18,8 @@ it('switches prices and the matching plan action in place, preserving the upgrad
     actions={{ monthly: { operator: <BillingForm action={monthly} label="Choose Pro" pendingLabel="Opening…" className="pricing-action" /> }, annual: { operator: <BillingForm action={annual} label="Choose Pro" pendingLabel="Opening…" className="pricing-action" /> } }}
     notes={{ monthly: {}, annual: {} }} freeAction={<button>Switch to Free</button>} />);
   const pro = within(screen.getByRole('article', { name: 'Pro plan' }));
+  expect(pro.queryByText('SAML single sign-on')).toBeNull();
+  expect(within(screen.getByRole('article', { name: 'Business plan' })).getByText('SAML single sign-on')).toBeTruthy();
   expect(pro.getByText('€19')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Yearly Save 2 months' }));
   expect(pro.getByText('€15.83')).toBeTruthy();

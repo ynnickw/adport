@@ -6,6 +6,7 @@ import { getMcpOAuthClient } from '@/lib/mcp/oauth-repository';
 import { sessionPrincipal } from '@/lib/auth/principal';
 import { validateAuthorizationRequest } from '@/lib/mcp/oauth';
 import { createClient } from '@/lib/supabase/server';
+import { verifiedUser } from '@/lib/auth/saml';
 import { listProjectAccess } from '@/lib/organizations/workspaces';
 import { connectedCatalogProviders } from '@/lib/assistants/tool-catalog';
 
@@ -35,7 +36,7 @@ export default async function AuthorizePage({ searchParams }: {
   }
 
   const supabase = await createClient();
-  const { data } = await supabase.auth.getUser();
+  const { data } = await verifiedUser(supabase);
   if (!data.user) redirect(`/login?return_to=${encodeURIComponent(`/oauth/authorize?${params.toString()}`)}`);
   const projects = await listProjectAccess(data.user.id);
   if (!projects.length) {

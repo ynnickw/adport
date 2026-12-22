@@ -1,9 +1,17 @@
-import { Input } from '@/components/ui/controls';
+'use client';
+
+import { useActionState, useState } from 'react';
 import Link from 'next/link';
+import { PiArrowRight, PiCaretDown } from 'react-icons/pi';
+import { Input } from '@/components/ui/controls';
 import { signIn, signInWithSocialProvider, signUp } from '@/app/login/actions';
+import { continueWithEmail } from '@/app/login/sso/actions';
+import { requestEmailLink } from '@/app/login/email-link/actions';
+import { requestPasswordReset } from '@/app/login/forgot-password/actions';
 import { BrandLockup } from '@/components/connections/logos';
-import { AuthFrame } from '@/components/ui/ui';
 import { PendingButton } from '@/components/ui/pending-button';
+import { MicrosoftIcon } from './microsoft-icon';
+import { GoogleIcon } from './google-icon';
 
 export interface AuthScreenProps {
   mode: 'signin' | 'signup';
@@ -12,81 +20,95 @@ export interface AuthScreenProps {
   returnTo?: string;
 }
 
-export function AuthScreen({ mode, error, message, returnTo }: AuthScreenProps) {
-  const signup = mode === 'signup';
-  return (
-    <AuthFrame label={signup ? 'create account' : 'sign in'}>
-      <BrandLockup size="large" />
-      <h1>{signup ? 'Create your Adport account.' : 'Sign in to Adport.'}</h1>
-      {error ? <div className="error-callout" role="alert">{error}</div> : null}
-      {message ? <div className="callout" role="status">{message}</div> : null}
-      <div className="social-auth" aria-label="Social sign in">
-        <form action={signInWithSocialProvider}>
-          <input type="hidden" name="provider" value="google" />
-          <input type="hidden" name="mode" value={mode} />
-          {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
-          <PendingButton className="social-auth-button" pendingLabel="Opening Google…">
-            <GoogleIcon />
-            Continue with Google
-          </PendingButton>
-        </form>
-        <form action={signInWithSocialProvider}>
-          <input type="hidden" name="provider" value="github" />
-          <input type="hidden" name="mode" value={mode} />
-          {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
-          <PendingButton className="social-auth-button" pendingLabel="Opening GitHub…">
-            <GitHubIcon />
-            Continue with GitHub
-          </PendingButton>
-        </form>
-      </div>
-      <div className="auth-divider"><span>or continue with email</span></div>
-      <form className="form" action={signup ? signUp : signIn}>
-        {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
-        {signup ? (
-          <label className="field">
-            <span>Name</span>
-            <Input name="display_name" autoComplete="name" placeholder="How your team sees you" />
-          </label>
-        ) : null}
-        <label className="field">
-          <span>Email</span>
-          <Input name="email" type="email" autoComplete="email" required placeholder="you@company.com" />
-        </label>
-        <label className="field">
-          <span>Password</span>
-          <Input name="password" type="password" minLength={12} autoComplete={signup ? 'new-password' : 'current-password'} required placeholder={signup ? 'At least 12 characters' : undefined} />
-        </label>
-        <PendingButton className="button full" pendingLabel={signup ? 'Creating account…' : 'Signing in…'}>{signup ? 'Create account' : 'Sign in'}</PendingButton>
-      </form>
-      {!signup ? <div className="auth-switch auth-alternatives">
-        <Link href={'/login/email-link' + (returnTo ? '?return_to=' + encodeURIComponent(returnTo) : '')}>Use email link</Link>
-        <Link href={'/login/forgot-password' + (returnTo ? '?return_to=' + encodeURIComponent(returnTo) : '')}>Forgot password?</Link>
-      </div> : null}
-      <p className="auth-switch">
-        {signup
-          ? <>Already have an account? <Link href={returnTo ? `/login?return_to=${encodeURIComponent(returnTo)}` : '/'}>Sign in</Link></>
-          : <>New to Adport? <Link href={returnTo ? `/login?mode=signup&return_to=${encodeURIComponent(returnTo)}` : '/?mode=signup'}>Create an account</Link></>}
-      </p>
-      <div className="auth-foot">
-        <a href="https://adport.dev">adport<span className="wordmark-dot">.</span></a>
-        <a href="https://adport.dev/privacy">privacy</a>
-        <a href="https://adport.dev/terms">terms</a>
-        <a href="/source">source</a>
-      </div>
-    </AuthFrame>
-  );
+export function AuthScreen(props: AuthScreenProps) {
+  const [attempt, reset] = useState(0);
+  const [address, setAddress] = useState('');
+  return <main className="auth-page login-page">
+    <div className="login-wrap">
+      <a className="login-brand" href="https://adport.dev"><BrandLockup size="large" /></a>
+      <LoginSteps key={props.mode + attempt} {...props} address={address} setAddress={setAddress} back={() => reset(n => n + 1)} />
+      <footer><a href="https://adport.dev/privacy">Privacy</a><a href="https://adport.dev/terms">Terms</a><a href="/source">Source</a></footer>
+    </div>
+  </main>;
 }
 
-function GoogleIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path fill="#4285F4" d="M21.6 12.23c0-.71-.06-1.4-.18-2.07H12v3.92h5.38a4.6 4.6 0 0 1-2 3.02v2.54h3.24c1.9-1.75 2.98-4.32 2.98-7.41Z" />
-      <path fill="#34A853" d="M12 22c2.7 0 4.98-.9 6.63-2.36l-3.24-2.54c-.9.6-2.05.96-3.39.96-2.61 0-4.82-1.76-5.61-4.13H3.04v2.62A10 10 0 0 0 12 22Z" />
-      <path fill="#FBBC05" d="M6.39 13.93A6 6 0 0 1 6.08 12c0-.67.11-1.32.31-1.93V7.45H3.04A10 10 0 0 0 2 12c0 1.61.38 3.14 1.04 4.55l3.35-2.62Z" />
-      <path fill="#EA4335" d="M12 5.94c1.47 0 2.79.5 3.82 1.49l2.88-2.88A9.65 9.65 0 0 0 12 2a10 10 0 0 0-8.96 5.45l3.35 2.62C7.18 7.7 9.39 5.94 12 5.94Z" />
-    </svg>
-  );
+function LoginSteps({ mode, error, message, returnTo, address, setAddress, back }: AuthScreenProps & { address: string; setAddress: (value: string) => void; back: () => void }) {
+  const signup = mode === 'signup';
+  const [step, next] = useActionState(continueWithEmail, {});
+  const [manual, setManual] = useState(false);
+  const email = step.email;
+  const destination = <input type="hidden" name="return_to" value={returnTo ?? '/dashboard'} />;
+  function socialButton(provider: 'google' | 'azure' | 'github') {
+    const [icon, name] = {
+      google: [<GoogleIcon key="google" />, 'Google'],
+      azure: [<MicrosoftIcon key="azure" />, 'Microsoft'],
+      github: [<GitHubIcon key="github" />, 'GitHub'],
+    }[provider];
+    return <form action={signInWithSocialProvider}>
+      {destination}
+      <input type="hidden" name="mode" value={mode} />
+      <input type="hidden" name="provider" value={provider} />
+      <PendingButton className="social-auth-button" aria-label={`Continue with ${name}`} pendingLabel="Opening…">
+        {icon}{provider === 'github' ? 'Continue with GitHub' : name}
+      </PendingButton>
+    </form>;
+  }
+  const link = (path: string) => path + (returnTo ? (path.includes('?') ? '&' : '?') + 'return_to=' + encodeURIComponent(returnTo) : '');
+  const title = signup ? 'Create your account' : 'Sign in';
+  return <section className="auth-card login-panel" aria-label={title}>
+    {email || manual ? <Credentials email={email} signup={signup} returnTo={returnTo} back={back} /> : <>
+      <h1>{title}</h1>
+      {(step.error || error) && <p className="error-callout" role="alert">{step.error || error}</p>}
+      {message && <p className="callout" role="status">{message}</p>}
+      <div className="social-auth">
+        {socialButton('google')}
+        {socialButton('azure')}
+      </div>
+      <div className="auth-divider"><span>or</span></div>
+      <form className="login-fields" action={next}>
+        {destination}
+        <Input name="email" aria-label="Email" placeholder="Email address" type="email" autoComplete="username" required maxLength={254} value={address} onChange={e => setAddress(e.target.value)} />
+        <PendingButton className="button full" pendingLabel="Continuing…">Continue <PiArrowRight aria-hidden /></PendingButton>
+      </form>
+      <details className="login-more">
+        <summary>{signup ? 'More options' : 'Other sign-in options'} <PiCaretDown aria-hidden /></summary>
+        {socialButton('github')}
+        {!signup && <div className="login-links"><button type="button" onClick={() => setManual(true)}>Use password</button><Link href={link('/login/email-link')}>Email sign-in link</Link></div>}
+      </details>
+      <p className="login-switch">{signup ? 'Already have an account?' : 'New to Adport?'} <Link href={link(signup ? '/login' : '/login?mode=signup')}>{signup ? 'Sign in' : 'Create account'}</Link></p>
+    </>}
+  </section>;
+}
+
+function Credentials({ email, signup, returnTo, back }: { email?: string; signup: boolean; returnTo?: string; back: () => void }) {
+  const [state, login] = useActionState(signIn, {});
+  const [delivery, send, sending] = useActionState<{ sent?: string; error?: string }, FormData>(async (_, form) => {
+    const reset = form.get('method') === 'reset';
+    const result = await (reset ? requestPasswordReset : requestEmailLink)({}, form);
+    return result.sent ? { sent: reset ? 'password reset' : 'sign-in' } : { error: result.error };
+  }, {});
+  const destination = <input type="hidden" name="return_to" value={returnTo ?? '/dashboard'} />;
+  return <>
+    <h1>{delivery.sent ? 'Check your email' : signup ? 'Create your account' : email ? 'Enter your password' : 'Sign in'}</h1>
+    {email && <div className="login-identity"><span>{email}</span><button type="button" onClick={back}>Change</button></div>}
+    {delivery.sent ? <p role="status" className="callout">If this address has an account, you’ll receive a {delivery.sent} link shortly.</p> : <>
+      <form action={signup ? signUp : login} className="login-fields">
+        {destination}
+        {email ? <input hidden readOnly name="email" autoComplete="username" value={email} /> : <Input name="email" aria-label="Email" autoComplete="username" placeholder="Email address" type="email" required />}
+        {signup && <Input aria-label="Name" name="display_name" autoComplete="name" placeholder="Name (optional)" />}
+        <Input autoFocus={!!email && !signup} aria-label="Password" name="password" type="password" minLength={12} required autoComplete={signup ? 'new-password' : 'current-password'} placeholder={signup ? 'Password (12+ characters)' : 'Password'} />
+        {state.error && <p className="error-callout" role="alert">{state.error}</p>}
+        <PendingButton className="button full" pendingLabel={signup ? 'Creating account…' : 'Signing in…'}>{signup ? 'Create account' : 'Sign in'}</PendingButton>
+      </form>
+      {email && !signup && <form className="login-links" action={send}>
+        {destination}<input type="hidden" name="email" value={email} />
+        <button disabled={sending} name="method" value="link">Email sign-in link</button>
+        <button disabled={sending} name="method" value="reset">Forgot password?</button>
+      </form>}
+      {delivery.error && <p role="alert" className="error-callout">{delivery.error}</p>}
+    </>}
+    {(!email || delivery.sent) && <button className="login-back" type="button" onClick={back}>Back to sign in</button>}
+  </>;
 }
 
 function GitHubIcon() {

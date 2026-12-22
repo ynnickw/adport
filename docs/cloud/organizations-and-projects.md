@@ -153,3 +153,7 @@ Uploads are decoded and stored as PNG with transparency and without metadata. Th
 Changes are in the audit log. Replacing or removing a logo deletes the old file. Deleting a project deletes its logo and, for the default project, the organization's logo.
 
 <!-- /accordion -->
+
+## Company sign-in
+
+Business and Enterprise include [SAML single sign-on](saml.md) with assisted setup.

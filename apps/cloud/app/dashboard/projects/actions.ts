@@ -6,6 +6,7 @@ import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
+import { verifiedUser } from '@/lib/auth/saml';
 import { PROJECT_COOKIE } from '@/lib/auth/principal';
 import { resolveMembership, enforceRateLimit } from '@/lib/repository';
 import { changeDefaultProject, createOrganization, createProject, updateProject, renameCompany, saveOrganizationMember, removeCompanyMember, leaveCompany } from '@/lib/organizations/workspaces';
@@ -20,7 +21,7 @@ const uuid = z.string().uuid();
 const name = z.string().trim().min(1).max(120);
 
 async function userId(): Promise<string> {
-  const { data, error } = await (await createClient()).auth.getUser();
+  const { data, error } = await verifiedUser(await createClient());
   if (error || !data.user) throw new HttpError('Sign in to continue.', 401);
   return data.user.id;
 }

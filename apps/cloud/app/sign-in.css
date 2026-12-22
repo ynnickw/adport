@@ -1,0 +1,61 @@
+.login-page { min-height: 100svh; padding: 2rem 1rem; }
+.login-wrap { width: min(100%, 25rem); text-align: center; }
+.login-brand { display: inline-flex; margin: 0 auto 1.65rem; }
+.login-brand .domain-wordmark { font-size: 1.85rem; }
+.login-panel { width: 100%; padding: 2rem; box-shadow: 0 8px 32px #29292508, var(--panel-shadow); border-color: var(--panel-line); }
+.login-panel h1 { margin: 0 0 1.5rem; font-size: 1.65rem; font-weight: 760; line-height: 1.2; letter-spacing: -.035em; }
+.login-panel :is(.error-callout,.callout) { margin: 0 0 1rem; font-size: .9rem; line-height: 1.45; text-align: left; }
+.login-fields { display: grid; gap: .8rem; }
+.login-fields .control-input, .login-fields .button { width: 100%; min-height: 3rem; border-radius: .75rem; font-size: 1rem; }
+.login-fields .button-face-idle { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; }
+.login-panel :is(button:not(.control-button),summary) { border: 0; background: none; cursor: pointer; padding: 0; font: inherit; color: inherit; }
+.login-more { margin-top: 1.15rem; color: var(--muted); font: 600 .875rem/1.6 var(--font-sans); }
+.login-more summary { display: inline-flex; align-items: center; gap: .4rem; list-style: none; }
+.login-more summary::-webkit-details-marker { display: none; }
+.login-more[open] summary svg { transform: rotate(180deg); }
+.login-panel .social-auth-button { min-height: 3rem; font-size: .97rem; border-radius: .75rem; }
+.login-panel .social-auth-button svg { width: 1.15rem; height: 1.15rem; }
+.login-panel .auth-divider { margin: .85rem 0; font-weight: 500; }
+.login-more > form { margin-top: 1rem; }
+.login-panel .social-auth { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.login-panel .social-auth .social-auth-button { padding-inline: .35rem; }
+.login-panel .social-auth-button .button-face-idle { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; }
+.login-switch { margin: 1.55rem 0 0; padding-top: 1.3rem; border-top: 1px solid var(--line-soft); color: var(--muted); font-size: .9rem; }
+.login-switch a, .login-identity button { color: var(--ink); font-weight: 720; }
+.login-wrap footer { display: flex; justify-content: center; gap: 1.4rem; margin-top: 1.55rem; font-size: .8125rem; color: var(--faint); }
+.login-wrap :is(a,summary,button:not(.control-button)):hover { color: var(--signal-ink); }
+.login-identity, .login-links { display: flex; align-items: center; justify-content: space-between; gap: .75rem; font-size: .875rem; }
+.login-identity { margin-bottom: 1rem; text-align: left; color: var(--ink-soft); }
+.login-identity span, .saml-domain strong { overflow-wrap: anywhere; }
+.login-panel .login-identity button { color: var(--signal-ink); font-weight: 650; }
+.login-panel .login-back, .login-links { margin-top: 1.1rem; font: 600 .875rem/1.5 var(--font-sans); color: var(--muted); flex-wrap: wrap; }
+.saml-summary, .saml-domain, .saml-title, .saml-actions, .saml-domain span { display: flex; align-items: center; gap: .75rem; }
+.saml-summary { gap: 1rem; }
+.saml-summary > button { margin-left: auto; flex: none; }
+.saml-shield { display: grid; place-items: center; flex: none; width: 2.9rem; height: 2.9rem; background: var(--signal-wash); color: var(--signal-ink); border-radius: .85rem; font-size: 1.55rem; }
+.saml-title { flex-wrap: wrap; gap: .55rem; }
+.saml-title h2 { margin: 0; }
+.saml-summary .settings-note { margin: .25rem 0 0; }
+.saml-domain { justify-content: space-between; padding-top: .95rem; margin-top: 1rem; border-top: 1px solid var(--line-soft); font-size: .9rem; }
+.saml-domain span { color: var(--success); gap: .35rem; font-weight: 650; }
+.app-dialog.saml-dialog { border-radius: 1.1rem; width: min(29rem, calc(100vw - 2rem)); }
+.saml-dialog .dialog-heading { margin-bottom: .8rem; }
+.saml-steps, .saml-picker, .saml-value { display: grid; gap: 1.1rem; min-width: 0; grid-template-columns: minmax(0,1fr); }
+.saml-steps p { font-size: .9375rem; line-height: 1.5; margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.saml-picker { gap: .6rem; }
+.saml-picker .control-button { display: flex; align-items: center; gap: .9rem; min-height: 3.7rem; text-align: left; background: var(--paper); border: 1px solid var(--line); padding: .8rem 1rem; border-radius: .8rem; font: 670 .97rem var(--font-sans); color: var(--ink); cursor: pointer; }
+.saml-picker .control-button:hover { border-color: var(--signal); background: var(--signal-wash); }
+.saml-picker button > span { display: grid; place-items: center; width: 1.6rem; }
+.saml-picker span svg { height: 1.32rem; width: 1.32rem; }
+.saml-picker button > svg { margin-left: auto; color: var(--faint); }
+.saml-value { gap: .4rem; font: 650 .875rem var(--font-sans); }
+.saml-value > div { display: flex; align-items: center; gap: .6rem; justify-content: space-between; padding: .5rem .65rem; border-radius: .55rem; background: var(--dashboard-canvas); }
+.saml-value code { color: var(--ink-soft); font: 500 .78rem/1.5 var(--font-mono); overflow-wrap: anywhere; user-select: all; }
+.saml-value [role=status]:empty { display: none; }
+.saml-actions { justify-content: space-between; }
+@media(max-width:600px) {
+  .login-panel { padding: 1.65rem 1.25rem; }
+  .saml-summary { display: grid; grid-template-columns: auto 1fr; align-items: start; gap: .9rem .7rem; }
+  .saml-summary > button { grid-column: 1/-1; width: 100%; }
+  .saml-shield { width: 2.3rem; height: 2.3rem; font-size: 1.35rem; }
+}

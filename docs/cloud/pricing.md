@@ -63,3 +63,7 @@ Local validation uses isolated Supabase, Stripe test-mode prices and Stripe CLI 
 ## Managed annual Enterprise agreements
 
 Follow the [managed billing runbook](annual-billing.md). Contract-specific prices are bound to one organization and customer in the private database. They are excluded from public checkout and portal changes. Unmanaged Enterprise installations retain their existing allowances.
+
+## Company sign-in
+
+Business and Enterprise include [SAML single sign-on](saml.md) with assisted setup.

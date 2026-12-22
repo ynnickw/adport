@@ -35,6 +35,7 @@ export interface PlanDefinition {
   maxScheduledReports: number | null;
   writeAccess: boolean;
   clientWorkspaces: boolean;
+  samlSso: boolean;
 }
 
 // Public marketing pages are generated from this same catalog.

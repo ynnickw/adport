@@ -3,6 +3,7 @@ import { findInviteProfiles } from '@/lib/organizations/member-profiles.server';
 import { enforceRateLimit } from '@/lib/repository';
 import { apiError, HttpError, noStoreJson } from '@/lib/http';
 import { createClient } from '@/lib/supabase/server';
+import { verifiedUser } from '@/lib/auth/saml';
 
 const searchSchema = z.object({
   scope: z.enum(['organization', 'project']),
@@ -12,7 +13,7 @@ const searchSchema = z.object({
 
 export async function POST(request: Request) {
   try {
-    const { data, error } = await (await createClient()).auth.getUser();
+    const { data, error } = await verifiedUser(await createClient());
     if (error || !data.user) throw new HttpError('Sign in to search profiles.', 401);
     const input = searchSchema.safeParse(await request.json().catch(() => null));
     if (!input.success) throw new HttpError('Enter a name or email address to search.', 400);
