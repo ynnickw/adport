@@ -200,7 +200,7 @@ export function MonitoringManager({ projectId, userId, userEmail, canEdit, alert
     {alertForm ? <AlertDialog key={typeof alertForm === 'string' ? alertForm : alertForm.id}
       alert={typeof alertForm === 'string' ? undefined : alertForm} preset={typeof alertForm === 'string' && alertForm !== 'new' ? alertForm : undefined}
       {...{ projectId, accounts, members, userEmail, mutate }} onClose={() => setAlertForm(undefined)} /> : null}
-    {reportForm ? <ReportDialog key={reportForm === 'new' ? 'new' : reportForm.id} schedule={reportForm === 'new' ? undefined : reportForm} {...{ accounts, members, userEmail, mutate }} onClose={() => setReportForm(undefined)} /> : null}
+    {reportForm ? <ReportDialog key={reportForm === 'new' ? 'new' : reportForm.id} schedule={reportForm === 'new' ? undefined : reportForm} {...{ projectId, accounts, members, userEmail, mutate }} onClose={() => setReportForm(undefined)} /> : null}
     <PlanLimitModal limit={planLimit} onClose={() => setPlanLimit(undefined)} />
   </>;
 }

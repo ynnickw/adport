@@ -184,3 +184,48 @@ it('keeps the existing alert ID and offers manual copying if clipboard permissio
   expect(field.value).toContain('Europe/Berlin');
   expect(fetchMock).not.toHaveBeenCalled();
 });
+
+it('copies the same monthly report draft that the form submits, with explicit all-account scope', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  render(<MonitoringManager {...props} />);
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  click('New report');
+  fireEvent.click(screen.getByRole('radio', { name: 'Monthly' }));
+  fireEvent.change(screen.getByLabelText('Time zone'), { target: { value: 'Europe/Berlin' } });
+  fireEvent.click(screen.getByText('Send to'));
+  fireEvent.click(screen.getByLabelText('team@example.test'));
+  click('Set up with AI');
+  click('Copy setup prompt');
+  await screen.findByText('Copied!');
+  const prompt: string = writeText.mock.calls[0]![0];
+  expect(prompt).toContain('Preview scheduled_report_save without pending_operation_id');
+  expect(prompt).toContain('Wait for my explicit approval');
+  expect(prompt).toContain('verify with scheduled_reports_list');
+  expect(prompt).toContain('Include all enabled ad accounts');
+  expect(prompt).not.toContain('"weekday"');
+  expect(fetchMock).not.toHaveBeenCalled();
+  click('Back to report');
+  click('Create report');
+  await waitFor(() => expect(refresh).toHaveBeenCalled());
+  expect(body().report).toMatchObject({ provider: null, ad_account_id: null, frequency: 'monthly', day_of_month: 1, recipients: props.members });
+  expect(prompt).toContain(JSON.stringify(body().report, null, 2));
+});
+
+it('targets the existing paused report and asks for missing details instead of guessing', () => {
+  render(<MonitoringManager {...props} schedules={[{ ...schedule, provider: 'google', ad_account_id: '111', enabled: false }]}
+    linked={{ kind: 'report', id: schedule.id }} />);
+  fireEvent.change(screen.getByLabelText('Time zone'), { target: { value: 'Unknown' } });
+  fireEvent.click(screen.getByText('Send to'));
+  fireEvent.click(screen.getByLabelText('me@example.test'));
+  fireEvent.click(screen.getByRole('button', { name: 'Set up with AI' }));
+  const prompt = (screen.getByLabelText('Setup prompt') as HTMLTextAreaElement).value;
+  expect(prompt).toContain('update this existing scheduled report by ID');
+  expect(prompt).toContain('Ask me for the delivery time zone, recipient emails');
+  expect(prompt).not.toContain('Unknown');
+  expect(prompt).toContain('"schedule_id": "s1"');
+  expect(prompt).toContain('"ad_account_id": "111"');
+  expect(prompt).toContain('"weekday": 1');
+  expect(screen.getByText(/stay paused/)).toBeTruthy();
+  expect(fetchMock).not.toHaveBeenCalled();
+});

@@ -62,9 +62,11 @@ Owners, admins and editors can create, change, pause and delete alerts and repor
 
 ## Use an assistant
 
-Open **New alert** or edit an existing alert, then select **Set up with AI**. You can leave the threshold blank and ask your assistant to help you choose one. **View setup prompt** shows exactly what you’ll share, including the account ID and selected recipient emails.
+Choose **New alert** or **New report**, or open an existing item. Select **Set up with AI**. You can leave an alert threshold blank and ask your assistant to help choose one.
 
-Choose **Copy setup prompt** and paste it into an assistant connected to Adport through MCP with write access. Copying leaves your draft unsaved. Check the project, rule and recipients in the preview before confirming. When editing, the prompt includes the alert ID so your assistant can update the same rule.
+**View setup prompt** shows the draft, including the project, account selection and recipient emails. For a scheduled report, check the frequency, delivery time and time zone. A report covering all enabled accounts requires a connection with access to all platforms in the project.
+
+Choose **Copy setup prompt** and paste it into an assistant connected to Adport through MCP with write access. Copying leaves your draft unsaved. Review the preview before confirming. When editing, the prompt includes the alert or schedule ID so your assistant can update the same item.
 
 | Tool | Use |
 | --- | --- |

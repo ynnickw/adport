@@ -306,6 +306,16 @@ describeDatabase('alerts and scheduled reports', () => {
     await expect(service.previewWrite(op, null)).rejects.toSatisfy((error: AdportError) => error.code === 'PLAN_LIMIT' && error.message.includes('/dashboard/billing?'));
   });
 
+  it('requires an unrestricted MCP connection for reports covering all enabled accounts', async () => {
+    const service = new ProjectMonitoring(owner());
+    const payload = { frequency: 'weekly', weekday: 1, provider: null, ad_account_id: null, time_zone: 'Europe/Berlin', recipients: [emails[0]!] };
+    const op = { tool: 'scheduled_report_save', provider: 'monitoring', accountId: project, kind: 'update' as const, payload };
+    await expect(service.previewWrite(op, ['google'])).rejects.toThrow('limited to some platforms');
+    await expect(service.applyWrite(op, ['google'])).rejects.toThrow('limited to some platforms');
+    expect((await service.listSchedules(null)).schedules).toEqual([]);
+    expect((await service.previewWrite(op, null)).changes).toContain('Every enabled ad account in this project.');
+  });
+
   it('unsubscribes one person with a signed link and pauses an alert nobody receives', async () => {
     const { id } = await newAlert({ recipients: [emails[0]!, emails[2]!] });
     const link = new URL(unsubscribeUrl('alert', id, users[2]!));
