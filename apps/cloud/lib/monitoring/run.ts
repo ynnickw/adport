@@ -6,7 +6,7 @@ import { getOrganizationEntitlement } from '../billing/plans';
 import { canonicalAccountId } from '../connections/account-scope';
 import { describeProviderError } from '../connections/provider-errors';
 import { compareAccounts } from '../dashboard/comparison';
-import { customerEmailReady } from '../email/send';
+import { emailReady } from '../email/send';
 import { createTenantRuntime } from '../runtime/runtime';
 import { manageUrl, unsubscribeUrl } from './links';
 import { alertMessage, failingMessage, reportMessage, type ReportAccountResult } from './messages';
@@ -117,7 +117,7 @@ async function projectContext(id: string): Promise<ProjectContext> {
   const [accounts, members, [project]] = await Promise.all([
     availableAccounts(id), projectMembers(id), db()<Array<{ name: string }>>`select name from public.organizations where id = ${id}`,
   ]);
-  return { id, name: project?.name ?? 'your project', accounts, memberIds: new Set(members.map(member => member.userId)), emailReady: customerEmailReady() };
+  return { id, name: project?.name ?? 'your project', accounts, memberIds: new Set(members.map(member => member.userId)), emailReady: emailReady() };
 }
 
 /** Store the outcome, the incident change and its emails in one transaction, so a crash can neither lose nor repeat a notice. */

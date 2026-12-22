@@ -2,14 +2,14 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import type postgres from 'postgres';
 import { db } from '@/lib/db';
-import { customerEmailReady, sendCustomerEmail } from '../email/send';
+import { emailReady, sendEmail } from '../email/send';
 import type { MonitoringMessage } from './messages';
 
 const MAX_ATTEMPTS = 5;
-/** Resend remembers an idempotency key for 24 hours. Give up before a retry could deliver twice. */
+/** An alert or report from yesterday is stale. The next check or report replaces it. */
 const EXPIRY_HOURS = 23;
-/** Resend allows two requests a second by default. */
-const PACE_MS = 550;
+/** Stay well below the SES sending rate, which other apps in the same AWS account share. */
+const PACE_MS = 200;
 
 interface EmailAccount { provider: string; accountId: string }
 
@@ -56,8 +56,8 @@ async function claimEmail(token: string): Promise<ClaimedEmail | undefined> {
   return row;
 }
 
-async function finish(id: string, token: string, status: 'sent' | 'failed' | 'skipped', detail: string | null, resendId: string | null = null): Promise<void> {
-  await db()`update private.monitoring_emails set status = ${status}, detail = ${detail}, message = null, resend_email_id = ${resendId},
+async function finish(id: string, token: string, status: 'sent' | 'failed' | 'skipped', detail: string | null, messageId: string | null = null): Promise<void> {
+  await db()`update private.monitoring_emails set status = ${status}, detail = ${detail}, message = null, provider_message_id = ${messageId},
     sent_at = case when ${status} = 'sent' then now() end, claim_token = null, claimed_until = null
     where id = ${id} and claim_token = ${token}`;
 }
@@ -66,17 +66,17 @@ export interface OutboxResult { sent: number; skipped: number; failed: number; r
 
 export async function sendDueEmails(deadline: number): Promise<OutboxResult> {
   const result: OutboxResult = { sent: 0, skipped: 0, failed: 0, retrying: 0 };
-  if (!customerEmailReady()) return result;
+  if (!emailReady()) return result;
   while (Date.now() < deadline) {
     const token = randomUUID(), email = await claimEmail(token);
     if (!email) break;
     if (!email.message || !email.email) { await finish(email.id, token, 'skipped', 'The recipient no longer has access, or the item was turned off.'); result.skipped++; continue; }
     if (email.expired) { await finish(email.id, token, 'failed', 'Not delivered within 23 hours.'); result.failed++; continue; }
-    const outcome = await sendCustomerEmail({ to: email.email, idempotencyKey: email.id, ...email.message });
+    const outcome = await sendEmail({ to: email.email, ...email.message });
     if (outcome.status === 'sent') { await finish(email.id, token, 'sent', null, outcome.id); result.sent++; }
     else if (outcome.status === 'rejected' || email.attempts >= MAX_ATTEMPTS) { await finish(email.id, token, 'failed', outcome.detail); result.failed++; }
     else {
-      const wait = Math.max(outcome.retryAfterMs ?? 0, 30 * 60_000 * email.attempts);
+      const wait = 30 * 60_000 * email.attempts;
       await db()`update private.monitoring_emails set detail = ${outcome.detail}, next_attempt_at = ${new Date(Date.now() + wait)}, claim_token = null, claimed_until = null
         where id = ${email.id} and claim_token = ${token}`;
       result.retrying++;
@@ -89,5 +89,6 @@ export async function sendDueEmails(deadline: number): Promise<OutboxResult> {
 /** Delivery records are only needed for deduplication and support. */
 export async function pruneMonitoring(): Promise<void> {
   await db()`delete from private.monitoring_emails where created_at < now() - interval '90 days'`;
+  await db()`delete from private.email_notices where created_at < now() - interval '7 days'`;
   await db()`delete from private.alert_incidents where resolved_at < now() - interval '400 days'`;
 }

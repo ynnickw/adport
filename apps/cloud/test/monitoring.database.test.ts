@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { SESv2Client, SESv2ServiceException, type SendEmailCommandInput } from '@aws-sdk/client-sesv2';
 import { createClient } from '@supabase/supabase-js';
 import { AdportError, type NormalizedQuery, type Report } from '@adport/core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,6 +12,7 @@ vi.mock('@/lib/runtime/runtime', () => ({ createTenantRuntime: async (principal:
 } }));
 
 import { closeDbForTests, db } from '@/lib/db';
+import { sendNoticeOnce } from '@/lib/email/send';
 import { resetEnvForTests } from '@/lib/env';
 import { readUnsubscribe, unsubscribeUrl } from '@/lib/monitoring/links';
 import { sendDueEmails } from '@/lib/monitoring/outbox';
@@ -26,9 +28,8 @@ describeDatabase('alerts and scheduled reports', () => {
   const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
   const users: string[] = [], emails: string[] = [];
   let company = '', project = '', other = '';
-  let sent: Array<{ to: string[]; subject: string; text: string; key: string; headers: Record<string, string> }> = [];
+  let sent: Array<{ to: string[]; subject: string; text: string; headers: string[] }> = [];
   let mailStatus = 200;
-  const realFetch = globalThis.fetch;
   const owner = (organizationId = project) => ({ organizationId, userId: users[0]!, role: 'owner' as const, scopes: ['tools:read', 'tools:write'] });
   const row = (metrics: Report['rows'][number]['metrics'], query: { provider: string; accountIds?: string[]; level: string }, id = 'c1'): Report['rows'][number] =>
     ({ provider: query.provider, accountId: query.accountIds![0]!, currency: 'EUR', entity: { level: query.level as 'campaign', id, name: `Campaign ${id}` }, metrics });
@@ -40,14 +41,14 @@ describeDatabase('alerts and scheduled reports', () => {
   const check = async (id: string) => { await due(id); return runMonitoring(20_000); };
 
   beforeAll(async () => {
-    process.env.RESEND_API_KEY = 're_local_fixture'; process.env.EMAIL_FROM = 'Adport <notifications@mail.example.test>';
+    Object.assign(process.env, { SES_REGION: 'us-east-1', SES_ACCESS_KEY_ID: 'local-fixture-key-id', SES_SECRET_ACCESS_KEY: 'local-fixture-secret' }); process.env.EMAIL_FROM = 'Adport <notifications@mail.example.test>';
     resetEnvForTests();
     // Fail closed: nothing in this suite may reach the real email service.
-    vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
-      if (String(input) !== 'https://api.resend.com/emails') return realFetch(input, init);
-      const body = JSON.parse(String(init!.body));
-      sent.push({ ...body, key: new Headers(init!.headers).get('idempotency-key') });
-      return Response.json(mailStatus === 200 ? { id: randomUUID() } : {}, { status: mailStatus });
+    vi.spyOn(SESv2Client.prototype, 'send').mockImplementation(async (command: { input: unknown }) => {
+      const { Destination, Content } = command.input as SendEmailCommandInput, simple = Content!.Simple!;
+      sent.push({ to: Destination!.ToAddresses!, subject: simple.Subject!.Data!, text: simple.Body!.Text!.Data!, headers: (simple.Headers ?? []).map(header => header.Name!) });
+      if (mailStatus !== 200) throw new SESv2ServiceException({ name: mailStatus === 429 ? 'TooManyRequestsException' : 'InternalFailure', $fault: 'server', $metadata: { httpStatusCode: mailStatus } });
+      return { MessageId: randomUUID() };
     });
     for (let index = 0; index < 4; index++) {
       const email = `monitoring-${randomUUID()}@example.test`;
@@ -78,7 +79,7 @@ describeDatabase('alerts and scheduled reports', () => {
     await db()`update public.organization_ad_accounts set enabled = true where organization_id in (${project}, ${other})`;
   });
   afterAll(async () => {
-    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
     if (users.length) {
       await db()`delete from public.organizations where created_by in ${db()(users)} and id <> organization_group_id`;
       await db()`delete from public.organizations where created_by in ${db()(users)}`;
@@ -95,7 +96,7 @@ describeDatabase('alerts and scheduled reports', () => {
     expect(sent[0]!.text).toContain('Spend: €150.00');
     expect(sent[0]!.text).toMatch(/Dates checked: .+ \(UTC\)/);
     expect(sent[0]!.text).toContain(`/dashboard/alerts?projectId=${project}&alert=${id}`);
-    expect(sent[0]!.headers['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
+    expect(sent[0]!.headers).toEqual(['List-Unsubscribe', 'List-Unsubscribe-Post']);
     for (let hour = 0; hour < 3; hour++) await check(id);
     expect(sent).toHaveLength(1);
     expect(await status(id)).toMatchObject({ status: 'triggered', last_value: 150, triggered_since: expect.any(String) });
@@ -160,7 +161,7 @@ describeDatabase('alerts and scheduled reports', () => {
     const results = await Promise.all([runMonitoring(20_000), runMonitoring(20_000)]);
     expect(results.reduce((total, result) => total + result.alerts.checked, 0)).toBe(5);
     expect(sent).toHaveLength(5);
-    expect(new Set(sent.map(mail => mail.key)).size).toBe(5);
+    expect(new Set(sent.map(mail => mail.subject)).size).toBe(5);
   });
 
   it('discards a result when the alert was edited during the check', async () => {
@@ -206,14 +207,29 @@ describeDatabase('alerts and scheduled reports', () => {
     expect(sent).toEqual([]);
   });
 
-  it('retries with the same idempotency key and gives up before it could deliver twice', async () => {
+  it('retries a failed delivery, never repeats a sent one and drops a stale one', async () => {
     await newAlert(); spend(150); mailStatus = 503; await runMonitoring(20_000);
     await db()`update private.monitoring_emails set next_attempt_at = now() where organization_id = ${project}`;
     await sendDueEmails(Date.now() + 5_000);
-    expect(sent).toHaveLength(2); expect(sent[0]!.key).toBe(sent[1]!.key);
+    expect(sent).toHaveLength(2);
+    const again = () => db()`update private.monitoring_emails set next_attempt_at = now() where organization_id = ${project}`;
+    mailStatus = 200; await again();
+    expect(await sendDueEmails(Date.now() + 5_000)).toMatchObject({ sent: 1 });
+    await again();
+    expect(await sendDueEmails(Date.now() + 5_000)).toMatchObject({ sent: 0 });
+    await newAlert({ name: 'Second' }); mailStatus = 503; await runMonitoring(20_000);
     await db()`update private.monitoring_emails set next_attempt_at = now(), created_at = now() - interval '24 hours' where organization_id = ${project}`;
     mailStatus = 200;
     expect(await sendDueEmails(Date.now() + 5_000)).toMatchObject({ sent: 0, failed: 1 });
+  });
+
+  it('sends an operator notice once per key, but again after a failed delivery', async () => {
+    const key = `test-${randomUUID()}`, notice = { to: 'support@example.test', subject: 'Notice', html: 'h', text: 't' };
+    mailStatus = 503; expect((await sendNoticeOnce(key, notice)).status).toBe('retry');
+    mailStatus = 200; expect((await sendNoticeOnce(key, notice)).status).toBe('sent');
+    expect((await sendNoticeOnce(key, notice)).status).toBe('duplicate');
+    expect(sent).toHaveLength(2);
+    await db()`delete from private.email_notices where key = ${key}`;
   });
 
   it('keeps projects, viewers and outsiders apart', async () => {
@@ -233,7 +249,7 @@ describeDatabase('alerts and scheduled reports', () => {
   });
 
   it('blocks browser roles from every table', async () => {
-    for (const table of ['alert_rules', 'alert_incidents', 'report_schedules', 'monitoring_emails']) {
+    for (const table of ['alert_rules', 'alert_incidents', 'report_schedules', 'monitoring_emails', 'email_notices']) {
       const [state] = await db()<Array<{ rls: boolean; anon: boolean; authenticated: boolean }>>`select relrowsecurity as rls,
         has_table_privilege('anon', c.oid, 'select, insert, update, delete') as anon, has_table_privilege('authenticated', c.oid, 'select, insert, update, delete') as authenticated
         from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'private' and c.relname = ${table}`;

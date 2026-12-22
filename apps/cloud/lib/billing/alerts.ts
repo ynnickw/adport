@@ -1,5 +1,5 @@
 import 'server-only';
-import { internalEmailSender } from '@/lib/email/send';
+import { emailReady, sendNoticeOnce } from '@/lib/email/send';
 import { env } from '@/lib/env';
 import { renderEmail } from '@/lib/email/layout';
 
@@ -16,18 +16,10 @@ export async function alertVatReview(customerId: string, reason: string) {
 }
 
 async function sendAlert(subject: string, text: string, key: string) {
-  const { RESEND_API_KEY, SUPPORT_NOTIFICATION_EMAIL } = env();
-  if (!RESEND_API_KEY || !SUPPORT_NOTIFICATION_EMAIL) return;
+  const { SUPPORT_NOTIFICATION_EMAIL } = env();
+  if (!emailReady() || !SUPPORT_NOTIFICATION_EMAIL) return;
   try {
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(3000),
-      headers: { authorization: 'Bearer ' + RESEND_API_KEY, 'content-type': 'application/json',
-        'idempotency-key': key },
-      body: JSON.stringify({
-        from: internalEmailSender(), to: [SUPPORT_NOTIFICATION_EMAIL],
-        subject, text, html: renderEmail({ preheader: subject, heading: subject, body: text }),
-      }),
-    });
-    if (!response.ok) console.error('Billing alert rejected', response.status);
+    const result = await sendNoticeOnce(key, { to: SUPPORT_NOTIFICATION_EMAIL, subject, text, html: renderEmail({ preheader: subject, heading: subject, body: text }) });
+    if ('detail' in result) console.error('Billing alert not delivered', result.detail);
   } catch { console.error('Billing alert delivery failed'); }
 }

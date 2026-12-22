@@ -58,7 +58,7 @@ This operator-only command records the capacity in the existing plan schema (the
 
 Adport product telemetry is disabled in this mode. Configure your own support, backups, monitoring, email, Auth settings, and provider applications. Provider approval cannot be obtained by copying service code.
 
-For email alerts and scheduled reports, set `RESEND_API_KEY`, `EMAIL_FROM` and `CRON_SECRET`, then [call the monitoring endpoint every hour](alerts-and-reports.md#operate-it).
+For email alerts and scheduled reports, set the Amazon SES values, `EMAIL_FROM` and `CRON_SECRET`, then [call the monitoring endpoint every hour](alerts-and-reports.md#operate-it).
 
 ## Upgrades and operation
 

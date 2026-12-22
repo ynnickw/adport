@@ -113,7 +113,7 @@ create table private.monitoring_emails (
   next_attempt_at timestamptz not null default now(),
   claim_token uuid,
   claimed_until timestamptz,
-  resend_email_id text,
+  provider_message_id text,
   created_at timestamptz not null default now(),
   sent_at timestamptz,
   foreign key (alert_rule_id, organization_id) references private.alert_rules(id, organization_id) on delete cascade,
@@ -125,15 +125,24 @@ create index monitoring_emails_rule_idx on private.monitoring_emails (alert_rule
 create index monitoring_emails_schedule_idx on private.monitoring_emails (report_schedule_id, organization_id);
 create index monitoring_emails_due_idx on private.monitoring_emails (next_attempt_at) where status = 'pending';
 
+-- Operator notices already sent, so a retry storm does not flood support.
+create table private.email_notices (
+  key text primary key check (char_length(key) <= 300),
+  created_at timestamptz not null default now()
+);
+
 alter table private.alert_rules enable row level security;
 alter table private.alert_incidents enable row level security;
 alter table private.report_schedules enable row level security;
 alter table private.monitoring_emails enable row level security;
-revoke all on private.alert_rules, private.alert_incidents, private.report_schedules, private.monitoring_emails
+alter table private.email_notices enable row level security;
+revoke all on private.alert_rules, private.alert_incidents, private.report_schedules, private.monitoring_emails,
+  private.email_notices
   from public, anon, authenticated;
 grant select, insert, update, delete on private.alert_rules, private.alert_incidents, private.report_schedules,
-  private.monitoring_emails to adport_backend;
+  private.monitoring_emails, private.email_notices to adport_backend;
 create policy alert_rules_backend on private.alert_rules for all to adport_backend using (true) with check (true);
 create policy alert_incidents_backend on private.alert_incidents for all to adport_backend using (true) with check (true);
 create policy report_schedules_backend on private.report_schedules for all to adport_backend using (true) with check (true);
 create policy monitoring_emails_backend on private.monitoring_emails for all to adport_backend using (true) with check (true);
+create policy email_notices_backend on private.email_notices for all to adport_backend using (true) with check (true);

@@ -32,7 +32,7 @@ export async function POST(request: Request) {
         senderName: String(auth.user.user_metadata?.full_name ?? auth.user.email.split('@')[0]),
         senderEmail: auth.user.email,
       });
-      await setFeedbackNotification(feedback.id, { status: 'sent', resendEmailId: emailId });
+      await setFeedbackNotification(feedback.id, { status: 'sent', messageId: emailId });
     } catch (error) {
       notificationDelayed = true;
       await setFeedbackNotification(feedback.id, { status: 'failed', error: error instanceof Error ? error.message : 'Notification failed.' });

@@ -1,15 +1,15 @@
 # Adport email templates
 
 Supabase Auth renders the customer-facing account emails. The dashboard and
-website support forms send internal notifications through Resend using the
+website support forms send internal notifications through Amazon SES using the
 same layout in `apps/cloud/lib/email/layout.ts`. [Alerts and scheduled
 reports](../cloud/alerts-and-reports.md) use it too, with their copy in
 `apps/cloud/lib/monitoring/messages.ts`.
 
-`EMAIL_FROM` sets the sender for all mail sent through Resend. Its domain must
-be verified in Resend. Without it, support notifications fall back to Resend's
-test sender, which only reaches the owner of the Resend account, and alerts and
-scheduled reports are not sent. Supabase Auth has its own sender settings.
+The app sends through Amazon SES with `SES_REGION`, `SES_ACCESS_KEY_ID`,
+`SES_SECRET_ACCESS_KEY` and `EMAIL_FROM`. The sender's domain must be verified
+in that region. Without these values no app email is sent. Supabase Auth has its
+own sender settings.
 
 ## Edit and verify
 

@@ -1,46 +1,70 @@
 import 'server-only';
+import { SESv2Client, SESv2ServiceException, SendEmailCommand } from '@aws-sdk/client-sesv2';
+import { db } from '@/lib/db';
 import { env } from '@/lib/env';
 
-/** Resend's shared test sender only reaches the owner of the Resend account. */
-const TEST_SENDER = 'Adport Support <onboarding@resend.dev>';
+const TIMEOUT_MS = 10_000;
 
-export function internalEmailSender(): string {
-  return env().EMAIL_FROM ?? TEST_SENDER;
+export interface OutgoingEmail { to: string; subject: string; html: string; text: string; replyTo?: string; unsubscribeUrl?: string }
+export type EmailResult = { status: 'sent'; id: string | null } | { status: 'retry' | 'rejected'; detail: string };
+
+let client: { key: string; ses: SESv2Client } | undefined;
+
+/** The credentials have their own names because hosts that run on AWS can set the AWS_ ones themselves. */
+function ses(): { ses: SESv2Client; from: string } | undefined {
+  const { SES_REGION: region, SES_ACCESS_KEY_ID: accessKeyId, SES_SECRET_ACCESS_KEY: secretAccessKey, EMAIL_FROM: from } = env();
+  if (!region || !accessKeyId || !secretAccessKey || !from) return undefined;
+  const key = JSON.stringify([region, accessKeyId, secretAccessKey]);
+  // One attempt: callers decide about retries, because SES cannot recognize a repeated request.
+  if (client?.key !== key) client = { key, ses: new SESv2Client({ region, credentials: { accessKeyId, secretAccessKey }, maxAttempts: 1 }) };
+  return { ses: client.ses, from };
 }
 
-/** Customer mail needs a sender on a domain we verified. */
-export function customerEmailReady(): boolean {
-  const { RESEND_API_KEY, EMAIL_FROM } = env();
-  return Boolean(RESEND_API_KEY && EMAIL_FROM && !/@resend\.dev>?$/i.test(EMAIL_FROM));
+export const emailReady = (): boolean => Boolean(ses());
+
+function failure(error: unknown): EmailResult {
+  if (!(error instanceof SESv2ServiceException)) return { status: 'retry', detail: 'The email service could not be reached.' };
+  const detail = `Amazon SES refused the email (${error.name}).`;
+  // Only a fault of this message is final. Limits, permissions and an unverified sender can be fixed.
+  const final = error.name === 'BadRequestException' || (error.name === 'MessageRejected' && !/not verified/i.test(error.message));
+  return { status: final ? 'rejected' : 'retry', detail };
 }
 
-export type EmailResult = { status: 'sent'; id: string | null } | { status: 'retry'; detail: string; retryAfterMs?: number } | { status: 'rejected'; detail: string };
-
-export async function sendCustomerEmail(input: {
-  to: string; subject: string; html: string; text: string; idempotencyKey: string; unsubscribeUrl?: string;
-}): Promise<EmailResult> {
-  const { RESEND_API_KEY, EMAIL_FROM } = env();
-  if (!customerEmailReady()) return { status: 'retry', detail: 'The email sender is not configured.' };
-  let response: Response;
+export async function sendEmail(input: OutgoingEmail): Promise<EmailResult> {
+  const sender = ses();
+  if (!sender) return { status: 'retry', detail: 'The email sender is not configured.' };
+  const utf8 = (Data: string) => ({ Data, Charset: 'UTF-8' });
   try {
-    response = await fetch('https://api.resend.com/emails', {
-      method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(10_000),
-      headers: { authorization: 'Bearer ' + RESEND_API_KEY, 'content-type': 'application/json', 'idempotency-key': input.idempotencyKey },
-      body: JSON.stringify({
-        from: EMAIL_FROM, to: [input.to], subject: input.subject, html: input.html, text: input.text,
-        ...(input.unsubscribeUrl ? { headers: {
-          'List-Unsubscribe': `<${input.unsubscribeUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
-        } } : {}),
-      }),
-    });
-  } catch { return { status: 'retry', detail: 'The email service could not be reached.' }; }
-  const body = await response.json().catch(() => null) as { id?: string } | null;
-  if (response.ok) return { status: 'sent', id: body?.id ?? null };
-  const detail = `The email service returned HTTP ${response.status}.`;
-  if (response.status === 429 || response.status >= 500) {
-    const seconds = Number(response.headers.get('retry-after'));
-    return { status: 'retry', detail, ...(seconds > 0 ? { retryAfterMs: seconds * 1000 } : {}) };
+    const { MessageId } = await sender.ses.send(new SendEmailCommand({
+      FromEmailAddress: sender.from, Destination: { ToAddresses: [input.to] }, ...(input.replyTo ? { ReplyToAddresses: [input.replyTo] } : {}),
+      Content: { Simple: {
+        Subject: utf8(input.subject), Body: { Html: utf8(input.html), Text: utf8(input.text) },
+        ...(input.unsubscribeUrl ? { Headers: [
+          { Name: 'List-Unsubscribe', Value: `<${input.unsubscribeUrl}>` }, { Name: 'List-Unsubscribe-Post', Value: 'List-Unsubscribe=One-Click' },
+        ] } : {}),
+      } },
+    }), { abortSignal: AbortSignal.timeout(TIMEOUT_MS) });
+    return { status: 'sent', id: MessageId ?? null };
+  } catch (error) { return failure(error); }
+}
+
+const sentWithoutDatabase = new Set<string>();
+
+/** Send an operator notice once per key. If the database is down, the notice matters more than a duplicate. */
+export async function sendNoticeOnce(key: string, input: OutgoingEmail): Promise<EmailResult | { status: 'duplicate' }> {
+  let stored = true;
+  try {
+    const rows = await db()`insert into private.email_notices (key) values (${key}) on conflict (key) do nothing returning key`;
+    if (!rows.length) return { status: 'duplicate' };
+  } catch {
+    stored = false;
+    if (sentWithoutDatabase.has(key)) return { status: 'duplicate' };
+    sentWithoutDatabase.add(key);
   }
-  // 401/403 is our key or domain, not this message. It can succeed once fixed.
-  return response.status === 401 || response.status === 403 ? { status: 'retry', detail } : { status: 'rejected', detail };
+  const result = await sendEmail(input);
+  if (result.status !== 'sent') {
+    if (stored) await db()`delete from private.email_notices where key = ${key}`.catch(() => {});
+    else sentWithoutDatabase.delete(key);
+  }
+  return result;
 }

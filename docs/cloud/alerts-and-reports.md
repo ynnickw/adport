@@ -82,8 +82,10 @@ After a downgrade the oldest ones keep running. The others show **Over plan limi
 Set these server variables:
 
 - `CRON_SECRET`: at least 32 random characters.
-- `RESEND_API_KEY`: a [Resend](https://resend.com) key that may send from your domain.
-- `EMAIL_FROM`: the sender, for example `Adport <notifications@example.org>`. Verify the domain in Resend first. Without it, or with a `resend.dev` address, alerts are checked but no customer email is sent. The dashboard then shows a notice.
+- `SES_REGION`, `SES_ACCESS_KEY_ID` and `SES_SECRET_ACCESS_KEY`: the Amazon SES region and an IAM key that is only allowed to use `ses:SendEmail`. The SES account needs production access in that region, or it can only send to verified addresses.
+- `EMAIL_FROM`: the sender, for example `Adport <notifications@example.org>`. Verify its domain in the same SES region.
+
+If one of the email values is missing, alerts are checked but no email is sent. The dashboard then shows a notice.
 
 Apply `20261222120000_alerts_and_scheduled_reports.sql` before deploying the code.
 
@@ -95,4 +97,4 @@ curl --fail --silent --show-error --max-time 300 \
   https://ads.example.org/api/monitoring/run
 ```
 
-One run takes at most about five minutes. Work that does not fit stays due for the next run. Overlapping or repeated calls do not send an email twice: due items are claimed in the database, and each email has a fixed idempotency key. The response counts checks, reports and emails. It returns HTTP 500 if Adport itself failed; an unavailable ad platform is only counted. Logs contain the platform and the kind of failure, never account data.
+One run takes at most about five minutes. Work that does not fit stays due for the next run. Overlapping or repeated calls do not send an email twice, because due items and emails are claimed in the database. There is one exception: if the connection to SES breaks after SES accepted an email, Adport cannot know and sends it again. The response counts checks, reports and emails. It returns HTTP 500 if Adport itself failed; an unavailable ad platform is only counted. Logs contain the platform and the kind of failure, never account data.

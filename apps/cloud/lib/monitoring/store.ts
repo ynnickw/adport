@@ -7,7 +7,7 @@ import { getOrganizationEntitlement, recommendedUpgradePlan, type PlanDefinition
 import { PlanLimitError } from '../billing/plan-limit';
 import { canonicalAccountId } from '../connections/account-scope';
 import { providerLabel, usesAdAccountSlot } from '../connections/providers';
-import { customerEmailReady } from '../email/send';
+import { emailReady } from '../email/send';
 import { lockProjectOrganization } from '../organizations/member-capacity';
 import { capturePlanLimitReached } from '../product-analytics/plan-limit-analytics';
 import { resolveMembership } from '../repository';
@@ -339,7 +339,7 @@ export async function listAlerts(projectId: string, scope: PlatformScope = null)
       order by rule.created_at, rule.id`,
   ]);
   const waiting = await overPlanLimit('alerts', projectId, plan.maxAlerts);
-  return { used, plan, emailReady: customerEmailReady(), items: rows.map(row => {
+  return { used, plan, emailReady: emailReady(), items: rows.map(row => {
     const recipients = emailsOf(row.recipientIds, members);
     const status = !row.enabled ? 'paused' : waiting.has(row.id) ? 'plan_limit' : !recipients.length ? 'no_recipients' : row.status;
     return {
@@ -363,7 +363,7 @@ export async function listSchedules(projectId: string, scope: PlatformScope = nu
         ${scope ? sql`and provider = any(${[...scope]}::text[])` : sql``} order by created_at, id`,
   ]);
   const waiting = await overPlanLimit('scheduled_reports', projectId, plan.maxScheduledReports);
-  return { used, plan, emailReady: customerEmailReady(), items: rows.map(row => {
+  return { used, plan, emailReady: emailReady(), items: rows.map(row => {
     const recipients = emailsOf(row.recipientIds, members);
     const status = !row.enabled ? 'paused' : waiting.has(row.id) ? 'plan_limit' : !recipients.length ? 'no_recipients' : row.status;
     return {

@@ -1,3 +1,4 @@
+import { SESv2Client, SESv2ServiceException, type SendEmailCommandInput } from '@aws-sdk/client-sesv2';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ principal: vi.fn(), run: vi.fn(), audit: vi.fn(), rate: vi.fn(), report: vi.fn(),
@@ -13,7 +14,7 @@ import { GET as confirmUnsubscribe, POST as unsubscribe } from '@/app/api/monito
 import { POST } from '@/app/api/dashboard/monitoring/route';
 import { env, resetEnvForTests } from '@/lib/env';
 import { PlanLimitError } from '@/lib/billing/plan-limit';
-import { customerEmailReady, internalEmailSender, sendCustomerEmail } from '@/lib/email/send';
+import { emailReady, sendEmail } from '@/lib/email/send';
 import { unsubscribeUrl } from '@/lib/monitoring/links';
 
 const project = '11111111-1111-4111-8111-111111111111', item = '22222222-2222-4222-8222-222222222222', user = '33333333-3333-4333-8333-333333333333';
@@ -22,7 +23,7 @@ const post = (body: unknown, headers: Record<string, string> = {}) => POST(new R
   { method: 'POST', headers: { origin: new URL(env().ADPORT_CLOUD_BASE_URL).origin, ...headers }, body: JSON.stringify(body) }));
 
 beforeEach(() => {
-  vi.resetAllMocks(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); resetEnvForTests();
+  vi.resetAllMocks(); vi.restoreAllMocks(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); resetEnvForTests();
   mocks.principal.mockResolvedValue(editor); mocks.rate.mockResolvedValue(true);
 });
 
@@ -94,22 +95,36 @@ describe('unsubscribe link', () => {
 });
 
 describe('email sender', () => {
-  const configure = (from?: string) => { vi.stubEnv('RESEND_API_KEY', 're_fixture'); vi.stubEnv('EMAIL_FROM', from); resetEnvForTests(); };
-  const mail = { to: 'a@example.test', subject: 's', html: 'h', text: 't', idempotencyKey: 'k' };
-  it('keeps the shared test sender away from customers', async () => {
-    const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
-    configure(); expect(customerEmailReady()).toBe(false); expect(internalEmailSender()).toContain('onboarding@resend.dev');
-    expect(await sendCustomerEmail(mail)).toMatchObject({ status: 'retry' });
-    configure('Adport <onboarding@resend.dev>'); expect(customerEmailReady()).toBe(false);
-    expect(fetch).not.toHaveBeenCalled();
-    configure('Adport <notifications@adport.dev>'); expect(customerEmailReady()).toBe(true); expect(internalEmailSender()).toBe('Adport <notifications@adport.dev>');
+  const configure = (from?: string) => {
+    vi.stubEnv('SES_REGION', 'us-east-1'); vi.stubEnv('SES_ACCESS_KEY_ID', 'fixture-access-key'); vi.stubEnv('SES_SECRET_ACCESS_KEY', 'fixture-secret-key');
+    vi.stubEnv('EMAIL_FROM', from); resetEnvForTests();
+  };
+  const mail = { to: 'a@example.test', subject: 's', html: 'h', text: 't' };
+  const send = () => vi.spyOn(SESv2Client.prototype, 'send');
+  it('sends nothing until a sender is set', async () => {
+    const ses = send(); configure();
+    expect(emailReady()).toBe(false); expect(await sendEmail(mail)).toMatchObject({ status: 'retry' });
+    expect(ses).not.toHaveBeenCalled();
+    configure('Adport <notifications@adport.dev>'); expect(emailReady()).toBe(true);
   });
-  it('retries rate limits and outages but not a rejected message', async () => {
+  it('passes the sender, reply address and one-click unsubscribe to SES', async () => {
     configure('Adport <notifications@adport.dev>');
-    const respond = (status: number, headers = {}) => vi.stubGlobal('fetch', vi.fn(async () => Response.json({ id: 'e' }, { status, headers })));
-    respond(200); expect(await sendCustomerEmail(mail)).toEqual({ status: 'sent', id: 'e' });
-    respond(429, { 'retry-after': '3' }); expect(await sendCustomerEmail(mail)).toMatchObject({ status: 'retry', retryAfterMs: 3000 });
-    respond(403); expect((await sendCustomerEmail(mail)).status).toBe('retry');
-    respond(422); expect((await sendCustomerEmail(mail)).status).toBe('rejected');
+    const ses = send().mockImplementation(async () => ({ MessageId: 'm' }));
+    expect(await sendEmail({ ...mail, replyTo: 'b@example.test', unsubscribeUrl: 'https://app.example.test/u' })).toEqual({ status: 'sent', id: 'm' });
+    const input = ses.mock.calls[0]![0].input as SendEmailCommandInput;
+    expect(input).toMatchObject({ FromEmailAddress: 'Adport <notifications@adport.dev>', Destination: { ToAddresses: ['a@example.test'] }, ReplyToAddresses: ['b@example.test'] });
+    expect(input.Content!.Simple!.Headers).toEqual([
+      { Name: 'List-Unsubscribe', Value: '<https://app.example.test/u>' }, { Name: 'List-Unsubscribe-Post', Value: 'List-Unsubscribe=One-Click' },
+    ]);
+  });
+  it('retries limits, outages and setup problems but not a rejected message', async () => {
+    configure('Adport <notifications@adport.dev>');
+    const outcome = async (error: Error) => { send().mockImplementation(async () => { throw error; }); return (await sendEmail(mail)).status; };
+    const refused = (name: string, message = '') => new SESv2ServiceException({ name, message, $fault: 'client', $metadata: {} });
+    expect(await outcome(new Error('socket hang up'))).toBe('retry');
+    for (const name of ['TooManyRequestsException', 'AccessDeniedException', 'SendingPausedException']) expect(await outcome(refused(name))).toBe('retry');
+    expect(await outcome(refused('MessageRejected', 'Email address is not verified.'))).toBe('retry');
+    expect(await outcome(refused('MessageRejected', 'Email content was rejected.'))).toBe('rejected');
+    expect(await outcome(refused('BadRequestException'))).toBe('rejected');
   });
 });
