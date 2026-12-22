@@ -8,7 +8,8 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { microsoftTools } from '../../microsoft/src/tools.js';
 import { generalFixture, GENERAL_ACCOUNT, groupSelection } from '../../microsoft/test/general-targeting-fixture.js';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
+import { ADPORT_UI_HTML } from '../src/ui/index.js';
+import { expectChangeCard } from './widget-harness.js';
 
 // Real SDK/shared schema, synthetic native/host bridges; no actual Claude/ChatGPT claim.
 describe('Microsoft general targeting SDK/widgets', () => {
@@ -21,7 +22,7 @@ describe('Microsoft general targeting SDK/widgets', () => {
       if (bridge === 'mcp') vi.spyOn(dom.window.parent, 'postMessage').mockImplementation(message => { if (message.method === 'tools/call') void callTool(message.params.name, message.params.arguments).then(result => dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', id: message.id, result } }))); });
       dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: result } }));return dom.window.document.querySelector('main')!; };
     try {
-      for (const name of ['microsoft_targeting_context', 'microsoft_update_targeting']) expect((await host.listTools()).tools.find(tool => tool.name === name)?._meta?.['openai/outputTemplate']).toBe(ADPORT_UI_URI);
+      for (const name of ['microsoft_targeting_context', 'microsoft_update_targeting']) expectChangeCard((await host.listTools()).tools.find(tool => tool.name === name));
       const first = await call('microsoft_targeting_context', { target: groupSelection, page_size: 1 }), list = mount(first), rows = list.querySelector<HTMLElement>('[data-record-list]')!, firstRow = rows.firstElementChild;rows.scrollTop = 57;expect(list.textContent).toContain('Location 190');list.querySelector<HTMLButtonElement>('[data-record-more]')!.click();list.querySelector<HTMLButtonElement>('[data-record-more]')!.click();await vi.waitFor(() => expect(list.textContent).toContain('People In'));expect(rows.firstElementChild).toBe(firstRow);expect(rows.scrollTop).toBe(57);expect(callTool).toHaveBeenCalledTimes(1);
       const args = { target: groupSelection, expected_context_hash: (first.structuredContent as any).context_hash, acknowledge_delivery_effects: true, change: { action: 'add', targets: [{ type: 'Location', location_id: '999', exclude: true }] } }, pending = await call('microsoft_update_targeting', args), review = mount(pending);
       expect(review.textContent).toContain('<Native QA campaign>');expect(review.textContent).toContain('<Native QA group>');expect(review.querySelector('native')).toBeNull();expect(review.textContent).toContain('Geographic reach');expect(review.textContent).toContain('No positive location/radius restriction');expect(review.textContent).toContain('Schedule clock');expect(f.writes()).toEqual([]);

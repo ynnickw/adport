@@ -8,7 +8,8 @@ import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, ve
 import { FileTikTokCatalogAccessStore, catalogGrant, TikTokClient, TikTokAdsProvider, tiktokTools } from '@adport/provider-tiktok';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
+import { ADPORT_UI_HTML } from '../src/ui/index.js';
+import { expectChangeCard } from './widget-harness.js';
 
 // Real registry/SDK transport plus synthetic host bridges; no native account or actual host claim.
 describe('TikTok catalog-video SDK/widget contracts', () => {
@@ -46,7 +47,7 @@ describe('TikTok catalog-video SDK/widget contracts', () => {
         if (bridge === 'mcp') vi.spyOn(dom.window.parent, 'postMessage').mockImplementation(message => { if (message.method === 'tools/call') void callTool(message.params.name, message.params.arguments).then(result => dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', id: message.id, result } }))); });
         dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: result } }));return dom.window.document.querySelector('main')!;
       };
-      const definitions = (await host.listTools()).tools;for (const name of ['tiktok_catalog_videos', 'tiktok_catalog_video_log', 'tiktok_catalog_video_import_context', 'tiktok_upload_catalog_videos', 'tiktok_delete_catalog_video']) expect(definitions.find(tool => tool.name === name)?._meta?.['openai/outputTemplate']).toBe(ADPORT_UI_URI);
+      const definitions = (await host.listTools()).tools;for (const name of ['tiktok_catalog_videos', 'tiktok_catalog_video_log', 'tiktok_catalog_video_import_context', 'tiktok_upload_catalog_videos', 'tiktok_delete_catalog_video']) expectChangeCard(definitions.find(tool => tool.name === name));
       const response = await host.callTool({ name: 'tiktok_catalog_videos', arguments: args });expect(response.isError).not.toBe(true);expect(JSON.stringify(response)).not.toContain('PRIVATE-VIDEO');
       const gallery = mount(response), grid = gallery.querySelector<HTMLElement>('[data-provider-gallery]')!, first = gallery.querySelector('video')!;first.currentTime = 7;grid.scrollTop = 60;
       expect(gallery.textContent).toContain('<script>');expect(Reflect.get(gallery.ownerDocument.defaultView!, 'executed')).toBeUndefined();

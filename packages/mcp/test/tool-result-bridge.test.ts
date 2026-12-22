@@ -102,7 +102,7 @@ describe('forwarded MCP tool results', () => {
   it('gives a readable error when a forwarded JSON payload was cut off', () => {
     const document = widget();
     result(textResult({ content: [{ type: 'text', text: '{"result":{"rows":[{"totalMetrics":' }] }));
-    expect(document.querySelector('h2')?.textContent).toBe('Result unreadable');
+    expect(document.querySelector('.line b')?.textContent).toBe('Result unreadable');
     expect(document.querySelector('[role=alert]')?.textContent).toContain('could not read the complete tool response');
     expect(document.querySelector('main')?.textContent).not.toContain('totalMetrics');
   });

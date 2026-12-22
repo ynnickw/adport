@@ -8,7 +8,8 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { xTools } from '../../x/src/tools.js';
 import { repostFixture, REPOST_ACCOUNT, REPOST_ID, REPOST_RECEIVER } from '../../x/test/repost-fixture.js';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
+import { ADPORT_UI_HTML } from '../src/ui/index.js';
+import { expectChangeCard } from './widget-harness.js';
 
 // Actual MCP SDK/policy/widget with simulated native endpoints and host bridges.
 // This does not verify real Claude/ChatGPT execution or native copy promotion.
@@ -50,7 +51,7 @@ async function widgetFixture(f: ReturnType<typeof repostFixture>, bridge: 'opena
     const mount = (result: unknown) => { const dom = new JSDOM(ADPORT_UI_HTML, { runScripts: 'dangerously', url: 'https://widget.example.test', beforeParse(window) { if (bridge === 'openai') Object.defineProperty(window, 'openai', { value: { callTool, notifyIntrinsicHeight() {}, setWidgetState(value: any) { notifications.push(value.lastOperation); } } }); } });doms.push(dom);
       if (bridge === 'mcp') vi.spyOn(dom.window.parent, 'postMessage').mockImplementation(message => { if (message.method === 'tools/call') void callTool(message.params.name, message.params.arguments).then(result => dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', id: message.id, result } })));if (message.method === 'ui/update-model-context' && message.params.structuredContent?.adport_operation) notifications.push(message.params.structuredContent.adport_operation); });
       dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: result } }));return dom.window.document.querySelector('main')!; };
-    const descriptors = (await client.listTools()).tools;for (const name of ['x_repost_promotion_context', 'x_create_repost_promotions']) expect(descriptors.find(tool => tool.name === name)?._meta?.['openai/outputTemplate']).toBe(ADPORT_UI_URI);
+    const descriptors = (await client.listTools()).tools;for (const name of ['x_repost_promotion_context', 'x_create_repost_promotions']) expectChangeCard(descriptors.find(tool => tool.name === name));
     const approve = async (view: Element, phase: string) => { const before = f.mutations().length, button = view.querySelector('[data-approve]')!;expect(button).not.toBeNull();button.dispatchEvent(new view.ownerDocument.defaultView!.KeyboardEvent('keydown', { key: ' ', bubbles: true }));await vi.waitFor(() => expect(view.querySelector('.operation-status')?.textContent).toBe(phase), { timeout: 4000 });expect(f.mutations().length).toBeGreaterThan(before); };
     await run({ call, mount, approve, facts: () => notifications });
   } finally { doms.forEach(dom => dom.window.close());await client.close();await server.close();await rm(dir, { recursive: true, force: true }); }

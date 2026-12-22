@@ -7,7 +7,8 @@ import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, wi
 import { XAdsClient, XAdsProvider, xTools } from '@adport/provider-x';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
+import { ADPORT_UI_HTML } from '../src/ui/index.js';
+import { expectChangeCard } from './widget-harness.js';
 
 // Real SDK/shared registry with synthetic host bridges. Not actual Claude/ChatGPT execution.
 describe('X published-post and promotion SDK/widgets', () => {
@@ -50,7 +51,7 @@ describe('X published-post and promotion SDK/widgets', () => {
       };
       const applyView = async (view: Element, before: number) => { expect(mutations).toHaveLength(before);const button = view.querySelector('[data-approve]')!;expect(button).not.toBeNull();button.dispatchEvent(new view.ownerDocument.defaultView!.KeyboardEvent('keydown', { key: ' ', bubbles: true }));await vi.waitFor(() => expect(view.querySelector('.operation-status')?.textContent).toBe('Applied'), { timeout: 3000 });expect(mutations).toHaveLength(before + 1); };
       const descriptors = (await host.listTools()).tools;
-      for (const name of ['x_published_posts', 'x_promoted_posts', 'x_create_promoted_only_post', 'x_rename_published_post', 'x_create_promoted_posts', 'x_delete_promoted_post']) expect(descriptors.find(tool => tool.name === name)?._meta?.['openai/outputTemplate']).toBe(ADPORT_UI_URI);
+      for (const name of ['x_published_posts', 'x_promoted_posts', 'x_create_promoted_only_post', 'x_rename_published_post', 'x_create_promoted_posts', 'x_delete_promoted_post']) expectChangeCard(descriptors.find(tool => tool.name === name));
       const gallery = mount(await call('x_published_posts', { user_id: user, count: 1 })), grid = gallery.querySelector<HTMLElement>('[data-provider-gallery]')!, player = gallery.querySelector('video')!;grid.scrollTop = 47;player.currentTime = 8;
       expect(gallery.querySelector('script')).toBeNull();expect(gallery.textContent).toContain(post.full_text);
       gallery.querySelector<HTMLButtonElement>('[data-provider-more]')!.click();gallery.querySelector<HTMLButtonElement>('[data-provider-more]')!.click();await vi.waitFor(() => expect(gallery.querySelectorAll('article')).toHaveLength(2));expect(gallery.querySelector('video')).toBe(player);expect(player.currentTime).toBe(8);expect(grid.scrollTop).toBe(47);expect(callTool).toHaveBeenCalledTimes(1);

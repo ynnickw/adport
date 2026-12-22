@@ -7,7 +7,8 @@ import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, wi
 import { MetaAdsProvider, MetaGraphClient, metaTools } from '@adport/provider-meta';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
+import { ADPORT_UI_HTML } from '../src/ui/index.js';
+import { expectChangeCard } from './widget-harness.js';
 
 describe('Meta custom-conversion SDK/widget contracts', () => {
   it.each(['openai', 'mcp'] as const)('preserves record nodes/scroll and renders guarded review/receipt through %s', async bridge => {
@@ -36,7 +37,7 @@ describe('Meta custom-conversion SDK/widget contracts', () => {
         dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: result } }));return dom.window.document.querySelector('main')!;
       };
       const definitions = (await host.listTools()).tools;
-      for (const name of ['meta_list_custom_conversions', 'meta_get_custom_conversion', 'meta_custom_conversion_stats', 'meta_custom_conversion_usage', 'meta_create_custom_conversion', 'meta_update_custom_conversion', 'meta_delete_custom_conversion']) expect(definitions.find(tool => tool.name === name)?._meta?.['openai/outputTemplate']).toBe(ADPORT_UI_URI);
+      for (const name of ['meta_list_custom_conversions', 'meta_get_custom_conversion', 'meta_custom_conversion_stats', 'meta_custom_conversion_usage', 'meta_create_custom_conversion', 'meta_update_custom_conversion', 'meta_delete_custom_conversion']) expectChangeCard(definitions.find(tool => tool.name === name));
       const args = { project_id: project, account_id: account };
       const first = await host.callTool({ name: 'meta_list_custom_conversions', arguments: { ...args, limit: 1 } });expect(first.isError).not.toBe(true);
       const main = mount(first), list = main.querySelector<HTMLElement>('[data-record-list]')!, node = list.querySelector('article')!;list.scrollTop = 20;

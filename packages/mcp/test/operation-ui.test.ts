@@ -33,7 +33,7 @@ describe('minimal guarded operation review', () => {
     const sendToWidget = (data: unknown) => dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data }));
     try {
       for (const applied of [false, true]) {
-        const data = { ...preview(), expires_at: new Date(Date.now() + 60_000).toISOString(),
+        const data = { ...preview('pending', applied ? { coercions: ['Campaign stays paused'] } : {}), expires_at: new Date(Date.now() + 60_000).toISOString(),
           ...(applied ? { status: 'applied', applied: true } : {}) };
         sendToWidget({
           jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: data },
@@ -241,6 +241,6 @@ describe('minimal guarded operation review', () => {
   });
   it.each([[], [{ id: '1', name: 'Campaign', unknown: { enabled: false } }], { data: [] }, { arbitrary: null }, null])('renders arbitrary read response shapes without an approval control: %j', value => {
     const ui = widget(); ui.render('data', { value }, 'meta_api_read');
-    expect(ui.app.innerHTML).not.toContain('adport<span'); expect(ui.app.innerHTML).toContain('Details'); expect(ui.app.innerHTML).not.toContain('data-approve');
+    expect(ui.app.innerHTML).not.toContain('adport<span'); expect(ui.app.innerHTML).toMatch(/Details|No results returned\./); expect(ui.app.innerHTML).not.toContain('data-approve');
   });
 });

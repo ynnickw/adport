@@ -8,7 +8,8 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { tiktokTools } from '../../tiktok/src/tools.js';
 import { customAudienceFixture, CUSTOM_ACCOUNT, CUSTOM_AUDIENCE, NEW_CUSTOM_AUDIENCE, syntheticHash } from '../../tiktok/test/custom-audience-fixture.js';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
+import { ADPORT_UI_HTML } from '../src/ui/index.js';
+import { expectChangeCard } from './widget-harness.js';
 
 // Shared registry and actual SDK transports; native responses and host bridges
 // are synthetic, separately from required actual Claude/ChatGPT checks.
@@ -26,7 +27,7 @@ describe('TikTok customer audience SDK/widgets', () => {
     };
     try {
       const names = ['tiktok_custom_audiences', 'tiktok_get_custom_audience', 'tiktok_upload_audience_file', 'tiktok_create_customer_audience', 'tiktok_update_customer_audience_users', 'tiktok_rename_custom_audience', 'tiktok_delete_custom_audiences'], tools = (await host.listTools()).tools;
-      for (const name of names) { expect(tools.filter(tool => tool.name === name)).toHaveLength(1);expect(tools.find(tool => tool.name === name)?._meta?.['openai/outputTemplate']).toBe(ADPORT_UI_URI); }
+      for (const name of names) { expect(tools.filter(tool => tool.name === name)).toHaveLength(1);expectChangeCard(tools.find(tool => tool.name === name)); }
       const first = mount(await call('tiktok_custom_audiences', { ...scope, page_size: 1 })), card = first.querySelector('[data-record-list]>article'), list = first.querySelector<HTMLElement>('[data-record-list]')!;list.scrollTop = 40;first.querySelector<HTMLButtonElement>('[data-record-more]')!.click();first.querySelector<HTMLButtonElement>('[data-record-more]')!.click();await vi.waitFor(() => expect(first.textContent).toContain('Second audience'));expect(first.querySelector('[data-record-list]>article')).toBe(card);expect(list.scrollTop).toBe(40);expect(callTool).toHaveBeenCalledTimes(1);expect(callTool).toHaveBeenLastCalledWith('tiktok_custom_audiences', expect.objectContaining({ ...scope, page_size: 1, page: 2 }));
       const reviewApply = async (name: string, payload: Record<string, unknown>, phase: string, labels: string[]) => {
         const args = { ...scope, ...payload }, count = f.writes().length, preview = await call(name, args);expect(f.writes()).toHaveLength(count);expect(JSON.stringify(preview)).not.toContain(syntheticHash);const view = mount(preview);

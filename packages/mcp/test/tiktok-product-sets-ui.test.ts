@@ -7,7 +7,8 @@ import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, wi
 import { FileTikTokCatalogAccessStore, catalogGrant, TikTokClient, TikTokAdsProvider, tiktokTools } from '@adport/provider-tiktok';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
+import { ADPORT_UI_HTML } from '../src/ui/index.js';
+import { expectChangeCard } from './widget-harness.js';
 
 describe('TikTok product-set SDK and widget flow', () => {
   it('retains scoped paging/card nodes and reviews the set lifecycle through the shared approval gate', async () => {
@@ -39,7 +40,7 @@ describe('TikTok product-set SDK and widget flow', () => {
     await server.connect(st);await host.connect(ct);const doms: JSDOM[] = [];
     try {
       const tools = (await host.listTools()).tools;
-      for (const name of ['tiktok_product_sets', 'tiktok_product_set_products']) expect(tools.find(tool => tool.name === name)?._meta?.['openai/outputTemplate']).toBe(ADPORT_UI_URI);
+      for (const name of ['tiktok_product_sets', 'tiktok_product_set_products']) expectChangeCard(tools.find(tool => tool.name === name));
       expect(tools.find(tool => tool.name === 'tiktok_rename_product_set')?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
       expect(tools.find(tool => tool.name === 'tiktok_create_product_set')?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
       for (const name of ['tiktok_update_product_set_conditions', 'tiktok_delete_product_sets']) expect(tools.find(tool => tool.name === name)?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });

@@ -9,6 +9,7 @@ import { FileTikTokCatalogAccessStore, catalogGrant, TikTokClient, TikTokAdsProv
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
 import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
+import { expectChangeCard } from './widget-harness.js';
 
 describe('TikTok catalog product SDK/widget contracts', () => {
   it.each(['openai', 'mcp'] as const)('retains gallery players across pages through %s and renders asynchronous import receipts', async bridge => {
@@ -47,7 +48,7 @@ describe('TikTok catalog product SDK/widget contracts', () => {
       const resource = (await host.readResource({ uri: ADPORT_UI_URI })).contents[0]!;
       expect(resource._meta?.ui).toMatchObject({ csp: { resourceDomains: expect.arrayContaining(['https://p16-sign-sg.tiktokcdn.com', 'https://v16-tiktokcdn-com.akamaized.net']) } });
       const tools = (await host.listTools()).tools;
-      for (const name of ['tiktok_catalog_products', 'tiktok_catalog_product_log', 'tiktok_import_catalog_file']) expect(tools.find(tool => tool.name === name)?._meta?.['openai/outputTemplate']).toBe(ADPORT_UI_URI);
+      for (const name of ['tiktok_catalog_products', 'tiktok_catalog_product_log', 'tiktok_import_catalog_file']) expectChangeCard(tools.find(tool => tool.name === name));
       const initial = await host.callTool({ name: 'tiktok_catalog_products', arguments: { ...selected, page_size: 1 } });expect(initial.isError).not.toBe(true);
       const main = mount(initial), gallery = main.querySelector<HTMLElement>('[data-provider-gallery]')!, player = gallery.querySelector('video')!;
       player.currentTime = 8;gallery.scrollTop = 25;

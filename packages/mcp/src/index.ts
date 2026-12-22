@@ -48,6 +48,8 @@ import {
   ADPORT_UI_RESOURCE_DOMAINS,
   ADPORT_UI_URI,
   ADPORT_UI_VERSION,
+  CARD_INSTRUCTIONS,
+  showsCard,
   structuredResult,
   toolInvocationLabels,
   toolTitle,
@@ -389,6 +391,7 @@ export function createMcpServer({ runtime, catalog = { profile: 'full', provider
     dynamicToolsets
       ? 'This local session uses dynamic toolsets. Use toolsets_list (with optional query) to find specialist tools and toolset_enable (with exact tools, provider, or category) to unlock only what is needed.'
       : undefined,
+    runtime.registry.list().some(tool => tool.name === 'report') ? CARD_INSTRUCTIONS : undefined,
   ].filter(Boolean).join(' ') || undefined;
   const server = new McpServer(
     { name, version, ...(icons ? { icons } : {}) },
@@ -541,7 +544,7 @@ export function createMcpServer({ runtime, catalog = { profile: 'full', provider
         };
       }
     };
-    const handle: DynamicToolHandle = view
+    const handle: DynamicToolHandle = showsCard(tool.name, view)
       ? (() => {
         const labels = toolInvocationLabels(view);
         return registerAppTool(server, tool.name, {

@@ -7,7 +7,8 @@ import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, wi
 import { XAdsClient, XAdsProvider, xTools } from '@adport/provider-x';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
+import { ADPORT_UI_HTML } from '../src/ui/index.js';
+import { expectChangeCard } from './widget-harness.js';
 
 // Real SDK and shared DOM bridges over synthetic native responses, not live hosts.
 describe.each(['mcp', 'openai'] as const)('X Account Media %s widget bridge', bridge => {
@@ -45,7 +46,7 @@ describe.each(['mcp', 'openai'] as const)('X Account Media %s widget bridge', br
         dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: result } }));return dom.window.document.querySelector('main')!;
       };
       const approve = async (view: Element, before: number) => { expect(mutations).toHaveLength(before);const button = view.querySelector('[data-approve]')!;button.dispatchEvent(new view.ownerDocument.defaultView!.MouseEvent('click', { bubbles: true }));expect(mutations).toHaveLength(before);button.dispatchEvent(new view.ownerDocument.defaultView!.KeyboardEvent('keydown', { key: ' ', bubbles: true }));await vi.waitFor(() => expect(view.querySelector('.operation-status')?.textContent).toBe('Applied'), { timeout: 3000 });expect(mutations).toHaveLength(before + 1); };
-      for (const name of ['x_account_media_usage', 'x_delete_account_media']) expect((await host.listTools()).tools.find(tool => tool.name === name)?._meta?.['openai/outputTemplate']).toBe(ADPORT_UI_URI);
+      for (const name of ['x_account_media_usage', 'x_delete_account_media']) expectChangeCard((await host.listTools()).tools.find(tool => tool.name === name));
       expect((await reader.listTools()).tools.some(tool => tool.name === 'x_delete_account_media')).toBe(false);
       const readOnly = await reader.callTool({ name: 'x_account_media_usage', arguments: { project_id: project, account_id: account, account_media_id: 'am2' } });expect(readOnly.isError).not.toBe(true);expect(mount(readOnly).querySelector('[data-creative-action]')).toBeNull();expect(mutations).toEqual([]);
       const used = await call('x_account_media_usage', { account_media_id: 'am1' });expect(used.structuredContent).toMatchObject({ can_delete: false, non_deleted_references: 1 });expect(mount(used).querySelector('[data-creative-action]')).toBeNull();

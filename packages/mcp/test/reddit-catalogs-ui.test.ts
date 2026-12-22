@@ -7,7 +7,8 @@ import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, wi
 import { FileRedditCatalogAccessStore, catalogGrant, creationScope, RedditAdsClient, RedditAdsProvider, redditTools } from '@adport/provider-reddit';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
+import { ADPORT_UI_HTML } from '../src/ui/index.js';
+import { expectChangeCard } from './widget-harness.js';
 
 // Shared definitions and real SDK transport with synthetic bridges; not live host/provider verification.
 describe('Reddit catalog SDK/widgets', () => {
@@ -38,7 +39,7 @@ describe('Reddit catalog SDK/widgets', () => {
         dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: preview } }));const main = dom.window.document.querySelector('main')!;for (const text of expected) expect(main.textContent).toContain(text);expect(Reflect.get(dom.window, 'executed')).toBeUndefined();
         const approve = main.querySelector<HTMLButtonElement>('[data-approve]');expect(approve).not.toBeNull();approve!.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: ' ', bubbles: true }));await vi.waitFor(() => expect(main.querySelector('.operation-status')?.textContent).toBe('Applied'), { timeout: 3000 });expect(callTool).toHaveBeenLastCalledWith(tool, expect.objectContaining({ ...args, pending_operation_id: expect.any(String) }));expect(mutations).toHaveLength(before + 1);
       };
-      const tools = (await host.listTools()).tools;for (const name of ['reddit_catalog_access', 'reddit_get_catalog', 'reddit_catalog_creation_context', 'reddit_catalog_event_source_context', 'reddit_create_catalog', 'reddit_rename_catalog', 'reddit_set_catalog_event_sources', 'reddit_delete_catalog']) expect(tools.find(t => t.name === name)?._meta?.['openai/outputTemplate']).toBe(ADPORT_UI_URI);for (const name of ['reddit_catalog_access_snapshot', 'reddit_set_catalog_access']) expect(tools.find(t => t.name === name)).toBeUndefined();
+      const tools = (await host.listTools()).tools;for (const name of ['reddit_catalog_access', 'reddit_get_catalog', 'reddit_catalog_creation_context', 'reddit_catalog_event_source_context', 'reddit_create_catalog', 'reddit_rename_catalog', 'reddit_set_catalog_event_sources', 'reddit_delete_catalog']) expectChangeCard(tools.find(t => t.name === name));for (const name of ['reddit_catalog_access_snapshot', 'reddit_set_catalog_access']) expect(tools.find(t => t.name === name)).toBeUndefined();
       const creation = await host.callTool({ name: 'reddit_catalog_creation_context', arguments: scope });expect(creation.isError).not.toBe(true);const hashes = creation.structuredContent as Record<string, unknown>;
       await reviewAndApply('reddit_create_catalog', { ...scope, name, default_currency: 'EUR', default_language: 'de', event_sources: [], expected_creation_access_hash: hashes.expected_creation_access_hash, expected_event_sources_hash: hashes.expected_event_sources_hash, acknowledge_new_catalog_management: true }, ['Create catalog', 'New catalog project access', 'Default currency', 'not atomic']);
       expect((await store.get({ accountId: account, businessId: business, resourceId: catalogId, kind: 'catalog' })).mode).toBe('write');

@@ -137,7 +137,8 @@ export const OPERATION_UI_SCRIPT = String.raw`
       let title=review.title || human(String(meta.tool || 'Review change').replace(/^[a-z]+_/,'').replaceAll('_',' '));
       if (review.kind==='remove' && /permanent/i.test(preview.summary || '') && !/permanent/i.test(title)) title+=' permanently';
       const accountId=review.accountId || meta.accountId;
-      const subject=[accountId?'Account '+accountId:'',review.subject || String(preview.summary || '').match(/"([^"]+)"/)?.[1]].filter(Boolean).join(' · ');
+      const target=review.subject || String(preview.summary || '').match(/"([^"]+)"/)?.[1];
+      const subject=[accountId?'Account '+accountId:'',target].filter(Boolean).join(' · ');
       const applied=data.applied===true && data.status==='applied';
       const accepted=applied && data.result?.details?.status==='ACCEPTED_FOR_PROCESSING' && data.result?.details?.processed===false;
       const warnings=applied?arr(data.result?.warnings).filter(value=>typeof value==='string'):[];
@@ -158,7 +159,8 @@ export const OPERATION_UI_SCRIPT = String.raw`
         :canApprove?'<button class="approve" data-approve="true" aria-label="Hold for 0.9 seconds to apply; release to cancel"><span>Hold to apply</span></button>'
         :phase==='Applying…'?'<button class="approve" disabled><span>Applying…</span></button>':'<span class="operation-status" role="status">'+esc(phase)+'</span>';
       const validation=preview.serverValidated===true?'Provider validated':preview.serverValidated===false?'Local preview; provider validation runs on apply':'Validation not reported';
-      const details='<section id="operation-details" class="operation-details" hidden><p>'+esc(validation)+'</p>'+(!applied && data.expires_at?'<p>Expires '+esc(data.expires_at)+'</p>':'')+'<p>'+esc(preview.summary || 'No change details returned.')+'</p>'+fieldsHTML(fields)+arr(preview.changes).map(v=>'<p>'+esc(v)+'</p>').join('')+(data.result?'<pre>'+esc(JSON.stringify(data.result,null,2))+'</pre>':'')+(attempt?.reconciliation?'<p>Reconciliation</p><pre>'+esc(JSON.stringify(attempt.reconciliation,null,2))+'</pre>':'')+'<p>'+esc(meta.tool || '')+'</p></section>';
+      const detailRows='<p>'+esc(validation)+'</p>'+(!applied && data.expires_at?'<p>Expires '+esc(data.expires_at)+'</p>':'')+'<p>'+esc(preview.summary || 'No change details returned.')+'</p>'+fieldsHTML(fields)+arr(preview.changes).map(v=>'<p>'+esc(v)+'</p>').join('')+(data.result?'<pre>'+esc(JSON.stringify(data.result,null,2))+'</pre>':'')+(attempt?.reconciliation?'<p>Reconciliation</p><pre>'+esc(JSON.stringify(attempt.reconciliation,null,2))+'</pre>':'')+'<p>'+esc(meta.tool || '')+'</p>';
+      const details='<section id="operation-details" class="operation-details" hidden>'+detailRows+'</section>';
       const notes=[...arr(review.notices),...arr(preview.notes),...arr(preview.changes).filter(v=>/^!/.test(String(v))).map(v=>String(v).replace(/^!\s*/,'')),...arr(preview.coercions),...warnings];
       const message=attempt?.message || (accepted?'Accepted for processing. Processing is not confirmed.':expired?'Request a fresh preview before applying.':partial?'Check each result before retrying.':dashboardRequired?'A signed-in project member must apply this change in Adport.':pending && !canApprove && !applied && !attempt?'Review the tool response in chat before applying.':review.kind==='update' && fields.length && fields.every(field=>!Object.hasOwn(field,'before'))?'Previous values unavailable':'');
       const recovery=attempt?.recovery?'<p class="operation-note"><a href="'+esc(attempt.recovery.dashboard_url)+'" target="_blank" rel="noopener noreferrer">Open analytics connections ${phosphor('arrow-up-right')}</a></p><p class="operation-note">After finishing account selection, refresh this preview. Refreshing never applies or publishes.</p><button data-refresh-preview="true" '+(attempt.refreshing?'disabled':'')+'>'+(attempt.refreshing?'Refreshing preview…':'Refresh preview')+'</button>':'';
@@ -171,6 +173,16 @@ export const OPERATION_UI_SCRIPT = String.raw`
       const notices=[...new Set(notes)].map(v=>'<p class="operation-ticket-notice"'+(warnings.includes(v)?' role="alert"':'')+'>'+esc(v)+'</p>').join('');
       const feedback=message?'<p class="operation-note" role="status">'+esc(message)+'</p>':'';
       const expiresLabel=isPreview && Number.isFinite(expires)?operationExpiry(data.expires_at,expires):'';
+      // A chat approval mounts a second card below the preview it repeats. Results
+      // applied from this card stay in place, as the record of what was reviewed.
+      if (applied && !accepted && !notices && !recovery && !receiptMarkup(data,false) && !state.hasLocalResult) {
+        const field=fields.length===1?fields[0]:null,plain=value=>value===undefined || object(value) || Array.isArray(value)?null
+          :field.format==='money' && available(value)?money(value/1e6,currencyOf(field),6):String(value);
+        const before=field && plain(field.before),after=field && plain(field.after);
+        const change=after===null?(fields.length>1?fields.length+' changes':''):field.label+' '+(before===null || before===after?'':before+' → ')+after;
+        return renderLine({title:'Applied',text:[title,target,change].filter(Boolean).join(' · '),provider,tone:'done',
+          details:'<div class="operation-details">'+(accountId?'<p>Account '+esc(accountId)+'</p>':'')+detailRows+'</div>'});
+      }
       const body=operationTicketHeading(title,subject,provider,name,isPreview)
         +'<div class="operation-ticket-body">'+visibleFields+extraFields+checked+notices+receiptMarkup(data,false)+feedback+linkFeedback+recovery+'</div>'
         +'<footer class="operation-footer">'+expiresLabel+'<div class="operation-ticket-controls">'
@@ -285,9 +297,16 @@ export const OPERATION_UI_SCRIPT = String.raw`
       if(typeof window.openai?.setWidgetState==='function') Promise.resolve().then(()=>window.openai.setWidgetState({lastOperation:facts})).catch(()=>{});
       else send({jsonrpc:'2.0',id:id++,method:'ui/update-model-context',params:{structuredContent:{adport_operation:facts}}});
     }
+    const failureTitles={INVALID_INPUT:'Invalid request',NOT_CONNECTED:'Not connected',PLAN_LIMIT:'Plan limit reached'};
     function renderFailure(data,meta,isWrite) {
-      const phase=errorPhase(data),title=phase==='expired'?'Preview expired':phase==='blocked'?(meta.view==='report'?'Report unavailable':'Action blocked')
+      const phase=errorPhase(data),title=phase==='expired'?'Preview expired'
+        :phase==='blocked'?failureTitles[data.code] || failureTitles[data.error] || (meta.view==='report'?'Report unavailable':isWrite?'Action blocked':'Not allowed')
         :phase!=='unconfirmed'?operationPhases[phase]:isWrite?'Outcome unconfirmed':data.error==='UNREADABLE_TOOL_RESULT'?'Result unreadable':'Request failed';
-      app.innerHTML=chrome(operationHeader(title,meta.accountId,meta.provider)+'<p class="operation-note" role="alert">'+esc(data.message || (isWrite?'Check the result before retrying.':'See the tool response for details.'))+'</p>'+(phase==='unconfirmed' && isWrite?'<p class="operation-note">Check the current state before retrying.</p>':'')+'<details><summary>Details</summary><pre>'+esc(JSON.stringify(data,null,2))+'</pre></details>','');
+      const details='<pre>'+esc(JSON.stringify(data,null,2))+'</pre>';
+      // A write that may have gone through must not shrink to a line.
+      if(phase!=='unconfirmed' || !isWrite) {
+        return renderLine({title,text:data.message || 'See the tool response for details.',provider:meta.provider,tone:'failed',details});
+      }
+      app.innerHTML=chrome(operationHeader(title,meta.accountId,meta.provider)+'<p class="operation-note" role="alert">'+esc(data.message || 'Check the result before retrying.')+'</p><p class="operation-note">Check the current state before retrying.</p><details><summary>Details</summary>'+details+'</details>','');
     }
 `;

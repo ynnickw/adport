@@ -8,7 +8,8 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { offlineEvent, offlineFixture, OFFLINE_ACCOUNT, OFFLINE_NOW } from '../../microsoft/test/offline-conversion-fixture.js';
 import { microsoftTools } from '../../microsoft/src/tools.js';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
+import { ADPORT_UI_HTML } from '../src/ui/index.js';
+import { expectChangeCard } from './widget-harness.js';
 
 // Shared registry + real SDK, with synthetic native responses and host bridges.
 // These checks do not claim actual Claude/ChatGPT execution or native event ingestion.
@@ -28,7 +29,7 @@ describe('private Microsoft offline reviews and processing receipts', () => {
     };
     try {
       const defs = (await host.listTools()).tools;
-      for (const name of ['microsoft_upload_offline_conversions', 'microsoft_upload_offline_conversion_adjustments']) expect(defs.find(tool => tool.name === name)?._meta?.['openai/outputTemplate']).toBe(ADPORT_UI_URI);
+      for (const name of ['microsoft_upload_offline_conversions', 'microsoft_upload_offline_conversion_adjustments']) expectChangeCard(defs.find(tool => tool.name === name));
       const args = await f.args({ conversions: [offlineEvent, { hashed_email_address: 'a'.repeat(64), conversion_time: offlineEvent.conversion_time }] }), preview = await call('microsoft_upload_offline_conversions', args), view = mount(preview), content = preview.structuredContent as any;
       expect(content._adport.approval).toBeUndefined();expect(view.textContent).toContain('Import offline conversions');expect(view.textContent).toContain('<Owned offline goal>');expect(view.querySelector('owned')).toBeNull();expect(view.textContent).toContain('Explicit value ranges');expect(view.textContent).toContain('12.34');expect(view.textContent).not.toContain(offlineEvent.microsoft_click_id);expect(view.textContent).not.toContain('a'.repeat(64));expect(JSON.stringify(preview)).not.toContain(offlineEvent.microsoft_click_id);expect(JSON.stringify(preview)).not.toContain('a'.repeat(64));expect(view.querySelector('[data-approve]')).toBeNull();expect(f.writes()).toEqual([]);
       const applied = await call('microsoft_upload_offline_conversions', { ...args, pending_operation_id: content.pending_operation_id }), receipt = mount(applied), result = (applied.structuredContent as any).result;

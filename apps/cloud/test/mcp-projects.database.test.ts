@@ -108,8 +108,8 @@ describeDatabase('all-project MCP authorization and HTTP routing', () => {
       const tools = (await client.listTools()).tools;
       expect(tools.map(tool => tool.name)).toEqual(expect.arrayContaining(['google_assets', 'linkedin_get_library_image', 'x_draft_tweets', 'projects_list']));
       expect(tools.some(tool => /_api_(read|create|update|delete|remove)$/.test(tool.name))).toBe(false);
-      const accounts = tools.find(tool => tool.name === 'accounts_list')!;
-      const uri = (accounts._meta?.ui as { resourceUri: string }).resourceUri;
+      const report = tools.find(tool => tool.name === 'report')!;
+      const uri = (report._meta?.ui as { resourceUri: string }).resourceUri;
       expect((await client.readResource({ uri })).contents[0]).toMatchObject({ mimeType: 'text/html;profile=mcp-app' });
       const projects = await client.callTool({ name: 'projects_list', arguments: {} });
       expect((projects.structuredContent as { projects: Array<{ id: string }> }).projects.map(project => project.id).sort()).toEqual([company, second].sort());

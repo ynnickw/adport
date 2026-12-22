@@ -37,6 +37,13 @@ export const INSIGHT_UI_SCRIPT = String.raw`
         typeof data.evaluatedAccounts==='number'?data.evaluatedAccounts+' evaluated accounts':null,
         data.range?.start&&data.range?.end?data.range.start+' – '+data.range.end:null
       ].filter(Boolean).join(' · ');
+      if(!items.length && !footer && !notices(data)) {
+        return renderLine({title:'Recommendations',text:['No recommendations were returned.',coverage].filter(Boolean).join(' ')});
+      }
+      if(data.finding && data.finding.status==='dismissed' && !notices(data)) {
+        return renderLine({title:'Dismissed',text:data.finding.title||data.finding.summary||data.finding.rule||'Finding',provider:data.finding.provider,tone:'done',
+          details:'<pre>'+esc(JSON.stringify(native||items,null,2))+'</pre>'});
+      }
       const body=notices(data)+workflowNote(coverage)+(items.length?'<div class="insight-list" role="region" aria-label="Recommendations" tabindex="0">'+items.map(item=>{
         const reason=typeof item.detail==='string'?item.detail:typeof item.description==='string'?item.description:'';
         const suggestion=typeof item.recommendation==='string'?item.recommendation:'';

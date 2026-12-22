@@ -7,7 +7,8 @@ import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, wi
 import { FileTikTokCatalogAccessStore, catalogGrant, TikTokClient, TikTokAdsProvider, tiktokTools } from '@adport/provider-tiktok';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
+import { ADPORT_UI_HTML } from '../src/ui/index.js';
+import { expectChangeCard } from './widget-harness.js';
 
 // Actual registry/SDK transport; synthetic host bridges do not establish live host/provider success.
 describe('TikTok catalog event-source SDK/widget contracts', () => {
@@ -38,7 +39,7 @@ describe('TikTok catalog event-source SDK/widget contracts', () => {
         if (bridge === 'mcp') vi.spyOn(dom.window.parent, 'postMessage').mockImplementation(message => { if (message.method === 'tools/call') void callTool(message.params.name, message.params.arguments).then(result => dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', id: message.id, result } }))); });
         dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: result } }));return dom.window.document.querySelector('main')!;
       };
-      const tools = (await host.listTools()).tools;for (const name of ['tiktok_catalog_event_sources', 'tiktok_catalog_event_source_apps', 'tiktok_catalog_event_source_context', 'tiktok_bind_catalog_event_sources', 'tiktok_unbind_catalog_event_sources']) expect(tools.find(t => t.name === name)?._meta?.['openai/outputTemplate']).toBe(ADPORT_UI_URI);
+      const tools = (await host.listTools()).tools;for (const name of ['tiktok_catalog_event_sources', 'tiktok_catalog_event_source_apps', 'tiktok_catalog_event_source_context', 'tiktok_bind_catalog_event_sources', 'tiktok_unbind_catalog_event_sources']) expectChangeCard(tools.find(t => t.name === name));
       const initial = await host.callTool({ name: 'tiktok_catalog_event_source_apps', arguments: { ...scope, page_size: 1 } });expect(initial.isError).not.toBe(true);expect(JSON.stringify(initial)).not.toContain('PRIVATE-');const gallery = mount(initial), list = gallery.querySelector<HTMLElement>('[data-record-list]')!, first = list.querySelector('article')!;list.scrollTop = 42;
       gallery.querySelector<HTMLButtonElement>('[data-record-more]')!.click();await vi.waitFor(() => expect(list.querySelectorAll('article')).toHaveLength(2));expect(list.querySelector('article')).toBe(first);expect(list.scrollTop).toBe(42);expect(callTool).toHaveBeenLastCalledWith('tiktok_catalog_event_source_apps', expect.objectContaining({ ...scope, page_size: 1, cursor: expect.any(String) }));expect(Reflect.get(gallery.ownerDocument.defaultView!, 'executed')).toBeUndefined();
       for (const purpose of ['bind', 'unbind'] as const) {

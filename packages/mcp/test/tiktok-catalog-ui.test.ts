@@ -7,7 +7,8 @@ import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, wi
 import { FileTikTokCatalogAccessStore, catalogGrant, TikTokClient, TikTokAdsProvider, tiktokTools } from '@adport/provider-tiktok';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
+import { ADPORT_UI_HTML } from '../src/ui/index.js';
+import { expectChangeCard } from './widget-harness.js';
 
 describe('TikTok project-scoped catalog SDK/widget flow', () => {
   it('reads authorized catalog data, reviews/applies exact rename and keeps permission administration out of hosted MCP', async () => {
@@ -25,7 +26,7 @@ describe('TikTok project-scoped catalog SDK/widget flow', () => {
     const server = createMcpServer({ runtime, catalog: { profile: 'full', providers: null }, scopes: ['tools:read', 'tools:write'] }), host = new Client({ name: 'tiktok-catalog-widget-test', version: '1' }), [ct, st] = InMemoryTransport.createLinkedPair();
     await server.connect(st);await host.connect(ct);const doms: JSDOM[] = [];
     try {
-      const tools = (await host.listTools()).tools;expect(tools.some(value => value.name === 'tiktok_set_catalog_access')).toBe(false);expect(tools.some(value => value.name === 'tiktok_catalog_access_snapshot')).toBe(false);expect(tools.find(value => value.name === 'tiktok_get_catalog')?._meta?.['openai/outputTemplate']).toBe(ADPORT_UI_URI);
+      const tools = (await host.listTools()).tools;expect(tools.some(value => value.name === 'tiktok_set_catalog_access')).toBe(false);expect(tools.some(value => value.name === 'tiktok_catalog_access_snapshot')).toBe(false);expectChangeCard(tools.find(value => value.name === 'tiktok_get_catalog'));
       const args = { project_id: project, account_id: account, bc_id: bc, catalog_id: catalogId }, result = await host.callTool({ name: 'tiktok_get_catalog', arguments: args });expect(result.isError).not.toBe(true);
       const mount = (data: unknown) => {
         const dom = new JSDOM(ADPORT_UI_HTML, { runScripts: 'dangerously', url: 'https://widget.example.test/' });doms.push(dom);Object.defineProperty(dom.window, 'openai', { value: { notifyIntrinsicHeight() {} } });dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: data } }));return dom.window.document.querySelector('main')!;
