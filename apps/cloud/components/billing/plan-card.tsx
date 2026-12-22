@@ -12,10 +12,10 @@ const COPY = {
 
 function Check() { return <span className="comparison-check" aria-hidden="true"><PiCheckBold /></span>; }
 
-export function PlanCard({ planId, interval = 'monthly', badge, featured = false, action, note, compact = false }: {
+export function PlanCard({ planId, interval = 'monthly', badge, featured = false, action, note, compact = false, monitoring }: {
   planId: UpgradePlanId; interval?: 'monthly' | 'annual'; badge?: string; featured?: boolean;
   action?: React.ReactNode; note?: React.ReactNode;
-  compact?: boolean;
+  compact?: boolean; monitoring?: boolean;
 }) {
   const plan = catalog[planId];
   const annualPrice = plan.annualPriceEur !== null ? (plan.annualPriceEur / 12).toFixed(2) : plan.monthlyPriceEur;
@@ -27,7 +27,11 @@ export function PlanCard({ planId, interval = 'monthly', badge, featured = false
     <div className="pricing-card-body">
       <div className="pricing-amount">{price === null ? <strong className="pricing-custom-amount">Let’s talk</strong> : <><strong data-monthly={plan.monthlyPriceEur ?? undefined} data-annual={annualPrice ?? undefined}><span className="pricing-value">€{price}</span></strong><span>/ month</span></>}</div>
       <p className="pricing-billing-note">{price === null ? 'A plan tailored to your organization' : interval === 'annual' ? `€${plan.annualPriceEur} billed yearly` : 'Billed monthly'}</p>
-      <div className="pricing-limits"><span><strong>{plan.maxActiveAccounts ?? 'Unlimited'}</strong> active ad accounts</span><span><strong>{plan.maxMembers ?? 'Unlimited'}</strong> editors</span>{compact ? <span><strong>{plan.maxRetentionDays}</strong> days of audit history</span> : null}</div>
+      <div className="pricing-limits">{monitoring ? <>
+        <span><strong>{plan.maxAlerts ?? 'Unlimited'}</strong> active alerts</span>
+        <span>Checked {plan.alertCheckHours === 1 ? 'hourly' : `every ${plan.alertCheckHours} hours`}</span>
+        <span><strong>{plan.maxScheduledReports ?? 'Unlimited'}</strong> scheduled reports</span>
+      </> : <><span><strong>{plan.maxActiveAccounts ?? 'Unlimited'}</strong> active ad accounts</span><span><strong>{plan.maxMembers ?? 'Unlimited'}</strong> editors</span>{compact ? <span><strong>{plan.maxRetentionDays}</strong> days of audit history</span> : null}</>}</div>
       {action}{note ? <p className="pricing-trial-note">{note}</p> : null}
       {!compact ? <><p className="pricing-list-title">Included with {plan.name}</p>
       <ul className="pricing-features">{features.map(feature => <li key={feature}><Check /><span>{feature}</span></li>)}

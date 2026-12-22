@@ -5,6 +5,8 @@ export const METRIC_LABELS: Record<MetricName, string> = {
   spend: 'Spend', cpa: 'Cost per conversion (CPA)', roas: 'ROAS', conversions: 'Conversions', conversion_value: 'Conversion value',
   clicks: 'Clicks', impressions: 'Impressions', ctr: 'Click-through rate (CTR)', cpc: 'Cost per click (CPC)', cpm: 'Cost per 1,000 impressions (CPM)',
 };
+export const metricShortName = (metric: MetricName) => METRIC_LABELS[metric].match(/\(([A-Z]+)\)$/)?.[1] ?? METRIC_LABELS[metric];
+
 export const WINDOW_LABELS: Record<AlertWindow, string> = {
   today: 'Today so far', '1_day': '1 complete day', '3_days': '3 complete days', '7_days': '7 complete days',
   '14_days': '14 complete days', '30_days': '30 complete days',

@@ -2,18 +2,21 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { PiPlus } from 'react-icons/pi';
+import { PiBellRinging, PiCalendarDots, PiDotsThreeBold, PiPause, PiPencilSimple, PiPlay, PiPlus, PiStack, PiTrash } from 'react-icons/pi';
 import type { AlertView, ScheduledReportView } from '@adport/core';
 import { PlanLimitModal } from '@/components/billing/plan-limit-modal';
 import { UpgradeButton } from '@/components/billing/upgrade-button';
-import { Button } from '@/components/ui/controls';
+import { ProviderLogo, providerLabel } from '@/components/connections/logos';
+import { ActionPopover } from '@/components/ui/action-popover';
+import { InfoTooltip } from '@/components/ui/info-tooltip';
+import { Button, Spinner } from '@/components/ui/controls';
 import { DataCell, DataTable } from '@/components/ui/data-table';
 import { Notice } from '@/components/ui/feedback';
 import { useToast } from '@/components/ui/toast';
-import { Empty, Provider } from '@/components/ui/ui';
+import { Empty } from '@/components/ui/ui';
 import { useConfirm } from '@/components/ui/use-confirm';
 import { planLimitFromResponse, type PlanLimitDetails } from '@/lib/billing/plan-limit';
-import { describeCondition, describeSchedule, formatMetric, WINDOW_LABELS } from '@/lib/monitoring/options';
+import { formatMetric, metricShortName, WEEKDAYS, WINDOW_LABELS } from '@/lib/monitoring/options';
 import { AlertDialog, ReportDialog } from './monitoring-dialogs';
 
 export type AlertItem = AlertView & { recipientIds: string[] };
@@ -22,11 +25,11 @@ export interface MonitoringAccount { provider: string; accountId: string; name: 
 export type Mutate = (body: Record<string, unknown>) => Promise<string | undefined>;
 
 const ALERT_STATUS: Record<AlertView['status'], [string, string]> = {
-  pending: ['First check pending', 'neutral'], ok: ['OK', ''], triggered: ['Triggered', 'critical'], no_data: ['No data', 'neutral'], error: ['Check failed', 'warn'],
+  pending: ['Awaiting check', 'neutral'], ok: ['In range', ''], triggered: ['Triggered', 'critical'], no_data: ['No data', 'neutral'], error: ['Check failed', 'warn'],
   plan_limit: ['Over plan limit', 'warn'], account_unavailable: ['Account unavailable', 'warn'], no_recipients: ['No recipients', 'warn'], paused: ['Paused', 'neutral'],
 };
 const REPORT_STATUS: Record<ScheduledReportView['status'], [string, string]> = {
-  pending: ['Scheduled', 'neutral'], sent: ['On schedule', ''], partial: ['Last report incomplete', 'warn'], error: ['Last run failed', 'warn'],
+  pending: ['Scheduled', 'neutral'], sent: ['On schedule', ''], partial: ['Incomplete', 'warn'], error: ['Last run failed', 'warn'],
   plan_limit: ['Over plan limit', 'warn'], account_unavailable: ['Account unavailable', 'warn'], no_recipients: ['No recipients', 'warn'], paused: ['Paused', 'neutral'],
 };
 const HELP: Partial<Record<AlertView['status'], string>> = {
@@ -48,7 +51,7 @@ export function MonitoringManager({ projectId, userId, userEmail, canEdit, alert
   const [confirm, confirmation] = useConfirm();
   const linkedAlert = linked?.kind === 'alert' ? alerts.find(item => item.id === linked.id) : undefined;
   const linkedReport = linked?.kind === 'report' ? schedules.find(item => item.id === linked.id) : undefined;
-  const [alertForm, setAlertForm] = useState<AlertItem | 'new' | undefined>(canEdit ? linkedAlert : undefined);
+  const [alertForm, setAlertForm] = useState<AlertItem | 'new' | 'cpa' | 'roas' | 'spend' | undefined>(canEdit ? linkedAlert : undefined);
   const [reportForm, setReportForm] = useState<ScheduleItem | 'new' | undefined>(canEdit ? linkedReport : undefined);
   const [planLimit, setPlanLimit] = useState<PlanLimitDetails>();
   const [error, setError] = useState<string>();
@@ -88,66 +91,115 @@ export function MonitoringManager({ projectId, userId, userEmail, canEdit, alert
   const allowance = (limit: { used: number; max: number | null }) => limit.max === null ? `${limit.used} active` : `${limit.used} of ${limit.max} active`;
   const create = (kind: 'alerts' | 'scheduled_reports', limit: { used: number; max: number | null }, label: string, open: () => void) =>
     limit.max !== null && limit.used >= limit.max
-      ? <UpgradeButton kind={kind} className="button small" required={limit.used + 1} label={label}
+      ? <UpgradeButton kind={kind} className="button secondary small" required={limit.used + 1} label="Compare plans"
         message={`${planName} includes ${limit.max} active ${kind === 'alerts' ? 'alert' : 'scheduled report'}${limit.max === 1 ? '' : 's'} across your organization. Pause one, or choose a plan with more.`} />
       : <Button type="button" className="button small" onClick={event => { event.currentTarget.focus({ preventScroll: true }); open(); }}><PiPlus aria-hidden="true" /> {label}</Button>;
   const canCreate = canEdit && accounts.length > 0;
   const cadence = alertLimit.everyHours === 1 ? 'Checked every hour' : alertLimit.everyHours === 24 ? 'Checked once a day' : `Checked every ${alertLimit.everyHours} hours`;
-  const actions = (kind: 'alert' | 'report', item: AlertItem | ScheduleItem, edit: () => void) => <div className="row-actions monitoring-actions">
-    {canEdit ? <>
-      <Button type="button" className="button secondary small" disabled={busy === item.id} aria-label={`Edit ${item.name}`} onClick={event => { event.currentTarget.focus({ preventScroll: true }); edit(); }}>Edit</Button>
-      <Button type="button" className="link-button" disabled={busy === item.id} aria-label={`${item.enabled ? 'Pause' : 'Resume'} ${item.name}`}
-        onClick={() => void rowAction(item.id, kind === 'alert' ? { action: 'save_alert', alert: { alert_id: item.id, enabled: !item.enabled } } : { action: 'save_report', report: { schedule_id: item.id, enabled: !item.enabled } })}>{item.enabled ? 'Pause' : 'Resume'}</Button>
-      <Button type="button" className="link-button" disabled={busy === item.id} aria-label={`Delete ${item.name}`} onClick={() => void remove(kind, item.id, item.name)}>Delete</Button>
-    </> : item.recipientIds.includes(userId) ? <Button type="button" className="link-button" disabled={busy === item.id} aria-label={`Stop emails for ${item.name}`} onClick={() => void rowAction(item.id, { action: 'leave', kind, id: item.id })}>Stop my emails</Button> : null}
-  </div>;
+  const identity = (item: AlertItem | ScheduleItem, edit: () => void) => {
+    const account = accounts.find(a => a.provider === item.provider && a.accountId === item.ad_account_id);
+    return <div className="monitoring-identity">
+      {item.provider ? <span className="provider-logo" role="img" aria-label={providerLabel(item.provider)} title={providerLabel(item.provider)}><ProviderLogo name={item.provider} /></span>
+        : <span className="provider-logo"><PiStack aria-hidden="true" /></span>}
+      <div>
+        {canEdit ? <Button type="button" className="monitoring-name" disabled={busy === item.id} aria-label={`Edit ${item.name}`}
+          onClick={event => { event.currentTarget.focus({ preventScroll: true }); edit(); }}>{item.name}</Button> : <strong>{item.name}</strong>}
+        <div className="cell-sub">{item.provider ? account?.name ?? item.ad_account_id : 'All enabled ad accounts'}
+          {'campaign_id' in item && item.campaign_id ? <> · {item.campaign_name ?? item.campaign_id}</> : null}</div>
+      </div>
+    </div>;
+  };
+  const actions = (kind: 'alert' | 'report', item: AlertItem | ScheduleItem, edit: () => void) => {
+    if (busy === item.id) return <span role="status"><Spinner /><span className="sr-only">Saving…</span></span>;
+    if (!canEdit) return item.recipientIds.includes(userId)
+      ? <Button type="button" className="link-button" aria-label={`Stop emails for ${item.name}`} onClick={() => void rowAction(item.id, { action: 'leave', kind, id: item.id })}>Stop my emails</Button> : null;
+    return <ActionPopover label={`Actions for ${item.name}`} triggerLabel={<PiDotsThreeBold aria-hidden="true" />} iconOnly
+      triggerClassName="icon-button" panelClassName="row-action-panel" width={176}>
+      {close => <>
+        <Button type="button" className="button secondary" data-autofocus onClick={() => { close(); edit(); }}><PiPencilSimple aria-hidden="true" /> Edit</Button>
+        <Button type="button" className="button secondary" onClick={() => {
+          close();
+          void rowAction(item.id, kind === 'alert' ? { action: 'save_alert', alert: { alert_id: item.id, enabled: !item.enabled } }
+            : { action: 'save_report', report: { schedule_id: item.id, enabled: !item.enabled } });
+        }}>{item.enabled ? <><PiPause aria-hidden="true" /> Pause</> : <><PiPlay aria-hidden="true" /> Resume</>}</Button>
+        <Button type="button" className="button danger" onClick={() => { close(); void remove(kind, item.id, item.name); }}><PiTrash aria-hidden="true" /> Delete</Button>
+      </>}
+    </ActionPopover>;
+  };
+  const actionsHeader = { label: <span className="sr-only">Actions</span>, id: 'actions' };
+  const tableClass = canEdit ? 'monitoring-table' : 'monitoring-table monitoring-viewer';
 
   return <>
     {confirmation}
     {linked && !linkedAlert && !linkedReport ? <Notice className="monitoring-notice">This {linked.kind === 'alert' ? 'alert' : 'scheduled report'} no longer exists.</Notice> : null}
     {error ? <Notice tone="error" className="monitoring-notice">{error}</Notice> : null}
+    {!accounts.length && !alerts.length && !schedules.length ? <section className="card">
+      <Empty title="Enable an ad account first" copy="Alerts and reports use the ad accounts enabled in this project." href="/dashboard/accounts" action="View accounts" />
+    </section> : <>
     <section className="card monitoring-card" aria-labelledby="alerts-heading">
-      <div className="card-head"><div><h2 id="alerts-heading">Alerts</h2><span className="card-note">{allowance(alertLimit)} · {cadence}</span></div>
-        {canCreate ? create('alerts', alertLimit, 'New alert', () => setAlertForm('new')) : null}</div>
-      {alerts.length ? <DataTable responsive label="Alerts" className="monitoring-table" columns={['Alert', 'Account', 'Status', 'Last value', { label: <span className="sr-only">Actions</span>, id: 'actions' }]}>
+      <div className="card-head">
+        <div className="monitoring-heading"><PiBellRinging aria-hidden="true" /><h2 id="alerts-heading">Alerts</h2></div>
+        <span className="card-note">{allowance(alertLimit)} · {cadence}</span>
+        {canCreate ? create('alerts', alertLimit, 'New alert', () => setAlertForm('new')) : null}
+      </div>
+      {alerts.length ? <DataTable responsive label="Alerts" className={tableClass} columns={['Alert', 'Condition', 'Last value', 'Status', actionsHeader]}>
         {alerts.map(alert => {
           const [label, tone] = ALERT_STATUS[alert.status];
+          const edit = () => setAlertForm(alert);
+          const range = alert.evaluated_range;
           return <tr key={alert.id} ref={alert.id === linkedAlert?.id ? linkedRow : undefined}>
-            <DataCell label="Alert"><strong>{alert.name}</strong><div className="cell-sub">{describeCondition(alert)}</div><div className="cell-sub">{WINDOW_LABELS[alert.window]}</div></DataCell>
-            <DataCell label="Account"><Provider name={alert.provider} /><div className="cell-sub">{accounts.find(account => account.provider === alert.provider && account.accountId === alert.ad_account_id)?.name ?? alert.ad_account_id}</div>
-              {alert.campaign_id ? <div className="cell-sub">{alert.campaign_name ?? alert.campaign_id}</div> : null}</DataCell>
+            <DataCell label="Alert">{identity(alert, edit)}</DataCell>
+            <DataCell label="Condition">{metricShortName(alert.metric)} {alert.condition} {formatMetric(alert.metric, alert.threshold, alert.currency)}
+              <div className="cell-sub">{WINDOW_LABELS[alert.window]}</div></DataCell>
+            <DataCell label="Last value">{alert.last_checked_at ? <>
+              <div className="monitoring-value"><strong>{formatMetric(alert.metric, alert.last_value, alert.currency)}</strong>
+                <InfoTooltip label={`Last check for ${alert.name}`}>Checked {when(alert.last_checked_at, alert.time_zone)} in {alert.time_zone}.</InfoTooltip></div>
+              {range ? <div className="cell-sub">{range.start === range.end ? day(range.start) : `${day(range.start)} to ${day(range.end)}`}</div> : null}
+            </> : <span className="cell-sub">Not checked yet</span>}</DataCell>
             <DataCell label="Status"><span className={`status ${tone}`}>{label}</span>
-              {alert.triggered_since ? <div className="cell-sub">Since {when(alert.triggered_since, alert.time_zone)}</div>
+              {alert.triggered_since ? <div className="cell-sub">{alert.status === 'triggered' ? 'Since' : 'Triggered since'} {when(alert.triggered_since, alert.time_zone)}</div>
                 : alert.status === 'ok' && alert.last_recovered_at ? <div className="cell-sub">Recovered {when(alert.last_recovered_at, alert.time_zone)}</div> : null}
               {alert.status_detail ?? HELP[alert.status] ? <div className="cell-sub">{alert.status_detail ?? HELP[alert.status]}</div> : null}</DataCell>
-            <DataCell label="Last value"><span className="monitoring-value">{alert.last_checked_at ? formatMetric(alert.metric, alert.last_value, alert.currency) : 'Not checked yet'}</span>
-              {alert.evaluated_range ? <div className="cell-sub">{alert.evaluated_range.start === alert.evaluated_range.end ? day(alert.evaluated_range.start) : `${day(alert.evaluated_range.start)} to ${day(alert.evaluated_range.end)}`}</div> : null}
-              {alert.last_checked_at ? <div className="cell-sub">Checked {when(alert.last_checked_at, alert.time_zone)}</div> : null}</DataCell>
-            <DataCell label="Actions">{actions('alert', alert, () => setAlertForm(alert))}</DataCell>
+            <DataCell label="Actions">{actions('alert', alert, edit)}</DataCell>
           </tr>;
         })}
-      </DataTable> : accounts.length ? <Empty title="No alerts yet" copy="Get an email when spend, CPA, ROAS or another metric passes your limit. Alerts never change a campaign." />
-        : <Empty title="Enable an ad account first" copy="Alerts and reports use the ad accounts enabled in this project." href="/dashboard/accounts" action="View accounts" />}
+      </DataTable> : <Empty heading="h3" className="monitoring-empty" title="Catch changes early" copy="Get one email when a metric crosses your limit and another when it recovers. Alerts never change your campaigns.">
+        {canCreate && (alertLimit.max === null || alertLimit.used < alertLimit.max) ? <div className="empty-actions">
+          <Button type="button" className="button secondary small" onClick={() => setAlertForm('spend')}>Daily spend limit</Button>
+          <Button type="button" className="button secondary small" onClick={() => setAlertForm('cpa')}>High CPA</Button>
+          <Button type="button" className="button secondary small" onClick={() => setAlertForm('roas')}>Low ROAS</Button>
+        </div> : null}
+      </Empty>}
     </section>
     <section className="card monitoring-card" id="scheduled-reports" aria-labelledby="reports-heading">
-      <div className="card-head"><div><h2 id="reports-heading">Scheduled reports</h2><span className="card-note">{allowance(scheduleLimit)}</span></div>
-        {canCreate ? create('scheduled_reports', scheduleLimit, 'New report', () => setReportForm('new')) : null}</div>
-      {schedules.length ? <DataTable responsive label="Scheduled reports" className="monitoring-table" columns={['Report', 'Accounts', 'Status', 'Next email', { label: <span className="sr-only">Actions</span>, id: 'actions' }]}>
+      <div className="card-head">
+        <div className="monitoring-heading"><PiCalendarDots aria-hidden="true" /><h2 id="reports-heading">Scheduled reports</h2></div>
+        <span className="card-note">{allowance(scheduleLimit)}</span>
+        {canCreate ? create('scheduled_reports', scheduleLimit, 'New report', () => setReportForm('new')) : null}
+      </div>
+      {schedules.length ? <DataTable responsive label="Scheduled reports" className={tableClass} columns={['Report', 'Schedule', 'Next email', 'Status', actionsHeader]}>
         {schedules.map(schedule => {
           const [label, tone] = REPORT_STATUS[schedule.status];
+          const edit = () => setReportForm(schedule);
+          const repeat = schedule.frequency === 'weekly' ? `Every ${WEEKDAYS[schedule.weekday! - 1]}`
+            : schedule.frequency === 'monthly' ? `Monthly on day ${schedule.day_of_month}` : 'Daily';
           return <tr key={schedule.id} ref={schedule.id === linkedReport?.id ? linkedRow : undefined}>
-            <DataCell label="Report"><strong>{schedule.name}</strong><div className="cell-sub">{describeSchedule(schedule)}</div></DataCell>
-            <DataCell label="Accounts">{schedule.provider ? <><Provider name={schedule.provider} /><div className="cell-sub">{accounts.find(account => account.provider === schedule.provider && account.accountId === schedule.ad_account_id)?.name ?? schedule.ad_account_id}</div></> : 'All enabled ad accounts'}</DataCell>
+            <DataCell label="Report">{identity(schedule, edit)}</DataCell>
+            <DataCell label="Schedule">{repeat}<div className="cell-sub">{String(schedule.hour).padStart(2, '0')}:00 · {schedule.time_zone}</div></DataCell>
+            <DataCell label="Next email">{schedule.next_run_at && schedule.status !== 'no_recipients' ? when(schedule.next_run_at, schedule.time_zone) : 'None'}
+              <div className="cell-sub">{schedule.recipients.length} {schedule.recipients.length === 1 ? 'recipient' : 'recipients'}</div></DataCell>
             <DataCell label="Status"><span className={`status ${tone}`}>{label}</span>
               {schedule.status_detail ?? HELP[schedule.status as AlertView['status']] ? <div className="cell-sub">{schedule.status_detail ?? HELP[schedule.status as AlertView['status']]}</div> : null}
-              {schedule.last_run_at ? <div className="cell-sub">Last built {when(schedule.last_run_at, schedule.time_zone)}</div> : null}</DataCell>
-            <DataCell label="Next email">{schedule.next_run_at ? when(schedule.next_run_at, schedule.time_zone) : 'None'}<div className="cell-sub">{schedule.recipients.length} {schedule.recipients.length === 1 ? 'recipient' : 'recipients'}</div></DataCell>
-            <DataCell label="Actions">{actions('report', schedule, () => setReportForm(schedule))}</DataCell>
+              {schedule.last_run_at ? <div className="cell-sub">Last run {when(schedule.last_run_at, schedule.time_zone)}</div> : null}</DataCell>
+            <DataCell label="Actions">{actions('report', schedule, edit)}</DataCell>
           </tr>;
         })}
-      </DataTable> : <Empty title="No scheduled reports yet" copy="Email a daily, weekly or monthly performance summary to members of this project." />}
+      </DataTable> : <Empty heading="h3" className="monitoring-empty" title="Keep your team up to date" copy="Send a daily, weekly or monthly summary with results for each account and a comparison with the previous period." />}
     </section>
-    {alertForm ? <AlertDialog key={alertForm === 'new' ? 'new' : alertForm.id} alert={alertForm === 'new' ? undefined : alertForm} {...{ projectId, accounts, members, userEmail, mutate }} onClose={() => setAlertForm(undefined)} /> : null}
+    </>}
+    {alertForm ? <AlertDialog key={typeof alertForm === 'string' ? alertForm : alertForm.id}
+      alert={typeof alertForm === 'string' ? undefined : alertForm} preset={typeof alertForm === 'string' && alertForm !== 'new' ? alertForm : undefined}
+      {...{ projectId, accounts, members, userEmail, mutate }} onClose={() => setAlertForm(undefined)} /> : null}
     {reportForm ? <ReportDialog key={reportForm === 'new' ? 'new' : reportForm.id} schedule={reportForm === 'new' ? undefined : reportForm} {...{ accounts, members, userEmail, mutate }} onClose={() => setReportForm(undefined)} /> : null}
     <PlanLimitModal limit={planLimit} onClose={() => setPlanLimit(undefined)} />
   </>;

@@ -6,7 +6,9 @@ Alerts and reports only read data. An alert never changes a campaign.
 
 ## Alerts
 
-Choose one ad account or one campaign, a metric, a limit and a time window.
+Select **New alert** and choose an account or campaign, a metric, a threshold and a time window. For your first alert you can also start with **Daily spend limit**, **High CPA** or **Low ROAS**. Check the dates in the preview and expand **Send to** to choose project members.
+
+Select an alert or report name to edit it. The **…** menu lets you pause, resume or delete it. At your plan limit, pause an active item to free up a slot or select **Compare plans**.
 
 | Setting | What it does |
 | --- | --- |
@@ -14,7 +16,7 @@ Choose one ad account or one campaign, a metric, a limit and a time window.
 | Condition | Above or below your limit. A value equal to the limit does not trigger. |
 | Time window | The last 1, 3, 7, 14 or 30 complete days, or today so far. |
 | Time zone | Use the time zone of the ad account, so days match the platform. |
-| Skip latest days | Conversion metrics skip the latest complete day by default, because conversions can arrive late. Choose 0 to 14 days. |
+| Conversion delay (days) | Conversion metrics skip the latest complete day by default, because conversions can arrive late. Choose 0 to 14 days. |
 | Minimum spend | For ratios such as CPA, wait until this much was spent. |
 
 A day counts as complete three hours after it ends in the chosen time zone. **Today so far** only works for totals going above a limit, because an unfinished day would make any "below" alert trigger every morning.
@@ -36,7 +38,7 @@ If the platform reports no activity, the alert shows **No data** and also keeps 
 
 ## Scheduled reports
 
-Send a report for every enabled ad account or for one account.
+Select **New report** and choose all enabled ad accounts or a single account. The preview shows the next scheduled time and the two periods the report will compare.
 
 | Frequency | Period | Compared with |
 | --- | --- | --- |

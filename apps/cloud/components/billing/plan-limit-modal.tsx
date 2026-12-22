@@ -68,7 +68,7 @@ function UpgradePaywall({ limit, onClose, source }: { limit: PlanLimitDetails; o
   return <Dialog title={PLAN_LIMIT_TITLES[limit.kind]} onClose={onClose} className="pricing-paywall pricing-surface" portal>
     <PaywallImpression limit_kind={limit.kind} recommended_plan={limit.recommendedPlan} source={source} />
     <div className="paywall-scroll">
-      <PricingComparison variant="paywall" showHeading={false} currentPlanId={context.planId} requestedPlan={limit.recommendedPlan} interval={interval}
+      <PricingComparison variant="paywall" monitoring={limit.kind === 'alerts' || limit.kind === 'scheduled_reports'} showHeading={false} currentPlanId={context.planId} requestedPlan={limit.recommendedPlan} interval={interval}
         onIntervalChange={value => { setInterval(value); setCopyFailedFor(undefined); }} actions={actions} notes={notes} canManageBilling={canManage} idPrefix={`paywall-${id}`}
         onEnterpriseContact={() => { if (isPlanUpgrade(context.planId, 'enterprise')) track(upgradeInteraction('enterprise', 'contact')); }}
         context={<div className="paywall-context"><p>{limit.message}</p><p className="paywall-plan-context">

@@ -4,6 +4,7 @@ interface EmailLayout {
   body: string;
   action?: { label: string; href: string };
   detail?: string;
+  styles?: string;
 }
 
 export function escapeEmailHtml(value: string): string {
@@ -14,7 +15,7 @@ export function escapeEmailHtml(value: string): string {
 
 // Strings passed to the layout are trusted markup. Escape app-supplied values
 // at the call site. Supabase escapes its variables when it renders the result.
-export function renderEmail({ preheader, heading, body, action, detail }: EmailLayout): string {
+export function renderEmail({ preheader, heading, body, action, detail, styles = '' }: EmailLayout): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -38,7 +39,7 @@ export function renderEmail({ preheader, heading, body, action, detail }: EmailL
       .email-detail a { color: #ffab73 !important; }
       .email-code { color: #fffaf5 !important; background-color: #3c2d22 !important; }
     }
-  </style>
+${styles}  </style>
 </head>
 <body class="email-bg" style="margin:0;padding:0;background-color:#f5f3ef;font-family:Arial,Helvetica,sans-serif">
   <div style="display:none;visibility:hidden;opacity:0;font-size:1px;line-height:1px;max-height:0;max-width:0;overflow:hidden;mso-hide:all">${preheader}</div>

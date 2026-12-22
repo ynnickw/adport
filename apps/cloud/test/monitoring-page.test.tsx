@@ -45,6 +45,7 @@ it('creates an alert with explicit window, delay, time zone and recipients', asy
   expect(save.disabled).toBe(true);
   fireEvent.change(screen.getByLabelText('Threshold (EUR)'), { target: { value: '250' } });
   fireEvent.change(screen.getByLabelText('Time zone'), { target: { value: 'Europe/Berlin' } });
+  fireEvent.click(screen.getByText('Send to'));
   fireEvent.click(screen.getByLabelText('team@example.test'));
   fireEvent.click(save);
   await waitFor(() => expect(refresh).toHaveBeenCalled());
@@ -60,7 +61,7 @@ it('keeps the form open with the reason when saving fails, and offers plans at t
   expect((await screen.findByRole('alert')).textContent).toBe('Threshold is not valid.');
   expect(body()).toMatchObject({ alert: { alert_id: 'a1', metric: 'cpa', conversion_delay_days: 1 } });
   rerender(<MonitoringManager {...props} alertLimit={{ used: 5, max: 5, everyHours: 6 }} />);
-  expect(screen.getByRole('button', { name: 'New alert (upgrade)' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Compare plans (upgrade)' })).toBeTruthy();
 });
 
 it('gives viewers only a way to stop their own emails', async () => {
@@ -70,4 +71,71 @@ it('gives viewers only a way to stop their own emails', async () => {
   expect(screen.queryByRole('button', { name: 'Stop emails for Weekly' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Stop emails for Brand CPA' }));
   await waitFor(() => expect(body()).toEqual({ action: 'leave', kind: 'alert', id: 'a1' }));
+});
+
+it('prefills a low ROAS alert and rejects an impossible threshold before saving', async () => {
+  render(<MonitoringManager {...props} alerts={[]} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Low ROAS' }));
+  expect(screen.getByRole('combobox', { name: 'Condition: Below' })).toBeTruthy();
+  const input = screen.getByLabelText('Threshold (×)');
+  const save = screen.getByRole('button', { name: 'Create alert' }) as HTMLButtonElement;
+  fireEvent.change(input, { target: { value: '0' } });
+  expect(save.disabled).toBe(true);
+  expect(screen.getByRole('alert').textContent).toContain('above zero');
+  fireEvent.change(input, { target: { value: '3' } });
+  expect(screen.getByText(/If checked now/)).toBeTruthy();
+  fireEvent.click(save);
+  await waitFor(() => expect(refresh).toHaveBeenCalled());
+  expect(body().alert).toMatchObject({ condition: 'below', metric: 'roas', threshold: 3, conversion_delay_days: 1 });
+});
+
+it('previews report dates, validates the zone and submits only the selected frequency fields', async () => {
+  render(<MonitoringManager {...props} />);
+  fireEvent.click(screen.getByRole('button', { name: 'New report' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Daily' }));
+  expect(screen.queryByRole('combobox', { name: /^Day:/ })).toBeNull();
+  fireEvent.click(screen.getByRole('radio', { name: 'Monthly' }));
+  const zone = screen.getByLabelText('Time zone');
+  const save = screen.getByRole('button', { name: 'Create report' }) as HTMLButtonElement;
+  fireEvent.change(zone, { target: { value: 'Unknown' } });
+  expect(save.disabled).toBe(true);
+  expect(screen.getByText('Choose a valid time zone')).toBeTruthy();
+  fireEvent.change(zone, { target: { value: 'Europe/Berlin' } });
+  expect(screen.getByText(/Next report · .+08:00/)).toBeTruthy();
+  expect(screen.getByText(/^Compares/)).toBeTruthy();
+  fireEvent.click(save);
+  await waitFor(() => expect(refresh).toHaveBeenCalled());
+  expect(body().report).toMatchObject({ frequency: 'monthly', day_of_month: 1, hour: 8, time_zone: 'Europe/Berlin' });
+  expect(body().report).not.toHaveProperty('weekday');
+});
+
+it('keeps deletion behind a confirmation and only pauses the chosen alert', async () => {
+  render(<MonitoringManager {...props} />);
+  const actions = screen.getByRole('button', { name: 'Actions for Brand CPA' });
+  fireEvent.click(actions);
+  fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  expect(screen.getByRole('dialog', { name: 'Delete alert?' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(fetchMock).not.toHaveBeenCalled();
+  fireEvent.click(actions);
+  fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+  await waitFor(() => expect(refresh).toHaveBeenCalled());
+  expect(body()).toEqual({ action: 'save_alert', alert: { alert_id: 'a1', enabled: false } });
+});
+
+it('retries a failed campaign lookup without clearing the alert draft', async () => {
+  fetchMock.mockResolvedValueOnce(Response.json({ error: 'Read failed.' }, { status: 502 }))
+    .mockResolvedValueOnce(Response.json({ campaigns: [{ id: 'a', name: 'Brand' }] }));
+  render(<MonitoringManager {...props} />);
+  fireEvent.click(screen.getByRole('button', { name: 'New alert' }));
+  const threshold = screen.getByLabelText('Threshold (EUR)') as HTMLInputElement;
+  fireEvent.change(threshold, { target: { value: '100' } });
+  fireEvent.click(screen.getByRole('combobox', { name: /^Applies to:/ }));
+  fireEvent.click(screen.getByRole('option', { name: 'One campaign' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+  fireEvent.click(await screen.findByRole('combobox', { name: /^Campaign:/ }));
+  fireEvent.click(screen.getByRole('option', { name: 'Brand' }));
+  expect(threshold.value).toBe('100');
+  expect(body(1)).toEqual(body(0));
+  expect(fetchMock).toHaveBeenCalledTimes(2);
 });
