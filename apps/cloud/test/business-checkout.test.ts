@@ -27,11 +27,10 @@ describe('company billing', () => {
       invoice: { invoice_settings: { account_tax_ids: ['txi_de'] } },
     });
   });
-  it('blocks unverifiable identities and submits new IDs for verification', async () => {
+  it('submits new IDs for verification', async () => {
     const customer = buyer();
     customer.tax_exempt = 'none';
     const stripe = client(customer);
-    await expect(businessCheckout(stripe, 'cus_test')).rejects.toThrow(/registry/);
     customer.tax_ids = undefined;
     stripe.customers.update = vi.fn().mockResolvedValue(customer);
     stripe.customers.createTaxId = vi.fn().mockResolvedValue({});
@@ -43,12 +42,13 @@ describe('company billing', () => {
     form.set('vat', 'invalid');
     expect(() => vatDetails(form)).toThrow(/country prefix/);
   });
-  it('sets reverse charge and preserves existing invoice text for a verified matching business', async () => {
+  it.each([{}, { verified_name: '---', verified_address: '---' },
+    { verified_name: 'Owner', verified_address: 'Example 8 M1' }])('accepts a verified ID regardless of registry identity %j', async registry => {
     const customer = buyer();
     customer.tax_exempt = 'none';
     customer.invoice_settings.footer = 'Existing terms';
     const vat = customer.tax_ids!.data[0]!;
-    Object.assign(vat.verification!, { verified_name: 'TEST BUSINESS', verified_address: 'WARSAW\nTEST STREET\n00-001' });
+    Object.assign(vat.verification!, registry);
     const stripe = client(customer);
     stripe.customers.update = vi.fn().mockResolvedValue({ ...customer, tax_exempt: 'reverse', invoice_settings: { footer: 'Reverse charge' } });
     await expect(businessCheckout(stripe, 'cus_test')).resolves.toMatchObject({ fields: {} });
@@ -56,13 +56,22 @@ describe('company billing', () => {
       tax_exempt: 'reverse', invoice_settings: { footer: expect.stringMatching(/^Existing terms\nSteuerschuldnerschaft/) }, expand: ['tax_ids'],
     });
   });
-  it.each([['Other company', 'Test street Warsaw 00-001'], ['Test business', 'Test street 2 Warsaw 00-001']])(
-    'rejects mismatched registration %s / %s', async (name, address) => {
-      const customer = buyer();
-      customer.tax_exempt = 'none';
-      Object.assign(customer.tax_ids!.data[0]!.verification!, { verified_name: name, verified_address: address });
-      await expect(businessCheckout(client(customer), 'cus_test')).rejects.toThrow(/do not match/);
+  it('saves buyer supplied invoice details for the same verified ID', async () => {
+    const customer = buyer();
+    const stripe = client(customer);
+    stripe.customers.update = vi.fn().mockResolvedValue(customer);
+    const address = { country: 'PL', line1: 'Example 8/1', city: 'Warsaw', postal_code: '00-001' };
+    await businessCheckout(stripe, 'cus_test', { name: 'Studio Owner', address, value: 'PL0000000000' });
+    expect(stripe.customers.update).toHaveBeenCalledWith('cus_test', {
+      name: 'Studio Owner', address: { ...address, line2: '' }, expand: ['tax_ids'],
     });
+  });
+  it('requires complete invoice details before applying reverse charge', async () => {
+    const customer = buyer();
+    customer.tax_exempt = 'none';
+    customer.name = null;
+    await expect(businessCheckout(client(customer), 'cus_test')).rejects.toThrow(/business name/);
+  });
   it('does not apply reverse charge to a German buyer', async () => {
     const customer = buyer('verified', 'DE', 'DE');
     customer.tax_exempt = 'none';

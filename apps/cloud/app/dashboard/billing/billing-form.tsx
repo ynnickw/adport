@@ -55,7 +55,7 @@ export function BillingForm({ action, label, pendingLabel, className, confirmati
         {Object.entries({ company: 'Legal business name', street: 'Street and number', city: 'City', postal: 'Postal code', vat: 'EU VAT ID with country prefix' }).map(([key, label]) =>
           <label key={key}>{label}<input required name={key} maxLength={key === 'postal' ? 20 : key === 'vat' ? 32 : 120}
             value={identity[key] ?? ''} onChange={event => setIdentity({ ...identity, [key]: event.target.value })} /></label>)}
-        <p>We use the VAT prefix as your billing country. We verify your details before payment.</p>
+        <p>We use the VAT prefix as your billing country. Stripe verifies your VAT ID before payment.</p>
       </fieldset> : null}
     </div> : null}
     {state.vatPending ? <p role="status">{verifying || pending ? 'Checking your VAT ID automatically…' : 'VAT verification is taking longer than expected. Please retry shortly.'}</p> : null}

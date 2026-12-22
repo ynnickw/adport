@@ -44,49 +44,7 @@ export function vatDetails(form: FormData) {
 
 type Details = ReturnType<typeof vatDetails>;
 const footer = 'Steuerschuldnerschaft des Leistungsempfängers (Reverse charge) – Art. 196, Directive 2006/112/EC.';
-const mismatch = 'Your billing details do not match the VAT registration. Check the legal name and registered address.';
 const pending = () => new VatHold('VAT verification is pending. Please try again shortly.', 'pending');
-
-function normalize(text: string) {
-  return text.normalize('NFKC').toUpperCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-}
-
-// Registry addresses may list the postal code and city before the street.
-// Keep street numbers and unit identifiers in order within each component.
-function matchesRegistration(details: NonNullable<Details>, vat: Stripe.TaxId) {
-  const name = normalize(vat.verification?.verified_name ?? '');
-  const address = normalize(vat.verification?.verified_address ?? '');
-  if (!name || !address || name !== normalize(details.name)) return false;
-  const parts = [details.address.line1, details.address.postal_code, details.address.city].map(normalize);
-  if (parts.some(part => !part)) return false;
-  return parts.some((first, index) => {
-    const rest = parts.filter((_, i) => i !== index);
-    return [rest, rest.slice().reverse()].some(order => [first, ...order].join(' ') === address);
-  });
-}
-
-async function applyReverseCharge(stripe: Stripe, customer: Stripe.Customer, vat: Stripe.TaxId, details?: Details) {
-  const address = customer.address;
-  const company = details ?? {
-    value: vat.value, name: customer.name ?? '',
-    address: { country: address?.country ?? '', line1: [address?.line1, address?.line2].filter(Boolean).join(' '),
-      city: address?.city ?? '', postal_code: address?.postal_code ?? '' },
-  };
-  if (!vat.verification?.verified_name || !vat.verification.verified_address) {
-    throw new VatHold('The VAT registry did not return a business name and address. Contact support for help with this VAT ID.');
-  }
-  if (!matchesRegistration(company, vat)) throw new VatHold(mismatch);
-  const existing = customer.invoice_settings.footer;
-  const updated = await stripe.customers.update(customer.id, {
-    ...(details ? { name: company.name, address: { ...company.address, line2: '' } } : {}),
-    tax_exempt: 'reverse',
-    invoice_settings: { footer: existing?.includes(footer) ? existing : [existing, footer].filter(Boolean).join('\n') },
-    expand: ['tax_ids'],
-  });
-  if (updated.tax_exempt !== 'reverse' || vatReview(updated) || !updated.tax_ids?.data.some(id => id.id === vat.id && id.value === vat.value)) {
-    throw new VatHold('Could not confirm VAT settings. Please try again.');
-  }
-}
 
 export async function businessCheckout(stripe: Stripe, customerId: string, details?: Details) {
   const [customer, seller] = await Promise.all([
@@ -98,7 +56,7 @@ export async function businessCheckout(stripe: Stripe, customerId: string, detai
   if (seller.has_more || ids.length > 1 || (customer.livemode && !ids.length)) throw new Error('Check the Stripe account VAT ID before checkout.');
   const vat = customer.tax_ids?.data.find(id => id.type === 'eu_vat');
   if (details && !vat && !customer.tax_ids?.has_more && customer.tax_exempt === 'none') {
-    // Save the identity first. Never replace a previously reviewed tax ID.
+    // Keep the submitted billing details while Stripe verifies the ID.
     await stripe.customers.update(customerId, { name: details.name, address: details.address });
     try {
       await stripe.customers.createTaxId(customerId, { type: 'eu_vat', value: details.value });
@@ -112,19 +70,30 @@ export async function businessCheckout(stripe: Stripe, customerId: string, detai
   if (details && vat?.value !== details.value) throw new VatHold('This billing account has a different VAT ID. Contact support to change it.');
   if (reason === 'pending' || reason === 'unavailable') throw pending();
   if (reason === 'unverified') throw new VatHold('The VAT registry could not verify this ID. Check the number or contact support.');
-  if (vat && reason === 'missing reverse charge' && customer.tax_exempt === 'none' && ids.length) {
-    await applyReverseCharge(stripe, customer, vat, details);
-  } else {
-    if (details && (customer.name !== details.name ||
-      Object.entries(details.address).some(([key, value]) => customer.address?.[key as keyof Stripe.Address] !== value))) {
-      throw new VatHold(mismatch);
+  const reverse = reason === 'missing reverse charge' && customer.tax_exempt === 'none';
+  if (reason && !reverse) throw new VatHold('Unable to confirm your VAT settings. Check your VAT ID or contact support.');
+  if (vat) {
+    // Stripe verifies the ID. The buyer supplies the invoice name and address.
+    const address = details?.address ?? customer.address;
+    if (!(details?.name ?? customer.name) || !address?.line1 || !address.city || !address.postal_code || !ids.length) {
+      throw new VatHold('Enter your business name and full billing address before payment.');
     }
-    if (reason || (vat && (!customer.name || !customer.address?.line1 || !customer.address.city || !customer.address.postal_code || !ids.length))) {
-      throw new VatHold('Unable to confirm your billing details. Check your VAT ID or contact support.');
+    if (reverse || details) {
+      const existing = customer.invoice_settings.footer;
+      const updated = await stripe.customers.update(customerId, {
+        ...(details ? { name: details.name, address: { ...details.address, line2: '' } } : {}),
+        ...(reverse ? {
+          tax_exempt: 'reverse',
+          invoice_settings: { footer: existing?.includes(footer) ? existing : [existing, footer].filter(Boolean).join('\n') },
+        } : {}),
+        expand: ['tax_ids'],
+      });
+      if (vatReview(updated) || !updated.tax_ids?.data.some(id => id.id === vat.id && id.value === vat.value)) {
+        throw new VatHold('Could not confirm VAT settings. Please try again.');
+      }
     }
   }
-  // A payable session must never collect an unverified VAT ID or overwrite
-  // the reviewed invoice identity with a cardholder's address.
+  // Keep invoice details separate from the cardholder's billing address.
   const fields: Stripe.Checkout.SessionCreateParams = vat ? {} : {
     name_collection: { business: { enabled: true, optional: true } },
     customer_update: { address: 'auto', name: 'auto' },
