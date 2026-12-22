@@ -189,7 +189,7 @@ pnpm test
 pnpm typecheck
 ```
 
-Build a searchable, static documentation website with `python3 scripts/docs-site/build.py` (requires Pandoc 3). Open `output/docs/index.html` or serve the output directory on a static host.
+The [documentation website](https://adport-docs.vercel.app/) is built from the Markdown files in this repository with `pnpm --filter @adport/docs build`. To publish a new guide, add it to `apps/docs/navigation.mjs`.
 
 The repository pins pnpm in `package.json`. Advertising credentials are unnecessary for the default build and tests. Optional database and HTTP integration checks are documented in the [Cloud development guide](docs/cloud/local-development.md).
 

@@ -1,19 +1,19 @@
-# Provider connection guide
+# Connect an ad platform
 
-Adport stores credentials locally in `${ADPORT_HOME:-~/.config/adport}/credentials.json` with file mode `0600`. Do not paste credentials into issues, commit them to Git, or place them in shell history. Run `adport doctor` after connecting a provider.
+**With Adport Cloud** you sign in to the platform in your browser and choose the accounts. You need no developer app, token or API key of your own for platforms that offer sign-in. [Quick start](quick-start.md) has the steps. Which platforms are available depends on each platform's approval of Adport.
 
-The CLI connection commands below are bring-your-own (BYO): you own the provider-side application and Adport communicates directly from your machine to that provider. The hosted Adport Cloud broker is not used by these commands. The cloud application is documented separately in [cloud-local-development.md](cloud/local-development.md) and [hosted provider onboarding](./providers/cloud-onboarding.md). Hosted availability depends on app configuration, provider approval and rollout gates.
+**With the CLI** you bring your own credentials. You own the app on the platform's side, and Adport talks to the platform directly from your machine. The commands in these guides are for the CLI. Each platform guide lists the connection command, the supported operations, how its numbers are reported and what has been tested.
 
-New in v0.6.0: [Snapchat](./providers/snapchat.md), [Spotify](./providers/spotify.md), [Pinterest](./providers/pinterest.md), [LinkedIn](./providers/linkedin.md) and [X Ads](./providers/x.md). Each guide documents its BYO connection command, typed operations, reporting semantics and testing boundaries. These providers expose the documented typed surface, not unrestricted generic API writes.
+| Platform | How the CLI connects |
+| --- | --- |
+| [Google Ads](#google-ads), [Meta Ads](#meta-ads), [TikTok Ads](#tiktok-ads), [Apple Ads](#apple-ads), [Microsoft Advertising](#microsoft-advertising), [Reddit Ads](#reddit-ads) | Your own app or API user |
+| [Snapchat](./providers/snapchat.md), [Spotify](./providers/spotify.md), [Pinterest](./providers/pinterest.md), [LinkedIn](./providers/linkedin.md), [X Ads](./providers/x.md) | Your own app |
+| [OpenAI Ads](./providers/openai.md) (ads in ChatGPT), [Gravity](./providers/gravity.md) (ads in AI assistants) | Advertiser API key |
+| [eBay Ads](./providers/ebay.md) (Promoted Listings General and Priority) | Seller OAuth |
 
-New: [OpenAI Ads](./providers/openai.md) (ads in ChatGPT), connected with an Advertiser API key.
+Adport stores CLI credentials in `${ADPORT_HOME:-~/.config/adport}/credentials.json` with file mode `0600`. Do not paste credentials into issues, commit them to Git or place them in shell history. Run `adport doctor` after you connect a platform.
 
-New: [Gravity](./providers/gravity.md) (ads in AI assistants), connected with an advertiser API key.
-New: [eBay Ads](./providers/ebay.md) (Promoted Listings General and Priority), connected with seller OAuth.
-New: [Matomo](./providers/matomo.md), a read-only web analytics source for Matomo Cloud and self-hosted instances, connected with an auth token.
-New: [PostHog](./providers/posthog.md), a read-only web analytics source for PostHog Cloud (US/EU) and self-hosted projects, connected with OAuth in Adport Cloud or a project-scoped personal API key locally.
-
-For a source checkout, replace `adport` below with `node packages/cli/dist/index.js` after `pnpm build`.
+If you work from a source checkout, run `pnpm build` and replace `adport` with `node packages/cli/dist/index.js`. To set up platforms for your own hosted installation, see [hosted provider onboarding](./providers/cloud-onboarding.md).
 
 ## API versions and native coverage
 
