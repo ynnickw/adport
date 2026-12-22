@@ -1,50 +1,60 @@
-# Hosted MCP HTTP lifecycle
+# Hosted MCP over HTTP
 
-Adport Cloud serves authenticated, stateless MCP POST exchanges. The same shared
-tool registry and policy engine serve both supported protocol eras. This does
-not add an HTTP mode to the local stdio server or CLI.
+How the hosted Adport endpoint answers MCP requests, for developers who build a client or investigate a connection.
 
-Authenticated GET and DELETE requests return `405 Method Not Allowed` with
-`Allow: POST`. There is no persistent session or standalone notification stream
-at this endpoint. Unauthenticated requests still receive the normal bearer
-challenge; unsupported methods do not assemble a tenant/provider runtime.
+## Requests
 
-Each POST has a fresh server with a snapshot of the caller's permitted tools and
-static UI resources. Cloud therefore advertises `listChanged: false` and
-`resources.subscribe: false`. The per-request servers have no shared change
-publisher. Advertising live catalogue updates would cause clients to open idle
-subscription POSTs that cannot receive those updates. Refresh the host's tool
-list or reconnect after changing tool access, as the connection instructions
-already describe. Galleries and asset workflows continue to refresh through
-their normal tool calls.
+The endpoint is stateless. There is no lasting session, and each request is answered on its own.
 
-The installed SDK handles modern `2026-07-28` requests, including metadata and
-header validation, version errors, request-scoped progress notifications and the
-terminal response. Modern tool progress can still use SSE. An explicit change
-subscription receives an empty acknowledgement and a finite complete response
-because this server publishes none of the requested change events.
+| Request | Answer |
+| --- | --- |
+| `POST` with a valid token | The MCP response |
+| `GET` or `DELETE` with a valid token | `405 Method Not Allowed` with `Allow: POST` |
+| Any request without a valid token | The usual bearer challenge |
 
-Legacy `2025` requests retain JSON responses and the SDK's stateless validation.
-Their server is closed after the response is ready, including notification and
-error responses. A cleanup failure cannot replace an already-completed tool
-result with a transport/authentication error or authorize a replay. It emits
-only a static operational diagnostic; private error details are not logged.
+The tools and safety rules are the same as in the CLI and the local server. The local server uses stdio and has no HTTP mode.
 
-## Verification
+## Protocol versions
 
-Regression coverage uses the actual cloud route and installed MCP SDK, with
-isolated authentication/runtime fixtures and external requests denied. It checks
-GET/DELETE completion, authentication, both protocol eras, catalogue discovery,
-read-only enforcement, resource delivery, subscription completion, progress SSE,
-legacy cleanup and version errors. These tests are not actual Claude/ChatGPT
-browser verification or native provider-write certification.
+| Version | Behavior |
+| --- | --- |
+| `2026-07-28` | Checks metadata and headers, reports version errors, and sends progress for the current request. Progress can use SSE |
+| `2025` versions (legacy) | JSON answers with stateless validation by the MCP SDK |
 
-The earlier production logs contain both GET and POST `/mcp` requests that reached
-the 300-second function limit. The SDK probes reproduce unsupported idle GETs
-and automatic subscription POSTs caused by the old capability declarations.
-Those paths do not establish the cause of every historical POST timeout. Live
-checks must report a bounded observation window and must not infer overall
-reliability from an HTTP 200 response or a short empty error-log query.
+## When tools change
 
-References: official [Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)
-and [TypeScript SDK HTTP serving guide](https://github.com/modelcontextprotocol/typescript-sdk/blob/main/docs/serving/http.md).
+Each request sees the tools and UI resources that the caller may use at that moment. The server cannot announce changes later, so it advertises `listChanged: false` and `resources.subscribe: false`.
+
+After you change tool access, refresh the tool list in your client or reconnect. A client that subscribes to changes anyway gets an empty confirmation and a completed response, not an open stream. Galleries and asset tools still update through their normal calls.
+
+## Technical details
+
+<!-- accordion -->
+
+### Why there are no open streams
+
+An open subscription would wait for updates that a stateless server cannot send. Earlier production logs show `GET` and `POST` requests to `/mcp` that reached the 300-second function limit. Tests reproduced this for unsupported idle `GET` requests, and for subscriptions that clients opened because of the old capability settings.
+
+This does not explain every earlier `POST` timeout. Live checks must state how long they observed. An HTTP 200 or a short log without errors does not prove overall reliability.
+
+### Cleanup
+
+- **Unsupported methods** do not load a project or its platforms.
+- **Legacy servers** close after the response is ready, also for notifications and errors.
+- **A failed cleanup** cannot turn a finished tool result into an error or allow a replay. It writes one fixed diagnostic message without private details.
+
+### What was tested
+
+Automated tests use the real Cloud route and the installed MCP SDK, with test sign-in and external requests blocked. They cover:
+
+- `GET` and `DELETE`, sign-in, both protocol versions and version errors
+- tool discovery, read-only access and resource delivery
+- finished subscriptions, SSE progress and legacy cleanup
+
+They do not replace a check in Claude or ChatGPT in a browser, or a real change on an ad platform.
+
+### References
+
+[Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) and [TypeScript SDK HTTP guide](https://github.com/modelcontextprotocol/typescript-sdk/blob/main/docs/serving/http.md).
+
+<!-- /accordion -->

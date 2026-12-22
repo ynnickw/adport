@@ -1,22 +1,32 @@
 # Contributing to Adport
 
-Contributions are welcome: documentation fixes, reproducible bug reports, provider contract tests, and focused improvements. For a new provider or substantial design change, open a [discussion](https://github.com/ynnickw/adport/discussions) or issue first so we can agree on the scope. The [provider guide](docs/adding-a-provider.md) walks through adding an advertising platform. Small fixes can go straight to a pull request. Browse [good first issues](https://github.com/ynnickw/adport/labels/good%20first%20issue) if you are new to the repository.
+Contributions are welcome: documentation fixes, reproducible bug reports, provider contract tests and focused improvements.
+
+| You want to | Start here |
+| --- | --- |
+| Fix something small | Open a pull request |
+| Find a first task | [Good first issues](https://github.com/ynnickw/adport/labels/good%20first%20issue) |
+| Add an ad platform | [Discuss it](https://github.com/ynnickw/adport/discussions) first, then follow the [provider guide](docs/adding-a-provider.md) |
+| Change the design | [Discuss it](https://github.com/ynnickw/adport/discussions) or open an issue first, so we can agree on the scope |
+| Improve the docs | [Write documentation pages](docs/maintainers/writing-docs.md) |
 
 ## Get started
 
-[Fork Adport](https://github.com/ynnickw/adport/fork) on GitHub if you do not have repository write access. Replace `YOUR_GITHUB_USERNAME` with your GitHub username below. Clone your fork and open pull requests against `ynnickw/adport:main`.
+1. **[Fork Adport](https://github.com/ynnickw/adport/fork)** on GitHub if you do not have write access.
+2. **Install Node.js** 22.13 or newer. CI runs Node.js 22 and 24. Corepack picks the right pnpm version.
+3. **Clone and build.** Replace `YOUR_GITHUB_USERNAME`:
 
-Use Node.js 22.13 or newer and the exact pnpm version in the root `packageManager` field. CI runs Node.js 22 and 24.
+   ```sh
+   git clone https://github.com/YOUR_GITHUB_USERNAME/adport.git
+   cd adport
+   corepack enable
+   pnpm install --frozen-lockfile
+   git remote add upstream https://github.com/ynnickw/adport.git
+   git switch -c fix/describe-the-change
+   pnpm build
+   ```
 
-```sh
-git clone https://github.com/YOUR_GITHUB_USERNAME/adport.git
-cd adport
-corepack enable
-pnpm install --frozen-lockfile
-git remote add upstream https://github.com/ynnickw/adport.git
-git switch -c fix/describe-the-change
-pnpm build
-```
+Open pull requests against `ynnickw/adport:main`.
 
 The build and default tests run without advertising credentials. Use `node packages/cli/dist/index.js tools list` to inspect the CLI without connecting a platform. Keep local `.env` files, account data, provider credentials, and generated output out of commits. Follow the [Cloud setup guide](docs/cloud/local-development.md) for changes that need a Cloud runtime.
 
@@ -31,7 +41,9 @@ The build and default tests run without advertising credentials. Use `node packa
 
 Match the surrounding TypeScript and ESM style. Avoid unrelated formatting or dependency changes. Update user documentation when behavior changes; explain any migration or compatibility impact in the PR.
 
-For Cloud dashboard UI, check the shared primitives in `apps/cloud/components/ui` before adding a new control:
+### Dashboard UI
+
+Check the shared primitives in `apps/cloud/components/ui` before adding a new control:
 
 - Use `Select` to choose a value, `ActionPopover` for row actions or a short anchored form, `Dialog` for modal tasks, and `Disclosure` for inline details. Keep the feature's permissions and write logic outside these primitives.
 - Use `SearchField`, `ListToolbar`, and the shared filters and tables for lists. Use `Notice`, `LoadingStatus`, and `Empty` for feedback; keep the copy and recovery action specific to the page.

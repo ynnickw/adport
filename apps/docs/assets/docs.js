@@ -14,21 +14,77 @@ document.addEventListener('keydown', event => {
 const current = $('[aria-current="page"]', sidebar);
 if (current && current.offsetTop > sidebar.clientHeight * 0.7) sidebar.scrollTop = current.offsetTop - sidebar.clientHeight / 3;
 
-for (const button of document.querySelectorAll('.copy')) {
+function copyButton(button, read) {
+  const label = $('span', button);
+  const before = label.textContent;
   button.hidden = false;
   button.addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText($('code', button.parentElement).textContent.trimEnd()); } catch { return; }
+    try { await navigator.clipboard.writeText(await read()); } catch { return; }
     button.classList.add('copied');
-    button.setAttribute('aria-label', 'Copied');
-    setTimeout(() => { button.classList.remove('copied'); button.setAttribute('aria-label', 'Copy code'); }, 1600);
+    label.textContent = 'Copied';
+    setTimeout(() => { button.classList.remove('copied'); label.textContent = before; }, 1600);
   });
 }
+for (const button of document.querySelectorAll('.copy')) copyButton(button, () => $('code, p', button.closest('.code, .prompt')).textContent.trimEnd());
+for (const button of document.querySelectorAll('.copy-page')) copyButton(button, async () => {
+  const response = await fetch(button.dataset.source);
+  if (!response.ok) throw new Error(String(response.status));
+  return response.text();
+});
+
+// A chosen tab, such as "Adport Cloud", is also chosen in every other set of tabs that offers it.
+const tabSets = [...document.querySelectorAll('.tabs')].map(set => [...set.querySelectorAll('[role="tab"]')]);
+const panelOf = tab => document.getElementById(tab.getAttribute('aria-controls'));
+const showTab = tab => {
+  for (const other of tab.parentElement.children) {
+    const chosen = other === tab;
+    other.setAttribute('aria-selected', String(chosen));
+    other.tabIndex = chosen ? 0 : -1;
+    if (chosen) panelOf(other).removeAttribute('hidden');
+    else panelOf(other).setAttribute('hidden', 'until-found');
+  }
+};
+const showLabel = label => { for (const tabs of tabSets) { const tab = tabs.find(item => item.textContent === label); if (tab) showTab(tab); } };
+const chooseTab = tab => {
+  const before = tab.getBoundingClientRect().top;
+  showLabel(tab.textContent);
+  scrollBy({ top: tab.getBoundingClientRect().top - before, behavior: 'instant' });
+  try { localStorage.setItem('tab', tab.textContent); } catch { /* Storage can be blocked. */ }
+};
+for (const tabs of tabSets) {
+  for (const [at, tab] of tabs.entries()) {
+    tab.addEventListener('click', () => chooseTab(tab));
+    tab.addEventListener('keydown', event => {
+      const next = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: -1 }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      const target = tabs.at(next % tabs.length);
+      chooseTab(target);
+      target.focus();
+    });
+    panelOf(tab).addEventListener('beforematch', () => showTab(tab));
+  }
+}
+try { const saved = localStorage.getItem('tab'); if (saved) showLabel(saved); } catch { /* Storage can be blocked. */ }
+
+// A link to a heading inside a closed tab or section opens it first.
+const reveal = () => {
+  const target = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+  if (!target) return;
+  const panel = target.closest('[role="tabpanel"]');
+  const section = target.closest('details');
+  if (panel) showTab(document.getElementById(panel.getAttribute('aria-labelledby')));
+  if (section) section.open = true;
+  if (panel || section) (target.classList.contains('tab-title') ? panel.parentElement : target).scrollIntoView();
+};
+addEventListener('hashchange', reveal);
+reveal();
 
 const tocLinks = new Map([...document.querySelectorAll('.toc a')].map(link => [decodeURIComponent(link.hash.slice(1)), link]));
 if (tocLinks.size) {
   const headings = [...tocLinks.keys()].map(id => document.getElementById(id)).filter(Boolean);
   const mark = () => {
-    const passed = headings.filter(heading => heading.getBoundingClientRect().top < 130);
+    const passed = headings.filter(heading => heading.getBoundingClientRect().top < 150);
     const active = scrollY + innerHeight >= document.documentElement.scrollHeight - 2 && scrollY > 0 ? headings.at(-1) : passed.at(-1);
     for (const [id, link] of tocLinks) link.toggleAttribute('data-active', id === active?.id);
   };

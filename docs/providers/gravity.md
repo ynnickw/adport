@@ -1,110 +1,175 @@
 # Gravity
 
-Provider for the [Gravity advertiser API](https://docs.trygravity.com), which manages
-ads shown inside AI assistants and chat apps. The CLI, MCP server and Adport Cloud
-share one set of provider tools.
+Report on ads shown inside AI assistants and chat apps, check conversion tracking, and prepare campaigns, ads and budget changes. You approve every change first.
 
-## Connect in Adport Cloud
+## Connect
 
-In **Ad platforms → Gravity → Connect**, choose the permissions for the project. The dialog defaults to **Read, edit and change spend**. You can also choose **Read and edit campaigns** or **Read campaigns and reports**. Sign in as an advertiser owner or admin, approve the permissions in Gravity, then confirm the advertiser in Adport. Enabling it uses one advertising account slot.
+<!-- tabs -->
 
-Adport publishes its public OAuth client metadata at `/oauth/clients/gravity` on its HTTPS Cloud origin. Gravity supports public clients with PKCE. The exact callback is `/api/oauth/gravity/callback`. Adport stores and refreshes each project's grant in the encrypted vault and requests revocation on disconnect. A Cloud operator does not need a shared advertiser key or client secret. [Gravity sign-in and permission guide](https://docs.trygravity.com/advertisers/claude-chatgpt)
+### Adport Cloud
 
-OAuth uses Gravity's advertiser MCP resource. Adport discovers the compatible advertiser operations and validates their results. Changes still use the project's preview and approval flow. If Gravity returns a separate approval plan or has no compatible operation, Adport reports this to the caller. The **Use an advertiser API key** option connects through Gravity's dashboard REST API. An administrator can rotate a key in the Gravity dashboard to revoke it.
+1. **Open Accounts → Ad platforms** in your project, choose Gravity, then **Connect**.
+2. **Choose the permissions** for the project. For reports only, change the preselected option to **Read campaigns and reports**.
+3. **Sign in to Gravity** as an advertiser owner or admin and approve the permissions.
+4. **Confirm the advertiser** in Adport. Enabling it uses one ad account slot.
 
-## Connect locally
+| Permission | What the assistant can do |
+| --- | --- |
+| Read campaigns and reports | Only read |
+| Read and edit campaigns | Read and edit |
+| Read, edit and change spend (preselected) | Read, edit and change spend |
 
-Copy the advertiser API key from the [Gravity dashboard](https://app.trygravity.com),
-**Settings → Organization**. Only owners and admins can see it. The key has full
-access to one advertiser account and has no scopes, so keep it out of shell history
-and issues. Securely provide it as `GRAVITY_API_KEY` in your shell environment, then
-run `adport connect gravity`. The command reads the key's advertiser (`GET /info`)
-before storing the key locally with mode 0600. Without stored credentials, the MCP
-server and CLI also load `GRAVITY_API_KEY` from the environment.
-`adport disconnect gravity` removes the local copy only; rotate the key in the
-Gravity dashboard to revoke it.
+You can also choose **Use an advertiser API key**. To revoke a key, an administrator rotates it in the Gravity dashboard.
 
-The account ID is the key's `advertiser_id`. The `/info` profile also returns the
-login email; Adport never surfaces it.
+### Command line
 
-## Tools
+1. **Copy the advertiser API key** from the [Gravity dashboard](https://app.trygravity.com) under **Settings → Organization**. Only owners and admins can see it.
+2. **Set the key** as `GRAVITY_API_KEY` in your shell environment.
+3. **Connect.** Adport reads the key's advertiser, then saves the key on your machine:
 
-| Tool | Kind | Notes |
+   ```sh
+   adport connect gravity
+   ```
+
+`adport disconnect gravity` removes only the local copy. Rotate the key in Gravity to revoke it.
+
+> [!WARNING]
+> A key has full access to one advertiser account and cannot be limited. Keep it out of your shell history and out of issues.
+
+<!-- /tabs -->
+
+## Try it
+
+```prompt
+Show Gravity campaign spend and conversions for the last seven complete days.
+```
+
+```prompt
+List the ads in this Gravity ad group and show their review status.
+```
+
+```prompt
+Preview pausing the Gravity campaign I name. Do not apply it yet.
+```
+
+## What you can do
+
+| Area | Read | Change after approval |
 | --- | --- | --- |
-| `gravity_list_campaigns` | read | Every campaign with status, delivery status, budgets in dollars and lifetime totals; optional `status` filter |
-| `gravity_ad_groups` | read | Generative or manual ad groups with up to 100 ads each; optional `campaign_id` filter and `include_archived` |
-| `gravity_conversions` | read | Recent conversion records with event type, value in cents, source, and attribution. Follows the cursor up to `limit` (max 500). |
-| `gravity_ads` | read | Ads within one selected ad group, including the native total and whether the group response is truncated when Gravity supplies that total |
-| `gravity_get_ad` | read | Fetch one generated or manual ad, including creative content and review status |
-| `gravity_pixels` | read | Sites with registered pixels, activation and installation check status; `url` is null for a pixel Gravity lists without a site URL |
-| `gravity_conversion_stats` | read | Daily conversion counts and totals by event type over a date range or lookback |
-| `gravity_billing` | read | Total spend, billed, unbilled and credits in dollars |
-| `gravity_create_campaign` | guarded create | Draft by default; `active` is forced to paused by policy. Exactly one daily or total budget in micros (whole cents); a total budget needs `end_time`; a `conversions` objective needs `conversion_type`. Creates one generative ad group from a target `context` (optional negative context and brand name); optional schedule, countries, devices and English-only |
-| `gravity_create_ad_group` | guarded create | Create a manual or generative group under an existing campaign. Generative groups need target context. Defaults to paused |
-| `gravity_create_ad` | guarded create | Add a headline, copy, call to action and destination to a manual group. Defaults to paused |
-| `gravity_create_pixel` | guarded create | Register a site's conversion pixel. Gravity checks installation in the background |
-| `gravity_set_campaign_status` | guarded update | `active` or `paused`; reads the current status first. Gravity checks billing and the conversion event on activation and may send the campaign to review again |
-| `gravity_set_ad_group_status` | guarded update | Same, for ad groups |
-| `gravity_set_ad_status` | guarded update | Same, for manual ads only; generated ads are refused (pause their generative ad group instead) |
-| `gravity_set_budget` | guarded update | Updates the campaign's existing daily or total budget in micros (whole cents); reads the current value for the policy delta and refuses budget-type changes |
+| Campaigns | Status, delivery, budgets, lifetime totals | Create, pause, activate, change the budget |
+| Ad groups | Manual and generated groups | Create, pause, activate |
+| Ads | Text, image, review status | Create in manual groups, pause, activate |
+| Conversions and pixels | Records, daily counts, installation status | Register a pixel |
+| Billing | Spend, billed, unbilled, credits | Not available |
 
-`report` and `accounts_list` work across providers as usual. Every write goes
-through the preview → pending operation → apply flow. Previews are local: the API
-has no dry-run endpoint. Writes compare the API receipt with the submitted name,
-status, objective and budget, and fail with the resource ID when they differ.
+To edit existing ad text or targeting, send server-side conversion events or archive campaigns, use Gravity's dashboard or API.
 
-Campaign creation has no documented idempotency key. If the request times out
-after Gravity accepted it, a retry can create a second campaign; check
-`gravity_list_campaigns` before retrying.
+### Tools that read
 
-## Reporting semantics
+| Tool | What it does |
+| --- | --- |
+| `gravity_list_campaigns` | Lists campaigns with status, delivery, budgets in dollars and lifetime totals. Filter with `status` |
+| `gravity_ad_groups` | Lists ad groups with up to 100 ads each. Filter with `campaign_id`, or add `include_archived` |
+| `gravity_ads` | Lists the ads of one group. When Gravity supplies the total, it also shows if the list is cut off |
+| `gravity_get_ad` | Shows one generated or manual ad with its content and review status |
+| `gravity_conversions` | Lists recent conversions with type, value in cents, source and attribution. `limit` goes up to 500 |
+| `gravity_conversion_stats` | Counts conversions per day and event type for a date range or lookback |
+| `gravity_pixels` | Shows sites with a pixel, and whether it is active and installed. `url` is null when Gravity lists no site address |
+| `gravity_billing` | Shows total spend, billed and unbilled amounts and credits in dollars |
 
-- Account and campaign levels use `GET /metrics` (one call per campaign, at most
-  five in parallel); ad group uses `GET /ad-group-metrics` (paginated with
-  `offset`); ad uses `GET /ad-unit-metrics`.
-- Ad-group rows include `entity.campaignId` so you can distinguish groups with the same name.
-- Conversion stats sum finer buckets by the calendar date Gravity returns and keep its aggregate totals.
-- When Gravity returns an empty recent conversion list, Adport includes the available 30-day aggregate as `conversion_stats`. The aggregate uses the same event type filter. Campaign and attribution filters apply only to the recent list, so filtered lists omit the aggregate.
-- Report days are cut in UTC: `tz=UTC` is sent explicitly and the account timezone
-  is reported as UTC. `end_date` is inclusive.
-- Spend and revenue are US dollars (major units, not micros). Gravity documents no
-  other account currency, so the account currency is reported as USD.
-- `conversion_value` maps to `total_revenue`. CTR, CPC, CPM, CPA and ROAS are
-  derived locally from the returned totals and stay absent when their denominator
-  is zero.
-- `null` metrics mean unavailable and stay absent; they are never reported as zero.
-- The `ad` level reads ad units (`ad-unit-metrics`), which return impressions,
-  clicks and spend. Each row represents one campaign and ad unit, with reporting ID
-  `campaign_id/ad_unit_id`. Rows sourced from campaign totals are labeled. For ad
-  status changes, use the manual ad ID from `gravity_ad_groups`. Conversion and
-  revenue metrics are available at campaign level.
+### Tools that change
 
-## API behavior
+| Tool | What it does |
+| --- | --- |
+| `gravity_create_campaign` | Creates a draft campaign with one generated ad group |
+| `gravity_create_ad_group` | Adds a manual or generated group, paused by default. A generated group needs a target context |
+| `gravity_create_ad` | Adds a headline, text, call to action and destination to a manual group, paused by default |
+| `gravity_create_pixel` | Registers a site's conversion pixel. Gravity checks the installation in the background |
+| `gravity_set_campaign_status` | Sets a campaign to `active` or `paused` |
+| `gravity_set_ad_group_status` | Sets an ad group to `active` or `paused` |
+| `gravity_set_ad_status` | Sets a manual ad to `active` or `paused`. For generated ads, pause their ad group |
+| `gravity_set_budget` | Changes the existing daily or total budget. It cannot switch between the two |
 
-- Base URL `https://platform.trygravity.com/advertiser-dashboard/`, header `X-API-Key`.
-- About 100 requests per second per IP. HTTP 429 is not retried automatically;
-  the error reports the `Retry-After` delay.
-- The advertiser endpoint returns structured `error.code` values such as
-  `auth_missing`. Older responses carry `detail`, sometimes as `{ code, message }`. HTTP 402 means billing
-  is not set up or has failed.
+## Create a campaign
 
-## Contract sources
+| Setting | Rule |
+| --- | --- |
+| Budget | Exactly one daily or total budget, in micros and whole cents |
+| End | A total budget needs `end_time` |
+| Objective | `conversions` needs `conversion_type` |
+| Target | A `context` that describes where the ads fit. A negative context and a brand name are optional |
+| Optional | Schedule, countries, devices, English only |
+| Status | Draft by default. `active` is changed to paused |
+
+When you activate a campaign, Gravity checks billing and the conversion event. It may send the campaign to review again.
+
+> [!WARNING]
+> If creating a campaign times out, check `gravity_list_campaigns` before you try again. Gravity may already have accepted it, and a retry can create a second campaign.
+
+## Read the reports
+
+| Topic | How it works |
+| --- | --- |
+| Days | Cut in UTC. The end date is included |
+| Currency | US dollars, in whole units and not micros |
+| Conversion value (`conversion_value`) | Gravity's `total_revenue` |
+| Account and campaign level | Includes conversions and revenue |
+| Ad level | Impressions, clicks and spend. Each row is one campaign and ad unit |
+
+- **CTR, CPC, CPM, CPA and ROAS** are calculated by Adport. They stay empty when they would divide by zero.
+- **Missing values stay empty.** They are never shown as zero.
+- **To pause an ad from a report,** use the manual ad ID from `gravity_ad_groups`. The report ID (`campaign_id/ad_unit_id`) is a different one.
+
+If Gravity returns no recent conversions, Adport adds the available 30-day total as `conversion_stats`, with the same event type filter. It leaves the total out when you filter by campaign or attribution, because those filters apply only to the recent list.
+
+## Technical details
+
+<!-- accordion -->
+
+### Sign-in and credentials
+
+Adport publishes its public OAuth client data at `/oauth/clients/gravity` on its HTTPS Cloud address and uses PKCE. The callback is `/api/oauth/gravity/callback`. An operator needs no shared key or client secret. See Gravity's [sign-in and permission guide](https://docs.trygravity.com/advertisers/claude-chatgpt).
+
+Adport stores and refreshes each project's grant in its encrypted vault, and asks Gravity to revoke it when you disconnect. Sign-in uses Gravity's advertiser MCP resource. If Gravity returns its own approval plan or has no matching operation, Adport tells you.
+
+On the command line, Adport reads the advertiser with `GET /info` and stores the key with file mode `0600`. Without stored credentials, the CLI and MCP server read `GRAVITY_API_KEY`. The account ID is the key's `advertiser_id`. Adport never shows the login email that `/info` also returns.
+
+### How changes are verified
+
+Previews are checks by Adport, because Gravity has no test mode. After a change, Adport compares the name, status, objective and budget with what you submitted. If they differ, it reports an error with the resource ID.
+
+Gravity documents no idempotency key for new campaigns.
+
+### Report requests
+
+| Level | Endpoint |
+| --- | --- |
+| Account, campaign | `GET /metrics`, one call per campaign and at most five at once |
+| Ad group | `GET /ad-group-metrics`, in pages with `offset`. `entity.campaignId` tells groups with the same name apart |
+| Ad | `GET /ad-unit-metrics`. Rows that come from campaign totals are labeled |
+
+Requests send `tz=UTC`, and `end_date` is included. Conversion stats add up smaller time blocks by the date Gravity returns and keep Gravity's totals.
+
+### API behavior
+
+- **API key requests** go to `https://platform.trygravity.com/advertiser-dashboard/` with the header `X-API-Key`.
+- **Rate limit:** about 100 requests per second per IP address. HTTP 429 is not retried. The error shows the `Retry-After` delay.
+- **Errors** have an `error.code` such as `auth_missing`. Older answers use `detail`, sometimes as `{ code, message }`.
+- **HTTP 402** means that billing is not set up or has failed.
+
+### What was tested
+
+Automated tests cover signed-in reads and changes with Gravity's published API examples. Without a key, the live API answered with HTTP 401 and `auth_missing`. Live delivery, spend and changes still need a test with an approved advertiser account.
+
+### Gravity references
 
 | Area | Source |
 | --- | --- |
-| Authentication and key rotation | [Advertiser API overview](https://docs.trygravity.com/api-reference/advertiser/overview) |
-| Creating and updating campaigns | [Campaign API](https://docs.trygravity.com/api-reference/advertiser/campaigns) |
-| Manual and generative groups, authored ads | [Ad group and ad API](https://docs.trygravity.com/api-reference/advertiser/ad-groups) |
-| Metrics, conversions and billing | [Reporting API](https://docs.trygravity.com/api-reference/advertiser/reports) |
-| Pixel registration and installation status | [Pixel API](https://docs.trygravity.com/api-reference/advertiser/pixels) |
+| Overview | [Gravity documentation](https://docs.trygravity.com) |
+| Sign-in and key rotation | [Advertiser API overview](https://docs.trygravity.com/api-reference/advertiser/overview) |
+| Campaigns | [Campaign API](https://docs.trygravity.com/api-reference/advertiser/campaigns) |
+| Ad groups and ads | [Ad group and ad API](https://docs.trygravity.com/api-reference/advertiser/ad-groups) |
+| Metrics, conversions, billing | [Reporting API](https://docs.trygravity.com/api-reference/advertiser/reports) |
+| Pixels | [Pixel API](https://docs.trygravity.com/api-reference/advertiser/pixels) |
 
-## Verification
-
-The public advertiser API returned HTTP 401 with code `auth_missing` without a
-key. Authenticated reads and changes are covered by wire-contract tests using the
-published API examples. Live delivery, spend and provider acceptance of writes
-require an approved Gravity advertiser account.
-
-Adport currently supports creative creation and status changes. Editing existing
-copy or targeting, delivering server-side conversion events and archiving campaigns
-remain available through Gravity's dashboard or API.
+<!-- /accordion -->

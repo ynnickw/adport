@@ -1,49 +1,67 @@
 # Self-host Adport
 
-You can run the open-source CLI and Model Context Protocol (MCP) server on infrastructure you control. You do not need an Adport Cloud account, a database or a hosted OAuth broker for this installation.
+Run the open-source command line and MCP server on your own machine. You need no Adport account, no database and no hosted sign-in service.
 
-## Install the CLI and MCP server
+> [!TIP]
+> Looking for the browser dashboard? See [Deploy the dashboard](cloud/self-managed.md). [Compare the options](cloud/deployment-model.md) if you are not sure.
 
-Use Node.js 22.13 or later. Node.js 22 and 24 are tested in CI.
+## Install
+
+Use Node.js 22.13 or newer. Node.js 22 and 24 are tested.
+
+1. **Install** the command line. It includes the MCP server.
+
+   ```sh
+   npm install -g adport
+   adport --version
+   ```
+
+2. **Connect a platform** with your own credentials. The [platform guides](providers.md) list what each one needs.
+
+   ```sh
+   adport connect google
+   adport doctor
+   ```
+
+3. **Run a report:**
+
+   ```sh
+   adport report --provider google --metrics spend,clicks,conversions --range last_7_days
+   ```
+
+4. **Connect your assistant** to the [local server](connect-an-assistant.md#use-the-local-server). Your assistant starts it for you.
+
+The ad platform decides who may use its API. Some require an app review. A local installation cannot use the platform approvals of Adport Cloud.
+
+> [!WARNING]
+> The local server talks to your assistant over stdio. Do not run it as a public web service.
+
+## Where your data is
+
+Everything is in `~/.config/adport`. Set `ADPORT_HOME` to use another folder, with the same value for the command line and the MCP server.
+
+| Data | Where |
+| --- | --- |
+| Credentials | `credentials.json`, readable only by your user, or environment variables |
+| Limits | `policy.yaml`. Print them with `adport policy` |
+| Pending approvals | `pending/` |
+| History | `audit/`, one file for each month |
+
+The local tools contain no telemetry. Keep the folder and its backups private, and plan your own backups.
+
+## Update
 
 ```sh
-npm install -g adport
-adport --version
-adport doctor
+npm install -g adport@latest
 ```
 
-This installs the CLI and its local MCP server from the same release. Follow [provider connections](providers.md) to obtain your provider application credentials and authorization. For example:
+You can also install an exact version. Read the [release notes](https://github.com/ynnickw/adport/releases) first.
 
-```sh
-adport connect google
-adport accounts --provider google
-adport report --provider google --metrics spend,clicks,conversions --range last_7_days
-```
+## Next steps
 
-The provider controls access to its API; some providers require application review or advertiser authorization. Adport does not grant or proxy its hosted application credentials to local installations.
-
-## Connect your agent
-
-Use the [stdio MCP setup](../README.md#connect-an-ai-agent) for your compatible client. To start with a narrower tool surface, the CLI also supports:
-
-```sh
-adport mcp --profile reporting
-```
-
-Run this through the MCP client rather than as a public HTTP service. The standalone server uses stdio, not hosted HTTP or Cloud OAuth.
-
-## Manage local data
-
-- The default state directory is `${ADPORT_HOME:-~/.config/adport}`. Set the same `ADPORT_HOME` for the CLI and MCP process when using a separate installation profile.
-- Credentials are stored locally in `credentials.json` with file mode `0600` or supplied through the environment. Keep this directory and any backups accessible only to the operator.
-- Review safeguards in `policy.yaml` with `adport policy`. See [write safety](write-safety.md) for pending approvals, budget caps and protected accounts.
-- Audit records and findings remain local. The local tools contain no telemetry. Plan your own backup and retention strategy.
-- Update with `npm install -g adport@latest`, or install an explicit version from [GitHub Releases](https://github.com/ynnickw/adport/releases). Check the release notes before upgrading.
-
-## Run the Cloud application source
-
-The browser dashboard, hosted REST API and remote MCP server are the separate AGPL-3.0 application in [`apps/cloud`](../apps/cloud). Use the [self-managed Cloud deployment guide](cloud/self-managed.md) to build the production container, connect your own Supabase instance, and configure operator-managed organization capacity without hosted billing.
-
-For contributing or testing the application, see [local Cloud development](cloud/local-development.md), [deployment model](cloud/deployment-model.md) and [hosted provider onboarding](providers/cloud-onboarding.md).
-
-The managed service's provider approvals, credentials, operational support and service entitlements do not transfer with the source code. For an operated service instead of your own infrastructure, see [Adport Cloud](https://app.adport.dev/login?mode=signup).
+<!-- cards -->
+- [CLI](cli.md): Every command and option.
+- [Deploy the dashboard](cloud/self-managed.md): Run the open-source dashboard with Docker and your own Supabase.
+- [Set up platform sign-in](providers/cloud-onboarding.md): Configure ad platform apps for a hosted installation.
+- [Dashboard development](cloud/local-development.md): Run the dashboard on your machine and test it.
+<!-- /cards -->

@@ -4,9 +4,19 @@ Adport handles advertising credentials and operations that can affect real spend
 
 ## Report a vulnerability
 
-Use [GitHub private vulnerability reporting](https://github.com/ynnickw/adport/security/advisories/new) or email **yannick@adport.dev** with the affected version or commit, deployment mode (local or Cloud), impact, and minimal reproduction steps. Use synthetic identifiers and redact credentials and customer data. Do not open a public issue or attach live credentials.
+Use [GitHub private vulnerability reporting](https://github.com/ynnickw/adport/security/advisories/new) or email **yannick@adport.dev**. Include:
 
-We aim to acknowledge reports within 72 hours. We will coordinate investigation, a fix, and public disclosure with the reporter. If you discover an exposed credential, revoke or rotate it at the issuing provider; removing it from Git alone does not revoke it.
+- the affected version or commit
+- how Adport runs: local or Cloud
+- the impact
+- the shortest steps to reproduce it
+
+> [!WARNING]
+> Do not open a public issue. Use made-up identifiers, and leave out credentials and customer data.
+
+We aim to acknowledge reports within 72 hours. We then coordinate the investigation, the fix and the public disclosure with you.
+
+If you find an exposed credential, revoke or rotate it at the platform that issued it. Removing it from Git does not revoke it.
 
 ## Supported versions
 

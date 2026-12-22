@@ -1,99 +1,76 @@
-# X published posts and ad associations
+# X Ads posts
 
-Adport uses the same typed definitions in MCP, REST and CLI. Every mutation
-requires a policy preview and a second call with identical arguments plus the
-returned `pending_operation_id`. X does not provide a server dry-run for these
-operations. A source hash checks configuration again at apply; it does not lock
-the provider against concurrent changes.
+Publish a post that only runs as an ad, promote existing posts with a line item and remove them again without deleting the post.
 
-## Publish a promoted-only creative
+## Publish a post for ads
 
-1. Use `x_published_posts` or `x_get_published_post` to inspect existing content
-   for an explicit account-associated `user_id`. IDs remain exact strings.
-2. For new content, call `x_post_creation_context` with the intended author,
-   copy, optional name, media/card and reply settings. It verifies a current FULL
-   promotable author, composer authority and ready account-owned sources.
-3. Preview/apply `x_create_promoted_only_post` with those fields,
-   `expected_context_hash` and `confirm_publication: true`.
-4. Inspect the returned published post before preparing ad associations.
+1. **Look at existing posts** with `x_published_posts`, or read one with `x_get_published_post`. Supply the `user_id` of the author.
+2. **Check the new post** with `x_post_creation_context`. Supply the author, text, optional name, media or card, and reply setting.
+3. **Preview and approve it** with `x_create_promoted_only_post`. Pass the same fields, the returned hash as `expected_context_hash`, and `confirm_publication: true`.
+4. **Open the published post** and check text and media before you promote it.
 
-Creation uses native `POST accounts/:account_id/tweet` with `nullcast=true`.
-The result is a distinct published post, available for advertising. It does not
-appear in the public timeline or serve to followers through that nullcast
-workflow. It is not an unpublished draft. Existing draft IDs remain unchanged;
-no native draft-to-published transition is invented. Organic publication and
-scheduled posts use the separate [scheduled-post workflow](x-scheduled-posts.md).
+> [!WARNING]
+> This publishes a real post. It does not appear in your public timeline or reach followers, but it is not a draft.
 
-Image/GIF/video inputs refer to existing ready account-library media, which can
-be uploaded from Adport project files using `x_upload_media` and
-`x_register_uploaded_media`. New publication never replays or reconciles an
-earlier uncertain upload. Video metadata requires a video attachment.
+- **Author:** the profile needs `FULL` access for ads, and your X user must be allowed to write for it.
+- **Media** must be ready in the account's library. See [Upload media](x-creatives.md#upload-media).
+- **Drafts** are not turned into posts. They stay as they are.
+- **To publish later,** use a [scheduled post](x-scheduled-posts.md). Organic posts are not covered.
 
-The native creation receipt omits some publication settings, so Adport reads the
-exact resulting post independently to check its author, promoted-only state,
-reply setting and supplied name. Native URL rewriting can change displayed
-text. The result explicitly reports whether the submitted text was observed
-exactly; it does not certify equivalence when the strings differ. Referenced
-source ownership/readiness is checked, while the published attachment rendering
-is not independently certified. Inspect the actual published media/copy before
-promotion. Accepted IDs are retained if receipt/readback is uncertain; never
-repeat creation automatically.
+### Rename a post
 
-`x_rename_published_post` uses the native name-only PUT route with
-`expected_snapshot_hash`. It verifies preservation of the returned post
-configuration. The gallery's menu offers this name edit for FULL authors.
-Published copy/media replacement uses another post; the name route cannot edit
-that content.
+`x_rename_published_post` changes only the name, not the text or media. To change those, publish a new post. It needs the current `expected_snapshot_hash`.
 
-## Associate and remove ads
+## Promote posts
 
-1. Select a supported non-draft campaign/ad group and call
-   `x_promotion_context` with `line_item_id`, a FULL `user_id` and one to fifty
-   existing published `tweet_ids`.
-2. Inspect exact copy, parent settings and existing matching associations.
-   Already associated posts are rejected to prevent accidental repeated creates.
-3. Preview/apply `x_create_promoted_posts` with `expected_context_hash` and
-   `acknowledge_active_associations: true`.
-4. Use `x_promoted_posts` for the gallery or `x_get_promoted_post` for the exact
-   association and its current context hash.
+1. **Check the posts** with `x_promotion_context`. Supply the `line_item_id`, the author's `user_id` and 1 to 50 `tweet_ids`.
+2. **Review** the text, the status of the campaign and line item, and ads that already exist. Posts that are already promoted there are rejected.
+3. **Preview and approve** with `x_create_promoted_posts`. Pass `expected_context_hash` and `acknowledge_active_associations: true`.
+4. **See the ads** with `x_promoted_posts`, or read one with `x_get_promoted_post`.
 
-X creates associations with native `entity_status=ACTIVE` and has no PUT status
-endpoint for them. With `paused_creation` enabled, Adport requires the ad group
-itself to be PAUSED. A paused campaign with an ACTIVE ad group does not satisfy
-this rule. The review shows both parent statuses and native association state;
-creation changes no parent status or budget. Existing monetary pools participate
-in policy checks. With paused creation disabled, an ACTIVE association can begin
-serving when its parents permit delivery. Native objective/content/account
-eligibility remains authoritative.
+> [!IMPORTANT]
+> X creates these ads as active, and they cannot be paused one by one. With the paused-creation rule on, the line item itself must be paused. A paused campaign is not enough. With the rule off, an ad can start as soon as its line item and campaign allow it.
 
-`x_delete_promoted_post` takes the **association ID** (`promoted_tweet_id`),
-not the published post's `tweet_id`, plus `expected_context_hash`. Native DELETE
-disassociates the one ad. The response and independent tombstone read must have
-`deleted=true`; native status can still be ACTIVE on that tombstone. X presents
-this as paused in its own UI. Adport labels the gallery item DISASSOCIATED and
-retains the published post, media and other associations. Re-promotion needs a
-new context and approval. This is not published-post deletion.
+Promoting a post changes no budget and no status of the campaign or line item.
 
-Both galleries support native cursor continuation through **Load more** and the
-shared widget's stable cards/players. Optional `user_id` on the association
-gallery hydrates the selected author's content; failed/partial hydration keeps
-the native references visible with a warning. Association removal is available
-through the existing menu, preview and approval flow. Native parent settings
-and ACTIVE association state do not prove actual delivery.
+## Stop promoting a post
 
-The [RETWEETS_ONLY workflow](x-reposts.md) creates a different native nullcast post ID, so its
-source-to-receipt workflow remains separate. The tools do not silently assume
-those returned IDs equal the original post IDs. Scheduled associations and
-promoted-account/media-creative authoring are also separate native families.
+`x_delete_promoted_post` removes one ad. The post, its media and its other ads stay. To promote it again, start with a new check and approval.
 
-## Verification
+Use the ID of the ad (`promoted_tweet_id`), not the ID of the post (`tweet_id`), and the current `expected_context_hash`.
 
-Wire and policy tests use the current provider-owned
-[creative reference](https://github.com/xdevplatform/docs/blob/a9226e1066661622a1e4f9528888927cb3d31c2a/x-ads-api/creatives/reference.mdx)
-and [campaign reference](https://github.com/xdevplatform/docs/blob/570f918c5c2bdcdab8b6c5c838babc23962f30b9/x-ads-api/campaign-management/reference.mdx),
-checked on 2026-11-06. They cover signed query parameters, native receipt shapes,
-account/author/parent checks, complete targeted reads, changed sources, policy
-caps, partial IDs and consume-once approval. SDK/DOM bridge tests are synthetic;
-they are not actual Claude or ChatGPT browser verification. Native publication
-and association mutations require their own authorized verification and are not
-claimed from these tests.
+## Related ways to promote
+
+- [Reposts](x-reposts.md): promote a post of another authorized user.
+- [Scheduled posts](x-scheduled-posts.md): prepare a post and its ad for a later time.
+- [Profile ads](x-promoted-accounts.md): promote a profile.
+
+## Technical details
+
+<!-- accordion -->
+
+### How publication is checked
+
+Adport calls `POST accounts/:account_id/tweet` with `nullcast=true`. X's answer leaves out some settings, so Adport reads the post again and checks the author, the ads-only setting, the reply setting and the name.
+
+- **Text:** X can rewrite links. The result says whether the text is exactly what you sent.
+- **Media:** Adport checks the source file, not how the published post looks.
+- **If the result is unclear,** Adport keeps the ID and does not publish again. An earlier unclear upload is not repeated either.
+
+### Status after removal
+
+A removed ad has `deleted=true`, but X can still return `entity_status=ACTIVE` for it. X's own interface shows it as paused. Adport shows **DISASSOCIATED**.
+
+### Lists
+
+Both lists continue with **Load more**. With `user_id`, the ad list also loads the posts of that author. If that fails, the ads stay visible with a warning. An active ad does not prove that it is being shown.
+
+### What the hashes cover
+
+A hash marks the state you reviewed, and Adport checks it again when you approve. It does not lock anything in X. X has no test mode for these changes and decides itself about the objective, content and account. Existing budgets count towards your limits.
+
+### What was tested
+
+Publishing and promoting are tested with example data only. They are not confirmed with a live X account or in Claude and ChatGPT. X's documentation for [posts](https://github.com/xdevplatform/docs/blob/a9226e1066661622a1e4f9528888927cb3d31c2a/x-ads-api/creatives/reference.mdx) and [campaigns](https://github.com/xdevplatform/docs/blob/570f918c5c2bdcdab8b6c5c838babc23962f30b9/x-ads-api/campaign-management/reference.mdx) was checked on 2026-11-06.
+
+<!-- /accordion -->

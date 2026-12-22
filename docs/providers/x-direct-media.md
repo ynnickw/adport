@@ -1,96 +1,73 @@
-# X direct-media ads
+# X Ads direct-media ads
 
-X Account Media assets, media-library entries and serving ad associations have
-different native IDs. The tools below manage existing Account Media and its
-direct-media associations through the shared MCP, CLI and REST registry. All
-mutations use the normal preview, pending token, policy and audit path.
+Run an image or video from your X Account Media directly as an ad, without a post. The file must already be in Account Media.
 
-| Tool | Native operation |
+## Create an ad
+
+1. **Find the file** with `x_account_media` and read it with `x_get_account_media`. Keep its `id` as `account_media_id`.
+2. **Check it with the line item** in `x_media_creative_context`. Supply `account_id`, `line_item_id`, `account_media_id` and, for display ads, the `landing_url`.
+3. **Preview** with `x_create_media_creative`. Pass the same selection, `expected_context_hash` and `acknowledge_active_association: true`.
+4. **Review** the file, format, landing page and line item status, then approve.
+5. **Check the ad** with `x_media_creatives` or `x_get_media_creative`.
+
+> [!IMPORTANT]
+> X creates the ad as active. With the paused-creation rule on, the line item itself must be paused. A paused campaign is not enough.
+
+### What you need
+
+- **Line item:** product type `MEDIA`. It and its campaign must not be drafts.
+- **Format:** `PREROLL` or one of X's seven TAP image formats. VAST and unknown formats can be viewed, but not created.
+- **Landing page:** required for the objective `WEBSITE_CLICKS`. Other display objectives may use X's default.
+- **Preroll** ignores the landing page, so Adport rejects one. Set its link with a [preroll button](x-preroll-ctas.md).
+
+> [!NOTE]
+> Account Media is not the media library. The ID from an upload, a library entry or an Adport file does not work here, and Adport cannot turn one into the other.
+
+## View your ads
+
+| Tool | What it does |
 | --- | --- |
-| `x_account_media` | Cursor-paged `GET accounts/:account_id/account_media` |
-| `x_get_account_media` | Exact Account Media GET and configuration hash |
-| `x_media_creatives` | Cursor-paged associations in one verified ad group |
-| `x_get_media_creative` | Exact association GET and parent/context hash |
-| `x_media_creative_context` | Source, parent and complete bounded association inventory |
-| `x_create_media_creative` | One `POST accounts/:account_id/media_creatives` plus readback |
-| `x_delete_media_creative` | Exact native DELETE plus tombstone readback |
+| `x_account_media` | Shows the files in Account Media |
+| `x_get_account_media` | Reads one file |
+| `x_media_creatives` | Shows the direct-media ads of one line item |
+| `x_get_media_creative` | Reads one ad and returns its hash |
 
-## Associate an existing asset
+If a file cannot be loaded, the ad is still listed with a warning.
 
-1. Find an asset with `x_account_media`, then inspect `x_get_account_media`.
-   Keep its native `id` as `account_media_id`. A `media_key`, project `media_id`
-   or signed upload receipt cannot be substituted for this ID.
-2. Call `x_media_creative_context` with `account_id`, `line_item_id`,
-   `account_media_id` and, for a display destination, `landing_url`. Hosted calls
-   also include the selected `project_id`.
-3. Request an `x_create_media_creative` preview with the same selection,
-   `expected_context_hash` and `acknowledge_active_association: true`.
-4. Review the asset, format, destination and parent delivery. Apply identical
-   arguments with the returned `pending_operation_id` after approval.
-5. Read `x_media_creatives` or the exact returned `x_get_media_creative` ID.
+## Remove or replace an ad
 
-Creation supports `PREROLL` and the seven documented TAP image formats. VAST and
-unknown formats remain readable but are not authored by this workflow. The ad
-group must have native product type `MEDIA`; it and its campaign must be present
-and non-draft. X checks native objective, placement and account eligibility.
+1. **Read the ad** with `x_get_media_creative`.
+2. **Preview** `x_delete_media_creative` with its `media_creative_id` and `expected_context_hash`.
+3. **Approve it.** The file, posts, other ads and all line item settings stay.
 
-Native association creation returns `ACTIVE`. Under `paused_creation`, Adport
-requires a currently **PAUSED ad group**, even if its campaign is paused. It
-preserves parent status, budgets, bids and schedules. Existing budget pools are
-reported in micros for policy checks. The native API has no atomic configuration
-lock, so context snapshots do not prevent concurrent native changes.
+An ad cannot be paused or given a new file. To replace one, create the new ad and remove the old one as two separate changes. To delete the file itself, see [Account Media](x-account-media.md).
 
-`WEBSITE_CLICKS` requires an explicit `landing_url`. Preroll ignores this field,
-so Adport rejects it for preroll instead of silently discarding it. Preroll CTA
-settings have [separate guarded tools](x-preroll-ctas.md) and are not changed by
-media association creation.
-Other display objectives may use native defaults when a URL is omitted.
+## Technical details
 
-Context binds the exact source configuration, requested destination, parent
-configuration and existing live associations. Native timestamps do not cause
-hash changes. Context inventory is limited to ten pages of 200 associations;
-missing, repeated or contradictory continuation markers reject creation.
-An existing source/ad-group association is not automatically recreated.
+<!-- accordion -->
 
-## View and remove associations
+### Status after removal
 
-Both galleries use native cursors with up to 50 rows per page and **Load more**.
-Source hydration uses at most four concurrent reads. Missing source access keeps
-the association visible with a warning. Previews use only available native HTTPS
-media URLs on the known X media CDNs. Missing URLs, deleted or mismatched sources,
-and VAST/unknown formats do not produce invented previews or processing claims.
-Preroll destinations are not inferred from its ignored `landing_url` field.
+X can still return `entity_status: ACTIVE` for a removed ad. Adport shows **DISASSOCIATED**.
 
-The association gallery exposes **Remove from ad group** as a guarded preview.
-Alternatively, read `x_get_media_creative`, then preview `x_delete_media_creative`
-with its `media_creative_id` and `expected_context_hash`. Apply the same arguments
-and pending token after review. Removal retains Account Media, library assets,
-posts, other associations and all parent settings. A deleted tombstone can retain
-native `entity_status: ACTIVE`; the gallery displays **DISASSOCIATED** separately.
+### What the hash covers
 
-There is no invented PUT pause or in-place source replacement. To replace an ad,
-review a new association and the old association's removal separately. This
-workflow does not delete the Account Media source or underlying bytes.
-Native source usage and deletion have [separate agent tools](x-account-media.md).
+The hash covers the file's configuration, the landing page, the line item and campaign settings, and existing ads. Adport reads up to ten pages of 200 ads. If the list is longer, incomplete or contradictory, it does not create the ad. An ad that already exists with the same file is not created again.
 
-Native writes are never retried automatically. Wrong receipts, source or parent
-drift, partial native errors and failed readback retain known association IDs for
-reconciliation. An error does not prove that nothing was created or removed.
+X offers no lock, so someone else can still change the account at the same moment.
 
-## Scope and verification
+### Lists and previews
 
-This workflow starts with an existing native Account Media ID. It does not infer
-an Account Media ID from media-library registration, upload new bytes, publish a
-post, edit preroll CTAs or certify source-byte identity. Project-media uploads and
-X media-library registration remain separate existing workflows.
+Lists show up to 50 rows per page and continue with **Load more**. Previews only use addresses from X's media servers. Deleted files, missing addresses and VAST or unknown formats have no preview.
 
-Contracts were refreshed on 2026-11-06 from the official
-[Account Media reference](https://docs.x.com/x-ads-api/creatives/reference#account-media)
-and [Media Creatives reference](https://docs.x.com/x-ads-api/campaign-management/reference#media-creatives),
-with source pinned to
-[xdevplatform/docs](https://github.com/xdevplatform/docs/tree/09e643bc80f16cfbbee3340db214e682daec4e97).
-Contract, policy and synthetic MCP/OpenAI widget tests cover this implementation;
-actual Claude/ChatGPT and positive native mutation verification remain pending.
-The existing QA grant returned successful empty Account Media, media-creative
-and line-item reads. Its account remains rejected; no native association was
-created or removed, and populated native galleries remain unverified.
+### If a result is unclear
+
+Adport keeps the known IDs and does not try again. An error does not prove that nothing was created or removed. Budgets are reported in micros and count towards your limits. Status, budgets, bids and schedules of the line item and campaign stay the same.
+
+### What was tested
+
+Creating and removing ads is tested with example data only and is not confirmed live, or in Claude and ChatGPT. Live reads of Account Media, ads and line items worked but returned empty lists, because the available X account is rejected.
+
+References, checked on 2026-11-06: [Account Media](https://docs.x.com/x-ads-api/creatives/reference#account-media), [Media Creatives](https://docs.x.com/x-ads-api/campaign-management/reference#media-creatives) and the [documentation source](https://github.com/xdevplatform/docs/tree/09e643bc80f16cfbbee3340db214e682daec4e97).
+
+<!-- /accordion -->

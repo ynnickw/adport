@@ -1,206 +1,199 @@
-# eBay Ads (Promoted Listings)
+# eBay Ads
 
-Provider for eBay [Promoted Listings](https://developer.ebay.com/develop/guides/sell/marketing-and-promotions-guide)
-through the Sell Marketing API v1 and the Sell Account API v1. It covers General
-campaigns (cost per sale, a percentage ad rate) and Priority campaigns (cost per
-click, a daily budget). The CLI, MCP server and Adport Cloud share one set of tools.
+Report on eBay Promoted Listings, check which programs a seller may use, and change status, budgets and ad rates after your approval.
 
-## Accounts are marketplaces
+## Connect
 
-One connection is one eBay seller. Adport uses the marketplace ID as the account ID
-(`EBAY_US`, `EBAY_GB`, `EBAY_DE`, `EBAY_AU`, `EBAY_FR`, `EBAY_IT`, `EBAY_ES`, `EBAY_CA`),
-because campaigns, currency and report days belong to a marketplace. Account listing
-calls `getAdvertisingEligibility` for each selected marketplace with the required
-`X-EBAY-C-MARKETPLACE-ID` header and keeps marketplaces where General or Priority is
-`ELIGIBLE`. When none qualifies, the error names each program's reason:
+<!-- tabs -->
 
-| Reason | Meaning and next step |
-| --- | --- |
-| `NOT_ENOUGH_ACTIVITY` | Not enough recent sales. Accounts in good standing (Above Standard or Top Rated) usually become eligible within a few weeks. |
-| `NOT_IN_GOOD_STANDING` | Below Standard seller level. eBay blocks campaign creation and edits and pauses existing campaigns (`SYSTEM_PAUSED`) until the level recovers. |
-| `RESTRICTED` | Invite-only program the seller is not approved for (typically Priority). |
+### Adport Cloud
 
-`ebay_advertising_eligibility` shows the same check for one marketplace at any time.
+eBay Ads must be enabled for your project.
 
-## Connect locally
+1. **Open Accounts → Ad platforms**, choose eBay Ads, then **Connect**. Only owners and admins can do this.
+2. **Sign in as the seller** and grant access.
+3. **Enable the marketplaces** your assistant may use. Each one uses one ad account slot.
 
-1. In the [eBay developer portal](https://developer.ebay.com/my/keys), create a
-   Production or Sandbox keyset. Note the App ID (client ID) and Cert ID (client secret).
-2. Under **User Tokens → Get a Token from eBay via Your Application**, create a RuName
-   (eBay redirect URL name). Fill in the privacy policy URL and set the **Auth Accepted
-   URL** to an HTTPS page you control. eBay appends `code` and `state` to that page.
-3. Export the Cert ID as `EBAY_CLIENT_SECRET` in your shell. Adport never asks for it at
-   a prompt.
-4. Run `adport connect ebay`. Enter the App ID, the RuName, `production` or `sandbox`
-   and the marketplaces to use (default `EBAY_US`). Sign in as the seller, grant access,
-   then paste the full address of the page eBay redirected you to. Adport checks the
-   `state`, exchanges the code, verifies marketplace eligibility and only then stores
-   the grant in `credentials.json` (mode 0600).
+Disconnecting removes the access from Adport. To revoke it at eBay too, follow the link to the seller's eBay account settings.
 
-Requested scopes: `https://api.ebay.com/oauth/api_scope/sell.marketing`,
-`.../sell.marketing.readonly`, `.../sell.account.readonly` and
-`.../commerce.identity.readonly`. The identity scope lets Adport Cloud read the seller's
-immutable eBay user ID so it can honor eBay account deletion notices; the CLI requests
-it too, so one consent works everywhere. Token refreshes ask only for the three Sell
-scopes, a subset that eBay allows, so grants made before the identity scope existed keep
-working. The refresh token lasts
-about 18 months and does not rotate; the CLI prints its expiry date. eBay revokes it when
-the seller changes the account password or user ID. Without stored credentials the CLI
-and MCP server read `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`, `EBAY_REFRESH_TOKEN`,
-`EBAY_ENVIRONMENT` (`production` or `sandbox`) and `EBAY_MARKETPLACE_IDS`
-(comma-separated). Sandbox uses `api.sandbox.ebay.com` and `auth.sandbox.ebay.com`.
-`adport disconnect ebay` removes the local copy only; the seller revokes access in the
-eBay account settings.
+### Command line
 
-## Connect in Adport Cloud
+1. **Create a keyset** in the [eBay developer portal](https://developer.ebay.com/my/keys), for Production or Sandbox. Note the App ID (client ID) and the Cert ID (client secret).
+2. **Create a RuName** under **User Tokens → Get a Token from eBay via Your Application**. This is eBay's name for a redirect address.
+3. **Fill in the RuName.** Enter your privacy policy address, and set the **Auth Accepted URL** to an HTTPS page you control. eBay adds `code` and `state` to that address.
+4. **Set the Cert ID** as `EBAY_CLIENT_SECRET` in your shell. Adport never asks for it.
+5. **Connect:**
 
-Operator setup:
+   ```sh
+   adport connect ebay
+   ```
 
-1. Configure `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`, `EBAY_RU_NAME` and
-   `EBAY_ENVIRONMENT`, and set the RuName's Auth Accepted URL to
-   `<ADPORT_CLOUD_BASE_URL>/api/oauth/ebay/callback`.
-2. Register the Marketplace Account Deletion endpoint. eBay does not activate a
-   Production keyset until this is done. Generate a verification token of 32 to 80
-   characters (letters, digits, `_` and `-`), set it as
-   `EBAY_DELETION_VERIFICATION_TOKEN` and deploy. Then, in the developer portal, open
-   **Application Keys → Notifications** for the keyset (the **Alerts & Notifications**
-   page), select **Marketplace Account Deletion**, save an alert email, and enter:
-   - Notification endpoint URL: `<ADPORT_CLOUD_BASE_URL>/api/ebay/account-deletion`,
-     exactly as Adport derives it (no trailing slash). eBay hashes the URL into the
-     challenge, so any difference fails validation.
-   - Verification token: the same value as `EBAY_DELETION_VERIFICATION_TOKEN`.
+6. **Answer the questions:** App ID, RuName, `production` or `sandbox`, and the marketplaces (`EBAY_US` by default).
+7. **Sign in as the seller,** grant access, then paste the full address of the page eBay sent you to.
 
-   Saving sends `GET ?challenge_code=…`, which the endpoint answers with
-   `{"challengeResponse": sha256_hex(challengeCode + verificationToken + endpoint)}`.
-   Then use **Send Test Notification**: a signed test notice for an unknown seller is
-   acknowledged with `204`.
-3. Set `EBAY_OAUTH_ENABLED=true`. eBay is behind the new-provider rollout allowlist
-   (`ADPORT_PROVIDER_TEST_ORGANIZATION_IDS`).
+Access lasts about 18 months, and the CLI shows the end date. It ends earlier if the seller changes the password or user ID. `adport disconnect ebay` removes only the local copy.
 
-An owner or admin chooses **Connections → eBay Ads → Connect**, signs in as the seller,
-then enables the eligible marketplaces; each uses one advertising account slot. The
-vault stores the seller's refresh token. Beside it, Adport keeps a SHA-256 digest of the
-seller's immutable eBay user ID, read once at connect time from Identity `getUser`. If
-the grant cannot read the user ID, the connection fails. eBay documents no revocation
-endpoint, so disconnecting removes the grant from Adport and links to the seller's eBay
-account settings.
+<!-- /tabs -->
 
-### Marketplace account deletion
+## Try it
 
-`POST /api/ebay/account-deletion` needs no session. For each notice it:
+```prompt
+Which US eBay campaigns had attributed sales in the last 30 days?
+```
 
-1. Reads the `X-EBAY-SIGNATURE` header (base64 JSON with `kid` and `signature`).
-2. Fetches the public key with Notification API `getPublicKey`
-   (`/commerce/notification/v1/public_key/{kid}` on `api.ebay.com`, or
-   `api.sandbox.ebay.com` when `EBAY_ENVIRONMENT=sandbox`). The call uses a client
-   credentials token with the `https://api.ebay.com/oauth/api_scope` scope.
-3. Caches the key by `kid` for one hour.
-4. Verifies the ECDSA signature with the digest that eBay returns (SHA-1 today) over
-   the JSON payload.
+```prompt
+Is this seller eligible for Priority campaigns on eBay Germany?
+```
 
-Results:
+```prompt
+Preview raising the ad rate of this General campaign to 6.5%.
+```
 
-- An invalid signature or an unknown `kid` is rejected with `412`.
-- A verified `MARKETPLACE_ACCOUNT_DELETION` notice deletes every Adport eBay
-  connection whose stored digest matches `notification.data.userId`. This includes a
-  pending, unsaved authorization. Each deletion uses the same repository path as a
-  disconnect and is recorded as a `revoked` audit event (tool `ebay_account_deletion`)
-  with only the eBay notification ID.
-- Notices for sellers without an Adport connection, which is nearly all of them because
-  eBay sends every deletion app-wide, and notices for other topics are acknowledged with
-  `204` and change nothing.
-- If the key cannot be fetched or the database fails, the endpoint returns `503` or
-  `500`. eBay then redelivers the notice.
-- Bodies, user identifiers and tokens are never logged.
+## What you can do
 
-Connections made before the identity scope existed have no stored digest and cannot be
-matched. Reconnect them.
-
-## Tools
-
-| Tool | Kind | Notes |
+| Campaign type | You pay | What you can change |
 | --- | --- | --- |
-| `ebay_advertising_eligibility` | read | General and Priority status for one marketplace, with the reason and next step when ineligible |
-| `ebay_list_campaigns` | read | All campaigns of the marketplace (pages `getCampaigns` with `limit=500` and `offset`, then filters on `marketplaceId`); optional status and funding-model filters |
-| `ebay_ads` | read | Promoted listings of one campaign: listing ID, ad rate, status; paged, up to `limit` (max 5,000) |
-| `campaign_set_status` (`ebay_set_campaign_status`) | guarded update | `paused` calls `pauseCampaign` on a `RUNNING` campaign; `active` calls `resumeCampaign` on a `PAUSED` one. Other states are refused with the reason |
-| `campaign_set_budget` (`ebay_set_budget`) | guarded update | Priority (cost-per-click) campaigns only. `daily_budget` in marketplace currency units, whole cents (for example `55.25`), sent as `{ daily: { amount: { currency, value: "55.25" } } }` |
-| `ebay_set_ad_rate` | guarded update | General (cost-per-sale) rules-based campaigns with a `FIXED` ad rate only. Percent of the sale price, 2.0–100.0 with one decimal, sent as `{ adRateStrategy: "FIXED", bidPercentage: "6.5" }` |
+| General | A percentage of each sale, the ad rate | Status, ad rate |
+| Priority | For each click, within a daily budget | Status, daily budget |
 
-The registry exposes the eBay status and budget writes through the shared
-`campaign_set_status` and `campaign_set_budget` tools (with `provider: "ebay"`); the
-provider-specific names in parentheses are the internal operations. `report`,
-`accounts_list` and `campaigns_list` work across providers as usual. The harness pause
-action maps to the status operation.
+| Tool | What it does |
+| --- | --- |
+| `ebay_advertising_eligibility` | Shows if a marketplace can use General and Priority, with the reason and next step if not |
+| `ebay_list_campaigns` | Lists the campaigns of a marketplace. Filter by status or campaign type |
+| `ebay_ads` | Lists the promoted listings of a campaign with ad rate and status. `limit` goes up to 5,000 |
+| `campaign_set_status` | Pauses a running campaign or resumes a paused one |
+| `campaign_set_budget` | Changes the daily budget of a Priority campaign |
+| `ebay_set_ad_rate` | Changes the ad rate of a General campaign |
 
-Every write reads the campaign first, checks that it belongs to the selected marketplace,
-and goes through the preview → pending operation → apply flow. Previews are local because
-these Marketing API calls have no validate-only mode. A daily budget change reports its
-`budgetDeltas` in micros with the campaign currency, so the shared budget caps apply. An
-ad rate is a percentage of each attributed sale, not a currency amount: it appears as a
-field change (`5.0%` → `6.5%`), never as a budget delta. eBay accepts pause, resume and
-both updates with an empty response, so Adport re-reads the campaign and returns a
-warning if the new value is not visible yet.
+For the two shared `campaign_*` tools, set `provider` to `ebay`.
 
-Adport rejects daily budget changes under 0.50 in the marketplace currency (eBay error
-36167) before calling eBay. eBay also allows only 15 daily budget changes per campaign
-per day. Errors keep eBay's numeric `errorId` as `provider_code`; IDs that need seller
-action (for example 35077 seller level, 35089 invite-only, 36408 pricing policy) add the
-next step to the message.
+> [!NOTE]
+> You cannot create eBay campaigns with Adport. eBay offers no way to create one paused, so it could spend before Adport pauses it. Create campaigns in Seller Hub and manage them here.
 
-### No campaign creation
+### Limits for changes
 
-eBay's `createCampaign` request has no initial status field, and `pauseCampaign` acts only
-on a campaign that is already running. A created campaign could therefore spend before
-Adport pauses it, which breaks the paused-creation rule. Adport does not expose campaign
-creation for eBay; create campaigns in Seller Hub and manage them here.
+| Change | Limit |
+| --- | --- |
+| Status | Pause only from `RUNNING`, resume only from `PAUSED` |
+| Daily budget | `daily_budget` in the marketplace's currency, for example `55.25`. At least 0.50 |
+| Budget changes per day | 15 for each campaign, set by eBay |
+| Ad rate | 2.0% to 100.0% with one decimal, only for rules-based campaigns with a `FIXED` rate |
 
-## Reporting semantics
+An ad rate is a share of each sale, not an amount of money. Your budget limits in Adport therefore do not apply to it.
 
-- Reports use `createReportTask` (`reportFormat: TSV_GZIP`, one funding model per task),
-  poll `getReportTask` with back-off for up to about 90 seconds until `SUCCESS`, then
-  download `getReport` and decompress the `.tsv.gz` file. A `FAILED` task or one still
-  pending returns an error with the report task ID. eBay allows 200 report calls per hour
-  per seller.
-- General campaigns: `CAMPAIGN_PERFORMANCE_SUMMARY_REPORT` with `campaignIds` (batches of
-  1,000) and the `campaign_id` and `day` dimensions; metrics `impressions`, `clicks`,
-  `ad_fees`, `sales`, `sale_amount`.
-- Priority campaigns: `ALL_CAMPAIGN_PERFORMANCE_SUMMARY_REPORT` with the `campaign_id`
-  dimension; metrics `cpc_impressions`, `cpc_clicks`, `cpc_ad_fees_listingsite_currency`,
-  `cpc_attributed_sales`, `cpc_sale_amount_listingsite_currency`.
-- Mapping: ad fees → `spend`, attributed sales → `conversions`, attributed sale amount
-  (item, shipping and taxes) → `conversion_value`. CTR, CPC, CPM, CPA and ROAS are derived
-  locally and stay absent when the denominator is missing or zero. eBay attributes sales
-  within 30 days of a click and reconciles sales and fees for up to 72 hours.
-- Currency is the marketplace currency (USD, GBP, EUR, AUD or CAD). Priority amounts use
-  the listing-site currency keys. eBay does not label the currency of the General
-  `ad_fees` and `sale_amount` columns.
-- Days are cut at marketplace-local midnight: `dateFrom`/`dateTo` carry the marketplace's
-  UTC offset (for example `2026-11-01T00:00:00-07:00` on `EBAY_US`), and a window that
-  ends today stops at the last full minute because eBay rejects future timestamps.
-- Levels: `account` sums the campaign rows of each marketplace; `campaign` returns one row
-  per campaign with data. Draft and deleted campaigns are skipped. Onsite (`ON_SITE`)
-  data only. `ad_group` and `ad` are not supported; use `ebay_ads` for listings.
-- Missing values: an empty cell stays absent, never zero. A report with no rows returns no
-  rows. Unrecognized headers or values fail with the column names instead of guessing.
+## Marketplaces and eligibility
 
-## Contract sources
+Each marketplace is a separate account in Adport, because campaigns, currency and report days belong to it. Adport supports `EBAY_US`, `EBAY_GB`, `EBAY_DE`, `EBAY_AU`, `EBAY_FR`, `EBAY_IT`, `EBAY_ES` and `EBAY_CA`.
+
+You see only marketplaces where the seller can use General or Priority. If there are none, the error gives the reason:
+
+| Reason | What it means |
+| --- | --- |
+| `NOT_ENOUGH_ACTIVITY` | Too few recent sales. Sellers rated Above Standard or Top Rated usually become eligible within a few weeks |
+| `NOT_IN_GOOD_STANDING` | The seller level is Below Standard. eBay blocks new campaigns and edits, and pauses existing ones (`SYSTEM_PAUSED`) until the level recovers |
+| `RESTRICTED` | The program is by invitation and the seller is not approved. This is typical for Priority |
+
+## Read the reports
+
+| Topic | How it works |
+| --- | --- |
+| Levels | Account and campaign. For listings, use `ebay_ads` |
+| Spend | eBay's ad fees |
+| Conversions | Attributed sales |
+| Conversion value (`conversion_value`) | The amount of those sales, with shipping and taxes |
+| Attribution | Sales within 30 days of a click. eBay corrects sales and fees for up to 72 hours |
+| Currency | The marketplace's currency: USD, GBP, EUR, AUD or CAD |
+| Days | Start at midnight in the marketplace's time zone |
+
+- **Only ads on eBay itself** are included. Draft and deleted campaigns are left out.
+- **Missing values stay empty,** never zero. A report without data has no rows.
+- **Reports take time.** Adport waits up to about 90 seconds. eBay allows 200 report calls per hour for each seller.
+
+## Technical details
+
+<!-- accordion -->
+
+### Permissions and credentials
+
+| Scope | Used for |
+| --- | --- |
+| `https://api.ebay.com/oauth/api_scope/sell.marketing` | Reading and changing campaigns |
+| `.../sell.marketing.readonly` | Reading campaigns |
+| `.../sell.account.readonly` | Eligibility |
+| `.../commerce.identity.readonly` | The seller's permanent user ID, so Adport Cloud can act on eBay's account deletion notices |
+
+The CLI requests the identity scope too, so one consent works everywhere. Token refreshes ask only for the three Sell scopes, so older grants keep working. The refresh token does not rotate.
+
+The CLI checks `state` and eligibility before it stores the grant in `credentials.json` with file mode `0600`. Without stored credentials, the CLI and MCP server read these variables:
+
+| Variable | Value |
+| --- | --- |
+| `EBAY_CLIENT_ID` | App ID |
+| `EBAY_CLIENT_SECRET` | Cert ID |
+| `EBAY_REFRESH_TOKEN` | The seller's refresh token |
+| `EBAY_ENVIRONMENT` | `production` or `sandbox` |
+| `EBAY_MARKETPLACE_IDS` | Marketplaces, separated by commas |
+
+Sandbox uses `api.sandbox.ebay.com` and `auth.sandbox.ebay.com`. To set up eBay for your own hosted installation, see [platform sign-in](cloud-onboarding.md#ebay).
+
+### How eligibility is checked
+
+Adport calls `getAdvertisingEligibility` for each selected marketplace with the header `X-EBAY-C-MARKETPLACE-ID`. It keeps marketplaces where General or Priority is `ELIGIBLE`.
+
+### How changes are verified
+
+- **Before a change,** Adport reads the campaign and checks that it belongs to the selected marketplace. Previews are checks by Adport, because eBay has no test mode for these calls.
+- **After a change,** eBay returns an empty answer. Adport reads the campaign again and warns you if the new value is not visible yet.
+- **Status** uses `pauseCampaign` and `resumeCampaign`. The internal operations are `ebay_set_campaign_status` and `ebay_set_budget`.
+- **Budgets** are sent as `{ daily: { amount: { currency, value: "55.25" } } }`. The preview reports `budgetDeltas` in micros, so your budget caps apply.
+- **Ad rates** are sent as `{ adRateStrategy: "FIXED", bidPercentage: "6.5" }` and shown as a field change, such as `5.0%` → `6.5%`.
+
+### Error codes
+
+Errors keep eBay's `errorId` as `provider_code`. If the seller has to act, the message says what to do.
+
+| Code | Meaning |
+| --- | --- |
+| 36167 | Daily budget change under 0.50. Adport rejects it before it calls eBay |
+| 35077 | Seller level |
+| 35089 | Invitation only |
+| 36408 | Pricing policy |
+
+### Report requests
+
+Adport creates a report with `createReportTask` (`reportFormat: TSV_GZIP`), checks `getReportTask` until `SUCCESS`, then downloads the `.tsv.gz` file with `getReport`. A `FAILED` or still pending task returns an error with the report task ID.
+
+| | General | Priority |
+| --- | --- | --- |
+| Report | `CAMPAIGN_PERFORMANCE_SUMMARY_REPORT` | `ALL_CAMPAIGN_PERFORMANCE_SUMMARY_REPORT` |
+| Dimensions | `campaign_id`, `day` | `campaign_id` |
+| Traffic | `impressions`, `clicks` | `cpc_impressions`, `cpc_clicks` |
+| Fees | `ad_fees` | `cpc_ad_fees_listingsite_currency` |
+| Sales | `sales` | `cpc_attributed_sales` |
+| Sales amount | `sale_amount` | `cpc_sale_amount_listingsite_currency` |
+
+- **Batches:** General reports send up to 1,000 `campaignIds` at a time. Campaign lists use `getCampaigns` with `limit=500` and `offset`, filtered by `marketplaceId`.
+- **Currency:** eBay does not label the currency of `ad_fees` and `sale_amount` in General reports.
+- **Dates:** `dateFrom` and `dateTo` carry the marketplace's offset, for example `2026-11-01T00:00:00-07:00` on `EBAY_US`. A range that ends today stops at the last full minute, because eBay rejects future times.
+- **Coverage:** `ON_SITE` data only. The account level adds up the campaign rows. `ad_group` and `ad` are not supported.
+- **Calculated metrics:** CTR, CPC, CPM, CPA and ROAS stay empty when their denominator is missing or zero.
+- **Unknown columns or values** cause an error with the column names. Adport does not guess.
+
+### What was tested
+
+The contracts were checked against eBay's official documents in December 2026. Automated tests use mocked answers in that format. A live Sandbox test is still pending.
+
+eBay does not document the exact column names in the downloaded file. Adport expects the requested names and reports an error if they differ.
+
+### eBay references
 
 | Area | Source |
 | --- | --- |
-| Consent request, RuName | [Getting user consent](https://developer.ebay.com/api-docs/static/oauth-consent-request.html), [Getting your redirect_uri value](https://developer.ebay.com/api-docs/static/oauth-redirect-uri.html) |
-| Code exchange and refresh | [Authorization code grant](https://developer.ebay.com/api-docs/static/oauth-auth-code-grant-request.html), [Refresh token request](https://developer.ebay.com/api-docs/static/oauth-refresh-token-request.html) |
-| Eligibility | [getAdvertisingEligibility](https://developer.ebay.com/api-docs/sell/account/resources/advertising_eligibility/methods/getAdvertisingEligibility), [Promoted Listings eligibility](https://developer.ebay.com/api-docs/sell/static/marketing/pl-verify-eligibility.html), [Account API contract](https://developer.ebay.com/api-docs/master/sell/account/openapi/3/sell_account_v1_oas3.json) |
-| Campaigns, ads, budgets, ad rate | [Marketing API contract v1.23.2](https://developer.ebay.com/api-docs/master/sell/marketing/openapi/3/sell_marketing_v1_oas3.json), [CampaignStatusEnum](https://developer.ebay.com/api-docs/sell/marketing/types/pls:CampaignStatusEnum) |
+| Promoted Listings | [Marketing and promotions guide](https://developer.ebay.com/develop/guides/sell/marketing-and-promotions-guide) |
+| Consent and RuName | [Getting user consent](https://developer.ebay.com/api-docs/static/oauth-consent-request.html), [Getting your redirect_uri value](https://developer.ebay.com/api-docs/static/oauth-redirect-uri.html) |
+| Tokens | [Authorization code grant](https://developer.ebay.com/api-docs/static/oauth-auth-code-grant-request.html), [Refresh token request](https://developer.ebay.com/api-docs/static/oauth-refresh-token-request.html) |
+| Eligibility | [getAdvertisingEligibility](https://developer.ebay.com/api-docs/sell/account/resources/advertising_eligibility/methods/getAdvertisingEligibility), [Promoted Listings eligibility](https://developer.ebay.com/api-docs/sell/static/marketing/pl-verify-eligibility.html), [Account API v1](https://developer.ebay.com/api-docs/master/sell/account/openapi/3/sell_account_v1_oas3.json) |
+| Campaigns, ads, budgets, ad rate | [Marketing API v1.23.2](https://developer.ebay.com/api-docs/master/sell/marketing/openapi/3/sell_marketing_v1_oas3.json), [CampaignStatusEnum](https://developer.ebay.com/api-docs/sell/marketing/types/pls:CampaignStatusEnum) |
 | Reports | [Promoted Listings reporting](https://developer.ebay.com/api-docs/sell/static/marketing/pl-reports.html) |
-| Seller identity | [Identity API contract](https://developer.ebay.com/api-docs/master/commerce/identity/openapi/3/commerce_identity_v1_oas3.json) (`getUser`, `apiz` hosts) |
-| Account deletion | [Marketplace account deletion](https://developer.ebay.com/marketplace-account-deletion), [Notification API contract](https://developer.ebay.com/api-docs/master/commerce/notification/openapi/3/commerce_notification_v1_oas3.json) (`getPublicKey`), [Event Notification SDK (Java)](https://github.com/eBay/event-notification-java-sdk) for the signature algorithm |
 
-## Verification
-
-Contracts were verified in December 2026 against the official eBay contracts and guides
-above. Provider tests mock `fetch` with those shapes and assert the outgoing wire format:
-token requests, scopes, the marketplace header, pagination, report task bodies, budget and
-ad rate payloads. Live Sandbox verification is pending. The exact column header text of the
-downloaded report file is not documented; Adport expects the requested dimension and
-metric keys and fails closed otherwise.
+<!-- /accordion -->

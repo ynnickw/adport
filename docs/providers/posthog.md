@@ -1,68 +1,145 @@
 # PostHog
 
-PostHog Cloud (US or EU) and self-hosted projects use the same two website analytics tools as GA4 and Matomo. The adapter reads project settings, Actions, event definitions and aggregate HogQL results with read-only scopes. It never captures events or changes PostHog configuration. [Website analytics contract and examples](website-analytics.md)
+Ask your assistant which sources and campaigns bring sessions, conversions and revenue to your PostHog project. Adport only reads data. It never sends events or changes PostHog settings.
 
-## Connect in Adport Cloud
+## Connect
 
-In **Analytics & tracking**, choose **Add source → PostHog**, pick the **US Cloud** or **EU Cloud** region and continue to PostHog. Sign in, choose the projects Adport may read and approve read access. Adport then shows the granted projects so you can enable them for assistants. Analytics projects do not consume advertising account slots.
+<!-- tabs -->
 
-Adport requests `project:read`, `action:read`, `event_definition:read` and `query:read`, and asks PostHog to limit the grant to the projects you choose (`required_access_level=project`). The token PostHog returns lists those projects, and Adport refuses reads for every other project ID before it sends a request. Adport is registered with PostHog as a public client through a client ID metadata document at `/oauth/clients/posthog` on the Adport Cloud host. It uses PKCE and has no client secret. Adport schedules renewal from the `expires_in` PostHog returns; PostHog Cloud currently issues access tokens valid for seven days. When PostHog returns a new refresh token, Adport replaces the stored one; otherwise it keeps the current one. The latest pair is kept in the encrypted project vault.
+### Adport Cloud
 
-Project IDs belong to a region. Reconnecting in the other region clears the previous project selection. Disconnect revokes both tokens at PostHog and removes the project's credentials. Self-hosted PostHog instances use the local CLI or stdio MCP.
+This works with PostHog Cloud in the US and EU. For self-hosted PostHog, use the command line.
 
-The Standard, Reporting and Full profiles include both shared read tools when PostHog is selected. Use `capabilities_list` with provider `posthog` to check access.
+1. **Open Accounts → Analytics & tracking**, choose **Add source → PostHog**, then **US Cloud** or **EU Cloud**.
+2. **Sign in to PostHog,** choose the projects Adport may read, and approve read access.
+3. **Enable the projects** for assistants in Adport. They do not use ad account slots.
 
-## Connect locally
+Disconnecting revokes the access at PostHog and removes the credentials from Adport. If you reconnect in the other region, choose your projects again.
 
-Create a personal API key in PostHog under **Settings → Personal API keys**. Limit it to the project and grant only these read scopes: `project:read`, `action:read`, `event_definition:read` and `query:read`. Then provide these values securely in your shell environment:
+### Command line
 
-- `POSTHOG_HOST`: `us`, `eu` or the https base URL of a self-hosted instance. The ingestion hosts `us.i.posthog.com` and `eu.i.posthog.com` map to their API hosts. Other `*.posthog.com` hosts are rejected.
-- `POSTHOG_PERSONAL_API_KEY`: the personal API key.
-- `POSTHOG_PROJECT_ID`: the numeric project ID, or several separated by commas. Adport reads only these projects even when the key can see more.
+1. **Create a personal API key** in PostHog under **Settings → Personal API keys**. Limit it to your project and these read scopes: `project:read`, `action:read`, `event_definition:read` and `query:read`.
+2. **Set three values** in your shell environment:
 
-Run `adport connect posthog`. The command reads each selected project once, then stores the normalized host, key and project IDs locally with mode 0600. Without stored credentials, the MCP server and CLI load the environment values. Unusable values, such as an `http` host or a missing project ID, cause PostHog to be skipped while other providers still load. `adport doctor` checks the connection. `adport disconnect posthog` removes only the local copy, so delete the key in PostHog to revoke it.
+   | Variable | Value |
+   | --- | --- |
+   | `POSTHOG_HOST` | `us`, `eu` or the `https` address of your own PostHog |
+   | `POSTHOG_PERSONAL_API_KEY` | The personal API key |
+   | `POSTHOG_PROJECT_ID` | The numeric project ID, or several separated by commas |
 
-Every request uses `Authorization: Bearer`, refuses redirects and goes to `<host>/api/projects/<project_id>/…`. Pagination follows only `next` links for the same project and resource. Error bodies are classified but never echoed.
+3. **Connect.** Adport reads each project once, then saves the values on your machine:
+
+   ```sh
+   adport connect posthog
+   ```
+
+`adport doctor` checks the connection. `adport disconnect posthog` removes only the local copy, so delete the key in PostHog too.
+
+<!-- /tabs -->
+
+## Try it
+
+```prompt
+Show PostHog sessions and conversions by source and campaign for the last seven days.
+```
+
+```prompt
+List the conversion goals of my PostHog project. Then compare sign-ups by landing page for last month.
+```
+
+## What you can do
+
+| Tool | What it does |
+| --- | --- |
+| `analytics_goals` | Lists saved conversion goals, Actions and custom events |
+| `analytics_acquisition_report` | Shows sessions, conversions and revenue by source, medium and campaign, and by landing page if you ask for it |
+
+GA4 and Matomo use the same two tools. [Website analytics](website-analytics.md) has examples and explains how to compare the numbers with ad spend. For funnels, paths, session replay or your own queries, use PostHog's own MCP server or SQL editor.
+
+## Goals
+
+| Goal | What is listed |
+| --- | --- |
+| Saved conversion goals | Marketing analytics goals of the project, if they use total counting and have no extra property filters. Goals from a data warehouse table are left out |
+| Actions | All except deleted ones. The ID looks like `action:42` |
+| Custom events | Events without the `$` prefix, except hidden ones. Up to 5,000 definitions. The ID looks like `event:trial_started` |
+
+PostHog does not store the conversion goal you pick on the web analytics dashboard. Define it as an Action or a custom event instead.
+
+- **Every matching event counts** as one conversion.
+- **If you select goals,** `conversions` counts events that match any of them, and `goal_counts` shows each goal. An event that matches two goals counts once in `conversions` and once for each goal.
+- **If you select none,** Adport uses the saved conversion goals. If there are none, `conversions` is `null` and a note asks you to select goals.
+
+## Read the reports
+
+- **Sessions** that started in the date range are counted, by the UTM tags of their first page.
+- **Conversions** are credited to the session in which they happened. If it started before the date range, its row can show zero sessions.
+- **Conversions without a session** appear in the last row, with `null` sessions. These are usually server-side events sent without `$session_id`.
+- **Dates** are whole days in the project's time zone. The end date is included.
+- **A report can have up to 10,000 groups.** Shorten the date range or leave out landing pages if you reach the limit.
+
+### Revenue
+
+Revenue comes only from the events set up in PostHog's revenue analytics, in the project's base currency. It covers all events in a row, even if you select goals. Revenue from data warehouse sources such as Stripe is not included.
+
+Adport never converts currencies. The report has no revenue, and a note says why, if:
+
+- no revenue events are set up
+- an event has a fixed currency other than the base currency
+- an event has no revenue property or currency
+
+If only some events in a row have another currency, revenue is `null` for that row.
+
+## Technical details
+
+<!-- accordion -->
+
+### Connection rules
+
+- **`POSTHOG_HOST`:** `us.i.posthog.com` and `eu.i.posthog.com` are changed to their API hosts. Other `*.posthog.com` hosts are rejected.
+- **Projects:** Adport reads only the projects you list, even if the key can see more.
+- **Unusable values,** such as an `http` host or a missing project ID, skip PostHog. Other platforms still load.
+- **Stored credentials** have file mode `0600`. Without them, the CLI and MCP server read the three variables.
+
+### Sign-in from Adport Cloud
+
+Adport requests the same four read scopes and asks PostHog to limit access to your chosen projects (`required_access_level=project`). It refuses reads for any other project before it sends a request.
+
+Adport is a public client that uses PKCE and has no client secret. Its client data is at `/oauth/clients/posthog` on the Adport Cloud host.
+
+Adport renews access based on the `expires_in` that PostHog returns. Access tokens are currently valid for seven days. If PostHog returns a new refresh token, Adport replaces the stored one in the encrypted project vault.
+
+### Tool access
+
+The Standard, Reporting and Full profiles include both tools when PostHog is selected. Use `capabilities_list` with provider `posthog` to check access.
+
+### Examples
 
 ```sh
 adport tools run analytics_goals --input '{"provider":"posthog","account_id":"12345"}'
 adport tools run analytics_acquisition_report --input '{"provider":"posthog","account_id":"12345","start_date":"2026-11-01","end_date":"2026-11-07","goal_ids":["action:42","event:trial_started"]}'
 ```
 
-## Goals
+### Report query
 
-`analytics_goals` lists three kinds of goal:
+Each report is one HogQL query to `POST /api/projects/<id>/query/`. Your input travels only as `values` placeholders and is never put into the query text. The query has no `OFFSET`.
 
-- **Saved conversion goals.** These are the marketing analytics conversion goals stored on the project (`marketing_analytics_config.conversion_goals`). Adport lists an Action or event goal only when it has no extra property filters and uses total counting. Goals backed by a data warehouse table are left out.
-- **Actions.** Deleted Actions are excluded.
-- **Custom events.** These are event definitions without the `$` prefix. Hidden definitions are excluded, and Adport reads up to 5,000 definitions.
+- **Sessions** come from the `sessions` table, grouped by `$entry_utm_source`, `$entry_utm_medium` and `$entry_utm_campaign`. With `landing_page`, `$entry_pathname` is added. Empty values become `null`, and groups without conversions stay.
+- **An untagged session row** has `null` dimensions but a number of sessions. The row for conversions without a session has `null` for both.
+- **Actions** match through their own definition (`matchesAction`). The counting rule is `per_event`. Saved goals come from `marketing_analytics_config.conversion_goals`.
+- **Dates** use `toTimeZone(…, project timezone)` for session starts and events.
+- **Pages:** `next_cursor` carries the row offset, and groups are sorted by dimensions. Each page runs the query again.
 
-Goal IDs are stable: `action:<id>` for an Action and `event:<name>` for an event. PostHog web analytics conversion goals are chosen on the dashboard and are not stored, so define the conversion as an Action or custom event.
+### Revenue settings
 
-Counting rule (`per_event`): each event that matches a goal and is dated in the range counts as one conversion. An Action matches events through its own definition (`matchesAction`). With `goal_ids`, `conversions` counts events that match any selected goal, and `goal_counts` gives the count per goal. An event that matches two selected goals counts once in `conversions` and once in each goal count. Without `goal_ids`, `conversions` uses the saved conversion goals. If the project has none, `conversions` is `null` and a note asks you to select goals.
+Revenue events come from `revenue_analytics_config.events`. If `currencyAwareDecimal` is set, amounts in minor units are divided by the currency's factor. When there is no revenue for the whole report, `currency` is `null` too and the revenue basis is `Unavailable`.
 
-## Acquisition data
+### PostHog limits
 
-Adport sends a single HogQL query to `POST /api/projects/<id>/query/`. Dates, event names, Action IDs, property names and the timezone travel only as `values` placeholders. User input is never interpolated into HogQL. The query contains no `OFFSET`.
+The Query API allows about 2,400 queries per hour. Personal API keys also have an hourly byte budget, and a query stops at PostHog's execution limit. A `429` means a rate limit or a used-up budget.
 
-- **Sessions** come from the `sessions` table, counting sessions that started in the range. They are grouped by `$entry_utm_source`, `$entry_utm_medium` and `$entry_utm_campaign`, plus `$entry_pathname` when `landing_page` is set. Empty values are reported as `null`. Groups with zero conversions are kept.
-- **Conversions** are goal events dated in the range. Each is credited to the entry UTM values of the session it occurred in, through the events-to-sessions join. A conversion whose session started before the range still counts in its session's group, so that group may show zero sessions.
-- **Unattributed conversions** have no linked session, typically server-side events sent without `$session_id`. They appear as the last row, with `null` dimensions and `null` sessions. An untagged session row has `null` dimensions but a numeric session count.
-- **Dates** are inclusive calendar days in the project timezone, applied with `toTimeZone(…, project timezone)` to both session starts and event timestamps.
-- **Pagination.** Groups are sorted by dimensions, and `next_cursor` carries the row offset. A report can have at most 10,000 groups; shorten the range or omit `landing_page` if PostHog returns more.
+Requests use `Authorization: Bearer`, refuse redirects and go to `<host>/api/projects/<project_id>/…`. Adport follows `next` links only for the same project and resource. Error texts from PostHog are classified but not shown.
 
-## Revenue
+PostHog references: [Query API](https://posthog.com/docs/api/queries), [Sessions](https://posthog.com/docs/data/sessions), [OAuth](https://posthog.com/docs/api/oauth).
 
-Revenue comes only from PostHog revenue analytics events (`revenue_analytics_config.events`) and is reported in the project's revenue base currency. Each configured event contributes the sum of its revenue property. When `currencyAwareDecimal` is set, amounts in minor units are divided by the currency's minor-unit factor. Events whose currency property differs from the base currency make that row's revenue `null`, and a note explains why, because Adport never converts currencies. Revenue covers all events in the group and is not filtered by `goal_ids`.
-
-Revenue and `currency` are `null`, with an explicit note and an `Unavailable` revenue basis, in these cases:
-
-- No revenue events are configured.
-- An event has a fixed currency other than the base currency.
-- An event lacks a revenue property or currency.
-
-Revenue from data warehouse sources such as Stripe is not included.
-
-## Limits
-
-The Query API allows about 2,400 queries per hour, and queries with personal API keys also draw on an hourly byte budget. A query stops after PostHog's execution limit. Each acquisition report is one query, and each page of a report runs the query again. A `429` reports a rate limit or an exhausted budget. Use PostHog's own MCP or SQL editor for exploratory analysis, funnels, paths or session replay. [Query API](https://posthog.com/docs/api/queries) · [Sessions](https://posthog.com/docs/data/sessions) · [OAuth](https://posthog.com/docs/api/oauth)
+<!-- /accordion -->

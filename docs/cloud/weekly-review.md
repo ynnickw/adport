@@ -1,21 +1,53 @@
 # Review your advertising week
 
-Open **Overview → Weekly briefing** to compare the last seven complete calendar days with the previous seven. Each account gets its own spend, conversion, cost per conversion and click totals. Adport does not convert currencies. Use **Projects → Compare projects** for an organization-wide review of projects you can access. Open **Details** for exact dates. Select **Pending approval** to find projects with pending changes.
+The weekly briefing compares the last seven days with the seven days before. Use it to see what changed, review findings and check results after a change.
+
+## Open the briefing
+
+1. **Open Overview → Weekly briefing.** Each account shows its own spend, conversions, cost per conversion and clicks.
+2. **Open Details** to see the exact dates.
+3. **Select Pending approval** to find projects with changes that wait for you.
+
+The briefing uses complete calendar days and does not convert currencies. To compare all projects you can access, use **Projects → Compare projects**.
 
 To get this comparison by email, add a [scheduled report](alerts-and-reports.md#scheduled-reports).
 
-## Start with evidence
+## Look at the evidence first
 
-Look for campaigns with spend and zero tracked conversions. Check tracking, conversion delays and attribution settings before changing a campaign. A missing metric is shown as N/A. If a provider fails or the report is truncated, fix coverage in the campaign report before comparing periods.
+Start with campaigns that have spend and no conversions. Before you change one, check:
+
+- **Tracking:** does the conversion still arrive on the platform?
+- **Delay:** are recent conversions still missing?
+- **Attribution:** which clicks and views does the platform count?
+
+A missing metric shows as N/A. If a platform failed or the report was cut off, fix that in the campaign report before you compare periods.
 
 ## Review a finding
 
-Editors can run a 30-day audit from **Findings**. Audits save findings and leave ads unchanged. Open Details for the evidence and recommendation. A repeat audit can update open findings. Previously raised findings can remain visible even when a later audit no longer flags them, so check the date.
+Editors can run an audit of the last 30 days from **Findings**. An audit saves findings and never changes an ad.
 
-- **Preview pause** appears for findings with a proposed campaign pause. Read the preview, verify the account and hold to apply only if you approve. The normal [write policy](../write-safety.md) applies.
-- **Dismiss** skips this finding in future audits. Confirm only when you want to stop seeing it.
-- If the outcome is unconfirmed, check the provider and History before retrying.
+| Action | What it does |
+| --- | --- |
+| **Details** | Shows the evidence and the recommendation |
+| **Preview pause** | Previews pausing the campaign, if the finding suggests it. Check the account, then hold to apply |
+| **Dismiss** | Skips this finding in future audits |
+
+A new audit can update open findings. Older findings can stay visible even if a later audit no longer raises them, so check the date.
+
+> [!NOTE]
+> If a result is unconfirmed, check the ad platform and the history before you try again.
 
 ## Check results after a change
 
-Open **History → Compare results** on an applied account change. Adport compares the seven complete days before and after the UTC change date, leaving out that day. The date boundaries are passed to the provider, whose reporting timezone may differ. Results cover the whole account. Seasonality, concurrent edits and delayed conversions can affect the comparison.
+Open **History → Compare results** on a change. Adport compares the seven complete days before it with the seven after. The day of the change is left out, in UTC.
+
+- **Scope:** the numbers cover the whole account, not only the campaign you changed.
+- **Dates:** the platform's own time zone can differ from UTC.
+- **Other causes:** season, other edits and late conversions also affect the comparison.
+
+## Next steps
+
+<!-- cards -->
+- [Approve changes](../approving-changes.md): See what is checked before an ad changes.
+- [Report metrics](../reporting-semantics.md): Compare currencies, dates and conversions correctly.
+<!-- /cards -->

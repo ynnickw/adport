@@ -1,136 +1,163 @@
-# Pinterest Ads local connection
+# Pinterest Ads
 
-Register your own app at [Pinterest Developers](https://developers.pinterest.com/apps/). Trial access is intended for testing; obtain Standard access before onboarding external users. Adport does not bundle a shared client secret or bypass Pinterest review.
+Compare Pinterest spend, outbound clicks and checkouts, and prepare campaign, Pin and catalog changes from your assistant. You approve every change first.
 
-1. Obtain the app ID and secret after approval.
-2. Register `http://localhost:53686/callback` as an exact redirect URI, without a secondary redirect.
-3. Provide `PINTEREST_CLIENT_SECRET` securely through your terminal environment, then run `adport connect pinterest`. Do not paste secrets into issues, chat or command history.
-4. Authorize `ads:read` and `ads:write`. Use `--no-browser` to open the printed authorization URL yourself.
-5. The wizard verifies account discovery before replacing local credentials. Credentials live in `~/.config/adport/credentials.json` with mode 0600.
+## Connect
 
-For noninteractive runtime assembly, provide the complete `PINTEREST_CLIENT_ID`, `PINTEREST_CLIENT_SECRET`, `PINTEREST_REFRESH_TOKEN` set. Complete stored credentials take precedence. Refresh-token rotation is saved for store-backed credentials; environment-only consumers must manage durable rotation themselves. Continuous refresh tokens expire after 60 days without renewal; access tokens last 30 days. Reauthorization may be necessary after prolonged inactivity.
+<!-- tabs -->
 
-## Supported surface
+### Adport Cloud
 
-- Account discovery and campaign listing with bookmark pagination, including archived/draft campaigns.
-- Shared normalized reports at account, campaign, ad-group and ad levels.
-- Guarded campaign creation with campaign budget optimization (CBO), explicit paused creation and daily/lifetime budgets in account-currency micros. Lifetime budgets require an end time. APP_INSTALL/CTV and other restricted objectives still require Pinterest eligibility.
-- Guarded campaign status and CBO budget updates, preserving daily/lifetime ownership. [Fixed and average daily workflows](pinterest-budgets.md) make variable delivery and averaging resets explicit; non-CBO budgets remain at ad-group level.
-- Conversion-tag listing/lookup/creation, OCPM-eligible event and page-visit metadata, native event-quality diagnostics, and guarded Conversions API uploads. See [measurement workflows](#measurement-workflows).
-- Every mutation uses Adport's existing preview, pending-token, exact-approval and audit flow. Pinterest does not offer server-side validation for these operations; previews are local.
+1. **Open Accounts → Ad platforms** in your project and choose Pinterest Ads.
+2. **Sign in with Pinterest.** Use a login that can open the ad account.
+3. **Choose the accounts** your assistant may use, then save.
 
-Named ad-group, ad, original Pin, board and media tools are documented in [Pinterest campaign setup](pinterest-campaign-setup.md). Campaign creation alone does not create those child resources. Public Pin management is an explicit `--pin-management` connection option; secret boards and Pins additionally require `--secret-pins`. Neither option is requested by the default Ads connection.
+The connection covers ads only. Pins and catalogs need [extra permissions](#extra-permissions).
 
-## Measurement workflows
+### Command line
 
-Read `pinterest_measurement_context` first. Its `snapshot_hash` binds tag creation
-and conversion-event uploads to the selected advertiser and tag configuration.
-`pinterest_conversion_tags` is an unpaged native collection with `filter_deleted`;
-`pinterest_get_conversion_tag` verifies advertiser and tag identity. Returned code
-snippets are data: Adport does not execute or install them. Tag creation defaults
-every enhanced-match flag off; enabling one requires explicit consent confirmation.
-There is no tag edit/delete tool because the native API exposes neither endpoint.
+You need your own app at [Pinterest Developers](https://developers.pinterest.com/apps/). Trial access is for testing. Get Standard access before you connect external users.
 
-`pinterest_conversion_tag_eligible_events` reads native OCPM eligibility without
-changing optimization. `pinterest_conversion_tag_page_visits` uses bookmark
-pagination. `pinterest_event_quality` requires an explicit `1d` or `14d` lookback
-and preserves native statuses, component coverage and issues without inventing a
-recommendation score.
+1. **Get the app ID and secret** after Pinterest approves the app.
+2. **Register the redirect URI** `http://localhost:53686/callback` exactly as written, without a secondary redirect.
+3. **Set the secret** as `PINTEREST_CLIENT_SECRET` in your terminal environment. Do not paste it into chats, issues or command history.
+4. **Connect** and authorize `ads:read` and `ads:write`:
 
-`pinterest_send_conversion_events` accepts 1–1000 web, app or offline events.
-Its default is `test: true`; applying still sends data to Pinterest. Test events
-are not recorded for reporting or optimization. Live submission additionally
-requires `confirm_live_events: true`; both modes require
-`confirm_data_rights: true`. Use captured stable event IDs for deduplication and
-prehashed lowercase SHA-256 matching fields. Pinterest requires email hashes,
-hashed mobile-advertising IDs, or both client IP address and user agent. Monetary
-values remain decimal strings with explicit ISO currency, rather than account
-budget micros. App/device fields follow the published native schemas.
+   ```sh
+   adport connect pinterest
+   ```
 
-Previews send no event data. The approval review and audit summaries contain
-counts, mode and the exact batch checksum, omitting customer matching data,
-source URLs, order IDs and device details. Native results report row indices,
-processed/failed status and warning/error presence. Partial, contradictory or
-missing receipts never imply full success, and POSTs are never automatically
-retried. Inspect native diagnostics before considering a new submission.
+Add `--no-browser` to open the sign-in link yourself. Adport checks that it can find your ad accounts before it replaces saved credentials.
 
-These wire contracts were checked against the [official OpenAPI](https://github.com/pinterest/api-description/blob/main/v5/openapi.json)
-and [Conversions API guide](https://developer.pinterest.com/docs/track-conversions/track-conversions-in-the-api/)
-on 2026-11-04. Existing OAuth `ads:read`/`ads:write` permissions are used; Adport
-does not mint a separate conversion token. Contract tests do not prove live app
-eligibility, attribution, matching or successful live-event processing.
+<!-- /tabs -->
 
-## Catalogs and feeds
+## Try it
 
-See [product groups](pinterest-product-groups.md) for agent-managed retail,
-hotel and Creative Assets selections, native product views, filters and guarded
-create/update/delete workflows. Existing source items and grants are reused.
-See [catalog items](pinterest-catalog-items.md) for vertical item batches, central
-media references, native processing receipts and guarded inline copy edits.
-See [local stores and inventory](pinterest-local-inventory.md) for physical store
-management, per-store prices/availability and scoped supplemental batch receipts.
+```prompt
+Compare Pinterest campaign spend, outbound clicks and checkout value for the last 30 days.
+```
 
-Catalog access is a separate opt-in: `adport connect pinterest --catalog-management`
-requests `catalogs:read` and `catalogs:write`. Combine it with `--secret-pins` or
-`--pin-management` to request those grants too. Hosted Connections offers **Enable
-catalogs** and retains existing public/secret Pin permissions on reconnection.
-The actual granted scope set is checked before replacing a connection. Catalog
-program and endpoint eligibility remain native Pinterest requirements.
-When a catalog read returns HTTP 401 and its token reports no `catalogs:read`,
-Adport reports the missing scope without refreshing the same grant again.
-The token remains available for existing Ads access.
+```prompt
+List my Pinterest campaigns. Separate drafts, active campaigns and archived campaigns.
+```
 
-`pinterest_catalogs` supplies the advertiser-owner `context_hash` needed to create
-an empty catalog. `pinterest_get_catalog` uses the native scoped finder; Pinterest
-has no GET-by-catalog-ID endpoint. Adport requires the advertiser and catalog
-explicitly on every feed operation. Lists use native bookmarks and widget **Load
-more**; exact membership lookups stop at 10,000 rows rather than assuming absence.
+```prompt
+Preview a 10% lower budget for the Pinterest campaign I name. Keep its budget type and do not apply it yet.
+```
 
-`pinterest_feeds` and `pinterest_get_feed` return configuration snapshots, source
-origin/fingerprint and authentication presence. Full source paths, query values
-and passwords are hidden. `pinterest_create_feed` defaults to **INACTIVE**.
-`pinterest_update_feed` patches supplied settings and preserves omitted ones.
-Both support native formats, schedules and optional source credentials. New
-sources/authentication require source-access confirmation. Activation and changes
-affecting an active feed's processing additionally require publication
-confirmation because Pinterest can create/update product Pins used by catalog
-ads. A name-only rename does not change processing. `credentials: null` explicitly
-removes feed authentication. Password-only changes elsewhere cannot be detected
-by the public configuration snapshot.
+## What you can do
 
-`pinterest_delete_feed` requires the current snapshot and permanent deletion
-confirmation; it has no exposed restore endpoint. `pinterest_ingest_feed` is a
-partner-restricted processing request with separate source/publication
-confirmations. A `PROCESSING` receipt means accepted, not imported. Read
-`pinterest_feed_processing_results` for native outcomes and
-`pinterest_feed_item_issues` for sampled errors/warnings (up to 20 affected items
-per code). Item-number and validation-issue filters cannot be combined.
+| Area | Read | Change after approval |
+| --- | --- | --- |
+| [Campaigns and ads](pinterest-campaign-setup.md) | Status, settings, keywords, audience estimates | Campaigns, ad groups, ads, targeting, bids, keywords |
+| [Budgets](pinterest-budgets.md) | Amount, currency, fixed or average mode | Amount and daily mode |
+| [Pins and media](pinterest-pins.md) | Boards, Pins, video processing | Boards, image and video Pins, Pin text |
+| [Audiences](pinterest-audiences.md) | Owned and received audiences, where they are used | Audiences and customer lists |
+| [Conversion tags](#conversion-tracking) | Tags, eligible events, event quality | New tags, conversion events |
+| [Catalogs and feeds](pinterest-catalogs.md) | Catalogs, feeds, import results | Catalogs and feeds |
+| [Catalog items](pinterest-catalog-items.md) | Items you name | Create, edit, replace, delete |
+| [Product groups](pinterest-product-groups.md) | Groups, counts, products | Create, edit, delete |
+| [Local inventory](pinterest-local-inventory.md) | Stores, prices, availability | Stores and store inventory |
 
-All mutations retain the normal preview/apply gate and single-attempt audit.
-Source/auth changes are applied by agents with identical arguments; private
-arguments are not copied into widget approval metadata. Name-only changes retain
-the widget approval button. Hosted pending arguments are encrypted with project
-and approval binding. Local pending files retain their existing private-file
-permissions. Saved credential presence is not proof that Pinterest can authenticate
-to a source; processing results must establish that separately.
+Creating a campaign does not create its ad groups, ads or Pins. Some goals, such as app installs and connected TV, need Pinterest's approval for your account.
 
-Contracts and wire fixtures were checked against the [Pinterest-owned OpenAPI
-5.28.0, commit 2503147](https://github.com/pinterest/api-description/blob/2503147fd9f86f26230891b8534b678c31cc849a/v5/openapi.json)
-on 2026-11-05. Reports
-are separate API families and are not provided by these feed tools. Contract tests
-do not establish live catalog access or successful feed ingestion.
+## Extra permissions
+
+The normal connection only asks for the two ads permissions. Add more when you need them. In Adport Cloud, open **Manage** next to Pinterest Ads.
+
+| For | Adport Cloud | Command line |
+| --- | --- | --- |
+| Public boards, Pins and media | **Enable Pin management** | `adport connect pinterest --pin-management` |
+| Secret boards and Pins | **Enable secret Pin management**, shown after the public permission | `adport connect pinterest --secret-pins` |
+| Catalogs, feeds and items | **Enable catalogs** | `adport connect pinterest --catalog-management` |
+
+- **Combining them:** in Adport Cloud, permissions you already gave stay. On the command line, add every flag you need to one command.
+- **Pinterest decides:** your app must also have access to these permissions. Adport cannot bypass Pinterest's review or beta limits.
+
+## Conversion tracking
+
+| Tool | What it does |
+| --- | --- |
+| `pinterest_measurement_context` | Reads the account and its tags. Start here: its `snapshot_hash` is needed for changes |
+| `pinterest_conversion_tags`, `pinterest_get_conversion_tag` | Lists tags, optionally without deleted ones (`filter_deleted`), or reads one |
+| `pinterest_conversion_tag_eligible_events` | Shows which events are eligible for optimized bidding (OCPM) |
+| `pinterest_conversion_tag_page_visits` | Shows page visit data for a tag |
+| `pinterest_event_quality` | Shows Pinterest's event quality checks for `1d` or `14d` |
+| `pinterest_create_conversion_tag` | Creates a tag. Adport does not install its code on your site |
+| `pinterest_send_conversion_events` | Sends 1 to 1,000 web, app or offline events |
+
+Enhanced match is off for new tags. Turning it on needs an explicit consent confirmation. Pinterest offers no way to edit or delete a tag, so Adport has no tool for it.
+
+> [!WARNING]
+> `pinterest_send_conversion_events` uses `test: true` by default, but approving it still sends data to Pinterest. Test events are not used for reporting or optimization.
+
+Both modes need `confirm_data_rights: true`. Real events also need `confirm_live_events: true`.
 
 ## Contract and reporting decisions
 
-Inspected against Pinterest's [official OpenAPI 5.28.0](https://github.com/pinterest/api-description/blob/main/v5/openapi.json) on 2026-08-31, plus [OAuth documentation](https://developers.pinterest.com/docs/getting-started/set-up-authentication-and-authorization/) and [redirect setup](https://developers.pinterest.com/docs/getting-started/connect-app/).
+Reports cover the account, campaigns, ad groups and ads. These rules explain why a number can differ from Ads Manager.
 
-- Campaign POST/PATCH sends an array to `/ad_accounts/{id}/campaigns`. `CampaignBatchItem` responses contain `data` and optional `exceptions`; HTTP 200 alone does not prove success. Old `{campaign: ...}` response wrappers are not accepted.
-- Budget fields are integer `daily_spend_cap` / `lifetime_spend_cap`. No cents conversion. Creation defaults to fixed daily; acknowledged average mode sets the flexible flag explicitly and remains paused by policy.
-- Reporting sends inclusive UTC dates with `granularity=TOTAL`. Synchronous analytics supports a maximum 90-day range and a 90-day lookback; Pinterest rejects older dates. No silent date clamping.
-- Entity filters are chunked at 250 IDs. Query arrays follow the current OpenAPI form/explode default; `columns` explicitly uses comma-separated encoding. No aggregate-across-entity rows are requested.
-- `spend` = `SPEND_IN_MICRO_DOLLAR`, `impressions` = `PAID_IMPRESSION`, `clicks` = `OUTBOUND_CLICK_1`, `conversions` = `TOTAL_CHECKOUT`, `conversion_value` = `TOTAL_CHECKOUT_VALUE_IN_MICRO_DOLLAR`. Conversion semantics are checkouts, not every conversion event.
-- Despite their names, MICRO_DOLLAR fields use the advertiser's currency. Divide by 1,000,000 for normalized spend/value. No FX conversion.
-- Attribution is explicit: 30-day click, 1-day view, conversion reporting at time of ad action. Missing/null metrics remain absent; ratios are derived only from available dependencies.
-- The published analytics schema enumerates entity IDs/date but leaves metric keys open. The adapter validates consumed metric values as finite nonnegative numbers (also accepts strictly numeric strings defensively). Tests use synthetic values conforming to these contracts; they are not live-account evidence.
+| Metric in Adport | What Pinterest counts |
+| --- | --- |
+| `spend` | `SPEND_IN_MICRO_DOLLAR` |
+| `impressions` | Paid impressions (`PAID_IMPRESSION`) |
+| `clicks` | Outbound clicks (`OUTBOUND_CLICK_1`) |
+| `conversions` | Checkouts only (`TOTAL_CHECKOUT`), not every conversion event |
+| `conversion_value` | Checkout value (`TOTAL_CHECKOUT_VALUE_IN_MICRO_DOLLAR`) |
 
-Configuration, estimate and paused campaign/ad-group workflows have been live tested on the selected QA account; see the [verification limits](pinterest-campaign-setup.md#verification). Original Pin/media access remains subject to separately granted content scopes, native roles and app eligibility. Contract tests alone do not establish a live grant or successful media processing.
+- **Attribution:** 30 days after a click and 1 day after a view. A conversion counts on the day of the ad interaction.
+- **Dates:** UTC, including the first and last day. A report covers at most 90 days and can look back at most 90 days. Older dates are rejected, not shortened.
+- **Currency:** the account's currency, even though Pinterest's field names say "dollar". Adport does not convert currencies.
+- **Missing values** stay empty. Ratios such as cost per checkout are only calculated when their parts exist.
+
+See [report metrics](../reporting-semantics.md) before you compare platforms.
+
+## Technical details
+
+<!-- accordion -->
+
+### Credentials and expiry
+
+Local credentials are stored in `~/.config/adport/credentials.json` with mode 0600. Adport does not include a shared client secret.
+
+For scripts, set `PINTEREST_CLIENT_ID`, `PINTEREST_CLIENT_SECRET` and `PINTEREST_REFRESH_TOKEN` together. Complete stored credentials take priority. If you only use environment variables, you must save renewed refresh tokens yourself.
+
+Access tokens last 30 days. Refresh tokens expire after 60 days without renewal, so you may need to sign in again after a long break.
+
+### Permission names
+
+| Option | Permissions |
+| --- | --- |
+| Default | `ads:read`, `ads:write` |
+| `--pin-management` | Adds `boards:read`, `boards:write`, `pins:read`, `pins:write`, `user_accounts:read` |
+| `--secret-pins` | Adds the public ones and `boards:read_secret`, `boards:write_secret`, `pins:read_secret`, `pins:write_secret` |
+| `--catalog-management` | Adds `catalogs:read`, `catalogs:write` |
+
+Adport checks that Pinterest granted every requested permission before it replaces the stored connection. If a catalog read fails with HTTP 401 because `catalogs:read` is missing, Adport names the missing permission. Your ads access keeps working.
+
+### Conversion events
+
+- **Matching data:** Pinterest needs hashed emails, hashed mobile advertising IDs, or both the client IP address and user agent. Hashes are lowercase SHA-256.
+- **Duplicates:** use stable event IDs that you captured with the event.
+- **Values** are decimal strings with an ISO currency, not micros.
+- **Privacy:** a preview sends no event data. Review and audit entries show counts, the mode and a checksum. They leave out customer data, source URLs, order IDs and device details.
+- **Results** list each row as processed or failed. Partial or missing receipts never count as full success, and events are never sent again automatically. Check event quality before you resend.
+- **Permissions:** the existing ads permissions are enough. Adport creates no separate conversion token.
+
+### How changes are sent
+
+Pinterest offers no server-side check for campaign changes, so previews are local. HTTP 200 alone does not prove success: Adport reads the `data` and `exceptions` of each item. Budgets go out as whole micros in `daily_spend_cap` or `lifetime_spend_cap`.
+
+Campaigns go to `/ad_accounts/{id}/campaigns`. Reports use `granularity=TOTAL` and split entity filters into groups of 250 IDs. Spend and value are divided by 1,000,000. Campaign lists include archived and draft campaigns and continue with bookmarks.
+
+### What was tested
+
+Settings, audience estimates and paused campaign and ad group changes were tested live on one test account. See [what was tested for campaigns](pinterest-campaign-setup.md#verification).
+
+Reporting tests use synthetic values, not a live account. Contract tests do not prove attribution, matching, successful live events, your permissions or media processing.
+
+### Pinterest references
+
+The report and campaign formats were checked on 2026-08-31 against Pinterest's [OpenAPI 5.28.0](https://github.com/pinterest/api-description/blob/main/v5/openapi.json), [OAuth documentation](https://developers.pinterest.com/docs/getting-started/set-up-authentication-and-authorization/) and [redirect setup](https://developers.pinterest.com/docs/getting-started/connect-app/). Conversion formats were checked on 2026-11-04, also against the [Conversions API guide](https://developer.pinterest.com/docs/track-conversions/track-conversions-in-the-api/).
+
+<!-- /accordion -->

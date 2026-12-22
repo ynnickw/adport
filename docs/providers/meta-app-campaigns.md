@@ -1,15 +1,63 @@
 # Meta app campaigns
 
-The named app tools share the same definitions in CLI, local MCP and hosted MCP. Use `meta_advertisable_applications` with the selected `account_id` to discover the Meta application ID and its native store URLs. The Meta application ID differs from the numeric App Store ID. The read uses only the selected ad account's `advertisable_applications` edge and never requests app credentials. Pass `next_cursor` as `after` with the same account and filters to continue.
+Set up campaigns that promote your app on Facebook and Instagram, including iOS campaigns with SKAdNetwork attribution.
 
-`meta_create_campaign` accepts `promoted_object.application_id`, `promoted_object.object_store_url` and `is_skadnetwork_attribution`. The typed app binding requires `OUTCOME_APP_PROMOTION`. SKAdNetwork requires both the application ID and its store URL at campaign creation; the tool rejects either missing field before making a native request. Other app campaigns may omit the store URL at campaign level. The tool does not attempt to repair an existing unbound SKAdNetwork campaign by changing its immutable app binding.
+## Create an app campaign
 
-`meta_create_ad_set` accepts an explicit `promoted_object` with both `application_id` and `object_store_url`, plus optional `user_os` targeting strings. Explicit app binding defaults optimization to `APP_INSTALLS`; other ad sets retain `LINK_CLICKS`. Billing defaults to `IMPRESSIONS`. Before preview and apply, Adport reads the parent campaign, verifies its ID and account, requires an app-promotion objective and checks any existing app/store binding for a match. The app must also appear in the account's filtered advertisable-app inventory. The tool does not silently infer an app from the parent or switch to a different app.
+1. **Find your app.** `meta_advertisable_applications` lists the apps your ad account can promote, with their Meta application ID and store links.
+2. **Create the campaign** with `meta_create_campaign` and the objective `OUTCOME_APP_PROMOTION`.
+3. **Create the ad set** with `meta_create_ad_set`. Give it the app and its store link again.
+4. **Add creatives and ads.** These are separate steps. See [Creative tools](../creative-tools.md).
 
-Store URLs accept HTTP or HTTPS without embedded credentials or fragments, including the legacy `http://itunes.apple.com/...` URLs Meta returns in app inventory. Adport passes the URL to Meta as a field and does not fetch it.
+You approve each step. See [Approve changes](../approving-changes.md).
 
-Both creation tools keep Meta's `execution_options=["validate_only"]` preview, the shared pending-token apply gate, paused-creation policy and budget caps in micros. Native Meta validation remains authoritative for OS strings, attribution, app-store compatibility, account eligibility and bidding combinations. Parent/app checks are repeated at apply, but Meta does not provide an atomic compare-and-set for concurrent parent changes. Creation does not add creatives or ads.
+> [!NOTE]
+> The Meta application ID is not the number in your App Store link. Use the ID from the first step.
 
-`meta_get_campaign` and `meta_list_campaigns` include native SKAdNetwork and app-binding fields when Meta supplies them, so an agent can inspect the setup without using the dashboard or a generic API dispatcher.
+## Required fields
 
-Wire fields follow the official Business SDK pinned to [AdAccount](https://github.com/meta/facebook-python-business-sdk/blob/99b5e2db19e60e63f753154b36dad684cbbd3088/facebook_business/adobjects/adaccount.py), [AdPromotedObject](https://github.com/meta/facebook-python-business-sdk/blob/99b5e2db19e60e63f753154b36dad684cbbd3088/facebook_business/adobjects/adpromotedobject.py), [Application](https://github.com/meta/facebook-python-business-sdk/blob/99b5e2db19e60e63f753154b36dad684cbbd3088/facebook_business/adobjects/application.py) and [Targeting](https://github.com/meta/facebook-python-business-sdk/blob/99b5e2db19e60e63f753154b36dad684cbbd3088/facebook_business/adobjects/targeting.py).
+| Field | Campaign | Ad set |
+| --- | --- | --- |
+| `promoted_object.application_id` | Required for SKAdNetwork | Required |
+| `promoted_object.object_store_url` | Required for SKAdNetwork, otherwise optional | Required |
+| `is_skadnetwork_attribution` | Turns on SKAdNetwork | Not used |
+| `user_os` | Not used | Optional targeting by operating system |
+
+> [!IMPORTANT]
+> Decide on SKAdNetwork when you create the campaign. Adport cannot add a missing app to an existing SKAdNetwork campaign.
+
+An ad set with an app optimizes for `APP_INSTALLS` unless you choose something else. Other ad sets use `LINK_CLICKS`. Billing uses `IMPRESSIONS` by default.
+
+## Check an existing campaign
+
+`meta_get_campaign` and `meta_list_campaigns` show the SKAdNetwork setting and the connected app, if Meta returns them.
+
+## Technical details
+
+<!-- accordion -->
+
+### What Adport checks
+
+Before the preview and again at approval, Adport checks that:
+
+- the campaign belongs to the selected ad account and promotes an app
+- the app and store link match those of the campaign, if it has them
+- the app is in the account's list of apps
+
+Adport never picks an app for you or switches to another one. Meta offers no lock, so someone else can still change the campaign at the same moment.
+
+### What Meta checks
+
+Meta checks the preview with `execution_options=["validate_only"]`. It decides about operating systems, attribution, the app store, the account and bidding. Your limits for paused creation and budgets apply as usual.
+
+### Store links and long lists
+
+Store links can use `http` or `https`, including the older `http://itunes.apple.com/...` links that Meta returns. They cannot contain a login or a `#` fragment. Adport does not open the link.
+
+To read more apps, pass `next_cursor` as `after` with the same `account_id` and filters. Adport does not ask Meta for app credentials.
+
+### Meta references
+
+Business SDK: [AdAccount](https://github.com/meta/facebook-python-business-sdk/blob/99b5e2db19e60e63f753154b36dad684cbbd3088/facebook_business/adobjects/adaccount.py), [AdPromotedObject](https://github.com/meta/facebook-python-business-sdk/blob/99b5e2db19e60e63f753154b36dad684cbbd3088/facebook_business/adobjects/adpromotedobject.py), [Application](https://github.com/meta/facebook-python-business-sdk/blob/99b5e2db19e60e63f753154b36dad684cbbd3088/facebook_business/adobjects/application.py) and [Targeting](https://github.com/meta/facebook-python-business-sdk/blob/99b5e2db19e60e63f753154b36dad684cbbd3088/facebook_business/adobjects/targeting.py).
+
+<!-- /accordion -->
