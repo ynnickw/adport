@@ -1,48 +1,144 @@
-# Snapchat campaign, creative and audience setup
+# Snapchat campaigns and creative
 
-The CLI, local MCP and hosted MCP use the same typed registry. Every mutation requires the normal preview/apply pair with identical arguments, a non-expired token and account policy checks. Snap has no server validation mode for these tools; previews report `serverValidated: false`.
+Create paused Snapchat campaigns with ad squads and ads, upload images and videos, and manage audiences and measurement.
 
-## Campaign hierarchy
+## Build a campaign
 
-Use `snapchat_list_campaigns`, `snapchat_adsquads`, `snapchat_ads` and `snapchat_get_entity` to inspect configuration. Child mutations verify the entire parent chain before sending a write. List tools return native cursor pagination; read subsequent pages with the returned `next_cursor`.
+1. **Create the campaign** with `snapchat_create_campaign`.
+2. **Add an ad squad** with `snapchat_create_adsquad`. Set targeting, placement, optimization and exactly one budget: daily or lifetime.
+3. **Upload media and add a creative.** See [Creatives](#creatives).
+4. **Add an ad** with `snapchat_create_ad`. It connects the creative to the ad squad.
+5. **Review and activate.** Campaigns, ad squads and ads start paused under the default limits, even if you ask for `ACTIVE`.
 
-Create a campaign, then an ad squad with explicit targeting, placement and optimization. New campaigns, ad squads and ads are paused by policy; an ACTIVE request reports its PAUSED coercion. The tools check returned IDs, ownership, parent relationships, status and monetary values before reporting applied success. Unexpected receipts preserve returned IDs for reconciliation.
+```prompt
+Create a paused Snapchat campaign with one ad squad for Germany and a daily budget of 10 euros.
+Show me each preview.
+```
 
-Budget and bid values are integer account-currency micros. An ad squad requires exactly one daily or lifetime budget; a daily budget is at least 5,000,000 micros. Budget updates preserve the existing delivery constraint. Monetary bids participate in the shared current-value policy checks. Deprecated `MIN_ROAS` is excluded. A ROAS ratio would not be a monetary budget delta.
+Amounts are whole micros. A daily ad squad budget is at least 5,000,000 micros, which is 5 units of the account's currency.
 
-`snapchat_update_targeting` patches supplied dimensions, preserving omitted dimensions and replacing supplied arrays. Multi-country targeting requires a single-language demographic entry. Targeting changes trigger review and can briefly interrupt delivery. `snapchat_targeting_options` returns native country, demographic, device and interest choices; lifestyle categories require a country and support the HCE filter. `snapchat_audience_size` queries the native `audience_size_v2` estimate for an owned ad squad.
+## Find and change campaigns
 
-Use named status tools to pause/re-enable children. `snapchat_delete_entity` permanently deletes a campaign, ad squad or ad. Review its child hierarchy before deleting a parent; pausing is the reversible delivery operation.
+| Tool | What it does |
+| --- | --- |
+| `snapchat_list_campaigns`, `snapchat_adsquads`, `snapchat_ads` | Lists campaigns, ad squads or ads. Pass `next_cursor` for the next page |
+| `snapchat_get_entity` | Reads one campaign, ad squad or ad |
 
-## Media and creative content
+| Tool | What it changes |
+| --- | --- |
+| `snapchat_set_campaign_status`, `snapchat_set_adsquad_status`, `snapchat_set_ad_status` | Pauses or activates one level |
+| `snapchat_set_budget` | Campaign daily budget or lifetime cap |
+| `snapchat_set_adsquad_budget`, `snapchat_set_adsquad_bidding` | Ad squad budget or bid |
+| `snapchat_update_adsquad`, `snapchat_update_ad` | Other settings of an ad squad or ad |
+| `snapchat_delete_entity` | Permanently deletes a campaign, ad squad or ad |
 
-1. Find a project file using `media_list`, or calculate the SHA-256 of a local file for CLI/stdio use.
-2. Create an IMAGE/VIDEO container using `snapchat_create_media`.
-3. Preview `snapchat_upload_media` with the native `snapchat_media_id`, source `media_id` or `file_path`, and `expected_sha256`. Repeat identical arguments with the pending token to upload.
-4. Find an already-shared Public Profile ID with `snapchat_public_profiles`.
-5. Use `snapchat_create_creative` with READY owned media, the profile and the required attachment fields.
-6. Use `snapchat_create_ad` to reference the creative from an owned ad squad. This creates a paused ad and validates native ad/creative format compatibility.
+> [!WARNING]
+> Deleting cannot be undone. Look at what is inside a campaign or ad squad first. To stop delivery, pause it instead.
 
-Uploads reject ready containers, wrong media types, foreign accounts and changed checksums. Image uploads accept PNG/JPEG up to 5 MB. Video uploads accept MP4/MOV up to 100 MiB locally, subject to the hosted library’s 50 MiB limit. Files above 32 MB use native INIT/ADD/FINALIZE. Both server-provided paths must match the approved media ID, expected action and Snap origin before any chunk is sent. No mutation is retried automatically. Media readiness and upload receipt state are reported separately from ad delivery. Lens packages are created in Snap’s authoring tools; this uploader does not fabricate a Lens upload API.
+## Targeting
 
-`snapchat_creatives` returns actual copy and native image/video previews with account-bound edit actions. Missing media permissions produce a visible warning while retaining copy. The MCP Apps/ChatGPT viewer submits ordinary tool previews; approval and project/account authorization stay on the server.
+| Tool | What it does |
+| --- | --- |
+| `snapchat_targeting_options` | Lists countries, demographics, devices and interests. Lifestyle categories need a country |
+| `snapchat_audience_size` | Estimates the audience of an ad squad |
+| `snapchat_update_targeting` | Changes the targeting you supply |
 
-Creative editing changes **all ads sharing that creative** and triggers review. The preview lists currently linked ad IDs. Copy, CTA and writable attachment fields use partial JSON Patch; omitted fields and server metadata are preserved. CTA compatibility is checked for supported attachment types. Top Snap media replacement is restricted to unused creatives; create a new creative and paused ad for a different image/video on a linked ad. Ad-level creative IDs are immutable through the documented partial-update route.
+- **What you leave out** stays. A list you supply replaces the old list.
+- **Several countries** need a demographic entry with a single language.
+- **Review:** a targeting change triggers a review by Snapchat and can briefly interrupt delivery.
 
-Creation supports Snap, web, app, deep-link, story preview/composite and lens-attachment creatives. Other specialized formats and authoring flows are not implied by the generic creative gallery. Phone-number verification, Lens Studio authoring, product catalogs and lead-form creation require their own workflows.
+## Creatives
 
-## Audience and measurement setup
+1. **Create a media entry** of the type `IMAGE` or `VIDEO` with `snapchat_create_media`.
+2. **Upload the file** with `snapchat_upload_media`. Use a file from the [media library](../creative-media.md), or a `file_path` on the command line.
+3. **Choose a Public Profile.** `snapchat_public_profiles` lists the ones already shared with your account.
+4. **Create the creative** with `snapchat_create_creative`. The media must be `READY`.
 
-`snapchat_audiences` and `snapchat_get_audience` inspect segment metadata and readiness, without retrieving individual members. Named create tools support empty customer lists, website events, mobile events, ad engagement, profile engagement and lookalikes. All referenced campaigns, ad squads, profiles, apps and pixels must already be available to the selected account. Mutable audience metadata is preserved during native PUT. Event audiences require historical prefill; ad-engagement retention is 395 days, profile/lookalike retention is at most 180 days. Customer-list 9999 means lifetime retention.
+| File | Limit |
+| --- | --- |
+| PNG or JPEG | 5 MB |
+| MP4 or MOV, command line | 100 MiB |
+| MP4 or MOV, Adport Cloud | 50 MiB |
 
-Customer membership tools accept one native schema and up to 10,000 unique lowercase SHA-256 identifiers per call. Normalize identifiers according to Snap’s rules before hashing; raw identifiers are rejected. Preview and audit output contain counts and a payload digest. The private pending-operation store retains the approved arguments for the ordinary 15-minute approval window. Native error messages redact hashes and credentials. Membership updates, clearing and segment deletion can affect existing ads using that audience; deletion and clearing require their own preview/apply pair.
+You can create Snap, web, app, deep link, story and lens creatives. Lenses themselves come from Snap's own tools.
 
-`snapchat_pixels` reads existing account pixels. Snap’s current documentation directs Pixel creation to Ads Manager. `snapchat_rename_pixel` requires actual account ownership; shared foreign pixels cannot be renamed. `snapchat_set_adsquad_measurement` associates existing Pixel/Snap App IDs while preserving other event-source dimensions. These tools do not install tracking code or send conversion events.
+### Edit a creative
 
-Custom-conversion tools read/create typed native Pixel or App rules. Rule value types and operators are validated. Deletion requires an account-owned Pixel source; Snap App definitions are shared resources without proven ad-account ownership, so deletion is rejected under an account-only grant. No sharing-policy mutation or permission expansion is exposed.
+`snapchat_creatives` shows your creatives with text, images and videos. `snapchat_update_creative` changes the text, the button and the attachment.
 
-## Verification boundary
+> [!WARNING]
+> An edit changes every ad that uses the creative and triggers a review. The preview lists those ads.
 
-Contract tests use outgoing requests and current official examples. They cover hierarchy checks, paused receipts, integer micros, policy caps, partial batch errors, shared-copy edits, checksums, chunk URL scope, audience-source ownership, hashed membership counts and custom-conversion rules. These are not live provider tests. Real Snapchat endpoint calls and native Claude/ChatGPT creative widgets remain separate checks requiring the existing Adport account and host grants.
+You can only replace the image or video while no ad uses the creative. Otherwise, make a new creative and a new paused ad. An existing ad cannot switch to another creative.
 
-Sources: [ad squads](https://developers.snap.com/marketing-api/Ads-API/ad-squads), [ads](https://developers.snap.com/marketing-api/Ads-API/ads), [creatives](https://developers.snap.com/marketing-api/Ads-API/creatives), [media](https://developers.snap.com/marketing-api/Ads-API/media), [targeting](https://developers.snap.com/marketing-api/Ads-API/targeting), [customer lists](https://developers.snap.com/marketing-api/Ads-API/audience-creation/customer-lists), [website events](https://developers.snap.com/marketing-api/Ads-API/audience-creation/website-events), [mobile events](https://developers.snap.com/marketing-api/Ads-API/audience-creation/mobile-app-events), [ad engagement](https://developers.snap.com/marketing-api/Ads-API/audience-creation/ad-engagement), [profile engagement](https://developers.snap.com/marketing-api/Ads-API/audience-creation/profile-engagement), [lookalikes](https://developers.snap.com/marketing-api/Ads-API/audience-creation/lookalikes), [Snap Pixel](https://developers.snap.com/marketing-api/Ads-API/snap-pixel), [custom conversions](https://developers.snap.com/marketing-api/Ads-API/custom-conversions) and [shared-profile discovery](https://developers.snap.com/marketing-api/Public-Profile-API/ProfileAssetManagement#list-sharing-policies). Reviewed 2026-11-03.
+## Audiences
+
+| Tool | What it does |
+| --- | --- |
+| `snapchat_audiences`, `snapchat_get_audience` | Shows audiences and whether they are ready. Members are never shown |
+| `snapchat_create_customer_audience` | Creates an empty customer list |
+| `snapchat_create_website_audience`, `snapchat_create_mobile_audience` | Uses events from your website or app |
+| `snapchat_create_engagement_audience` | Uses people who engaged with your ads |
+| `snapchat_create_profile_audience` | Uses people who engaged with your Public Profile |
+| `snapchat_create_lookalike` | Finds people similar to an existing audience |
+| `snapchat_update_audience` | Changes name, description or retention |
+| `snapchat_delete_audience` | Deletes an audience |
+
+Retention is how long people stay in the audience. It is 395 days for ad engagement and at most 180 days for profile and lookalike audiences. For customer lists, `9999` means forever.
+
+### Customer lists
+
+`snapchat_add_audience_users` and `snapchat_remove_audience_users` take up to 10,000 different people per call. `snapchat_clear_audience_users` empties the list.
+
+Normalize the data by Snapchat's rules, then hash it as lowercase SHA-256. Adport rejects data that is not hashed. Changing, clearing or deleting an audience can affect ads that use it.
+
+## Measurement
+
+| Tool | What it does |
+| --- | --- |
+| `snapchat_pixels`, `snapchat_mobile_apps` | Lists Pixels and apps available to the account |
+| `snapchat_custom_conversions` | Lists custom conversion rules of a Pixel or app |
+| `snapchat_rename_pixel` | Renames a Pixel that your account owns |
+| `snapchat_set_adsquad_measurement` | Connects an existing Pixel or Snap App to an ad squad |
+| `snapchat_create_custom_conversion` | Creates a conversion rule |
+| `snapchat_delete_custom_conversion` | Permanently deletes a rule based on your own Pixel |
+
+Create new Pixels in Snapchat Ads Manager. These tools do not install tracking code or send conversion events. Rules based on a Snap App cannot be deleted here, because Adport cannot prove that the app belongs to your account.
+
+## Technical details
+
+<!-- accordion -->
+
+### How changes are checked
+
+Snapchat offers no test mode for these changes, so previews say `serverValidated: false`. Before a change, Adport checks that every parent belongs to your account. Afterwards it compares IDs, ownership, status and amounts. If something is unexpected, it returns the known IDs so that you can check them. Changes are never repeated automatically.
+
+Budget updates keep the existing daily or lifetime type. Bids in money are checked against your limits. The deprecated `MIN_ROAS` bid strategy is not available. Audience size uses Snapchat's `audience_size_v2` estimate, and targeting options support the HCE filter.
+
+### Uploads
+
+`snapchat_upload_media` needs the `snapchat_media_id`, the source as `media_id` or `file_path`, and `expected_sha256`. It rejects entries that already have a file, the wrong media type, other accounts and changed files. Files above 32 MB are sent in parts. A finished upload does not mean that the media is ready or that an ad runs.
+
+### Creative edits
+
+Fields you leave out stay. Adport checks whether the button fits the attachment type. If media permissions are missing, you still see the text and a warning. Phone number verification, Lens Studio, product catalogs and lead forms are not covered.
+
+### Audience data
+
+Previews and the audit log show only counts and a checksum. The approved data is kept privately for the 15 minutes in which you can approve. Snapchat's error messages are shown without hashes and logins. Event audiences must include past events (prefill).
+
+Campaigns, profiles, apps and Pixels used by an audience must already be available to the account.
+
+### What was tested
+
+Tests use Snapchat's documented examples and simulated requests. They are not live tests. Real Snapchat calls and the creative previews in Claude and ChatGPT still need separate checks.
+
+### Snapchat references
+
+Checked on 2026-11-03.
+
+- **Ads:** [ad squads](https://developers.snap.com/marketing-api/Ads-API/ad-squads), [ads](https://developers.snap.com/marketing-api/Ads-API/ads), [creatives](https://developers.snap.com/marketing-api/Ads-API/creatives), [media](https://developers.snap.com/marketing-api/Ads-API/media), [targeting](https://developers.snap.com/marketing-api/Ads-API/targeting) and [shared profiles](https://developers.snap.com/marketing-api/Public-Profile-API/ProfileAssetManagement#list-sharing-policies)
+- **Audiences:** [customer lists](https://developers.snap.com/marketing-api/Ads-API/audience-creation/customer-lists), [website events](https://developers.snap.com/marketing-api/Ads-API/audience-creation/website-events), [mobile events](https://developers.snap.com/marketing-api/Ads-API/audience-creation/mobile-app-events), [ad engagement](https://developers.snap.com/marketing-api/Ads-API/audience-creation/ad-engagement), [profile engagement](https://developers.snap.com/marketing-api/Ads-API/audience-creation/profile-engagement) and [lookalikes](https://developers.snap.com/marketing-api/Ads-API/audience-creation/lookalikes)
+- **Measurement:** [Snap Pixel](https://developers.snap.com/marketing-api/Ads-API/snap-pixel) and [custom conversions](https://developers.snap.com/marketing-api/Ads-API/custom-conversions)
+
+<!-- /accordion -->

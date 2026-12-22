@@ -1,13 +1,13 @@
 # CLI reference
 
-The `adport` command runs reports, manages connections and calls the same tools an assistant uses. It needs Node.js 22.13 or newer.
+The Adport command line runs reports, manages connections and calls the same tools an assistant uses. It needs Node.js 22.13 or newer.
 
 ```sh
 npm install -g adport
 adport help <command>
 ```
 
-Every command below accepts `--help`. This page covers the main options.
+Every command accepts `--help`. This page covers the main options.
 
 ## Connections
 
@@ -18,7 +18,26 @@ Every command below accepts `--help`. This page covers the main options.
 | `adport doctor` | Checks the credentials and connection of every platform |
 | `adport accounts` | Lists ad accounts. Add `--provider <id>` or `--json` |
 
-Some platforms need extra permissions for certain features, for example `--conversions` for Reddit or `--catalog-management` for Pinterest. Run `adport connect --help` for the list, and see the [provider guide](providers.md) for the connection IDs.
+### Connection IDs
+
+| Kind | IDs |
+| --- | --- |
+| Ad platforms | `google`, `meta`, `tiktok`, `apple`, `microsoft`, `reddit`, `snapchat`, `spotify`, `pinterest`, `linkedin`, `x`, `openai`, `gravity`, `ebay` |
+| Analytics and tracking | `ga4`, `gsc`, `gtm`, `matomo`, `posthog` |
+
+The [platform guides](providers.md) list the credentials each one needs.
+
+### Extra permissions
+
+Some features need permissions that Adport does not ask for by default.
+
+| Option for `adport connect` | What it adds |
+| --- | --- |
+| `--data-manager` | Google: import conversions |
+| `--conversions` | Reddit: send conversion events |
+| `--pin-management` | Pinterest: public boards, Pins and media |
+| `--secret-pins` | Pinterest: also secret boards and Pins |
+| `--catalog-management` | Pinterest: catalogs and feeds |
 
 ## Reports
 
@@ -35,7 +54,7 @@ adport report --provider meta --level campaign --metrics spend,clicks,conversion
 | `--limit <n>` | Largest number of rows | `100` |
 | `--json` | Machine-readable output | Off |
 
-Platforms count conversions differently. Read [reporting semantics](reporting-semantics.md) before you compare them.
+Platforms count conversions differently. Read [Report metrics](reporting-semantics.md) before you compare them.
 
 ## Audits and recommendations
 
@@ -67,6 +86,22 @@ adport tools run <name> --input '{"account_id":"..."}'
 `tools run` calls any tool from the shared registry. Write tools return a preview first. See [preview and approve changes](approving-changes.md).
 
 Add `--cloud-url https://app.adport.dev` to run the tool in Adport Cloud. The project API key is read from `ADPORT_API_KEY`.
+
+For parts of a platform's API without a dedicated tool, see [Native API tools](native-api-tools.md).
+
+## Media
+
+`adport media upload` sends a file to the [media library](creative-media.md#upload-from-the-command-line) of a Cloud project.
+
+```sh
+adport media upload ./creative.mp4
+```
+
+| Option | What it does | Default |
+| --- | --- | --- |
+| `--pending-operation-id <id>` | Applies the preview and sends the file | Preview only |
+| `--api-key-env <name>` | Variable that holds the project API key | `ADPORT_API_KEY` |
+| `--cloud-url <origin>` | Your own hosted installation | `https://app.adport.dev` |
 
 ## MCP server
 

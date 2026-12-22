@@ -1,136 +1,104 @@
 # Reddit catalog feeds
 
-Feed management uses the shared MCP, CLI and REST registry and the normal
-preview/apply policy gate. First select the exact project/account/Business/catalog
-grant described in [Business catalogs](reddit-catalogs.md). Enabling an
-advertiser does not authorize all Business assets.
+Fill a Reddit catalog from a product file on your server and update it on a schedule. You can pause, change or delete a feed.
 
-| Tool | Native v3 operation |
+You need [access to the catalog](reddit-catalogs.md#give-access-to-a-catalog) first. A connected ad account is not enough.
+
+## Set up a feed
+
+1. **Read the catalog** with `reddit_get_catalog` and keep its `configuration_hash`.
+2. **Preview the feed.** Call `reddit_create_catalog_feed` with the address of your file as `url`, a `mode` and a `schedule`.
+3. **Check the preview.** It leaves out the full address and the login, because they are private.
+4. **Approve it.** Reddit then fetches the file. Look for [import problems](reddit-catalog-content.md#find-import-problems) afterwards.
+
+| Field | Value |
 | --- | --- |
-| `reddit_catalog_feeds` | `GET /product_catalogs/{catalog_id}/product_feeds` |
-| `reddit_get_catalog_feed` | `GET /product_feeds/{feed_id}` |
-| `reddit_create_catalog_feed` | `POST /product_catalogs/{catalog_id}/product_feeds` |
-| `reddit_update_catalog_feed` | `PATCH /product_feeds/{feed_id}` |
-| `reddit_set_catalog_feed_schedule_status` | `PATCH /product_feeds/{feed_id}` with verified schedule timing and changed `is_paused` |
-| `reddit_delete_catalog_feed` | `DELETE /product_feeds/{feed_id}`, then exact native lookup absence |
+| `url` | In Adport Cloud, a public HTTPS address without a login or a `?` part. On the command line, HTTPS, FTP or SFTP without a login in the address |
+| `mode` | `REPLACE` or `UPDATE` |
+| `schedule` | When Reddit fetches the file, or `null` for no repeat |
+| `name` | Optional |
+| `username`, `password` | Command line only. Optional, up to 100 characters each |
 
-## Read configuration
+> [!WARNING]
+> A feed changes the products that running ads use. Reddit does not say exactly which existing products each mode keeps, so check the import result.
 
-Use `project_id`, `account_id`, `business_id` and `catalog_id`. An exact feed also
-needs `feed_id`. Every read verifies the parent catalog's native Business and
-every returned feed's catalog relationship. Global feed IDs cannot bypass the
-selected catalog grant.
+### Keep the file online
 
-Reddit returns an unpaged feed list. Adport bounds it to 5,000, then pages a
-configuration snapshot locally with `page_size` (default 20, maximum 100) and a
-returned `cursor`. Source/mode/schedule changes invalidate the snapshot rather
-than mixing configurations across pages. A native continuation on this
-documented unpaged route is rejected. Counts and native feed eligibility remain
-authoritative; this is not a product inventory.
+The file must stay available for as long as the schedule runs. A private link from the Adport media library is only valid for one hour, so it does not work for a regular feed.
 
-Results include a safe source origin, fingerprint, reported schedule and
-`configuration_hash`. Source paths, query values, usernames, passwords and
-unknown native fields are omitted. Names containing known source credentials
-are redacted. Missing schedule metadata remains unavailable; it is not inferred
-as paused or absent. Authentication values are excluded from configuration
-hashes, so authentication-only changes are not detectable through that hash.
-Volatile `next_import_at` values are excluded as well.
+You approve the address, not the content. The file behind it can change between imports.
 
-## Create and update
+### Schedule
 
-1. Read `reddit_get_catalog` and retain its `configuration_hash`.
-2. Preview `reddit_create_catalog_feed` with exact scope,
-   `expected_catalog_configuration_hash`, `url`, explicit native `mode`,
-   explicit `schedule` or `null`, and the shared/automatic-processing
-   acknowledgements. Optional native fields include `name`, `username` and
-   `password`.
-3. Review the redacted configuration, then use the agent to apply identical
-   arguments with the returned `pending_operation_id`.
+| Field | Value |
+| --- | --- |
+| `interval` | `HOURLY`, `DAILY`, `WEEKLY` or `MONTHLY` |
+| `interval_count`, `hour`, `minute` | How often and at what time |
+| `day_of_week` | Needed for weekly schedules |
+| `day_of_month` | Needed for monthly schedules |
+| `is_paused` | Whether the schedule is paused |
+| Time zone | One of the 596 time zones Reddit supports. There is no default |
 
-Source URLs support externally hosted HTTPS, FTP and SFTP. Embedded credentials,
-fragments, whitespace and literal private/local hosts are rejected. Adport does
-not fetch the source or forward Reddit API credentials to its host. Username
-and password are separate native fields, each up to 100 characters. Null
-explicitly clears a field; omitted authentication fields are not sent.
+## Manage feeds
 
-Choose native `REPLACE` or `UPDATE` explicitly. The current OpenAPI describes the
-mode names without a detailed product-retention guarantee. Adport does not
-promise that a particular product inventory survives native processing. Source
-and schedule changes can affect products consumed by existing ads; inspect
-native import results through the [import tools](reddit-catalog-content.md).
+| Tool | What it does |
+| --- | --- |
+| `reddit_catalog_feeds` | Lists the feeds of a catalog |
+| `reddit_get_catalog_feed` | Reads one feed by its `feed_id` and returns its `configuration_hash` |
+| `reddit_update_catalog_feed` | Changes the fields you supply. A new schedule must be complete |
+| `reddit_set_catalog_feed_schedule_status` | Pauses or resumes the schedule |
+| `reddit_delete_catalog_feed` | Deletes the feed |
 
-An explicit schedule supplies `is_paused`, `interval`, `interval_count`, `hour`,
-`minute` and a supported time zone. Intervals are `HOURLY`, `DAILY`, `WEEKLY` or
-`MONTHLY`. Weekly schedules also select `day_of_week`; monthly schedules select
-`day_of_month`. Inapplicable day fields may be omitted or null. Adport validates
-all 596 published native time-zone choices without embedding that entire list
-in every MCP schema. No local-machine time zone or hidden timing default is
-applied. An explicit null schedule requests no recurring schedule; it does not
-establish that native ingestion has never run.
+- **Pausing** stops the schedule. It does not cancel or undo an import that has already started.
+- **Deleting** cannot be undone here. Products that were already imported, and the ads that use them, are not checked. Look at them separately.
+- **To remove a login** on the command line, set `username` and `password` to `null`.
 
-For updates, first read `reddit_get_catalog_feed`, then preview
-`reddit_update_catalog_feed` with its current `expected_configuration_hash` and
-only selected fields. Source/mode/schedule/authentication changes require
-`acknowledge_automatic_processing: true`; all updates require shared-effects
-acknowledgement. A supplied schedule replaces timing and must be complete.
-Read-only `next_import_at` cannot be supplied. Other source/authentication fields
-are omitted from PATCH unless explicitly selected.
+## Technical details
 
-Apply verifies native ID/catalog acknowledgement and independently reads back
-the selected configuration and preserved fields. Unavailable or unsupported
-current schedules refuse preservation-dependent writes. Authentication
-readback and successful ingestion are not certified; authentication writes
-return that qualification explicitly. Known IDs survive uncertain outcomes.
-No mutation is automatically replayed.
+<!-- accordion -->
 
-## Widget and privacy behavior
+### Fields each change needs
 
-Feed URLs, authentication and free-form names are sensitive arguments and stay
-out of widget approval metadata. Visible reviews omit raw source URLs and
-authentication and redact known source credentials from names. The agent retains
-the original arguments and applies them after approval through the same policy
-engine. This avoids echoing credentials inside names or copied source URLs.
+| Tool | Needs |
+| --- | --- |
+| `reddit_create_catalog_feed` | `expected_catalog_configuration_hash`, `acknowledge_shared_effects: true`, `acknowledge_automatic_processing: true` |
+| `reddit_update_catalog_feed` | `expected_configuration_hash`, `acknowledge_shared_effects: true`. For a new address, mode, schedule or login also `acknowledge_automatic_processing: true` |
+| `reddit_set_catalog_feed_schedule_status` | `expected_configuration_hash`, `is_paused`, `acknowledge_shared_effects: true`, `acknowledge_automatic_processing: true` |
+| `reddit_delete_catalog_feed` | `expected_configuration_hash`, `acknowledge_shared_effects: true`, `acknowledge_delete_feed: true` |
 
-Source-free mode, schedule status and deletion previews can carry a normal
-widget approval. Load more appends metadata cards without rebuilding existing
-nodes or discarding scroll. Both synthetic OpenAI and MCP bridges cover these
-flows; they do not establish actual Claude/ChatGPT host execution.
+### What you see and what stays private
 
-Cloud pending operations use the existing encrypted, project-bound store.
-Local pending files remain private with mode 0600 and expire normally. Audit
-entries contain redacted summaries, resource IDs and qualified outcomes.
+Adport shows where the file is hosted and a fingerprint of the address. It hides the path, parameters, user name and password, also when a feed's name contains them. Local approval files use mode 0600, and Adport Cloud encrypts pending changes. The audit log only contains redacted summaries.
 
-## Pause, resume and delete
+- **The hash does not cover the login or `next_import_at`.** Adport cannot detect that someone changed only the password.
+- **Missing schedules** are shown as unavailable, not as paused.
+- **`schedule: null`** means no repeated import. It does not prove that the file was never imported.
 
-`reddit_set_catalog_feed_schedule_status` takes exact scope, a fresh feed hash,
-the opposite known `is_paused` value and shared/automatic-processing
-acknowledgements. It requires a fully reported supported schedule. It sends
-current writable timing with the new pause state, omitting source/authentication
-and `next_import_at`. This verifies configuration; it does not certify
-cancellation or reversal of an existing import.
+### Checks
 
-`reddit_delete_catalog_feed` requires a fresh hash and shared/deletion
-acknowledgements. Native DELETE 204 is followed by an exact GET 404. Permission
-errors and other failures are not absence. Imported products and dependent ads
-are not enumerated or frozen, and their effects require separate inspection.
-No restore or automatic compensating write is claimed.
+- **Addresses** with a login, a fragment, spaces or a private or local host are rejected. Adport does not open the file and does not send Reddit credentials to its host.
+- **After a change,** Adport reads the settings back. This does not prove that the login works or that the import succeeded.
+- **If the current schedule** is missing or not supported, changes that must keep it are refused.
+- **Deletion counts as done** when Reddit answers 204 and the feed then returns 404. A permission error does not count.
+- **Unclear results** keep the known IDs, and nothing is sent twice.
 
-## Source lifetime and verification
+### Long lists
 
-The source must remain available for its intended schedule. A one-hour private
-Adport media URL is unsuitable for an ongoing recurring feed. These tools do not
-create an implicit permanent public lease for private project media or prove
-authenticated source access. Configuration readback is separate from ingestion. Source fingerprints identify
-the URL, not immutable feed bytes; approval binds the URL/configuration while
-remote source contents can change between imports.
+Reddit returns all feeds at once, and Adport handles up to 5,000. `page_size` is 20 by default and at most 100. If a feed changes while you page through the list, start again.
 
-Wire, policy, scope, secret-redaction, pagination and synthetic SDK/widget checks
-cover these tools. Positive native feed mutations and actual Claude/ChatGPT
-execution remain unverified. No events, ad activation or spend are submitted by
-these tools.
+### Reddit API calls
 
-Contracts refreshed 2026-11-05 from the official
-[v3 OpenAPI](https://ads-api.reddit.com/api/v3/openapi.json),
-[create feed](https://ads-api.reddit.com/docs/v3/api/create-product-feed),
-[update feed](https://ads-api.reddit.com/docs/v3/api/update-product-feed) and
-[catalog requirements](https://business.reddithelp.com/articles/Knowledge/catalog-requirements).
+| Tools | Request |
+| --- | --- |
+| List or create | `GET` or `POST /product_catalogs/{catalog_id}/product_feeds` |
+| Read, change, pause or delete | `GET`, `PATCH` or `DELETE /product_feeds/{feed_id}` |
+
+### What was tested
+
+Automated tests cover these tools. Creating or changing a feed on a live Reddit account has not been verified yet.
+
+### Reddit references
+
+Read on 2026-11-05: [v3 API definition](https://ads-api.reddit.com/api/v3/openapi.json), [create a feed](https://ads-api.reddit.com/docs/v3/api/create-product-feed), [update a feed](https://ads-api.reddit.com/docs/v3/api/update-product-feed) and [catalog requirements](https://business.reddithelp.com/articles/Knowledge/catalog-requirements).
+
+<!-- /accordion -->

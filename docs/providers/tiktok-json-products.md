@@ -1,36 +1,59 @@
-# TikTok JSON catalog products
+# TikTok catalog products
 
-These specialist tools share the normal MCP, CLI and REST registry. An enabled advertiser alone does not authorize Business Center catalogs: every operation also requires an explicit project catalog grant. Writes use the ordinary policy preview, pending token, identical arguments, ownership checks and audit trail. Previews are local (`serverValidated: false`).
+Add, edit and remove products in a TikTok catalog directly from your assistant, without preparing a file.
 
-| Tool | Native operation |
+## Before you start
+
+The project needs read and write [access to the catalog](tiktok-catalog-lifecycle.md#project-scoped-catalog-access). To import many products from a CSV instead, see [Import products once](tiktok-catalog-products.md#import-products-once).
+
+| Tool | What it does |
 | --- | --- |
-| `tiktok_catalog_product_schema` | Read an authorized catalog's type and its on-demand upload/update structural schema |
-| `tiktok_catalog_product_context` | `GET /catalog/product/get/` for exact native product IDs, plus catalog/feed verification |
-| `tiktok_upsert_catalog_products` | `POST /catalog/product/upload/` |
-| `tiktok_update_catalog_products` | `POST /catalog/product/update/` |
-| `tiktok_delete_catalog_products` | `POST /catalog/product/delete/` |
+| `tiktok_catalog_product_schema` | Shows the fields for the catalog's type |
+| `tiktok_catalog_product_context` | Reads the products you name and returns the hashes for a change |
+| `tiktok_upsert_catalog_products` | Adds products, or replaces ones with the same ID |
+| `tiktok_update_catalog_products` | Changes only the fields you supply |
+| `tiktok_delete_catalog_products` | Removes products |
+| `tiktok_catalog_product_log` | Shows whether TikTok has finished a job |
 
-Schema discovery covers ECOM, HOTEL, FLIGHT, DESTINATION, ENTERTAINMENT, AUTO_VEHICLE, AUTO_MODEL, MINI_SERIES, GENERIC and ONLINE_TO_OFFLINE. Native field names, nesting, types, unconditional required create fields and documented enum/length facts are preserved. Unknown fields are rejected. The schema is structural: native conditional requirements, ranges, media audit, permissions and eligibility remain authoritative. This does not add the separate catalog-video management or catalog event-source APIs.
+> [!WARNING]
+> Products can be used in running ads and by other advertisers. Removing or changing them can affect those ads, but does not pause them.
 
-## Inspect and edit
+## Add products
 
-Read `tiktok_catalog_product_schema` with the catalog scope and `operation: upload` or `update`. Heavy field references stay on demand. The mutation payload's `catalog_type` must equal the actual granted catalog's native type.
+1. **See the fields** with `tiktok_catalog_product_schema` and `operation: upload`.
+2. **Preview** `tiktok_upsert_catalog_products` with `products`, the `catalog_type` and current hashes for the catalog and feed.
+3. **Confirm** `acknowledge_replacement`, `acknowledge_shared_effects` and `acknowledge_async_processing`, all `true`. Then approve.
 
-For edits/removal, read `tiktok_catalog_product_context` with `account_id`, `bc_id`, `catalog_id`, `feed_id` and exact native `product_ids`. It returns `expected_catalog_hash`, `expected_feed_hash` and `products_hash`. Supply that last value as `expected_products_hash`. Selection snapshots include editable native configuration and external identity; volatile audit/delivery fields are excluded. URL fields are returned as origins and SHA-256 fingerprints, not reusable credentials or download grants. Missing native fields remain unavailable.
+If a product with the same ID exists, your data can replace it.
 
-Exact selections are chunked into at most 1,000 native IDs per request and paged at 100 rows, supporting up to 5,000 selected products. Every requested ID must be found in the correct scope. Foreign, duplicate, unsafe or contradictory IDs/page metadata reject the selection; a partial lookup is never reported as a complete catalog inventory. Native feed membership is checked during processing; verifying a selected feed does not prove that every product belongs to it. A conflicting feed ID, when reported on a product, is rejected locally.
+## Edit products
 
-`tiktok_update_catalog_products` takes `updates: [{ product_id, fields }]`. It derives the external identity from native context, rejects attempts to edit it, and sends only supplied top-level fields plus that identity. Reviews show observed before/after values, limited to 20 products and 40 editable fields with a truncation notice; the entire approved payload remains hash-bound. Nested-object merge semantics remain native; Adport does not infer that omitted nested fields are preserved. Apply rechecks catalog/feed/product hashes. No atomic compare-and-set is available here: concurrent native edits remain possible.
+1. **See the fields** with `tiktok_catalog_product_schema` and `operation: update`.
+2. **Read the products** with `tiktok_catalog_product_context`, using `account_id`, `bc_id`, `catalog_id`, `feed_id` and `product_ids`. Keep `expected_catalog_hash`, `expected_feed_hash` and `products_hash`.
+3. **Preview** `tiktok_update_catalog_products` with `updates: [{ product_id, fields }]`, the `catalog_type`, the catalog and feed hashes, and `products_hash` as `expected_products_hash`. Confirm `acknowledge_shared_effects` and `acknowledge_async_processing`.
+4. **Compare the old and new values,** then approve.
 
-`tiktok_upsert_catalog_products` takes native `products` matching the type's upload schema. Upload is incremental **upsert**, not a guarantee of new-only creation: matching external identities can replace product data. It requires `acknowledge_replacement: true`, fresh catalog/feed hashes, `acknowledge_shared_effects: true` and `acknowledge_async_processing: true`. Upserts/updates support the native 5,000-product limit, with an Adport 2 MiB/depth/node bound; use smaller batches when necessary.
+Fields you leave out are not sent. If a field contains other fields, send it completely, because TikTok decides what happens to the missing parts. A product's external ID cannot be changed.
 
-For flights, the external update/upload identity is the origin/destination airport pair. TikTok generates `flight_id`; Adport does not invent one or allow changing the pair in a field patch. Removal maps verified native `flight_id` values to `flight_ids`.
+## Remove products
 
-## Use centrally stored Adport media
+Read the products first, as in step 2 above. Then preview `tiktok_delete_catalog_products` with `product_ids`, the hashes, `acknowledge_removal: true` and the confirmations for shared effects and processing.
 
-Upload files through Adport's agent media tools or the existing dashboard/widget uploader, then reuse their immutable IDs and checksums in `media_assets`. Each reference selects a zero-based `product_index`, `field`, `media_id` and `expected_sha256`. Supported fields are `image_url`, `video_url` and `additional_image_urls`; additional images also require contiguous `image_index` values starting at zero. A field uses either native source URLs or Adport media references. Unsupported fields for a particular catalog type still reject.
+Products in `ENTERTAINMENT` catalogs cannot be removed, because TikTok does not document how.
 
-For example, omit `image_url` from the first native product and supply:
+## Check the result
+
+TikTok processes products after you approve. The result has a `feed_log_id` and `processed: false`.
+
+1. **Follow the job** with `tiktok_catalog_product_log` until it is finished.
+2. **Look at the error and warning counts.** A finished job can still contain errors.
+3. **Read the products again** to see the new values.
+
+TikTok runs one product job per catalog at a time, so wait before you send the next one. A finished job does not prove that the media passed review or that the product can be used in ads.
+
+## Use images and videos from your library
+
+Upload the file to the [media library](../creative-media.md) and refer to it in `media_assets`. Leave the same field out of the product:
 
 ```json
 {
@@ -43,18 +66,68 @@ For example, omit `image_url` from the first native product and supply:
 }
 ```
 
-For updates, indexes refer to the `updates` array. A media-only patch may use an empty `fields` object. Image references accept PNG/JPEG bytes; video references use stored video media. Byte/type/checksum verification runs at preview and apply, with repeated references resolved once per phase. Private HTTPS download grants are minted only during apply, require a verified checksum and at least ten minutes of remaining validity, and stay out of previews, responses, audits and operation arguments returned to widgets. The logical payload hash binds immutable media references, not expiring URLs.
+| Field | Use |
+| --- | --- |
+| `product_index` | The position in `products` or `updates`, starting at 0 |
+| `field` | `image_url`, `video_url` or `additional_image_urls` |
+| `image_index` | Only for additional images: 0, 1, 2 and so on, without gaps |
+| `media_id`, `expected_sha256` | The file and its checksum |
 
-Images must meet TikTok's 500×500 minimum and other native image requirements. Grants expire: native fetching/audit and any ongoing source refetch behavior require live verification. Accepted processing does not establish that media was fetched or copied successfully. Receipts retain `source_media_assets` for follow-up. No dashboard redirect is needed to select or submit stored media.
+- **Images** must be PNG or JPEG and at least 500×500 pixels.
+- **One source per field:** a web address or a library file, not both.
+- **To change only the media,** use an empty `fields` object in the update.
 
-Native JSON product/update arguments can contain private source URLs, so their approval arguments are withheld from widgets. The widget displays the sanitized review; the agent applies the identical original arguments plus `pending_operation_id`. Removal arguments contain selected IDs/hashes and support the existing hold-to-apply widget. Catalog/source tools do not add a separate organization/distribution UI.
+## Technical details
 
-## Removal and processing
+<!-- accordion -->
 
-Removal requires selected product context, `acknowledge_removal: true` and the same shared/async acknowledgements. It maps verified external IDs to documented `sku_ids`, `hotel_ids`, `flight_ids`, `destination_ids`, `vehicle_ids`, `series_ids`, `item_ids` or `listing_ids`. Native limits are 1,000 except 10,000 for generic/online-to-offline; this workflow's selection cap is 5,000. The official delete contract does not document an Entertainment selector, so that removal is refused rather than inventing `media_title_ids`. Removal can affect existing ads; it does not directly activate or pause them.
+### Limits
 
-Each apply submits once and returns an accepted `feed_log_id`, with `processed: false` and exact arguments for `tiktok_catalog_product_log`. Adport independently checks that job's catalog/feed binding. Failed/item-error jobs or failed readback retain the known job ID in an unconfirmed error. Native permission/transport errors and missing/unsafe IDs are not retried automatically. TikTok allows one active product operation per catalog; inspect prior jobs before sending another.
+| Limit | Value |
+| --- | --- |
+| Products per change | 5,000 and 2 MiB. Use smaller batches if the request is too deeply nested |
+| Products per removal request at TikTok | 1,000, or 10,000 for `GENERIC` and `ONLINE_TO_OFFLINE` |
+| Values shown in a preview | 20 products and 40 fields. The preview says when it is shortened, but the approval covers everything |
 
-Poll the exact job until terminal, inspect native error/warning counts, then read selected product configuration again. Processing success, intended field changes, media audit and ad eligibility are separate facts. This workflow does not infer final ingestion from acceptance or claim an atomic usage lock across other accounts using the catalog.
+Selected products are read in groups of up to 1,000 IDs, with 100 rows per page.
 
-Contracts refreshed from current official docs: [upload](https://business-api.tiktok.com/portal/docs?id=1740497429681153), [update](https://business-api.tiktok.com/portal/docs?id=1740562287852546), [get](https://business-api.tiktok.com/portal/docs?id=1740564136678402), [remove](https://business-api.tiktok.com/portal/docs?id=1740562489236481), and [processing log](https://business-api.tiktok.com/portal/docs?id=1740570027173889). Contract and synthetic SDK/widget checks do not establish successful native account mutations or actual Claude/ChatGPT execution.
+### Catalog types and fields
+
+The schema covers `ECOM`, `HOTEL`, `FLIGHT`, `DESTINATION`, `ENTERTAINMENT`, `AUTO_VEHICLE`, `AUTO_MODEL`, `MINI_SERIES`, `GENERIC` and `ONLINE_TO_OFFLINE`. `catalog_type` must match the catalog. Unknown fields are rejected.
+
+The schema describes names, types, always required fields and documented lengths. TikTok also checks conditional requirements, ranges, media and eligibility.
+
+### Product IDs
+
+- **Flights** are identified by the pair of origin and destination airports. TikTok creates the `flight_id`, and the pair cannot be edited.
+- **Removal** uses the ID list of the catalog type: `sku_ids`, `hotel_ids`, `flight_ids`, `destination_ids`, `vehicle_ids`, `series_ids`, `item_ids` or `listing_ids`.
+
+### How a change is checked
+
+- Every product must be found in the catalog. Otherwise Adport rejects the whole selection. It also rejects a product that reports a different feed. TikTok checks the rest during processing.
+- Previews are local (`serverValidated: false`). Catalog, feed and products are compared again when you approve, but TikTok offers no lock against changes made at the same moment.
+- Web addresses are shown as an origin and a SHA-256 fingerprint. Because product data can contain private addresses, the widget only shows the review and your assistant applies the change.
+- A change is sent once. If the job fails or cannot be confirmed, the error keeps its ID. Check that job before you send another.
+
+### Library files
+
+Adport checks each file at the preview and when you approve. TikTok then gets a temporary private link that is valid for at least ten more minutes. The result lists the files in `source_media_assets`.
+
+An accepted job does not prove that TikTok fetched the file. Whether TikTok fetches it again after the link expires has not been verified live.
+
+### API endpoints
+
+| Tool | Endpoint |
+| --- | --- |
+| `tiktok_catalog_product_context` | `GET /catalog/product/get/` |
+| `tiktok_upsert_catalog_products` | `POST /catalog/product/upload/` |
+| `tiktok_update_catalog_products` | `POST /catalog/product/update/` |
+| `tiktok_delete_catalog_products` | `POST /catalog/product/delete/` |
+
+TikTok references: [upload](https://business-api.tiktok.com/portal/docs?id=1740497429681153), [update](https://business-api.tiktok.com/portal/docs?id=1740562287852546), [get](https://business-api.tiktok.com/portal/docs?id=1740564136678402), [remove](https://business-api.tiktok.com/portal/docs?id=1740562489236481) and [processing log](https://business-api.tiktok.com/portal/docs?id=1740570027173889).
+
+### What was tested
+
+Formats and widgets are tested with simulated responses. Changes on a live TikTok account and use in Claude and ChatGPT are not yet verified.
+
+<!-- /accordion -->

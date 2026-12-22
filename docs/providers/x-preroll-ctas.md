@@ -1,90 +1,67 @@
-# X preroll CTA settings
+# X Ads preroll buttons
 
-Agents can browse, create, edit and remove native preroll call-to-action settings
-through the shared MCP, CLI and REST registry. All writes use the normal policy,
-preview, pending token and audit path. CTA settings belong to an **ad group** and
-can affect all of its current and future preroll ads.
+Add a button with a link to your X preroll video ads, change it or remove it. One setting applies to the whole line item.
 
-These are specialist tools. A hosted Standard profile may hide them;
-`capabilities_list` can discover the workflow and explain connection access.
-Discovery does not enable tools or run an operation.
+> [!WARNING]
+> A button belongs to the line item, not to one ad. A change affects all its current and future preroll ads, including running ones.
 
-| Tool | Native v12 operation |
+## Add a button
+
+1. **Check the line item** with `x_preroll_cta_context`. Supply `line_item_id`, `call_to_action` and `call_to_action_url`.
+2. **Preview and approve** with `x_create_preroll_cta`. Pass the same selection, the returned `context_hash` as `expected_context_hash`, and `acknowledge_ad_group_scope: true`.
+
+Choose one of X's five buttons. You cannot write your own text.
+
+| Button | Value |
 | --- | --- |
-| `x_preroll_ctas` | Paged `GET accounts/:account_id/preroll_call_to_actions` |
-| `x_get_preroll_cta` | Exact CTA GET, parent and complete active CTA inventory |
-| `x_preroll_cta_context` | Creation selection, parent/inventory snapshot and context hash |
-| `x_create_preroll_cta` | `POST accounts/:account_id/preroll_call_to_actions` |
-| `x_update_preroll_cta` | Partial `PUT accounts/:account_id/preroll_call_to_actions/:id` |
-| `x_delete_preroll_cta` | `DELETE accounts/:account_id/preroll_call_to_actions/:id` |
+| Go to | `GO_TO` |
+| See more | `SEE_MORE` |
+| Shop | `SHOP` |
+| Visit site | `VISIT_SITE` |
+| Watch now | `WATCH_NOW` |
 
-## Browse and edit
+- **Link:** a complete `http` or `https` address without a login in it.
+- **Objective:** the line item and campaign must use `PREROLL_VIEWS` and must not be drafts.
+- **Paused first:** with the paused-creation rule on, the line item itself must be paused. Adport does not pause it for you.
+- **One button:** if the line item already has one, change it instead.
 
-`x_preroll_ctas` takes `account_id`, optional `line_item_id`, `count` and native
-`cursor`. Hosted calls include the selected `project_id`. Pages contain up to 50
-settings and support **Load more**. Account-wide browsing does not fetch every
-parent or edit context. An assistant can inspect a selected setting with
-`x_get_preroll_cta` using its `preroll_call_to_action_id`.
+## Change or remove a button
 
-The exact read, or a scoped gallery with complete context, exposes guarded
-**Edit CTA** and **Remove CTA** actions in the existing widget. Unknown native
-presets remain visible and are preserved during destination-only edits; the
-widget does not silently select a known preset in their place. Incomplete or
-contradictory edit context leaves settings visible without mutation controls.
+| Tool | What it does |
+| --- | --- |
+| `x_preroll_ctas` | Lists the buttons of the account or of one line item |
+| `x_get_preroll_cta` | Reads one button and returns the hash you need to change it |
+| `x_update_preroll_cta` | Changes the button, the link or both |
+| `x_delete_preroll_cta` | Removes the button |
 
-To edit through an agent, read the exact CTA, then preview
-`x_update_preroll_cta` with its `expected_context_hash`,
-`acknowledge_ad_group_scope: true` and the supplied changes. Supported fields are
-`call_to_action` and `call_to_action_url`. Review the changed values, parent
-delivery and whole-ad-group scope, then apply identical arguments with the
-returned `pending_operation_id` after approval.
+Both changes need `expected_context_hash` and `acknowledge_ad_group_scope: true`. What you do not mention stays as it is.
 
-Only actual changed fields are sent in the native PUT. Omitted fields are
-preserved and independently checked. An unchanged request does not create a
-pending mutation. The five native button presets are `GO_TO`, `SEE_MORE`, `SHOP`,
-`VISIT_SITE` and `WATCH_NOW`; free-form button copy is not supported by this API.
-Destinations must be HTTP(S) URLs without embedded credentials or controls.
+Removing a button does not pause the ads. Ads, media and other buttons stay.
 
-## Create and remove
+## Technical details
 
-Creation starts with `x_preroll_cta_context`: supply `line_item_id`,
-`call_to_action` and `call_to_action_url`. Use the returned `context_hash` as
-`expected_context_hash` in `x_create_preroll_cta`, together with the identical
-selection and `acknowledge_ad_group_scope: true`. Review and apply with the normal
-pending token. Adport refuses native POST when active CTA settings already exist;
-use an explicit update instead of an implicit replacement.
+<!-- accordion -->
 
-Creating a CTA requires existing non-draft `PREROLL_VIEWS` parents. Under
-`paused_creation`, the ad group itself must currently be **PAUSED**. Adport does
-not pause it silently. Existing budget pools are reported in micros for policy
-caps. Editing existing CTA settings can affect active preroll ads; the preview
-shows parent delivery, and the operation preserves parent status and budgets.
+### If the tools are missing
 
-Removal uses the exact read's `expected_context_hash` and
-`acknowledge_ad_group_scope: true` with `x_delete_preroll_cta`. It removes that
-CTA configuration only, then verifies its native deleted tombstone and remaining
-active CTA settings. **Removing a CTA does not pause ads** or delete media, ads,
-other CTAs or the parent ad group.
+The Standard [tool profile](../concepts.md) in Adport Cloud can hide these tools. `capabilities_list` explains what your connection can use. It does not turn tools on.
 
-## Consistency and limits
+### Lists
 
-Approval hashes bind the exact CTA or creation selection, parent configuration
-and complete active CTA inventory. Timestamps and optional account-scope echoes
-do not cause hash changes. Inventory is bounded to ten advancing pages of at
-most 200 settings; missing/repeated cursors, duplicate IDs, oversized pages and
-scope contradictions prevent mutation.
+A page has up to 50 buttons and continues with `cursor` or **Load more**. Use `x_get_preroll_cta` with the `preroll_call_to_action_id` for the details. A button type Adport does not know stays visible and is kept when you only change the link.
 
-Receipts and independent reads must match the approved button/destination,
-preserved fields, parent configuration and expected remaining CTA records.
-Unknown outcomes retain known IDs for reconciliation and are never retried
-automatically. Provider errors do not establish absence. These reads are not
-atomic locks, and the snapshot does not enumerate or freeze the ads that consume
-the group setting. Native placement rendering and delivery remain separate from
-configuration presence.
+### What the hash covers
 
-The official contract was refreshed on 2026-11-06 from the
-[X Creatives reference](https://docs.x.com/x-ads-api/creatives/reference#preroll-call-to-actions),
-with source pinned to
-[xdevplatform/docs](https://github.com/xdevplatform/docs/blob/09e643bc80f16cfbbee3340db214e682daec4e97/x-ads-api/creatives/reference.mdx).
-Wire/policy and synthetic MCP/OpenAI widget tests cover this implementation;
-positive native mutations and actual Claude/ChatGPT execution remain unverified.
+The hash covers the button, the line item and campaign settings, and all active buttons of the line item. Adport reads up to ten pages of 200 buttons. If the list is incomplete or contradictory, it makes no change. The hash does not list the ads that use the button, and it is not a lock in X.
+
+### How changes are checked
+
+Only changed fields are sent, and a request without changes creates no approval. Afterwards, Adport reads the button, the line item and the remaining buttons again. If the result is unclear, it returns the known IDs and does not try again.
+
+Status and budgets stay the same. Existing budgets count towards your limits. A saved button does not prove how or where X shows it.
+
+### What was tested
+
+Buttons are tested with example data only. Changes are not confirmed live or in Claude and ChatGPT. [X's reference](https://docs.x.com/x-ads-api/creatives/reference#preroll-call-to-actions) and its [source](https://github.com/xdevplatform/docs/blob/09e643bc80f16cfbbee3340db214e682daec4e97/x-ads-api/creatives/reference.mdx) were checked on 2026-11-06.
+
+<!-- /accordion -->

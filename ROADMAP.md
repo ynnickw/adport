@@ -1,6 +1,8 @@
 # Adport roadmap
 
-This is a direction document, not a commitment to dates. See [open issues](https://github.com/ynnickw/adport/issues) and [releases](https://github.com/ynnickw/adport/releases) for concrete work.
+This page describes where Adport is heading. It does not promise dates.
+
+See [open issues](https://github.com/ynnickw/adport/issues) and [releases](https://github.com/ynnickw/adport/releases) for concrete work.
 
 ## Reliability first
 

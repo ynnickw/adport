@@ -1,149 +1,126 @@
-# TikTok custom audiences and customer files
+# TikTok custom audiences
 
-These typed tools share the MCP, CLI and REST registry and the normal
-preview/apply policy. Custom audiences contain matched users. A saved targeting
-template is a separate resource and does not populate an audience.
+Turn a customer list into a TikTok audience, then add, remove or replace the people in it. The list must be hashed before you upload it.
 
-See [rule and lookalike audiences](tiktok-audience-authoring.md) for source
-discovery, event-based audience creation and owned lookalike refresh.
+## Create an audience from a customer list
 
-| Tool | Native v1.3 operation |
+1. **Prepare the file.** Normalize and hash the emails, phone numbers or device IDs as described in [File format](#file-format).
+2. **Add it to your project.** Upload the CSV to the [media library](../creative-media.md) and keep its `media_id` and SHA-256.
+3. **Send it to TikTok.** Preview `tiktok_upload_audience_file` with the file, `expected_sha256` and `calculate_type`. Check the row count and hash type, then approve. Keep the `upload_receipt` from `result.details.upload_receipt`.
+4. **Create the audience.** Preview `tiktok_create_customer_audience` with a name and the receipt, then approve.
+5. **Wait for TikTok.** Processing can take up to 48 hours. Check the status with `tiktok_get_custom_audience`.
+
+> [!IMPORTANT]
+> Upload only hashes. Adport rejects plain emails, phone numbers and device IDs, and does not hash them for you. Previews never show the identifiers.
+
+## Tools
+
+| Tool | What it does |
+| --- | --- |
+| `tiktok_custom_audiences` | Lists audiences, up to 100 IDs or rows at a time |
+| `tiktok_get_custom_audience` | Reads one audience with its status, coverage and `snapshot_hash` |
+| `tiktok_upload_audience_file` | Sends a hashed file to TikTok. This alone creates no audience |
+| `tiktok_create_customer_audience` | Creates an audience from 1 to 49 uploaded files with the same hash type |
+| `tiktok_update_customer_audience_users` | Adds, removes or replaces people |
+| `tiktok_rename_custom_audience` | Changes the name |
+| `tiktok_delete_custom_audiences` | Deletes audiences permanently |
+
+To build an audience from website or video activity instead, see [rule and lookalike audiences](tiktok-audience-authoring.md). For targeting settings you want to use again, see [saved targeting templates](tiktok-campaign-setup.md#saved-targeting-templates).
+
+## File format
+
+Use a UTF-8 file ending in lowercase `.csv`, or `.txt` for a local file. It can have at most 50 MB and 100,000 rows, including a header.
+
+### One identifier per row
+
+Do not add a header. Choose the matching `calculate_type`:
+
+| Identifier | SHA-256 (64 characters) | MD5, older format (32 characters) |
+| --- | --- | --- |
+| Email | `EMAIL_SHA256` | |
+| Phone | `PHONE_SHA256` | |
+| Apple device ID | `IDFA_SHA256` | `IDFA_MD5` |
+| Google device ID | `GAID_SHA256` | `GAID_MD5` |
+| Mixed device IDs | `FIRST_SHA256` | `FIRST_MD5` |
+
+### Several identifiers per row
+
+Set `calculate_type` to `MULTIPLE_TYPES` and use any of these headers: `email_SHA256`, `phone_SHA256`, `MAID_SHA256` and `MAID_MD5`. Each row needs at least one valid hash.
+
+Adport checks the format only. It cannot tell whether you normalized the data correctly, may use it, or will get matches. Follow TikTok's [guide to normalizing identifiers](https://business-api.tiktok.com/portal/docs?id=1850030360880129).
+
+## Change who is in an audience
+
+`tiktok_update_customer_audience_users` needs the current `expected_snapshot_hash`, your upload receipts and one action:
+
+| Action | Result |
+| --- | --- |
+| `APPEND` | Adds people and keeps the existing ones |
+| `REMOVE` | Removes the people in the file. It cannot empty the audience |
+| `REPLACE` | Replaces everyone in the audience |
+
+- **Hash type:** the file must use the same type as the audience.
+- **Frequency:** TikTok allows 24 member updates in 24 hours and one replacement a day per audience.
+- **Minimum size:** an update can fail if fewer than 1,000 matched people remain.
+- **Ownership:** only the audience's creator can change it. An audience shared with you is read-only.
+- **Status:** the audience must be available, not expiring and without errors.
+
+> [!WARNING]
+> Changing or deleting an audience can affect running ad groups and advertisers you share it with. When an audience expires, TikTok can pause campaigns that target nothing else.
+
+## Delete an audience
+
+`tiktok_delete_custom_audiences` needs each audience's current hash and its exact name in `confirm_name`. You also confirm the shared effects and that deletion is permanent. TikTok offers no way to restore an audience.
+
+You can also delete your own expired audiences. Adport does not list the campaigns that use an audience, so check them first.
+
+## Technical details
+
+<!-- accordion -->
+
+### API endpoints
+
+| Tool | Endpoint (v1.3) |
 | --- | --- |
 | `tiktok_custom_audiences` | `GET /dmp/custom_audience/list/` |
 | `tiktok_get_custom_audience` | `GET /dmp/custom_audience/get/` |
 | `tiktok_upload_audience_file` | `POST /dmp/custom_audience/file/upload/` |
 | `tiktok_create_customer_audience` | `POST /dmp/custom_audience/create/` |
-| `tiktok_update_customer_audience_users` | `POST /dmp/custom_audience/update/` |
-| `tiktok_rename_custom_audience` | `POST /dmp/custom_audience/update/` |
+| `tiktok_update_customer_audience_users`, `tiktok_rename_custom_audience` | `POST /dmp/custom_audience/update/` |
 | `tiktok_delete_custom_audiences` | `POST /dmp/custom_audience/delete/` |
 
-## Read ownership and processing state
+### Upload receipts
 
-List audiences with `account_id`, optional `custom_audience_ids` (up to 100),
-`page` and `page_size`. Adport retains the existing default of 100 rows and now
-enforces TikTok's documented maximum of 100. `list` and `page_info` remain
-available alongside widget records. Load more follows `next_page` while
-preserving cards and scroll. Missing or contradictory native pagination is
-reported as unknown completeness; it cannot prove absence.
+A receipt expires after 24 hours. It is signed, not encrypted, and contains no customer identifiers. It only works for the same advertiser, project media, login and environment (production or sandbox).
 
-Use `tiktok_get_custom_audience` for an exact ID and `snapshot_hash` before a
-change. It checks the returned ID and native ownership relationship. Availability,
-matched coverage, sharing and expiry flags remain native values; absent values
-remain unavailable. Expiry strings are preserved without inferring a reporting
-timezone. Native freeform status/error and history messages are not echoed,
-because they may contain uploaded identifiers. The response indicates whether
-a native error was reported.
+Adport rejects receipts that are changed, expired, used twice or of mixed hash types. New credentials can also make old receipts invalid. The 24 hours say nothing about how long TikTok keeps the file.
 
-Only an audience's creator can modify it. Recipient access to a shared audience
-does not establish ownership. Rename and member updates require native
-`is_valid: true`, `is_expiring: false` and no reported error. Unavailable,
-processing or expiring audiences must be reconciled before another modification.
-Owned expired audiences can be selected for deletion. Native eligibility still
-applies; a local preview is not a server-side dry run.
+### File checks
 
-## Upload through an agent
+- The file is read and compared with its SHA-256 again when you approve, then sent unchanged with an MD5 `file_signature`.
+- Headers for several identifiers must be unique. Upper and lower case do not matter. Uppercase hashes are accepted.
+- On the command line, use an absolute `file_path` instead of a `media_id`.
+- TikTok accepts larger files. The limit above is Adport's.
 
-1. Upload a private CSV into the Adport project with the media tools, including
-   the widget's direct upload, then retain its `media_id` and SHA-256. Local
-   CLI/stdio can also use an absolute `.csv` or `.txt` `file_path`.
-2. Preview `tiktok_upload_audience_file` with exactly one source, its
-   `expected_sha256` and `calculate_type`.
-3. Review counts, source checksum and encryption type; apply the same arguments
-   with `pending_operation_id`. Identifier values never appear in the preview.
-4. Retain `result.details.upload_receipt` for create or member updates.
+### Lists and status values
 
-Files require a lowercase `.csv` or `.txt` suffix, valid UTF-8 CSV structure,
-at most 50 MB and 100,000 CSV rows including any header. The native endpoint
-supports larger files; Adport's current private media limit is deliberately
-retained. Files are read and checksum-verified again during apply. Exact bytes
-are sent as multipart `file`, with `advertiser_id`, `calculate_type` and a native
-MD5 `file_signature`. The client supplies the multipart boundary; no manually
-invented content type or extra file-name parameter is sent.
+- A list returns `list`, `page_info` and `next_page`. The default and maximum page size is 100. If page information is missing, the list may be incomplete.
+- Values TikTok does not report stay unavailable. Expiry dates are shown as TikTok sends them, without a time zone.
+- Adport tells you that TikTok reported an error, but hides its free text because it may contain identifiers.
+- Renaming and member updates need `is_valid: true` and `is_expiring: false`.
 
-Supported single-column files contain one already-hashed identifier per row,
-without a header. SHA-256 types are `EMAIL_SHA256`, `PHONE_SHA256`,
-`IDFA_SHA256`, `GAID_SHA256` and combined mobile-ID type `FIRST_SHA256`.
-Documented legacy MD5 types `IDFA_MD5`, `GAID_MD5` and `FIRST_MD5` require
-32-character hashes. SHA-256 hashes require 64 hex characters. Uppercase hex is
-accepted and the original bytes are retained.
+### Creating and updating
 
-For `MULTIPLE_TYPES`, use unique case-insensitive headers drawn from
-`email_SHA256`, `phone_SHA256`, `MAID_SHA256` and `MAID_MD5`. A row may omit a
-particular identifier, but must contain at least one valid hash. Raw MAIDs,
-email addresses and phone numbers are not accepted. These checks establish
-syntax, not normalization quality, data authority, actual people or matches.
-Normalize before hashing according to TikTok's identifier guide; Adport does
-not silently transform or re-hash identifiers.
+Audience enhancement is always off, so TikTok does not add similar people. The preview shows this. You can set a subtype and a retention period. The requested retention and the expiry TikTok reports are shown separately.
 
-Upload receipts bind the native file handle, source hash, encryption type,
-row count, credential, production/sandbox environment, advertiser and private
-media scope. They are signed, not encrypted; they contain metadata, not customer
-identifiers. No raw native file handle is exposed as a separate result field.
-Adport receipts expire after 24 hours; this is not a claim about native file
-retention. Foreign, altered, expired, duplicate-handle or mixed-type receipts
-are rejected before audience creation or mutation. Credential rotation can
-invalidate old receipts.
+Adport reads the audience again and compares its owner, name, type, hash type and subtype. It cannot read the members back, so **Processing pending** means accepted, not ready. A change can reset the expiry date.
 
-Native upload acceptance has no content-download/readback endpoint here. An
-uncertain upload is not retried automatically. It does not create an audience,
-activate an ad or submit conversion events.
+### Deleting several audiences
 
-## Create and manage members
+All audiences are checked before one request is sent. Adport then reads the list again and reports success only if every one is gone. TikTok does not guarantee that a batch succeeds as a whole. Unclear changes are not sent again.
 
-Create with `tiktok_create_customer_audience`, a name, and 1–49 distinct
-`upload_receipts` of the same encryption type. Optional subtype and retention
-follow the documented API. Audience enhancement is explicitly disabled, shown
-in the preview and sent as `false`; uploaded customers are not silently expanded.
-The returned ID, ownership, name, type, encryption and subtype are independently
-read back. Requested retention and the reported native expiry are shown
-separately; exact retention/membership is not inferred from metadata.
+### What was tested
 
-For `tiktok_update_customer_audience_users`, supply the current
-`expected_snapshot_hash`, approved receipts and an explicit `APPEND`, `REMOVE`
-or `REPLACE` action. No default replacement is allowed. Reviews explain that
-APPEND retains existing members, REMOVE removes matching members, and REPLACE
-replaces the entire membership. The tool requires an owned available Customer
-File Audience with the same encryption type as the receipts.
+Formats were checked on 2026-11-06 against TikTok's [SDK](https://github.com/tiktok/tiktok-business-api-sdk) and its [upload](https://business-api.tiktok.com/portal/docs?id=1739940567842818), [create](https://business-api.tiktok.com/portal/docs?id=1739940570793985), [update](https://business-api.tiktok.com/portal/docs?id=1739940572667906), [details](https://business-api.tiktok.com/portal/docs?id=1739940507792385) and [deletion](https://business-api.tiktok.com/portal/docs?id=1739940539757569) references. Tests use simulated responses. They do not prove live changes or use in Claude and ChatGPT.
 
-TikTok documents 24 member-update operations per consecutive 24 hours and one
-replace per day at audience level. Operations can fail if the resulting audience
-has fewer than 1,000 matched users; REMOVE cannot empty the audience. Adport
-cannot infer resulting matches or quota availability from file row counts.
-
-Create and member-update receipts show **Processing pending** in widgets.
-Native processing can take up to 48 hours. The tools check known metadata and
-preservation separately from processing acceptance. They do not claim that
-individual membership has been read back or that acceptance proves readiness.
-Use `tiktok_get_custom_audience` for subsequent native availability/error flags.
-Rename is separate: it sends only the selected name and independently verifies
-preserved known configuration. Native expiry may reset on eligible modification.
-
-## Delete and shared effects
-
-`tiktok_delete_custom_audiences` requires each selected ID's fresh hash and
-exact `confirm_name`, plus shared-effects and permanent-deletion acknowledgements.
-All selected ownership/configuration checks pass before one native batch is
-sent. A complete filtered native list must then show every ID absent. Missing
-pagination, a partial deletion or permission errors are not absence.
-
-Audience mutations can affect current ad groups and shared recipients. Native
-expiry can detach audiences and pause campaigns whose only targeting was that
-audience. Dependent usage is not enumerated or frozen. There is no
-conditional-write, atomic-batch or native restore guarantee. Uncertain writes
-retain known IDs, consume the policy approval and are never automatically replayed.
-Native bodies, source bytes and identifier values are excluded from failure
-diagnostics.
-
-Rule-based and lookalike authoring, audience sharing and the Streaming API are
-separate workflows; these customer-file tools do not claim to implement them.
-Native positive writes and actual Claude/ChatGPT execution require separate
-evidence from wire, policy and synthetic host-bridge tests.
-
-Contracts refreshed 2026-11-06 from TikTok's
-[official SDK](https://github.com/tiktok/tiktok-business-api-sdk),
-[upload reference](https://business-api.tiktok.com/portal/docs?id=1739940567842818),
-[create reference](https://business-api.tiktok.com/portal/docs?id=1739940570793985),
-[update reference](https://business-api.tiktok.com/portal/docs?id=1739940572667906),
-[details reference](https://business-api.tiktok.com/portal/docs?id=1739940507792385),
-[deletion reference](https://business-api.tiktok.com/portal/docs?id=1739940539757569)
-and [identifier normalization](https://business-api.tiktok.com/portal/docs?id=1850030360880129).
+<!-- /accordion -->

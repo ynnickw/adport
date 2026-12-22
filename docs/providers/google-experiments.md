@@ -1,27 +1,100 @@
-# Google experiments
+# Google Ads experiments
 
-The named experiment tools share the same registry and preview/apply policy in MCP, the hosted tool API and the CLI. They use Google Ads v25 native experiment/arm services. Read tools use the existing Google Ads OAuth permission; no broader grant is requested.
+Test a change on part of a campaign's traffic, compare it with the original, then apply it or end the test. You approve every step.
 
-`google_experiments` lists configuration, lifecycle state and the latest native operation, with ID continuation. `google_experiment_context` returns the selected customer's currency/timezone, experiment/arms and their base, draft and materialized treatment campaigns with daily budgets and bidding configuration. Before creation, pass `base_campaign_id` and retain `base_snapshot_hash`. Before editing, pass `experiment_id` and retain `experiment_snapshot_hash`. Graduation also needs `campaign_budget_id` and `budget_snapshot_hash`.
+## Run an experiment
 
-Every mutation needs the applicable current hash as `expected_base_hash`, `expected_experiment_hash` or `expected_budget_hash`. The hash is checked at preview and apply. It covers the returned configuration, including associated campaigns/budgets; it does not freeze every underlying ad, keyword or target. Google has no atomic compare-and-set, so concurrent changes remain possible after a read.
+1. **Read the campaign.** Call `google_experiment_context` with `base_campaign_id`. It returns the budget, bidding and a `base_snapshot_hash`.
+2. **Create the experiment** with `google_create_experiment`. It gets a control and one or more treatments, and does not run yet.
+3. **Edit the treatment.** Google makes a draft copy of your campaign. Change its ads, keywords, bids or budget with the normal Google Ads tools.
+4. **Start it** with `google_schedule_experiment`. Google works on this in the background.
+5. **Check that it started** with `google_experiment_operation`, then look for problems with `google_experiment_async_errors`.
+6. **Finish.** End the experiment, apply the treatment to the original, or turn it into its own campaign.
 
-## Draft setup and editing
+> [!WARNING]
+> Starting an experiment can start spending. Google has no paused start, so Adport blocks this step while the limit that keeps new campaigns paused (`paused_creation`) is on. See [Approve changes](../approving-changes.md).
 
-`google_create_experiment` creates one SETUP experiment and its control/treatment arms in one atomic native request. It supports the system-managed types `SEARCH_CUSTOM`, `DISPLAY_CUSTOM`, `HOTEL_CUSTOM`, `YOUTUBE_CUSTOM` and `PMAX_REPLACEMENT_SHOPPING`. The base must be a matching native BASE campaign with an available non-shared daily budget. Traffic must total 100% and arm names must be unique. Native type, campaign eligibility, date and arm-count restrictions still apply. Video requires its explicit subtype; optional Performance Max replacement settings preserve integer micros and compatible bid targets.
+## What you can test
 
-Google generates in-design treatment campaigns from the control. Adport keeps SETUP unscheduled, confirms all created identities, validates/applies required PAUSED coercions only to the new owned drafts, then reads back their statuses and individual approved budget bounds. It does not pause the base. A preview cannot validate the pause of a draft that has no assigned ID yet; with paused creation enabled, `serverValidated: false` explicitly reports this deferred follow-up even when native atomic creation validation succeeds. Partial follow-up failure returns acknowledged resource IDs and never schedules or automatically retries creation.
+The original campaign must match the type and have its own daily budget, not a shared one.
 
-`google_update_experiment` changes only supplied metadata, dates and goals through exact native masks. `google_add_experiment_arms` creates new treatments and rebalances supplied existing arms atomically; new drafts get the same ownership, pause and budget checks. `google_update_experiment_arms` edits names/traffic; `google_remove_experiment_arms` removes owned arms and rebalances the remainder. Arm setup changes require SETUP and a final set with one control and 100% traffic, or removal of the whole set. `google_remove_experiment` removes the verified experiment. Google may also remove associated draft/treatment copies; the base campaigns are retained.
+| Type | For |
+| --- | --- |
+| `SEARCH_CUSTOM` | Search campaigns |
+| `DISPLAY_CUSTOM` | Display campaigns |
+| `HOTEL_CUSTOM` | Hotel campaigns |
+| `YOUTUBE_CUSTOM` | Video campaigns. The video subtype is required |
+| `PMAX_REPLACEMENT_SHOPPING` | Replacing a Shopping campaign with Performance Max |
 
-Use `include_drafts: true` with `google_gaql` or `google_ads` to inspect draft entities and actual RSA copy. Default reads exclude native drafts. Named campaign/ad mutation preflights and scoped asset associations explicitly include drafts, allowing existing ad-group, keyword, RSA, bidding, budget and association tools to operate on native draft IDs through their normal policy gate. This does not provide complete campaign-type-specific editing for every experiment variant.
+- **Traffic** must add up to 100%, and each arm needs a unique name.
+- **Google also limits** dates, the number of arms and which campaigns are eligible.
+- **Not covered:** experiments inside one campaign, asset optimization tests and campaign mix tests.
 
-## Lifecycle and completion
+## Tools
 
-`google_schedule_experiment` materializes and schedules a SETUP experiment. Google's action exposes no paused-creation flag and can start serving, so Adport blocks scheduling while `paused_creation` is enabled. Policies that allow serving still require `confirm_serving_changes: true`, the current snapshot, a native `validateOnly` preview and the identical-arguments apply token. This flag does not override a policy block.
+### Look at experiments
 
-`google_end_experiment` ends experiment serving immediately; treatment campaigns remain. `google_promote_experiment` applies native treatment configuration to the base. `google_graduate_experiment` graduates one verified materialized treatment to an independent campaign using a current, owned, non-shared daily budget unused by other campaigns. Promotion and graduation require explicit serving confirmation. Previews report budget deltas in micros, with conservative configured ceilings for scheduling/promotion. Native traffic splitting is not a guarantee of additional independent spend.
+| Tool | What it does |
+| --- | --- |
+| `google_experiments` | Lists experiments with their settings, state and latest operation |
+| `google_experiment_context` | Shows one experiment with its original, draft and treatment campaigns, budgets and bidding |
+| `google_experiment_operation` | Checks a start or promotion that is still being processed |
+| `google_experiment_async_errors` | Lists the errors Google found while processing |
 
-Scheduling and promotion return an asynchronous operation. An apply acknowledgement returns `ACCEPTED_FOR_PROCESSING` and `processed: false`; the widget displays **Processing pending**. Use `google_experiment_operation` to poll only the current account-scoped operation reported by the verified experiment, then inspect `google_experiment_async_errors`. States distinguish processing, native operation success, failure and unknown completion evidence. A completed operation alone does not prove serving or performance. Async errors support native pagination and return enum codes/field paths without sensitive value echoes. No operation is automatically retried, canceled or resubmitted.
+### Set up and edit
 
-These tools implement the [system-managed workflow](https://developers.google.com/google-ads/api/docs/experiments/system-managed) and [asynchronous error contract](https://developers.google.com/google-ads/api/docs/experiments/async-errors), pinned to the official [v25 experiment service](https://github.com/googleapis/googleapis/blob/492a18f4cccdac9f4fd7d5f5e5bea3db8b64aec0/google/ads/googleads/v25/services/experiment_service.proto) and [arm resource](https://github.com/googleapis/googleapis/blob/492a18f4cccdac9f4fd7d5f5e5bea3db8b64aec0/google/ads/googleads/v25/resources/experiment_arm.proto). Intra-campaign, asset-optimization and campaign-mix creation need separate native workflows and remain outside these setup tools.
+| Tool | What it does |
+| --- | --- |
+| `google_create_experiment` | Creates the experiment with its control and treatment arms |
+| `google_update_experiment` | Changes details, dates and goals |
+| `google_add_experiment_arms` | Adds treatments and adjusts the traffic of the others |
+| `google_update_experiment_arms` | Changes names or traffic |
+| `google_remove_experiment_arms` | Removes arms and adjusts the rest |
+| `google_remove_experiment` | Removes the experiment. The original campaign stays, but Google may remove its draft and treatment copies |
+
+Arms can only be changed before the experiment starts. Afterwards, there must be one control and 100% traffic, unless you remove all arms.
+
+### Start and finish
+
+| Tool | What it does |
+| --- | --- |
+| `google_schedule_experiment` | Starts the experiment |
+| `google_end_experiment` | Stops it immediately. The treatment campaigns stay |
+| `google_promote_experiment` | Applies the treatment's settings to the original campaign |
+| `google_graduate_experiment` | Turns a treatment into its own campaign. It needs its own daily budget, not shared or used by another campaign |
+
+Starting, promoting and graduating need `confirm_serving_changes: true`. This does not override a limit of your project. The preview shows the effect on budgets in micros and assumes the highest configured amount.
+
+## Technical details
+
+<!-- accordion -->
+
+### Hashes against outdated changes
+
+| Before you | Read with | Pass |
+| --- | --- | --- |
+| Create | `base_campaign_id` | `base_snapshot_hash` as `expected_base_hash` |
+| Edit, start or finish | `experiment_id` | `experiment_snapshot_hash` as `expected_experiment_hash` |
+| Graduate | Also `campaign_budget_id` | Also `budget_snapshot_hash` as `expected_budget_hash` |
+
+Adport checks the hash in the preview and at approval, and Google checks the request with `validateOnly`. The hash covers the returned settings, campaigns and budgets, but not every ad, keyword or target. Google offers no lock, so someone else can still change the account at the same moment.
+
+### New drafts are paused
+
+New experiments stay in the state `SETUP`. Adport sets the new draft campaigns to `PAUSED` if your project requires it, then checks their status and budgets. It does not pause the original campaign.
+
+The preview shows `serverValidated: false` in this case, because Google cannot check the pause of a draft that does not exist yet. If this follow-up step fails partly, you get the IDs that were created. Adport does not start or create anything again.
+
+### Find the drafts
+
+Drafts are hidden in normal reads. Set `include_drafts: true` on `google_gaql` or `google_ads` to see them and their ad copy. The tools for ad groups, keywords, responsive search ads, bidding, budgets and assets accept draft IDs. Not every setting of every campaign type can be edited this way.
+
+### Processing states
+
+After you approve a start or promotion, you see `ACCEPTED_FOR_PROCESSING` and `processed: false`. The state then becomes success, failure or unknown. A finished operation does not prove that ads are running or how they perform. Adport never repeats, cancels or resubmits an operation by itself.
+
+### Google references
+
+Google Ads API v25: [system-managed experiments](https://developers.google.com/google-ads/api/docs/experiments/system-managed), [asynchronous errors](https://developers.google.com/google-ads/api/docs/experiments/async-errors), [experiment service](https://github.com/googleapis/googleapis/blob/492a18f4cccdac9f4fd7d5f5e5bea3db8b64aec0/google/ads/googleads/v25/services/experiment_service.proto) and [experiment arm](https://github.com/googleapis/googleapis/blob/492a18f4cccdac9f4fd7d5f5e5bea3db8b64aec0/google/ads/googleads/v25/resources/experiment_arm.proto). No extra Google permission is needed.
+
+<!-- /accordion -->

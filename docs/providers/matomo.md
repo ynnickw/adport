@@ -1,55 +1,112 @@
 # Matomo
 
-Matomo Cloud and self-hosted sites use the same two website analytics tools as GA4. The adapter reads aggregate reports and goal definitions with read access. [Website analytics contract and examples](website-analytics.md)
+Ask your assistant which sources and campaigns bring visits, conversions and revenue to your Matomo site. Adport works with Matomo Cloud and self-hosted Matomo, and only reads data.
 
-## Create a token
+## Connect
 
-In Matomo, open **Administration → Personal → Security → Auth tokens** and create a
-token. A user with **view** access to the sites you want to report on is enough;
-we recommend a dedicated view-only user so the token cannot change anything even
-outside Adport. If Matomo offers it, restrict the token to POST requests: Adport
-always sends it in the POST body.
+<!-- tabs -->
 
-## Connect in Adport Cloud
+### Adport Cloud
 
-In **Analytics & tracking**, choose **Add source → Matomo**, enter the instance URL and continue to Matomo. Sign in and approve read access, then choose the sites available to the project. Adport stores the grant in its encrypted project vault and refreshes it on the server.
+1. **Open Accounts → Analytics & tracking**, choose **Add source → Matomo** and enter the address of your Matomo.
+2. **Sign in to Matomo** and approve read access.
+3. **Choose the sites** and enable them for assistants. Sites do not use ad account slots.
 
-Each instance needs the Matomo OAuth 2.0 plugin and one confidential client with authorization code, refresh tokens, the exact callback shown under **Set up this instance for the first time** (including its instance identifier) and the `matomo:read` scope. An administrator can enter its client ID and secret during setup or preconfigure the registration through `MATOMO_OAUTH_APPLICATIONS` on the Adport host. A reverse proxy in front of Matomo must forward the Authorization header. For instances without OAuth, select **Auth token** and use a token with view access. [Matomo OAuth setup](https://developer.matomo.org/guides/oauth2/authorization-code)
+Your Matomo must have a public HTTPS domain. For Matomo on a private network, use the command line on that network.
 
- Enable the selected sites for assistants. Analytics sites do not consume advertising account slots.
+> [!NOTE]
+> Sign-in needs a one-time setup by your Matomo administrator, described below. Without it, choose **Auth token** and paste a token with view access.
 
-Use a publicly reachable HTTPS domain for Matomo Cloud or a self-hosted installation. For a private-network installation, use the local CLI or stdio MCP on that network. Reconnecting to a different instance clears its predecessor’s site selections because each instance assigns its own site IDs. Disconnect removes the project’s credentials. Revoke the token in Matomo to invalidate it there.
+### Command line
 
-The Standard, Reporting and Full profiles include both shared read tools when Matomo is selected. Use `capabilities_list` with provider `matomo` to check access.
+1. **Create a token** in Matomo, as described below.
+2. **Set two values** in your shell environment:
 
-## Connect locally
+   | Variable | Value |
+   | --- | --- |
+   | `MATOMO_URL` | The address of your Matomo, for example `https://example.matomo.cloud` or `https://analytics.example.com/matomo` |
+   | `MATOMO_TOKEN_AUTH` | The auth token |
 
-Provide both values securely in your shell environment:
+3. **Connect.** Adport lists the sites the token can view, then saves the address and token on your machine:
 
-- `MATOMO_URL`: the instance base URL, for example `https://example.matomo.cloud` or
-  `https://analytics.example.com/matomo`. It must use `https` and contain no
-  credentials, query or fragment. A trailing `/` or `/index.php` is removed.
-- `MATOMO_TOKEN_AUTH`: the auth token.
+   ```sh
+   adport connect matomo
+   ```
 
-Run `adport connect matomo`. The command lists the sites the token can view
-(`SitesManager.getSitesWithAtLeastViewAccess`) and then stores the normalized URL
-and token locally with mode 0600. Without stored credentials, the MCP server and
-CLI also load the environment pair. If the stored or environment URL is unusable
-(for example not `https`), Matomo is skipped and `adport doctor` shows it as not
-connected, while the other providers still load; `adport connect matomo` reports the
-error. `adport doctor` checks the connection;
-`adport disconnect matomo` removes the local copy only, so delete the token in
-Matomo to revoke it.
+`adport doctor` checks the connection. `adport disconnect matomo` removes only the local copy, so delete the token in Matomo too.
 
-Every request is `POST <base>/index.php` with `module=API`, `format=JSON` and a bearer header for OAuth or `token_auth` in the form body for token connections. The token never appears in a URL. Redirects are
-refused and requests time out after 30 seconds.
+<!-- /tabs -->
 
-## Acquisition data
+## Try it
 
-The free Marketing Campaigns Reporting plugin archives source and medium together, with campaign names in a subtable. Enable the plugin before collecting campaign traffic. A core-only installation can report campaign names and goals. For missing or ambiguous source and medium tags, Adport keeps the counts and returns unresolved dimensions. Adport never combines independent source and medium totals to invent campaign rows.
+```prompt
+Show Matomo sessions, conversions and revenue by source and campaign for the last seven days.
+```
 
-When a range of up to 31 days has an `Others` row in its source or medium archive, Adport checks the daily labels for that field. It uses them when every daily archive is complete and the visits reconcile for retained labels and the total. The range archive supplies the reported metrics.
+```prompt
+List the goals of my Matomo site. Then show which landing pages brought the most sign-ups last month.
+```
 
-Landing-page breakdowns use exact entry-URL segments and require Matomo to serve those segmented archives. Adport checks the segment against the recorded entry visits. An incomplete archive results in an actionable error. Landing URLs in the output omit query strings and fragments.
+## What you can do
 
-Use the site’s native MCP for arbitrary reports, visitor analysis, realtime monitoring or configuration. [Matomo campaign plugin](https://github.com/matomo-org/plugin-MarketingCampaignsReporting) · [Reporting API](https://developer.matomo.org/guides/reporting-api)
+| Tool | What it does |
+| --- | --- |
+| `analytics_goals` | Lists the goals of your site |
+| `analytics_acquisition_report` | Shows sessions, conversions and revenue by source, medium and campaign, and by landing page if you ask for it |
+
+GA4 and PostHog use the same two tools. [Website analytics](website-analytics.md) has examples and explains how to compare the numbers with ad spend. For visitor analysis, realtime data, other reports or settings, use Matomo's own MCP server.
+
+## Prepare Matomo
+
+### Create a token
+
+1. **Open Administration → Personal → Security → Auth tokens** in Matomo.
+2. **Create a token** for a user with **view** access to the sites. We recommend a separate view-only user, so the token cannot change anything.
+3. **Restrict the token to POST requests** if Matomo offers it. Adport always sends it that way.
+
+### Allow sign-in from Adport Cloud
+
+An administrator does this once for each Matomo installation:
+
+1. **Install the Matomo OAuth 2.0 plugin.**
+2. **Create a confidential client** with authorization code, refresh tokens and the `matomo:read` scope.
+3. **Enter the callback address** exactly as Adport shows it under **Set up this instance for the first time**.
+4. **Enter the client ID and secret** in Adport during setup.
+
+A reverse proxy in front of Matomo must forward the Authorization header. See Matomo's [OAuth setup](https://developer.matomo.org/guides/oauth2/authorization-code).
+
+### Track campaigns
+
+Enable the free [Marketing Campaigns Reporting](https://github.com/matomo-org/plugin-MarketingCampaignsReporting) plugin before you collect campaign traffic. It stores source and medium together. Without it, Matomo can report only campaign names and goals.
+
+If source or medium tags are missing or unclear, Adport keeps the counts and marks the source or medium as unresolved. It never guesses campaign rows from separate totals.
+
+## Technical details
+
+<!-- accordion -->
+
+### Connection rules
+
+- **`MATOMO_URL`** must use `https` and contain no login, query or fragment. A trailing `/` or `/index.php` is removed.
+- **If the address is unusable,** Matomo is skipped and `adport doctor` shows it as not connected. Other platforms still load. `adport connect matomo` shows the error.
+- **Stored credentials** have file mode `0600`. Without them, the CLI and MCP server read the two variables. Sites come from `SitesManager.getSitesWithAtLeastViewAccess`.
+- **In Adport Cloud,** a different Matomo address clears the selected sites, because each installation has its own site IDs. Disconnecting removes the credentials from Adport. Revoke the token in Matomo.
+- **Operators** of their own installation can preset OAuth clients in `MATOMO_OAUTH_APPLICATIONS`.
+
+### Tool access
+
+The Standard, Reporting and Full profiles include both tools when Matomo is selected. Use `capabilities_list` with provider `matomo` to check access.
+
+### Requests
+
+Every request is `POST <base>/index.php` with `module=API` and `format=JSON`. OAuth uses a bearer header, and token connections send `token_auth` in the form body. The token never appears in an address. Redirects are refused, and requests time out after 30 seconds.
+
+### Large reports and landing pages
+
+- **`Others` rows:** for ranges of up to 31 days, Adport looks up the daily labels when Matomo groups sources or mediums as `Others`. It uses them only if every day is complete and the visits add up. The numbers still come from the whole range.
+- **Landing pages** need Matomo to provide segmented archives for exact entry addresses. Adport checks them against the recorded entry visits. An incomplete archive returns an error that says what to do.
+- **Addresses in results** leave out query strings and fragments.
+
+See Matomo's [Reporting API](https://developer.matomo.org/guides/reporting-api).
+
+<!-- /accordion -->
