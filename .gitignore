@@ -8,6 +8,7 @@ coverage/
 .env
 .env.*
 .DS_Store
+__pycache__/
 
 # Local planning, research, agent context, and generated internal reports.
 # Never force-add these paths to the public repository.

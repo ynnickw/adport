@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "mode": "propose",
+  "paused": false,
+  "goal": { "metric": "cpa", "target": 40, "break_even": 55, "conversion": "purchase" },
+  "conversion_lag_days": 3,
+  "accounts": [
+    {
+      "provider": "google",
+      "account_id": "1234567890",
+      "currency": "EUR",
+      "timezone": "Europe/Berlin",
+      "monthly_budget": 3000,
+      "min_evidence_spend": 120
+    }
+  ],
+  "protected": ["brand-campaign-id"],
+  "bounded": {
+    "approved_by": "Name of the account owner",
+    "approved_on": "2026-12-22",
+    "expires_on": "2027-01-21",
+    "allow": ["pause_ad", "pause_keyword", "decrease_budget"],
+    "max_decrease_pct": 20,
+    "max_actions_per_day": 3,
+    "cooldown_days": 7
+  }
+}

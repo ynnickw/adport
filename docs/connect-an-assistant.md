@@ -38,6 +38,8 @@ To add the server yourself, open **Customize → Connectors**, choose **+ Add**,
 
 2. **Sign in.** Open Claude Code, run `/mcp`, select Adport and complete the sign-in.
 
+Optional: the [Ads Autopilot skill](../plugins/ads-autopilot/README.md) adds audits, campaign planning and recurring reviews with limits you set.
+
 ### Codex
 
 1. **Add the server:**
