@@ -77,6 +77,12 @@ describe('catalog runtime boundaries', () => {
     expect(classifyTool('gtm_create_tag', 'gtm')).toEqual({ category: 'measurement', exposure: 'specialist' });
     expect(classifyTool('apple_create_keyword', 'apple').exposure).toBe('specialist');
     expect(classifyTool('google_set_budget', 'google').exposure).toBe('specialist');
+    expect(classifyTool('media_prepare_upload', 'core').exposure).toBe('specialist');
+    expect(classifyTool('media_upload_part', 'core').exposure).toBe('specialist');
+    expect(classifyTool('media_finalize_upload', 'core').exposure).toBe('specialist');
+    expect(classifyTool('google_negative_keyword_lists', 'google').exposure).toBe('specialist');
+    expect(classifyTool('meta_set_ad_set_status', 'meta').exposure).toBe('specialist');
+    expect(classifyTool('meta_set_ad_status', 'meta').exposure).toBe('specialist');
     // meta_set_budget also owns ad-set budgets, so it stays in Standard beside campaign_set_budget.
     expect(classifyTool('meta_set_budget', 'meta').exposure).toBe('standard');
     expect(classifyTool('spotify_set_budget', 'spotify').exposure).toBe('standard');

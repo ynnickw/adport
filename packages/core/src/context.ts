@@ -1,8 +1,18 @@
 import { z } from 'zod';
 import { AdportError } from './errors.js';
 import { analyticsTools } from './tools/acquisition.js';
-import { CAMPAIGN_PROVIDERS, campaignMapping, type CampaignProvider } from './tools/campaign-mappings.js';
-import { campaignTools } from './tools/campaigns.js';
+import {
+  AD_GROUP_PROVIDERS,
+  AD_PROVIDERS,
+  CAMPAIGN_PROVIDERS,
+  adGroupMapping,
+  adMapping,
+  campaignMapping,
+  type AdEntityProvider,
+  type AdGroupProvider,
+  type CampaignProvider,
+} from './tools/campaign-mappings.js';
+import { adGroupTools, adTools, campaignTools } from './tools/campaigns.js';
 import { auditTools } from './audit/tools.js';
 import { CredentialStore } from './credentials/store.js';
 import { PolicyEngine } from './policy/engine.js';
@@ -34,12 +44,18 @@ export interface CreateContextOptions {
   analyticsProviders?: readonly typeof ANALYTICS_PROVIDERS[number][];
   /** Hosted catalogs can advertise providers which a different selected project may have connected. */
   campaignProviders?: readonly CampaignProvider[];
+  /** Hosted catalogs can advertise ad-group providers before a specific project connects them. */
+  adGroupProviders?: readonly AdGroupProvider[];
+  /** Hosted catalogs can advertise ad providers before a specific project connects them. */
+  adProviders?: readonly AdEntityProvider[];
   /** Hosted runtimes inject a tenant-scoped engine with durable database stores. */
   engine?: PolicyEngine;
   /** Optional hosted authorization boundary executed before every tool handler. */
   authorizeToolCall?: ToolContext['authorizeToolCall'];
   /** Hosted runtimes inject tenant-scoped finding persistence. */
   findings?: FindingsRepository;
+  /** Advertise hosted project media tools. Defaults to true when `media` is supplied. */
+  mediaTools?: boolean;
   media?: MediaLibrary;
   /** Advertise alert and schedule tools. Only hosts with a scheduler set this. */
   monitoringTools?: boolean;
@@ -94,12 +110,12 @@ export function selectRuntimeCatalog(runtime: AdportRuntime, selection: ToolSele
   } };
 }
 
-export function createToolRegistry(options: Pick<CreateContextOptions, 'providerModules' | 'analyticsProviders' | 'campaignProviders' | 'capabilityProviders' | 'monitoringTools'> = {}): ToolRegistry {
+export function createToolRegistry(options: Pick<CreateContextOptions, 'providerModules' | 'analyticsProviders' | 'campaignProviders' | 'adGroupProviders' | 'adProviders' | 'capabilityProviders' | 'mediaTools' | 'media' | 'monitoringTools'> = {}): ToolRegistry {
   const modules = options.providerModules ?? [];
   const registry = new ToolRegistry();
   registry.register(builtinTools());
   registry.register(capabilityTools(options.capabilityProviders));
-  registry.register(mediaTools());
+  if (options.mediaTools ?? Boolean(options.media)) registry.register(mediaTools());
   registry.register(auditTools());
   if (options.monitoringTools) registry.register(monitoringTools());
 
@@ -120,6 +136,24 @@ export function createToolRegistry(options: Pick<CreateContextOptions, 'provider
     return !module || module.tools.some(tool => tool.name === id + '_set_budget' && tool.annotations.readOnly === false);
   });
   registry.register(campaignTools(registry, campaignSources, writableCampaignSources, budgetCampaignSources));
+  const adGroupSources = options.adGroupProviders ?? AD_GROUP_PROVIDERS.filter(id => modules.some(module =>
+    module.provider.id === id && module.tools.some(tool => tool.name === adGroupMapping(id).list)));
+  const writableAdGroupSources = adGroupSources.filter(id => {
+    const statusTool = adGroupMapping(id).statusTool;
+    if (!statusTool) return false;
+    const module = modules.find(entry => entry.provider.id === id);
+    return !module || module.tools.some(tool => tool.name === statusTool && tool.annotations.readOnly === false);
+  });
+  registry.register(adGroupTools(registry, adGroupSources, writableAdGroupSources));
+  const adSources = options.adProviders ?? AD_PROVIDERS.filter(id => modules.some(module =>
+    module.provider.id === id && module.tools.some(tool => tool.name === adMapping(id).list)));
+  const writableAdSources = adSources.filter(id => {
+    const statusTool = adMapping(id).statusTool;
+    if (!statusTool) return false;
+    const module = modules.find(entry => entry.provider.id === id);
+    return !module || module.tools.some(tool => tool.name === statusTool && tool.annotations.readOnly === false);
+  });
+  registry.register(adTools(registry, adSources, writableAdSources));
   return registry;
 }
 
