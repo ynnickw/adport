@@ -9,11 +9,13 @@ import { AmazonAdsProvider, reportRequest } from '../src/provider.js';
 import { amazonTools } from '../src/tools.js';
 import { amazonCredentialsFromData, createAmazonModule, parseAmazonRegions, resolveAmazonCredentials } from '../src/index.js';
 
-// Request/response shapes verified 2026-12 against the official documentation:
+// Request/response shapes verified 2026-12-22 against the official documentation:
 // https://advertising.amazon.com/API/docs/en-us/guides/account-management/authorization/authorization-grants (LwA hosts, token form, invalid_grant),
 // https://advertising.amazon.com/API/docs/en-us/guides/account-management/authorization/profiles (GET /v2/profiles, regional hosts),
 // https://advertising.amazon.com/API/docs/en-us/sponsored-products/3-0/openapi/prod (vendor media types, list/nextToken, 207 bodies),
 // https://advertising.amazon.com/API/docs/en-us/guides/reporting/v3/get-started (report create/poll/download),
+// https://advertising.amazon.com/API/docs/en-us/guides/reporting/v3/report-types/{search-term,targeting} (groupBy and columns),
+// https://advertising.amazon.com/API/docs/en-us/reference/concepts/limits (keyword and name limits),
 // and the official Postman collection https://github.com/amzn/ads-advanced-tools-docs/tree/main/postman. IDs and data are synthetic.
 
 const creds = { clientId: 'amzn1.application-oa2-client.test', clientSecret: 'client-secret', refreshToken: 'Atzr|refresh' };
@@ -27,6 +29,8 @@ const jpProfile = { profileId: 555555555, countryCode: 'JP', currencyCode: 'JPY'
 const campaign = { budget: { budget: 15, budgetType: 'DAILY' }, campaignId: '52978233888897', name: 'Spring launch', startDate: '2026-08-11', state: 'ENABLED', targetingType: 'MANUAL', dynamicBidding: { placementBidding: [], strategy: 'AUTO_FOR_SALES' } };
 const keyword = { adGroupId: '220795965021387', bid: 0.5, campaignId: campaign.campaignId, keywordId: '88150926783794', keywordText: 'soap bar', matchType: 'EXACT', state: 'ENABLED' };
 const keyword2 = { ...keyword, keywordId: '88150926783795', keywordText: 'bar soap', bid: undefined };
+const adGroup = { adGroupId: keyword.adGroupId, campaignId: campaign.campaignId, name: 'Soap', defaultBid: 0.4, state: 'ENABLED' };
+const target = { targetId: '7001', adGroupId: adGroup.adGroupId, campaignId: campaign.campaignId, state: 'ENABLED', expressionType: 'MANUAL', bid: 1, expression: [{ type: 'ASIN_SAME_AS', value: 'B0986YK83J' }], resolvedExpression: [{ type: 'ASIN_SAME_AS', value: 'B0986YK83J' }] };
 const S3 = 'https://offline-report-storage-us-east-1-prod.s3.amazonaws.com/report-1.json.gz?X-Amz-Signature=abc';
 const reportId = '06ba6494-8568-4066-949f-abb6a91c0b9c';
 
@@ -43,13 +47,16 @@ function fixture(routes: Route[], token: Reply = { body: { access_token: 'Atza|a
     const body = reply.raw ?? reply.text ?? (reply.body === undefined ? null : JSON.stringify(reply.body));
     return new Response(body, { status: reply.status ?? 200, headers: { 'content-type': 'application/json', ...reply.headers } });
   }) as unknown as typeof fetch;
-  return { client: new AmazonAdsClient({ ...creds, ...extra }, fetchImpl), calls, fetchImpl };
+  const sleeps: number[] = [];
+  return { client: new AmazonAdsClient({ ...creds, ...extra }, fetchImpl, async ms => { sleeps.push(ms); }), calls, fetchImpl, sleeps };
 }
 const profileRoutes: Route[] = [
   { method: 'GET', url: `${NA}/v2/profiles`, reply: { body: [usProfile, agencyProfile] } },
   { method: 'GET', url: `${EU}/v2/profiles`, reply: { text: deProfileText } },
   { method: 'GET', url: `${FE}/v2/profiles`, reply: { body: [jpProfile] } },
 ];
+const adGroupList: Route = { method: 'POST', url: `${NA}/sp/adGroups/list`, reply: { body: { adGroups: [adGroup] } } };
+const campaignListRoute: Route = { method: 'POST', url: `${NA}/sp/campaigns/list`, reply: { body: { campaigns: [campaign] } } };
 function sequence(...replies: Reply[]) { let index = 0; return () => replies[Math.min(index++, replies.length - 1)]!; }
 const noSleep = { sleep: async () => {}, reportWaitMs: 60_000 };
 const guard = { forcePausedCreation: true };
@@ -149,17 +156,86 @@ describe('profiles, scoping and listing', () => {
     const provider = new AmazonAdsProvider(client);
     await expect(provider.listAdGroups({ account_id: '999999999', campaign_id: '2', limit: 10 })).resolves.toMatchObject({ ad_groups: [{ adGroupId: '1', defaultBid: 1 }] });
     await expect(provider.listProductAds({ account_id: '999999999', ad_group_id: '1', limit: 10 })).resolves.toMatchObject({ product_ads: [{ asin: 'B0986YK83J' }] });
-    await expect(provider.listKeywords({ account_id: '999999999', campaign_id: '2', ad_group_id: '1', limit: 10 })).resolves.toMatchObject({ keywords: [{ keywordText: 'soap bar', bid: 0.5 }] });
+    await expect(provider.listTargeting({ account_id: '999999999', type: 'keywords', campaign_id: '2', ad_group_id: '1', limit: 10 })).resolves.toMatchObject({ items: [{ keywordText: 'soap bar', bid: 0.5 }] });
     expect(calls.find(call => call.url.endsWith('/sp/adGroups/list'))!.headers.get('Content-Type')).toBe('application/vnd.spAdGroup.v3+json');
     expect(calls.find(call => call.url.endsWith('/sp/productAds/list'))!.headers.get('Accept')).toBe('application/vnd.spProductAd.v3+json');
     const keywordCall = calls.find(call => call.url.endsWith('/sp/keywords/list'))!;
     expect(keywordCall.headers.get('Content-Type')).toBe('application/vnd.spKeyword.v3+json');
     expect(JSON.parse(keywordCall.body!)).toEqual({ campaignIdFilter: { include: ['2'] }, adGroupIdFilter: { include: ['1'] } });
-    await expect(provider.listKeywords({ account_id: '777777777', limit: 10 })).rejects.toThrow(/not a seller or vendor profile/);
+    await expect(provider.listTargeting({ account_id: '777777777', type: 'keywords', limit: 10 })).rejects.toThrow(/not a seller or vendor profile/);
+  });
+});
+
+describe('lists and backoff', () => {
+  it('lists targets and every kind of negative on its documented resource', async () => {
+    const negativeKeyword = { keywordId: '1', campaignId: '2', adGroupId: '3', keywordText: 'cheap', matchType: 'NEGATIVE_EXACT', state: 'ENABLED' };
+    const { adGroupId: _adGroupId, ...campaignNegative } = negativeKeyword;
+    const { bid: _bid, expressionType: _type, ...negativeTarget } = target;
+    const kinds = [
+      ['ad_group_negative_keywords', 'negativeKeywords', 'spNegativeKeyword', 'negativeKeywords', negativeKeyword],
+      ['campaign_negative_keywords', 'campaignNegativeKeywords', 'spCampaignNegativeKeyword', 'campaignNegativeKeywords', campaignNegative],
+      ['ad_group_negative_products', 'negativeTargets', 'spNegativeTargetingClause', 'negativeTargetingClauses', negativeTarget],
+      ['campaign_negative_products', 'campaignNegativeTargets', 'spCampaignNegativeTargetingClause', 'campaignNegativeTargetingClauses', negativeTarget],
+    ] as const;
+    const { client, calls } = fixture([...profileRoutes, { method: 'POST', url: `${NA}/sp/targets/list`, reply: { body: { targetingClauses: [target] } } },
+      ...kinds.map(([, path, , collection, row]): Route => ({ method: 'POST', url: `${NA}/sp/${path}/list`, reply: { body: { [collection]: [row] } } }))]);
+    const provider = new AmazonAdsProvider(client);
+    await expect(provider.listTargeting({ account_id: '999999999', type: 'targets', ad_group_id: '3', limit: 10 })).resolves.toMatchObject({ items: [{ targetId: '7001', bid: 1 }], truncated: false });
+    const targetCall = calls.at(-1)!;
+    expect(targetCall.headers.get('Content-Type')).toBe('application/vnd.spTargetingClause.v3+json');
+    expect(JSON.parse(targetCall.body!)).toEqual({ adGroupIdFilter: { include: ['3'] } });
+    for (const [type, path, media, , row] of kinds) {
+      await expect(provider.listTargeting({ account_id: '999999999', type, campaign_id: '2', limit: 10 })).resolves.toEqual({ account_id: '999999999', type, items: [row], truncated: false });
+      const call = calls.at(-1)!;
+      expect(call.url).toBe(`${NA}/sp/${path}/list`);
+      expect(call.headers.get('Accept')).toBe(`application/vnd.${media}.v3+json`);
+      expect(JSON.parse(call.body!)).toEqual({ campaignIdFilter: { include: ['2'] } });
+    }
+  });
+
+  it('accepts an empty account whose list response omits the collection, but not missing rows', async () => {
+    const { client } = fixture([...profileRoutes, { method: 'POST', url: `${NA}/sp/campaigns/list`, reply: sequence({ body: { totalResults: 0 } }, { body: { totalResults: 3 } }) }]);
+    const provider = new AmazonAdsProvider(client);
+    await expect(provider.listCampaigns({ account_id: '999999999', limit: 10 })).resolves.toMatchObject({ campaigns: [], truncated: false });
+    await expect(provider.listCampaigns({ account_id: '999999999', limit: 10 })).rejects.toThrow(/3 results reported but none returned/);
+  });
+
+  // https://advertising.amazon.com/API/docs/en-us/reference/concepts/rate-limiting: honour Retry-After, back off on 429 and 5xx.
+  it('retries throttled reads within bounds and never waits for a long Retry-After', async () => {
+    const throttled = { status: 429, headers: { 'retry-after': '2' }, body: { code: 'THROTTLED', message: 'Too many requests' } };
+    const first = fixture([...profileRoutes, { ...campaignListRoute, reply: sequence(throttled, { status: 503 }, { body: { campaigns: [campaign] } }) }]);
+    await expect(new AmazonAdsProvider(first.client).listCampaigns({ account_id: '999999999', limit: 10 })).resolves.toMatchObject({ campaigns: [{ campaignId: campaign.campaignId }] });
+    expect(first.sleeps[0]).toBe(2000);
+    expect(first.sleeps[1]).toBeGreaterThanOrEqual(2000);
+    const always = fixture([...profileRoutes, { ...campaignListRoute, reply: throttled }]);
+    await expect(new AmazonAdsProvider(always.client).listCampaigns({ account_id: '999999999', limit: 10 })).rejects.toMatchObject({ details: { http_status: 429, retry_after_seconds: 2 } });
+    expect(always.calls.filter(call => call.url.endsWith('/list'))).toHaveLength(3);
+    const long = fixture([...profileRoutes, { ...campaignListRoute, reply: { ...throttled, headers: { 'retry-after': '600' } } }]);
+    await expect(new AmazonAdsProvider(long.client).listCampaigns({ account_id: '999999999', limit: 10 })).rejects.toThrow(/retry after 600 s/);
+    expect(long.sleeps).toEqual([]);
   });
 });
 
 describe('reporting v3', () => {
+  it('requests search-term and targeting reports with their documented grouping and keeps the costliest rows', async () => {
+    const targeting = ['campaignId', 'campaignName', 'adGroupId', 'adGroupName', 'keywordId', 'keyword', 'keywordType', 'matchType', 'targeting', 'keywordBid', 'adKeywordStatus'];
+    const metrics = ['impressions', 'clicks', 'cost', 'purchases7d', 'sales7d', 'campaignBudgetCurrencyCode', 'startDate', 'endDate'];
+    expect(reportRequest('targeting', { start: '2026-11-01', end: '2026-11-07' }, 'SUMMARY', '7d').configuration).toEqual({
+      adProduct: 'SPONSORED_PRODUCTS', groupBy: ['targeting'], reportTypeId: 'spTargeting', timeUnit: 'SUMMARY', format: 'GZIP_JSON', columns: [...targeting, ...metrics] });
+    const row = (searchTerm: string, cost: number) => ({ searchTerm, campaignId: 1, campaignName: 'A', adGroupId: 2, adGroupName: 'B', keywordId: 88150926783794, keyword: 'soap bar', keywordType: 'EXACT', matchType: 'EXACT', targeting: 'soap bar', keywordBid: 0.5, adKeywordStatus: 'ENABLED',
+      impressions: 100, clicks: 4, cost, purchases7d: 0, sales7d: 0, campaignBudgetCurrencyCode: 'USD', startDate: '2026-11-01', endDate: '2026-11-07' });
+    const { client, calls } = fixture([...profileRoutes,
+      { method: 'POST', url: `${NA}/reporting/reports`, reply: { body: status('COMPLETED', { url: S3, configuration: { reportTypeId: 'spSearchTerm', timeUnit: 'SUMMARY', groupBy: ['searchTerm'] } }) } },
+      { method: 'GET', url: S3, reply: { raw: gz(JSON.stringify([row('cheap soap', 1), row('free soap', 9)])) } },
+    ]);
+    const result = await new AmazonAdsProvider(client, noSleep).nativeReport({ account_id: '999999999', report_type: 'search_terms', start_date: '2026-11-01', end_date: '2026-11-07', time_unit: 'SUMMARY', attribution_window: '7d', limit: 1 });
+    expect(JSON.parse(calls.find(call => call.url.endsWith('/reporting/reports'))!.body!).configuration).toEqual({
+      adProduct: 'SPONSORED_PRODUCTS', groupBy: ['searchTerm'], reportTypeId: 'spSearchTerm', timeUnit: 'SUMMARY', format: 'GZIP_JSON', columns: ['searchTerm', ...targeting, ...metrics] });
+    expect(result).toMatchObject({ report_type: 'search_terms', truncated: true, total_rows: 2,
+      rows: [{ search_term: 'free soap', keyword_id: '88150926783794', keyword: 'soap bar', match_type: 'EXACT', bid: 0.5, keyword_status: 'ENABLED', cost: 9, purchases: 0 }] });
+    expect(result.rows).toHaveLength(1);
+  });
+
   const reportRows = `[{"campaignId":158410630682987,"campaignName":"Spring launch","campaignStatus":"ENABLED","campaignBudgetCurrencyCode":"EUR","impressions":2216,"clicks":13,"cost":14.5,"purchases7d":2,"sales7d":59.98,"startDate":"2026-11-01","endDate":"2026-11-07"},
     {"campaignId":72320882861500,"campaignName":"No clicks","campaignStatus":"PAUSED","campaignBudgetCurrencyCode":"EUR","impressions":10,"clicks":0,"cost":0,"purchases7d":0,"sales7d":null,"startDate":"2026-11-01","endDate":"2026-11-07"}]`;
 
@@ -259,12 +335,12 @@ describe('guarded writes', () => {
   const campaignList = { method: 'POST', url: `${NA}/sp/campaigns/list`, reply: { body: { campaigns: [campaign] } } };
   async function runtime(routes: Route[], policy = DEFAULT_POLICY) {
     const dir = await mkdtemp(path.join(tmpdir(), 'adport-amazon-test-')); testDirs.push(dir);
-    const { client, calls } = fixture([...profileRoutes, ...routes]);
+    const { client, calls, sleeps } = fixture([...profileRoutes, ...routes]);
     const provider = new AmazonAdsProvider(client);
     const audit = new AuditLog(path.join(dir, 'audit'));
     const engine = new PolicyEngine(policy, new PendingStore(path.join(dir, 'pending')), audit);
     const rt = await createContext({ engine, providerModules: [{ provider, tools: amazonTools(provider) }] });
-    return { rt, calls, audit, provider };
+    return { rt, calls, audit, provider, sleeps };
   }
 
   it('previews a pause without mutating, then applies exactly the approved PUT through the shared tool', async () => {
@@ -310,29 +386,30 @@ describe('guarded writes', () => {
   it('applies keyword bids and surfaces a partial 207 failure per keyword', async () => {
     const { rt, calls, audit } = await runtime([
       { method: 'POST', url: `${NA}/sp/keywords/list`, reply: { body: { keywords: [keyword, keyword2] } } },
+      adGroupList,
       { method: 'PUT', url: `${NA}/sp/keywords`, reply: { status: 207, body: { keywords: {
         success: [{ index: 0, keyword: { ...keyword, bid: 0.55 }, keywordId: keyword.keywordId }],
         error: [{ index: 1, errors: [{ errorType: 'rangeError', errorValue: { rangeError: { reason: 'TOO_LOW', message: 'Bid is below the marketplace minimum' } } }] }],
       } } } },
     ]);
-    const args = { account_id: '999999999', keywords: [{ keyword_id: keyword.keywordId, bid: 0.55 }, { keyword_id: keyword2.keywordId, bid: 0.01 }] };
-    const preview = await rt.registry.call('amazon_set_keyword_bids', args, rt.ctx) as { pending_operation_id: string; preview: { budgetDeltas: unknown[]; fieldChanges: unknown[] } };
+    const args = { account_id: '999999999', type: 'keywords', bids: [{ id: keyword.keywordId, bid: 0.55 }, { id: keyword2.keywordId, bid: 0.42 }] };
+    const preview = await rt.registry.call('amazon_set_targeting_bids', args, rt.ctx) as { pending_operation_id: string; preview: { budgetDeltas: unknown[]; fieldChanges: unknown[] } };
     expect(preview.preview.budgetDeltas).toEqual([
       { target: `keyword ${keyword.keywordId} bid`, currency: 'USD', fromMicros: 500_000, toMicros: 550_000 },
-      { target: `keyword ${keyword2.keywordId} bid`, currency: 'USD', toMicros: 10_000 },
+      { target: `keyword ${keyword2.keywordId} bid`, currency: 'USD', fromMicros: 400_000, toMicros: 420_000 },
     ]);
     expect(preview.preview.fieldChanges).toEqual([
       { field: 'bid "soap bar" (EXACT)', before: '0.5 USD', after: '0.55 USD' },
-      { field: 'bid "bar soap" (EXACT)', before: 'ad group default', after: '0.01 USD' },
+      { field: 'bid "bar soap" (EXACT)', before: '0.4 USD (ad group default)', after: '0.42 USD' },
     ]);
     expect(JSON.parse(calls.find(call => call.url.endsWith('/sp/keywords/list'))!.body!)).toEqual({ keywordIdFilter: { include: [keyword.keywordId, keyword2.keywordId] } });
-    const applied = await rt.registry.call('amazon_set_keyword_bids', { ...args, pending_operation_id: preview.pending_operation_id }, rt.ctx) as { result: { resourceIds: string[]; warnings: string[]; details: unknown } };
+    const applied = await rt.registry.call('amazon_set_targeting_bids', { ...args, pending_operation_id: preview.pending_operation_id }, rt.ctx) as { result: { resourceIds: string[]; warnings: string[]; details: unknown } };
     expect(applied.result.resourceIds).toEqual([keyword.keywordId]);
     expect(applied.result.warnings).toEqual(['1 of 2 keyword bid updates were rejected by Amazon (TOO_LOW); the others were applied.']);
     expect(applied.result.details).toEqual({ failed: [{ index: 1, id: keyword2.keywordId, reasons: ['TOO_LOW'], messages: ['Bid is below the marketplace minimum'] }] });
     const put = calls.find(call => call.method === 'PUT')!;
     expect(put.headers.get('Content-Type')).toBe('application/vnd.spKeyword.v3+json');
-    expect(JSON.parse(put.body!)).toEqual({ keywords: [{ keywordId: keyword.keywordId, bid: 0.55 }, { keywordId: keyword2.keywordId, bid: 0.01 }] });
+    expect(JSON.parse(put.body!)).toEqual({ keywords: [{ keywordId: keyword.keywordId, bid: 0.55 }, { keywordId: keyword2.keywordId, bid: 0.42 }] });
     expect((await audit.read()).find(entry => entry.event === 'applied')).toMatchObject({ details: { warnings: [expect.stringContaining('1 of 2')] } });
   });
 
@@ -345,7 +422,154 @@ describe('guarded writes', () => {
     await expect(provider.applyWrite(op, guard)).rejects.toMatchObject({ code: 'PROVIDER_ERROR', message: expect.stringContaining('INVALID_STATE_TRANSITION'), details: { resource_ids: [campaign.campaignId] } });
     await expect(provider.previewWrite(op, guard)).rejects.toThrow(/ARCHIVED cannot be changed/);
     expect(calls.filter(call => call.method === 'PUT')).toHaveLength(1);
-    await expect(provider.previewWrite({ ...op, tool: 'amazon_create_campaign', kind: 'create' }, guard)).rejects.toThrow(/unsupported write/);
+    await expect(provider.previewWrite({ ...op, tool: 'amazon_delete_campaign', kind: 'remove' }, guard)).rejects.toThrow(/unsupported write/);
+    await expect(provider.previewWrite({ ...op, kind: 'create' }, guard)).rejects.toThrow(/unsupported write/);
+  });
+
+  const created = (collection: string, idKey: string, ...ids: string[]): Reply => ({ status: 207, body: { [collection]: { error: [], success: ids.map((id, index) => ({ index, [idKey]: id })) } } });
+  async function apply(rt: Awaited<ReturnType<typeof runtime>>['rt'], tool: string, args: Record<string, unknown>) {
+    const input = { account_id: '999999999', ...args };
+    const preview = await rt.registry.call(tool, input, rt.ctx) as { pending_operation_id: string; preview: { summary: string; coercions: string[]; budgetDeltas: unknown[]; changes: string[]; notes: string[] } };
+    const applied = await rt.registry.call(tool, { ...input, pending_operation_id: preview.pending_operation_id }, rt.ctx) as { result: { resourceIds: string[] } };
+    return { preview: preview.preview, result: applied.result };
+  }
+  const mutations = (calls: Array<{ url: string; method: string; headers: Headers; body?: string }>) => calls
+    .filter(call => call.url.includes('/sp/') && !call.url.endsWith('/list'))
+    .map(call => ({ method: call.method, path: new URL(call.url).pathname, media: call.headers.get('Content-Type'), accept: call.headers.get('Accept'), scope: call.headers.get('Amazon-Advertising-API-Scope'), prefer: call.headers.get('Prefer'), body: JSON.parse(call.body!) }));
+  const wire = (method: string, path: string, entity: string, body: unknown) => ({ method, path, media: `application/vnd.${entity}.v3+json`, accept: `application/vnd.${entity}.v3+json`, scope: '999999999', prefer: 'return=representation', body });
+
+  it('creates a campaign, ad group and product ad paused, even when live creation is requested', async () => {
+    const { rt, calls } = await runtime([campaignListRoute, adGroupList,
+      { method: 'POST', url: `${NA}/sp/campaigns`, reply: created('campaigns', 'campaignId', '11') },
+      { method: 'POST', url: `${NA}/sp/adGroups`, reply: created('adGroups', 'adGroupId', '12') },
+      { method: 'POST', url: `${NA}/sp/productAds`, reply: created('productAds', 'adId', '13') },
+    ]);
+    const campaignResult = await apply(rt, 'amazon_create_campaign', { name: 'Autumn', targeting_type: 'MANUAL', daily_budget: 20, start_date: '2027-01-05', status: 'ENABLED' });
+    expect(campaignResult.preview.coercions).toEqual(['status coerced to PAUSED by policy (paused_creation)']);
+    expect(campaignResult.preview.budgetDeltas).toEqual([{ target: 'new campaign "Autumn" daily budget', currency: 'USD', toMicros: 20_000_000 }]);
+    expect(campaignResult.result.resourceIds).toEqual(['11']);
+    const group = await apply(rt, 'amazon_create_ad_group', { campaign_id: campaign.campaignId, name: 'Bars', default_bid: 0.75 });
+    expect(group.preview.budgetDeltas).toEqual([{ target: 'new ad group "Bars" default bid', currency: 'USD', toMicros: 750_000 }]);
+    await apply(rt, 'amazon_create_ad', { ad_group_id: adGroup.adGroupId, sku: 'a140aafa-1a23', status: 'ENABLED' });
+    expect(mutations(calls)).toEqual([
+      wire('POST', '/sp/campaigns', 'spCampaign', { campaigns: [{ name: 'Autumn', targetingType: 'MANUAL', budget: { budget: 20, budgetType: 'DAILY' }, dynamicBidding: { strategy: 'LEGACY_FOR_SALES' }, startDate: '2027-01-05', state: 'PAUSED' }] }),
+      wire('POST', '/sp/adGroups', 'spAdGroup', { adGroups: [{ campaignId: campaign.campaignId, name: 'Bars', defaultBid: 0.75, state: 'PAUSED' }] }),
+      wire('POST', '/sp/productAds', 'spProductAd', { productAds: [{ campaignId: campaign.campaignId, adGroupId: adGroup.adGroupId, sku: 'a140aafa-1a23', state: 'PAUSED' }] }),
+    ]);
+    await expect(rt.registry.call('amazon_create_ad', { account_id: '999999999', ad_group_id: adGroup.adGroupId, asin: 'B0986YK83J' }, rt.ctx)).rejects.toThrow(/by SKU; provide sku/);
+  });
+
+  it('adds paused keywords and targets with bids in the wire format and reports inherited bids to policy', async () => {
+    const { rt, calls } = await runtime([campaignListRoute, adGroupList,
+      { method: 'POST', url: `${NA}/sp/keywords`, reply: created('keywords', 'keywordId', '21', '22') },
+      { method: 'POST', url: `${NA}/sp/targets`, reply: created('targetingClauses', 'targetId', '31') },
+    ]);
+    const keywords = await apply(rt, 'amazon_add_keywords', { ad_group_id: adGroup.adGroupId, keywords: [{ text: 'olive soap', match_type: 'PHRASE', bid: 0.6 }, { text: 'soap', match_type: 'BROAD' }] });
+    expect(keywords.preview.budgetDeltas).toEqual([
+      { target: 'new keyword "olive soap" (PHRASE) bid', currency: 'USD', toMicros: 600_000 }, { target: 'new keyword "soap" (BROAD) bid', currency: 'USD', toMicros: 400_000 }]);
+    expect(keywords.preview.notes.slice(0, 2)).toEqual(['Ad group: "Soap" (ENABLED)', 'Campaign: "Spring launch" (ENABLED)']);
+    const expression = [{ type: 'ASIN_CATEGORY_SAME_AS', value: '11060451' }, { type: 'ASIN_PRICE_LESS_THAN', value: '20' }];
+    await apply(rt, 'amazon_add_targets', { ad_group_id: adGroup.adGroupId, targets: [{ expression, bid: 0.9 }] });
+    const parent = { campaignId: campaign.campaignId, adGroupId: adGroup.adGroupId };
+    expect(mutations(calls)).toEqual([
+      wire('POST', '/sp/keywords', 'spKeyword', { keywords: [{ ...parent, keywordText: 'olive soap', matchType: 'PHRASE', bid: 0.6, state: 'PAUSED' }, { ...parent, keywordText: 'soap', matchType: 'BROAD', state: 'PAUSED' }] }),
+      wire('POST', '/sp/targets', 'spTargetingClause', { targetingClauses: [{ ...parent, expressionType: 'MANUAL', expression, bid: 0.9, state: 'PAUSED' }] }),
+    ]);
+  });
+
+  it('adds negatives enabled at either level and archives them through the delete endpoints', async () => {
+    const existing = { keywordId: '41', campaignId: campaign.campaignId, keywordText: 'free soap', matchType: 'NEGATIVE_EXACT', state: 'ENABLED' };
+    const { rt, calls } = await runtime([campaignListRoute, adGroupList,
+      { method: 'POST', url: `${NA}/sp/campaignNegativeKeywords`, reply: created('campaignNegativeKeywords', 'campaignNegativeKeywordId', '41') },
+      { method: 'POST', url: `${NA}/sp/negativeKeywords`, reply: created('negativeKeywords', 'negativeKeywordId', '42') },
+      { method: 'POST', url: `${NA}/sp/negativeTargets`, reply: created('negativeTargetingClauses', 'targetId', '43') },
+      { method: 'POST', url: `${NA}/sp/campaignNegativeTargets`, reply: created('campaignNegativeTargetingClauses', 'campaignNegativeTargetingClauseId', '44') },
+      { method: 'POST', url: `${NA}/sp/campaignNegativeKeywords/list`, reply: { body: { campaignNegativeKeywords: [existing] } } },
+      { method: 'POST', url: `${NA}/sp/campaignNegativeKeywords/delete`, reply: created('campaignNegativeKeywords', 'campaignNegativeKeywordId', '41') },
+    ]);
+    const { campaignId } = campaign, { adGroupId } = adGroup;
+    const added = await apply(rt, 'amazon_add_negatives', { campaign_id: campaignId, keywords: [{ text: 'free soap', match_type: 'EXACT' }] });
+    expect(added.result.resourceIds).toEqual(['41']);
+    await apply(rt, 'amazon_add_negatives', { ad_group_id: adGroupId, keywords: [{ text: 'cheap', match_type: 'PHRASE' }] });
+    await apply(rt, 'amazon_add_negatives', { ad_group_id: adGroupId, products: [{ type: 'ASIN_SAME_AS', value: 'B0986YK83J' }] });
+    await apply(rt, 'amazon_add_negatives', { campaign_id: campaignId, products: [{ type: 'ASIN_BRAND_SAME_AS', value: '12345' }] });
+    const removed = await apply(rt, 'amazon_remove_negatives', { type: 'campaign_negative_keywords', ids: ['41'] });
+    expect(removed.preview.changes).toEqual(['- negative 41 "free soap" (NEGATIVE_EXACT)']);
+    expect(JSON.parse(calls.find(call => call.url.endsWith('/campaignNegativeKeywords/list'))!.body!)).toEqual({ campaignNegativeKeywordIdFilter: { include: ['41'] } });
+    expect(mutations(calls)).toEqual([
+      wire('POST', '/sp/campaignNegativeKeywords', 'spCampaignNegativeKeyword', { campaignNegativeKeywords: [{ campaignId, keywordText: 'free soap', matchType: 'NEGATIVE_EXACT', state: 'ENABLED' }] }),
+      wire('POST', '/sp/negativeKeywords', 'spNegativeKeyword', { negativeKeywords: [{ campaignId, adGroupId, keywordText: 'cheap', matchType: 'NEGATIVE_PHRASE', state: 'ENABLED' }] }),
+      wire('POST', '/sp/negativeTargets', 'spNegativeTargetingClause', { negativeTargetingClauses: [{ campaignId, adGroupId, expression: [{ type: 'ASIN_SAME_AS', value: 'B0986YK83J' }], state: 'ENABLED' }] }),
+      wire('POST', '/sp/campaignNegativeTargets', 'spCampaignNegativeTargetingClause', { campaignNegativeTargetingClauses: [{ campaignId, expression: [{ type: 'ASIN_BRAND_SAME_AS', value: '12345' }], state: 'ENABLED' }] }),
+      wire('POST', '/sp/campaignNegativeKeywords/delete', 'spCampaignNegativeKeyword', { campaignNegativeKeywordIdFilter: { include: ['41'] } }),
+    ]);
+  });
+
+  it('changes ad group, ad, keyword and target states and bids by ID', async () => {
+    const ad = { adId: '3', adGroupId: adGroup.adGroupId, campaignId: campaign.campaignId, sku: 'S1', state: 'PAUSED' };
+    const { rt, calls } = await runtime([campaignListRoute, adGroupList,
+      { method: 'POST', url: `${NA}/sp/productAds/list`, reply: { body: { productAds: [ad] } } },
+      { method: 'POST', url: `${NA}/sp/keywords/list`, reply: { body: { keywords: [keyword] } } },
+      { method: 'POST', url: `${NA}/sp/targets/list`, reply: { body: { targetingClauses: [target] } } },
+      { method: 'PUT', url: `${NA}/sp/adGroups`, reply: created('adGroups', 'adGroupId', adGroup.adGroupId) },
+      { method: 'PUT', url: `${NA}/sp/productAds`, reply: created('productAds', 'adId', '3') },
+      { method: 'PUT', url: `${NA}/sp/keywords`, reply: created('keywords', 'keywordId', keyword.keywordId) },
+      { method: 'PUT', url: `${NA}/sp/targets`, reply: created('targetingClauses', 'targetId', '7001') },
+    ]);
+    await apply(rt, 'amazon_set_ad_group_status', { ad_group_id: adGroup.adGroupId, status: 'PAUSED' });
+    await apply(rt, 'amazon_set_ad_status', { ad_id: '3', status: 'ENABLED' });
+    await apply(rt, 'amazon_set_targeting_status', { type: 'keywords', ids: [keyword.keywordId], status: 'PAUSED' });
+    await apply(rt, 'amazon_set_targeting_status', { type: 'targets', ids: ['7001'], status: 'PAUSED' });
+    const group = await apply(rt, 'amazon_set_ad_group_bid', { ad_group_id: adGroup.adGroupId, default_bid: 0.45 });
+    expect(group.preview.budgetDeltas).toEqual([{ target: `ad group ${adGroup.adGroupId} default bid`, currency: 'USD', fromMicros: 400_000, toMicros: 450_000 }]);
+    const bids = await apply(rt, 'amazon_set_targeting_bids', { type: 'targets', bids: [{ id: '7001', bid: 1.2 }] });
+    expect(bids.preview.changes).toEqual([`~ target 7001 ASIN_SAME_AS=B0986YK83J in ad group ${adGroup.adGroupId} bid: 1 USD → 1.2 USD`]);
+    expect(mutations(calls)).toEqual([
+      wire('PUT', '/sp/adGroups', 'spAdGroup', { adGroups: [{ adGroupId: adGroup.adGroupId, state: 'PAUSED' }] }),
+      wire('PUT', '/sp/productAds', 'spProductAd', { productAds: [{ adId: '3', state: 'ENABLED' }] }),
+      wire('PUT', '/sp/keywords', 'spKeyword', { keywords: [{ keywordId: keyword.keywordId, state: 'PAUSED' }] }),
+      wire('PUT', '/sp/targets', 'spTargetingClause', { targetingClauses: [{ targetId: '7001', state: 'PAUSED' }] }),
+      wire('PUT', '/sp/adGroups', 'spAdGroup', { adGroups: [{ adGroupId: adGroup.adGroupId, defaultBid: 0.45 }] }),
+      wire('PUT', '/sp/targets', 'spTargetingClause', { targetingClauses: [{ targetId: '7001', bid: 1.2 }] }),
+    ]);
+  });
+
+  it('applies caps to creations and to bids inherited from the ad group, and protects accounts for every write tool', async () => {
+    const { rt, calls, provider, audit } = await runtime([campaignListRoute, adGroupList,
+      { method: 'POST', url: `${NA}/sp/keywords/list`, reply: { body: { keywords: [keyword2] } } },
+    ], { ...DEFAULT_POLICY, max_daily_budget_micros: 50_000_000 });
+    await expect(rt.registry.call('amazon_create_campaign', { account_id: '999999999', name: 'Big', targeting_type: 'AUTO', daily_budget: 51 }, rt.ctx)).rejects.toMatchObject({ code: 'POLICY_VIOLATION' });
+    // keyword2 has no own bid and inherits 0.40 USD: 4 USD is a tenfold increase, not a first bid.
+    await expect(rt.registry.call('amazon_set_targeting_bids', { account_id: '999999999', type: 'keywords', bids: [{ id: keyword2.keywordId, bid: 4 }] }, rt.ctx)).rejects.toThrow('budget-delta cap');
+    const engine = new PolicyEngine({ ...DEFAULT_POLICY, protected_accounts: ['999999999'] }, new PendingStore(path.join(testDirs.at(-1)!, 'protected')), audit);
+    const writes = amazonTools(provider).filter(tool => !tool.annotations?.readOnly);
+    expect(writes).toHaveLength(14);
+    const kind = (name: string) => /_(create|add)_/.test(name) ? 'create' as const : name.includes('_remove_') ? 'remove' as const : 'update' as const;
+    for (const { name } of writes) await expect(engine.validate(provider, { provider: 'amazon', accountId: '999999999', tool: name, kind: kind(name), payload: {} })).rejects.toThrow('protected');
+    expect(mutations(calls)).toEqual([]);
+  });
+
+  it('never repeats a mutation and says when its outcome is unknown', async () => {
+    const op = { provider: 'amazon', accountId: '999999999', tool: 'amazon_create_campaign', kind: 'create' as const, payload: { name: 'Autumn', targeting_type: 'AUTO', daily_budget: 20 } };
+    const { provider, calls, sleeps } = await runtime([{ method: 'POST', url: `${NA}/sp/campaigns`, reply: sequence({ status: 503 }, { status: 429, headers: { 'retry-after': '1' } }, { status: 207, body: { campaigns: { success: [{ index: 0, campaignId: '9', campaign: { ...campaign, campaignId: '9', state: 'ENABLED' } }] } } }, { status: 207, body: { campaigns: { success: [] } } }) }]);
+    await expect(provider.applyWrite(op, guard)).rejects.toThrow(/HTTP 503.*may have been applied/);
+    await expect(provider.applyWrite(op, guard)).rejects.toThrow(/HTTP 429.*retry after 1 s/);
+    await expect(provider.applyWrite(op, guard)).rejects.toMatchObject({ message: expect.stringContaining('receipt mismatch'), details: { resource_ids: ['9'] } });
+    await expect(provider.applyWrite(op, guard)).rejects.toThrow(/omitted 1 item.*may have been applied/);
+    expect(mutations(calls)).toHaveLength(4);
+    expect(sleeps).toEqual([]);
+  });
+
+  it('refuses writes Amazon cannot accept before sending anything', async () => {
+    const { rt, calls } = await runtime([adGroupList, { ...campaignListRoute, reply: { body: { campaigns: [{ ...campaign, targetingType: 'AUTO', marketplaceBudgetAllocation: 'AUTO' }] } } }]);
+    const call = (tool: string, args: Record<string, unknown>) => rt.registry.call(tool, { account_id: '999999999', ...args }, rt.ctx);
+    await expect(call('amazon_set_budget', { campaign_id: campaign.campaignId, daily_budget: 16 })).rejects.toThrow(/global campaign that allocates its budget/);
+    await expect(call('amazon_add_keywords', { ad_group_id: adGroup.adGroupId, keywords: [{ text: 'soap', match_type: 'EXACT' }] })).rejects.toThrow(/automatic targeting/);
+    const issues = (tool: string, args: Record<string, unknown>) => call(tool, args).then(() => '', error => JSON.stringify(error.details));
+    expect(await issues('amazon_add_negatives', { campaign_id: campaign.campaignId, keywords: [{ text: 'a b c d e', match_type: 'PHRASE' }] })).toMatch(/4 words/);
+    expect(await issues('amazon_add_negatives', { keywords: [{ text: 'a', match_type: 'PHRASE' }] })).toMatch(/exactly one of campaign_id or ad_group_id/);
+    expect(await issues('amazon_add_negatives', { campaign_id: campaign.campaignId, products: [{ type: 'ASIN_SAME_AS', value: 'nope' }] })).toMatch(/10-character ASIN/);
+    expect(mutations(calls)).toEqual([]);
   });
 
   it('declares the pause action used by the recommendation harness', () => {
@@ -362,7 +586,11 @@ describe('credentials', () => {
     expect(await createAmazonModule(store)).toBeUndefined();
     await store.set({ provider: 'amazon', source: 'byo', data: { client_id: 'id', client_secret: 'secret', refresh_token: 'Atzr|r', token_region: 'eu', regions: 'eu,fe' } });
     const module = await createAmazonModule(store);
-    expect(module?.tools.map(tool => tool.name)).toEqual(['amazon_list_campaigns', 'amazon_ad_groups', 'amazon_ads', 'amazon_keywords', 'amazon_report', 'amazon_set_campaign_status', 'amazon_set_budget', 'amazon_set_keyword_bids']);
+    expect(module?.tools.map(tool => tool.name)).toEqual([
+      'amazon_list_campaigns', 'amazon_ad_groups', 'amazon_ads', 'amazon_targeting', 'amazon_report',
+      'amazon_set_campaign_status', 'amazon_set_ad_group_status', 'amazon_set_ad_status', 'amazon_set_targeting_status', 'amazon_set_budget', 'amazon_set_ad_group_bid', 'amazon_set_targeting_bids',
+      'amazon_create_campaign', 'amazon_create_ad_group', 'amazon_create_ad', 'amazon_add_keywords', 'amazon_add_targets', 'amazon_add_negatives', 'amazon_remove_negatives',
+    ]);
     const credentials = await resolveAmazonCredentials(store);
     expect(credentials).toMatchObject({ tokenRegion: 'eu', regions: ['eu', 'fe'] });
     await credentials!.onRefreshToken!('Atzr|rotated');

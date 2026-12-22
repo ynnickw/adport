@@ -4,7 +4,12 @@ import { oauthAdapter, oauthAvailability, oauthRedirectUri } from '@/lib/connect
 import { cloudProviderApp } from '@/lib/connections/provider-oauth-extra';
 import { createTenantRuntime } from '@/lib/runtime/runtime';
 import { describeProviderError } from '@/lib/connections/provider-errors';
+import { platformOptions } from '@/app/dashboard/connections/connection-view';
+import { GET as startOAuth } from '@/app/api/oauth/[provider]/start/route';
 import { resetEnvForTests } from '@/lib/env';
+
+const { createOAuthTransaction } = vi.hoisted(() => ({ createOAuthTransaction: vi.fn() }));
+vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: async () => ({ organizationId: '11111111-1111-4111-8111-111111111111', userId: 'user', role: 'owner', scopes: [] }) }));
 
 // Login with Amazon wire format verified 2026-12 against
 // https://advertising.amazon.com/API/docs/en-us/guides/account-management/authorization/authorization-grants.
@@ -17,7 +22,7 @@ vi.mock('@/lib/repository', () => {
     loadProviderCredentials: async () => ({ amazon: { connectionId: 'amazon-connection', refreshToken: 'Atzr|tenant' } }),
     PostgresAuditStore: class {}, PostgresPendingStore: class {}, PostgresFindingsStore: class {},
   };
-  return { ...repository, loadProviderRuntimeState: async () => ({
+  return { ...repository, createOAuthTransaction, loadProviderRuntimeState: async () => ({
     credentials: await repository.loadProviderCredentials(),
     enabledAccountIds: await repository.loadEnabledAccountIds(),
     inventory: await repository.listOrganizationAdAccounts(),
@@ -82,6 +87,18 @@ describe('Amazon Ads hosted OAuth', () => {
   });
 });
 
+describe('Amazon Ads before approval', () => {
+  it('is hidden from connections and refuses a direct authorization link while unconfigured', async () => {
+    for (const [id, secret, enabled] of [[undefined, undefined, 'true'], ['client', undefined, 'true'], ['client', 'app-secret', 'false']] as const) {
+      vi.stubEnv('AMAZON_ADS_CLIENT_ID', id); vi.stubEnv('AMAZON_ADS_CLIENT_SECRET', secret); vi.stubEnv('AMAZON_ADS_OAUTH_ENABLED', enabled); resetEnvForTests();
+      expect(platformOptions('11111111-1111-4111-8111-111111111111', 'advertising').find(option => option.id === 'amazon')).toEqual({ id: 'amazon', available: false });
+      const response = await startOAuth(new Request('https://app.adport.test/api/oauth/amazon/start') as never, { params: Promise.resolve({ provider: 'amazon' }) });
+      expect(createOAuthTransaction).not.toHaveBeenCalled();
+      expect(response.status).toBe(503);
+    }
+  });
+});
+
 describe('Amazon Ads tenant runtime', () => {
   it('registers the guarded Amazon module under active-account controls with the server-held app identity', async () => {
     const profile = { profileId: 999999999, countryCode: 'US', currencyCode: 'USD', timezone: 'America/Los_Angeles', accountInfo: { marketplaceStringId: 'ATVPDKIKX0DER', id: 'A3SELLER', type: 'seller', name: 'Acme US' } };
@@ -100,10 +117,10 @@ describe('Amazon Ads tenant runtime', () => {
     const refresh = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/auth/o2/token')) as unknown as [string, RequestInit];
     expect(new URLSearchParams(String(refresh[1].body)).get('client_secret')).toBe('amazon-app-secret');
     const names = runtime.registry.list().filter(tool => tool.namespace === 'amazon').map(tool => tool.name);
-    expect(names).toEqual(expect.arrayContaining(['amazon_list_campaigns', 'amazon_report', 'amazon_set_campaign_status', 'amazon_set_budget', 'amazon_set_keyword_bids']));
+    expect(names).toEqual(expect.arrayContaining(['amazon_list_campaigns', 'amazon_report', 'amazon_set_campaign_status', 'amazon_set_budget', 'amazon_set_targeting_bids']));
     const operation = { provider: 'amazon', accountId: '123', tool: 'amazon_set_budget', kind: 'update' as const, payload: {} };
     await expect(provider.previewWrite(operation, { forcePausedCreation: true })).rejects.toMatchObject({ code: 'POLICY_VIOLATION' });
-    expect(() => runtime.ctx.authorizeToolCall!(runtime.registry.get('amazon_keywords'), { account_id: '123' })).toThrow(/not active/);
+    expect(() => runtime.ctx.authorizeToolCall!(runtime.registry.get('amazon_targeting'), { account_id: '123' })).toThrow(/not active/);
   });
 
   it('keeps Amazon behind the provider test allowlist', async () => {

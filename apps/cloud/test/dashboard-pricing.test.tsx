@@ -6,6 +6,12 @@ import { BillingForm } from '@/app/dashboard/billing/billing-form';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
+it('does not sell a platform that cannot be connected yet', () => {
+  const { container } = render(<DashboardPricing currentPlanId="premium" initialInterval="monthly" billingLinks={{ monthly: '/m', annual: '/a' }} canManageBilling actions={{ monthly: {}, annual: {} }} notes={{ monthly: {}, annual: {} }} />);
+  expect(container.textContent).toContain('eBay Ads');
+  expect(container.textContent).not.toContain('Amazon Ads');
+});
+
 it('switches prices and the matching plan action in place, preserving the upgrade URL context', async () => {
   window.history.replaceState(null, '', '/dashboard/billing');
   const replace = vi.spyOn(window.history, 'replaceState');

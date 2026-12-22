@@ -5,16 +5,17 @@ import {
   type WriteGuard, type WriteOperation, type WritePreview, type WriteResult,
 } from '@adport/core';
 import type { AmazonAdsClient, AmazonRegion, AmazonScope } from './client.js';
+import { AD_GROUP, CAMPAIGN, PRODUCT_AD, TARGETING, type SpResource } from './entities.js';
 import {
-  adGroupSchema, bulkResponseSchema, campaignSchema, keywordSchema, productAdSchema, profileIdSchema, profileSchema, reportRowSchema,
-  reportStatusSchema, setBudgetSchema, setCampaignStatusSchema, setKeywordBidsSchema,
-  type AmazonCampaign, type AmazonKeyword, type AmazonProfile, type AmazonReportRow, type AmazonReportStatus, type MutationError,
-  type listAdGroupsSchema, type listCampaignsSchema, type listKeywordsSchema, type listProductAdsSchema, type reportInputSchema,
+  profileIdSchema, profileSchema, reportRowSchema, reportStatusSchema,
+  type AmazonProfile, type AmazonReportRow, type AmazonReportStatus,
+  type listAdGroupsSchema, type listCampaignsSchema, type listProductAdsSchema, type listTargetingSchema, type reportInputSchema,
 } from './schemas.js';
+import { AmazonWritePlanner, type Plan } from './writes.js';
 
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute: () => Promise<WriteResult> };
 type Window = z.infer<typeof reportInputSchema>['attribution_window'];
-type ReportKind = 'campaigns' | 'adGroups' | 'advertised_products';
+type NativeReportType = z.infer<typeof reportInputSchema>['report_type'];
+type ReportKind = NativeReportType | 'adGroups';
 interface ProfileEntry { region: AmazonRegion; profile: AmazonProfile }
 
 /** Normalized reports use 7-day click attribution (`purchases7d`, `sales7d`) for every profile. */
@@ -22,7 +23,6 @@ export const NORMALIZED_ATTRIBUTION_WINDOW: Window = '7d';
 /** Account types that run Sponsored Products; `agency` profiles are DSP-only. */
 const SPONSORED_ADS_TYPES = new Set(['seller', 'vendor']);
 const MAX_REPORT_DAYS = 31;
-const MICROS = 1_000_000;
 
 export interface AmazonProviderOptions {
   /** How long a report call waits for Amazon to generate a report (default 90 s). */
@@ -34,7 +34,7 @@ export class AmazonAdsProvider implements AdProvider {
   readonly id = 'amazon';
   private profiles?: Promise<Map<string, ProfileEntry>>;
 
-  constructor(private readonly client: Pick<AmazonAdsClient, 'regions' | 'profiles' | 'list' | 'update' | 'createReport' | 'getReport' | 'download'>,
+  constructor(private readonly client: Pick<AmazonAdsClient, 'regions' | 'profiles' | 'list' | 'mutate' | 'createReport' | 'getReport' | 'download'>,
     private readonly options: AmazonProviderOptions = {}) {}
 
   capabilities() { return { serverDryRun: false }; }
@@ -48,8 +48,9 @@ export class AmazonAdsProvider implements AdProvider {
   private loadProfiles(): Promise<Map<string, ProfileEntry>> {
     this.profiles ??= (async () => {
       const entries = new Map<string, ProfileEntry>();
-      for (const region of this.client.regions) {
-        for (const profile of await this.client.profiles(region, z.array(profileSchema))) {
+      const regions = await Promise.all(this.client.regions.map(async region => ({ region, profiles: await this.client.profiles(region, z.array(profileSchema)) })));
+      for (const { region, profiles } of regions) {
+        for (const profile of profiles) {
           if (SPONSORED_ADS_TYPES.has(profile.accountInfo.type) && !entries.has(profile.profileId)) entries.set(profile.profileId, { region, profile });
         }
       }
@@ -95,54 +96,59 @@ export class AmazonAdsProvider implements AdProvider {
     };
   }
 
+  private async list<T>(resource: SpResource<T>, input: { account_id: string; limit: number; states?: string[]; campaign_id?: string; ad_group_id?: string }) {
+    return this.client.list(await this.scope(input.account_id), resource, {
+      ...(input.states ? { stateFilter: { include: input.states } } : {}),
+      ...(input.campaign_id ? { campaignIdFilter: { include: [input.campaign_id] } } : {}),
+      ...(input.ad_group_id ? { adGroupIdFilter: { include: [input.ad_group_id] } } : {}),
+    }, input.limit);
+  }
+
   async listCampaigns(input: z.infer<typeof listCampaignsSchema>) {
-    const scope = await this.scope(input.account_id);
-    const { items, truncated } = await this.client.list(scope, 'spCampaign', '/sp/campaigns/list', 'campaigns', filters(input), campaignSchema, input.limit);
+    const { items, truncated } = await this.list(CAMPAIGN, input);
     return { ...(await this.accountContext(input.account_id)), campaigns: items, truncated };
   }
   async listAdGroups(input: z.infer<typeof listAdGroupsSchema>) {
-    const scope = await this.scope(input.account_id);
-    const { items, truncated } = await this.client.list(scope, 'spAdGroup', '/sp/adGroups/list', 'adGroups', filters(input), adGroupSchema, input.limit);
+    const { items, truncated } = await this.list(AD_GROUP, input);
     return { account_id: input.account_id, ad_groups: items, truncated };
   }
   async listProductAds(input: z.infer<typeof listProductAdsSchema>) {
-    const scope = await this.scope(input.account_id);
-    const { items, truncated } = await this.client.list(scope, 'spProductAd', '/sp/productAds/list', 'productAds', filters(input), productAdSchema, input.limit);
+    const { items, truncated } = await this.list(PRODUCT_AD, input);
     return { account_id: input.account_id, product_ads: items, truncated };
   }
-  async listKeywords(input: z.infer<typeof listKeywordsSchema>) {
-    const scope = await this.scope(input.account_id);
-    const { items, truncated } = await this.client.list(scope, 'spKeyword', '/sp/keywords/list', 'keywords', filters(input), keywordSchema, input.limit);
-    return { account_id: input.account_id, keywords: items, truncated };
+  async listTargeting(input: z.infer<typeof listTargetingSchema>) {
+    const { items, truncated } = await this.list<unknown>(TARGETING[input.type], input);
+    return { account_id: input.account_id, type: input.type, items, truncated };
   }
 
   // ── Reporting (v3 asynchronous reports) ──────────────────────────────────
-  // Reporting v3 is scheduled for deprecation on 2027-06-30 in favour of the
-  // Amazon Ads API v1 reporting interface (`/adsApi/v1/...`, account-ID scoped).
+  // Reporting v3 stops delivering data on 2027-06-30. Move to POST
+  // /adsApi/v1/create/reports (account-ID scoped) before then.
 
   /** Native report tool: create or resume, poll, download and normalize column names. */
   async nativeReport(input: z.infer<typeof reportInputSchema>) {
     const scope = await this.scope(input.account_id);
     const context = await this.accountContext(input.account_id);
-    let kind: ReportKind = input.report_type === 'advertised_products' ? 'advertised_products' : 'campaigns';
     let window = input.attribution_window;
     if (!input.report_id && (!input.start_date || !input.end_date)) throw new AdportError('INVALID_INPUT', 'amazon: start_date and end_date are required unless report_id is set');
     const outcome = input.report_id
       ? await this.runReport(scope, undefined, input.report_id)
-      : await this.runReport(scope, reportRequest(kind, checkedRange({ start: input.start_date!, end: input.end_date! }), input.time_unit, window));
+      : await this.runReport(scope, reportRequest(input.report_type, checkedRange({ start: input.start_date!, end: input.end_date! }), input.time_unit, window));
     const configuration = outcome.status.configuration as { reportTypeId: string; groupBy: string[]; timeUnit: string; columns?: unknown };
-    if (configuration.reportTypeId !== 'spCampaigns' && configuration.reportTypeId !== 'spAdvertisedProduct') throw new AdportError('INVALID_INPUT', 'amazon: report_id does not belong to a Sponsored Products campaign or advertised-product report');
-    kind = configuration.reportTypeId === 'spAdvertisedProduct' ? 'advertised_products' : configuration.groupBy.includes('adGroup') ? 'adGroups' : 'campaigns';
+    const reportType = NATIVE_REPORT_TYPES[configuration.reportTypeId];
+    if (!reportType) throw new AdportError('INVALID_INPUT', 'amazon: report_id does not belong to a supported Sponsored Products report');
     window = columnWindow(configuration.columns) ?? window;
     const base = {
       ...context, report_id: outcome.status.reportId, status: outcome.status.status,
-      report_type: kind === 'advertised_products' ? 'advertised_products' : 'campaigns', time_unit: configuration.timeUnit,
+      report_type: reportType, time_unit: configuration.timeUnit,
       start_date: outcome.status.startDate, end_date: outcome.status.endDate,
       attribution_window: window, attribution: `Purchases and sales are attributed to ad clicks within ${window.replace('d', '')} day(s).`,
     };
     if (!outcome.rows) return { ...base, rows: [], note: 'Amazon is still generating this report (this can take up to three hours). Call amazon_report again with report_id to resume.' };
-    const rows = outcome.rows.slice(0, input.limit).map(row => nativeRow(row, window, context.currency));
-    return { ...base, rows, ...(outcome.rows.length > input.limit ? { truncated: true } : {}),
+    // Highest cost first, so a truncated search-term or targeting report keeps the rows that matter.
+    const sorted = configuration.timeUnit === 'SUMMARY' ? [...outcome.rows].sort((a, b) => (numeric(b, 'cost') ?? 0) - (numeric(a, 'cost') ?? 0)) : outcome.rows;
+    const rows = sorted.slice(0, input.limit).map(row => nativeRow(row, window, context.currency));
+    return { ...base, rows, ...(outcome.rows.length > input.limit ? { truncated: true, total_rows: outcome.rows.length } : {}),
       ...(outcome.rows.length ? {} : { note: 'The report completed with no rows: no Sponsored Products activity in this period.' }) };
   }
 
@@ -220,174 +226,14 @@ export class AmazonAdsProvider implements AdProvider {
     return (await this.plan(op, guard)).execute();
   }
 
-  private async plan(op: WriteOperation, _guard: WriteGuard): Promise<Plan> {
+  private async plan(op: WriteOperation, guard: WriteGuard): Promise<Plan> {
     if (op.provider !== this.id) throw new AdportError('INVALID_INPUT', 'amazon: provider mismatch');
-    if (op.kind !== 'update') throw new AdportError('INVALID_INPUT', `amazon: unsupported write ${op.tool}`);
-    const scope = await this.scope(op.accountId);
-    if (op.tool === 'amazon_set_campaign_status') return this.planStatus(scope, setCampaignStatusSchema.parse(op.payload));
-    if (op.tool === 'amazon_set_budget') return this.planBudget(scope, setBudgetSchema.parse(op.payload));
-    if (op.tool === 'amazon_set_keyword_bids') return this.planKeywordBids(scope, setKeywordBidsSchema.parse(op.payload));
-    throw new AdportError('INVALID_INPUT', `amazon: unsupported write ${op.tool}`);
-  }
-
-  private async campaign(scope: AmazonScope, campaignId: string): Promise<AmazonCampaign> {
-    const { items } = await this.client.list(scope, 'spCampaign', '/sp/campaigns/list', 'campaigns', { campaignIdFilter: { include: [campaignId] } }, campaignSchema, 2);
-    const current = items.find(campaign => campaign.campaignId === campaignId);
-    if (!current || items.length !== 1) throw new AdportError('INVALID_INPUT', `amazon: campaign ${campaignId} was not found in the selected profile`);
-    return current;
-  }
-
-  private async planStatus(scope: AmazonScope & ProfileEntry, input: z.infer<typeof setCampaignStatusSchema>): Promise<Plan> {
-    const current = await this.campaign(scope, input.campaign_id);
-    if (current.state !== 'ENABLED' && current.state !== 'PAUSED') throw new AdportError('INVALID_INPUT', `amazon: campaign state ${current.state} cannot be changed to ${input.status}`);
-    return {
-      summary: `${input.status === 'ENABLED' ? 'Enable' : 'Pause'} Amazon Sponsored Products campaign "${current.name}"`,
-      changes: [`~ campaign ${current.campaignId} state: ${current.state} → ${input.status}`],
-      fieldChanges: [{ field: 'state', before: current.state, after: input.status }],
-      notes: contextNotes(scope),
-      coercions: [], budgetDeltas: [],
-      execute: async () => {
-        const raw = await this.client.update(scope, 'spCampaign', '/sp/campaigns', { campaigns: [{ campaignId: current.campaignId, state: input.status }] });
-        const outcome = settle(raw, 'campaigns', 'campaign', 'campaignId', campaignSchema, [current.campaignId]);
-        requireAll(outcome, 'campaign state');
-        const updated = outcome.succeeded[0]!.entity;
-        if (updated && updated.state !== input.status) throw new AdportError('PROVIDER_ERROR', 'amazon: campaign state receipt mismatch; reconcile before retrying', { resource_ids: [current.campaignId] });
-        return { applied: true, resourceIds: [current.campaignId] };
-      },
-    };
-  }
-
-  private async planBudget(scope: AmazonScope & ProfileEntry, input: z.infer<typeof setBudgetSchema>): Promise<Plan> {
-    const currency = scope.profile.currencyCode;
-    checkMoney(input.daily_budget, currency, 'daily_budget');
-    const current = await this.campaign(scope, input.campaign_id);
-    if (current.budget?.budgetType !== 'DAILY') throw new AdportError('INVALID_INPUT', `amazon: campaign ${current.campaignId} does not use a daily budget (${current.budget?.budgetType ?? 'unknown'})`);
-    const from = micros(current.budget.budget), to = micros(input.daily_budget);
-    return {
-      summary: `Change Amazon Sponsored Products campaign "${current.name}" daily budget`,
-      changes: [`~ campaign ${current.campaignId} daily budget: ${current.budget.budget} → ${input.daily_budget} ${currency}`],
-      fieldChanges: [{ field: 'daily_budget', before: `${current.budget.budget} ${currency}`, after: `${input.daily_budget} ${currency}` }],
-      notes: contextNotes(scope),
-      coercions: [],
-      budgetDeltas: [{ target: `campaign ${current.campaignId} daily budget`, currency, fromMicros: from, toMicros: to }],
-      execute: async () => {
-        const raw = await this.client.update(scope, 'spCampaign', '/sp/campaigns', {
-          campaigns: [{ campaignId: current.campaignId, budget: { budget: input.daily_budget, budgetType: 'DAILY' } }],
-        });
-        const outcome = settle(raw, 'campaigns', 'campaign', 'campaignId', campaignSchema, [current.campaignId]);
-        requireAll(outcome, 'campaign budget');
-        const updated = outcome.succeeded[0]!.entity;
-        if (updated?.budget && micros(updated.budget.budget) !== to) throw new AdportError('PROVIDER_ERROR', 'amazon: campaign budget receipt mismatch; reconcile before retrying', { resource_ids: [current.campaignId] });
-        return { applied: true, resourceIds: [current.campaignId] };
-      },
-    };
-  }
-
-  private async planKeywordBids(scope: AmazonScope & ProfileEntry, input: z.infer<typeof setKeywordBidsSchema>): Promise<Plan> {
-    const currency = scope.profile.currencyCode;
-    const ids = input.keywords.map(keyword => keyword.keyword_id);
-    if (new Set(ids).size !== ids.length) throw new AdportError('INVALID_INPUT', 'amazon: each keyword_id may appear once');
-    for (const keyword of input.keywords) checkMoney(keyword.bid, currency, 'bid');
-    const { items } = await this.client.list(scope, 'spKeyword', '/sp/keywords/list', 'keywords', { keywordIdFilter: { include: ids } }, keywordSchema, ids.length + 1);
-    const byId = new Map(items.map(keyword => [keyword.keywordId, keyword]));
-    const missing = ids.filter(id => !byId.has(id));
-    if (missing.length || items.length !== ids.length) throw new AdportError('INVALID_INPUT', `amazon: keyword(s) not found in the selected profile: ${missing.join(', ') || 'unexpected extra rows'}`);
-    const current = input.keywords.map(change => ({ change, keyword: byId.get(change.keyword_id)! }));
-    const archived = current.filter(({ keyword }) => keyword.state !== 'ENABLED' && keyword.state !== 'PAUSED');
-    if (archived.length) throw new AdportError('INVALID_INPUT', `amazon: keyword(s) in state ${archived[0]!.keyword.state} cannot be changed: ${archived.map(({ keyword }) => keyword.keywordId).join(', ')}`);
-    const before = (keyword: AmazonKeyword) => keyword.bid === undefined ? 'ad group default' : `${keyword.bid} ${currency}`;
-    return {
-      summary: `Change ${ids.length} Amazon Sponsored Products keyword bid${ids.length === 1 ? '' : 's'}`,
-      changes: current.map(({ change, keyword }) => `~ keyword ${keyword.keywordId} "${keyword.keywordText}" (${keyword.matchType}, ad group ${keyword.adGroupId}) bid: ${before(keyword)} → ${change.bid} ${currency}`),
-      fieldChanges: current.map(({ change, keyword }) => ({ field: `bid "${keyword.keywordText}" (${keyword.matchType})`, before: before(keyword), after: `${change.bid} ${currency}` })),
-      notes: contextNotes(scope),
-      coercions: [],
-      budgetDeltas: current.map(({ change, keyword }) => ({
-        target: `keyword ${keyword.keywordId} bid`, currency, ...(keyword.bid !== undefined ? { fromMicros: micros(keyword.bid) } : {}), toMicros: micros(change.bid),
-      })),
-      execute: async () => {
-        const raw = await this.client.update(scope, 'spKeyword', '/sp/keywords', { keywords: input.keywords.map(change => ({ keywordId: change.keyword_id, bid: change.bid })) });
-        const outcome = settle(raw, 'keywords', 'keyword', 'keywordId', keywordSchema, ids);
-        const mismatched = outcome.succeeded.filter(({ id, entity }) => entity?.bid !== undefined && micros(entity.bid) !== micros(input.keywords.find(change => change.keyword_id === id)!.bid));
-        if (mismatched.length) throw new AdportError('PROVIDER_ERROR', 'amazon: keyword bid receipt mismatch; reconcile before retrying', { resource_ids: mismatched.map(entry => entry.id) });
-        if (!outcome.succeeded.length) throw new AdportError('PROVIDER_ERROR', `amazon: Amazon rejected every keyword bid update: ${outcome.failed.map(failure => failure.reasons.join(', ')).join('; ')}`, { resource_ids: ids, errors: outcome.failed });
-        const resourceIds = outcome.succeeded.map(entry => entry.id);
-        if (!outcome.failed.length) return { applied: true, resourceIds };
-        const reasons = [...new Set(outcome.failed.flatMap(failure => failure.reasons))].join(', ');
-        return {
-          applied: true, resourceIds,
-          warnings: [`${outcome.failed.length} of ${ids.length} keyword bid updates were rejected by Amazon (${reasons}); the others were applied.`],
-          details: { failed: outcome.failed },
-        };
-      },
-    };
+    return new AmazonWritePlanner(this.client, await this.scope(op.accountId), guard).plan(op);
   }
 }
 
 function profileName(profile: AmazonProfile): string {
   return `${profile.accountInfo.name || profile.accountInfo.id} (${profile.countryCode})`;
-}
-
-function contextNotes(scope: AmazonScope & ProfileEntry): string[] {
-  const { profile } = scope;
-  return [
-    `Advertiser: ${profile.accountInfo.name || profile.accountInfo.id} (${profile.accountInfo.type})`,
-    `Marketplace: ${profile.countryCode} (${profile.accountInfo.marketplaceStringId}), ${scope.region.toUpperCase()} API region`,
-    `Profile: ${profile.profileId}; amounts in ${profile.currencyCode}`,
-  ];
-}
-
-function filters(input: { states?: string[]; campaign_id?: string; ad_group_id?: string }) {
-  return {
-    ...(input.states ? { stateFilter: { include: input.states } } : {}),
-    ...(input.campaign_id ? { campaignIdFilter: { include: [input.campaign_id] } } : {}),
-    ...(input.ad_group_id ? { adGroupIdFilter: { include: [input.ad_group_id] } } : {}),
-  };
-}
-
-const micros = (value: number) => Math.round(value * MICROS);
-
-/** Amounts must be representable in the currency's minor unit (e.g. no decimals for JPY). */
-function checkMoney(amount: number, currency: string, field: string) {
-  let digits = 2;
-  try { digits = new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2; } catch { /* keep 2 */ }
-  const scaled = amount * 10 ** digits;
-  if (Math.abs(scaled - Math.round(scaled)) > 1e-6) throw new AdportError('INVALID_INPUT', `amazon: ${field} must have at most ${digits} decimal place(s) in ${currency}`);
-}
-
-interface Settled<T> { succeeded: Array<{ index: number; id: string; entity?: T }>; failed: Array<{ index: number; id: string; reasons: string[]; messages: string[] }> }
-
-/** Settle a 207 multi-status body item by item against the request order. */
-function settle<T>(raw: unknown, collection: 'campaigns' | 'keywords', entityKey: 'campaign' | 'keyword', idKey: 'campaignId' | 'keywordId',
-  entity: z.ZodType<T>, requested: string[]): Settled<T> {
-  const parsed = bulkResponseSchema(collection, entityKey, idKey, entity).safeParse(raw);
-  if (!parsed.success) throw new AdportError('PROVIDER_ERROR', `amazon: malformed ${collection} update response; reconcile before retrying`, { resource_ids: requested });
-  const body = parsed.data[collection] as { success: Array<Record<string, unknown> & { index: number }>; error: Array<{ index: number; errors: MutationError[] }> };
-  const seen = new Set<number>();
-  const result: Settled<T> = { succeeded: [], failed: [] };
-  for (const item of body.success) {
-    const id = requested[item.index];
-    const returned = item[idKey];
-    if (id === undefined || seen.has(item.index) || (typeof returned === 'string' && returned !== id)) throw new AdportError('PROVIDER_ERROR', `amazon: ${collection} update response does not match the request; reconcile before retrying`, { resource_ids: requested });
-    seen.add(item.index);
-    result.succeeded.push({ index: item.index, id, ...(item[entityKey] !== undefined ? { entity: item[entityKey] as T } : {}) });
-  }
-  for (const item of body.error) {
-    const id = requested[item.index];
-    if (id === undefined || seen.has(item.index)) throw new AdportError('PROVIDER_ERROR', `amazon: ${collection} update response does not match the request; reconcile before retrying`, { resource_ids: requested });
-    seen.add(item.index);
-    const details = item.errors.flatMap(error => Object.values(error.errorValue).map(value => ({ reason: value.reason ?? error.errorType, message: value.message })));
-    result.failed.push({ index: item.index, id, reasons: [...new Set(details.map(detail => detail.reason).filter(reason => /^[A-Za-z0-9_]{1,64}$/.test(reason)))],
-      messages: details.flatMap(detail => detail.message ? [detail.message.slice(0, 300)] : []) });
-  }
-  if (seen.size !== requested.length) throw new AdportError('PROVIDER_ERROR', `amazon: ${collection} update response omitted ${requested.length - seen.size} item(s); reconcile before retrying`, { resource_ids: requested });
-  return result;
-}
-
-function requireAll<T>(outcome: Settled<T>, label: string) {
-  if (!outcome.failed.length) return;
-  const failure = outcome.failed[0]!;
-  throw new AdportError('PROVIDER_ERROR', `amazon: Amazon rejected the ${label} update (${failure.reasons.join(', ') || 'error'})${failure.messages[0] ? `: ${failure.messages[0]}` : ''}`, { resource_ids: [failure.id], errors: outcome.failed });
 }
 
 function duplicateReportId(error: unknown): string | undefined {
@@ -414,15 +260,23 @@ function checkedRange(range: DateRange): DateRange {
   return range;
 }
 
-/** Request bodies follow the official reporting v3 examples (spCampaigns, spAdvertisedProduct). */
+const TARGETING_COLUMNS = ['campaignId', 'campaignName', 'adGroupId', 'adGroupName', 'keywordId', 'keyword', 'keywordType', 'matchType', 'targeting', 'keywordBid', 'adKeywordStatus'];
+/** Report types, groupings and columns as published under https://advertising.amazon.com/API/docs/en-us/guides/reporting/v3/report-types/overview. */
+const REPORTS: Record<ReportKind, { reportTypeId: string; groupBy: string[]; dimensions: string[] }> = {
+  campaigns: { reportTypeId: 'spCampaigns', groupBy: ['campaign'], dimensions: ['campaignId', 'campaignName', 'campaignStatus'] },
+  adGroups: { reportTypeId: 'spCampaigns', groupBy: ['campaign', 'adGroup'], dimensions: ['campaignId', 'campaignName', 'adGroupId', 'adGroupName', 'adStatus'] },
+  advertised_products: { reportTypeId: 'spAdvertisedProduct', groupBy: ['advertiser'], dimensions: ['campaignId', 'campaignName', 'adGroupId', 'adGroupName', 'adId', 'advertisedAsin', 'advertisedSku'] },
+  search_terms: { reportTypeId: 'spSearchTerm', groupBy: ['searchTerm'], dimensions: ['searchTerm', ...TARGETING_COLUMNS] },
+  targeting: { reportTypeId: 'spTargeting', groupBy: ['targeting'], dimensions: TARGETING_COLUMNS },
+};
+const NATIVE_REPORT_TYPES: Record<string, NativeReportType | undefined> = {
+  spCampaigns: 'campaigns', spAdvertisedProduct: 'advertised_products', spSearchTerm: 'search_terms', spTargeting: 'targeting',
+};
+
 export function reportRequest(kind: ReportKind, range: DateRange, timeUnit: 'SUMMARY' | 'DAILY', window: Window) {
   const metrics = ['impressions', 'clicks', 'cost', `purchases${window}`, `sales${window}`, 'campaignBudgetCurrencyCode'];
   const time = timeUnit === 'DAILY' ? ['date'] : ['startDate', 'endDate'];
-  const [reportTypeId, groupBy, dimensions] = kind === 'advertised_products'
-    ? ['spAdvertisedProduct', ['advertiser'], ['campaignId', 'campaignName', 'adGroupId', 'adGroupName', 'adId', 'advertisedAsin', 'advertisedSku']]
-    : kind === 'adGroups'
-      ? ['spCampaigns', ['campaign', 'adGroup'], ['campaignId', 'campaignName', 'adGroupId', 'adGroupName', 'adStatus']]
-      : ['spCampaigns', ['campaign'], ['campaignId', 'campaignName', 'campaignStatus']];
+  const { reportTypeId, groupBy, dimensions } = REPORTS[kind];
   return {
     name: `Adport ${reportTypeId} ${range.start} to ${range.end}`,
     startDate: range.start, endDate: range.end,
@@ -491,6 +345,8 @@ function nativeRow(row: AmazonReportRow, window: Window, fallbackCurrency: strin
     ...(row.adGroupId !== undefined ? { ad_group_id: value('adGroupId'), ad_group_name: value('adGroupName') } : {}),
     ...(row.adStatus !== undefined ? { ad_status: value('adStatus') } : {}),
     ...(row.adId !== undefined ? { ad_id: value('adId'), advertised_asin: value('advertisedAsin'), advertised_sku: value('advertisedSku') } : {}),
+    ...(row.searchTerm !== undefined ? { search_term: value('searchTerm') } : {}),
+    ...(row.keywordId !== undefined ? { keyword_id: value('keywordId'), keyword: value('keyword'), keyword_type: value('keywordType'), match_type: value('matchType'), targeting: value('targeting'), bid: value('keywordBid'), keyword_status: value('adKeywordStatus') } : {}),
     impressions: value('impressions'), clicks: value('clicks'), cost: value('cost'),
     purchases: value(`purchases${window}`), sales: value(`sales${window}`),
     currency: typeof row.campaignBudgetCurrencyCode === 'string' ? row.campaignBudgetCurrencyCode : fallbackCurrency,

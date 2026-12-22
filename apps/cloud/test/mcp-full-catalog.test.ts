@@ -84,6 +84,12 @@ it('returns only platforms supported by the hosted runtime in capability discove
   expect(result).toMatchObject({ platforms: CLOUD_PROVIDERS.map(id => ({ id })) });
 });
 
+it('advertises no Amazon tool or campaign platform until the Amazon application is configured', async () => {
+  const { tools } = await listCatalog({ profile: 'full', providers: null }, false);
+  expect(tools.filter(tool => tool.name.startsWith('amazon_'))).toEqual([]);
+  expect(JSON.stringify(tools.find(tool => tool.name === 'campaigns_list')?.inputSchema)).not.toContain('amazon');
+});
+
 it('counts the advertised Standard catalog and keeps the native campaign tools in Full', async () => {
   const providers = ['google', 'meta', 'linkedin'] as const;
   const catalog = hostedToolCatalogCounts([projectId]);
@@ -124,6 +130,7 @@ it('counts the advertised Standard catalog and keeps the native campaign tools i
 
 it('keeps the full hosted tools/list response within its wire budget on both transports', async () => {
   vi.stubEnv('GA4_OAUTH_ENABLED', 'true');
+  vi.stubEnv('AMAZON_ADS_OAUTH_ENABLED', 'true'); vi.stubEnv('AMAZON_ADS_CLIENT_ID', 'x'); vi.stubEnv('AMAZON_ADS_CLIENT_SECRET', 'x'.repeat(16));
   resetEnvForTests();
   const providerFetch = vi.fn(() => { throw new Error('Catalog discovery must not call providers'); });
   vi.stubGlobal('fetch', providerFetch);
@@ -137,7 +144,7 @@ it('keeps the full hosted tools/list response within its wire budget on both tra
       const names = result.tools.map(tool => tool.name);
       for (const tool of result.tools) expect(tool.annotations?.title).toEqual(expect.any(String));
       expect(new Set(names).size).toBe(names.length);
-      for (const [prefix, count] of [['analytics', 2], ['ga4', 0], ['gsc', 4], ['gtm', 24], ['matomo', 0], ['posthog', 0], ['gravity', 14]] as const) {
+      for (const [prefix, count] of [['analytics', 2], ['ga4', 0], ['gsc', 4], ['gtm', 24], ['matomo', 0], ['posthog', 0], ['gravity', 14], ['amazon', 17]] as const) {
         expect(names.filter(name => name.startsWith(prefix + '_'))).toHaveLength(count);
       }
       expect(names).toContain('projects_list');
@@ -191,6 +198,7 @@ it('keeps the full hosted tools/list response within its wire budget on both tra
 it('keeps the expanded publisher catalog below the metadata limit with GTM and Search Console available', async () => {
   vi.stubEnv('GA4_OAUTH_ENABLED', 'false');
   vi.stubEnv('ANALYTICS_TEST_ORGANIZATION_IDS', '');
+  vi.stubEnv('AMAZON_ADS_OAUTH_ENABLED', 'true'); vi.stubEnv('AMAZON_ADS_CLIENT_ID', 'x'); vi.stubEnv('AMAZON_ADS_CLIENT_SECRET', 'x'.repeat(16));
   resetEnvForTests();
   try {
     const { tools, resourcesByUri } = await listCatalog({ profile: 'full', providers: null }, true, true);

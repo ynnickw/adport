@@ -29,7 +29,7 @@ import { XAdsClient, XAdsProvider, xTools } from '@adport/provider-x';
 import { EbayClient, EbayProvider, ebayTools } from '@adport/provider-ebay';
 import { ebayCloudApp } from '../connections/platforms/ebay-oauth';
 import { env, googleEnv } from '@/lib/env';
-import { cloudProviderApp } from '../connections/provider-oauth-extra';
+import { cloudProviderApp, extraOAuthAdapters } from '../connections/provider-oauth-extra';
 import { rotateProviderTokens } from '../connections/credential-rotation';
 import { providerAllowedForOrganization } from '../connections/provider-rollout';
 import { AccountScopedProvider, createAccountScopeAuthorizer } from '../connections/account-scope';
@@ -272,7 +272,7 @@ async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRun
   const discoveryProjects = options.discoveryProjectIds ?? [principal.organizationId];
   const runtime = await createContext({
     providerModules: modules,
-    ...(options.surface === 'mcp' ? hostedRegistryOptions(discoveryProjects) : { capabilityProviders: CLOUD_PROVIDERS }),
+    ...(options.surface === 'mcp' ? hostedRegistryOptions(discoveryProjects, connected.has('amazon')) : { capabilityProviders: CLOUD_PROVIDERS }),
     engine,
     authorizeToolCall: enforceAccountScope ? (tool, input) => {
       const platform = toolProvider(tool, input);
@@ -294,11 +294,16 @@ async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRun
   return enforceAccountScope ? instrumentCloudTools(selected, principal, options.surface ?? 'dashboard') : selected;
 }
 
-function hostedRegistryOptions(projectIds: readonly string[]) {
+/** Amazon stays out of the hosted catalog until its approved Login with Amazon app is configured. */
+function amazonOffered(projectIds: readonly string[]): boolean {
+  return extraOAuthAdapters.amazon.configured() && projectIds.some(id => providerAllowedForOrganization('amazon', id));
+}
+
+function hostedRegistryOptions(projectIds: readonly string[], amazonConnected = false) {
   return {
     capabilityProviders: CLOUD_PROVIDERS,
     analyticsProviders: ANALYTICS_PROVIDERS.filter(id => projectIds.some(project => providerAllowedForOrganization(id, project))),
-    campaignProviders: CAMPAIGN_PROVIDERS,
+    campaignProviders: CAMPAIGN_PROVIDERS.filter(id => id !== 'amazon' || amazonConnected || amazonOffered(projectIds)),
   };
 }
 
@@ -325,7 +330,7 @@ function completeMcpCatalog(registry: ToolRegistry, projectIds: readonly string[
     ...unavailableTools('pinterest', pinterestTools), ...unavailableTools('linkedin', linkedinTools),
     ...unavailableTools('x', xTools),
     ...(projectIds.some(id => providerAllowedForOrganization('ebay', id)) ? unavailableTools('ebay', ebayTools) : []),
-    ...(projectIds.some(id => providerAllowedForOrganization('amazon', id)) ? unavailableTools('amazon', amazonTools) : []),
+    ...(amazonOffered(projectIds) ? unavailableTools('amazon', amazonTools) : []),
   ];
   registry.register(catalog.filter(tool => !registered.has(tool.name)));
 }

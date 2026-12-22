@@ -4,9 +4,9 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ProviderLogo } from '../connections/logos';
 import { AgentLogo } from '@/app/dashboard/agents/agent-setup-guide';
 import { CLOUD_PROVIDERS } from '@/lib/types';
-import { providerLabel, usesAdAccountSlot } from '@/lib/connections/providers';
+import { isLaunchedProvider, providerLabel, usesAdAccountSlot } from '@/lib/connections/providers';
 
-const AD_PROVIDERS = CLOUD_PROVIDERS.filter(usesAdAccountSlot);
+const AD_PROVIDERS = CLOUD_PROVIDERS.filter(id => usesAdAccountSlot(id) && isLaunchedProvider(id));
 
 export function PricingProviderStack({ planName }: { planName?: string }) {
   const id = useId();

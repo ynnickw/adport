@@ -1,14 +1,20 @@
 import { AdportError } from '@adport/core';
 import { z } from 'zod';
+import type { SpResource } from './entities.js';
 
 /**
  * Amazon Ads API (service-specific, profile-scoped) transport.
  *
- * Endpoints verified 2026-12 against
+ * Endpoints verified 2026-12-22 against
  * https://advertising.amazon.com/API/docs/en-us/reference/api-overview (regional hosts),
  * https://advertising.amazon.com/API/docs/en-us/guides/account-management/authorization/authorization-grants
  * (consent and token hosts) and the official Postman collection
  * https://github.com/amzn/ads-advanced-tools-docs/tree/main/postman.
+ *
+ * Reporting v3 stops delivering data on 2027-06-30
+ * (https://advertising.amazon.com/API/docs/en-us/release-notes/deprecations); its
+ * replacement is POST /adsApi/v1/create/reports. Sponsored Products v3 has no announced
+ * end date.
  *
  * Unified Amazon Ads API (v1) mapping, not implemented here: it is account-ID
  * scoped (`Amazon-Ads-AccountId` header instead of `Amazon-Advertising-API-Scope`)
@@ -77,9 +83,13 @@ export interface AmazonCredentials {
 /** A profile ID scopes every Sponsored Products and reporting call to one advertiser marketplace. */
 export interface AmazonScope { region: AmazonRegion; profileId: string }
 
-export type SpEntity = 'spCampaign' | 'spAdGroup' | 'spProductAd' | 'spKeyword';
 const MAX_PAGES = 500;
 const MAX_REPORT_BYTES = 64 * 1024 * 1024;
+const MAX_DECODED_REPORT_BYTES = 256 * 1024 * 1024;
+const MAX_ATTEMPTS = 3;
+const MAX_RETRY_DELAY_MS = 20_000;
+type Method = 'GET' | 'POST' | 'PUT';
+interface SendOptions { contentType?: string; accept?: string; mutation?: boolean }
 
 /** Entity and profile IDs are 64-bit integers in some responses; keep them exact as strings. */
 export function parseAmazonJson(text: string): unknown {
@@ -91,7 +101,8 @@ export class AmazonAdsClient {
   private refreshToken: string;
   private refreshing?: Promise<string>;
 
-  constructor(private readonly credentials: AmazonCredentials, private readonly fetchImpl: typeof fetch = fetch) {
+  constructor(private readonly credentials: AmazonCredentials, private readonly fetchImpl: typeof fetch = fetch,
+    private readonly sleep: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms))) {
     if (!credentials.clientId.trim() || !credentials.clientSecret.trim() || !credentials.refreshToken.trim()) throw new AdportError('INVALID_INPUT', 'amazon: client ID, client secret and refresh token are required');
     this.refreshToken = credentials.refreshToken;
   }
@@ -106,16 +117,19 @@ export class AmazonAdsClient {
     return this.parse(await this.send(region, undefined, 'GET', '/v2/profiles'), schema, 'profiles');
   }
 
-  /** POST /sp/{entity}/list, following `nextToken` until `limit` rows were read. */
-  async list<T>(scope: AmazonScope, entity: SpEntity, path: string, collection: string, body: Record<string, unknown>, schema: z.ZodType<T>, limit: number): Promise<{ items: T[]; truncated: boolean }> {
+  /** POST /sp/{resource}/list, following `nextToken` until `limit` rows were read. */
+  async list<T>(scope: AmazonScope, resource: SpResource<T>, body: Record<string, unknown>, limit: number): Promise<{ items: T[]; truncated: boolean }> {
     const items: T[] = [], seen = new Set<string>();
     let nextToken: string | undefined;
-    const page = z.object({ [collection]: z.array(schema), nextToken: z.string().optional().nullable() });
+    // The specification marks the collection as optional; an absent one is an empty page.
+    const page = z.object({ [resource.collection]: z.array(resource.schema).optional(), nextToken: z.string().optional().nullable(), totalResults: z.number().optional() });
     for (let pages = 0; ; pages++) {
       if (pages >= MAX_PAGES) throw new AdportError('PROVIDER_ERROR', 'amazon: pagination did not terminate; refusing incomplete results');
-      const raw = await this.send(scope.region, scope.profileId, 'POST', path, { ...body, ...(nextToken ? { nextToken } : {}) }, vendor(entity));
-      const data = this.parse(raw, page, collection) as Record<string, unknown> & { nextToken?: string | null };
-      items.push(...(data[collection] as T[]));
+      const raw = await this.send(scope.region, scope.profileId, 'POST', `${resource.path}/list`, { ...body, ...(nextToken ? { nextToken } : {}) }, vendor(resource));
+      const data = this.parse(raw, page, resource.collection) as Record<string, unknown> & { nextToken?: string | null; totalResults?: number };
+      const rows = data[resource.collection] as T[] | undefined;
+      if (!rows && data.totalResults) throw new AdportError('PROVIDER_ERROR', `amazon: malformed ${resource.collection} response: ${data.totalResults} results reported but none returned`);
+      items.push(...rows ?? []);
       const next = data.nextToken || undefined;
       if (items.length > limit || (items.length === limit && next)) return { items: items.slice(0, limit), truncated: true };
       if (!next) return { items, truncated: false };
@@ -125,9 +139,13 @@ export class AmazonAdsClient {
     }
   }
 
-  /** PUT /sp/{entity}: multi-status (207) bodies are returned raw for per-item settlement. */
-  async update(scope: AmazonScope, entity: SpEntity, path: string, body: unknown): Promise<unknown> {
-    return this.send(scope.region, scope.profileId, 'PUT', path, body, vendor(entity), true);
+  /**
+   * POST (create), PUT (update) or POST /delete (archive). Multi-status (207) bodies are
+   * returned raw for per-item settlement, and nothing is retried: a repeated create would
+   * duplicate the entity.
+   */
+  async mutate(scope: AmazonScope, resource: SpResource, action: 'create' | 'update' | 'archive', body: unknown): Promise<unknown> {
+    return this.send(scope.region, scope.profileId, action === 'update' ? 'PUT' : 'POST', `${resource.path}${action === 'archive' ? '/delete' : ''}`, body, { ...vendor(resource), mutation: true });
   }
 
   async createReport<T>(scope: AmazonScope, body: unknown, schema: z.ZodType<T>): Promise<T> {
@@ -156,12 +174,11 @@ export class AmazonAdsClient {
       throw new AdportError('PROVIDER_ERROR', 'amazon: report download failed before a response was received');
     }
     if (!response.ok) throw new AdportError('PROVIDER_ERROR', `amazon: report download failed (HTTP ${response.status}); the URL may have expired, request the report status again`, { http_status: response.status });
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.byteLength > MAX_REPORT_BYTES) throw new AdportError('PROVIDER_ERROR', 'amazon: report file is too large; narrow the date range');
+    const bytes = await readCapped(response.body, MAX_REPORT_BYTES);
     // GZIP_JSON files arrive compressed unless an intermediary already decoded them.
     const gzipped = bytes[0] === 0x1f && bytes[1] === 0x8b;
-    const text = gzipped ? await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text() : new TextDecoder().decode(bytes);
-    try { return parseAmazonJson(text); }
+    const decoded = gzipped ? await readCapped(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')), MAX_DECODED_REPORT_BYTES) : bytes;
+    try { return parseAmazonJson(new TextDecoder().decode(decoded)); }
     catch { throw new AdportError('PROVIDER_ERROR', 'amazon: report file is not valid JSON'); }
   }
 
@@ -177,13 +194,32 @@ export class AmazonAdsClient {
       .replace(/Atz[ar]\|[^\s"']+/g, '[redacted]').replace(/Bearer\s+\S+/gi, 'Bearer [redacted]').slice(0, 500);
   }
 
-  private async send(region: AmazonRegion, profileId: string | undefined, method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown,
-    media: { contentType?: string; accept?: string } = {}, multiStatus = false, retry = true): Promise<unknown> {
+  /**
+   * Amazon asks clients to back off on 429 and 5xx. Reads and report requests are safe to
+   * repeat (an identical report request answers 425 with the original ID); mutations are not.
+   */
+  private async send(region: AmazonRegion, profileId: string | undefined, method: Method, path: string, body?: unknown, options: SendOptions = {}): Promise<unknown> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.request(region, profileId, method, path, body, options);
+      } catch (error) {
+        const details = error instanceof AdportError ? error.details as { http_status?: number; retry_after_seconds?: number } | undefined : undefined;
+        const status = details?.http_status ?? 0;
+        if (options.mutation || attempt >= MAX_ATTEMPTS || (status !== 429 && status < 500)) throw error;
+        const delay = details?.retry_after_seconds !== undefined ? details.retry_after_seconds * 1000 : 1000 * 2 ** (attempt - 1) + Math.random() * 250;
+        if (delay > MAX_RETRY_DELAY_MS) throw error;
+        await this.sleep(delay);
+      }
+    }
+  }
+
+  private async request(region: AmazonRegion, profileId: string | undefined, method: Method, path: string, body: unknown, options: SendOptions, reauthorize = true): Promise<unknown> {
     if (!isAmazonRegion(region)) throw new AdportError('INVALID_INPUT', 'amazon: unknown API region');
     if (profileId !== undefined && !/^\d{1,20}$/.test(profileId)) throw new AdportError('INVALID_INPUT', 'amazon: account_id must be a numeric Amazon Ads profile ID');
     const url = new URL(path, AMAZON_ENDPOINTS[region].api);
     if (url.origin !== AMAZON_ENDPOINTS[region].api || url.username || url.password || url.hash) throw new AdportError('INVALID_INPUT', 'amazon: invalid API URL');
     const token = await this.accessToken();
+    const unknownOutcome = options.mutation ? ' The change may have been applied; read the current state before trying again.' : '';
     let response: Response;
     try {
       response = await this.fetchImpl(url.href, {
@@ -192,32 +228,33 @@ export class AmazonAdsClient {
           'Amazon-Advertising-API-ClientId': this.credentials.clientId,
           ...(profileId !== undefined ? { 'Amazon-Advertising-API-Scope': profileId } : {}),
           Authorization: `Bearer ${token}`,
-          Accept: media.accept ?? media.contentType ?? 'application/json',
-          ...(body !== undefined ? { 'Content-Type': media.contentType ?? 'application/json' } : {}),
-          ...(method === 'PUT' ? { Prefer: 'return=representation' } : {}),
+          Accept: options.accept ?? options.contentType ?? 'application/json',
+          ...(body !== undefined ? { 'Content-Type': options.contentType ?? 'application/json' } : {}),
+          ...(options.mutation ? { Prefer: 'return=representation' } : {}),
         },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
         redirect: 'error', signal: AbortSignal.timeout(60_000),
       });
     } catch {
-      throw new AdportError('PROVIDER_ERROR', `amazon: request failed before a response was received.${method === 'PUT' ? ' Reconcile the change before retrying.' : ''}`);
+      throw new AdportError('PROVIDER_ERROR', `amazon: request failed before a response was received.${unknownOutcome}`);
     }
     // A 401 is returned before any processing; refresh once in case the token was revoked early.
-    if (response.status === 401 && retry) {
+    if (response.status === 401 && reauthorize) {
       if (this.token?.value === token) this.token = undefined;
-      return this.send(region, profileId, method, path, body, media, multiStatus, false);
+      return this.request(region, profileId, method, path, body, options, false);
     }
     const text = await response.text().catch(() => '');
     let raw: unknown;
     try { raw = text ? parseAmazonJson(text) : undefined; } catch { raw = undefined; }
-    if (!response.ok || (response.status === 207 && !multiStatus)) {
+    if (!response.ok || (response.status === 207 && !options.mutation)) {
       const message = errorMessage(raw);
       const code = errorCode(raw);
       const retryAfter = response.headers.get('retry-after');
       const advice = response.status === 401 ? ' The grant was rejected or the profile is not accessible on this regional host; reconnect if access was revoked.'
         : response.status === 403 ? ' The Amazon Ads user lacks permission for this advertiser account.'
         : response.status === 429 ? ` Rate limited; retry after ${retryAfter && /^\d+$/.test(retryAfter) ? `${retryAfter} s` : 'a short wait'}.`
-        : response.status === 425 ? ' An identical report request is still processing.' : '';
+        : response.status === 425 ? ' An identical report request is still processing.'
+        : response.status >= 500 ? unknownOutcome : '';
       throw new AdportError('PROVIDER_ERROR', `amazon: HTTP ${response.status}.${advice}${message ? ` ${this.redact(message)}` : ''}`, {
         http_status: response.status, ...(code ? { provider_code: code } : {}),
         ...(retryAfter && /^\d+$/.test(retryAfter) ? { retry_after_seconds: Number(retryAfter) } : {}),
@@ -257,9 +294,28 @@ export class AmazonAdsClient {
   }
 }
 
-function vendor(entity: SpEntity) {
-  const type = `application/vnd.${entity}.v3+json`;
+function vendor(resource: SpResource<never> | SpResource) {
+  const type = `application/vnd.${resource.media}.v3+json`;
   return { contentType: type, accept: type };
+}
+
+async function readCapped(stream: ReadableStream<Uint8Array> | null, limit: number): Promise<Uint8Array<ArrayBuffer>> {
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  let size = 0;
+  try {
+    for await (const chunk of stream ?? []) {
+      size += chunk.byteLength;
+      if (size > limit) break;
+      chunks.push(new Uint8Array(chunk));
+    }
+  } catch {
+    throw new AdportError('PROVIDER_ERROR', 'amazon: report file could not be read; request the report status again');
+  }
+  if (size > limit) throw new AdportError('PROVIDER_ERROR', 'amazon: report file is too large; narrow the date range');
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return bytes;
 }
 
 /** SP v3 errors carry `message`, reporting errors `detail`, profile errors `details`. */
