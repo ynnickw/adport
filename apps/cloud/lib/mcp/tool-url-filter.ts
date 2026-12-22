@@ -19,6 +19,14 @@ function parseCsvFilter<T extends string>(raw: string | null, allowed: readonly 
 
 /** Narrow a granted ToolSelection via MCP query params without ever escalating access. */
 export function narrowToolSelectionFromUrl(base: ToolSelection, url: URL): ToolSelection {
+  // Directory URLs cannot contain query parameters. Apply the same cap even
+  // when a caller supplies additional filters on the directory route.
+  if (url.pathname === '/mcp/claude') {
+    base = {
+      profile: base.profile === 'reporting' ? 'reporting' : 'standard',
+      providers: base.providers?.filter(id => id === 'google' || id === 'meta') ?? ['google', 'meta'],
+    };
+  }
   const rawProfile = url.searchParams.get('profile');
   let requestedProfile: ToolProfile | undefined;
   if (rawProfile !== null) {
