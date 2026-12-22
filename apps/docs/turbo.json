@@ -1,0 +1,8 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build": { "cache": false, "dependsOn": [], "env": ["DOCS_ORIGIN"], "outputs": [".vercel/output/**"] },
+    "test": { "cache": false, "dependsOn": ["build"] }
+  }
+}

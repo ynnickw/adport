@@ -31,6 +31,10 @@ describe('MCP OAuth protocol helpers', () => {
     expect(oauthIssuerUrl()).toBe(expectedIssuer);
     expect(mcpResourceUrl()).toBe(`${expectedIssuer}/mcp`);
     expect(validateResource(`${expectedIssuer}/mcp`)).toBe(mcpResourceUrl());
+    expect(validateResource(`${expectedIssuer}/mcp/claude`)).toBe(mcpResourceUrl());
+    for (const suffix of ['/other', '?profile=full', '#fragment']) {
+      expect(() => validateResource(`${expectedIssuer}/mcp/claude${suffix}`)).toThrow(/must identify/);
+    }
     expect(() => validateResource(`${expectedIssuer}/api/v1/accounts`)).toThrow(/must identify/);
     expect(() => validateResource('https://other.example/mcp')).toThrow(/must identify/);
   });

@@ -1,12 +1,16 @@
 # Alerts and scheduled reports
 
-Adport Cloud can email you when a metric passes your limit, and send performance reports on a schedule. Open **Alerts & reports** in the dashboard, or ask your connected assistant, for example: "Email me when Google Ads CPA goes above €40."
+Open **Alerts & reports** in the dashboard to monitor a metric or schedule an email summary. You can also ask a connected assistant.
+
+> Email me when my Google Ads cost per conversion goes above €40 over the last seven complete days.
 
 Alerts and reports only read data. An alert never changes a campaign.
 
 ## Alerts
 
-Select **New alert** and choose an account or campaign, a metric, a threshold and a time window. For your first alert you can also start with **Daily spend limit**, **High CPA** or **Low ROAS**. Check the dates in the preview and expand **Send to** to choose project members.
+Select **New alert** and choose an account or campaign, a metric, a threshold and a time window. For your first alert, try **Daily spend limit**, **High CPA** or **Low ROAS**.
+
+Check the dates in the preview and expand **Send to** to choose project members.
 
 Select an alert or report name to edit it. The **…** menu lets you pause, resume or delete it. At your plan limit, pause an active item to free up a slot or select **Compare plans**.
 
@@ -21,14 +25,14 @@ Select an alert or report name to edit it. The **…** menu lets you pause, resu
 
 A day counts as complete three hours after it ends in the chosen time zone. **Today so far** only works for totals going above a limit, because an unfinished day would make any "below" alert trigger every morning.
 
-A CPA alert also triggers when more than your limit was spent without any conversion. CPA itself is then shown as N/A.
+An alert for cost per conversion (CPA) above a threshold also triggers if spend exceeds that threshold without a conversion. CPA itself is then shown as N/A.
 
 ### Emails you get
 
 - One email when the alert triggers, with the value, your limit and the exact dates checked.
 - One email when it recovers. Nothing in between, even if the problem lasts for weeks.
 - If a value moves back and forth around your limit, at most one trigger email in 24 hours. A **Today so far** alert can trigger once per day.
-- Editing or pausing an alert closes its open incident without an email.
+- Changing the condition or pausing the alert closes an open incident without a recovery email.
 
 ### When data is missing
 
@@ -76,27 +80,8 @@ Limits count active alerts and reports across all projects of an organization. P
 | Pro | 5 | Every 6 hours | 5 |
 | Growth | 25 | Every hour | 25 |
 | Business | 100 | Every hour | 100 |
+| Enterprise | Unlimited | Every hour | Unlimited |
 
 After a downgrade the oldest ones keep running. The others show **Over plan limit** and continue when there is room.
 
-## Operate it
-
-Set these server variables:
-
-- `CRON_SECRET`: at least 32 random characters.
-- `SES_REGION`, `SES_ACCESS_KEY_ID` and `SES_SECRET_ACCESS_KEY`: the Amazon SES region and an IAM key that is only allowed to use `ses:SendEmail`. The SES account needs production access in that region, or it can only send to verified addresses.
-- `EMAIL_FROM`: the sender, for example `Adport <notifications@example.org>`. Verify its domain in the same SES region.
-
-If one of the email values is missing, alerts are checked but no email is sent. The dashboard then shows a notice.
-
-Apply `20261222120000_alerts_and_scheduled_reports.sql` before deploying the code.
-
-Vercel calls `/api/monitoring/run` hourly at minute 5. Elsewhere, call it every hour yourself:
-
-```sh
-curl --fail --silent --show-error --max-time 300 \
-  --header "Authorization: Bearer ${CRON_SECRET:?}" \
-  https://ads.example.org/api/monitoring/run
-```
-
-One run takes at most about five minutes. Work that does not fit stays due for the next run. Overlapping or repeated calls do not send an email twice, because due items and emails are claimed in the database. There is one exception: if the connection to SES breaks after SES accepted an email, Adport cannot know and sends it again. The response counts checks, reports and emails. It returns HTTP 500 if Adport itself failed; an unavailable ad platform is only counted. Logs contain the platform and the kind of failure, never account data.
+For a self-hosted dashboard, [configure email delivery and hourly checks](self-managed.md#email-alerts-and-scheduled-reports).

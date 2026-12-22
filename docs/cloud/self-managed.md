@@ -58,7 +58,29 @@ This operator-only command records the capacity in the existing plan schema (the
 
 Adport product telemetry is disabled in this mode. Configure your own support, backups, monitoring, email, Auth settings, and provider applications. Provider approval cannot be obtained by copying service code.
 
-For email alerts and scheduled reports, set the Amazon SES values, `EMAIL_FROM` and `CRON_SECRET`, then [call the monitoring endpoint every hour](alerts-and-reports.md#operate-it).
+## Email alerts and scheduled reports
+
+To enable [alerts and scheduled reports](alerts-and-reports.md), configure Amazon SES and an hourly job.
+
+Set these server variables:
+
+- `CRON_SECRET`: at least 32 random characters.
+- `SES_REGION`, `SES_ACCESS_KEY_ID` and `SES_SECRET_ACCESS_KEY`: the Amazon SES region and an IAM key that is only allowed to use `ses:SendEmail`. The SES account needs production access in that region, or it can only send to verified addresses.
+- `EMAIL_FROM`: the sender, for example `Adport <notifications@example.org>`. Verify its domain in the same SES region.
+
+If one of the email values is missing, alerts are checked but no email is sent. The dashboard then shows a notice.
+
+Apply `20261222120000_alerts_and_scheduled_reports.sql` before deploying the code.
+
+Vercel calls `/api/monitoring/run` hourly at minute 5. Elsewhere, call it every hour yourself:
+
+```sh
+curl --fail --silent --show-error --max-time 300 \
+  --header "Authorization: Bearer ${CRON_SECRET:?}" \
+  https://ads.example.org/api/monitoring/run
+```
+
+One run takes at most about five minutes. Work that does not fit stays due for the next run. Overlapping or repeated calls do not send an email twice, because due items and emails are claimed in the database. There is one exception: if the connection to SES breaks after SES accepted an email, Adport cannot know and sends it again. The response counts checks, reports and emails. It returns HTTP 500 if Adport itself failed; an unavailable ad platform is only counted. Logs contain the platform and the kind of failure, never account data.
 
 ## Upgrades and operation
 

@@ -10,7 +10,7 @@
     <a href="https://glama.ai/mcp/servers/ynnickw/adport"><img src="https://glama.ai/mcp/servers/ynnickw/adport/badges/score.svg" alt="Glama MCP server score" /></a>
   </p>
   <p><strong><a href="#quick-start">Run locally</a> · <a href="docs/cloud/self-managed.md">Self-host the dashboard</a> · <a href="https://app.adport.dev/login?mode=signup">Try Adport Cloud</a></strong></p>
-  <p><a href="https://adport-docs.vercel.app/">Documentation</a> · <a href="#connect-an-ai-agent">Connect an assistant</a> · <a href="#providers">Providers</a> · <a href="#how-write-approval-works">Write safety</a> · <a href="https://github.com/ynnickw/adport/releases">Releases</a> · <a href="#contributing-and-support">Contribute</a></p>
+  <p><a href="https://docs.adport.dev/">Documentation</a> · <a href="#connect-an-ai-agent">Connect an assistant</a> · <a href="#providers">Providers</a> · <a href="#how-write-approval-works">Write safety</a> · <a href="https://github.com/ynnickw/adport/releases">Releases</a> · <a href="#contributing-and-support">Contribute</a></p>
 </div>
 
 | I want to… | Start here |
@@ -189,7 +189,7 @@ pnpm test
 pnpm typecheck
 ```
 
-Build a searchable, static documentation website with `python3 scripts/docs-site/build.py` (requires Pandoc 3). Open `output/docs/index.html` or serve the output directory on a static host.
+The [documentation website](https://docs.adport.dev/) is built from the Markdown files in this repository with `pnpm --filter @adport/docs build`. To publish a new guide, add it to `apps/docs/navigation.mjs`.
 
 The repository pins pnpm in `package.json`. Advertising credentials are unnecessary for the default build and tests. Optional database and HTTP integration checks are documented in the [Cloud development guide](docs/cloud/local-development.md).
 

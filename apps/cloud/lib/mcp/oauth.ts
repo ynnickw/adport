@@ -120,7 +120,9 @@ export function validateResource(value: string | null | undefined): string {
   } catch {
     throw new OAuthGrantError('resource must be an absolute URL.');
   }
-  if (actual.hash || actual.search || actual.origin !== expected.origin || actual.pathname !== expected.pathname) {
+  // Claude Directory uses a filtered view of the same MCP resource and grants.
+  const knownPath = actual.pathname === expected.pathname || actual.pathname === '/mcp/claude';
+  if (actual.username || actual.password || actual.hash || actual.search || actual.origin !== expected.origin || !knownPath) {
     throw new OAuthGrantError(`resource must identify ${expected.toString()}.`);
   }
   return expected.toString();
