@@ -2,6 +2,7 @@
 
 import { useId, useState } from 'react';
 import { type ToolCategory, type ToolSelection, type ToolProvider } from '@adport/core/tool-catalog';
+import { isLaunchedProvider } from '@/lib/connections/providers';
 import { CLOUD_PROVIDERS } from '@/lib/types';
 import { Button, Checkbox } from '../ui/controls';
 import { InfoTooltip } from '../ui/info-tooltip';
@@ -105,7 +106,7 @@ export function ToolCatalogFields({ initialSelection, suggestedProviders, disabl
             <label className="assistant-radio-card"><input type="radio" name={`${platformControlsId}-mode`} checked={allPlatforms} onChange={() => updatePlatforms(null)} /><span>All platforms</span></label>
             <label className="assistant-radio-card"><input type="radio" name={`${platformControlsId}-mode`} checked={!allPlatforms} onChange={() => updatePlatforms(chosen)} /><span>Choose platforms</span></label>
           </div>
-          {!allPlatforms ? <div className="tool-platform-options assistant-platform-options">{CLOUD_PROVIDERS.map(provider => <label className="tool-platform-option" key={provider}>
+          {!allPlatforms ? <div className="tool-platform-options assistant-platform-options">{CLOUD_PROVIDERS.filter(provider => isLaunchedProvider(provider) || chosen.includes(provider)).map(provider => <label className="tool-platform-option" key={provider}>
             <Checkbox checked={chosen.includes(provider)} onChange={event => toggle(provider, event.target.checked)} /><Provider name={provider} />
           </label>)}</div> : null}
           {providers?.length === 0 ? <p className="field-hint">No platform tools will be available.</p> : null}

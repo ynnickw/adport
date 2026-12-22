@@ -15,6 +15,7 @@ interface CampaignMapping {
 }
 
 export const CAMPAIGN_MAPPINGS = {
+  amazon: { list: 'amazon_list_campaigns', collection: 'campaigns', fields: ['campaignId', 'name', 'state'], activation: ['status', 'ENABLED'], budget: { idField: 'campaign_id', amountField: 'daily_budget', unit: 'whole' } },
   apple: { list: 'apple_campaigns', collection: 'campaigns', activation: ['status', 'ENABLED'], budget: { idField: 'campaign_id', amountField: 'daily_budget', unit: 'whole' } },
   ebay: { list: 'ebay_list_campaigns', collection: 'items', fields: ['campaignId', 'campaignName', 'campaignStatus'], activation: ['status', 'active'], budget: { idField: 'campaign_id', amountField: 'budget_micros', unit: 'micros' } },
   google: { list: 'google_gaql', collection: 'rows', activation: ['status', 'ENABLED'], budget: { idField: 'campaign_id', amountField: 'daily_budget_micros', unit: 'micros' } },

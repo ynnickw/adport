@@ -45,7 +45,15 @@ export const PROVIDER_LABELS: Record<CloudProvider, string> = {
   pinterest: 'Pinterest Ads',
   linkedin: 'LinkedIn Ads',
   x: 'X Ads',
+  amazon: 'Amazon Ads',
 };
+
+/** Built but not yet connectable: pricing and platform pickers must not promise these. Remove an entry at launch. */
+const PRE_LAUNCH_PROVIDERS: ReadonlySet<string> = new Set(['amazon']);
+
+export function isLaunchedProvider(provider: string): boolean {
+  return !PRE_LAUNCH_PROVIDERS.has(provider);
+}
 
 export function providerLabel(name: string): string {
   return (PROVIDER_LABELS as Record<string, string>)[name] ?? name.charAt(0).toUpperCase() + name.slice(1);

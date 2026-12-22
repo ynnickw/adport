@@ -24,6 +24,9 @@ importers:
       '@adport/mcp':
         specifier: workspace:*
         version: link:../../packages/mcp
+      '@adport/provider-amazon':
+        specifier: workspace:*
+        version: link:../../packages/amazon
       '@adport/provider-analytics':
         specifier: workspace:*
         version: link:../../packages/analytics
@@ -158,6 +161,28 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.11)(jsdom@31.0.1(@napi-rs/canvas@1.2.1))(vite@7.3.8(@types/node@26.6.11)(yaml@2.9.1))
 
+  packages/amazon:
+    dependencies:
+      '@adport/core':
+        specifier: workspace:*
+        version: link:../core
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+      tsup:
+        specifier: ^9.0.0
+        version: 9.0.0(postcss@8.5.34)(typescript@5.9.3)(yaml@2.9.1)
+      typescript:
+        specifier: ^5.8.0
+        version: 5.9.3
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@26.6.11)(jsdom@31.0.1(@napi-rs/canvas@1.2.1))(vite@7.3.8(@types/node@26.6.11)(yaml@2.9.1))
+
   packages/analytics:
     dependencies:
       '@adport/core':
@@ -210,6 +235,9 @@ importers:
       '@adport/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@adport/provider-amazon':
+        specifier: workspace:*
+        version: link:../amazon
       '@adport/provider-analytics':
         specifier: workspace:*
         version: link:../analytics
@@ -446,6 +474,9 @@ importers:
       '@adport/core':
         specifier: workspace:*
         version: link:../core
+      '@adport/provider-amazon':
+        specifier: workspace:*
+        version: link:../amazon
       '@adport/provider-analytics':
         specifier: workspace:*
         version: link:../analytics

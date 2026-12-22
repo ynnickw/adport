@@ -2,11 +2,11 @@ import { PiCheckBold, PiXBold } from 'react-icons/pi';
 import catalog from '@/lib/billing/plan-catalog.json';
 import type { PlanDefinition } from '@/lib/billing/plans';
 import { CLOUD_PROVIDERS } from '@/lib/types';
-import { providerLabel, usesAdAccountSlot } from '@/lib/connections/providers';
+import { isLaunchedProvider, providerLabel, usesAdAccountSlot } from '@/lib/connections/providers';
 import { ProviderLogo } from '../connections/logos';
 import { PricingConnectors } from './pricing-integrations';
 
-const AD_PROVIDERS = CLOUD_PROVIDERS.filter(usesAdAccountSlot);
+const AD_PROVIDERS = CLOUD_PROVIDERS.filter(id => usesAdAccountSlot(id) && isLaunchedProvider(id));
 
 const PLAN_IDS = ['reader', 'operator', 'premium', 'agency'] as const;
 const GROUPS: Array<{ name: string; theme: string; rows: Array<[string, (plan: Omit<PlanDefinition, 'id'>) => string | number | boolean | null]> }> = [

@@ -10,6 +10,7 @@ New: [OpenAI Ads](./providers/openai.md) (ads in ChatGPT), connected with an Adv
 
 New: [Gravity](./providers/gravity.md) (ads in AI assistants), connected with an advertiser API key.
 New: [eBay Ads](./providers/ebay.md) (Promoted Listings General and Priority), connected with seller OAuth.
+New: [Amazon Ads](./providers/amazon.md) Sponsored Products, connected with your own approved Login with Amazon app.
 New: [Matomo](./providers/matomo.md), a read-only web analytics source for Matomo Cloud and self-hosted instances, connected with an auth token.
 New: [PostHog](./providers/posthog.md), a read-only web analytics source for PostHog Cloud (US/EU) and self-hosted projects, connected with OAuth in Adport Cloud or a project-scoped personal API key locally.
 
