@@ -19,7 +19,7 @@ The separate `adport-mcp` command accepts the same option. Adport Cloud never of
 | Platform | API version | Read | Change |
 | --- | --- | --- | --- |
 | Google Ads | v25 | `google_gaql` | `google_api_create`, `google_api_update`, `google_api_remove` |
-| Meta | Marketing API v25.0 | `meta_api_read`, `meta_insights` | `meta_api_create`, `meta_api_update`, `meta_api_delete` |
+| Meta | Marketing API v26.0 | `meta_api_read`, `meta_insights` | `meta_api_create`, `meta_api_update`, `meta_api_delete` |
 | TikTok | Business API v1.3 | `tiktok_api_read` | `tiktok_api_create`, `tiktok_api_update`, `tiktok_api_delete` |
 | Apple Ads | Ads Platform API v1 | `apple_api_read` | `apple_api_create`, `apple_api_update`, `apple_api_delete` |
 | Microsoft | Advertising API v13 | `microsoft_api_read` | `microsoft_api_create`, `microsoft_api_update`, `microsoft_api_delete` |

@@ -81,7 +81,7 @@ describe('Meta custom-conversion lifecycle', () => {
   it.each([
     'https://untrusted.example/v25.0/act_1234/customconversions?after=a',
     'https://graph.facebook.com/v25.0/act_999/customconversions?after=a',
-    'https://graph.facebook.com/v26.0/act_1234/customconversions?after=a',
+    'https://graph.facebook.com/v24.0/act_1234/customconversions?after=a',
   ])('rejects unsafe pagination %s without following it', async next => {
     const { provider, calls } = setup(() => ({ data: [initial], paging: { next } }));
     await expect(provider.conversions.list({ account_id: account, limit: 1 })).rejects.toThrow('pagination');expect(calls).toHaveLength(1);

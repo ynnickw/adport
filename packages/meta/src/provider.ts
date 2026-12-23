@@ -16,7 +16,7 @@ import {
   type WriteResult,
   type MediaResolver,
 } from '@adport/core';
-import { ACCOUNT_STATUS, MetaGraphClient, normalizeAccountId } from './client.js';
+import { ACCOUNT_STATUS, isEditLimit, MetaGraphClient, normalizeAccountId, withinEditLimit } from './client.js';
 import { campaignOutput } from './outputs.js';
 import { adSetAppPromotedObject, appPromotedObject, advertisableApplication, type AppPromotedObject } from './app-schemas.js';
 import { MetaCreativeService } from './creatives.js';
@@ -74,6 +74,8 @@ interface MetaPagePostRow {
 interface WritePlan extends Omit<WritePreview, 'serverValidated'> {
   execute: (validateOnly: boolean) => Promise<string[]>;
   serverValidated?: boolean;
+  /** One request that changes one existing object. Meta limits how often that may happen. */
+  edit?: boolean;
   resultDetails?: () => Record<string, unknown>;
   resultWarnings?: () => string[];
 }
@@ -333,8 +335,18 @@ export class MetaAdsProvider implements AdProvider {
 
   async previewWrite(op: WriteOperation, guard: WriteGuard): Promise<WritePreview> {
     const plan = await this.plan(op, guard);
-    const serverValidated = plan.serverValidated ?? true;
-    if (serverValidated) await plan.execute(true); // execution_options=["validate_only"]
+    const notes = [...(plan.notes ?? [])];
+    let serverValidated = plan.serverValidated ?? true;
+    // A dry run counts as an edit, so it would block the approved edit that follows.
+    if (serverValidated && !(plan.edit && guard.applying)) {
+      try {
+        await plan.execute(true); // execution_options=["validate_only"]
+      } catch (error) {
+        if (!plan.edit || !isEditLimit(error)) throw error;
+        serverValidated = false;
+        notes.push('Meta did not check this change in advance, because it was changed or checked less than 30 seconds ago.');
+      }
+    }
     return {
       summary: plan.summary,
       changes: plan.changes,
@@ -342,14 +354,14 @@ export class MetaAdsProvider implements AdProvider {
       budgetDeltas: plan.budgetDeltas,
       serverValidated,
       ...(plan.fieldChanges ? { fieldChanges: plan.fieldChanges } : {}),
-      ...(plan.notes ? { notes: plan.notes } : {}),
+      ...(notes.length ? { notes } : {}),
       ...(plan.review ? { review: plan.review } : {}),
     };
   }
 
   async applyWrite(op: WriteOperation, guard: WriteGuard): Promise<WriteResult> {
     const plan = await this.plan(op, guard);
-    const resourceIds = await plan.execute(false);
+    const resourceIds = await (plan.edit ? withinEditLimit(() => plan.execute(false)) : plan.execute(false));
     const warnings = plan.resultWarnings?.();
     return { applied: true, resourceIds, ...(plan.resultDetails ? { details: plan.resultDetails() } : {}), ...(warnings?.length ? { warnings } : {}) };
   }
@@ -406,6 +418,7 @@ export class MetaAdsProvider implements AdProvider {
       }),
       coercions: [],
       budgetDeltas: [],
+      edit: true,
       execute: async (validateOnly) => {
         await this.client.post(payload.ad_set_id, this.withExecutionOptions(fields, validateOnly));
         return [payload.ad_set_id];
@@ -431,6 +444,7 @@ export class MetaAdsProvider implements AdProvider {
         fromMicros: fromCents * CENTS_TO_MICROS,
         toMicros: payload.lifetime_budget_cents * CENTS_TO_MICROS,
       }],
+      edit: true,
       execute: async (validateOnly) => {
         await this.client.post(payload.object_id, this.withExecutionOptions({ lifetime_budget: payload.lifetime_budget_cents }, validateOnly));
         return [payload.object_id];
@@ -481,6 +495,7 @@ export class MetaAdsProvider implements AdProvider {
       coercions: [],
       budgetDeltas: [],
       serverValidated: false,
+      edit: true,
       execute: async (validateOnly) => {
         await this.client.post(payload.object_id, this.withExecutionOptions(payload.fields, validateOnly));
         return [payload.object_id];
@@ -603,6 +618,7 @@ export class MetaAdsProvider implements AdProvider {
       changes: [`~ ${kind} ${objectId} status ${current.status ?? '?'} → ${payload.status}`],
       coercions: [],
       budgetDeltas: [],
+      edit: true,
       execute: async (validateOnly) => {
         await this.client.post<{ success?: boolean }>(
           objectId,
@@ -638,6 +654,7 @@ export class MetaAdsProvider implements AdProvider {
           toMicros: payload.daily_budget_cents * CENTS_TO_MICROS,
         },
       ],
+      edit: true,
       execute: async (validateOnly) => {
         await this.client.post<{ success?: boolean }>(
           payload.object_id,

@@ -2,7 +2,7 @@ import { AdportError, creativeStatusAction, LocalMediaResolver, type Creative, t
 import { MetaGraphClient, normalizeAccountId } from './client.js';
 
 type Row = Record<string, unknown>;
-interface Plan { summary: string; changes: string[]; coercions: string[]; budgetDeltas: WritePreview['budgetDeltas']; serverValidated?: boolean; execute: (validateOnly: boolean) => Promise<string[]> }
+interface Plan { summary: string; changes: string[]; coercions: string[]; budgetDeltas: WritePreview['budgetDeltas']; serverValidated?: boolean; edit?: boolean; execute: (validateOnly: boolean) => Promise<string[]> }
 const creativeFields = 'id,account_id,name,title,body,image_url,image_hash,thumbnail_url,video_id,object_story_spec,object_story_id,effective_object_story_id,link_url,url_tags,asset_feed_spec';
 const object = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 const text = (value: unknown): string => typeof value === 'string' ? value : '';
@@ -107,7 +107,7 @@ export class MetaCreativeService {
   async plan(op: WriteOperation, guard: WriteGuard): Promise<Plan> {
     const account = normalizeAccountId(op.accountId), p = op.payload as Row;
     const post = (path: string, fields: Row, summary: string, changes: string[], serverValidated = true, coercions: string[] = []): Plan => ({
-      summary, changes, coercions, budgetDeltas: [], serverValidated,
+      summary, changes, coercions, budgetDeltas: [], serverValidated, edit: /^\d+$/.test(path),
       execute: async validateOnly => {
         const result = await this.client.post<{ id?: string }>(path, { ...fields, ...(validateOnly ? { execution_options: ['validate_only'] } : {}) });
         return result.id ? [result.id] : /^\d+$/.test(path) ? [path] : [];

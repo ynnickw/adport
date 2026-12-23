@@ -78,6 +78,10 @@ Meta does not let you edit a creative. To change an ad, create a new creative an
 
 For new campaigns and ad sets, Meta checks the request during the preview. Audiences and custom conversions have no such check at Meta. Their previews show `serverValidated: false`, and Meta decides when you approve the change.
 
+### Several changes in a row
+
+Meta accepts one edit per campaign, ad set or ad every 30 seconds and counts its own check as an edit. If you approve a change right after its preview, Adport waits up to 31 seconds and sends it once more. If the check itself is refused, the preview says that Meta did not check the change in advance.
+
 ### Budgets
 
 A budget belongs to the campaign or to the ad set. `meta_set_budget` changes a daily budget and `meta_set_lifetime_budget` a lifetime budget. Pass the ID of the campaign or ad set that owns the budget.
@@ -96,6 +100,6 @@ Your assistant only reads the Pages you selected, even if Facebook granted more.
 
 ### API version
 
-Adport uses Marketing API v25.0. On the command line, the [native API tools](../native-api-tools.md) reach objects that have no dedicated tool.
+Adport uses Marketing API v26.0. On the command line, the [native API tools](../native-api-tools.md) reach objects that have no dedicated tool.
 
 <!-- /accordion -->
