@@ -9,6 +9,7 @@ const adPlatforms = [
     provider('google-keywords', 'Keywords', 'Research keywords, set keyword landing pages and manage negative keyword lists in Google Ads.'),
     provider('google-assets', 'Assets and labels', 'Manage images, sitelinks, callouts and labels in a Google Ads account.'),
     provider('google-targeting', 'Targeting', 'Read and change the locations, languages, devices and ad schedule of a Google Ads campaign.'),
+    provider('google-audiences', 'Audiences', 'Upload customer lists to Google Ads and observe, target or exclude audiences in your campaigns.'),
     provider('google-conversions', 'Conversions', 'Create and manage Google Ads conversion actions and check who owns the tracking.'),
     provider('google-conversion-goals', 'Conversion goals', 'Choose which conversion goals a Google Ads campaign optimizes for.'),
     provider('google-experiments', 'Experiments', 'Create, start and review Google Ads campaign experiments with an approval for every step.'),
