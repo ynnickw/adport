@@ -247,10 +247,26 @@ describe('minimal guarded operation review', () => {
       expect(ui.app.innerHTML).toContain('data-dashboard-approval'); await answer(ui, 'applied');
       expect(ui.app.innerHTML).not.toContain('data-dashboard-approval');
     });
-    it('keeps the button while an idle host cannot answer, and catches up once it can', async () => {
+    it('withdraws the button while the chat is idle, and catches up once it answers', async () => {
+      // T3 Code 0.1.17 answers every card request like this while the thread is idle.
+      const idle = async (ui: ReturnType<typeof widget>) => {
+        ui.message({ jsonrpc: '2.0', id: reads(ui).at(-1)!.id, error: { code: -32603, message: "The app's thread is not running. Send a message in the thread that created it to use the app again." } }); await settle();
+      };
+      const ui = connect(); send(ui, preview());
+      for (let i = 0; i < 4; i++) {
+        await idle(ui); expect(visible(ui.app.innerHTML)).not.toMatch(/data-approve|Hold to apply/);
+        expect(ui.app.innerHTML).toContain('Chat is idle'); expect(ui.app.innerHTML).toContain('Send a message in this chat');
+        ui.elapse(3000); await settle();
+      }
+      await idle(ui); ui.elapse(3000); await settle();
+      await answer(ui, 'open'); expect(ui.app.innerHTML).toContain('Hold to apply'); expect(ui.app.innerHTML).not.toContain('Chat is idle');
+      await idle(ui); expect(ui.app.innerHTML).toContain('Chat is idle');
+      await answer(ui, 'replaced'); expect(ui.app.innerHTML).toContain('<b>Replaced by a newer preview</b>'); expect(calls(ui)).toHaveLength(0);
+    });
+    it('keeps the button when a read fails for another reason', async () => {
       const ui = connect(); send(ui, preview());
       for (let i = 0; i < 6; i++) {
-        ui.message({ jsonrpc: '2.0', id: reads(ui).at(-1)!.id, error: { code: -32603, message: 'The thread is not running.' } }); await settle();
+        ui.message({ jsonrpc: '2.0', id: reads(ui).at(-1)!.id, error: { code: -32601, message: 'Method not found' } }); await settle();
         expect(ui.app.innerHTML).toContain('Hold to apply'); ui.elapse(30_000); await settle();
       }
       expect(reads(ui)).toHaveLength(7);

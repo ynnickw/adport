@@ -7,7 +7,7 @@ export const OPERATION_UI_SCRIPT = String.raw`
     function callOperationTool(tool,args) {
       return callTool(tool,args,slowTools.get(tool));
     }
-    const attempts = new Map(), pendingRequests = new Map();
+    const attempts = new Map(), pendingRequests = new Map(), idleApprovals = new Set();
     let cancelHold = () => {}, expiryTimer, approvalWatch = 0;
     const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
     ${OPERATION_RECONCILIATION_UI}
@@ -150,8 +150,9 @@ export const OPERATION_UI_SCRIPT = String.raw`
     /**
      * The assistant can use this approval from chat, or show a newer preview,
      * while the card stays on screen. Ask the server, so an old card never
-     * offers a change that is already made or no longer meant. A host can stop
-     * answering while its chat is idle, so a failed read is asked again later.
+     * offers a change that is already made or no longer meant. T3 Code refuses
+     * every card request while its chat is idle, an apply too. The button is
+     * withdrawn until it answers again. Other failures keep the button.
      */
     async function watchApproval(pending,source,expires) {
       if(!state.hostCapabilities?.serverResources) return;
@@ -162,10 +163,18 @@ export const OPERATION_UI_SCRIPT = String.raw`
           const result=await readResource('ui://adport/approvals/'+encodeURIComponent(pending));
           const next=JSON.parse(result?.contents?.[0]?.text).state;
           if(!current()) return;
+          const woke=idleApprovals.delete(pending);
           if(Object.hasOwn(closedPreviews,next) && attempts.get(pending)?.closed!==next) {
             attempts.set(pending,{closed:next});render(source);return;
           }
-        } catch {}
+          if(woke) {render(source);return;}
+        } catch(error) {
+          if(!current()) return;
+          if(/thread is not running/i.test(error?.message || '')) {
+            wait=3000;
+            if(!idleApprovals.has(pending) && !attempts.has(pending)) {idleApprovals.add(pending);render(source);return;}
+          }
+        }
         await new Promise(resolve=>setTimeout(resolve,wait));
       }
     }
@@ -195,10 +204,11 @@ export const OPERATION_UI_SCRIPT = String.raw`
       const approval=meta.approval, bound=typeof pending==='string' && pending.length>0 && object(approval?.arguments) && typeof meta.tool==='string';
       const concrete=Array.isArray(review.fields) || arr(preview.fieldChanges).length || arr(preview.budgetDeltas).length || arr(preview.changes).some(change=>/^[+~-]\s/.test(String(change)) || /\{.+\}/.test(String(change)));
       const complete=typeof preview.summary==='string' && preview.summary.trim() && fields.length>0 && concrete;
-      const canApprove=!dashboardRequired && isPreview && Number.isFinite(expires) && bound && complete && meta.capabilities?.can_write!==false;
+      const reviewable=!dashboardRequired && isPreview && Number.isFinite(expires) && bound && complete && meta.capabilities?.can_write!==false;
+      const idle=reviewable && idleApprovals.has(pending),canApprove=reviewable && !idle;
       const phase=accepted?'Processing pending':applied?(warnings.length?'Applied with warnings':'Applied'):partial?'Partially applied'
         :attempt?(operationPhases[attempt.phase] || operationPhases.unconfirmed):expired?operationPhases.expired
-        :dashboardRequired?'Dashboard approval required':canApprove?'':pending?'Review required':'Result';
+        :dashboardRequired?'Dashboard approval required':canApprove?'':idle?'Chat is idle':pending?'Review required':'Result';
       const action=canOpenApproval?'<a class="approve approval-link" data-dashboard-approval href="'+esc(dashboardUrl)+'" target="_blank" rel="noopener noreferrer" aria-label="Review and approve in Adport (opens in browser)">Review &amp; approve</a>'
         :canApprove?'<button class="approve" data-approve="true" aria-label="Hold for 0.9 seconds to apply; release to cancel"><span>Hold to apply</span></button>'
         :phase==='Applying…'?'<button class="approve" disabled><span>Applying…</span></button>':'<span class="operation-status" role="status">'+esc(phase)+'</span>';
@@ -206,7 +216,7 @@ export const OPERATION_UI_SCRIPT = String.raw`
       const detailRows='<p>'+esc(validation)+'</p>'+(!applied && data.expires_at?'<p>Expires '+esc(data.expires_at)+'</p>':'')+'<p>'+esc(preview.summary || 'No change details returned.')+'</p>'+fieldsHTML(fields)+arr(preview.changes).map(v=>'<p>'+esc(v)+'</p>').join('')+(data.result?'<pre>'+esc(JSON.stringify(data.result,null,2))+'</pre>':'')+(attempt?.reconciliation?'<p>Reconciliation</p><pre>'+esc(JSON.stringify(attempt.reconciliation,null,2))+'</pre>':'')+'<p>'+esc(meta.tool || '')+'</p>';
       const details='<section id="operation-details" class="operation-details" hidden>'+detailRows+'</section>';
       const notes=[...arr(review.notices),...arr(preview.notes),...arr(preview.changes).filter(v=>/^!/.test(String(v))).map(v=>String(v).replace(/^!\s*/,'')),...arr(preview.coercions),...warnings];
-      const message=attempt?.message || (accepted?'Accepted for processing. Processing is not confirmed.':expired?'Request a fresh preview before applying.':partial?'Check each result before retrying.':dashboardRequired?'A signed-in project member must apply this change in Adport.':pending && !canApprove && !applied && !attempt?'Review the tool response in chat before applying.':review.kind==='update' && fields.length && fields.every(field=>!Object.hasOwn(field,'before'))?'Previous values unavailable':'');
+      const message=attempt?.message || (accepted?'Accepted for processing. Processing is not confirmed.':expired?'Request a fresh preview before applying.':partial?'Check each result before retrying.':dashboardRequired?'A signed-in project member must apply this change in Adport.':idle?'Send a message in this chat to check whether this change can still be applied.':pending && !canApprove && !applied && !attempt?'Review the tool response in chat before applying.':review.kind==='update' && fields.length && fields.every(field=>!Object.hasOwn(field,'before'))?'Previous values unavailable':'');
       const recovery=attempt?.recovery?'<p class="operation-note"><a href="'+esc(attempt.recovery.dashboard_url)+'" target="_blank" rel="noopener noreferrer">Open analytics connections ${phosphor('arrow-up-right')}</a></p><p class="operation-note">After finishing account selection, refresh this preview. Refreshing never applies or publishes.</p><button data-refresh-preview="true" '+(attempt.refreshing?'disabled':'')+'>'+(attempt.refreshing?'Refreshing preview…':'Refresh preview')+'</button>':'';
       const linkFeedback=canOpenApproval?'<p class="operation-note" data-approval-link-message role="status" hidden></p>':'';
       const name=providerName(provider,meta.providerNames);
@@ -254,7 +264,7 @@ export const OPERATION_UI_SCRIPT = String.raw`
           openApprovalLink(event,link,dashboardUrl);
         });
       }
-      if (canApprove || canOpenApproval) {
+      if (reviewable || canOpenApproval) {
         const source=state.result;
         if(canApprove) app.querySelectorAll('[data-approve]').forEach(button=>{cancelHold=bindHold(button,()=>{if(state.result===source) approve(meta.tool,approval.arguments,pending,expires);});});
         const updateExpiry=()=>{if(state.result===source && !attempts.has(pending)) {if(Date.now()>=expires) render(state.result);else expiryTimer=setTimeout(updateExpiry,Math.min(expires-Date.now()+5,2147483647));}};

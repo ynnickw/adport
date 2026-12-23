@@ -35,8 +35,9 @@ to one line when the assistant applied the change from chat, someone approved it
 dashboard, or a newer preview replaced it. This is a resource and not a tool, so hosts
 answer without a confirmation, the model does not see it, and the published tool
 catalogs do not change. It uses the `ui://` scheme because Claude
-Code refuses to read any other for a card. T3 Code cannot answer while a thread is idle,
-so the card keeps asking until the preview expires. Hosts without `serverResources` keep
+Code refuses to read any other for a card. T3 Code refuses every card request while a
+thread is idle, so the card then replaces the button with a request to send a message and
+keeps asking until the preview expires. Hosts without `serverResources` keep
 the button until expiry; the server still rejects a second use.
 
 ## Tool coverage
