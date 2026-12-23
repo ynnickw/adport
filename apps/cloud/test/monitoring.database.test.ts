@@ -363,7 +363,8 @@ describeDatabase('alerts and scheduled reports', () => {
       expect(sent[0]!.text).toContain('Spend: €120.00 (before: €100.00, +20%)');
       expect(sent[0]!.text).toContain('Spend: $50.00 (before: $50.00, 0%)');
       expect(sent[0]!.text).toContain('Conversions: N/A (before: N/A)');
-      expect(sent[0]!.text).not.toContain('170');
+      // Only amounts count: the random token in the unsubscribe link can contain 170 too.
+      expect(sent[0]!.text).not.toMatch(/[€$]170/);
       const [item] = (await listSchedules(project)).items;
       expect(item).toMatchObject({ status: 'sent' });
       expect(new Date(item!.next_run_at!).getTime()).toBeGreaterThan(Date.now());
