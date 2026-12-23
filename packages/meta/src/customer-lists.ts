@@ -8,12 +8,16 @@ const invalid: (message: string) => never = message => { throw new AdportError('
 const number = (value: number) => value.toLocaleString('en');
 
 /** Meta takes this many people in one request. */
-const BATCH = 10_000, FLAGGED = 471, UPDATING = 414;
+const BATCH = 10_000;
+/** Values of operation_status. Meta documents all but 300, which it returned for a new list on 2026-12-23. */
+const FLAGGED = 471, REPLACING = 414, UPDATING = 300;
+/** Meta returned this number as both bounds for a list of 30 people. */
+const SMALLEST_SIZE = 1_000;
 const SCHEMA: Record<Exclude<ListKey, 'x_handle'>, string> = { email: 'EMAIL', phone: 'PHONE', first_name: 'FN', last_name: 'LN', city: 'CT', state: 'ST', zip: 'ZIP', country: 'COUNTRY', external_id: 'EXTERN_ID', mobile_ad_id: 'MADID' };
 
 /**
- * Requests follow Meta's customer file guide and Business SDK v27.0.2, checked on 2026-12-23. Meta has no dry run for them,
- * so answers to these writes are simulated in tests.
+ * Requests follow Meta's customer file guide and Business SDK v27.0.2, checked on 2026-12-23. Meta has no dry run for them.
+ * Creating a list, adding and removing people were tested live on the same day. Tests simulate the answers.
  */
 export function metaCustomerLists(client: MetaGraphClient, read: (account: string, id: string) => Promise<{ audience: Row }>): (accountId: string) => CustomerListTarget {
   return accountId => {
@@ -28,9 +32,10 @@ export function metaCustomerLists(client: MetaGraphClient, read: (account: strin
         if (audience.subtype !== 'CUSTOM') invalid(NOT_A_CUSTOMER_LIST);
         if (object(audience.permission_for_actions).can_edit !== true) invalid('Meta does not let this ad account edit the audience.');
         if (status === FLAGGED) invalid('Meta restricted this audience. Resolve it in Audience Manager, or create a new audience.');
-        if (action === 'replace' && status === UPDATING) invalid('Meta is still updating this audience. Try again when it is ready.');
+        if (status === REPLACING) invalid('Meta is still replacing the people in this audience. Nobody can be added or removed until it is done. Try again later.');
+        if (action === 'replace' && status === UPDATING) invalid('Meta is still updating this audience and cannot replace it until it is done. Try again later. You can add or remove people now.');
         if (action === 'replace' && audience.is_value_based === true) invalid('This audience also holds customer values, which this tool cannot replace. Add or remove people instead.');
-        return { name: String(audience.name ?? ''), ...(size > 0 ? { size: upper > size ? `About ${number(size)} to ${number(upper)}` : `About ${number(size)}` } : {}) };
+        return { name: String(audience.name ?? ''), ...(size > 0 ? { size: upper <= SMALLEST_SIZE ? `${number(SMALLEST_SIZE)} or fewer` : upper > size ? `About ${number(size)} to ${number(upper)}` : `About ${number(size)}` } : {}) };
       },
       async send(transfer) {
         const { progress } = transfer;
