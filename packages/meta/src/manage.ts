@@ -1,7 +1,7 @@
 import { AdportError, guardedWriteTool, scheduleChanges, type AnyToolDefinition, type ReviewField, type WriteOperation, type WritePreview } from '@adport/core';
 import { z } from 'zod';
 import { MetaGraphClient, normalizeAccountId, withinEditLimit } from './client.js';
-import { CENTS_TO_MICROS, type WritePlan } from './plan.js';
+import { CENTS_TO_MICROS, inParallel, type WritePlan } from './plan.js';
 import { accountTimeZone, checkSchedule, showTime, time, type Schedule } from './schedule.js';
 
 type Row = Record<string, unknown>;
@@ -25,7 +25,6 @@ const COPIED_AD_FIELDS = `${LEVELS.ad.fields},creative{id},tracking_specs,${AD_S
 const MAX_COPIES = 50;
 const MAX_LISTED = 500;
 const FINISH_WITHIN_MS = 180_000;
-const PARALLEL = 3;
 
 /**
  * Rename, reschedule, copy and delete. Contracts checked on 2026-12-23 against the campaign, ad set and ad references,
@@ -298,11 +297,6 @@ function rename(from: string, to: string): Row {
   const at = to.indexOf(from), prefix = to.slice(0, Math.max(at, 0)), suffix = to.slice(at + from.length);
   if (at < 0 || !prefix && !suffix) return { rename_strategy: 'NO_RENAME' };
   return { rename_strategy: 'ONLY_TOP_LEVEL_RENAME', ...(prefix ? { rename_prefix: prefix } : {}), ...(suffix ? { rename_suffix: suffix } : {}) };
-}
-
-async function inParallel<T>(items: readonly T[], run: (item: T) => Promise<void>): Promise<void> {
-  const queue = [...items];
-  await Promise.all(Array.from({ length: PARALLEL }, async () => { for (let item = queue.shift(); item !== undefined; item = queue.shift()) await run(item); }));
 }
 
 type DuplicatePayload = Schedule & { campaign_id?: string; ad_set_id?: string; ad_id?: string; name?: string; include?: 'campaign' | 'ad_sets' | 'ad_set' | 'ads' };

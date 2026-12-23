@@ -74,6 +74,7 @@ it('checks blocked words in every tool that writes text into ads', async () => {
       "image",
       "ios_app_store_identifier",
       "ios_deep_link",
+      "label",
       "landingPageUrl",
       "landing_page",
       "link",

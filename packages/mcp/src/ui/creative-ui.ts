@@ -1,3 +1,5 @@
+import { phosphor } from './phosphor.js';
+
 export const CREATIVE_UI_STYLES = String.raw`
     .shell:has(.creative-grid-single) { max-width:320px }
     .creative-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr)); gap:14px; max-height:430px; overflow:auto; overscroll-behavior:contain; align-items:start; scrollbar-width:thin }
@@ -22,6 +24,12 @@ export const CREATIVE_UI_STYLES = String.raw`
     .creative-copy strong,.creative-copy p { display:-webkit-box; -webkit-box-orient:vertical; overflow:hidden; margin:0; font-size:12px; line-height:1.45; white-space:pre-wrap }
     .creative-copy strong { -webkit-line-clamp:2; font-weight:600 }
     .creative-copy p { -webkit-line-clamp:3; color:var(--muted) }
+    .creative-previews { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px }
+    .creative-previews a { display:inline-flex; align-items:center; gap:4px; min-height:28px; padding:0 9px; border:1px solid var(--line); border-radius:7px; color:var(--ink); font-size:11px; text-decoration:none }
+    .creative-previews a:hover,.creative-previews a:active { background:var(--soft) }
+    .creative-previews a:focus-visible { outline:2px solid var(--orange); outline-offset:2px }
+    .creative-previews .ph { color:var(--muted) }
+    @media (pointer:coarse) { .creative-previews a { min-height:44px } }
     .creative-footer { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:8px; color:var(--muted); font-size:10px; line-height:1.4 }
     .creative-status { display:flex; align-items:center; gap:4px; white-space:nowrap }
     .creative-status::before { content:''; width:4px; height:4px; border-radius:50%; background:var(--faint) }
@@ -52,8 +60,9 @@ export const CREATIVE_UI_SCRIPT = String.raw`
         const status=statusOf(delivery==='ADSET_PAUSED'?'Ad set paused':delivery==='CAMPAIGN_PAUSED'?'Campaign paused':delivery);
         const destination=arr(creative.landing_urls).map(value=>safeUrl(value)).find(Boolean);
         const headline=unique(creative.headlines).filter(text=>text!==name).join(' · '),copy=unique(creative.descriptions).filter(text=>text!==name&&text!==headline).join('\n');
+        const previews=arr(creative.previews).map(preview=>{const url=safeUrl(preview?.url,true);return url&&typeof preview.label==='string'?'<a href="'+esc(url.href)+'" target="_blank" rel="noopener noreferrer">'+esc(preview.label)+'${phosphor('arrow-up-right')}</a>':'';}).join('');
         const active=/^(active|enabled|ready|approved)$/i.test(delivery || '');
-        return '<article class="creative-card" data-media-id="'+esc(creative.id)+'"><div class="creative-heading">'+(providerSvg[creative.provider]?logo(creative.provider):'')+'<span class="creative-name" title="'+esc(name)+'">'+esc(name)+'</span>'+(menuFor?menuFor(creative):'')+'</div>'+mediaView(creative)+'<div class="creative-copy">'+(headline?'<strong title="'+esc(headline)+'">'+esc(headline)+'</strong>':'')+(copy?'<p title="'+esc(copy)+'">'+esc(copy)+'</p>':'')+'</div><div class="creative-footer"><span class="creative-status'+(active?' creative-status-active':'')+'">'+esc(status.label)+'</span>'+(destination?'<a class="creative-destination" href="'+esc(destination.href)+'" target="_blank" rel="noopener noreferrer">'+esc(destination.hostname.replace(/^www\./,''))+'</a>':'')+'</div></article>';
+        return '<article class="creative-card" data-media-id="'+esc(creative.id)+'"><div class="creative-heading">'+(providerSvg[creative.provider]?logo(creative.provider):'')+'<span class="creative-name" title="'+esc(name)+'">'+esc(name)+'</span>'+(menuFor?menuFor(creative):'')+'</div>'+mediaView(creative)+'<div class="creative-copy">'+(headline?'<strong title="'+esc(headline)+'">'+esc(headline)+'</strong>':'')+(copy?'<p title="'+esc(copy)+'">'+esc(copy)+'</p>':'')+'</div>'+(previews?'<div class="creative-previews" role="group" aria-label="See it as">'+previews+'</div>':'')+'<div class="creative-footer"><span class="creative-status'+(active?' creative-status-active':'')+'">'+esc(status.label)+'</span>'+(destination?'<a class="creative-destination" href="'+esc(destination.href)+'" target="_blank" rel="noopener noreferrer">'+esc(destination.hostname.replace(/^www\./,''))+'</a>':'')+'</div></article>';
       }).join('');
     }
     function bindCreativeErrors(root,recover) {

@@ -7,7 +7,7 @@ Set up sales and lead campaigns, choose the audience and the dates, and copy, re
 1. **Find your pixel.** `meta_list_pixels` lists the pixels of the ad account and when each one last received data.
 2. **Create the campaign** with `meta_create_campaign` and the objective `OUTCOME_SALES` or `OUTCOME_LEADS`.
 3. **Create the ad set** with `meta_create_ad_set`. Pass the pixel and the event you want more of, such as `PURCHASE` or `LEAD`.
-4. **Add creatives and ads.** These are separate steps. See [Creative tools](../creative-tools.md).
+4. **Add the ads** with `meta_create_ads`, and look at them first with `meta_preview_ad`. See [Ads and previews](meta-ad-creation.md).
 5. **Review and turn on.** New campaigns, ad sets and ads are paused under the default limits.
 
 ```prompt

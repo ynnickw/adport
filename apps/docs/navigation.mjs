@@ -17,6 +17,7 @@ const adPlatforms = [
   { title: 'Meta Ads', logo: 'meta', pages: [
     provider('meta-ads', 'Overview', 'Connect Facebook and Instagram ad accounts through Adport Cloud or your own Meta Business app.'),
     provider('meta-campaigns', 'Campaigns and ad sets', 'Set up Meta sales and lead campaigns, choose audience and dates, and copy, rename or delete campaigns and ad sets.'),
+    provider('meta-ad-creation', 'Ads and previews', 'Create many Meta ads with one approval, let Meta pick the best mix, and see how an ad looks in the feed, in stories and in reels.'),
     provider('meta-audiences', 'Audiences', 'Create Meta custom and lookalike audiences and see where they are used.'),
     provider('meta-conversions', 'Custom conversions', 'Create and maintain Meta custom conversions and inspect their sources.'),
     provider('meta-app-campaigns', 'App campaigns', 'Set up Meta app promotion campaigns, including SKAdNetwork attribution.'),

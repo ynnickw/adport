@@ -14,13 +14,13 @@ import { metaTools } from '../src/tools.js';
 const account = '1234', guard = { forcePausedCreation: true };
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=', 'base64');
 const hash = createHash('sha256').update(png).digest('hex');
-function setup(respond: (url: URL, init: RequestInit) => unknown, media?: MediaResolver) {
+function setup(respond: (url: URL, init: RequestInit) => unknown, media?: MediaResolver, selectedPages?: string[]) {
   const calls: Array<{ url: URL; init: RequestInit }> = [];
   const fetcher = vi.fn(async (input: string | URL | Request, init: RequestInit = {}) => {
     const url = new URL(String(input)); calls.push({ url, init });
     return Response.json(respond(url, init));
   });
-  const provider = new MetaAdsProvider(new MetaGraphClient({ accessToken: 'test' }, 'v25.0', fetcher as typeof fetch), undefined, media);
+  const provider = new MetaAdsProvider(new MetaGraphClient({ accessToken: 'test' }, 'v25.0', fetcher as typeof fetch), selectedPages && new Set(selectedPages), media);
   return { provider, calls };
 }
 const operation = (tool: string, payload: Record<string, unknown>, kind: WriteOperation['kind'] = 'update'): WriteOperation => ({ tool, provider: 'meta', accountId: account, kind, payload });
@@ -59,22 +59,30 @@ describe('Meta creative lifecycle', () => {
     expect(schema.safeParse(result).success).toBe(true);
   });
 
-  it('creates an immutable image creative using accessible Page identity and documented link_data', async () => {
-    const { provider, calls } = setup((url) => url.pathname.endsWith('/me/accounts') ? { data: [{ id: '50', name: 'Page' }] } : { id: '40' });
+  it('creates an immutable image creative with the documented link_data', async () => {
+    const { provider, calls } = setup(() => ({ id: '40' }));
     const op = operation('meta_create_link_creative', { name: 'New copy', page_id: '50', image_hash: 'abc', link: 'https://example.com', message: 'Primary', headline: 'Title', description: 'Detail', call_to_action: 'SHOP_NOW' }, 'create');
     await expect(provider.previewWrite(op, guard)).resolves.toMatchObject({ serverValidated: true });
-    const body = fields(calls[1]!.init);
-    expect(calls[1]!.url.pathname).toBe('/v25.0/act_1234/adcreatives');
+    const body = fields(calls[0]!.init);
+    expect(calls[0]!.url.pathname).toBe('/v25.0/act_1234/adcreatives');
     expect(JSON.parse(body.get('object_story_spec')!)).toEqual({ page_id: '50', link_data: { image_hash: 'abc', link: 'https://example.com', message: 'Primary', name: 'Title', description: 'Detail', call_to_action: { type: 'SHOP_NOW', value: { link: 'https://example.com' } } } });
     expect(body.get('execution_options')).toBe('["validate_only"]');
     await provider.applyWrite(op, guard);
     expect(fields(calls.at(-1)!.init).has('execution_options')).toBe(false);
   });
 
-  it('rejects an inaccessible Page without a creative POST', async () => {
-    const { provider, calls } = setup(() => ({ data: [] }));
-    await expect(provider.previewWrite(operation('meta_create_creative', { name: 'No', object_story_id: '50_60' }, 'create'), guard)).rejects.toThrow('Facebook Page');
+  it('refuses a Page that Meta lists but the project did not select, without a creative POST', async () => {
+    const { provider, calls } = setup(() => ({ data: [{ id: '50', name: 'Other client' }] }), undefined, ['51']);
+    await expect(provider.previewWrite(operation('meta_create_creative', { name: 'No', object_story_id: '50_60' }, 'create'), guard)).rejects.toThrow('Facebook Page 50 is not selected for this project.');
     expect(calls.every(call => call.init.method === 'GET')).toBe(true);
+  });
+
+  // Live on 2026-12-23: a sign-in with ad rights only lists no Pages, and Meta refuses foreign Pages itself in the dry run.
+  it.each([[[]], [['51']]])('leaves a Page that Meta does not list to the dry run of Meta (selected: %j)', async selected => {
+    const { provider, calls } = setup((_url, init) => init.method === 'GET' ? { data: [] } : { success: true }, undefined, selected);
+    await expect(provider.previewWrite(operation('meta_create_creative', { name: 'Post', object_story_id: '50_60' }, 'create'), guard)).resolves.toMatchObject({ serverValidated: true });
+    expect(calls.map(call => `${call.init.method} ${call.url.pathname}`)).toEqual(['GET /v25.0/me/accounts', 'POST /v25.0/act_1234/adcreatives']);
+    expect(fields(calls[1]!.init).get('execution_options')).toBe('["validate_only"]');
   });
 
   it('verifies both parent and creative ownership and forces a new ad paused', async () => {

@@ -9,7 +9,7 @@ export interface TargetingSearch {
   account_id: string; type: 'detailed' | 'browse' | 'suggestions' | 'adinterest' | 'adgeolocation' | 'adlocale'; query?: string;
   category?: typeof TARGETING_CATEGORIES[number]; related_to?: Array<{ type: string; id: string }>; country_code?: string; limit: number;
 }
-const creativeFields = 'id,account_id,name,title,body,image_url,image_hash,thumbnail_url,video_id,object_story_spec,object_story_id,effective_object_story_id,link_url,url_tags,asset_feed_spec';
+export const creativeFields = 'id,account_id,name,title,body,image_url,image_hash,thumbnail_url,video_id,object_story_spec,object_story_id,effective_object_story_id,link_url,url_tags,asset_feed_spec';
 const object = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 const text = (value: unknown): string => typeof value === 'string' ? value : '';
 function url(value: unknown, media = false): string | undefined {
@@ -19,9 +19,9 @@ function url(value: unknown, media = false): string | undefined {
 
 /** Shapes follow the official Meta Business SDK adaccount/ad/adcreative/adset definitions. */
 export class MetaCreativeService {
-  constructor(private readonly client: MetaGraphClient, private readonly pages: () => Promise<Array<{ id: string }>>, private readonly media: MediaResolver = new LocalMediaResolver()) {}
+  constructor(private readonly client: MetaGraphClient, private readonly page: (pageId: string) => Promise<void>, private readonly media: MediaResolver = new LocalMediaResolver()) {}
 
-  private async owned(id: string, account: string, fields = 'id,account_id'): Promise<Row> {
+  async owned(id: string, account: string, fields = 'id,account_id'): Promise<Row> {
     if (!/^\d+$/.test(id)) throw new AdportError('INVALID_INPUT', 'Meta object IDs must be numeric.');
     const row = await this.client.get<Row>(id, { fields });
     if (text(row.id) !== id || normalizeAccountId(text(row.account_id)) !== account) throw new AdportError('INVALID_INPUT', 'Meta object does not belong to the selected ad account.');
@@ -96,7 +96,7 @@ export class MetaCreativeService {
     return { estimates };
   }
 
-  private card(content: Row, accountId: string, ad?: Row): Creative {
+  card(content: Row, accountId: string, ad?: Row): Creative {
     const story = object(content.object_story_spec), link = object(story.link_data), video = object(story.video_data);
     const id = text(ad?.id ?? content.id), account = normalizeAccountId(accountId);
     if (!/^\d+$/.test(id)) throw new AdportError('PROVIDER_ERROR', 'Meta returned a creative without a valid ID.');
@@ -139,7 +139,8 @@ export class MetaCreativeService {
         if (op.tool === 'meta_create_link_creative') story = { page_id: p.page_id, link_data: { image_hash: p.image_hash, link: p.link, message: p.message, name: p.headline,
           ...(p.description !== undefined ? { description: p.description } : {}), ...(p.call_to_action ? { call_to_action: { type: p.call_to_action, value: { link: p.link } } } : {}) } };
         const pageId = story ? text(object(story).page_id) : text(p.object_story_id).split('_')[0];
-        if (!pageId || !(await this.pages()).some(page => page.id === pageId)) throw new AdportError('INVALID_INPUT', 'Choose a Facebook Page accessible to this connection.');
+        if (!pageId) throw new AdportError('INVALID_INPUT', 'Name the Facebook Page in object_story_spec.page_id.');
+        await this.page(pageId);
         const fields = { name: p.name, ...(story ? { object_story_spec: story } : { object_story_id: p.object_story_id }), ...(p.url_tags !== undefined ? { url_tags: p.url_tags } : {}) };
         return post(`act_${account}/adcreatives`, fields, `Create Meta creative "${p.name}"`, [`+ creative ${JSON.stringify(fields)}`, 'Existing ads and serving status are unchanged.']);
       }

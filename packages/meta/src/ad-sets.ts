@@ -69,7 +69,7 @@ export class MetaAdSetService {
   constructor(private readonly client: MetaGraphClient, private readonly access: {
     campaign: (account: string, id: string) => Promise<z.infer<typeof campaignOutput>>;
     application: (account: string, id: string) => Promise<void>;
-    pages: () => Promise<Array<{ id: string; name: string }>>;
+    page: (pageId: string) => Promise<void>;
     conversions: MetaConversionService;
   }) {}
 
@@ -173,7 +173,7 @@ export class MetaAdSetService {
         invalid(`Meta cannot optimize for ${goal} in a campaign with the objective ${objective}. Create a campaign with OUTCOME_SALES or OUTCOME_LEADS, or choose another optimization_goal.`);
       }
     }
-    if (promoted?.page_id && !(await this.access.pages()).some(page => page.id === promoted.page_id)) invalid('Choose a Facebook Page accessible to this connection. meta_list_pages shows them.');
+    if (promoted?.page_id) await this.access.page(promoted.page_id);
     const optimizes = (after: string, notes: string[] = []) => ({ fields: [{ label: 'Optimizes for', after }], notes });
     if (promoted?.pixel_id) return this.describePixel(act, promoted.pixel_id, promoted.custom_event_str ?? readable(promoted.custom_event_type!), goal);
     if (promoted?.custom_conversion_id) {

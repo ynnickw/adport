@@ -13,7 +13,10 @@ const page = z.object({
   id: z.string(), name: z.string(), category: z.string().optional(), tasks: z.array(z.string()),
 });
 
-export const pagesOutput = z.object({ pages: z.array(page), page_count: z.number().int().nonnegative() });
+export const pagesOutput = z.object({
+  pages: z.array(page), page_count: z.number().int().nonnegative(),
+  pages_in_ads: z.array(z.object({ id: z.string(), creatives: z.number().int().positive() })).optional(),
+});
 
 export const pageEngagementOutput = z.object({
   page: z.object({

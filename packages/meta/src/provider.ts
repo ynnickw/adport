@@ -19,7 +19,8 @@ import { ACCOUNT_STATUS, isEditLimit, MetaGraphClient, normalizeAccountId, withi
 import { campaignOutput } from './outputs.js';
 import { appPromotedObject, advertisableApplication, type AppPromotedObject } from './app-schemas.js';
 import { MetaAdSetService } from './ad-sets.js';
-import { MetaCreativeService } from './creatives.js';
+import { MetaAdService } from './ads.js';
+import { creativeFields, MetaCreativeService } from './creatives.js';
 import { MetaAudienceService } from './audiences.js';
 import { MetaConversionService } from './conversions.js';
 import { MetaManagementService } from './manage.js';
@@ -75,6 +76,7 @@ interface MetaPagePostRow {
 export class MetaAdsProvider implements AdProvider {
   readonly id = 'meta';
 
+  readonly ads: MetaAdService;
   readonly creatives: MetaCreativeService;
   readonly audiences: MetaAudienceService;
   readonly conversions: MetaConversionService;
@@ -82,14 +84,15 @@ export class MetaAdsProvider implements AdProvider {
   private readonly management: MetaManagementService;
 
   constructor(private readonly client: MetaGraphClient, private readonly selectedPageIds?: ReadonlySet<string>, media?: MediaResolver) {
-    this.creatives = new MetaCreativeService(client, () => this.listPages(), media);
+    this.creatives = new MetaCreativeService(client, page => this.usePage(page), media);
     this.audiences = new MetaAudienceService(client);
     this.conversions = new MetaConversionService(client);
     this.management = new MetaManagementService(client);
+    this.ads = new MetaAdService(client, { page: page => this.usePage(page), owned: (id, account, fields) => this.creatives.owned(id, account, fields), card: (content, account, ad) => this.creatives.card(content, account, ad), creativeFields });
     this.adSets = new MetaAdSetService(client, {
       campaign: (account_id, campaign_id) => this.getCampaign({ account_id, campaign_id }),
       application: (account, applicationId) => this.verifyAdvertisableApplication(account, applicationId),
-      pages: () => this.listPages(),
+      page: page => this.usePage(page),
       conversions: this.conversions,
     });
   }
@@ -125,13 +128,7 @@ export class MetaAdsProvider implements AdProvider {
 
   async listPages(): Promise<Array<{ id: string; name: string; category?: string; tasks: string[] }>> {
     if (this.selectedPageIds?.size === 0) return [];
-    const rows = await this.client.getPaged<MetaPageRow>(
-      'me/accounts',
-      { fields: 'id,name,category,tasks', limit: '100' },
-      500,
-    );
-    return rows
-      .filter((row): row is MetaPageRow & { id: string } => Boolean(row.id))
+    return (await this.grantedPages())
       .filter(row => this.selectedPageIds === undefined || this.selectedPageIds.has(row.id))
       .map((row) => ({
         id: row.id,
@@ -139,6 +136,29 @@ export class MetaAdsProvider implements AdProvider {
         ...(row.category ? { category: row.category } : {}),
         tasks: row.tasks ?? [],
       }));
+  }
+
+  private async grantedPages(): Promise<Array<MetaPageRow & { id: string }>> {
+    const rows = await this.client.getPaged<MetaPageRow>('me/accounts', { fields: 'id,name,category,tasks', limit: '100' }, 500);
+    return rows.filter((row): row is MetaPageRow & { id: string } => Boolean(row.id));
+  }
+
+  /** Pages the ads of an account already run under. Reading ads needs no Page rights, so this also works when Meta lists no Pages. */
+  async pagesInAds(accountId: string): Promise<Array<{ id: string; creatives: number }>> {
+    const rows = await this.client.getPaged<{ actor_id?: string; object_story_spec?: { page_id?: string } }>(`act_${normalizeAccountId(accountId)}/adcreatives`, { fields: 'id,actor_id,object_story_spec{page_id}', limit: '100' }, 200);
+    const seen = new Map<string, number>();
+    for (const row of rows) { const page = row.object_story_spec?.page_id ?? row.actor_id; if (page && /^\d+$/.test(page)) seen.set(page, (seen.get(page) ?? 0) + 1); }
+    return [...seen].map(([id, creatives]) => ({ id, creatives })).sort((a, b) => b.creatives - a.creatives);
+  }
+
+  /**
+   * Adport's own sign-in asks for ad rights only, so Meta often lists no Pages at all. A missing Page is therefore left to
+   * Meta, which refuses Pages the account may not advertise for (code 10/3858749 in a dry run on 2026-12-23). A Page that
+   * Meta does list still has to be one the project selected.
+   */
+  private async usePage(pageId: string): Promise<void> {
+    if (this.selectedPageIds === undefined || this.selectedPageIds.has(pageId)) return;
+    if ((await this.grantedPages()).some(page => page.id === pageId)) throw new AdportError('INVALID_INPUT', `Facebook Page ${pageId} is not selected for this project. Select it under Accounts, then try again.`);
   }
 
   async pageEngagement(input: { page_id: string; post_limit?: number }): Promise<{
@@ -339,7 +359,7 @@ export class MetaAdsProvider implements AdProvider {
     const notes = [...(plan.notes ?? [])], money = plan.budgetDeltas.length || plan.review?.fields.some(field => field.format === 'money') ? await this.accountMoney(normalizeAccountId(op.accountId)) : undefined;
     let serverValidated = plan.serverValidated ?? true;
     // A dry run counts as an edit, so it would block the approved edit that follows.
-    if (serverValidated && !(plan.edit && guard.applying)) {
+    if (serverValidated && !((plan.edit || plan.bulk) && guard.applying)) {
       try {
         await plan.execute(true); // execution_options=["validate_only"]
       } catch (error) {
@@ -399,6 +419,7 @@ export class MetaAdsProvider implements AdProvider {
         return this.planApiDelete(act, payload);
       default:
         if (this.management.supports(op.tool)) return this.management.plan(op);
+        if (this.ads.supports(op.tool)) return this.ads.plan(op, guard);
         return this.conversions.supports(op.tool) ? this.conversions.plan(op) : this.audiences.supports(op.tool) ? this.audiences.plan(op) : this.creatives.plan(op, guard);
     }
   }

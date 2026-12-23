@@ -55,7 +55,8 @@ Preview pausing the Meta campaign I name. Do not apply it yet.
 | --- | --- | --- |
 | [Campaigns and ad sets](meta-campaigns.md) | Results, status, budgets, bidding | Create, copy, rename, delete, status, budgets, bidding, dates |
 | [Targeting](meta-campaigns.md#choose-the-audience) | Ad set targeting, interests, behaviors, demographics, delivery estimates | Ad set targeting |
-| Ads and [media](../creative-media.md) | Ads, creatives and images | New ads and creatives, copies of ads, image and video uploads |
+| [Ads and previews](meta-ad-creation.md) | Ads and creatives, how an ad looks in each placement | Up to 50 ads at once, flexible ads, copies of ads |
+| [Media](../creative-media.md) | Images and videos | Image and video uploads |
 | [Audiences](meta-audiences.md) | Custom and lookalike audiences, where they are used | Customer list, website and lookalike audiences |
 | [Custom conversions](meta-conversions.md) | Definitions, statistics, pixels, where they are used | Create, edit, delete |
 | [App campaigns](meta-app-campaigns.md) | Your apps and store links | App campaigns and ad sets, SKAdNetwork |
@@ -88,7 +89,7 @@ A budget belongs to the campaign or to the ad set. `meta_set_budget` changes a d
 
 ### Facebook Pages in Adport Cloud
 
-Your assistant only reads the Pages you selected, even if Facebook granted more. When you sign in again, the Page selection is cleared and you choose again. More in [Meta Page selection](../cloud/meta-page-selection.md).
+Your assistant only reads the Pages you selected, even if Facebook granted more. Ads can also run under a Page that Facebook did not list, if Meta allows it for the ad account. When you sign in again, the Page selection is cleared and you choose again. More in [Meta Page selection](../cloud/meta-page-selection.md).
 
 ### API version
 

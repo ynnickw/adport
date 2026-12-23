@@ -2,7 +2,7 @@ import { phosphor } from './phosphor.js';
 
 export const PROVIDER_GALLERY_STYLES = String.raw`
     .creative-heading .creative-name { flex:1 }
-    .creative-menu { position:relative; margin-left:auto; flex:none }
+    .creative-menu { position:relative; margin-left:auto; flex:none; padding:0; border:0 }
     .creative-menu>summary { display:grid; place-items:center; width:30px; min-height:30px; border-radius:7px; cursor:pointer; list-style:none; font-size:17px; color:var(--muted) }
     .creative-menu>summary::-webkit-details-marker { display:none }
     .creative-menu>summary:hover,.creative-menu>summary:active { background:var(--soft); color:var(--ink) }
@@ -27,6 +27,7 @@ export const PROVIDER_GALLERY_UI = String.raw`
     const galleryItemKey=item=>[item.provider,item.account_id,item.id].join(':');
     function galleryItems(data,meta) {
       const creatives=arr(data.creatives);
+      if(Array.isArray(data.previews) && creatives.length===1) return [{...creatives[0],previews:data.previews}];
       if(meta.tool!=='meta_list_ads' || !Array.isArray(data.ads)) return creatives;
       const delivery=new Map();
       for(const ad of data.ads) {
@@ -67,6 +68,7 @@ export const PROVIDER_GALLERY_UI = String.raw`
     function updateGalleryCard(card,old,item,gallery) {
       const template=document.createElement('template');template.innerHTML=creativeCards([item],galleryMenu);const fresh=template.content.firstElementChild;
       for(const selector of ['.creative-heading','.creative-copy','.creative-footer']) card.querySelector(selector)?.replaceChildren(...fresh.querySelector(selector).childNodes);
+      card.querySelector('.creative-previews')?.remove();const previews=fresh.querySelector('.creative-previews');if(previews) card.querySelector('.creative-footer').before(previews);
       const mediaKey=items=>galleryStable(arr(items).map(media=>{const path=value=>{try {const url=new URL(value);return url.origin+url.pathname;} catch {return value;}};return {type:media.type,url:path(media.url),poster:path(media.poster_url)};}));
       if(mediaKey(old.media)!==mediaKey(item.media)) {card.querySelector('.creative-media')?.remove();const media=fresh.querySelector('.creative-media');if(media) card.querySelector('.creative-copy').before(media);bindCreativeErrors(card);}
       else {

@@ -8,6 +8,7 @@ import { apiReadOutput, campaignOutput, campaignsOutput, insightsOutput, pageEng
 import { createAdSetInput } from './ad-sets.js';
 import { appPromotedObject, advertisableApplicationsOutput } from './app-schemas.js';
 import { metaManagementTools } from './manage.js';
+import { metaAdTools } from './ads.js';
 
 const statusSchema = z.enum(['ACTIVE', 'PAUSED']);
 
@@ -34,6 +35,7 @@ const specialAdCategorySchema = z.enum([
 export function metaTools(provider: MetaAdsProvider): AnyToolDefinition[] {
   return [
     ...metaCreativeTools(provider),
+    ...metaAdTools(provider),
     ...metaAudienceTools(provider),
     ...metaConversionTools(provider),
     ...metaManagementTools(),
@@ -74,13 +76,13 @@ export function metaTools(provider: MetaAdsProvider): AnyToolDefinition[] {
       name: 'meta_list_pages',
       namespace: 'meta',
       description:
-        'List the Facebook Pages the connected user can access, including their Page roles/tasks. Uses pages_show_list and never returns Page access tokens.',
-      input: z.object({}),
+        'List the Facebook Pages of this connection with their roles, and with account_id also the Pages that the ads of an ad account already run under. Often only the second list is filled, because Page rights are optional.',
+      input: z.object({ account_id: z.string().regex(/^(act_)?\d+$/).optional() }),
       output: pagesOutput,
       annotations: { readOnly: true, openWorld: false },
-      async handler() {
-        const pages = await provider.listPages();
-        return { pages, page_count: pages.length };
+      async handler(input) {
+        const [pages, used] = await Promise.all([provider.listPages(), input.account_id ? provider.pagesInAds(input.account_id) : undefined]);
+        return { pages, page_count: pages.length, ...(used ? { pages_in_ads: used } : {}) };
       },
     }),
     defineTool({
