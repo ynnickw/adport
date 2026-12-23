@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createClient } from '@supabase/supabase-js';
-import { AdportError, DEFAULT_POLICY, PolicyEngine, type PendingOperation, type WriteOperation } from '@adport/core';
+import { AdportError, DEFAULT_POLICY, PolicyEngine, type PendingOperation, type WriteOperation, trackWriteRequest } from '@adport/core';
 import { createMockContext, MockProvider } from '../../../packages/core/test/fixtures/mock-provider.js';
 import { createMcpServer } from '@adport/mcp';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
@@ -55,16 +55,16 @@ describeDatabase('atomic project approval consumption', () => {
     const at = (seconds: number, payload: Record<string, unknown> = {}) => ({ ...pending(), op: { ...op, payload: { ...op.payload, ...payload } }, createdAt: new Date(Date.now() - seconds * 1000).toISOString() });
     const first = at(30), elsewhere = at(20, { campaign_id: 'c2' }), second = at(10, { daily_budget_micros: 11_000_000 });
     for (const value of [first, elsewhere]) await store().put(value);
-    expect(await store().state(first.id)).toBe('open');
+    expect(await store().state(first.id)).toEqual({ state: 'open' });
     await store().put(second);
-    expect([await store().state(first.id), await store().state(elsewhere.id), await store().state(second.id)]).toEqual(['replaced', 'open', 'open']);
+    expect([await store().state(first.id), await store().state(elsewhere.id), await store().state(second.id)]).toEqual([{ state: 'replaced' }, { state: 'open' }, { state: 'open' }]);
     expect(await store(1).state(first.id)).toBeUndefined();
     expect(await readApprovalState(principal(1), second.id)).toBeUndefined();
-    expect(await readApprovalState({ ...principal(1), oauthProjectIds: [projects[1]!, projects[0]!] }, second.id)).toBe('open');
+    expect(await readApprovalState({ ...principal(1), oauthProjectIds: [projects[1]!, projects[0]!] }, second.id)).toEqual({ state: 'open' });
     expect(await store().consume(second.id, second.opHash)).toBe(true);
-    expect([await store().state(second.id), await store().state(first.id)]).toEqual(['used', 'replaced']);
+    expect([await store().state(second.id), await store().state(first.id)]).toEqual([{ state: 'used' }, { state: 'replaced' }]);
     await new PostgresAuditStore(principal()).append({ event: 'applied', provider: 'mock', tool: op.tool, accountId: op.accountId, pendingId: second.id, summary: 'Synthetic result' });
-    expect(await store().state(second.id)).toBe('applied');
+    expect(await store().state(second.id)).toEqual({ state: 'applied' });
     for (const value of [first, elsewhere]) await store().delete(value.id);
   });
 
@@ -167,6 +167,23 @@ describeDatabase('atomic project approval consumption', () => {
       expect(replay.content).toEqual([expect.objectContaining({ text: expect.stringContaining('"apply_result_recorded": true') })]);
       expect(apply).toHaveBeenCalledOnce();
     } finally { await Promise.allSettled([client.close(), server.close()]); }
+  });
+
+  it('tells a card why the platform refused its change, and lists the refusal as rejected', async () => {
+    const provider = new MockProvider(), engine = new PolicyEngine(DEFAULT_POLICY, store(), new PostgresAuditStore(principal()));
+    const { pendingOperationId } = await engine.validate(provider, op);
+    vi.spyOn(provider, 'applyWrite').mockImplementation(async () => { trackWriteRequest()(['END_TIME_CANNOT_BE_MODIFIED']); throw new AdportError('PROVIDER_ERROR', 'Private native message'); });
+    await expect(engine.apply(provider, op, pendingOperationId)).rejects.toMatchObject({ details: { apply_state: 'REFUSED' } });
+    expect(await readApprovalState(principal(), pendingOperationId)).toEqual({ state: 'used', outcome: 'REFUSED', reason: 'End time cannot be modified' });
+    const [row] = await db()<Array<{ event: string; summary: string }>>`select event, summary from public.audit_events where organization_id = ${projects[0]!} and pending_id = ${pendingOperationId} order by id desc limit 1`;
+    expect(row).toMatchObject({ event: 'rejected', summary: expect.stringContaining('The platform refused this change: End time cannot be modified. Nothing was changed.') });
+    expect(JSON.stringify(row)).not.toContain('Private native message');
+  });
+
+  it('does not take one refused change for the result of its whole set', async () => {
+    const value = pending(); await store().put(value); await store().consume(value.id, value.opHash);
+    await new PostgresAuditStore(principal()).append({ event: 'rejected', provider: 'mock', tool: op.tool, accountId: op.accountId, pendingId: value.id, summary: 'Change 1 of 2', details: { phase: 'apply_failed', outcome: 'REFUSED', reason: 'Too low', change: 1, changes: 2 } });
+    expect(await store().state(value.id)).toEqual({ state: 'used' });
   });
 
   it('keeps failed native readback approvals consumed across new runtimes and audits safe diagnostics', async () => {

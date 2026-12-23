@@ -5,7 +5,7 @@ import { ADMIN_APPROVAL_NOTE, mayApprove } from '@/lib/brief/access';
 import { enforceRateLimit, PostgresPendingStore } from '@/lib/repository';
 import { createTenantRuntime } from '@/lib/runtime/runtime';
 import { env } from '@/lib/env';
-import { apiError, HttpError, noStoreJson } from '@/lib/http';
+import { apiError, HttpError, noStoreJson, refusedChange } from '@/lib/http';
 
 /** An approved set can contain 100 platform changes. */
 export const maxDuration = 300;
@@ -50,6 +50,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         : result.result?.warnings?.length ? 'applied_with_warnings' : 'applied',
     });
   } catch (error) {
+    const refused = refusedChange(error);
+    if (refused) return noStoreJson({ error: refused }, 409);
     if (error instanceof AdportError && error.details && typeof error.details === 'object'
       && 'approval_consumed' in error.details && error.details.approval_consumed === true) {
       return noStoreJson({ error: 'This approval was used. Check the audit history and provider before requesting another preview.' }, 409);

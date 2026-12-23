@@ -29,8 +29,8 @@ Two calls at the same time with the same approval lead to one attempt at most.
 
 - **Preview:** every change goes through the same platform check, account check and budget limits as a single change. One problem rejects the set, and `details.problems` lists all of them. Two changes that would set the same shared budget are rejected.
 - **Apply:** all changes are read again before the first one is sent. A changed target or a new policy problem rejects the set, and nothing is sent.
-- **Results:** there is no rollback across platforms. `result.details` gives every change the status `applied`, `failed` or `not_attempted`. A failed change is not confirmed, so read its current state before you try again.
-- **Audit:** each change gets its own `applied` or `apply_failed` entry with `details.change`, and one last entry closes the set with the counts.
+- **Results:** there is no rollback across platforms. `result.details` gives every change the status `applied`, `refused`, `failed` or `not_attempted`. A `refused` change changed nothing. A `failed` change is not confirmed, so read its current state before you try again.
+- **Audit:** each change gets its own entry with `details.change`, and one last entry closes the set with the counts.
 
 ## Policy
 
@@ -60,6 +60,18 @@ In Adport Cloud, the [project brief](cloud/project-brief.md) can add rules to th
 - After a daily budget increase has recorded its `apply_started` entry, the engine checks the rules once more, this time counting increases that started earlier and have not finished. Of several that exceed a monthly budget together, the later ones stop before the platform is called. Their approval is used up, and the audit log shows `rejected`.
 - `brief_rules_save` always needs approval by a project owner or admin in the dashboard, even if the policy lets assistants confirm changes themselves.
 
+## When the platform refuses a change
+
+Google, Meta and Apple Ads can refuse a change after its approval, for example because a campaign has ended. Adport reports this as **Not applied** and gives the reason. Nothing was changed. The approval is still used up, so a corrected change needs a new preview.
+
+Adport says so only if the platform clearly refused every request that could have changed something:
+
+- The platform answered with an HTTP status from 400 to 499 and its own error. Timeouts (408), conflicts (409) and closed connections (499) do not count. A conflict does count when Google lists the errors of the rejected request.
+- Meta did not mark the error as unknown or temporary, other than a rate limit.
+- No earlier request of the same change went through.
+
+Every other failure is unknown, and so is every failure on the other platforms.
+
 ## When a result is unknown
 
 An approval stays used up after a timeout, a partial change, a failed check or a failed audit entry. Adport never opens it again and never repeats the call.
@@ -70,7 +82,8 @@ A missing approval does not prove success. Check the resource on the platform an
 | --- | --- |
 | `applied` | The change is confirmed |
 | `note` with `details.phase` `apply_started` | The call to the platform was about to start |
-| `note` with `details.phase` `apply_failed` | The outcome is not confirmed. The entry says what is known |
+| `rejected` with `details.outcome` `REFUSED` | The platform refused the change, and nothing was changed. `details.reason` has the reason if the platform gave a code |
+| `note` with `details.phase` `apply_failed` | The outcome is not confirmed, or `NOT_STARTED` if nothing was sent. The entry says what is known |
 
 If the start cannot be recorded, the platform is not called. If the platform confirmed the change and only the last entry failed, the error keeps the resource IDs and says so.
 
@@ -124,7 +137,9 @@ A provider can add `fieldChanges` when it has read the previous values. They hol
 
 Where the client supports MCP Apps, the preview can show **Hold to apply**. The button appears only when an operation can be approved. It calls the same tool with the original arguments and ID, so it has no extra rights.
 
-The assistant can use the same approval from the chat. While a preview is on screen and the client supports `resources/read` for apps, the card reads `ui://adport/approvals/{id}` and removes the button once the approval is `applied`, `used`, `replaced` or `expired`. The resource returns only this state, to connections that can use the project.
+The assistant can use the same approval from the chat. While a preview is on screen and the client supports `resources/read` for apps, the card reads `ui://adport/approvals/{id}` and removes the button once the approval is `applied`, `used`, `replaced` or `expired`. The resource returns this state to connections that can use the project.
+
+For a used approval that changed nothing, it adds `outcome` (`REFUSED` or `NOT_STARTED`) and the `reason`. The card then shows **Not applied**, even in clients that hide the text of a failed request.
 
 `replaced` means a newer preview of the same tool sets the same fields of the same object. It affects the card only: the older ID stays valid until it expires, unless a previous value has changed.
 
@@ -132,7 +147,7 @@ If the client cannot confirm the result, check the status before you try again. 
 
 ### What failure records leave out
 
-Error messages from the platform, submitted values, signed addresses and recovery receipts are not stored. Only the error code and a limited number of recognized resource IDs are kept.
+Error messages from the platform, submitted values, signed addresses and recovery receipts are not stored. Only the error code, a limited number of recognized resource IDs and the reason for a refusal are kept. The reason is built from the platform's fixed error codes, such as `END_TIME_CANNOT_BE_MODIFIED`, and never from its messages.
 
 ### Changes that involve two accounts
 

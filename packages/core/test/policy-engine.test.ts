@@ -111,32 +111,32 @@ describe('PolicyEngine.approvalState', () => {
 
   it('follows one approval from open to applied', async () => {
     const op = budgetOp('c1', 12_000_000), { pendingOperationId } = await engine.validate(provider, op);
-    expect(await engine.approvalState(pendingOperationId)).toBe('open');
+    expect(await engine.approvalState(pendingOperationId)).toEqual({ state: 'open' });
     await engine.apply(provider, op, pendingOperationId);
-    expect(await engine.approvalState(pendingOperationId)).toBe('applied');
+    expect(await engine.approvalState(pendingOperationId)).toEqual({ state: 'applied' });
   });
 
   it('reports an attempt the platform did not confirm as used, never as applied', async () => {
     const op = budgetOp('c1', 12_000_000), { pendingOperationId } = await engine.validate(provider, op);
     vi.spyOn(provider, 'applyWrite').mockRejectedValue(new Error('timeout'));
     await expect(engine.apply(provider, op, pendingOperationId)).rejects.toThrow();
-    expect(await engine.approvalState(pendingOperationId)).toBe('used');
+    expect(await engine.approvalState(pendingOperationId)).toEqual({ state: 'used' });
   });
 
   it('marks a preview as replaced once the same object has a newer one, and leaves other objects open', async () => {
     const first = await engine.validate(provider, budgetOp('c1', 12_000_000)), other = await engine.validate(provider, budgetOp('c2', 26_000_000));
     await later();
     const second = await engine.validate(provider, budgetOp('c1', 11_000_000));
-    expect(await engine.approvalState(first.pendingOperationId)).toBe('replaced');
-    expect(await engine.approvalState(other.pendingOperationId)).toBe('open');
-    expect(await engine.approvalState(second.pendingOperationId)).toBe('open');
+    expect(await engine.approvalState(first.pendingOperationId)).toEqual({ state: 'replaced' });
+    expect(await engine.approvalState(other.pendingOperationId)).toEqual({ state: 'open' });
+    expect(await engine.approvalState(second.pendingOperationId)).toEqual({ state: 'open' });
   });
 
   it('reports expiry', async () => {
     engine = makeEngine({ pending_ttl_minutes: 0.0001 });
     const { pendingOperationId } = await engine.validate(provider, budgetOp('c1', 12_000_000));
     await later(); await later();
-    expect(await engine.approvalState(pendingOperationId)).toBe('expired');
+    expect(await engine.approvalState(pendingOperationId)).toEqual({ state: 'expired' });
   });
 });
 

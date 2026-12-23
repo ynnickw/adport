@@ -1,4 +1,4 @@
-import { AdportError } from '@adport/core';
+import { AdportError, isRefusedStatus, trackWriteRequest } from '@adport/core';
 
 export interface MetaCredentials {
   /** Long-lived user token or (preferred) a system-user token. */
@@ -91,6 +91,8 @@ export class MetaGraphClient {
   }
 
   private async send<T>(path: string, init: { method: string; body?: URLSearchParams | FormData }): Promise<T> {
+    const dryRun = init.body instanceof URLSearchParams && (init.body.get('execution_options') ?? '').includes('validate_only');
+    const refuse = init.method === 'GET' || dryRun ? undefined : trackWriteRequest();
     const response = await this.fetchImpl(`${GRAPH_BASE}/${this.version}/${path}`, {
       method: init.method,
       headers: {
@@ -101,6 +103,8 @@ export class MetaGraphClient {
     });
     const raw = await response.text();
     if (!response.ok) {
+      const code = metaErrorCode(raw);
+      if (code && isRefusedStatus(response.status)) refuse?.([code]);
       throw new AdportError('PROVIDER_ERROR', formatMetaError(response.status, raw), safeJson(raw));
     }
     return (raw ? JSON.parse(raw) : {}) as T;
@@ -178,6 +182,22 @@ export async function withinEditLimit<T>(edit: () => Promise<T>): Promise<T> {
     await new Promise(resolve => setTimeout(resolve, EDIT_LIMIT_WAIT_MS));
     return edit();
   }
+}
+
+/**
+ * Meta numbers its errors. Name the common ones. Undefined for a temporary or
+ * unknown error (codes 1 and 2), after which Meta may still have made the change.
+ */
+function metaErrorCode(raw: string): string | undefined {
+  const { error } = (safeJson(raw) ?? {}) as { error?: { code?: number; error_subcode?: number; is_transient?: boolean } };
+  const code = error?.code, subcode = error?.error_subcode;
+  if (subcode === EDIT_LIMIT_SUBCODE) return 'EDITED_LESS_THAN_30_SECONDS_AGO';
+  if (typeof code !== 'number') return undefined;
+  if ([4, 17, 32, 613].includes(code) || code >= 80000 && code <= 80014) return 'TOO_MANY_REQUESTS';
+  if (code === 1 || code === 2 || error?.is_transient) return undefined;
+  if (code === 190) return 'ACCESS_TOKEN_EXPIRED_OR_INVALID';
+  if (code === 10 || code >= 200 && code < 300) return 'MISSING_PERMISSION';
+  return `META_ERROR_${code}${typeof subcode === 'number' ? `_SUBCODE_${subcode}` : ''}`;
 }
 
 /** Graph error shape: error.{message,type,code,error_subcode,error_user_msg,fbtrace_id}. */

@@ -32,6 +32,13 @@ export function apiError(error: unknown, status?: number): NextResponse {
     : { error: message }, { status: responseStatus });
 }
 
+/** Text for a change that the platform refused after its approval. Undefined for every other failure. */
+export function refusedChange(error: unknown): string | undefined {
+  const details = error instanceof AdportError ? error.details as { apply_state?: string; refusal_reason?: string } | undefined : undefined;
+  if (details?.apply_state !== 'REFUSED') return undefined;
+  return `Not applied. The platform refused this change${details.refusal_reason ? `: ${details.refusal_reason}` : ''}. Nothing was changed. Request a new preview to try again.`;
+}
+
 export function noStoreJson(body: unknown, status = 200): NextResponse {
   return NextResponse.json(body, { status, headers: { 'cache-control': 'no-store' } });
 }

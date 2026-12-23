@@ -217,8 +217,8 @@ describe('minimal guarded operation review', () => {
       const ui = widget(); ui.message({ jsonrpc: '2.0', id: 1, result: { hostCapabilities, hostContext: {} } }); return ui;
     };
     const reads = (ui: ReturnType<typeof widget>) => ui.sent.filter((value: any) => value.method === 'resources/read') as Array<{ id: number; params: { uri: string } }>;
-    const answer = async (ui: ReturnType<typeof widget>, state: string) => {
-      ui.message({ jsonrpc: '2.0', id: reads(ui).at(-1)!.id, result: { contents: [{ text: JSON.stringify({ state }) }] } }); await settle();
+    const answer = async (ui: ReturnType<typeof widget>, state: string, more: Record<string, unknown> = {}) => {
+      ui.message({ jsonrpc: '2.0', id: reads(ui).at(-1)!.id, result: { contents: [{ text: JSON.stringify({ state, ...more }) }] } }); await settle();
     };
 
     it.each([
@@ -241,6 +241,43 @@ describe('minimal guarded operation review', () => {
       const ui = connect(); send(ui, preview()); await answer(ui, 'used');
       await answer(ui, 'applied'); expect(ui.app.innerHTML).toContain('<b>Approved</b>');
       const asked = reads(ui).length; ui.elapse(60_000); await settle(); expect(reads(ui)).toHaveLength(asked);
+    });
+    it.each([
+      [{ outcome: 'REFUSED', reason: 'End time cannot be modified' }, 'The platform refused this change: End time cannot be modified. Nothing was changed.'],
+      [{ outcome: 'REFUSED' }, 'The platform refused this change. Nothing was changed.'],
+      [{ outcome: 'NOT_STARTED' }, 'The change was not sent. Nothing was changed.'],
+    ])('says why a change approved in chat was not applied: %j', async (details, text) => {
+      const ui = connect(); send(ui, preview()); await answer(ui, 'used', details);
+      expect(ui.app.innerHTML).toContain('<b>Not applied</b>'); expect(ui.app.innerHTML).toContain(text);
+      expect(ui.app.innerHTML).not.toContain('data-approve');
+      const asked = reads(ui).length; ui.elapse(60_000); await settle(); expect(reads(ui)).toHaveLength(asked);
+    });
+    describe('when the host hides why an apply failed', () => {
+      // Claude Code turns every tool error into a failed request with a general message.
+      const fail = async (ui: ReturnType<typeof widget>) => {
+        ui.approvals[0]!.click();
+        ui.message({ jsonrpc: '2.0', id: calls(ui)[0]!.id, error: { code: -32603, message: 'The MCP server request failed.' } }); await settle();
+      };
+      it('asks Adport and shows that the platform refused the change', async () => {
+        const ui = connect(); send(ui, preview()); await fail(ui);
+        await answer(ui, 'used', { outcome: 'REFUSED', reason: 'End time cannot be modified <b>' });
+        const html = visible(ui.app.innerHTML);
+        expect(html).toContain('Not applied'); expect(html).toContain('The platform refused this change: End time cannot be modified &lt;b&gt;. Nothing was changed. Ask for a new preview to try again.');
+        expect(html).not.toMatch(/Unconfirmed|may have succeeded|data-approve/); expect(calls(ui)).toHaveLength(1);
+      });
+      it('shows a change that Adport recorded as applied', async () => {
+        const ui = connect(); send(ui, preview()); await fail(ui); await answer(ui, 'applied');
+        expect(visible(ui.app.innerHTML)).toContain('Adport recorded this change as applied.');
+      });
+      it.each([['Adport does not know the result', 'used'], ['the approval was not used', 'open']])('stays unconfirmed when %s', async (_name, state) => {
+        const ui = connect(); send(ui, preview()); await fail(ui); await answer(ui, state);
+        expect(visible(ui.app.innerHTML)).toContain('Unconfirmed'); expect(visible(ui.app.innerHTML)).toContain('may have succeeded');
+      });
+      it('stays unconfirmed when the host cannot read either', async () => {
+        const ui = connect(); send(ui, preview()); await fail(ui);
+        ui.message({ jsonrpc: '2.0', id: reads(ui).at(-1)!.id, error: { code: -32603, message: 'The thread is not running.' } }); await settle();
+        expect(visible(ui.app.innerHTML)).toContain('Unconfirmed');
+      });
     });
     it('withdraws the dashboard link after someone approved it there', async () => {
       const ui = connect(); send(ui, { ...preview(), dashboard_approval_url: 'https://app.adport.dev/approvals/pending' });
@@ -281,6 +318,8 @@ describe('minimal guarded operation review', () => {
     ['PENDING_MISMATCH', 'Preview changed', undefined],
     ['POLICY_VIOLATION', 'Blocked', undefined],
     ['PROVIDER_ERROR', 'Unconfirmed', undefined],
+    ['PROVIDER_ERROR', 'Unconfirmed', { apply_state: 'UNCONFIRMED' }],
+    ['PROVIDER_ERROR', 'Not applied', { apply_state: 'REFUSED' }],
   ])('classifies %s as %s without inviting another write', async (error, phase, details) => {
     const ui = widget(); send(ui, preview(error)); ui.approvals[0]!.click();
     ui.message({ jsonrpc: '2.0', id: calls(ui)[0]!.id, result: { isError: true, content: [{ type: 'text', text: JSON.stringify({ error, message: 'Provider detail', details }) }] } }); await settle();

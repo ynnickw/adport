@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { DEFAULT_POLICY, PolicyEngine, type PendingOperation, type PendingOperationStore } from '@adport/core';
+import { AdportError, DEFAULT_POLICY, PolicyEngine, trackWriteRequest, type PendingOperation, type PendingOperationStore } from '@adport/core';
 import { createMockContext, MockProvider } from '../../../packages/core/test/fixtures/mock-provider.js';
 import { POST } from '@/app/api/approvals/[id]/route';
 import type { TenantPrincipal } from '@/lib/types';
@@ -102,4 +102,24 @@ it('lets only owners and admins approve when the project says so, without using 
   mocks.session.mockResolvedValueOnce({ ...user, role: 'admin' });
   expect((await request(id)).status).toBe(200);
   expect(consume).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ['the platform refused the change', () => { trackWriteRequest()(['BUDGET_TOO_LOW']); }, 'Not applied. The platform refused this change: Budget too low. Nothing was changed. Request a new preview to try again.'],
+  ['the result is unknown', () => { trackWriteRequest(); }, 'This approval was used. Check the audit history and provider before requesting another preview.'],
+])('tells the approver when %s', async (_name, send, message) => {
+  const approvals = new Map<string, PendingOperation>();
+  const store: PendingOperationStore = {
+    async put(operation) { approvals.set(operation.id, operation); }, async get(id) { return approvals.get(id); }, async sweep() {},
+    async delete(id) { approvals.delete(id); }, async consume(id) { return approvals.delete(id); },
+  };
+  mocks.get.mockImplementation((id: string) => store.get(id));
+  const context = (id?: string) => createMockContext({ engine: new PolicyEngine(policy, store, { append: vi.fn() }, { dashboardUrl: value => value, dashboardOperationId: id }) });
+  mocks.runtime.mockImplementation(async (_principal: TenantPrincipal, { dashboardOperationId }: { dashboardOperationId: string }) => context(dashboardOperationId));
+  const agent = await context(), { pending_operation_id: id } = await agent.registry.call(tool, args, agent.ctx) as { pending_operation_id: string };
+  const apply = vi.spyOn(MockProvider.prototype, 'applyWrite').mockImplementation(async () => { send(); throw new AdportError('PROVIDER_ERROR', 'private platform message'); });
+  try {
+    const response = await request(id);
+    expect(response.status).toBe(409); expect(await response.json()).toEqual({ error: message });
+  } finally { apply.mockRestore(); }
 });

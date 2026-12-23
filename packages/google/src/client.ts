@@ -1,4 +1,4 @@
-import { AdportError } from '@adport/core';
+import { AdportError, isRefusedStatus, trackWriteRequest } from '@adport/core';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 export const GOOGLE_DATA_MANAGER_SCOPE = 'https://www.googleapis.com/auth/datamanager';
@@ -121,6 +121,7 @@ export class GoogleAdsRestClient {
     const token = await this.getAccessToken(), url = new URL(`https://datamanager.googleapis.com/v1/${method === 'ingest' ? 'events:ingest' : 'requestStatus:retrieve'}`);
     if (method === 'status') url.searchParams.set('requestId', String(input.requestId));
     let response: Response;
+    const refuse = method === 'ingest' ? trackWriteRequest() : undefined;
     try {
       response = await this.fetchImpl(url, { method: method === 'ingest' ? 'POST' : 'GET', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, ...(method === 'ingest' ? { body: JSON.stringify(input) } : {}), redirect: 'error', signal: AbortSignal.timeout(30_000) });
     } catch { throw new AdportError('PROVIDER_ERROR', 'google: Data Manager response was not confirmed; the request was not retried. Reconcile an ingestion before sending it again.'); }
@@ -133,6 +134,7 @@ export class GoogleAdsRestClient {
       const reasons = details.flatMap(value => typeof value.reason === 'string' && /^[A-Z][A-Z0-9_]{0,127}$/.test(value.reason) ? [value.reason] : []).slice(0, 30);
       const fields = details.flatMap(value => Array.isArray(value.fieldViolations) ? value.fieldViolations.map(object).flatMap(item => isDataManagerFieldPath(item.field) ? [item.field] : []) : []).slice(0, 100);
       const status = typeof error.status === 'string' && /^[A-Z_]{1,64}$/.test(error.status) ? error.status : 'UNKNOWN';
+      if (object(body).error && isRefusedStatus(response.status)) refuse?.(reasons.length ? reasons : [status]);
       throw new AdportError('PROVIDER_ERROR', `google: Data Manager rejected the request (HTTP ${response.status}; ${status}${reasons.length ? `; ${reasons.join(', ')}` : ''}). No automatic retry.`, { http_status: response.status, status, reasons, fields });
     }
     if (body === null || typeof body !== 'object' || Array.isArray(body)) throw new AdportError('PROVIDER_ERROR', 'google: invalid Data Manager response object');
@@ -158,6 +160,10 @@ export class GoogleAdsRestClient {
     if (loginCustomerId) {
       headers['login-customer-id'] = normalizeCustomerId(loginCustomerId);
     }
+    // Google also reads with POST. Only these methods change something, and only without validateOnly.
+    const writes = /:(?:mutate|upload\w+|(?:end|schedule|promote|graduate)Experiment)$/.test(path)
+      && (init.body as { validateOnly?: boolean } | undefined)?.validateOnly !== true;
+    const refuse = writes ? trackWriteRequest() : undefined;
     const response = await this.fetchImpl(`${API_BASE}/${this.version}/${path}`, {
       method: init.method,
       headers,
@@ -165,7 +171,10 @@ export class GoogleAdsRestClient {
     });
     const raw = await response.text();
     if (!response.ok) {
-      throw new AdportError('PROVIDER_ERROR', formatGoogleAdsError(response.status, raw), safeJson(raw));
+      const error = new AdportError('PROVIDER_ERROR', formatGoogleAdsError(response.status, raw), safeJson(raw));
+      const codes = googleErrorCodes(raw);
+      if (codes && (isRefusedStatus(response.status) || isGoogleAdsRejection(error))) refuse?.(codes);
+      throw error;
     }
     return (raw ? JSON.parse(raw) : {}) as T;
   }
@@ -286,6 +295,14 @@ function safeJson(raw: string): unknown {
   } catch {
     return raw;
   }
+}
+
+/** The specific error enums, such as budgetError: "AMOUNT_TOO_SMALL", or the general status. Undefined if Google itself did not answer. */
+function googleErrorCodes(raw: string): unknown[] | undefined {
+  const { error } = (safeJson(raw) ?? {}) as { error?: { status?: string; details?: Array<{ errors?: Array<{ errorCode?: Record<string, unknown> }> }> } };
+  if (!error || typeof error !== 'object') return undefined;
+  const codes = Array.isArray(error.details) ? error.details.flatMap(detail => Array.isArray(detail?.errors) ? detail.errors.flatMap(item => Object.values(item?.errorCode ?? {})) : []) : [];
+  return codes.length ? codes : [error.status];
 }
 
 /** A structured Google Ads 4xx rejection confirms an atomic request was rejected. */

@@ -20,7 +20,7 @@ import {
   type ToolProvider,
   type ToolSelection,
   type AdportRuntime,
-  type ApprovalState,
+  type ApprovalStatus,
   type ProviderModule,
 } from '@adport/core';
 import { createGa4Module, createGscModule } from '@adport/provider-analytics';
@@ -130,7 +130,7 @@ export interface CreateServerOptions {
   /** Exact private-storage origins used by in-widget signed uploads. */
   uiConnectDomains?: readonly string[];
   /** Read where a preview stands, within what this caller may see. Defaults to the runtime's policy engine. */
-  approvalState?: (pendingId: string) => Promise<ApprovalState | undefined>;
+  approvalState?: (pendingId: string) => Promise<ApprovalStatus | undefined>;
 }
 
 export interface ToolScopeDenial {
@@ -159,15 +159,15 @@ export const isApprovalStateUri = (uri: string): boolean => APPROVAL_URI.test(ur
  * A resource, not a tool: hosts read it for a card without asking the user, it
  * stays out of the model's tool list, and it can never apply anything.
  */
-function registerApprovalState(server: McpServer, read: (pendingId: string) => Promise<ApprovalState | undefined>): void {
+function registerApprovalState(server: McpServer, read: (pendingId: string) => Promise<ApprovalStatus | undefined>): void {
   server.registerResource(
     'Adport approval state',
     new ResourceTemplate('ui://adport/approvals/{id}', { list: undefined }),
-    { description: 'Whether a change preview can still be applied.', mimeType: 'application/json' },
+    { description: 'Whether a change preview can still be applied, and why a used one changed nothing.', mimeType: 'application/json' },
     async uri => {
-      const id = APPROVAL_URI.exec(uri.href)?.[1], state = id && await read(id);
-      if (!state) throw new ResourceNotFoundError(uri.href);
-      return { contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify({ state }) }] };
+      const id = APPROVAL_URI.exec(uri.href)?.[1], status = id && await read(id);
+      if (!status) throw new ResourceNotFoundError(uri.href);
+      return { contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(status) }] };
     },
   );
 }

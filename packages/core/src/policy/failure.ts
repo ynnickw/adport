@@ -1,4 +1,5 @@
 import { AdportError } from '../errors.js';
+import type { WriteRefusal } from './write-outcome.js';
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const resourcePatterns: Record<string, RegExp> = {
@@ -15,10 +16,10 @@ const resourcePatterns: Record<string, RegExp> = {
 };
 
 /** Failure audits exclude messages, submitted values, receipts and capabilities. */
-export function failureAuditDetails(provider: string, error: unknown) {
+export function failureAuditDetails(provider: string, error: unknown, refusal?: WriteRefusal) {
   const details = error instanceof AdportError && error.details && typeof error.details === 'object' && !Array.isArray(error.details) ? error.details as Record<string, unknown> : {};
   const candidates = [...(Array.isArray(details.resource_ids) ? details.resource_ids.slice(0, 100) : []), ...(Array.isArray(details.resourceIds) ? details.resourceIds.slice(0, 100) : []), ...(typeof details.media_id === 'string' ? [details.media_id] : [])];
   const pattern = Object.hasOwn(resourcePatterns, provider) ? resourcePatterns[provider] : undefined;
   const resourceIds = [...new Set(candidates.filter((value): value is string => typeof value === 'string' && value.length <= 256 && !!pattern?.test(value)))].slice(0, 100);
-  return { phase: 'apply_failed', outcome: 'UNCONFIRMED', ...(error instanceof AdportError ? { error_code: error.code } : {}), ...(resourceIds.length ? { resourceIds } : {}) };
+  return { phase: 'apply_failed', outcome: refusal ? 'REFUSED' : 'UNCONFIRMED', ...refusal, ...(error instanceof AdportError ? { error_code: error.code } : {}), ...(resourceIds.length ? { resourceIds } : {}) };
 }

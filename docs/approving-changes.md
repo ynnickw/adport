@@ -20,7 +20,7 @@ ChatGPT, Claude and other apps that support cards show the preview as a card. Yo
 - **On the card:** hold **Hold to apply** for a second.
 - **In the chat:** tell the assistant to go ahead. It applies the change itself.
 
-Both use the same approval, and it works only once. In apps that let cards read from Adport, the card shrinks to one line as soon as it is no longer needed. **Approved** means the change was made from the chat or the dashboard. **Replaced by a newer preview** means the assistant prepared the same change again with other values.
+Both use the same approval, and it works only once. In apps that let cards read from Adport, the card shrinks to one line as soon as it is no longer needed. **Approved** means the change was made from the chat or the dashboard. **Replaced by a newer preview** means the assistant prepared the same change again with other values. **Not applied** means the platform refused the change or it was never sent.
 
 If you already asked for a change without a review, the assistant may apply it right after the preview.
 
@@ -102,6 +102,10 @@ In Adport Cloud, open **Approvals → History**. On the command line, use:
 ```sh
 adport audit show --limit 50
 ```
+
+## If a change was not applied
+
+The platform can refuse a change after you approve it, for example because the campaign has already ended. For Google, Meta and Apple Ads, Adport then shows **Not applied** with the reason, and nothing was changed. Ask for a new preview once the reason is fixed.
 
 ## If the result is unclear
 

@@ -6,7 +6,7 @@ import { createTenantRuntime } from '@/lib/runtime/runtime';
 import { enforceRateLimit, PostgresFindingsStore } from '@/lib/repository';
 import { ADMIN_APPROVAL_NOTE, mayApprove } from '@/lib/brief/access';
 import { env } from '@/lib/env';
-import { noStoreJson } from '@/lib/http';
+import { noStoreJson, refusedChange } from '@/lib/http';
 
 const finding = z.object({ id: z.string().min(1).max(1024), updatedAt: z.string().datetime() });
 const schema = z.discriminatedUnion('action', [
@@ -53,7 +53,9 @@ export async function POST(request: Request) {
     }
     if (!result.applied) return fail('Check History before retrying.', 409);
     return noStoreJson({ status: result.result?.warnings?.length ? 'applied_with_warnings' : 'applied' });
-  } catch {
+  } catch (error) {
+    const refused = refusedChange(error);
+    if (refused) return fail(refused, 409);
     return fail(input.action === 'apply' ? 'Check History and the provider before retrying.' : 'Could not complete this request. Check access, connections and project policy.', 409);
   }
 }
