@@ -118,3 +118,38 @@ describe('TikTok child authoring and edits', () => {
     } finally { await rm(dir, { recursive: true, force: true }); }
   });
 });
+
+// adgroup/update schedule rules from TikTok's v1.3 reference, read 2026-12-23: UTC+0 times;
+// schedule_start_time is required with schedule_type and fixed once it has passed.
+describe('TikTok ad group dates', () => {
+  const guard = { forcePausedCreation: true };
+  const row = { adgroup_id: '2', advertiser_id: '1', campaign_id: '3', adgroup_name: 'Holiday', operation_status: 'ENABLE', budget_mode: 'BUDGET_MODE_DAY', schedule_type: 'SCHEDULE_START_END', schedule_start_time: '2020-01-01 00:00:00', schedule_end_time: '2020-01-31 00:00:00' };
+  const setup = (fields: Record<string, unknown> = {}) => fixture({ 'adgroup/get': { list: [{ ...row, ...fields }] } });
+  it('sends only the new end for a started group and warns about restarted spend', async () => {
+    const { provider, calls, op } = setup(), input = op('tiktok_set_ad_group_schedule', { ad_group_id: '2', end_time: '2099-01-31 23:00:00' });
+    const preview = await provider.previewWrite(input, guard);
+    expect(preview.changes[0]).toBe('~ ad group 2 end_time 2020-01-31 00:00:00 → 2099-01-31 23:00:00');
+    expect(preview.changes[1]).toMatch(/^! The ad group has ended/);
+    await provider.applyWrite(input, guard);
+    expect(calls.at(-1)!.url.pathname).toBe('/open_api/v1.3/adgroup/update/');
+    expect(calls.at(-1)!.body).toEqual({ advertiser_id: '1', adgroup_id: '2', schedule_end_time: '2099-01-31 23:00:00' });
+  });
+  it('switches the schedule type when an end date is added or removed', async () => {
+    const open = setup({ schedule_type: 'SCHEDULE_FROM_NOW', schedule_end_time: '2030-01-01 00:00:00' });
+    const added = open.op('tiktok_set_ad_group_schedule', { ad_group_id: '2', end_time: '2099-01-31 23:00:00' });
+    expect((await open.provider.previewWrite(added, guard)).changes).toEqual(['~ ad group 2 end_time no end date → 2099-01-31 23:00:00']);
+    await open.provider.applyWrite(added, guard);
+    expect(open.calls.at(-1)!.body).toEqual({ advertiser_id: '1', adgroup_id: '2', schedule_type: 'SCHEDULE_START_END', schedule_start_time: '2020-01-01 00:00:00', schedule_end_time: '2099-01-31 23:00:00' });
+    const bounded = setup();
+    await bounded.provider.applyWrite(bounded.op('tiktok_set_ad_group_schedule', { ad_group_id: '2', end_time: null }), guard);
+    expect(bounded.calls.at(-1)!.body).toEqual({ advertiser_id: '1', adgroup_id: '2', schedule_type: 'SCHEDULE_FROM_NOW', schedule_start_time: '2020-01-01 00:00:00' });
+  });
+  it('keeps an end date for total budgets and rejects invalid times', async () => {
+    const { provider, op, calls } = setup({ budget_mode: 'BUDGET_MODE_TOTAL' });
+    await expect(provider.previewWrite(op('tiktok_set_ad_group_schedule', { ad_group_id: '2', end_time: null }), guard)).rejects.toThrow('total budget needs an end date');
+    await expect(provider.previewWrite(op('tiktok_set_ad_group_schedule', { ad_group_id: '2', end_time: '2019-01-01 00:00:00' }), guard)).rejects.toThrow('must end after it starts');
+    expect(() => op('tiktok_set_ad_group_schedule', { ad_group_id: '2', end_time: '2099-13-01 00:00:00' })).toThrow('UTC time');
+    expect(() => op('tiktok_set_ad_group_schedule', { ad_group_id: '2' })).toThrow('Provide start_time or end_time');
+    expect(calls.every(call => call.init.method === 'GET')).toBe(true);
+  });
+});

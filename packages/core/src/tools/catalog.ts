@@ -67,7 +67,7 @@ const STANDARD_TOOLS = new Set([
   'apple_set_bid', 'apple_set_campaign_schedule', 'apple_set_ad_group_schedule',
 ]);
 
-const COMMON_OPERATIONS = /^(?:list_campaigns|get_campaign|campaigns|report|insights|list_ad_sets|get_ad_set|list_ad_groups|ad_groups|get_ad|list_creatives|get_creative|list_images|list_videos|list_funding_instruments|list_campaign_groups|create_campaign|create_campaign_draft|create_ad_set|create_ad_set_draft|create_ad_group|create_ad|create_ad_draft|create_creative|create_creative_draft|set_campaign_status|set_budget|set_ad_set_delivery|search_targeting|upload_image|upload_video)$/;
+const COMMON_OPERATIONS = /^(?:list_campaigns|get_campaign|campaigns|report|insights|list_ad_sets|get_ad_set|list_ad_groups|ad_groups|get_ad|list_creatives|get_creative|list_images|list_videos|list_funding_instruments|list_campaign_groups|create_campaign|create_campaign_draft|create_ad_set|create_ad_set_draft|create_ad_group|create_ad|create_ad_draft|create_creative|create_creative_draft|set_campaign_status|set_campaign_schedule|set_ad_group_schedule|set_ad_set_schedule|set_budget|set_ad_set_delivery|search_targeting|upload_image|upload_video)$/;
 
 const REPORTING_INVENTORY_TOOLS = new Set(['campaigns_list', 'ad_groups_list', 'ads_list']);
 

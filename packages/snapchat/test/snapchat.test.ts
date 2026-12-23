@@ -253,3 +253,33 @@ describe('Snapchat guarded writes and module assembly', () => {
     expect((await store.get('snapchat'))?.data.refresh_token).toBe('rotated-refresh');
   });
 });
+
+// Campaign editable attributes and the JSON Patch request, reference read 2026-12-23.
+describe('Snapchat campaign dates', () => {
+  const dated = { ...campaign, start_time: '2020-01-01T00:00:00.000Z', end_time: '2020-01-31T00:00:00.000Z' };
+  const schedule = (payload: Record<string, unknown>) => ({ ...op, tool: 'snapchat_set_campaign_schedule', payload: { campaign_id: campaign.id, ...payload } });
+  const setup = (reply: Record<string, unknown>, current: Record<string, unknown> = dated) => {
+    const f = fixture([
+      { path: `campaigns/${campaign.id}`, reply: envelope('campaigns', 'campaign', [current]) },
+      { path: `campaigns/${campaign.id}/adsquads`, reply: envelope('adsquads', 'adsquad', [{ id: 'squad-1', name: 'Early squad', end_time: '2020-01-15T00:00:00.000Z' }]) },
+      { path: `adaccounts/${account.id}/campaigns/${campaign.id}`, method: 'PATCH', reply: envelope('campaigns', 'campaign', [reply]) },
+    ]);
+    return { ...f, provider: new SnapchatAdsProvider(f.client) };
+  };
+  it('patches the end date, warns about restarted spend and names ad squads that end first', async () => {
+    const { provider, calls } = setup({ ...dated, end_time: '2099-01-30T23:00:00.000Z' }), input = schedule({ end_time: '2099-01-31T00:00:00+01:00' });
+    expect((await provider.previewWrite(input, guard)).changes).toEqual([
+      '~ campaign campaign-1 end_time 2020-01-31T00:00:00.000Z → 2099-01-31T00:00:00+01:00',
+      expect.stringMatching(/^! The campaign has ended/), expect.stringContaining('"Early squad"'),
+    ]);
+    await provider.applyWrite(input, guard);
+    expect(JSON.parse(String(calls.at(-1)!.init.body))).toEqual([{ op: 'replace', path: '/end_time', value: '2099-01-31T00:00:00+01:00' }]);
+  });
+  it('removes the end date and rejects a receipt that kept it', async () => {
+    const { end_time: _end, ...open } = dated, removed = setup(open);
+    await expect(removed.provider.applyWrite(schedule({ end_time: null }), guard)).resolves.toMatchObject({ applied: true });
+    expect(JSON.parse(String(removed.calls.at(-1)!.init.body))).toEqual([{ op: 'remove', path: '/end_time' }]);
+    await expect(setup(dated).provider.applyWrite(schedule({ end_time: null }), guard)).rejects.toThrow('schedule receipt mismatch');
+    await expect(setup(open, open).provider.previewWrite(schedule({ end_time: null }), guard)).rejects.toThrow('already has no end date');
+  });
+});

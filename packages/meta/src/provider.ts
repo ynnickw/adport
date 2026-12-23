@@ -1,6 +1,7 @@
 import {
   AdportError,
   resolveDateRange,
+  scheduleChanges,
   type Account,
   type AdProvider,
   type MetricName,
@@ -369,6 +370,8 @@ export class MetaAdsProvider implements AdProvider {
         return this.planCreateAdSet(act, payload, guard);
       case 'meta_set_ad_set_status':
         return this.planSetStatus(act, payload, 'ad set');
+      case 'meta_set_ad_set_schedule':
+        return this.planSetAdSetSchedule(act, payload);
       case 'meta_set_lifetime_budget':
         return this.planSetLifetimeBudget(act, payload);
       case 'meta_api_create':
@@ -380,6 +383,34 @@ export class MetaAdsProvider implements AdProvider {
       default:
         return this.conversions.supports(op.tool) ? this.conversions.plan(op) : this.audiences.supports(op.tool) ? this.audiences.plan(op) : this.creatives.plan(op, guard);
     }
+  }
+
+  private async planSetAdSetSchedule(act: string, payload: { ad_set_id: string; start_time?: string; end_time?: string | null }): Promise<WritePlan> {
+    const current = await this.client.get<{ account_id?: string; name?: string; status?: string; start_time?: string; end_time?: string; lifetime_budget?: string }>(payload.ad_set_id, {
+      fields: 'account_id,name,status,start_time,end_time,lifetime_budget',
+    });
+    if (normalizeAccountId(current.account_id ?? '') !== act) throw new AdportError('INVALID_INPUT', 'Meta ad set does not belong to the selected ad account.');
+    if (payload.end_time === null && Number(current.lifetime_budget ?? 0) > 0) {
+      throw new AdportError('INVALID_INPUT', 'meta: an ad set with a lifetime budget needs an end date');
+    }
+    const fields = {
+      ...(payload.start_time === undefined ? {} : { start_time: payload.start_time }),
+      // Meta's documented value for "no end date" is 0.
+      ...(payload.end_time === undefined ? {} : { end_time: payload.end_time ?? 0 }),
+    };
+    return {
+      summary: `Change dates of ad set "${current.name ?? payload.ad_set_id}"`,
+      changes: scheduleChanges({
+        provider: 'meta', entity: `ad set ${payload.ad_set_id}`, active: current.status === 'ACTIVE',
+        current: { start: current.start_time, end: current.end_time }, change: { start: payload.start_time, end: payload.end_time },
+      }),
+      coercions: [],
+      budgetDeltas: [],
+      execute: async (validateOnly) => {
+        await this.client.post(payload.ad_set_id, this.withExecutionOptions(fields, validateOnly));
+        return [payload.ad_set_id];
+      },
+    };
   }
 
   private async planSetLifetimeBudget(act: string, payload: { object_id: string; lifetime_budget_cents: number }): Promise<WritePlan> {
@@ -634,9 +665,14 @@ export class MetaAdsProvider implements AdProvider {
       status?: string;
       promoted_object?: AppPromotedObject;
       user_os?: string[];
+      start_time?: string;
+      end_time?: string;
     },
     guard: WriteGuard,
   ): Promise<WritePlan> {
+    if (payload.end_time && Date.parse(payload.end_time) <= (payload.start_time ? Date.parse(payload.start_time) : Date.now())) {
+      throw new AdportError('INVALID_INPUT', 'meta: ad set must end after it starts');
+    }
     const coercions: string[] = [];
     let status = payload.status ?? 'ACTIVE';
     if (guard.forcePausedCreation && status === 'ACTIVE') {
@@ -692,6 +728,8 @@ export class MetaAdsProvider implements AdProvider {
     if (payload.bid_constraints !== undefined) fields.bid_constraints = payload.bid_constraints;
     if (payload.dsa_beneficiary !== undefined) fields.dsa_beneficiary = payload.dsa_beneficiary;
     if (payload.dsa_payor !== undefined) fields.dsa_payor = payload.dsa_payor;
+    if (payload.start_time !== undefined) fields.start_time = payload.start_time;
+    if (payload.end_time !== undefined) fields.end_time = payload.end_time;
     const budgetDeltas: WritePreview['budgetDeltas'] = [];
     if (payload.daily_budget_cents) {
       fields.daily_budget = payload.daily_budget_cents;
@@ -713,6 +751,7 @@ export class MetaAdsProvider implements AdProvider {
         ...(payload.dsa_payor !== undefined ? [`+ payer (DSA)=${payload.dsa_payor}`] : []),
         ...(payload.promoted_object ? [`+ application ${payload.promoted_object.application_id} store=${payload.promoted_object.object_store_url}`] : []),
         ...(payload.user_os ? [`+ operating systems=[${payload.user_os.join(', ')}]`] : []),
+        ...(payload.start_time || payload.end_time ? [`+ dates ${payload.start_time ?? 'start when active'} to ${payload.end_time ?? 'no end date'}`] : []),
       ],
       coercions,
       budgetDeltas,

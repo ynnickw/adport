@@ -19,6 +19,7 @@ Tools that change something:
 | --- | --- |
 | `microsoft_create_campaign`, `microsoft_create_ad_group` | Creates a campaign or a search ad group |
 | `microsoft_update_ad_group` | Changes an ad group's name or bid |
+| `microsoft_set_ad_group_schedule` | Changes an ad group's start and end date, or removes the end date |
 | `microsoft_create_responsive_search_ad` | Creates an ad with 3 to 15 headlines and 2 to 4 descriptions |
 | `microsoft_update_responsive_search_ad` | Edits the fields you supply and keeps the rest, including pinned positions |
 | `microsoft_set_campaign_status`, `microsoft_set_ad_group_status`, `microsoft_set_ad_status` | Pauses or activates |
@@ -27,6 +28,8 @@ Tools that change something:
 | `microsoft_set_keyword_bid`, `microsoft_set_keyword_status` | Changes the bid or status of one keyword |
 
 By default, [new items start paused](../approving-changes.md).
+
+Dates are in the campaign's time zone, and both days are included. The start date is fixed once it has arrived. If the campaign sets the dates for all its ad groups, Adport refuses to change them on one ad group.
 
 ## Images
 

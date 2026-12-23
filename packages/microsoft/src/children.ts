@@ -1,4 +1,4 @@
-import { AdportError, creativeStatusAction, type Creative, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, creativeStatusAction, scheduleChanges, type Creative, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
 import { formatPartialErrors, MicrosoftAdsClient, type RequestScope } from './client.js';
 
 type Row = Record<string, unknown>;
@@ -7,6 +7,15 @@ type Parent = { account_id: string; campaign_id: string; ad_group_id: string };
 const object = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 const objects = (value: unknown): Row[] => Array.isArray(value) ? value.filter(row => row && typeof row === 'object') as Row[] : [];
 const texts = (value: unknown): string[] => objects(value).flatMap(link => typeof object(link.Asset).Text === 'string' ? [String(object(link.Asset).Text)] : []);
+/** Microsoft removes an end date when it is set to this day or later. */
+const NO_END_DATE = '2050-01-02';
+const wireDate = (value: string) => { const [Year, Month, Day] = value.split('-').map(Number); return { Day, Month, Year }; };
+const readDate = (value: unknown): string | undefined => {
+  const { Day, Month, Year } = object(value);
+  if (!Day || !Month || !Year) return undefined;
+  const date = `${Year}-${String(Month).padStart(2, '0')}-${String(Day).padStart(2, '0')}`;
+  return date < NO_END_DATE ? date : undefined;
+};
 
 /** REST wire shapes pinned in MicrosoftDocs/Advertising (2026-11-02). */
 export class MicrosoftChildService {
@@ -102,10 +111,25 @@ export class MicrosoftChildService {
       return { Asset: { Type: 'TextAsset', Text: text }, ...(previous?.PinnedField ? { PinnedField: previous.PinnedField } : {}) };
     });
     switch (op.tool) {
-      case 'microsoft_create_ad_group':
+      case 'microsoft_create_ad_group': {
+        const start = p.start_date as string | undefined, end = p.end_date as string | undefined;
+        if (start && end && end < start) throw new AdportError('INVALID_INPUT', 'microsoft: ad group must end after it starts');
         await this.campaign(op.accountId, String(p.campaign_id));
-        return mutate('AdGroups', { CampaignId: p.campaign_id, AdGroups: [{ Name: p.name, AdGroupType: 'SearchStandard', Language: p.language, Status: creationStatus(p.status), ...(p.cpc_bid !== undefined ? { CpcBid: { Amount: p.cpc_bid } } : {}) }] },
-          [`+ SearchStandard ad group "${p.name}" (${creationStatus(p.status)}), language=${p.language}`, ...(p.cpc_bid !== undefined ? [`CPC bid ${p.cpc_bid} whole currency units`] : [])], [], creationCoercion(p.status));
+        return mutate('AdGroups', { CampaignId: p.campaign_id, AdGroups: [{ Name: p.name, AdGroupType: 'SearchStandard', Language: p.language, Status: creationStatus(p.status), ...(p.cpc_bid !== undefined ? { CpcBid: { Amount: p.cpc_bid } } : {}), ...(start ? { StartDate: wireDate(start) } : {}), ...(end ? { EndDate: wireDate(end) } : {}) }] },
+          [`+ SearchStandard ad group "${p.name}" (${creationStatus(p.status)}), language=${p.language}`, ...(p.cpc_bid !== undefined ? [`CPC bid ${p.cpc_bid} whole currency units`] : []),
+            ...(start || end ? [`+ dates ${start ?? 'start when active'} to ${end ?? 'no end date'} (campaign time zone)`] : [])], [], creationCoercion(p.status));
+      }
+      case 'microsoft_set_ad_group_schedule': {
+        const campaign = object(await this.campaign(op.accountId, String(p.campaign_id)));
+        if (campaign.UseCampaignLevelDates === true) throw new AdportError('INVALID_INPUT', 'microsoft: this campaign sets the dates for all its ad groups. Change them on the campaign in Microsoft Advertising.');
+        const group = await this.group(parent), start = p.start_date as string | undefined, end = p.end_date as string | null | undefined;
+        const fields = { ...(start ? { StartDate: wireDate(start) } : {}), ...(end === undefined ? {} : { EndDate: wireDate(end ?? NO_END_DATE) }) };
+        const changes = scheduleChanges({
+          provider: 'microsoft', entity: `ad group ${p.ad_group_id}`, active: group.Status === 'Active' || group.Status === 'Expired', ended: group.Status === 'Expired',
+          current: { start: readDate(group.StartDate), end: readDate(group.EndDate) }, change: { start, end },
+        });
+        return { ...mutate('AdGroups', { CampaignId: p.campaign_id, AdGroups: [{ Id: p.ad_group_id, ...fields }] }, changes, [String(p.ad_group_id)]), summary: `Change dates of Microsoft ad group "${group.Name ?? p.ad_group_id}" (campaign time zone)` };
+      }
       case 'microsoft_set_ad_group_status':
       case 'microsoft_update_ad_group': {
         const current = await this.group(parent), fields = op.tool === 'microsoft_set_ad_group_status' ? { Status: p.status } : { ...(p.name !== undefined ? { Name: p.name } : {}), ...(p.cpc_bid !== undefined ? { CpcBid: { Amount: p.cpc_bid } } : {}) };

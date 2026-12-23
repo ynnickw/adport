@@ -4,6 +4,7 @@ import {
   creativesOutput,
   AdportError,
   resolveDateRange,
+  scheduleChanges,
   type Account,
   type AdProvider,
   type MetricName,
@@ -379,6 +380,8 @@ export class GoogleAdsProvider implements AdProvider {
         return this.planCreateCampaign(cid, payload, guard);
       case 'google_set_campaign_status':
         return this.planSetCampaignStatus(cid, payload);
+      case 'google_set_campaign_schedule':
+        return this.planSetCampaignSchedule(cid, payload);
       case 'google_set_budget':
         return this.planSetBudget(cid, payload);
       case 'google_create_ad_group':
@@ -494,9 +497,13 @@ export class GoogleAdsProvider implements AdProvider {
       bidding_strategy?: 'MANUAL_CPC' | 'MAXIMIZE_CLICKS' | 'MAXIMIZE_CONVERSIONS' | 'MAXIMIZE_CONVERSION_VALUE';
       search_partners?: boolean; display_expansion?: boolean;
       location_ids?: string[]; language_ids?: string[]; location_presence_only?: boolean;
+      start_time?: string; end_time?: string;
     },
     guard: WriteGuard,
   ): Promise<WritePlan> {
+    const start = campaignTime(payload.start_time, '00:00:00');
+    const end = campaignTime(payload.end_time, '23:59:59');
+    if (start && end && localMs(end) <= localMs(start)) throw new AdportError('INVALID_INPUT', 'google: campaign must end after it starts');
     const coercions: string[] = [];
     let status = payload.status ?? 'ENABLED';
     if (guard.forcePausedCreation && status === 'ENABLED') {
@@ -544,6 +551,8 @@ export class GoogleAdsProvider implements AdProvider {
               positiveGeoTargetType: payload.location_presence_only === false ? 'PRESENCE_OR_INTEREST' : 'PRESENCE',
             } } : {}),
             campaignBudget: budgetTempResource,
+            ...(start ? { startDateTime: start } : {}),
+            ...(end ? { endDateTime: end } : {}),
           },
         },
       },
@@ -562,6 +571,7 @@ export class GoogleAdsProvider implements AdProvider {
         ...(channelType === 'SEARCH' ? [`+ networks Google Search; search partners=${payload.search_partners ?? false}; Display expansion=${payload.display_expansion ?? false}`] : []),
         `+ locations ${payload.location_ids?.join(', ') ?? 'unrestricted'}${payload.location_ids?.length ? ` (${payload.location_presence_only === false ? 'presence or interest' : 'presence only'})` : ''}`,
         `+ languages ${payload.language_ids?.join(', ') ?? 'unrestricted'}`,
+        ...(start || end ? [`+ dates ${start ?? 'start when enabled'} to ${end ?? 'no end date'} (account time zone)`] : []),
       ],
       coercions,
       budgetDeltas: [{ target: `new campaign "${payload.name}" daily budget`, toMicros: payload.daily_budget_micros }],
@@ -590,6 +600,46 @@ export class GoogleAdsProvider implements AdProvider {
           cid,
           'campaigns',
           [{ update: { resourceName, status: payload.status }, updateMask: 'status' }],
+          { validateOnly },
+        );
+        return (res.results ?? []).map((r) => r.resourceName ?? resourceName);
+      },
+    };
+  }
+
+  private async planSetCampaignSchedule(
+    cid: string,
+    payload: { campaign_id: string; start_time?: string; end_time?: string | null },
+  ): Promise<WritePlan> {
+    const resourceName = `customers/${cid}/campaigns/${payload.campaign_id}`;
+    const rows = await this.client.search(
+      cid,
+      `SELECT campaign.name, campaign.status, campaign.start_date_time, campaign.end_date_time, customer.time_zone FROM campaign WHERE campaign.id = ${payload.campaign_id} LIMIT 1`,
+      { maxRows: 1, includeDrafts: true },
+    );
+    const campaign = rows[0]?.campaign as { name?: string; status?: string; startDateTime?: string; endDateTime?: string } | undefined;
+    if (!campaign) throw new AdportError('PROVIDER_ERROR', `google: campaign ${payload.campaign_id} not found in account ${cid}`);
+    const timeZone = (rows[0]?.customer as { timeZone?: string } | undefined)?.timeZone ?? 'UTC';
+    const start = campaignTime(payload.start_time, '00:00:00');
+    const end = campaignTime(payload.end_time, '23:59:59');
+    return {
+      summary: `Change dates of campaign "${campaign.name ?? payload.campaign_id}" (${timeZone})`,
+      changes: scheduleChanges({
+        provider: 'google', entity: `campaign ${payload.campaign_id}`, active: campaign.status === 'ENABLED',
+        current: { start: campaign.startDateTime, end: campaign.endDateTime }, change: { start, end },
+        time: localMs, now: localMs(new Date().toLocaleString('sv-SE', { timeZone })),
+      }),
+      coercions: [],
+      budgetDeltas: [],
+      execute: async (validateOnly) => {
+        const res = await this.client.mutate(
+          cid,
+          'campaigns',
+          [{
+            // A masked field without a value is cleared, which removes the end date.
+            update: { resourceName, ...(start ? { startDateTime: start } : {}), ...(end ? { endDateTime: end } : {}) },
+            updateMask: [...(start ? ['start_date_time'] : []), ...(end === undefined ? [] : ['end_date_time'])].join(','),
+          }],
           { validateOnly },
         );
         return (res.results ?? []).map((r) => r.resourceName ?? resourceName);
@@ -1050,6 +1100,12 @@ export class GoogleAdsProvider implements AdProvider {
     };
   }
 }
+
+/** Google reads campaign dates as wall-clock time in the account time zone. */
+function campaignTime<T extends string | null | undefined>(value: T, timeOfDay: string): T | string {
+  return typeof value === 'string' && value.length === 10 ? `${value} ${timeOfDay}` : value;
+}
+const localMs = (value: string) => Date.parse(`${value.replace(' ', 'T')}Z`);
 
 function validateRsa(payload: { headlines: string[]; descriptions: string[]; final_urls: string[] }): void {
   const problems: string[] = [];

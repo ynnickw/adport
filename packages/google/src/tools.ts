@@ -17,6 +17,8 @@ import { fieldMissingFinalUrls, googleKeywordTools, keywordUrlFields } from './k
 
 const statusSchema = z.enum(['ENABLED', 'PAUSED']);
 const matchTypeSchema = z.enum(['EXACT', 'PHRASE', 'BROAD']);
+const campaignTime = z.union([z.iso.date(), z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)])
+  .refine((value) => Number.isFinite(Date.parse(value.replace(' ', 'T'))), 'Expected YYYY-MM-DD or YYYY-MM-DD HH:mm:ss');
 
 export function googleTools(provider: GoogleAdsProvider): AnyToolDefinition[] {
   return [
@@ -90,7 +92,21 @@ export function googleTools(provider: GoogleAdsProvider): AnyToolDefinition[] {
         location_ids: z.array(z.string().regex(/^\d+$/)).min(1).max(100).optional().describe('Google geo target constant IDs; omitted means unrestricted locations'),
         language_ids: z.array(z.string().regex(/^\d+$/)).min(1).max(100).optional().describe('Eligible non-Search campaigns only. Search language matching is automatic; omit this field for Search.'),
         location_presence_only: z.boolean().optional().describe('Target people in locations rather than people interested in them; defaults true when locations are specified'),
+        start_time: campaignTime.optional().describe('First day in the account time zone, YYYY-MM-DD'),
+        end_time: campaignTime.optional().describe('Last day in the account time zone, YYYY-MM-DD. Omit to run without an end date'),
       }),
+    }),
+    guardedWriteTool({
+      name: 'google_set_campaign_schedule',
+      namespace: 'google',
+      description:
+        'Change campaign start/end dates in the account time zone without changing its status. A date covers the whole day; ' +
+        'only some campaign types accept a time of day. Omitted fields stay unchanged; end_time null removes the end date. ' +
+        'Google refuses a new start date once the campaign has started.',
+      provider: 'google',
+      kind: 'update',
+      payload: z.object({ campaign_id: z.string().regex(/^\d+$/), start_time: campaignTime.optional(), end_time: campaignTime.nullable().optional() })
+        .refine((value) => value.start_time !== undefined || value.end_time !== undefined, 'Provide start_time or end_time'),
     }),
     guardedWriteTool({
       name: 'google_set_campaign_status',

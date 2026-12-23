@@ -130,6 +130,9 @@ export const createAdSchema = z.object({
   cta: z.string().trim().min(1).max(80), landing_page: webUrl, image_url: webUrl.optional(),
   name: z.string().trim().min(1).max(500).optional(), status: gravityStatus.default('paused'),
 }).strict();
+export const setCampaignScheduleSchema = z.object({
+  campaign_id: gravityId, start_time: isoDateTime.optional(), end_time: isoDateTime.optional(),
+}).refine(input => input.start_time !== undefined || input.end_time !== undefined, 'Provide start_time or end_time');
 export const setBudgetSchema = z.object({
   campaign_id: gravityId,
   field: z.enum(['daily_budget', 'total_budget']).default('daily_budget'),

@@ -86,6 +86,7 @@ To edit existing ad text or targeting, send server-side conversion events or arc
 | `gravity_create_ad` | Adds a headline, text, call to action and destination to a manual group, paused by default |
 | `gravity_create_pixel` | Registers a site's conversion pixel. Gravity checks the installation in the background |
 | `gravity_set_campaign_status` | Sets a campaign to `active` or `paused` |
+| `gravity_set_campaign_schedule` | Changes a campaign's start and end time. An end time can be moved but not removed |
 | `gravity_set_ad_group_status` | Sets an ad group to `active` or `paused` |
 | `gravity_set_ad_status` | Sets a manual ad to `active` or `paused`. For generated ads, pause their ad group |
 | `gravity_set_budget` | Changes the existing daily or total budget. It cannot switch between the two |

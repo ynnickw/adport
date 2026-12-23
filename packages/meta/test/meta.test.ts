@@ -581,3 +581,47 @@ describe('end-to-end through the shared tool registry (policy engine + meta tool
     ).rejects.toMatchObject({ code: 'POLICY_VIOLATION' });
   });
 });
+
+// Ad set start_time / end_time, checked with validate_only on a live account 2026-12-23:
+// Meta accepts end_time=0 for "no end date" and rejects any past date.
+describe('ad set dates', () => {
+  const adSet = (fields: Record<string, unknown> = {}) => ({ match: (url: string, body: string) => url.includes('/555?') && !body, reply: { account_id: '426197654150180', name: 'Holiday set', status: 'ACTIVE', start_time: '2020-01-01T00:00:00+0100', end_time: '2020-01-31T00:00:00+0100', ...fields, id: '555' } });
+  const update = { match: (url: string, body: string) => url.endsWith('/555') && Boolean(body), reply: { success: true } };
+  const op = (payload: Record<string, unknown>) => ({ tool: 'meta_set_ad_set_schedule', provider: 'meta', accountId: 'act_426197654150180', kind: 'update' as const, payload: { ad_set_id: '555', ...payload } });
+  const guard = { forcePausedCreation: true };
+
+  it('validates new dates on the server and warns about restarted spend', async () => {
+    const { impl, calls } = fakeFetch([adSet(), update]);
+    const preview = await new MetaAdsProvider(new MetaGraphClient(CREDS, 'v25.0', impl)).previewWrite(op({ end_time: '2099-01-31T23:59:00+01:00' }), guard);
+    expect(preview.changes[0]).toBe('~ ad set 555 end_time 2020-01-31T00:00:00+0100 → 2099-01-31T23:59:00+01:00');
+    expect(preview.changes[1]).toMatch(/^! The ad set has ended/);
+    expect(Object.fromEntries(new URLSearchParams(String(calls.at(-1)!.init.body)))).toEqual({ end_time: '2099-01-31T23:59:00+01:00', execution_options: '["validate_only"]' });
+  });
+
+  it('removes the end date with 0, except for a lifetime budget', async () => {
+    const { impl, calls } = fakeFetch([adSet(), update]);
+    await new MetaAdsProvider(new MetaGraphClient(CREDS, 'v25.0', impl)).applyWrite(op({ end_time: null }), guard);
+    expect(Object.fromEntries(new URLSearchParams(String(calls.at(-1)!.init.body)))).toEqual({ end_time: '0' });
+    const lifetime = fakeFetch([adSet({ lifetime_budget: '9000' })]);
+    await expect(new MetaAdsProvider(new MetaGraphClient(CREDS, 'v25.0', lifetime.impl)).previewWrite(op({ end_time: null }), guard)).rejects.toThrow('lifetime budget needs an end date');
+  });
+
+  it('rejects an ad set from another account before writing', async () => {
+    const { impl, calls } = fakeFetch([adSet({ account_id: '999' })]);
+    await expect(new MetaAdsProvider(new MetaGraphClient(CREDS, 'v25.0', impl)).applyWrite(op({ end_time: null }), guard)).rejects.toThrow('does not belong');
+    expect(calls).toHaveLength(1);
+  });
+
+  it('creates an ad set with dates', async () => {
+    const { impl, calls } = fakeFetch([
+      { match: (url, body) => url.includes('/777?') && !body, reply: { id: '777', account_id: '426197654150180', name: 'Parent', status: 'PAUSED', objective: 'OUTCOME_TRAFFIC' } },
+      { match: url => url.endsWith('/adsets'), reply: { id: '556' } },
+    ]);
+    const provider = new MetaAdsProvider(new MetaGraphClient(CREDS, 'v25.0', impl));
+    const create = { tool: 'meta_create_ad_set', provider: 'meta', accountId: 'act_426197654150180', kind: 'create' as const, payload: { campaign_id: '777', name: 'Holiday set', countries: ['DE'], daily_budget_cents: 2000, start_time: '2099-01-10T00:00:00+01:00', end_time: '2099-01-31T23:59:00+01:00' } };
+    const preview = await provider.previewWrite(create, guard);
+    expect(preview.changes).toContain('+ dates 2099-01-10T00:00:00+01:00 to 2099-01-31T23:59:00+01:00');
+    expect(Object.fromEntries(new URLSearchParams(String(calls.at(-1)!.init.body)))).toMatchObject({ start_time: '2099-01-10T00:00:00+01:00', end_time: '2099-01-31T23:59:00+01:00' });
+    await expect(provider.previewWrite({ ...create, payload: { ...create.payload, end_time: '2099-01-09T00:00:00+01:00' } }, guard)).rejects.toThrow('must end after it starts');
+  });
+});

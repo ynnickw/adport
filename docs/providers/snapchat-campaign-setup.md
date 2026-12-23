@@ -27,10 +27,13 @@ Amounts are whole micros. A daily ad squad budget is at least 5,000,000 micros, 
 | Tool | What it changes |
 | --- | --- |
 | `snapchat_set_campaign_status`, `snapchat_set_adsquad_status`, `snapchat_set_ad_status` | Pauses or activates one level |
+| `snapchat_set_campaign_schedule` | A campaign's start and end time. `end_time: null` removes the end |
 | `snapchat_set_budget` | Campaign daily budget or lifetime cap |
 | `snapchat_set_adsquad_budget`, `snapchat_set_adsquad_bidding` | Ad squad budget or bid |
 | `snapchat_update_adsquad`, `snapchat_update_ad` | Other settings of an ad squad or ad |
 | `snapchat_delete_entity` | Permanently deletes a campaign, ad squad or ad |
+
+An ad squad can have its own end time and then stops before its campaign. The preview of a new campaign end names those ad squads.
 
 > [!WARNING]
 > Deleting cannot be undone. Look at what is inside a campaign or ad squad first. To stop delivery, pause it instead.

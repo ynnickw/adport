@@ -125,3 +125,32 @@ describe('Microsoft child entity lifecycle', () => {
     } finally { if (previous === undefined) delete process.env.ADPORT_HOME; else process.env.ADPORT_HOME = previous; await rm(directory, { recursive: true, force: true }); }
   });
 });
+
+// AdGroup StartDate/EndDate wire shape, applied to a paused live ad group 2026-12-23.
+describe('Microsoft ad group dates', () => {
+  const group = (fields: Record<string, unknown>) => (path: string) => path === 'AdGroups/QueryByIds'
+    ? { AdGroups: [{ Id: '20', Name: 'Group', AdGroupType: 'SearchStandard', Status: 'Paused', StartDate: { Day: 1, Month: 12, Year: 2026 }, EndDate: { Day: 10, Month: 12, Year: 2026 }, ...fields }] } : undefined;
+  it('creates and changes dates as whole days', async () => {
+    const created = setup();
+    await created.provider.applyWrite(op('microsoft_create_ad_group', { name: 'QA', language: 'English', start_date: '2027-01-10', end_date: '2027-01-31' }, 'create'), guard);
+    expect(created.calls.at(-1)!.body).toMatchObject({ AdGroups: [{ StartDate: { Day: 10, Month: 1, Year: 2027 }, EndDate: { Day: 31, Month: 1, Year: 2027 } }] });
+    const { provider, calls } = setup(group({}));
+    const preview = await provider.previewWrite(op('microsoft_set_ad_group_schedule', { end_date: '2099-02-28' }), guard);
+    expect(preview.changes).toEqual(['~ ad group 20 end_time 2026-12-10 → 2099-02-28']);
+    await provider.applyWrite(op('microsoft_set_ad_group_schedule', { end_date: '2099-02-28' }), guard);
+    expect(calls.at(-1)).toMatchObject({ path: 'AdGroups', init: { method: 'PUT' }, body: { CampaignId: '10', AdGroups: [{ Id: '20', EndDate: { Day: 28, Month: 2, Year: 2099 } }] } });
+  });
+  it('removes the end date with the documented far date and reads that date as no end', async () => {
+    const { provider, calls } = setup(group({ EndDate: { Day: 2, Month: 1, Year: 2050 } }));
+    expect((await provider.previewWrite(op('microsoft_set_ad_group_schedule', { end_date: null }), guard)).changes).toEqual(['~ ad group 20 end_time no end date → no end date']);
+    await provider.applyWrite(op('microsoft_set_ad_group_schedule', { end_date: null }), guard);
+    expect(calls.at(-1)!.body).toEqual({ CampaignId: '10', AdGroups: [{ Id: '20', EndDate: { Day: 2, Month: 1, Year: 2050 } }] });
+  });
+  it('warns when an expired group can restart and rejects impossible or campaign-owned dates', async () => {
+    const expired = setup(group({ Status: 'Expired' }));
+    expect((await expired.provider.previewWrite(op('microsoft_set_ad_group_schedule', { end_date: '2099-02-28' }), guard)).changes[1]).toMatch(/^! The ad group has ended/);
+    await expect(expired.provider.previewWrite(op('microsoft_set_ad_group_schedule', { end_date: '2026-11-30' }), guard)).rejects.toThrow('must end after it starts');
+    const owned = setup(path => path === 'Campaigns/QueryByAccountId' ? { Campaigns: [{ Id: '10', Name: 'Parent', Status: 'Paused', UseCampaignLevelDates: true }] } : undefined);
+    await expect(owned.provider.previewWrite(op('microsoft_set_ad_group_schedule', { end_date: '2099-02-28' }), guard)).rejects.toThrow('sets the dates for all its ad groups');
+  });
+});

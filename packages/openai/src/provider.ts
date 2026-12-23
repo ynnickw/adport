@@ -1,14 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
-  AdportError, resolveDateRange, type Account, type AdProvider, type EntityLevel, type MetricName,
+  AdportError, resolveDateRange, scheduleChanges, type Account, type AdProvider, type EntityLevel, type MetricName,
   type NormalizedQuery, type Report, type ReportRow, type StandardActions,
   type WriteGuard, type WriteOperation, type WritePreview, type WriteResult,
 } from '@adport/core';
 import type { OpenAIAdsClient } from './client.js';
 import {
   accountSchema, adGroupSchema, adSchema, campaignSchema, createCampaignSchema, insightRowSchema,
-  openaiId, setAdGroupStatusSchema, setAdStatusSchema, setBudgetSchema, setCampaignStatusSchema,
+  openaiId, setAdGroupStatusSchema, setAdStatusSchema, setBudgetSchema, setCampaignScheduleSchema, setCampaignStatusSchema,
   type OpenAIAccount, type OpenAICampaign, type OpenAIInsightRow,
 } from './schemas.js';
 
@@ -123,6 +123,7 @@ export class OpenAIAdsProvider implements AdProvider {
     await this.assertAccount(op.accountId);
     if (op.tool === 'openai_create_campaign' && op.kind === 'create') return this.planCreate(op, guard);
     if (op.tool === 'openai_set_budget' && op.kind === 'update') return this.planBudget(op);
+    if (op.tool === 'openai_set_campaign_schedule' && op.kind === 'update') return this.planSchedule(op);
     if (op.kind === 'update' && Object.hasOwn(STATUS_TOOLS, op.tool)) return this.planStatus(op);
     throw new AdportError('INVALID_INPUT', `openai: unsupported write ${op.tool}`);
   }
@@ -182,6 +183,30 @@ export class OpenAIAdsProvider implements AdProvider {
       execute: async () => {
         const updated = await this.client.post(`campaigns/${current.id}`, campaignSchema, { budget });
         if (updated.id !== current.id || updated.budget[otherField] !== undefined || !matchesRequested(updated.budget, budget)) throw new AdportError('PROVIDER_ERROR', 'openai: campaign budget receipt mismatch; reconcile before retrying', { resource_ids: [current.id] });
+        return { applied: true, resourceIds: [current.id] };
+      },
+    };
+  }
+
+  private async planSchedule(op: WriteOperation): Promise<Plan> {
+    const input = setCampaignScheduleSchema.parse(op.payload);
+    const current = await this.client.get(`campaigns/${input.campaign_id}`, campaignSchema);
+    if (current.id !== input.campaign_id) throw new AdportError('PROVIDER_ERROR', 'openai: campaign response does not match the requested campaign');
+    const iso = (seconds: number | null | undefined) => seconds ? new Date(seconds * 1000).toISOString() : undefined;
+    const body = {
+      ...(input.start_time ? { start_time: Math.floor(Date.parse(input.start_time) / 1000) } : {}),
+      ...(input.end_time === undefined ? {} : { end_time: input.end_time === null ? null : Math.floor(Date.parse(input.end_time) / 1000) }),
+    };
+    return {
+      summary: `Change dates of OpenAI Ads campaign "${current.name}"`,
+      changes: scheduleChanges({
+        provider: 'openai', entity: `campaign ${current.id}`, active: current.status === 'active',
+        current: { start: iso(current.start_time), end: iso(current.end_time) }, change: { start: input.start_time, end: input.end_time },
+      }),
+      coercions: [], budgetDeltas: [],
+      execute: async () => {
+        const updated = await this.client.post(`campaigns/${current.id}`, campaignSchema, body);
+        if (updated.id !== current.id || Object.entries(body).some(([key, value]) => (updated[key] ?? null) !== value)) throw new AdportError('PROVIDER_ERROR', 'openai: campaign schedule receipt mismatch; reconcile before retrying', { resource_ids: [current.id] });
         return { applied: true, resourceIds: [current.id] };
       },
     };

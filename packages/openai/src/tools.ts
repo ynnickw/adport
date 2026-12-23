@@ -1,7 +1,7 @@
 import { defineTool, guardedWriteTool, type AnyToolDefinition } from '@adport/core';
 import {
   createCampaignSchema, listAdGroupsSchema, listAdsSchema, listCampaignsSchema,
-  setAdGroupStatusSchema, setAdStatusSchema, setBudgetSchema, setCampaignStatusSchema,
+  setAdGroupStatusSchema, setAdStatusSchema, setBudgetSchema, setCampaignScheduleSchema, setCampaignStatusSchema,
 } from './schemas.js';
 import type { OpenAIAdsProvider } from './provider.js';
 import { openaiConversionTools } from './conversions.js';
@@ -19,6 +19,8 @@ export function openaiTools(provider: OpenAIAdsProvider): AnyToolDefinition[] {
       description: 'Create a paused OpenAI Ads campaign. Spend limits use integer micros; platform currency minimums apply. Target countries or location IDs. Conversion bidding needs one event setting. Supply objective with billing_event_type, or use bidding_type. Preview is local.', payload: createCampaignSchema }),
     guardedWriteTool({ name: 'openai_set_campaign_status', namespace: 'openai', provider: 'openai', kind: 'update',
       description: 'Pause or activate an OpenAI Ads campaign; reads its current status first.', payload: setCampaignStatusSchema }),
+    guardedWriteTool({ name: 'openai_set_campaign_schedule', namespace: 'openai', provider: 'openai', kind: 'update',
+      description: 'Change OpenAI Ads campaign start/end times (ISO 8601 with UTC offset) without changing its status. Omitted fields stay unchanged; end_time null removes the end date.', payload: setCampaignScheduleSchema }),
     guardedWriteTool({ name: 'openai_set_ad_group_status', namespace: 'openai', provider: 'openai', kind: 'update',
       description: 'Pause or activate an OpenAI Ads ad group; reads its current status first.', payload: setAdGroupStatusSchema }),
     guardedWriteTool({ name: 'openai_set_ad_status', namespace: 'openai', provider: 'openai', kind: 'update',

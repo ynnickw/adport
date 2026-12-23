@@ -71,6 +71,9 @@ export const createCampaignSchema = z.object({
 export const setCampaignStatusSchema = z.object({ campaign_id: openaiId, status: openaiStatus });
 export const setAdGroupStatusSchema = z.object({ ad_group_id: openaiId, status: openaiStatus });
 export const setAdStatusSchema = z.object({ ad_id: openaiId, status: openaiStatus });
+export const setCampaignScheduleSchema = z.object({
+  campaign_id: openaiId, start_time: schedule.optional(), end_time: schedule.nullable().optional(),
+}).refine(input => input.start_time !== undefined || input.end_time !== undefined, 'Provide start_time or end_time');
 export const setBudgetSchema = z.object({
   campaign_id: openaiId,
   field: z.enum(['daily_spend_limit_micros', 'lifetime_spend_limit_micros']).default('daily_spend_limit_micros'),
