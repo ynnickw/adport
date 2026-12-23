@@ -75,6 +75,8 @@ If campaigns work but Pixels fail with error `40001`, see [Pixel permission reco
 
 If `tiktok_identities` fails with error `40001`, see [Profile permission recovery](tiktok.md#profile-permission-recovery). You need a profile ID to create ads.
 
+If an ad, its cover or `tiktok_music` fails with error `40001`, see [Creative permission recovery](tiktok.md#creative-permission-recovery).
+
 ## Technical details
 
 <!-- accordion -->

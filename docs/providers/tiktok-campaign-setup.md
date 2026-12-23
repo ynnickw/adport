@@ -140,8 +140,14 @@ Save locations, interests, audiences, devices and actions as a template to use a
 
 ### What was tested
 
-Requests are tested against the [official SDK](https://github.com/tiktok/tiktok-business-api-sdk/tree/f809c396520df2d7b201a9ccc5378d822b728ed3), its [saved audience model](https://github.com/tiktok/tiktok-business-api-sdk/blob/f809c396520df2d7b201a9ccc5378d822b728ed3/python_sdk/docs/SavedAudienceCreateBody.md) and [Audience API](https://github.com/tiktok/tiktok-business-api-sdk/blob/f809c396520df2d7b201a9ccc5378d822b728ed3/python_sdk/docs/AudienceApi.md). On 2026-12-23, these steps were checked live in Adport Cloud with a paused campaign and ad group: create, rename (also with emoji), change the end time and delete. Uploading a video and an image was checked live on the same day. Creating, editing and deleting ads has not yet been verified live, because TikTok refused access to the test advertiser's profiles.
+Requests are tested against the [official SDK](https://github.com/tiktok/tiktok-business-api-sdk/tree/f809c396520df2d7b201a9ccc5378d822b728ed3), its [saved audience model](https://github.com/tiktok/tiktok-business-api-sdk/blob/f809c396520df2d7b201a9ccc5378d822b728ed3/python_sdk/docs/SavedAudienceCreateBody.md) and [Audience API](https://github.com/tiktok/tiktok-business-api-sdk/blob/f809c396520df2d7b201a9ccc5378d822b728ed3/python_sdk/docs/AudienceApi.md).
 
-Upgraded Smart+ requests follow TikTok's API reference as of 2026-12-23. Creating and changing these campaigns has not yet been verified live.
+On 2026-12-23, these steps were checked live in Adport Cloud with a paused campaign and ad group: create, rename (also with emoji), change the end time and delete. Uploading a video and an image was checked live on the same day. Creating, editing and deleting ads has not yet been verified live, because the test connection does not have [every permission that ads need](tiktok.md#creative-permission-recovery).
+
+Upgraded Smart+ requests follow TikTok's API reference as of 2026-12-23. On the same day, these steps were checked live in Adport Cloud with paused items:
+
+- **Website sales:** create a campaign and an ad group, rename both, change budgets, dates, ages and the targeting mode, pause and enable the ad group, delete both.
+- **Leads with an instant form:** create a campaign with a shared budget and an ad group, change the budget and the bid, delete both.
+- **App installs and catalog sales:** create and delete a campaign. Their ad groups have not been verified live, because the test advertiser has no registered app and no catalog.
 
 <!-- /accordion -->
