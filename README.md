@@ -69,6 +69,8 @@ Use the appropriate connection ID from [supported providers](#providers). With n
 
 For managed connections, use the [ChatGPT app](https://chatgpt.com/plugins/plugin_asdk_app_6ac8e34c80f88191ab5020c82b00e652), [Claude plugin](https://claude.ai/plugins/id/99f7efba-b360-4b90-828f-f66eea23771b%40anthropic-plugin-directory), [Antigravity plugin](plugins/antigravity/README.md), [Cursor configuration](mcp.json), or [hosted MCP setup](plugins/adport/README.md) for compatible clients. Hosted MCP uses Cloud OAuth; its availability and permissions are separate from local stdio.
 
+For guided audits and recurring reviews, try [Ads Autopilot](https://github.com/ynnickw/ads-autopilot). This optional skill works with Adport or CSV exports. You approve each proposed change by default.
+
 ### Local MCP
 
 For a read-only first session, connect the local server to Claude Code with the reporting profile.
