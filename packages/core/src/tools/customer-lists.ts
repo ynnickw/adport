@@ -9,11 +9,16 @@ import type { AnyToolDefinition, ToolContext } from './registry.js';
 import { guardedWriteTool } from './write.js';
 
 /** Platforms whose customer lists Adport can fill. */
-export const CUSTOMER_LIST_PROVIDERS = ['meta', 'pinterest', 'reddit', 'snapchat', 'tiktok', 'x'] as const satisfies readonly ToolProvider[];
+export const CUSTOMER_LIST_PROVIDERS = ['google', 'meta', 'pinterest', 'reddit', 'snapchat', 'tiktok', 'x'] as const satisfies readonly ToolProvider[];
 export type CustomerListProvider = typeof CUSTOMER_LIST_PROVIDERS[number];
 
 const HINTS: Partial<Record<ListKey, string>> = { phone: 'With country code', state: 'Two letters for the US', country: 'Two letters', external_id: 'Your own customer ID', mobile_ad_id: 'ID a phone uses for ads (IDFA or GAID)' };
 const person = z.strictObject(Object.fromEntries(LIST_KEYS.map(key => [key, HINTS[key] ? z.string().min(1).max(320).optional().describe(HINTS[key]) : z.string().min(1).max(320).optional()])) as Record<ListKey, z.ZodOptional<z.ZodString>>);
+
+const googleAnswers = z.strictObject({
+  customer_match_terms: z.literal('accepted').describe("The user accepts Google's Customer Match policy for this ad account: https://support.google.com/adspolicy/answer/6299717"),
+  consent: z.enum(['granted', 'not_required']).describe('granted: everyone in the list agreed to the use of their data for ads and personalization. not_required: nobody in it lives in the EEA, the UK or Switzerland'),
+});
 
 const payload = (providers: readonly CustomerListProvider[]) => z.strictObject({
   provider: z.enum(providers), account_id: z.string().min(1).max(200),
@@ -22,17 +27,19 @@ const payload = (providers: readonly CustomerListProvider[]) => z.strictObject({
     name: z.string().trim().min(1).max(128),
     customer_file_source: z.enum(['USER_PROVIDED_ONLY', 'PARTNER_PROVIDED_ONLY', 'BOTH_USER_AND_PARTNER_PROVIDED']).optional().describe('Required for Meta only: who collected the data'),
   }).optional().describe('Creates a new customer list first'),
-  action: z.enum(['add', 'remove', 'replace']).default('add').describe('replace removes everyone else from the audience. Meta and TikTok only'),
+  action: z.enum(['add', 'remove', 'replace']).default('add').describe('replace removes everyone else from the audience. Google, Meta and TikTok only'),
   ...fileFields,
   columns: z.partialRecord(z.enum(LIST_KEYS), z.string().min(1).max(200)).optional().describe('Header of a column with an unusual name'),
   phone_country_code: countryCodeField,
   people: z.array(person).min(1).max(1000).optional().describe('Only for short lists. Prefer a file'),
   limited_data_use: z.boolean().optional().describe('Meta only: Limited Data Use for people in US states with privacy laws'),
+  google: googleAnswers.optional().describe('Google only, to add or replace people. Ask the user both questions. Never assume an answer'),
 }).superRefine((value, context) => {
   const issue = (message: string) => context.addIssue({ code: 'custom', message });
   if (Boolean(value.audience_id) === Boolean(value.new_audience)) issue('Pass either audience_id or new_audience');
   if (value.new_audience && value.action !== 'add') issue('A new audience is empty. Use action add');
   if (Number(Boolean(value.media_id)) + Number(Boolean(value.file_path)) + Number(Boolean(value.people)) !== 1) issue('Pass one of media_id, file_path or people');
+  if (value.google && value.provider !== 'google') issue('google is for Google only');
   if (fromFile(value) && !value.expected_sha256) issue('A file needs expected_sha256');
 });
 

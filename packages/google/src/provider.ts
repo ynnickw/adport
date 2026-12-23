@@ -32,6 +32,8 @@ import { GoogleTargetingService } from './targeting.js';
 import { GoogleNegativeKeywordService, GOOGLE_NEGATIVE_KEYWORD_WRITES } from './negative-keywords.js';
 import { GoogleKeywordService, GOOGLE_KEYWORD_WRITES, keywordUrlCreateFields } from './keywords.js';
 import { changeHistory } from './history.js';
+import { GoogleAudiences, GOOGLE_AUDIENCE_WRITES } from './audiences.js';
+import { googleCustomerLists } from './customer-lists.js';
 
 const LEVEL_RESOURCE = {
   account: 'customer',
@@ -70,6 +72,8 @@ export class GoogleAdsProvider implements AdProvider {
   readonly targeting: GoogleTargetingService;
   readonly negativeKeywords: GoogleNegativeKeywordService;
   readonly keywords: GoogleKeywordService;
+  readonly audiences: GoogleAudiences;
+  readonly customerLists: ReturnType<typeof googleCustomerLists>;
 
   constructor(private readonly client: GoogleAdsRestClient, media?: MediaResolver) {
     this.assets = new GoogleAssetService(client, media);
@@ -83,6 +87,8 @@ export class GoogleAdsProvider implements AdProvider {
     this.targeting = new GoogleTargetingService(client);
     this.negativeKeywords = new GoogleNegativeKeywordService(client);
     this.keywords = new GoogleKeywordService(client);
+    this.audiences = new GoogleAudiences(client);
+    this.customerLists = googleCustomerLists(client, this.audiences);
   }
 
   keywordPlanning(customerId: string, method: 'generateKeywordIdeas' | 'generateKeywordHistoricalMetrics', body: Record<string, unknown>) {
@@ -378,6 +384,7 @@ export class GoogleAdsProvider implements AdProvider {
     if (op.tool === 'google_update_targeting') return this.targeting.plan(op);
     if (GOOGLE_NEGATIVE_KEYWORD_WRITES.has(op.tool)) return this.negativeKeywords.plan(op);
     if (GOOGLE_KEYWORD_WRITES.has(op.tool)) return this.keywords.plan(op);
+    if (GOOGLE_AUDIENCE_WRITES.has(op.tool)) return this.audiences.plan(op);
     const cid = normalizeCustomerId(op.accountId);
     // Tool input was already zod-validated at the registry boundary.
     const payload = op.payload as never;

@@ -2,7 +2,7 @@ import { AdportError, isRefusedStatus, trackWriteRequest } from '@adport/core';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 export const GOOGLE_DATA_MANAGER_SCOPE = 'https://www.googleapis.com/auth/datamanager';
-export const isDataManagerFieldPath = (value: unknown): value is string => typeof value === 'string' && value.length <= 256 && /^(?:events|destinations|consent|encoding|encryptionInfo)(?:\[\d+\])?(?:\.[A-Za-z][A-Za-z0-9_]*(?:\[\d+\])?)*$/.test(value);
+export const isDataManagerFieldPath = (value: unknown): value is string => typeof value === 'string' && value.length <= 256 && /^(?:events|audienceMembers|userList|displayName|destinations|consent|termsOfService|removeAsOfTime|encoding|encryptionInfo)(?:\[\d+\])?(?:\.[A-Za-z][A-Za-z0-9_]*(?:\[\d+\])?)*$/.test(value);
 
 /**
  * Matches the google-ads.yaml naming conventions so credentials translate 1:1.
@@ -116,14 +116,32 @@ export class GoogleAdsRestClient {
 
   async dataManagerRequest(method: 'ingest' | 'status', input: Record<string, unknown>): Promise<Record<string, unknown>> {
     if (method !== 'ingest' && method !== 'status') throw new AdportError('INVALID_INPUT', 'google: unsupported Data Manager route');
+    return (await (method === 'ingest' ? this.dataManagerCall('events:ingest', { body: input }) : this.dataManagerCall('requestStatus:retrieve', { query: { requestId: String(input.requestId) } }))).body;
+  }
+
+  /** People of a customer list. `sentAt` is the time on Google's clock, so a wrong local clock cannot remove people who were just added. */
+  async audienceMembers(customerId: string, listId: string, method: 'ingest' | 'remove' | 'removeAll', input: Record<string, unknown>, validateOnly: boolean): Promise<{ body: Record<string, unknown>; sentAt: Date }> {
+    const account = (accountId: string) => ({ accountType: 'GOOGLE_ADS', accountId }), destination = { operatingAccount: account(normalizeCustomerId(customerId)), loginAccount: account(this.dataManagerLoginAccount(customerId)), productDestinationId: listId };
+    return this.dataManagerCall(`audienceMembers:${method}`, { body: { destinations: [destination], ...input, validateOnly }, timeout: 120_000 });
+  }
+
+  /** A customer list for contact data. Google keeps people for the longest time it allows. */
+  async createCustomerList(customerId: string, displayName: string, validateOnly: boolean): Promise<Record<string, unknown>> {
+    return (await this.dataManagerCall(`accountTypes/GOOGLE_ADS/accounts/${normalizeCustomerId(customerId)}/userLists`, {
+      body: { displayName, ingestedUserListInfo: { uploadKeyTypes: ['CONTACT_ID'], contactIdInfo: { dataSourceType: 'DATA_SOURCE_TYPE_FIRST_PARTY' } } },
+      ...(validateOnly ? { query: { validateOnly: 'true' } } : {}), headers: { 'login-account': `accountTypes/GOOGLE_ADS/accounts/${this.dataManagerLoginAccount(customerId)}` },
+    })).body;
+  }
+
+  private async dataManagerCall(path: string, { body: input, query = {}, headers = {}, timeout = 30_000 }: { body?: Record<string, unknown>; query?: Record<string, string>; headers?: Record<string, string>; timeout?: number }): Promise<{ body: Record<string, unknown>; sentAt: Date }> {
     const access = await this.dataManagerAccess();
     if (access.scope_status === 'MISSING') throw new AdportError('NOT_CONNECTED', 'google: the existing OAuth grant does not include Data Manager. Reauthorize explicitly with the datamanager scope; existing Ads access is unchanged.', access);
-    const token = await this.getAccessToken(), url = new URL(`https://datamanager.googleapis.com/v1/${method === 'ingest' ? 'events:ingest' : 'requestStatus:retrieve'}`);
-    if (method === 'status') url.searchParams.set('requestId', String(input.requestId));
+    const token = await this.getAccessToken(), url = new URL(`https://datamanager.googleapis.com/v1/${path}`);
+    for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
     let response: Response;
-    const refuse = method === 'ingest' ? trackWriteRequest() : undefined;
+    const dryRun = input?.validateOnly === true || query.validateOnly === 'true', refuse = input && !dryRun ? trackWriteRequest() : undefined;
     try {
-      response = await this.fetchImpl(url, { method: method === 'ingest' ? 'POST' : 'GET', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, ...(method === 'ingest' ? { body: JSON.stringify(input) } : {}), redirect: 'error', signal: AbortSignal.timeout(30_000) });
+      response = await this.fetchImpl(url, { method: input ? 'POST' : 'GET', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...headers }, ...(input ? { body: JSON.stringify(input) } : {}), redirect: 'error', signal: AbortSignal.timeout(timeout) });
     } catch { throw new AdportError('PROVIDER_ERROR', 'google: Data Manager response was not confirmed; the request was not retried. Reconcile an ingestion before sending it again.'); }
     let body: unknown;
     try { body = await response.json(); } catch { throw new AdportError('PROVIDER_ERROR', 'google: invalid Data Manager response; do not assume ingestion or retry automatically'); }
@@ -138,7 +156,8 @@ export class GoogleAdsRestClient {
       throw new AdportError('PROVIDER_ERROR', `google: Data Manager rejected the request (HTTP ${response.status}; ${status}${reasons.length ? `; ${reasons.join(', ')}` : ''}). No automatic retry.`, { http_status: response.status, status, reasons, fields });
     }
     if (body === null || typeof body !== 'object' || Array.isArray(body)) throw new AdportError('PROVIDER_ERROR', 'google: invalid Data Manager response object');
-    return body as Record<string, unknown>;
+    const answered = Date.parse(response.headers.get('date') ?? '');
+    return { body: body as Record<string, unknown>, sentAt: new Date(Number.isNaN(answered) ? Date.now() : answered) };
   }
 
   private async request<T>(

@@ -100,6 +100,25 @@ describe('customer_list_upload', () => {
     await expect((await setup(stop())).run({ new_audience: { name: 'Customers' }, people })).rejects.toThrow('No new audience was confirmed.');
   });
 
+  it('shows what a platform adds to the preview and to the result', async () => {
+    const check = vi.fn(async () => ({ fields: [{ label: 'Consent', after: 'Given' }], notices: ['The audience can be empty for a short time.'] }));
+    const own = await setup({ checked: 'Reddit checked the audience.', check, send: async ({ progress }) => { Object.assign(progress, { sent: 1, details: { upload_receipt: 'r-1' }, warnings: ['Reddit noted: slow.'] }); } }), input = { audience_id: '900', people: [{ email: 'mary@example.com' }] }, preview = await own.call(input);
+    expect(shown(preview)).toMatchObject({ Consent: 'Given' }); expect(preview.preview.review.notices).toContain('The audience can be empty for a short time.'); expect(preview.preview.notes).toEqual(['Reddit checked the audience.']);
+    expect(check).toHaveBeenCalledWith(expect.objectContaining({ action: 'add', audience_id: '900' }));
+    await expect(own.run(input)).resolves.toMatchObject({ result: { details: { upload_receipt: 'r-1' }, warnings: ['Reddit noted: slow.'] } });
+    const none = await setup({ check: () => { throw new Error('Ask the user first.'); } }); await expect(none.call(input)).rejects.toThrow('Ask the user first.');
+  });
+
+  it('leaves out data a platform cannot use on its own', async () => {
+    const own = await setup({ usable: ({ country: _country, ...person }) => person, csv: 'email,country\nmary@example.com,DE\n,DE' }), preview = await own.call({ audience_id: '900', ...file });
+    expect(shown(preview)).toEqual({ 'People to add': '1 person', 'Matched by': 'Email', 'Left out': '1 without a usable email or phone', 'Columns not used': 'country' });
+  });
+
+  it('knows when a replacement keeps the former people until the end', async () => {
+    const own = await setup({ send: async ({ progress }) => { Object.assign(progress, { sent: 1, kept: true }); throw new Error('stop'); } });
+    await expect(own.run({ audience_id: '900', action: 'replace', people: [{ email: 'mary@example.com' }] })).rejects.toThrow('The audience can still hold the people from before. Send the whole list again.');
+  });
+
   it('reports entries the platform did not take', async () => {
     const own = await setup({ send: async ({ progress }) => { Object.assign(progress, { sent: 2, received: 1, unusable: 1 }); } });
     await expect(own.run({ audience_id: '900', people: [{ email: 'mary@example.com' }, { email: 'tom@example.com' }] })).resolves.toMatchObject({ result: { details: { people_sent: 2, entries_received: 1, entries_not_read: 1 }, warnings: ['Reddit could not read 1 of the entries.', 'Reddit confirmed 1 of 2 entries.'] } });
@@ -118,6 +137,7 @@ describe('customer_list_upload', () => {
   it.each([
     [{ people: [{ email: 'mary@example.com' }] }, 'Pass either audience_id or new_audience'], [{ audience_id: '900' }, 'Pass one of media_id, file_path or people'], [{ audience_id: '900', media_id: file.media_id }, 'A file needs expected_sha256'],
     [{ new_audience: { name: 'A' }, action: 'replace', ...file }, 'Use action add'], [{ audience_id: '900', limited_data_use: true, ...file }, 'no Limited Data Use setting'],
+    [{ audience_id: '900', google: { customer_match_terms: 'accepted', consent: 'granted' }, ...file }, 'google is for Google only'],
   ])('checks the request %#', async (input, message) => {
     const error = await (await setup()).call(input).catch((caught: AdportError) => caught) as AdportError;
     expect(`${error.message} ${JSON.stringify(error.details)}`).toContain(message);
