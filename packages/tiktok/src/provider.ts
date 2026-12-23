@@ -322,6 +322,7 @@ export class TikTokAdsProvider implements AdProvider {
       case 'tiktok_update_ad':
       case 'tiktok_update_targeting':
       case 'tiktok_set_ad_group_budget':
+      case 'tiktok_set_ad_group_schedule':
       case 'tiktok_set_ad_group_bidding':
       case 'tiktok_upload_image':
       case 'tiktok_upload_video':

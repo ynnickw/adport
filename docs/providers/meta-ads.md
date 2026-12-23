@@ -53,7 +53,7 @@ Preview pausing the Meta campaign I name. Do not apply it yet.
 
 | Area | Read | Change after approval |
 | --- | --- | --- |
-| Campaigns and ad sets | Results, status, budgets, bidding | New campaigns and ad sets, status, budgets, bidding |
+| Campaigns and ad sets | Results, status, budgets, bidding | New campaigns and ad sets, status, budgets, bidding, ad set dates |
 | Targeting | Ad set targeting, interests, delivery estimates | Ad set targeting |
 | Ads and [media](../creative-media.md) | Ads, creatives and images | New ads and creatives, image and video uploads |
 | [Audiences](meta-audiences.md) | Custom and lookalike audiences, where they are used | Customer list, website and lookalike audiences |
@@ -81,6 +81,14 @@ For new campaigns and ad sets, Meta checks the request during the preview. Audie
 ### Budgets
 
 A budget belongs to the campaign or to the ad set. `meta_set_budget` changes a daily budget and `meta_set_lifetime_budget` a lifetime budget. Pass the ID of the campaign or ad set that owns the budget.
+
+### Start and end dates
+
+At Meta, the dates belong to the ad set. `meta_set_ad_set_schedule` changes them. Write times with their offset, such as `2027-01-31T23:59:59+01:00`.
+
+- **No end date:** send `end_time: null`. An ad set with a lifetime budget always needs an end date.
+- **Start date:** Meta does not let you change it once the ad set has started.
+- **Restart:** an ad set that has ended but is still active can start to spend again as soon as you move its end date. The preview tells you when this applies.
 
 ### Facebook Pages in Adport Cloud
 

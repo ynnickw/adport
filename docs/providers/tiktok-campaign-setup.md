@@ -6,7 +6,7 @@ Create TikTok campaigns, ad groups and ads, change budgets and targeting, and up
 
 1. **Create a campaign** with `tiktok_create_campaign`, or choose an existing one.
 2. **Find your locations** with `tiktok_search_targeting`. It needs the objective and placement, and for some objectives the promotion type.
-3. **Create the ad group** with `tiktok_create_ad_group`. Set the placement, promotion, optimization, budget, bidding and schedule. The schedule uses the advertiser's time zone.
+3. **Create the ad group** with `tiktok_create_ad_group`. Set the placement, promotion, optimization, budget, bidding and schedule. Schedule times are in UTC.
 4. **Choose who posts the ad.** `tiktok_identities` lists the identities you may already use.
 5. **Add the media.** Upload an image or video, or find an existing video with `tiktok_videos`.
 6. **Create up to 20 ads** in one call with `tiktok_create_ads`. It supports standard and Spark ads.
@@ -31,6 +31,7 @@ New campaigns, ad groups and ads start paused while that [safety rule](../approv
 | --- | --- |
 | `tiktok_set_campaign_status`, `tiktok_set_ad_group_status`, `tiktok_set_ad_status` | Pause (`DISABLE`) or enable up to 20 items |
 | `tiktok_set_budget`, `tiktok_set_ad_group_budget` | Change a campaign's or ad group's budget |
+| `tiktok_set_ad_group_schedule` | Changes an ad group's start and end time, in UTC |
 | `tiktok_set_ad_group_bidding` | Changes bids or target ROAS. ROAS is a ratio, not an amount |
 | `tiktok_update_targeting` | Changes an ad group's targeting |
 | `tiktok_update_ad` | Edits the text or media of an ad. Its status and everything you leave out stay as they are |
@@ -39,6 +40,10 @@ New campaigns, ad groups and ads start paused while that [safety rule](../approv
 > New targeting replaces the old list for each setting you supply. To add one location, send the existing locations too. Settings you leave out do not change.
 
 If Adport cannot read the current budget or bid, it rejects the preview.
+
+- **Dates belong to the ad group** at TikTok, not to the campaign.
+- **Start time:** it is fixed once it has passed.
+- **No end date:** send `end_time: null`. An ad group with a total budget always needs an end date.
 
 ## Images and videos
 
@@ -93,7 +98,7 @@ Save locations, interests, audiences, devices and actions as a template to use a
 | `tiktok_create_ad_group`, `tiktok_create_ads` | `POST adgroup/create`, `POST ad/create` |
 | Status tools for ad groups and ads | `adgroup/status/update`, `ad/status/update` |
 | `tiktok_update_ad` | `POST ad/update` with `patch_update:true` and `creatives` |
-| `tiktok_update_targeting` | `POST adgroup/update` |
+| `tiktok_update_targeting`, `tiktok_set_ad_group_schedule` | `POST adgroup/update` |
 | `tiktok_search_targeting` | `POST tool/targeting/search`, which only reads |
 | Upload tools | `file/{image,video}/ad/upload` with an MD5 signature |
 

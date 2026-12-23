@@ -602,3 +602,40 @@ describe('GoogleAdsProvider report', () => {
     expect(body).toContain('campaign.name');
   });
 });
+
+// v25 Campaign.start_date_time / end_date_time, checked with validateOnly on a live account 2026-12-23.
+describe('campaign dates', () => {
+  const campaign = (fields: Record<string, unknown>) => ({ match: (url: string) => url.includes('googleAds:search'), reply: { results: [{ campaign: { name: 'Holiday', status: 'ENABLED', ...fields }, customer: { timeZone: 'Europe/Berlin' } }] } });
+  const mutateRoute = { match: (url: string) => url.includes('/campaigns:mutate'), reply: { results: [{ resourceName: 'customers/1234567890/campaigns/77' }] } };
+  const op = (payload: Record<string, unknown>) => ({ tool: 'google_set_campaign_schedule', provider: 'google', accountId: '1234567890', kind: 'update' as const, payload: { campaign_id: '77', ...payload } });
+
+  it('expands dates to whole days, validates on the server and warns about restarted spend', async () => {
+    const { impl, calls } = fakeFetch([tokenRoute, campaign({ startDateTime: '2020-01-01 00:00:00', endDateTime: '2020-01-31 23:59:59' }), mutateRoute]);
+    const provider = new GoogleAdsProvider(new GoogleAdsRestClient(CREDS, 'v25', impl));
+    const preview = await provider.previewWrite(op({ end_time: '2099-01-31' }), { forcePausedCreation: true });
+    expect(preview.changes[0]).toBe('~ campaign 77 end_time 2020-01-31 23:59:59 → 2099-01-31 23:59:59');
+    expect(preview.changes[1]).toMatch(/^! .*restart delivery and spend/);
+    expect(preview.summary).toContain('Europe/Berlin');
+    const body = JSON.parse(String(calls.at(-1)!.init.body));
+    expect(body).toMatchObject({ validateOnly: true, operations: [{ update: { resourceName: 'customers/1234567890/campaigns/77', endDateTime: '2099-01-31 23:59:59' }, updateMask: 'end_date_time' }] });
+    expect(body.operations[0].update).not.toHaveProperty('status');
+  });
+
+  it('clears the end date through the update mask and rejects an end before the start', async () => {
+    const { impl, calls } = fakeFetch([tokenRoute, campaign({ startDateTime: '2098-01-01 00:00:00', endDateTime: '2098-01-31 23:59:59' }), mutateRoute]);
+    const provider = new GoogleAdsProvider(new GoogleAdsRestClient(CREDS, 'v25', impl));
+    await provider.applyWrite(op({ start_time: '2098-01-02', end_time: null }), { forcePausedCreation: true });
+    expect(JSON.parse(String(calls.at(-1)!.init.body)).operations).toEqual([{ update: { resourceName: 'customers/1234567890/campaigns/77', startDateTime: '2098-01-02 00:00:00' }, updateMask: 'start_date_time,end_date_time' }]);
+    await expect(provider.previewWrite(op({ end_time: '2097-12-31' }), { forcePausedCreation: true })).rejects.toThrow('must end after it starts');
+  });
+
+  it('creates a campaign with dates', async () => {
+    const { impl, calls } = fakeFetch([tokenRoute, { match: url => url.includes('googleAds:mutate'), reply: { mutateOperationResponses: [] } }]);
+    const provider = new GoogleAdsProvider(new GoogleAdsRestClient(CREDS, 'v25', impl));
+    const create = { tool: 'google_create_campaign', provider: 'google', accountId: '1234567890', kind: 'create' as const, payload: { name: 'Holiday', daily_budget_micros: 1_000_000, start_time: '2098-01-01', end_time: '2098-01-31' } };
+    const preview = await provider.previewWrite(create, { forcePausedCreation: true });
+    expect(preview.changes).toContain('+ dates 2098-01-01 00:00:00 to 2098-01-31 23:59:59 (account time zone)');
+    expect(JSON.parse(String(calls.at(-1)!.init.body)).mutateOperations[1].campaignOperation.create).toMatchObject({ startDateTime: '2098-01-01 00:00:00', endDateTime: '2098-01-31 23:59:59' });
+    await expect(provider.previewWrite({ ...create, payload: { ...create.payload, end_time: '2097-01-31' } }, { forcePausedCreation: true })).rejects.toThrow('must end after it starts');
+  });
+});

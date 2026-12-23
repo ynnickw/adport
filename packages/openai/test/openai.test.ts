@@ -237,7 +237,7 @@ describe('OpenAI Ads module', () => {
   it('registers guarded write tools with pending operation ids', () => {
     const { provider } = fixture([]);
     const tools = openaiTools(provider);
-    expect(tools.map(t => t.name)).toEqual(['openai_conversion_sources', 'openai_conversion_event_settings', 'openai_conversion_events', 'openai_conversion_insights', 'openai_list_campaigns', 'openai_ad_groups', 'openai_ads', 'openai_create_campaign', 'openai_set_campaign_status', 'openai_set_ad_group_status', 'openai_set_ad_status', 'openai_set_budget']);
+    expect(tools.map(t => t.name)).toEqual(['openai_conversion_sources', 'openai_conversion_event_settings', 'openai_conversion_events', 'openai_conversion_insights', 'openai_list_campaigns', 'openai_ad_groups', 'openai_ads', 'openai_create_campaign', 'openai_set_campaign_status', 'openai_set_campaign_schedule', 'openai_set_ad_group_status', 'openai_set_ad_status', 'openai_set_budget']);
     for (const tool of tools.filter(t => !t.annotations.readOnly)) expect(tool.input.shape.pending_operation_id).toBeDefined();
   });
   it('loads from stored credentials or OPENAI_ADS_API_KEY', async () => {
@@ -273,5 +273,26 @@ describe('OpenAI Ads conversion reads', () => {
     const { provider } = fixture([accountRoute]);
     expect(tool(provider, 'openai_conversion_insights').input.safeParse({ account_id: 'adacct_123', since: '2026-11-01', until: '2026-11-07', event_names: ['Signup'] }).success).toBe(false);
     await expect(tool(provider, 'openai_conversion_sources').handler({ account_id: 'adacct_other' }, ctx)).rejects.toThrow(/does not match/);
+  });
+});
+
+// Update Campaign contract, applied to a paused live campaign 2026-12-23: null clears end_time.
+describe('OpenAI Ads campaign dates', () => {
+  const op = (payload: Record<string, unknown>) => ({ provider: 'openai', accountId: account.id, tool: 'openai_set_campaign_schedule', kind: 'update' as const, payload: { campaign_id: campaign.id, ...payload } });
+  const dated = { ...campaign, start_time: 1577836800, end_time: 1580428800 };
+  const update = (reply: unknown): Route[] => [accountRoute, { path: 'campaigns/cmpn_123', reply: dated }, { method: 'POST', path: 'campaigns/cmpn_123', reply }];
+  it('sends Unix seconds, leaves omitted dates out and warns about restarted spend', async () => {
+    const { provider, calls } = fixture(update({ ...dated, end_time: 4073673600 }));
+    const preview = await provider.previewWrite(op({ end_time: '2099-02-02T01:00:00+01:00' }), guard);
+    expect(preview.changes[0]).toBe('~ campaign cmpn_123 end_time 2020-01-31T00:00:00.000Z → 2099-02-02T01:00:00+01:00');
+    expect(preview.changes[1]).toMatch(/^! The campaign has ended/);
+    await provider.applyWrite(op({ end_time: '2099-02-02T01:00:00+01:00' }), guard);
+    expect(JSON.parse(String(calls.at(-1)!.init.body))).toEqual({ end_time: 4073673600 });
+  });
+  it('clears the end date with null and rejects a receipt that kept it', async () => {
+    const cleared = fixture(update({ ...dated, end_time: null }));
+    await expect(cleared.provider.applyWrite(op({ end_time: null }), guard)).resolves.toMatchObject({ applied: true });
+    expect(JSON.parse(String(cleared.calls.at(-1)!.init.body))).toEqual({ end_time: null });
+    await expect(fixture(update(dated)).provider.applyWrite(op({ end_time: null }), guard)).rejects.toThrow('schedule receipt mismatch');
   });
 });

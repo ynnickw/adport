@@ -74,6 +74,7 @@ You cannot yet create ad groups or ads, upload files, manage custom audiences or
 | --- | --- |
 | `openai_create_campaign` | Creates a paused campaign with exactly one spend limit |
 | `openai_set_campaign_status` | Sets a campaign to `active` or `paused` |
+| `openai_set_campaign_schedule` | Changes a campaign's start and end time, or removes the end time |
 | `openai_set_ad_group_status` | Sets an ad group to `active` or `paused` |
 | `openai_set_ad_status` | Sets an ad to `active` or `paused` |
 | `openai_set_budget` | Changes the existing daily or lifetime limit. It cannot switch between the two |
@@ -134,6 +135,7 @@ Selected reads and paused changes were checked on a real account on 2026-11-18. 
 
 - **Checked live:** account, campaign, ad group, ad, source and goal lists, conversion insights, and reports at all four levels for `today` and `last_7_days`. The CLI connection and local MCP reports also passed.
 - **Changes checked live:** campaign creation with country targeting and a schedule, all three pause actions, and a budget increase that was then restored.
+- **Dates checked live** on 2026-12-23: setting, removing and restoring the end time of a paused campaign.
 - **Not tested live:** activating anything, and reports with real delivery or conversions. No money was spent. The event check returned an empty list for the real source.
 
 Account-level lists can lag behind recent changes, so the budget check read the campaign directly.
