@@ -100,7 +100,7 @@ export class SpotifyAdsProvider implements AdProvider {
             throw new AdportError('PROVIDER_ERROR', 'spotify: incorrectly scoped or duplicate report row');
           }
           entities.add(row.entity_id);
-          rows.push({ provider: this.id, accountId, entity: { level: query.level, id: row.entity_id, name: row.entity_name, status: row.entity_status }, metrics: normalize(row.stats, query.metrics) });
+          rows.push({ provider: this.id, accountId, entity: { level: query.level, id: row.entity_id, name: row.entity_name, ...(row.entity_status ? { status: row.entity_status } : {}) }, metrics: normalize(row.stats, query.metrics) });
           if (rows.length > limit) return { rows: rows.slice(0, limit), truncated: true };
         }
         if (!data.continuation_token) break;

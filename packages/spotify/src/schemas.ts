@@ -21,7 +21,8 @@ export const pagingSchema = z.object({
 });
 export const reportRowSchema = z.looseObject({
   entity_type: z.enum(['AD_ACCOUNT', 'CAMPAIGN', 'AD_SET', 'AD']),
-  entity_id: spotifyId, entity_name: z.string(), entity_status: z.string(),
+  // Account rows have no status.
+  entity_id: spotifyId, entity_name: z.string(), entity_status: z.string().nullish(),
   stats: z.array(z.object({ field_type: z.string(), field_value: z.number() })),
 });
 export const reportSchema = z.looseObject({

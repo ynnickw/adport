@@ -171,6 +171,12 @@ describe('Spotify accounts and reports', () => {
     const result = await new SpotifyAdsProvider(client).report(query);
     expect(result.rows[0]!.metrics).toEqual({ spend: 10 });
   });
+  it.each([undefined, null])('reads account rows, which Spotify returns without a status (%s)', async status => {
+    const { client } = fixture(() => ({ ...report, rows: [{ ...reportRow, entity_type: 'AD_ACCOUNT', entity_id: ACCOUNT, entity_name: 'Synthetic ad account', entity_status: status }] }));
+    const result = await new SpotifyAdsProvider(client).report({ ...query, level: 'account', metrics: ['spend'] });
+    expect(result.rows).toEqual([{ provider: 'spotify', accountId: ACCOUNT, entity: { level: 'account', id: ACCOUNT, name: 'Synthetic ad account' }, metrics: { spend: 17.482913 } }]);
+  });
+
   it('returns truly empty reporting for no-delivery accounts', async () => {
     const { client } = fixture(() => ({ ...report, rows: [] }));
     expect(await new SpotifyAdsProvider(client).report(query)).toEqual({ rows: [] });
