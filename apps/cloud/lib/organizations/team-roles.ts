@@ -13,8 +13,8 @@ export const TEAM_ROLES: Record<NonNullable<TenantPrincipal['role']>, { label: s
   },
   member: {
     label: 'Member',
-    organization: 'Reads reports and proposes ad changes in assigned projects, within plan limits and project safeguards.',
-    project: 'Reads reports and proposes ad changes, within plan limits and project safeguards.',
+    organization: 'Reads reports and changes ads in assigned projects, within plan limits and project safeguards.',
+    project: 'Reads reports and changes ads, within plan limits and project safeguards.',
   },
   viewer: {
     label: 'Viewer',

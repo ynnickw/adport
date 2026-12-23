@@ -22,6 +22,7 @@ it.skipIf(!sql)('walks the retained log without gaps, including microsecond ties
     account_id text not null default 'test', summary text not null default 'Fixture',
     pending_id uuid, details jsonb, actor_user_id uuid, api_key_id uuid, created_at timestamptz not null
   )`;
+  await sql!`create table public.profiles (user_id uuid primary key, display_name text not null)`;
   await sql!`create index audit_events_org_created_idx on public.audit_events (organization_id, created_at desc, id desc)`;
   await sql!`insert into public.audit_events (id, organization_id, event, created_at)
     select 9007199254740993::bigint + i, ${project}::uuid,

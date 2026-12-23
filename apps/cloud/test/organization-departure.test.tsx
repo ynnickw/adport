@@ -69,7 +69,7 @@ describe('organization membership settings', () => {
 
   it('explains why a sole owner cannot leave', async () => {
     tenant('owner');
-    mocks.members.mockResolvedValue([{ userId: 'self', displayName: 'Owner', email: 'owner@example.test', role: 'owner', projectIds: [] }]);
+    mocks.members.mockResolvedValue([{ userId: 'self', displayName: 'Owner', email: 'owner@example.test', role: 'owner', projectRoles: {} }]);
     render(<ToastProvider>{await OrganizationPage()}</ToastProvider>);
     expect(screen.getByText(/only owner.*add another owner/i)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Leave organization' })).toBeNull();

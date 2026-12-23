@@ -13,7 +13,7 @@ const active = { ...grant, lastUsedAt: grant.createdAt };
 const showConnections = () => render(<AssistantConnections organizationId="project" currentUserId="owner" initialGrants={[grant]} initialCheckedAt={time} />);
 const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
-beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(time); vi.spyOn(document, 'hidden', 'get').mockReturnValue(false); });
+beforeEach(() => { HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); }; HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); }; vi.useFakeTimers(); vi.setSystemTime(time); vi.spyOn(document, 'hidden', 'get').mockReturnValue(false); });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 it('refreshes a waiting connection only while visible and stops after it is used', async () => {
@@ -64,4 +64,36 @@ it('keeps the last status and offers Retry only after a failed check', async () 
   expect(fetch).toHaveBeenCalledTimes(2);
   expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   expect(screen.getByText('In use')).toBeTruthy();
+});
+
+it('disconnects after a confirmation and only offers what the person may end', async () => {
+  vi.useRealTimers();
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json({ disconnected: true }))
+    .mockResolvedValue(Response.json({ oauthGrants: [{ ...active, status: 'revoked' }] }));
+  vi.stubGlobal('fetch', fetch);
+  const teammate = { ...active, userId: 'teammate', userName: 'Anna Example' };
+  render(<AssistantConnections organizationId="project" currentUserId="owner" manages="project" initialCheckedAt={time} initialGrants={[
+    active, { ...teammate, clientName: 'Claude' }, { ...teammate, clientName: 'Cursor', organizationGroupId: 'org' }, { ...teammate, clientName: 'ChatGPT', organizationGrantId: 'grant' },
+  ]} />);
+  expect(screen.getByRole('button', { name: 'Disconnect Claude for Anna Example' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /Disconnect (Cursor|ChatGPT)/ })).toBeNull();
+  expect(screen.getAllByText(/Anna Example’s connection/)).toHaveLength(3);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Disconnect Codex' }));
+  expect(fetch).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+  expect(await screen.findByText('No active connections')).toBeTruthy();
+  expect(fetch.mock.calls[0]).toEqual(['/api/assistant-connections', expect.objectContaining({ method: 'DELETE' })]);
+  expect(JSON.parse(fetch.mock.calls[0]![1].body)).toEqual({ organization_id: 'project', connection: {
+    client_id: 'client', user_id: 'owner', resource: grant.resource, organization_group_id: null, organization_grant_id: null } });
+});
+
+it('explains why a disconnect failed', async () => {
+  vi.useRealTimers();
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ error: 'This assistant connection is no longer active.' }, { status: 404 })));
+  render(<AssistantConnections organizationId="project" currentUserId="owner" initialCheckedAt={time} initialGrants={[active]} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Disconnect Codex' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('This assistant connection is no longer active.');
 });
