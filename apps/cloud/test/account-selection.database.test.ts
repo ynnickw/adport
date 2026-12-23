@@ -5,6 +5,7 @@ import { db, closeDbForTests } from '@/lib/db';
 import { resetEnvForTests } from '@/lib/env';
 import { getAccountSelection, getConnectionRevision, saveAccountSelection, stageAccountSelection } from '@/lib/connections/account-selection';
 import { listConnections, listOrganizationAdAccounts, loadEnabledAccountIds, loadProviderCredentials, removeProviderConnection, removeUnactivatedProviderConnection, setOrganizationAdAccountEnabled, upsertProviderConnection } from '@/lib/repository';
+import { appleUserDigest } from '@/lib/connections/platforms/apple-shared-login';
 import type { TenantPrincipal } from '@/lib/types';
 import { createProject } from '@/lib/organizations/workspaces';
 import { isLocalAdportTestDatabase } from './local-adport-database';
@@ -62,7 +63,7 @@ suite('one-time provider account selection (local database)', () => {
 
   it('keeps a working grant and enabled accounts until a verified replacement is saved', async () => {
     await saveAccountSelection(principal, id, ['chosen'], undefined,
-      { maxActiveAccounts: 3, currentPlan: 'Free', currentPlanId: 'reader' });
+      { maxActiveAccounts: 3, currentPlan: 'Free', currentPlanId: 'free' });
     const previous = await getConnectionRevision(principal.organizationId, 'google');
     const replacementId = randomUUID();
     const replacement = { principal, id: replacementId, provider: 'google' as const, accounts, previous,
@@ -78,7 +79,7 @@ suite('one-time provider account selection (local database)', () => {
     const [staged] = await admin`select ciphertext from private.provider_account_selections where id = ${replacementId}`;
     expect(staged!.ciphertext).not.toContain('replacement-only');
     await expect(saveAccountSelection(principal, replacementId, ['excluded'], undefined,
-      { maxActiveAccounts: 0, currentPlan: 'Free', currentPlanId: 'reader' })).rejects.toThrow(/plan allows/);
+      { maxActiveAccounts: 0, currentPlan: 'Free', currentPlanId: 'free' })).rejects.toThrow(/plan allows/);
     expect((await loadProviderCredentials(principal.organizationId)).google?.refreshToken).toBe('fixture-only');
     expect((await loadEnabledAccountIds(principal.organizationId)).google).toEqual(new Set(['chosen']));
 
@@ -106,6 +107,42 @@ suite('one-time provider account selection (local database)', () => {
     expect(await getConnectionRevision(principal.organizationId, 'google')).toBeUndefined();
   });
 
+  it('hands a new Apple sign-in to the other projects of the same Apple user and manager', async () => {
+    const [company] = await admin`select organization_group_id from public.organizations where id = ${principal.organizationId}`;
+    const projects: string[] = [];
+    for (const name of ['Same login', 'Another login', 'Old connection']) {
+      const [project] = await admin`insert into public.organizations (name, slug, created_by, organization_group_id)
+        values (${name}, ${`apple-${randomUUID()}`}, ${principal.userId!}, ${company!.organization_group_id}) returning id`;
+      projects.push(project!.id);
+    }
+    const [same, another, old] = projects as [string, string, string];
+    const connect = (organizationId: string, userId: string, credential: { refreshToken: string; userDigest?: string }) =>
+      upsertProviderConnection({ organizationId, userId, provider: 'apple', credential });
+    const refreshToken = async (organizationId: string) => (await loadProviderCredentials(organizationId)).apple?.refreshToken;
+    try {
+      await connect(same, principal.userId!, { refreshToken: 'ended', userDigest: appleUserDigest(1) });
+      await connect(another, principal.userId!, { refreshToken: 'another', userDigest: appleUserDigest(2) });
+      await connect(old, principal.userId!, { refreshToken: 'unknown' });
+      await connect(other.organizationId, other.userId!, { refreshToken: 'foreign', userDigest: appleUserDigest(1) });
+      const appleId = randomUUID();
+      await stageAccountSelection({ principal, id: appleId, provider: 'apple', accounts: [{ provider: 'apple', id: '1', name: 'Apple' }], previous: undefined,
+        grant: { credential: { refreshToken: 'newest', userDigest: appleUserDigest(1) }, scopes: ['searchads'] }, returnPath: '/dashboard/connections' });
+      // Apple ended the old grant at the sign-in, so this cannot wait for the account choice.
+      expect(await refreshToken(same)).toBe('newest');
+      expect((await loadProviderCredentials(same)).apple?.userDigest).toBe(appleUserDigest(1));
+      expect(await refreshToken(another)).toBe('another');
+      expect(await refreshToken(old)).toBe('unknown');
+      expect(await refreshToken(other.organizationId)).toBe('foreign');
+      expect(await admin`select event, tool, actor_user_id from public.audit_events where organization_id = ${same} and provider = 'apple'`)
+        .toMatchObject([{ event: 'note', tool: 'oauth_connect', actor_user_id: principal.userId }]);
+      await saveAccountSelection(principal, appleId, ['1']);
+      expect(await refreshToken(principal.organizationId)).toBe('newest');
+    } finally {
+      await admin`delete from public.connections where provider = 'apple' and organization_id = any(${[principal.organizationId, other.organizationId]}::uuid[])`;
+      await admin`delete from public.organizations where id = any(${projects}::uuid[])`;
+    }
+  });
+
   it('can remove a first pending connection with no active grant', async () => {
     const pendingId = randomUUID();
     await stageAccountSelection({ principal, id: pendingId, provider: 'openai', accounts: [], previous: undefined,
@@ -122,7 +159,7 @@ suite('one-time provider account selection (local database)', () => {
     const second = randomUUID();
     await stageAccountSelection({ principal, id: first, provider: 'matomo', accounts: sites, previous: undefined,
       grant: { credential: { url: 'https://analytics.example.test', tokenAuth: 'old' }, scopes: [] }, returnPath: '/dashboard/analytics' });
-    await saveAccountSelection(principal, first, ['1'], undefined, { maxActiveAccounts: 0, currentPlan: 'Free', currentPlanId: 'reader' });
+    await saveAccountSelection(principal, first, ['1'], undefined, { maxActiveAccounts: 0, currentPlan: 'Free', currentPlanId: 'free' });
     try {
       const previous = await getConnectionRevision(principal.organizationId, 'matomo');
       await stageAccountSelection({ principal, id: second, provider: 'matomo', accounts: sites, previous,
@@ -144,7 +181,7 @@ suite('one-time provider account selection (local database)', () => {
       accessToken: 'local-posthog-access', refreshToken: 'local-posthog-refresh', expiresAt: 4102444800 }, scopes: [] });
     const first = randomUUID(), same = randomUUID(), other = randomUUID();
     await stageAccountSelection({ principal, id: first, provider: 'posthog', accounts: projects, previous: undefined, grant: grant('us'), returnPath: '/dashboard/analytics' });
-    await saveAccountSelection(principal, first, ['2'], undefined, { maxActiveAccounts: 0, currentPlan: 'Free', currentPlanId: 'reader' });
+    await saveAccountSelection(principal, first, ['2'], undefined, { maxActiveAccounts: 0, currentPlan: 'Free', currentPlanId: 'free' });
     try {
       await stageAccountSelection({ principal, id: same, provider: 'posthog', accounts: projects, previous: await getConnectionRevision(principal.organizationId, 'posthog'),
         grant: grant('us'), returnPath: '/dashboard/analytics' });
@@ -168,7 +205,7 @@ suite('one-time provider account selection (local database)', () => {
       accounts: [{ provider: 'gtm', id: '101', name: 'Tracking account' }], returnPath: '/dashboard/accounts' });
     await expect(getAccountSelection(other, selectionId)).resolves.toBeUndefined();
     await saveAccountSelection(principal, selectionId, ['101'], undefined,
-      { maxActiveAccounts: 3, currentPlan: 'Free', currentPlanId: 'reader' });
+      { maxActiveAccounts: 3, currentPlan: 'Free', currentPlanId: 'free' });
     expect((await loadEnabledAccountIds(principal.organizationId)).gtm).toEqual(new Set(['101']));
     expect((await loadProviderCredentials(principal.organizationId)).gtm).toMatchObject({ refreshToken: 'gtm-fixture-only' });
     expect((await loadProviderCredentials(other.organizationId)).gtm).toBeUndefined();
@@ -185,7 +222,7 @@ suite('one-time provider account selection (local database)', () => {
     expect((await loadProviderCredentials(principal.organizationId)).openai).toBeUndefined();
     await expect(getAccountSelection(other, selectionId)).resolves.toBeUndefined();
     await saveAccountSelection(principal, selectionId, ['adacct_selected'], undefined,
-      { maxActiveAccounts: 3, currentPlan: 'Reader', currentPlanId: 'reader' });
+      { maxActiveAccounts: 3, currentPlan: 'Reader', currentPlanId: 'free' });
     expect((await loadEnabledAccountIds(principal.organizationId)).openai).toEqual(new Set(['adacct_selected']));
     expect((await loadProviderCredentials(principal.organizationId)).openai).toMatchObject({ apiKey: 'openai-fixture-only' });
     expect((await loadProviderCredentials(other.organizationId)).openai).toBeUndefined();
@@ -199,10 +236,10 @@ suite('one-time provider account selection (local database)', () => {
     expect(await getAccountSelection(principal, id)).toBeUndefined();
     expect(await admin`select id from private.provider_account_selections where id = ${id}`).toHaveLength(0);
     await expect(saveAccountSelection(principal, id, ['excluded'])).rejects.toThrow(/expired or was already saved/);
-    await expect(setOrganizationAdAccountEnabled({ principal, provider: 'google', accountId: 'excluded', enabled: true, maxActiveAccounts: 3, currentPlan: 'Reader', recommendedPlan: 'operator' })).rejects.toThrow(/not found/);
+    await expect(setOrganizationAdAccountEnabled({ principal, provider: 'google', accountId: 'excluded', enabled: true, maxActiveAccounts: 3, currentPlan: 'Reader', recommendedPlan: 'pro' })).rejects.toThrow(/not found/);
   });
 
-  const activation = { maxActiveAccounts: 3, currentPlan: 'Free', currentPlanId: 'reader' as const };
+  const activation = { maxActiveAccounts: 3, currentPlan: 'Free', currentPlanId: 'free' as const };
   it('explicitly adds and enables the chosen accounts in one transaction', async () => {
     await saveAccountSelection(principal, id, ['chosen'], undefined, activation);
     expect(await listOrganizationAdAccounts(principal.organizationId)).toMatchObject([{ accountId: 'chosen', enabled: true }]);
@@ -261,7 +298,7 @@ suite('one-time provider account selection (local database)', () => {
 
   it('invalidates old selections on reauthorization and preserves selected active access', async () => {
     await saveAccountSelection(principal, id, ['chosen']);
-    await setOrganizationAdAccountEnabled({ principal, provider: 'google', accountId: 'chosen', enabled: true, maxActiveAccounts: 3, currentPlan: 'Reader', recommendedPlan: 'operator' });
+    await setOrganizationAdAccountEnabled({ principal, provider: 'google', accountId: 'chosen', enabled: true, maxActiveAccounts: 3, currentPlan: 'Reader', recommendedPlan: 'pro' });
     const nextId = randomUUID();
     await upsertProviderConnection({ organizationId: principal.organizationId, userId: principal.userId!, provider: 'google', credential: { refreshToken: 'next-fixture' }, selectionId: nextId });
     expect(await loadEnabledAccountIds(principal.organizationId)).toEqual({});

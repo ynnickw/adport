@@ -62,7 +62,7 @@ describeDatabase('alerts and scheduled reports', () => {
     company = (await resolveMembership(users[0]!)).organizationId;
     project = await createProject(users[0]!, company, 'Monitoring project');
     other = await createProject(users[0]!, company, 'Other project');
-    await db()`update public.organization_subscriptions set plan = 'premium', status = 'active' where organization_id = ${company}`;
+    await db()`update public.organization_subscriptions set plan = 'growth', status = 'active' where organization_id = ${company}`;
     await saveOrganizationMember({ actorUserId: users[0]!, organizationId: company, userId: users[1]!, role: 'member', projectIds: [project] });
     await saveOrganizationMember({ actorUserId: users[0]!, organizationId: company, userId: users[2]!, role: 'viewer', projectIds: [project] });
     for (const id of [project, other]) for (const provider of ['google', 'meta'] as const) {
@@ -78,7 +78,7 @@ describeDatabase('alerts and scheduled reports', () => {
     await db()`delete from private.alert_rules where organization_id in (${project}, ${other})`;
     await db()`delete from private.report_schedules where organization_id in (${project}, ${other})`;
     await db()`delete from private.monitoring_emails where organization_id in (${project}, ${other})`;
-    await db()`update public.organization_subscriptions set plan = 'premium', status = 'active' where organization_id = ${company}`;
+    await db()`update public.organization_subscriptions set plan = 'growth', status = 'active' where organization_id = ${company}`;
     await db()`update public.organization_ad_accounts set enabled = true where organization_id in (${project}, ${other})`;
   });
   afterAll(async () => {
@@ -287,7 +287,7 @@ describeDatabase('alerts and scheduled reports', () => {
     expect(view.members.map(member => member.email)).toContain(emails[1]);
     const viewer = await monitoringDashboard({ organizationId: project, userId: users[2]!, role: 'viewer' });
     expect(viewer.canEdit).toBe(false);
-    await db()`update public.organization_subscriptions set plan = 'reader' where organization_id = ${company}`;
+    await db()`update public.organization_subscriptions set plan = 'free' where organization_id = ${company}`;
     const member = await monitoringDashboard({ organizationId: project, userId: users[1]!, role: 'member' });
     expect(member.canEdit).toBe(false);
     const downgraded = await monitoringDashboard(owner(other));
@@ -296,15 +296,15 @@ describeDatabase('alerts and scheduled reports', () => {
   });
 
   it('enforces the plan across projects, also when requests race, and parks the newest after a downgrade', async () => {
-    await db()`update public.organization_subscriptions set plan = 'reader' where organization_id = ${company}`;
+    await db()`update public.organization_subscriptions set plan = 'free' where organization_id = ${company}`;
     const attempts = await Promise.allSettled([newAlert(), newAlert({}, other)]);
     expect(attempts.filter(result => result.status === 'fulfilled')).toHaveLength(1);
-    await expect(newAlert()).rejects.toMatchObject({ code: 'PLAN_LIMIT', details: { kind: 'alerts', recommendedPlan: 'operator' } });
+    await expect(newAlert()).rejects.toMatchObject({ code: 'PLAN_LIMIT', details: { kind: 'alerts', recommendedPlan: 'pro' } });
     await newAlert({ enabled: false });
     await db()`delete from private.alert_rules where organization_id in (${project}, ${other})`;
-    await db()`update public.organization_subscriptions set plan = 'premium' where organization_id = ${company}`;
+    await db()`update public.organization_subscriptions set plan = 'growth' where organization_id = ${company}`;
     const oldest = await newAlert({ name: 'Oldest' }), newest = await newAlert({ name: 'Newest' });
-    await db()`update public.organization_subscriptions set plan = 'reader' where organization_id = ${company}`;
+    await db()`update public.organization_subscriptions set plan = 'free' where organization_id = ${company}`;
     spend(10); await runMonitoring(20_000);
     expect((await status(oldest.id)).status).toBe('ok'); expect((await status(newest.id)).status).toBe('plan_limit');
     expect(sent).toEqual([]);
@@ -322,7 +322,7 @@ describeDatabase('alerts and scheduled reports', () => {
     await expect(new ProjectMonitoring({ ...owner(), scopes: ['tools:read'] }).previewWrite(op, null)).rejects.toThrow('tools:write');
     await expect(new ProjectMonitoring({ organizationId: project, apiKeyId: randomUUID(), scopes: ['tools:write'] }).previewWrite(op, null)).rejects.toThrow('Set recipients');
     await expect(service.previewWrite({ ...op, payload: { ...payload, time_zone: undefined } }, null)).rejects.toThrow('time_zone');
-    await db()`update public.organization_subscriptions set plan = 'reader' where organization_id = ${company}`;
+    await db()`update public.organization_subscriptions set plan = 'free' where organization_id = ${company}`;
     await expect(service.previewWrite(op, null)).rejects.toSatisfy((error: AdportError) => error.code === 'PLAN_LIMIT' && error.message.includes('/dashboard/billing?'));
   });
 

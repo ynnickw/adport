@@ -69,10 +69,8 @@ Both are read-only and get separate grants, `ga4` and `gsc`.
 | Variable | Value |
 | --- | --- |
 | `GOOGLE_ANALYTICS_CLIENT_ID`, `GOOGLE_ANALYTICS_CLIENT_SECRET` | Set both. If both are missing, a self-hosted installation can use its Google Ads app. Only one of them is rejected |
-| `GA4_OAUTH_ENABLED` | Keep `false` until Google has approved your own app, then set `true` |
-| `ANALYTICS_TEST_ORGANIZATION_IDS` | Projects that may use GA4 before the approval |
 
-Google's approval of Adport's app does not transfer to yours. Search Console needs no rollout flag.
+Both connections appear for every project as soon as the app is set. Google's approval of Adport's app does not transfer to yours: until Google has verified your own app, people see a warning when they connect GA4.
 
 ## eBay
 

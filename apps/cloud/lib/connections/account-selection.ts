@@ -4,7 +4,8 @@ import type postgres from 'postgres';
 import { db } from '@/lib/db';
 import { decryptSecret, encryptSecret } from '@/lib/crypto';
 import { safeReturnPath } from '@/lib/auth/return-path';
-import { credentialSubjectDigest, type CloudProvider, type StoredMetaCredential, type StoredProviderCredential, type TenantPrincipal } from '../types';
+import { shareAppleGrant } from './platforms/apple-shared-login';
+import { credentialSubjectDigest, type CloudProvider, type StoredAppleCredential, type StoredMetaCredential, type StoredProviderCredential, type TenantPrincipal } from '../types';
 import { providerLabel, usesAdAccountSlot } from './providers';
 import { PlanLimitError, recommendUpgradePlan } from '../billing/plan-limit';
 import { capturePlanLimitReached } from '../product-analytics/plan-limit-analytics';
@@ -125,6 +126,10 @@ export async function stageAccountSelection(input: {
         } : {}) }, aad(input.principal.organizationId, input.id))},
         ${safeReturnPath(input.returnPath)}, ${grant ? credentialSubjectDigest(input.provider, grant.credential) : null})
     `;
+    // Runs before the accounts are chosen: the old grant stopped working when Apple issued the new one.
+    if (input.provider === 'apple' && grant) {
+      await shareAppleGrant({ sql, userId: input.principal.userId!, credential: grant.credential as StoredAppleCredential });
+    }
   });
 }
 

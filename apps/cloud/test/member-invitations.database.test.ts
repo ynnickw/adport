@@ -26,7 +26,7 @@ describeDatabase('member invitation acceptance', () => {
       users.push({ userId: data.user.id, email });
     }
     targetId = (await resolveMembership(users[0]!.userId)).organizationId;
-    await db()`update public.organization_subscriptions set plan = 'agency', status = 'active' where organization_id = ${targetId}`;
+    await db()`update public.organization_subscriptions set plan = 'business', status = 'active' where organization_id = ${targetId}`;
   });
 
   afterAll(async () => {

@@ -1,4 +1,4 @@
-import { AdportError, type ReviewField } from '@adport/core';
+import { AdportError, knownTimeZone, showTime, type ReviewField } from '@adport/core';
 import { z } from 'zod';
 import type { MetaGraphClient } from './client.js';
 
@@ -23,20 +23,11 @@ export function checkSchedule({ start_time, end_time }: Schedule, lifetimeBudget
 
 export async function accountTimeZone(client: MetaGraphClient, account: string): Promise<string> {
   const { timezone_name } = await client.get<{ timezone_name?: string }>(`act_${account}`, { fields: 'timezone_name' });
-  try { return new Intl.DateTimeFormat('en-GB', { timeZone: timezone_name }).resolvedOptions().timeZone; } catch { return 'UTC'; }
+  return knownTimeZone(timezone_name);
 }
-
-export const showTime = (value: string, timeZone: string): string => new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(value));
 
 /** In the ad account's own time zone, which is what Ads Manager shows. */
 export function scheduleFields({ start_time, end_time }: Schedule, timeZone: string): ReviewField[] {
   const shown = (value: string) => `${showTime(value, timeZone)} (${timeZone})`;
   return [{ label: 'Start', after: start_time ? shown(start_time) : 'Right away' }, { label: 'End', after: end_time ? shown(end_time) : 'No end date' }];
-}
-
-/** A clock time such as 2026-12-20T14:30:00 in a time zone. The second round corrects days on which the clocks change. */
-export function fromLocalTime(clock: string, timeZone: string): number {
-  const wanted = Date.parse(`${clock}Z`);
-  const offset = (at: number) => Date.parse(`${new Intl.DateTimeFormat('sv-SE', { timeZone, dateStyle: 'short', timeStyle: 'medium' }).format(at).replace(' ', 'T')}Z`) - at;
-  return wanted - offset(wanted - offset(wanted));
 }

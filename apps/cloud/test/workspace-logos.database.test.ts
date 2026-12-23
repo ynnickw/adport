@@ -31,7 +31,7 @@ describeDatabase('private workspace logos', () => {
     }
     [owner, viewer, outsider] = users as [string, string, string];
     company = (await resolveMembership(owner)).organizationId;
-    await db()`update public.organization_subscriptions set plan = 'agency', status = 'active' where organization_id = ${company}`;
+    await db()`update public.organization_subscriptions set plan = 'business', status = 'active' where organization_id = ${company}`;
     project = await createProject(owner, company, 'Logo project');
     sibling = await createProject(owner, company, 'Private sibling');
     await saveOrganizationMember({ actorUserId: owner, organizationId: company, userId: viewer, role: 'viewer', projectIds: [project] });

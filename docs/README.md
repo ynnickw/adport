@@ -20,7 +20,7 @@ Read these guides with search at [docs.adport.dev](https://docs.adport.dev/). Th
 - [Reporting semantics](reporting-semantics.md): currencies, date ranges, attribution and comparison limits
 - [Project brief and monthly budgets](cloud/project-brief.md): client goals, budget pacing, and rules for ad changes
 - [Alerts and scheduled reports](cloud/alerts-and-reports.md): email alerts for spend, CPA and ROAS, and daily, weekly or monthly reports
-- [Customer lists](customer-lists.md): upload one CSV to Meta, TikTok, Snapchat, Pinterest, Reddit or X
+- [Customer lists](customer-lists.md): upload one CSV to Google, Meta, Microsoft, TikTok, Snapchat, Pinterest, Reddit or X
 - [Write safety and audit](write-safety.md): previews, approval binding, policy and audit records
 - [Creative editing and private media](creative-media.md): visual tools, project uploads and provider workflows
 - [Google Tag Manager](../packages/gtm/README.md): tracking configuration and guarded publishing
@@ -28,11 +28,11 @@ Read these guides with search at [docs.adport.dev](https://docs.adport.dev/). Th
 
 | Platform | Guides |
 | --- | --- |
-| Google Ads | [Connection](providers/google-ads.md), [Targeting](providers/google-targeting.md), [Conversions](providers/google-conversions.md), [Conversion goals](providers/google-conversion-goals.md), [Experiments](providers/google-experiments.md), [Performance Max](providers/google-performance-max.md) |
+| Google Ads | [Connection](providers/google-ads.md), [Targeting](providers/google-targeting.md), [Audiences](providers/google-audiences.md), [Conversions](providers/google-conversions.md), [Conversion goals](providers/google-conversion-goals.md), [Experiments](providers/google-experiments.md), [Performance Max](providers/google-performance-max.md), [Change history](providers/google-change-history.md) |
 | Meta Ads | [Connection](providers/meta-ads.md), [Campaigns and ad sets](providers/meta-campaigns.md), [Ads and previews](providers/meta-ad-creation.md), [Audiences](providers/meta-audiences.md), [Custom conversions](providers/meta-conversions.md), [Conversions from your server](providers/meta-server-events.md), [A/B tests](providers/meta-ab-tests.md), [Change history](providers/meta-change-history.md), [App campaigns](providers/meta-app-campaigns.md) |
-| TikTok Ads | [Connection](providers/tiktok-ads.md), [Campaigns and creative](providers/tiktok-campaign-setup.md), [Automated rules](providers/tiktok.md), [Custom audiences](providers/tiktok-custom-audiences.md), [Audience authoring](providers/tiktok-audience-authoring.md), [Audience sharing](providers/tiktok-audience-sharing.md), [Catalog lifecycle](providers/tiktok-catalog-lifecycle.md), [Catalog events](providers/tiktok-catalog-event-sources.md), [Catalog videos](providers/tiktok-catalog-videos.md), [JSON products](providers/tiktok-json-products.md) |
+| TikTok Ads | [Connection](providers/tiktok-ads.md), [Campaigns and creative](providers/tiktok-campaign-setup.md), [Automated rules](providers/tiktok.md), [Conversions from your server](providers/tiktok-events.md), [Custom audiences](providers/tiktok-custom-audiences.md), [Audience authoring](providers/tiktok-audience-authoring.md), [Audience sharing](providers/tiktok-audience-sharing.md), [Catalog lifecycle](providers/tiktok-catalog-lifecycle.md), [Catalog events](providers/tiktok-catalog-event-sources.md), [Catalog videos](providers/tiktok-catalog-videos.md), [JSON products](providers/tiktok-json-products.md) |
 | Apple Ads | [Connection](providers/apple-ads.md), [Campaign setup](providers/apple-campaign-setup.md) |
-| Microsoft Advertising | [Connection and tools](providers/microsoft.md), [Targeting](providers/microsoft-general-targeting.md), [Offline conversions](providers/microsoft-offline-conversions.md) |
+| Microsoft Advertising | [Connection and tools](providers/microsoft.md), [Targeting](providers/microsoft-general-targeting.md), [Audiences](providers/microsoft-audiences.md), [Conversion goals](providers/microsoft-conversions.md), [Offline conversions](providers/microsoft-offline-conversions.md), [Change history](providers/microsoft-change-history.md) |
 | Reddit Ads | [Campaigns](providers/reddit-campaign-setup.md), [Catalogs](providers/reddit-catalogs.md), [Products and sets](providers/reddit-catalog-content.md), [Feeds](providers/reddit-catalog-feeds.md) |
 | Snapchat Ads | [Connection](providers/snapchat.md), [Campaigns](providers/snapchat-campaign-setup.md) |
 | Spotify Ads | [Connection](providers/spotify.md), [Campaign drafts and media](providers/spotify-campaign-setup.md) |

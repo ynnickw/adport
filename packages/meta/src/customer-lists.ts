@@ -21,7 +21,7 @@ export function metaCustomerLists(client: MetaGraphClient, read: (account: strin
     return {
       platform: 'Meta', keys: LIST_KEYS.filter(key => key in SCHEMA), plain: ['mobile_ad_id'], actions: ['add', 'remove', 'replace'], processing: 'up to 24 hours',
       limitedDataUse: true,
-      checkNew(audience) { if (!audience.customer_file_source) invalid('Meta asks who collected the data. Pass new_audience.customer_file_source.'); },
+      check({ new_audience: audience }) { if (audience && !audience.customer_file_source) invalid('Meta asks who collected the data. Pass new_audience.customer_file_source.'); },
       async audience(id, action) {
         if (!/^\d+$/.test(id)) invalid('A Meta audience ID has only digits. meta_list_custom_audiences shows it.');
         const { audience } = await read(act, id), status = Number(object(audience.operation_status).code), size = Number(audience.approximate_count_lower_bound), upper = Number(audience.approximate_count_upper_bound);

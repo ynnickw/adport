@@ -1,8 +1,9 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hydrateApple, hydrateMicrosoft, hydrateReddit, hydrateTikTok, oauthAdapter, oauthAvailability, oauthRedirectUri } from '@/lib/connections/provider-oauth';
+import { appleUserDigest } from '@/lib/connections/platforms/apple-shared-login';
 import { resetEnvForTests } from '@/lib/env';
-import { OAUTH_PROVIDERS } from '@/lib/types';
+import { credentialSubjectDigest, OAUTH_PROVIDERS } from '@/lib/types';
 
 const { privateKey: applePrivateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
 
@@ -45,7 +46,7 @@ describe('hosted provider OAuth broker', () => {
     expect(oauthAvailability()).toEqual({ gravity: true, matomo: true, posthog: false, gtm: false, ga4: false, gsc: false, google: false, meta: false, tiktok: false, microsoft: false, reddit: false, apple: false, snapchat: false, spotify: false, pinterest: false, linkedin: false, x: false, ebay: false });
     Object.assign(process.env, APP_ENV);
     resetEnvForTests();
-    expect(oauthAvailability()).toEqual({ gravity: true, matomo: true, posthog: true, ga4: false, gsc: true, gtm: true, google: true, meta: true, tiktok: true, microsoft: true, reddit: true, apple: true, snapchat: false, spotify: false, pinterest: false, linkedin: false, x: false, ebay: false });
+    expect(oauthAvailability()).toEqual({ gravity: true, matomo: true, posthog: true, ga4: true, gsc: true, gtm: true, google: true, meta: true, tiktok: true, microsoft: true, reddit: true, apple: true, snapchat: false, spotify: false, pinterest: false, linkedin: false, x: false, ebay: false });
   });
 
   it('routes every provider callback through the hosted broker path', () => {
@@ -190,13 +191,17 @@ describe('hosted provider OAuth broker', () => {
   it('exchanges an Apple authorization code for a tenant refresh token', async () => {
     Object.assign(process.env, APP_ENV);
     resetEnvForTests();
-    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
-      access_token: 'apple-access', refresh_token: 'apple-refresh', token_type: 'Bearer', expires_in: 3600,
-    }), { status: 200, headers: { 'content-type': 'application/json' } }));
+    // GET /v1/me answered with this shape on 2026-12-23.
+    const fetchMock = vi.fn(async (url: string) => Response.json(url.endsWith('/v1/me')
+      ? { result: { userId: 3962840, orgId: 27154130 } }
+      : { access_token: 'apple-access', refresh_token: 'apple-refresh', token_type: 'Bearer', expires_in: 3600 }));
     vi.stubGlobal('fetch', fetchMock);
 
-    await expect(oauthAdapter('apple').exchange({ code: 'apple-code', verifier: 'unused' })).resolves.toEqual({ refreshToken: 'apple-refresh' });
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const credential = await oauthAdapter('apple').exchange({ code: 'apple-code', verifier: 'unused' });
+    expect(credential).toEqual({ refreshToken: 'apple-refresh', userDigest: appleUserDigest(3962840) });
+    expect(credentialSubjectDigest('apple', credential)).toMatch(/^[0-9a-f]{64}$/);
+    expect(hydrateApple(credential)).not.toHaveProperty('userDigest');
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     const body = new URLSearchParams(String(init.body));
     expect(body.get('grant_type')).toBe('authorization_code');
     expect(body.get('client_id')).toBe(APP_ENV.APPLE_ADS_CLIENT_ID);

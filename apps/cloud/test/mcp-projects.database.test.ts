@@ -55,7 +55,7 @@ describeDatabase('all-project MCP authorization and HTTP routing', () => {
     }
     [owner, viewer] = users as [string, string];
     company = (await resolveMembership(owner)).organizationId;
-    await db()`update public.organization_subscriptions set plan = 'agency', status = 'active' where organization_id = ${company}`;
+    await db()`update public.organization_subscriptions set plan = 'business', status = 'active' where organization_id = ${company}`;
     second = await createProject(owner, company, 'Second project');
     separate = await createOrganization(owner, 'Separate organization');
     const client = await registerMcpOAuthClient({ clientName: 'Projects integration test', redirectUris: [redirectUri], grantTypes: ['authorization_code', 'refresh_token'], responseTypes: ['code'], tokenEndpointAuthMethod: 'none' });
@@ -157,7 +157,7 @@ describeDatabase('all-project MCP authorization and HTTP routing', () => {
   });
 
   it('routes a Free editor through preview and single-use approval after a downgrade', async () => {
-    await db()`update public.organization_subscriptions set plan = 'reader' where organization_id = ${company}`;
+    await db()`update public.organization_subscriptions set plan = 'free' where organization_id = ${company}`;
     const preview = vi.spyOn(GoogleAdsProvider.prototype, 'previewWrite').mockResolvedValue({
       summary: 'Free preview', changes: [], coercions: [], budgetDeltas: [], serverValidated: true,
     });
@@ -175,7 +175,7 @@ describeDatabase('all-project MCP authorization and HTTP routing', () => {
     } finally {
       preview.mockRestore();
       apply.mockRestore();
-      await db()`update public.organization_subscriptions set plan = 'agency' where organization_id = ${company}`;
+      await db()`update public.organization_subscriptions set plan = 'business' where organization_id = ${company}`;
     }
   });
 
@@ -210,15 +210,7 @@ describeDatabase('all-project MCP authorization and HTTP routing', () => {
     expect((await authenticateMcpOAuthAccessToken(readOnly.accessToken))?.oauthOrganizationGrantId).not.toBe(scope.oauthOrganizationGrantId);
     expect(await loadToolSelection(scope)).toEqual(target.selection);
     expect((await call(grant.accessToken, 'projects_list')).projects.map((project: { id: string }) => project.id)).toContain(separate);
-    vi.stubEnv('GA4_OAUTH_ENABLED', 'false');
-    vi.stubEnv('ANALYTICS_TEST_ORGANIZATION_IDS', separate);
-    resetEnvForTests();
-    try {
-      expect((await rpc(grant.accessToken, 'tools/list')).tools.map((tool: { name: string }) => tool.name)).toContain('analytics_acquisition_report');
-    } finally {
-      vi.stubEnv('ANALYTICS_TEST_ORGANIZATION_IDS', undefined);
-      resetEnvForTests();
-    }
+    expect((await rpc(grant.accessToken, 'tools/list')).tools.map((tool: { name: string }) => tool.name)).toContain('analytics_acquisition_report');
     expect(await call(grant.accessToken, 'accounts_list', { project_id: second, provider: 'google' }))
       .toMatchObject({ accounts: [{ id: '1234567890' }] });
     expect((await getAssistantConnectionStatus({ userId: owner, organizationId: separate, scopes: [] })).verified).toBe(true);

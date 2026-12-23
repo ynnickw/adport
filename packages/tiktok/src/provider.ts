@@ -23,6 +23,7 @@ import { TikTokCustomAudiences } from './custom-audiences.js';
 import { tiktokCustomerLists } from './customer-lists.js';
 import { TikTokAudienceSources } from './audience-sources.js';
 import { TikTokAudienceAuthoring } from './audience-authoring.js';
+import { TikTokEventService } from './events.js';
 import { TikTokMeasurementService } from './measurement.js';
 import { TikTokAutomatedRulesService } from './automated-rules.js';
 import { TikTokCatalogService } from './catalogs.js';
@@ -75,6 +76,7 @@ export class TikTokAdsProvider implements AdProvider {
   readonly audienceAuthoring: TikTokAudienceAuthoring;
   readonly audienceSharing: TikTokAudienceSharing;
   readonly measurement: TikTokMeasurementService;
+  readonly events: TikTokEventService;
   readonly automatedRules: TikTokAutomatedRulesService;
   readonly catalogs: TikTokCatalogService;
 
@@ -96,6 +98,7 @@ export class TikTokAdsProvider implements AdProvider {
     this.audienceAuthoring = new TikTokAudienceAuthoring(client, this.customAudiences, this.audienceSources);
     this.audienceSharing = new TikTokAudienceSharing(client, this.customAudiences, authorizeAccounts);
     this.measurement = new TikTokMeasurementService(client);
+    this.events = new TikTokEventService(client, this.measurement, media);
     this.automatedRules = new TikTokAutomatedRulesService(client);
     this.catalogs = new TikTokCatalogService(client, catalogAccess, media);
   }
@@ -320,6 +323,9 @@ export class TikTokAdsProvider implements AdProvider {
       case 'tiktok_create_pixel':
       case 'tiktok_update_pixel':
         return this.measurement.plan(op);
+      case 'tiktok_send_conversion_events':
+      case 'tiktok_create_event_set':
+        return this.events.plan(op);
       case 'tiktok_create_saved_audience':
       case 'tiktok_delete_saved_audiences':
         return this.audiences.plan(op);
