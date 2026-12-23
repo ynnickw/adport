@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { AppleAdsClient, AppleAdsProvider, appleTools } from '@adport/provider-apple';
 import { GoogleAdsProvider, GoogleAdsRestClient, googleTools } from '@adport/provider-google';
 import { MetaAdsProvider, MetaGraphClient, metaTools } from '@adport/provider-meta';
@@ -15,6 +16,9 @@ import { EbayClient, EbayProvider, ebayTools } from '@adport/provider-ebay';
 import { MatomoClient, MatomoProvider } from '@adport/provider-matomo';
 import { PostHogClient, PostHogProvider } from '@adport/provider-posthog';
 
+// Apple signs its sign-in locally, so requests only go out with a real key.
+const appleKey = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+
 export function providerModules() {
   const google = new GoogleAdsProvider(new GoogleAdsRestClient({
     developerToken: 'x', clientId: 'x', clientSecret: 'x', refreshToken: 'x',
@@ -22,7 +26,7 @@ export function providerModules() {
   const meta = new MetaAdsProvider(new MetaGraphClient({ accessToken: 'x' }));
   const tiktok = new TikTokAdsProvider(new TikTokClient({ accessToken: 'x' }), { appId: 'x', secret: 'x' });
   const apple = new AppleAdsProvider(new AppleAdsClient({
-    clientId: 'x', teamId: 'x', keyId: 'x', privateKeyPem: 'x',
+    clientId: 'x', teamId: 'x', keyId: 'x', privateKeyPem: appleKey,
   }));
   const microsoft = new MicrosoftAdsProvider(new MicrosoftAdsClient({
     developerToken: 'x', clientId: 'x', refreshToken: 'x',

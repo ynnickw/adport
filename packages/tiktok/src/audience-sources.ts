@@ -5,7 +5,7 @@ import type { TikTokClient } from './client.js';
 import { audienceNativeId } from './custom-audience-schemas.js';
 import { audienceSourceList, audienceIdentityList, audienceRuleContext, ruleSelection } from './audience-authoring-schemas.js';
 import { nativeListComplete } from './pagination.js';
-import { audienceOperationFailure } from './custom-audiences.js';
+import { audienceReadFailure } from './custom-audiences.js';
 
 type Input = z.infer<typeof audienceSourceList>;
 type Source = { id: string; name: string; eligible: boolean; configuration: Record<string, unknown> };
@@ -21,19 +21,21 @@ const timestamp = z.union([z.string().regex(/^\d+$/), z.number().int().nonnegati
 /** Native advertiser-scoped reads; no account/BC sharing or grant mutation. */
 export class TikTokAudienceSources {
   constructor(private readonly client: TikTokClient, private readonly requireAdvertiser: (account: string) => Promise<void>) {}
-  private async get(path: string, params: Record<string, unknown>) { try { return await this.client.get<unknown>(path, params); } catch (error) { throw audienceOperationFailure(error); } }
-  private async account(account: string) { try { await this.requireAdvertiser(account); } catch (error) { throw audienceOperationFailure(error); } }
+  private async get(path: string, params: Record<string, unknown>) { try { return await this.client.get<unknown>(path, params); } catch (error) { throw audienceReadFailure(error); } }
+  /** Only names the advertiser, never customers, so TikTok's own reason and the permission hint stay visible. */
+  private profile(path: 'identity/get' | 'identity/info', params: Record<string, unknown>) { return this.client.get<unknown>(path, params); }
+  private async account(account: string) { try { await this.requireAdvertiser(account); } catch (error) { throw audienceReadFailure(error); } }
   async identities(value: unknown) {
     const input = audienceIdentityList.parse(value), { account_id, ...params } = input;
     try {
-    const data = z.object({ identity_list: z.array(z.object({ identity_id: opaque, identity_type: z.string(), identity_authorized_bc_id: audienceNativeId.optional(), display_name: z.string().optional(), username: z.string().optional(), available_status: z.string().optional() })).max(100), page_info: pageInfo.optional() }).parse(await this.get('identity/get', { advertiser_id: account_id, ...params }));
+    const data = z.object({ identity_list: z.array(z.object({ identity_id: opaque, identity_type: z.string(), identity_authorized_bc_id: audienceNativeId.optional(), display_name: z.string().optional(), username: z.string().optional(), available_status: z.string().optional() })).max(100), page_info: pageInfo.optional() }).parse(await this.profile('identity/get', { advertiser_id: account_id, ...params }));
     if (new Set(data.identity_list.map(row => `${row.identity_type}:${row.identity_id}:${row.identity_authorized_bc_id ?? ''}`)).size !== data.identity_list.length || data.identity_list.length > input.page_size || data.page_info && (data.page_info.page !== input.page || data.page_info.page_size !== input.page_size)) throw invalid();
     const complete = input.identity_type ? nativeListComplete(data.page_info, data.identity_list.length) : null;
     return { ...data, records: data.identity_list.map(row => ({ id: `${row.identity_type}:${row.identity_id}:${row.identity_authorized_bc_id ?? ''}`, name: row.display_name ?? row.username ?? row.identity_id, identity_id: row.identity_id, identity_type: row.identity_type, business_center: row.identity_authorized_bc_id, availability: row.available_status })), complete, truncated: complete !== true, ...(complete === false ? { next_page: input.page + 1 } : {}), notes: ['Native identity pagination is reliable only when identity_type is specified. A BC query may return all identities linked to the advertiser; returned BC references are preserved. Exact video source selection rechecks identity/info.'] };
     } catch (error) { if (error instanceof AdportError) throw error;throw invalid(); }
   }
   private async identity(input: Input) {
-    const raw = await this.get('identity/info', { advertiser_id: input.account_id, identity_id: input.identity_id, identity_type: input.identity_type, ...(input.identity_authorized_bc_id ? { identity_authorized_bc_id: input.identity_authorized_bc_id } : {}) });
+    const raw = await this.profile('identity/info', { advertiser_id: input.account_id, identity_id: input.identity_id, identity_type: input.identity_type, ...(input.identity_authorized_bc_id ? { identity_authorized_bc_id: input.identity_authorized_bc_id } : {}) });
     const row = z.object({ identity_info: z.object({ identity_id: opaque, identity_type: z.string(), identity_authorized_bc_id: audienceNativeId.optional(), available_status: z.string(), can_pull_video: z.boolean().optional(), can_use_live_ads: z.boolean().optional() }) }).parse(raw).identity_info;
     if (row.identity_id !== input.identity_id || row.identity_type !== input.identity_type || row.available_status !== 'AVAILABLE' || input.identity_type === 'BC_AUTH_TT' && row.identity_authorized_bc_id !== input.identity_authorized_bc_id) throw invalid();return row;
   }

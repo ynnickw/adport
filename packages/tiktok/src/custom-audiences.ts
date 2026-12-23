@@ -22,9 +22,15 @@ function failure(error: unknown, ids: string[] = []) {
   const details = error instanceof AdportError && error.details && typeof error.details === 'object' ? error.details as Record<string, unknown> : {};
   return new AdportError('PROVIDER_ERROR', 'TikTok audience operation is unconfirmed. No native upload or mutation was retried. Reconcile known IDs before another preview; provider bodies and customer identifiers stay hidden.', { ...(ids.length ? { resourceIds: ids } : {}), ...(Number.isSafeInteger(details.native_code ?? details.code) ? { native_code: details.native_code ?? details.code } : {}) });
 }
+/** Reads change nothing, so a failed one must not sound like an uncertain write. Writes wrap their own readbacks in failure(). */
+function readFailure(error: unknown) {
+  const details = error instanceof AdportError && error.details && typeof error.details === 'object' ? error.details as Record<string, unknown> : {}, code = details.native_code ?? details.code;
+  const reason = !Number.isSafeInteger(code) ? '' : code === 40001 ? ' TikTok denied access (error 40001). Check the developer app’s audience permission and this advertiser’s grant.' : ` TikTok returned error ${code}.`;
+  return new AdportError('PROVIDER_ERROR', `TikTok audience data could not be read, and nothing was changed.${reason} TikTok’s own message stays hidden because it can contain customer data.`, Number.isSafeInteger(code) ? { native_code: code } : {});
+}
 const notes = ['Custom audiences contain matched users; saved targeting templates are a different resource. No ads, budgets, spend, sharing grants or conversion events are changed by these tools.', 'Audience changes can affect existing ad groups and advertisers receiving a shared audience. Native audience expiry can detach audiences or pause campaigns that have no other targeting.', 'Native file and membership processing can take up to 48 hours. Acceptance, metadata readback and matched-user availability are distinct; individual membership is not readable through this API.', 'Concurrent native operations, quota and minimum matched-audience size remain authoritative. There is no conditional-write or atomic batch guarantee. Never replay an uncertain upload or mutation.'];
 
-export { configuration as customAudienceConfiguration, failure as audienceOperationFailure };
+export { configuration as customAudienceConfiguration, failure as audienceOperationFailure, readFailure as audienceReadFailure };
 
 /** Official SDK f809c396 plus public v1.3 docs, refreshed 2026-11-06. */
 export class TikTokCustomAudiences {
@@ -35,7 +41,7 @@ export class TikTokCustomAudiences {
   }
   async list(value: unknown) {
     const input = customAudienceList.parse(value);let raw: unknown;
-    try { raw = await this.client.get('dmp/custom_audience/list', { advertiser_id: input.account_id, custom_audience_ids: input.custom_audience_ids, page: input.page, page_size: input.page_size }); } catch (error) { throw failure(error); }
+    try { raw = await this.client.get('dmp/custom_audience/list', { advertiser_id: input.account_id, custom_audience_ids: input.custom_audience_ids, page: input.page, page_size: input.page_size }); } catch (error) { throw readFailure(error); }
     const parsed = z.object({ list: z.array(listRow).max(100), page_info: pageInfo.optional() }).safeParse(raw);if (!parsed.success) throw invalid();
     const rows = parsed.data.list, page = parsed.data.page_info;
     if (rows.length > input.page_size || new Set(rows.map(row => row.audience_id)).size !== rows.length || rows.some(row => input.custom_audience_ids && !input.custom_audience_ids.includes(row.audience_id)) || page && (page.page !== input.page || page.page_size !== input.page_size)) throw invalid();
@@ -43,7 +49,7 @@ export class TikTokCustomAudiences {
     return { list: rows, page_info: page, audiences: rows, records: rows.map(row => ({ id: row.audience_id, name: row.name, type: row.audience_type, available: row.is_valid, matched_users: row.cover_num, owner: row.is_creator, shared: row.shared, expiring: row.is_expiring })), complete, truncated: complete !== true, ...(complete === false ? { next_page: input.page + 1 } : {}), ...(complete === null ? { pagination_note: 'Native completeness is unavailable; do not infer absence.' } : {}), notes };
   }
   private async details(account: string, ids: string[]) {
-    let raw: unknown;try { raw = await this.client.get('dmp/custom_audience/get', { advertiser_id: account, custom_audience_ids: ids, history_size: 1 }); } catch (error) { throw failure(error, ids); }
+    let raw: unknown;try { raw = await this.client.get('dmp/custom_audience/get', { advertiser_id: account, custom_audience_ids: ids, history_size: 1 }); } catch (error) { throw readFailure(error); }
     const parsed = z.object({ list: z.array(z.object({ audience_details: nativeDetails })).max(100) }).safeParse(raw);
     if (!parsed.success || parsed.data.list.length !== ids.length) throw invalid();const rows = parsed.data.list.map(row => row.audience_details);
     if (new Set(rows.map(row => row.audience_id)).size !== ids.length || rows.some(row => !ids.includes(row.audience_id) || row.is_creator === true && row.owner_id !== account || row.is_creator === false && row.owner_id === account)) throw invalid();return rows;

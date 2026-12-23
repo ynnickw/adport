@@ -58,6 +58,12 @@ Campaigns can work while Pixels fail with error `40001`. The sign-in is valid, b
 > [!IMPORTANT]
 > Connecting again cannot add a permission that TikTok has not approved for the app.
 
+### Profile permission recovery
+
+Every ad is posted from a TikTok profile, which TikTok calls an identity. Campaigns, ad groups and uploads can work while `tiktok_identities` fails with error `40001`. TikTok then has not allowed the app to read your profiles, and you cannot look up the profile ID that `tiktok_create_ads` needs.
+
+Follow the steps for [Pixel permission recovery](#pixel-permission-recovery), but ask TikTok to approve the app for reading identities. The error shows TikTok's own reason.
+
 ## Technical details
 
 <!-- accordion -->

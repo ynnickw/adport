@@ -3,7 +3,7 @@ import { AdportError, type WriteOperation, type WritePreview } from '@adport/cor
 import type { PinterestAdsClient } from './client.js';
 import type { PinterestCatalogService } from './catalogs.js';
 import { groupHash } from './product-group-schemas.js';
-import { localBound, localCanonical, localFailure, localHash, localObject, localScope, localStoreContext, localStoreCreate, localStoreDelete, localStoreList, localStoreUpdate, nativeLocalStore, publicLocal, type LocalRow, type LocalScope } from './local-catalog-schemas.js';
+import { catalogReadFailure, localBound, localCanonical, localFailure, localHash, localObject, localScope, localStoreContext, localStoreCreate, localStoreDelete, localStoreList, localStoreUpdate, nativeLocalStore, publicLocal, type LocalRow, type LocalScope } from './local-catalog-schemas.js';
 
 type Store = z.infer<typeof nativeLocalStore>;
 type Action = z.infer<typeof localStoreContext>['action'];
@@ -18,8 +18,8 @@ export class PinterestLocalStores {
   path(catalog:string) { return `catalogs/${catalog}/local_stores`; }
   async selected(value:LocalScope) { const selection = localScope.parse(value), result = await this.catalogs.getCatalog(selection.account_id,selection.catalog_id);if (result.catalog.catalog_type !== 'RETAIL') throw new AdportError('INVALID_INPUT','Local stores/inventory require a RETAIL catalog.');return { selection,catalog:result.catalog,owner:result.context_hash }; }
   private async page(selection:LocalScope,ids:string[]|undefined,size:number,bookmark?:string) {
-    const data = await this.client.get(this.path(selection.catalog_id),z.object({ items:z.array(nativeLocalStore).max(250),bookmark:z.string().max(8192).nullable().optional() }),this.params(selection.account_id,{ page_size:String(size),...(ids?{ids:ids.join(',')}:{}),...(bookmark?{bookmark}:{}) })).catch(error=>{throw localFailure(error);});
-    if (new Set(data.items.map(row=>row.id)).size!==data.items.length || new Set(data.items.map(row=>row.store_code)).size!==data.items.length || ids && data.items.some(row=>!ids.includes(row.id))) throw localFailure();return data;
+    const data = await this.client.get(this.path(selection.catalog_id),z.object({ items:z.array(nativeLocalStore).max(250),bookmark:z.string().max(8192).nullable().optional() }),this.params(selection.account_id,{ page_size:String(size),...(ids?{ids:ids.join(',')}:{}),...(bookmark?{bookmark}:{}) })).catch(error=>{throw catalogReadFailure(error);});
+    if (new Set(data.items.map(row=>row.id)).size!==data.items.length || new Set(data.items.map(row=>row.store_code)).size!==data.items.length || ids && data.items.some(row=>!ids.includes(row.id))) throw catalogReadFailure(undefined);return data;
   }
   async list(value:unknown) {
     const input = localStoreList.parse(value),selection = localScope.parse({account_id:input.account_id,catalog_id:input.catalog_id}),parent = await this.selected(selection),key = localHash({selection,ids:input.store_ids,size:input.page_size});let bookmark:string|undefined;
@@ -29,7 +29,7 @@ export class PinterestLocalStores {
   }
   private async gather(selection:LocalScope,ids?:string[]) {
     const rows:Store[] = [],seen=new Set<string>();let bookmark:string|undefined;
-    for (let page=0;page<40;page++) { const data = await this.page(selection,ids,250,bookmark);rows.push(...data.items);if(rows.length>10_000 || new Set(rows.map(row=>row.id)).size!==rows.length || new Set(rows.map(row=>row.store_code)).size!==rows.length) throw localFailure();if(data.bookmark===null) return rows;if(!data.bookmark||seen.has(data.bookmark)) throw new AdportError('PROVIDER_ERROR','Complete store inventory is unavailable; no absence or unique-code proof is inferred.');seen.add(data.bookmark);bookmark=data.bookmark; }
+    for (let page=0;page<40;page++) { const data = await this.page(selection,ids,250,bookmark);rows.push(...data.items);if(rows.length>10_000 || new Set(rows.map(row=>row.id)).size!==rows.length || new Set(rows.map(row=>row.store_code)).size!==rows.length) throw catalogReadFailure(undefined);if(data.bookmark===null) return rows;if(!data.bookmark||seen.has(data.bookmark)) throw new AdportError('PROVIDER_ERROR','Complete store inventory is unavailable; no absence or unique-code proof is inferred.');seen.add(data.bookmark);bookmark=data.bookmark; }
     throw new AdportError('INVALID_INPUT','Store lookup exceeded10,000 rows; no mutation is permitted.');
   }
   async owned(selection:LocalScope,ids:string[]) { const unique=[...new Set(ids)],stores:Store[]=[];for(let offset=0;offset<unique.length;offset+=100) stores.push(...await this.gather(selection,unique.slice(offset,offset+100)));if(stores.length!==unique.length) throw new AdportError('INVALID_INPUT','Selected local store was not positively read in this catalog.');return stores.sort((a,b)=>a.id.localeCompare(b.id)); }
