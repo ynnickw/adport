@@ -1,6 +1,6 @@
 # Self-service company billing
 
-Pro, Growth and Business share one Checkout flow. Use the authenticated billing page with `?plan=premium&billing=annual` for annual Growth. New subscriptions are charged when the buyer confirms payment in Stripe. Existing trial end dates stay unchanged. The [managed annual contract](annual-billing.md) flow grants Enterprise entitlements and must stay separate.
+Pro, Growth and Business share one Checkout flow. Use the authenticated billing page with `?plan=premium&billing=annual` for annual Growth. New subscriptions are charged when the buyer confirms payment in Stripe. Existing trial end dates stay unchanged. The managed annual contract flow grants Enterprise entitlements and must stay separate.
 
 ## Before rollout
 

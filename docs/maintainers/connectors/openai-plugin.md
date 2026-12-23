@@ -4,9 +4,8 @@ This file is the copy-and-checklist source for the OpenAI Apps Management submis
 
 **Submission hold (production only):** The owner requires real, production-ready
 provider workflows. The saved portal draft now contains native tools and no
-demo tools after PR #65 and a real-owner rescan. Follow the
-[production release gate](production-readiness.md) before submission: that scan
-alone does not establish public provider approval or full tool coverage.
+demo tools after PR #65 and a real-owner rescan. That scan alone does not
+establish public provider approval or full tool coverage.
 
 ## Listing
 

@@ -194,4 +194,4 @@ export const areas = [
 export const navigation = areas.flatMap(area => area.groups.flatMap(group => group.platforms ?? [group]).map(group => ({ ...group, area: area.title })));
 
 // Operator notes that the first docs site published. They stay on GitHub, so their old links go there.
-export const movedToGitHub = ['docs/cloud/annual-billing.md', 'docs/cloud/business-checkout.md', 'docs/cloud/pricing.md', 'docs/cloud/product-analytics.md', 'docs/cloud/waitlist.md'];
+export const movedToGitHub = ['docs/cloud/business-checkout.md', 'docs/cloud/pricing.md', 'docs/cloud/product-analytics.md', 'docs/cloud/waitlist.md'];

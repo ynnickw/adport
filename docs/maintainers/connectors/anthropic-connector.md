@@ -2,7 +2,8 @@
 
 This file is the copy-and-checklist source for the Claude Connector Directory submission. Keep reviewer credentials and customer data out of the repository.
 
-**Submission hold (production only):** Follow the [production release gate](production-readiness.md).
+**Submission hold (production only):** Submit only tools that run
+against approved provider apps and were tested with the real API.
 Synthetic tests/media below are historical regression evidence, not final
 native-provider acceptance. Do not list demo tools as the production connector.
 
