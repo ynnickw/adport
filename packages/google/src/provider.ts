@@ -31,6 +31,7 @@ import { GooglePerformanceMaxService, GOOGLE_PMAX_WRITES } from './pmax.js';
 import { GoogleTargetingService } from './targeting.js';
 import { GoogleNegativeKeywordService, GOOGLE_NEGATIVE_KEYWORD_WRITES } from './negative-keywords.js';
 import { GoogleKeywordService, GOOGLE_KEYWORD_WRITES, keywordUrlCreateFields } from './keywords.js';
+import { changeHistory } from './history.js';
 
 const LEVEL_RESOURCE = {
   account: 'customer',
@@ -86,6 +87,10 @@ export class GoogleAdsProvider implements AdProvider {
 
   keywordPlanning(customerId: string, method: 'generateKeywordIdeas' | 'generateKeywordHistoricalMetrics', body: Record<string, unknown>) {
     return this.client.keywordPlanning(customerId, method, body);
+  }
+
+  changeHistory(query: Parameters<typeof changeHistory>[1]) {
+    return changeHistory(this.client, query);
   }
 
   fieldMetadata(query: string, pageSize: number, pageToken?: string) {

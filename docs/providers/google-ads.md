@@ -57,6 +57,7 @@ Preview a 10% lower daily budget for the campaign I name. Do not apply it yet.
 | [Conversions](google-conversions.md) and [goals](google-conversion-goals.md) | Conversion actions and tracking | Actions, goals, imported conversions |
 | [Experiments](google-experiments.md) | Status, arms, errors | Setup, start, end |
 | [Performance Max](google-performance-max.md) | Asset groups and assets | Campaigns, asset groups, brand settings |
+| [Change history](google-change-history.md) | Who changed what and when, also outside Adport | Not needed |
 
 ## Start and end dates
 
