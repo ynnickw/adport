@@ -43,6 +43,7 @@ describe('Meta accepts one edit per object every 30 seconds', () => {
     operation('meta_set_ad_status', { ad_id: '30', status: 'PAUSED' }),
     operation('meta_update_ad', { ad_id: '30', name: 'New' }),
     operation('meta_update_targeting', { ad_set_id: '30', targeting: { geo_locations: { countries: ['US'] } } }),
+    operation('meta_set_ad_set_schedule', { ad_set_id: '30', end_time: '2099-01-31T23:59:00+01:00' }),
     operation('meta_set_ad_set_bidding', { ad_set_id: '30', bid_strategy: 'COST_CAP', bid_amount: 500 }),
   ])('sends an approved $tool once instead of blocking it with a second dry run', async op => {
     clock();

@@ -418,6 +418,7 @@ export class MetaAdsProvider implements AdProvider {
       }),
       coercions: [],
       budgetDeltas: [],
+      edit: true,
       execute: async (validateOnly) => {
         await this.client.post(payload.ad_set_id, this.withExecutionOptions(fields, validateOnly));
         return [payload.ad_set_id];
