@@ -5,6 +5,7 @@ import { db, closeDbForTests } from '@/lib/db';
 import { resetEnvForTests } from '@/lib/env';
 import { getAccountSelection, getConnectionRevision, saveAccountSelection, stageAccountSelection } from '@/lib/connections/account-selection';
 import { listConnections, listOrganizationAdAccounts, loadEnabledAccountIds, loadProviderCredentials, removeProviderConnection, removeUnactivatedProviderConnection, setOrganizationAdAccountEnabled, upsertProviderConnection } from '@/lib/repository';
+import { appleUserDigest } from '@/lib/connections/platforms/apple-shared-login';
 import type { TenantPrincipal } from '@/lib/types';
 import { createProject } from '@/lib/organizations/workspaces';
 import { isLocalAdportTestDatabase } from './local-adport-database';
@@ -104,6 +105,42 @@ suite('one-time provider account selection (local database)', () => {
     await removeProviderConnection(principal.organizationId, 'google', connectionId);
     await expect(stageAccountSelection({ ...replacement, previous: disconnected })).rejects.toThrow(/changed during authorization/);
     expect(await getConnectionRevision(principal.organizationId, 'google')).toBeUndefined();
+  });
+
+  it('hands a new Apple sign-in to the other projects of the same Apple user and manager', async () => {
+    const [company] = await admin`select organization_group_id from public.organizations where id = ${principal.organizationId}`;
+    const projects: string[] = [];
+    for (const name of ['Same login', 'Another login', 'Old connection']) {
+      const [project] = await admin`insert into public.organizations (name, slug, created_by, organization_group_id)
+        values (${name}, ${`apple-${randomUUID()}`}, ${principal.userId!}, ${company!.organization_group_id}) returning id`;
+      projects.push(project!.id);
+    }
+    const [same, another, old] = projects as [string, string, string];
+    const connect = (organizationId: string, userId: string, credential: { refreshToken: string; userDigest?: string }) =>
+      upsertProviderConnection({ organizationId, userId, provider: 'apple', credential });
+    const refreshToken = async (organizationId: string) => (await loadProviderCredentials(organizationId)).apple?.refreshToken;
+    try {
+      await connect(same, principal.userId!, { refreshToken: 'ended', userDigest: appleUserDigest(1) });
+      await connect(another, principal.userId!, { refreshToken: 'another', userDigest: appleUserDigest(2) });
+      await connect(old, principal.userId!, { refreshToken: 'unknown' });
+      await connect(other.organizationId, other.userId!, { refreshToken: 'foreign', userDigest: appleUserDigest(1) });
+      const appleId = randomUUID();
+      await stageAccountSelection({ principal, id: appleId, provider: 'apple', accounts: [{ provider: 'apple', id: '1', name: 'Apple' }], previous: undefined,
+        grant: { credential: { refreshToken: 'newest', userDigest: appleUserDigest(1) }, scopes: ['searchads'] }, returnPath: '/dashboard/connections' });
+      // Apple ended the old grant at the sign-in, so this cannot wait for the account choice.
+      expect(await refreshToken(same)).toBe('newest');
+      expect((await loadProviderCredentials(same)).apple?.userDigest).toBe(appleUserDigest(1));
+      expect(await refreshToken(another)).toBe('another');
+      expect(await refreshToken(old)).toBe('unknown');
+      expect(await refreshToken(other.organizationId)).toBe('foreign');
+      expect(await admin`select event, tool, actor_user_id from public.audit_events where organization_id = ${same} and provider = 'apple'`)
+        .toMatchObject([{ event: 'note', tool: 'oauth_connect', actor_user_id: principal.userId }]);
+      await saveAccountSelection(principal, appleId, ['1']);
+      expect(await refreshToken(principal.organizationId)).toBe('newest');
+    } finally {
+      await admin`delete from public.connections where provider = 'apple' and organization_id = any(${[principal.organizationId, other.organizationId]}::uuid[])`;
+      await admin`delete from public.organizations where id = any(${projects}::uuid[])`;
+    }
   });
 
   it('can remove a first pending connection with no active grant', async () => {

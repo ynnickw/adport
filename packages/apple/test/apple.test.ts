@@ -259,6 +259,12 @@ describe('AppleAdsClient', () => {
     await expect(new AppleAdsClient(CREDS, impl).request('GET', 'acls')).rejects.toThrow(message);
   });
 
+  it('asks for a new sign-in when Apple ended the stored grant', async () => {
+    const { impl } = fakeFetch([{ ...tokenRoute, status: 400, reply: { error: 'invalid_grant' } }]);
+    await expect(new AppleAdsClient({ ...CREDS, refreshToken: 'ended' }, impl).request('GET', 'acls'))
+      .rejects.toThrow('Apple Ads OAuth failed (HTTP 400, invalid_grant). Apple ended this sign-in. Connect Apple Ads again.');
+  });
+
   it('sends X-AP-Context adAccountId on account-scoped calls but not on /acls', async () => {
     const { impl, calls } = fakeFetch([
       tokenRoute,

@@ -116,6 +116,8 @@ Platform app secrets stay on the server. Google Ads requests only `https://www.g
 
 Adport Cloud uses Apple's authorization-code sign-in through Adport's approved service-provider registration. The server signs its client secret with an ES256 private key and exchanges the code for a refresh token. It then creates bearer tokens that last one hour. The key is never shown to customers.
 
+Apple keeps one grant per Apple Ads user and app, so a new sign-in ends the previous one. Adport stores a SHA-256 digest of the Apple Ads user ID beside the encrypted grant. After a new sign-in it writes the new grant to the other projects with the same digest, but only where the person signing in is an owner or admin. Each of those projects gets an activity log entry.
+
 The local CLI uses Apple's client-credentials flow with your own API user.
 
 <!-- /accordion -->
