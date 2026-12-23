@@ -1,8 +1,21 @@
 # TikTok custom audiences
 
-Turn a customer list into a TikTok audience, then add, remove or replace the people in it. The list must be hashed before you upload it.
+Turn a customer list into a TikTok audience, then add, remove or replace the people in it.
 
-## Create an audience from a customer list
+## Upload customers
+
+Use a normal CSV with emails, phone numbers or advertising IDs. Adport hashes the data and creates the audience with one approval. See [Customer lists](../customer-lists.md) for the steps and the columns.
+
+```prompt
+Upload the CSV "customers" from my media library to a new TikTok audience "Customers 2026".
+Show me the preview first.
+```
+
+TikTok needs at least 1,000 matched people, and up to 48 hours to process the list.
+
+## Upload a file you hashed yourself
+
+Use these tools if your system already creates files in TikTok's own format, or to combine several files in one audience.
 
 1. **Prepare the file.** Normalize and hash the emails, phone numbers or device IDs as described in [File format](#file-format).
 2. **Add it to your project.** Upload the CSV to the [media library](../creative-media.md) and keep its `media_id` and SHA-256.
@@ -11,12 +24,13 @@ Turn a customer list into a TikTok audience, then add, remove or replace the peo
 5. **Wait for TikTok.** Processing can take up to 48 hours. Check the status with `tiktok_get_custom_audience`.
 
 > [!IMPORTANT]
-> Upload only hashes. Adport rejects plain emails, phone numbers and device IDs, and does not hash them for you. Previews never show the identifiers.
+> These tools take only hashes. They reject plain emails, phone numbers and device IDs. Previews never show the identifiers.
 
 ## Tools
 
 | Tool | What it does |
 | --- | --- |
+| `customer_list_upload` | Uploads a normal CSV to a new or existing audience |
 | `tiktok_custom_audiences` | Lists audiences, up to 100 IDs or rows at a time |
 | `tiktok_get_custom_audience` | Reads one audience with its status, coverage and `snapshot_hash` |
 | `tiktok_upload_audience_file` | Sends a hashed file to TikTok. This alone creates no audience |

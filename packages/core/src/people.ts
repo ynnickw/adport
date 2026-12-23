@@ -1,14 +1,18 @@
 import { createHash } from 'node:crypto';
-import { AdportError, csvDelimiter, csvRows } from '@adport/core';
 import { z } from 'zod';
+import { csvDelimiter, csvRows } from './csv.js';
+import { AdportError } from './errors.js';
 
 /**
- * Personal data Meta can match with accounts. Rules follow Meta's customer file guide and customer information parameters,
- * checked on 2026-12-23. Date of birth and gender are left out on purpose: they add little to a match.
+ * Personal data an ad platform can match with accounts. The basic form follows Meta's customer file guide and customer information
+ * parameters, checked on 2026-12-23. Other platforms start from it. Date of birth and gender are left out on purpose: they add little to a match.
  */
 export const PERSON_KEYS = ['email', 'phone', 'first_name', 'last_name', 'city', 'state', 'zip', 'country', 'external_id'] as const;
 export type PersonKey = typeof PERSON_KEYS[number];
-export const PERSON_LABELS: Record<PersonKey, string> = { email: 'email', phone: 'phone', first_name: 'first name', last_name: 'last name', city: 'city', state: 'state', zip: 'postal code', country: 'country', external_id: 'customer ID' };
+/** Lists can also name people by the ID of their phone or by their account. */
+export const LIST_KEYS = [...PERSON_KEYS, 'mobile_ad_id', 'x_handle'] as const;
+export type ListKey = typeof LIST_KEYS[number];
+export const PERSON_LABELS: Record<ListKey, string> = { email: 'email', phone: 'phone', first_name: 'first name', last_name: 'last name', city: 'city', state: 'state', zip: 'postal code', country: 'country', external_id: 'customer ID', mobile_ad_id: 'advertising ID', x_handle: 'X username' };
 
 const HASHED = /^[a-f0-9]{64}$/;
 const letters = (value: string) => value.replace(/[^\p{L}\p{M}]/gu, '');
@@ -37,8 +41,8 @@ function country(value: string): string | undefined {
   return countries.get(letters(value));
 }
 
-/** The form Meta hashes, or nothing when the value cannot be used. */
-export function normalized(key: PersonKey, raw: string, countryCode?: string): string | undefined {
+/** One spelling for the same value, or nothing when it cannot be used. */
+export function normalized(key: ListKey, raw: string, countryCode?: string): string | undefined {
   const value = raw.normalize('NFC').trim().toLowerCase();
   if (!value) return undefined;
   switch (key) {
@@ -47,22 +51,25 @@ export function normalized(key: PersonKey, raw: string, countryCode?: string): s
     case 'country': return country(value);
     case 'zip': return (/^\d{5}-\d{4}$/.test(value) ? value.slice(0, 5) : value.replace(/[\s-]/g, '')) || undefined;
     case 'external_id': return raw.trim();
+    case 'mobile_ad_id': return /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value) && !/^[0-]+$/.test(value) ? value : undefined;
+    case 'x_handle': return value.match(/^(?:(?:https?:\/\/)?(?:www\.)?(?:x|twitter)\.com\/|@)?([a-z0-9_]{1,15})\/?$/)?.[1];
     default: return letters(value) || undefined;
   }
 }
 
-/** Values that already are SHA-256 stay as they are, so hashing twice cannot happen. */
-export function hashed(key: PersonKey, raw: string, countryCode?: string): string | undefined {
-  const given = raw.trim().toLowerCase();
-  if (HASHED.test(given)) return given;
-  const value = normalized(key, raw, countryCode);
-  return value === undefined ? undefined : createHash('sha256').update(value).digest('hex');
+export const isHash = (value: string): boolean => HASHED.test(value.trim().toLowerCase());
+/** Values that already are SHA-256 stay as they are, so hashing twice cannot happen. `spelling` is the form one platform wants. */
+export function hashed(key: ListKey, raw: string, countryCode?: string, spelling: (value: string) => string | undefined = value => value): string | undefined {
+  if (isHash(raw)) return raw.trim().toLowerCase();
+  const value = normalized(key, raw, countryCode), spelled = value === undefined ? undefined : spelling(value);
+  return spelled === undefined ? undefined : createHash('sha256').update(spelled).digest('hex');
 }
 
-const PROBLEMS: Partial<Record<PersonKey, string>> = { email: 'This is not an email address', phone: 'Phone numbers need their country code, such as +49 170 1234567', country: 'Use a two-letter country code, such as DE' };
+const PROBLEMS: Partial<Record<ListKey, string>> = { email: 'This is not an email address', phone: 'Phone numbers need their country code, such as +49 170 1234567', country: 'Use a two-letter country code, such as DE', mobile_ad_id: 'This is not an advertising ID', x_handle: 'This is not an X username' };
+export const personProblem = (key: ListKey): string => PROBLEMS[key] ?? 'This value cannot be used';
 const field = (key: PersonKey) => z.string().min(1).max(320).transform((value, context) => {
   const result = hashed(key, value);
-  if (result === undefined) { context.addIssue({ code: 'custom', message: PROBLEMS[key] ?? 'This value cannot be used' }); return z.NEVER; }
+  if (result === undefined) { context.addIssue({ code: 'custom', message: personProblem(key) }); return z.NEVER; }
   return result;
 }).optional();
 /** Hashed while the request is read, so neither a preview nor a stored approval contains the plain values. */
@@ -72,10 +79,14 @@ export const personFields = {
 };
 export type Person = Partial<Record<PersonKey, string>>;
 
-const HEADERS: Record<PersonKey, readonly string[]> = {
+export const PERSON_HEADERS: Record<PersonKey, readonly string[]> = {
   email: ['email', 'emailaddress', 'mail', 'em', 'emailsha256', 'hashedemail', 'emailadresse'], phone: ['phone', 'phonenumber', 'mobile', 'mobilephone', 'mobilenumber', 'cellphone', 'telephone', 'tel', 'ph', 'phonesha256', 'hashedphone', 'telefon', 'telefonnummer', 'handy', 'handynummer', 'mobil'],
   first_name: ['firstname', 'givenname', 'fn', 'vorname'], last_name: ['lastname', 'surname', 'familyname', 'ln', 'nachname'], city: ['city', 'town', 'ct', 'stadt', 'ort'], state: ['state', 'province', 'provincecode', 'st', 'bundesland'],
   zip: ['zip', 'zipcode', 'postalcode', 'postcode', 'zp', 'plz', 'postleitzahl'], country: ['country', 'countrycode', 'land'], external_id: ['externalid', 'externid', 'customerid', 'userid', 'kundennummer', 'kundennr', 'kundenid'],
+};
+export const LIST_HEADERS: Record<ListKey, readonly string[]> = {
+  ...PERSON_HEADERS, mobile_ad_id: ['mobileadid', 'mobileadvertiserid', 'madid', 'maid', 'idfa', 'gaid', 'aaid', 'advertisingid', 'maidsha256', 'mobileadidsha256'],
+  x_handle: ['xhandle', 'xusername', 'twitter', 'twitterhandle', 'twitterusername'],
 };
 const plain = (header: string) => header.normalize('NFKD').toLowerCase().replace(/ß/g, 'ss').replace(/[^a-z0-9]/g, '');
 
@@ -97,7 +108,6 @@ export function readTable<K extends string>(bytes: Uint8Array, headers: Record<K
   });
   return { rows, columns, unused: header.filter((_, index) => !taken.has(index)) };
 }
-export const PERSON_HEADERS = HEADERS;
 
 export const fileFields = {
   media_id: z.uuid().optional().describe('CSV from the media library'),

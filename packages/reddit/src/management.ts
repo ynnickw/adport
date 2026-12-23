@@ -58,6 +58,9 @@ export class RedditManagementService {
     if (ids.length !== 1 || (resource && value.id !== resource) || value.ad_account_id !== account || Object.entries(fields).some(([key, expected]) => !matches(value[key], expected))) throw new AdportError('PROVIDER_ERROR', 'reddit: audience receipt ID/account/settings mismatch; reconcile before retrying', { resource_ids: ids });
     return { applied: true, resourceIds: ids };
   }
+  async createCustomerList(account: string, name: string): Promise<string> {
+    return (await this.receipt(`ad_accounts/${id.parse(account)}/custom_audiences`, 'POST', { name, type: 'CUSTOMER_LIST' }, account)).resourceIds[0]!;
+  }
   private empty(value: unknown, resource: string): WriteResult {
     if (value !== null && (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length)) throw new AdportError('PROVIDER_ERROR', 'reddit: unexpected empty mutation receipt; reconcile before retrying', { resource_ids: [resource] });
     return { applied: true, resourceIds: [resource] };

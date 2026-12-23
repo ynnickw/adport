@@ -80,6 +80,7 @@ You can only replace the image or video while no ad uses the creative. Otherwise
 | Tool | What it does |
 | --- | --- |
 | `snapchat_audiences`, `snapchat_get_audience` | Shows audiences and whether they are ready. Members are never shown |
+| `customer_list_upload` | Uploads a normal CSV to a new or existing customer list |
 | `snapchat_create_customer_audience` | Creates an empty customer list |
 | `snapchat_create_website_audience`, `snapchat_create_mobile_audience` | Uses events from your website or app |
 | `snapchat_create_engagement_audience` | Uses people who engaged with your ads |
@@ -92,9 +93,14 @@ Retention is how long people stay in the audience. It is 395 days for ad engagem
 
 ### Customer lists
 
-`snapchat_add_audience_users` and `snapchat_remove_audience_users` take up to 10,000 different people per call. `snapchat_clear_audience_users` empties the list.
+Use a normal CSV with emails, phone numbers or advertising IDs. Adport hashes the data and creates the audience with one approval. See [Customer lists](../customer-lists.md) for the steps.
 
-Normalize the data by Snapchat's rules, then hash it as lowercase SHA-256. Adport rejects data that is not hashed. Changing, clearing or deleting an audience can affect ads that use it.
+```prompt
+Upload the CSV "customers" from my media library to a new Snapchat audience "Customers 2026".
+Show me the preview first.
+```
+
+If you already hashed the data by Snapchat's rules, use `snapchat_add_audience_users` and `snapchat_remove_audience_users` with up to 10,000 different people per call. They reject data that is not hashed. `snapchat_clear_audience_users` empties the list. Changing, clearing or deleting an audience can affect ads that use it.
 
 ## Measurement
 

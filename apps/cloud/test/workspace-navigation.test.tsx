@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { changeDefaultProjectAction } from '@/app/dashboard/projects/actions';
@@ -80,8 +80,9 @@ describe('default project settings', () => {
     expect(dialog.getAllByRole('option').map(option => option.textContent)).toEqual(['Replacement']);
     fireEvent.keyDown(select, { key: 'Enter' });
     expect(submit.disabled).toBe(false);
-    fireEvent.click(submit);
-    await waitFor(() => expect(changeDefaultProjectAction).toHaveBeenCalledTimes(1));
+    // Waits for the whole action, so its last render cannot collide with the new props below.
+    await act(async () => { fireEvent.click(submit); });
+    expect(changeDefaultProjectAction).toHaveBeenCalledTimes(1);
     expect(Object.fromEntries(vi.mocked(changeDefaultProjectAction).mock.calls[0]![1])).toEqual({
       organizationId: 'company',
       currentDefaultProjectId: original.id,

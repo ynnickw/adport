@@ -70,6 +70,8 @@ it('gives every change and decision aid a card, leaves lookups without one, and 
       } as unknown as PolicyEngine;
       const args: Record<string, unknown> & { provider?: string } = source.name === 'campaigns_bulk_update'
         ? { provider: 'meta', account_id: '1234567890', changes: [{ provider: 'meta', account_id: '1234567890', level: 'campaign', id: '123', status: 'paused' }] }
+        : source.name === 'customer_list_upload'
+        ? { provider: 'meta', account_id: '1234567890', audience_id: '123', people: [{ email: 'mary@example.com' }] }
         : source.name === 'campaign_set_status'
         ? { provider: 'meta', account_id: '1234567890', campaign_id: '123', status: 'paused' }
         : source.name === 'campaign_rename'
