@@ -15,12 +15,15 @@ import { diagnoseMcpRejection, recordMcpUiResponse } from '@/lib/mcp/transport-d
 import { readApprovalState } from '@/lib/mcp/approval-state';
 import { inspectMcpRequest, type McpDiscoveryMethod } from '@/lib/mcp/ui-request';
 import { mcpPostOnlyResponse, serveMcpHttp } from '@/lib/mcp/http';
+import { timeToolList } from '@/lib/mcp/tool-list-timing';
 
 async function handle(request: Request): Promise<Response> {
+  const startedAt = Date.now();
   let discoveryMethod: McpDiscoveryMethod | undefined;
+  let timing: ReturnType<typeof timeToolList> | undefined;
   // Only race setup reads. A late resolution must never reach tool dispatch,
   // and already submitted writes must return their actual outcome.
-  const deadline = Date.now() + 12_000;
+  const deadline = startedAt + 12_000;
   let stage = 'authentication';
   function setup<T>(read: Promise<T>, step: string) {
     stage = step;
@@ -39,6 +42,7 @@ async function handle(request: Request): Promise<Response> {
     ]), 'client');
     const uiOnly = requestShape.uiOnly;
     discoveryMethod = requestShape.discoveryMethod;
+    if (discoveryMethod === 'tools/list') timing = timeToolList(request, startedAt);
     const uiOptions = {
       name: 'adport-cloud',
       uiDomain: mcpUiDomain(oauthClient?.redirectUris ?? [], new URL(request.url).pathname),
@@ -80,11 +84,13 @@ async function handle(request: Request): Promise<Response> {
     };
     if (Date.now() >= deadline) throw new ReadTimeout();
     stage = 'transport';
+    timing?.build();
     const response = await serveMcpHttp(server, request, requestOptions);
     await diagnoseMcpRejection(request, response, 'transport', discoveryMethod);
     if (uiOnly) recordMcpUiResponse(discoveryMethod, response.status);
-    return response;
+    return timing?.send(response) ?? response;
   } catch (error) {
+    timing?.failed();
     const timedOut = error instanceof ReadTimeout && stage !== 'transport';
     const code = timedOut ? 'setup_timeout' : transientDatabaseCode(error);
     const status = error instanceof HttpError ? error.status : code ? 503 : 500;
