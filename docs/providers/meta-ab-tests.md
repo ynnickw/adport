@@ -34,7 +34,7 @@ Show me the preview. Do not start it yet.
 - **Rename it or move the end** with `meta_update_ab_test`.
 - **Stop it** with `meta_cancel_ab_test`. The campaigns, ad sets and ads keep running and spending. Pause the ones you no longer want.
 
-A test that has ended or was canceled can no longer be changed.
+A test that has ended or was canceled can no longer be changed. Meta removes a test from the list if you cancel it before it starts.
 
 ## Technical details
 
@@ -46,7 +46,7 @@ Meta has no check for tests in advance, so previews show `serverValidated: false
 
 ### What has been tested
 
-Listing tests was checked in a live ad account. Creating, changing and canceling follow Meta's documentation and are covered by simulated answers, not yet by a test in a live account.
+A test of two paused ad sets was created, listed, renamed, moved and canceled in a live ad account on 23 December 2026. Comparing campaigns and ads, and reading results, are covered by simulated answers only.
 
 ### Results
 

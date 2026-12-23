@@ -23,7 +23,7 @@ function setup(options: { studies?: Row[]; objects?: Record<string, Row>; answer
     calls.push({ method: init.method!, path, body: Object.fromEntries(new URLSearchParams(String(init.body ?? ''))) });
     if (init.method !== 'GET') return Response.json(options.answer ?? (path === 'me/ad_studies' ? { id: '501' } : { success: true }));
     if (path === `act_${account}`) return Response.json({ timezone_name: 'Europe/Berlin', currency: 'EUR' });
-    if (path === `act_${account}/ad_studies`) return Response.json({ data: options.studies ?? [study()] });
+    if (path === `act_${account}/impacting_ad_studies`) return Response.json({ data: options.studies ?? [study()] });
     if (path === `act_${account}/ads`) return Response.json({ data: [{ id: '40', name: 'Cup', status: 'ACTIVE' }] });
     if (objects[path]) return Response.json({ id: path, account_id: account, status: 'ACTIVE', effective_status: 'ACTIVE', ...objects[path], ...options.objects?.[path] });
     throw new Error(`Unexpected call ${init.method} ${path}`);
@@ -111,7 +111,7 @@ describe('Meta A/B tests', () => {
   });
 
   it.each<[string, string, Row, Parameters<typeof setup>[0]?]>([
-    ['meta_cancel_ab_test', 'does not belong to the selected ad account', { test_id: '999' }],
+    ['meta_cancel_ab_test', 'The selected ad account has no such test', { test_id: '999' }],
     ['meta_cancel_ab_test', 'has already ended', { test_id: '500' }, { studies: [study({ end_time: '2026-12-22T08:00:00+0000' })] }],
     ['meta_update_ab_test', 'already been canceled', { test_id: '500', name: 'New' }, { studies: [study({ canceled_time: '2026-12-22T08:00:00+0000' })] }],
     ['meta_update_ab_test', 'Pass a new name or a new end_time', { test_id: '500' }],

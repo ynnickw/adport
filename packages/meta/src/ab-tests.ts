@@ -47,7 +47,7 @@ const studyFields = 'id,name,type,start_time,end_time,canceled_time,cells{id,nam
 /**
  * Meta calls a test an ad study. Checked on 2026-12-23 against Meta's split testing guide, its ad study reference and its
  * Business SDK v27.0.2, and with reads in a live account. Studies have no dry run: Meta answers "validate_only is only
- * supported for GeoLift ad studies". Creating, changing and canceling one is covered by simulated answers only.
+ * supported for GeoLift ad studies". A test of two paused ad sets was created, changed and canceled live on 2026-12-23.
  */
 export class MetaAbTestService {
   constructor(private readonly client: MetaGraphClient, private readonly owned: (level: Level, id: string, account: string) => Promise<Row>) {}
@@ -65,7 +65,8 @@ export class MetaAbTestService {
     return { tests: studies.slice(0, limit).map(study => shown(study, timeZone, names)), time_zone: timeZone, truncated: studies.length > limit };
   }
 
-  private studies(act: string, limit: number): Promise<Row[]> { return this.client.getPaged<Row>(`act_${act}/ad_studies`, { fields: studyFields, limit: '50' }, limit).then(found => found.slice(0, limit)); }
+  /** `ad_studies` of an ad account leaves out tests of its campaigns and ad sets. This list has them, as seen live on 2026-12-23. */
+  private studies(act: string, limit: number): Promise<Row[]> { return this.client.getPaged<Row>(`act_${act}/impacting_ad_studies`, { fields: studyFields, limit: '50' }, limit).then(found => found.slice(0, limit)); }
 
   private async adNames(act: string, adIds: string[]): Promise<Map<string, Row>> {
     const wanted = [...new Set(adIds)].slice(0, 100);
@@ -76,7 +77,7 @@ export class MetaAbTestService {
   /** Only tests the ad account lists count as its own. */
   private async find(act: string, testId: string): Promise<{ study: Row; timeZone: string; current: Test }> {
     const [timeZone, studies] = await Promise.all([accountTimeZone(this.client, act), this.studies(act, SCAN)]);
-    const study = studies.find(row => text(row.id) === testId) ?? invalid('This test does not belong to the selected ad account. meta_list_ab_tests shows its tests.');
+    const study = studies.find(row => text(row.id) === testId) ?? invalid('The selected ad account has no such test. meta_list_ab_tests shows its tests.');
     const current = shown(study, timeZone, new Map());
     if (current.state === 'ended' || current.state === 'canceled') invalid(`Test "${current.name}" has already ${current.state === 'ended' ? 'ended' : 'been canceled'}.`);
     return { study, timeZone, current };
@@ -152,7 +153,7 @@ export class MetaAbTestService {
     return {
       summary: `Cancel Meta A/B test "${current.name}"`, coercions: [], budgetDeltas: [], serverValidated: false, changes: [`- A/B test ${testId} "${current.name}" (${current.state})`],
       review: { provider: 'meta', accountId: act, kind: 'remove', title: 'Cancel A/B test', subject: current.name, fields: [...current.versions.map((item, index) => ({ label: `Version ${'ABCDEFG'[index] ?? index + 1}`, after: item.name })), { label: 'State', after: readable(current.state) }],
-        notices: ['The campaigns, ad sets and ads stay as they are and keep spending. Pause them yourself if you want them to stop.'] },
+        notices: ['The campaigns, ad sets and ads stay as they are, and running ones keep spending. Pause them if you want them to stop.'] },
       execute: async () => { this.confirmed(await this.client.delete<Row>(testId)); return [testId]; },
     };
   }
