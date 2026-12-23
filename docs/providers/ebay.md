@@ -53,8 +53,8 @@ Preview raising the ad rate of this General campaign to 6.5%.
 
 | Campaign type | You pay | What you can change |
 | --- | --- | --- |
-| General | A percentage of each sale, the ad rate | Status, ad rate |
-| Priority | For each click, within a daily budget | Status, daily budget |
+| General | A percentage of each sale, the ad rate | Status, ad rate, end, delete |
+| Priority | For each click, within a daily budget | Status, daily budget, end, delete |
 
 | Tool | What it does |
 | --- | --- |
@@ -64,6 +64,8 @@ Preview raising the ad rate of this General campaign to 6.5%.
 | `campaign_set_status` | Pauses a running campaign or resumes a paused one |
 | `campaign_set_budget` | Changes the daily budget of a Priority campaign |
 | `ebay_set_ad_rate` | Changes the ad rate of a General campaign |
+| `ebay_end_campaign` | Ends a campaign for good. It cannot run again |
+| `ebay_delete_campaign` | Deletes a campaign that has ended |
 
 For the two shared `campaign_*` tools, set `provider` to `ebay`.
 
@@ -75,6 +77,7 @@ For the two shared `campaign_*` tools, set `provider` to `ebay`.
 | Change | Limit |
 | --- | --- |
 | Status | Pause only from `RUNNING`, resume only from `PAUSED` |
+| End and delete | End only from `RUNNING` or `PAUSED`, delete only from `ENDED` |
 | Daily budget | `daily_budget` in the marketplace's currency, for example `55.25`. At least 0.50 |
 | Budget changes per day | 15 for each campaign, set by eBay |
 | Ad rate | 2.0% to 100.0% with one decimal, only for rules-based campaigns with a `FIXED` rate |

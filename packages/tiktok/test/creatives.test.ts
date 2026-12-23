@@ -16,7 +16,7 @@ function fixture(records: Record<string, unknown> = {}) {
     return Response.json({ code: 0, message: 'OK', data: result });
   }) as typeof fetch), { appId: 'test', secret: 'test' });
   const tools = tiktokTools(provider);
-  const op = (tool: string, input: Record<string, unknown>, kind: 'create' | 'update' = 'update') => {
+  const op = (tool: string, input: Record<string, unknown>, kind: 'create' | 'update' | 'remove' = 'update') => {
     const { account_id, ...payload } = tools.find(definition => definition.name === tool)!.input.parse({ account_id: '1', ...input }) as Record<string, unknown>;
     return { tool, provider: 'tiktok', accountId: String(account_id), kind, payload };
   };
@@ -151,5 +151,48 @@ describe('TikTok ad group dates', () => {
     expect(() => op('tiktok_set_ad_group_schedule', { ad_group_id: '2', end_time: '2099-13-01 00:00:00' })).toThrow('UTC time');
     expect(() => op('tiktok_set_ad_group_schedule', { ad_group_id: '2' })).toThrow('Provide start_time or end_time');
     expect(calls.every(call => call.init.method === 'GET')).toBe(true);
+  });
+});
+
+// /{campaign,adgroup,ad}/status/update/ with operation_status DELETE, v1.3 reference read 2026-12-23.
+// Deletion is permanent; deleted rows read back with a secondary_status ending in _DELETE.
+describe('TikTok deletion', () => {
+  const guard = { forcePausedCreation: true };
+  const rows = {
+    'campaign/get': { list: [{ campaign_id: '3', advertiser_id: '1', campaign_name: 'Old', operation_status: 'DISABLE', campaign_automation_type: 'MANUAL' }] },
+    'adgroup/get': { list: [{ adgroup_id: '2', advertiser_id: '1', adgroup_name: 'Old group', operation_status: 'ENABLE' }] },
+    'ad/get': { list: [{ ad_id: '4', advertiser_id: '1', ad_name: 'Old ad', operation_status: 'DISABLE' }] },
+  };
+  it.each([
+    ['campaign', '3', 'campaign', 'campaign_ids', '- campaign 3 "Old" (DISABLE)'],
+    ['ad_group', '2', 'adgroup', 'adgroup_ids', '- ad group 2 "Old group" (ENABLE)'],
+    ['ad', '4', 'ad', 'ad_ids', '- ad 4 "Old ad" (DISABLE)'],
+  ])('previews and deletes one %s', async (entity, id, path, key, change) => {
+    const { provider, calls, op } = fixture(rows), input = op('tiktok_delete_entity', { entity, resource_id: id }, 'remove');
+    const preview = await provider.previewWrite(input, guard);
+    expect(preview.summary).toMatch(/^Permanently delete TikTok/);
+    expect(preview.changes[0]).toBe(change);
+    expect(preview.changes.some(line => /deleted too/.test(line))).toBe(entity !== 'ad');
+    expect(calls.every(call => call.init.method === 'GET')).toBe(true);
+    expect(await provider.applyWrite(input, guard)).toEqual({ applied: true, resourceIds: [id] });
+    expect(calls.at(-1)!.url.pathname).toBe(`/open_api/v1.3/${path}/status/update/`);
+    expect(calls.at(-1)!.body).toEqual({ advertiser_id: '1', [key]: [id], operation_status: 'DELETE' });
+  });
+  it('refuses missing, foreign, already deleted and Upgraded Smart+ campaigns before writing', async () => {
+    const campaign = rows['campaign/get'].list[0]!;
+    for (const [list, message] of [
+      [[], 'was not found'], [[{ ...campaign, advertiser_id: '9' }], 'was not found'],
+      [[{ ...campaign, secondary_status: 'CAMPAIGN_STATUS_DELETE' }], 'was not found'],
+      [[{ ...campaign, campaign_automation_type: 'UPGRADED_SMART_PLUS' }], 'Upgraded Smart+'],
+    ] as const) {
+      const { provider, calls, op } = fixture({ 'campaign/get': { list } });
+      await expect(provider.applyWrite(op('tiktok_delete_entity', { entity: 'campaign', resource_id: '3' }, 'remove'), guard)).rejects.toThrow(message);
+      expect(calls.every(call => call.init.method === 'GET')).toBe(true);
+    }
+  });
+  it('does not let the general update tool delete', async () => {
+    const { provider, calls } = fixture(rows);
+    await expect(provider.previewWrite({ tool: 'tiktok_api_update', provider: 'tiktok', accountId: '1', kind: 'update', payload: { path: 'campaign/status/update', body: { campaign_ids: ['3'], operation_status: 'DELETE' } } }, guard)).rejects.toThrow('use tiktok_delete_entity');
+    expect(calls).toHaveLength(0);
   });
 });

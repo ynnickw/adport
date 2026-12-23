@@ -386,6 +386,8 @@ export class GoogleAdsProvider implements AdProvider {
         return this.planSetBudget(cid, payload);
       case 'google_create_ad_group':
         return this.planCreateAdGroup(cid, payload);
+      case 'google_remove_entity':
+        return this.planRemoveEntity(cid, payload);
       case 'google_set_ad_group_status':
         return this.planSetAdGroupStatus(cid, payload);
       case 'google_add_keywords':
@@ -603,6 +605,48 @@ export class GoogleAdsProvider implements AdProvider {
           { validateOnly },
         );
         return (res.results ?? []).map((r) => r.resourceName ?? resourceName);
+      },
+    };
+  }
+
+  private async planRemoveEntity(
+    cid: string,
+    payload: { entity: 'campaign' | 'ad_group' | 'ad'; resource_id: string; ad_group_id?: string },
+  ): Promise<WritePlan> {
+    const { entity, resource_id: id } = payload;
+    const target = {
+      campaign: { service: 'campaigns', resourceName: `customers/${cid}/campaigns/${id}`,
+        query: `SELECT campaign.resource_name, campaign.name, campaign.status, campaign.experiment_type, campaign_budget.explicitly_shared FROM campaign WHERE campaign.id = ${id} LIMIT 1` },
+      ad_group: { service: 'adGroups', resourceName: `customers/${cid}/adGroups/${id}`,
+        query: `SELECT ad_group.resource_name, ad_group.name, ad_group.status, campaign.name, campaign.status FROM ad_group WHERE ad_group.id = ${id} LIMIT 1` },
+      ad: { service: 'adGroupAds', resourceName: `customers/${cid}/adGroupAds/${payload.ad_group_id}~${id}`,
+        query: `SELECT ad_group_ad.resource_name, ad_group_ad.status, ad_group.name, campaign.name FROM ad_group_ad WHERE ad_group.id = ${payload.ad_group_id} AND ad_group_ad.ad.id = ${id} LIMIT 1` },
+    }[entity];
+    const label = entity.replace('_', ' ');
+    const [row] = await this.client.search(cid, target.query, { maxRows: 1, includeDrafts: true });
+    const current = { campaign: row?.campaign, ad_group: row?.adGroup, ad: row?.adGroupAd }[entity] as
+      { resourceName?: string; name?: string; status?: string; experimentType?: string } | undefined;
+    if (current?.resourceName !== target.resourceName || current.status === 'REMOVED') {
+      throw new AdportError('INVALID_INPUT', `google: ${label} ${id} was not found in the selected account, or has already been removed`);
+    }
+    if (entity === 'campaign' && (current.experimentType ?? 'BASE') !== 'BASE') {
+      throw new AdportError('INVALID_INPUT', 'google: this campaign belongs to an experiment; use google_end_experiment or google_remove_experiment');
+    }
+    const name = current.name ? ` "${current.name}"` : ` ${id}`;
+    const ownBudget = entity === 'campaign' && (row?.campaignBudget as { explicitlyShared?: boolean } | undefined)?.explicitlyShared === false;
+    return {
+      summary: `Permanently delete Google Ads ${label}${name}`,
+      changes: [`- ${label} ${id}${current.name ? ` "${current.name}"` : ''} (${current.status ?? 'status unknown'})`],
+      notes: [
+        ...(entity === 'ad' ? [] : [`Everything in this ${label} stops running with it.`]),
+        ...(ownBudget ? ['Google also removes its budget, which no other campaign uses.'] : []),
+        'Google cannot restore it. Past results stay in reports.',
+      ],
+      coercions: [],
+      budgetDeltas: [],
+      execute: async (validateOnly) => {
+        const result = await this.client.mutate(cid, target.service, [{ remove: target.resourceName }], { validateOnly });
+        return (result.results ?? []).map((item) => item.resourceName ?? target.resourceName);
       },
     };
   }

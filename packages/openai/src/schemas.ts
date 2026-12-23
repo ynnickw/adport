@@ -71,6 +71,7 @@ export const createCampaignSchema = z.object({
 export const setCampaignStatusSchema = z.object({ campaign_id: openaiId, status: openaiStatus });
 export const setAdGroupStatusSchema = z.object({ ad_group_id: openaiId, status: openaiStatus });
 export const setAdStatusSchema = z.object({ ad_id: openaiId, status: openaiStatus });
+export const archiveEntitySchema = z.object({ entity: z.enum(['campaign', 'ad_group', 'ad']), resource_id: openaiId });
 export const setCampaignScheduleSchema = z.object({
   campaign_id: openaiId, start_time: schedule.optional(), end_time: schedule.nullable().optional(),
 }).refine(input => input.start_time !== undefined || input.end_time !== undefined, 'Provide start_time or end_time');

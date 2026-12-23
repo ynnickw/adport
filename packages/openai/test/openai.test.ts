@@ -237,7 +237,7 @@ describe('OpenAI Ads module', () => {
   it('registers guarded write tools with pending operation ids', () => {
     const { provider } = fixture([]);
     const tools = openaiTools(provider);
-    expect(tools.map(t => t.name)).toEqual(['openai_conversion_sources', 'openai_conversion_event_settings', 'openai_conversion_events', 'openai_conversion_insights', 'openai_list_campaigns', 'openai_ad_groups', 'openai_ads', 'openai_create_campaign', 'openai_set_campaign_status', 'openai_set_campaign_schedule', 'openai_set_ad_group_status', 'openai_set_ad_status', 'openai_set_budget']);
+    expect(tools.map(t => t.name)).toEqual(['openai_conversion_sources', 'openai_conversion_event_settings', 'openai_conversion_events', 'openai_conversion_insights', 'openai_list_campaigns', 'openai_ad_groups', 'openai_ads', 'openai_create_campaign', 'openai_set_campaign_status', 'openai_set_campaign_schedule', 'openai_set_ad_group_status', 'openai_set_ad_status', 'openai_archive_entity', 'openai_set_budget']);
     for (const tool of tools.filter(t => !t.annotations.readOnly)) expect(tool.input.shape.pending_operation_id).toBeDefined();
   });
   it('loads from stored credentials or OPENAI_ADS_API_KEY', async () => {
@@ -294,5 +294,23 @@ describe('OpenAI Ads campaign dates', () => {
     await expect(cleared.provider.applyWrite(op({ end_time: null }), guard)).resolves.toMatchObject({ applied: true });
     expect(JSON.parse(String(cleared.calls.at(-1)!.init.body))).toEqual({ end_time: null });
     await expect(fixture(update(dated)).provider.applyWrite(op({ end_time: null }), guard)).rejects.toThrow('schedule receipt mismatch');
+  });
+});
+
+// POST /{campaigns,ad_groups,ads}/{id}/archive, OpenAPI 2.3.0 read 2026-12-23: no body, irreversible, status "archived".
+describe('OpenAI Ads archiving', () => {
+  const op = (entity: string) => ({ provider: 'openai', accountId: account.id, tool: 'openai_archive_entity', kind: 'remove' as const, payload: { entity, resource_id: 'item_1' } });
+  const item = { ...campaign, id: 'item_1', status: 'paused' };
+  it.each([['campaign', 'campaigns'], ['ad_group', 'ad_groups'], ['ad', 'ads']])('previews and archives one %s', async (entity, path) => {
+    const { provider, calls } = fixture([accountRoute, { path: `${path}/item_1`, reply: item }, { method: 'POST', path: `${path}/item_1/archive`, reply: { ...item, status: 'archived' } }]);
+    const preview = await provider.previewWrite(op(entity), guard);
+    expect(preview.changes).toEqual([`- ${entity.replace('_', ' ')} item_1 "Launch" (paused → archived)`]);
+    expect(calls.every(call => call.init.method === 'GET')).toBe(true);
+    expect(await provider.applyWrite(op(entity), guard)).toEqual({ applied: true, resourceIds: ['item_1'] });
+    expect(calls.at(-1)!.init.body).toBeUndefined();
+  });
+  it('refuses archived items and unconfirmed receipts', async () => {
+    await expect(fixture([accountRoute, { path: 'ads/item_1', reply: { ...item, status: 'archived' } }]).provider.previewWrite(op('ad'), guard)).rejects.toThrow('already archived');
+    await expect(fixture([accountRoute, { path: 'ads/item_1', reply: item }, { method: 'POST', path: 'ads/item_1/archive', reply: item }]).provider.applyWrite(op('ad'), guard)).rejects.toThrow('was not confirmed');
   });
 });

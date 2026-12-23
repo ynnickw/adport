@@ -39,6 +39,10 @@ export function microsoftChildTools(provider: MicrosoftAdsProvider): AnyToolDefi
         .refine(value => ['headlines', 'descriptions', 'final_urls', 'path1', 'path2'].some(key => value[key as keyof typeof value] !== undefined), 'Provide a content field')),
     write('microsoft_set_ad_status', 'Activate or pause an ad after verifying its exact parent hierarchy. Parent delivery settings remain unchanged.',
       z.object({ ...parent, ad_id: id, ad_type: z.enum(microsoftAdTypes).default('ResponsiveSearch'), status })),
+    write('microsoft_delete_entity', 'Permanently delete one campaign, ad group or ad after verifying its parents. Everything inside it goes too and Microsoft cannot restore it. Prefer pausing. Experiment campaigns are refused. An ad group needs campaign_id; an ad needs campaign_id, ad_group_id and its ad_type.',
+      z.object({ entity: z.enum(['campaign', 'ad_group', 'ad']), campaign_id: id, ad_group_id: id.optional(), ad_id: id.optional(), ad_type: z.enum(microsoftAdTypes).optional() })
+        .refine(value => (value.entity !== 'campaign') === (value.ad_group_id !== undefined) && (value.entity === 'ad') === (value.ad_id !== undefined) && (value.entity === 'ad' || value.ad_type === undefined),
+          'Provide campaign_id, plus ad_group_id for an ad group, plus ad_group_id and ad_id for an ad'), 'remove'),
     write('microsoft_add_keywords', 'Create up to 100 keywords in an account-owned ad group. Bids use whole currency units. Policy may force Paused.',
       z.object({ ...parent, keywords: z.array(z.object({ text: z.string().min(1).max(100), match_type: z.enum(['Broad', 'Phrase', 'Exact']), bid: z.number().positive().optional(), status: status.default('Paused') })).min(1).max(100) }), 'create'),
     write('microsoft_set_keyword_status', 'Activate or pause one verified keyword without replacing its text, match type or bid.', z.object({ ...parent, keyword_id: id, status })),

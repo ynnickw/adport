@@ -191,6 +191,10 @@ export class EbayClient {
     return this.send(api, 'POST', path, { body }, schema);
   }
 
+  async delete<T>(api: EbayApi, path: string, schema: z.ZodType<T>): Promise<EbayResponse<T>> {
+    return this.send(api, 'DELETE', path, {}, schema);
+  }
+
   /** Report files are gzip-compressed TSV (`.tsv.gz`); decompress when the transport has not already done so. */
   async download(path: string): Promise<string> {
     const response = await this.raw('marketing', 'GET', path, {}, 'text/tab-separated-values, application/octet-stream');
@@ -211,7 +215,7 @@ export class EbayClient {
     return secrets.reduce((text, secret) => text.replaceAll(secret, '[redacted]'), value).slice(0, 1000);
   }
 
-  private async send<T>(api: EbayApi, method: 'GET' | 'POST', path: string, request: EbayRequest, schema: z.ZodType<T>): Promise<EbayResponse<T>> {
+  private async send<T>(api: EbayApi, method: 'GET' | 'POST' | 'DELETE', path: string, request: EbayRequest, schema: z.ZodType<T>): Promise<EbayResponse<T>> {
     const response = await this.raw(api, method, path, request, 'application/json');
     const text = await response.text();
     let raw: unknown;
@@ -226,7 +230,7 @@ export class EbayClient {
     return { status: response.status, data: parsed.data, ...(location ? { location } : {}) };
   }
 
-  private async raw(api: EbayApi, method: 'GET' | 'POST', path: string, request: EbayRequest, accept: string, retry = true): Promise<Response> {
+  private async raw(api: EbayApi, method: 'GET' | 'POST' | 'DELETE', path: string, request: EbayRequest, accept: string, retry = true): Promise<Response> {
     const url = this.url(api, path, request.params);
     const token = await this.accessToken();
     let response: Response;
@@ -243,7 +247,7 @@ export class EbayClient {
         redirect: 'error', signal: AbortSignal.timeout(60_000),
       });
     } catch {
-      throw new AdportError('PROVIDER_ERROR', `ebay: request failed before a response was received. Check connectivity${method === 'POST' ? ' and reconcile the change in Seller Hub before retrying' : ''}.`);
+      throw new AdportError('PROVIDER_ERROR', `ebay: request failed before a response was received. Check connectivity${method !== 'GET' ? ' and reconcile the change in Seller Hub before retrying' : ''}.`);
     }
     // eBay rejects an expired User access token with 401 before acting, so one refresh and retry is safe.
     if (response.status === 401 && retry) {

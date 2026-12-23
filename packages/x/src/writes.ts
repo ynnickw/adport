@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { AdportError, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
 import type { XParams } from './client.js';
 import { XAdsEntities } from './entities.js';
-import { campaignSchema, createCampaignSchema, setBudgetSchema, setStatusSchema, xId } from './schemas.js';
+import { campaignSchema, createCampaignSchema, deleteCampaignSchema, setBudgetSchema, setStatusSchema, xId } from './schemas.js';
 
 export interface XWritePlan extends Omit<WritePreview, 'serverValidated'> { execute: () => Promise<string[]> }
 
@@ -57,6 +57,21 @@ export async function planXWrite(entities: XAdsEntities, op: WriteOperation, gua
           if (data[key] !== expected[key]) throw new AdportError('PROVIDER_ERROR', 'x: updated campaign response does not match the approved plan; inspect the account before retrying');
         }
         return [data.id];
+      },
+    };
+  }
+  if (op.kind === 'remove' && op.tool === 'x_delete_campaign') {
+    const { campaign_id: id } = deleteCampaignSchema.parse(op.payload), current = await entities.getCampaign(accountId, id);
+    if (current.deleted) throw new AdportError('INVALID_INPUT', 'x: campaign is already deleted');
+    // X does not cascade deletes, so children would stay behind without a usable parent.
+    const remaining = (await entities.listLineItems(accountId)).filter(line => line.campaign_id === id && !line.deleted);
+    if (remaining.length) throw new AdportError('INVALID_INPUT', `x: delete the campaign's ${remaining.length} line item(s) first with x_delete_line_item: ${remaining.slice(0, 10).map(line => line.id).join(', ')}`);
+    return {
+      summary: `Permanently delete X campaign "${current.name}"`, changes: [`- campaign ${id} "${current.name}" (${current.entity_status})`, '! X cannot restore it. Past results stay in reports.'], coercions: [], budgetDeltas: [],
+      execute: async () => {
+        const { data } = await entities.client.request('DELETE', `${base}/${id}`, z.object({ data: campaignSchema }));
+        if (data.id !== id || !data.deleted) throw new AdportError('PROVIDER_ERROR', 'x: campaign deletion was not confirmed; inspect the campaign before retrying', { resource_ids: [id] });
+        return [id];
       },
     };
   }

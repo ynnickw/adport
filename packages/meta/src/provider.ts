@@ -465,6 +465,9 @@ export class MetaAdsProvider implements AdProvider {
     if (containsMetaBudget(payload.fields)) {
       throw new AdportError('INVALID_INPUT', 'meta: budget updates require a typed budget tool for policy checks');
     }
+    if (payload.fields.status === 'DELETED') {
+      throw new AdportError('INVALID_INPUT', 'meta: deleting is not an update; use meta_delete_campaign, meta_delete_ad_set, meta_delete_ad or meta_api_delete');
+    }
     await this.assertObjectOwnedByAccount(payload.object_id, act);
     return {
       summary: `Update Meta object ${payload.object_id}`,

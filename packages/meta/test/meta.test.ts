@@ -513,7 +513,7 @@ describe('MetaAdsProvider writes', () => {
     expect(calls.some((call) => call.init.method === 'DELETE')).toBe(true);
   });
 
-  it('rejects cross-account generic updates and generic budget updates', async () => {
+  it('rejects cross-account updates, budget updates and deletions through the generic update tool', async () => {
     const { impl } = fakeFetch([
       { match: (url) => url.includes('/123?fields=account_id'), reply: { account_id: '999' } },
     ]);
@@ -526,6 +526,10 @@ describe('MetaAdsProvider writes', () => {
       tool: 'meta_api_update', provider: 'meta', accountId: '426197654150180', kind: 'update',
       payload: { object_id: '123', fields: { lifetime_budget: 1 } },
     }, { forcePausedCreation: true })).rejects.toThrow('budget updates require a typed budget tool');
+    await expect(provider.previewWrite({
+      tool: 'meta_api_update', provider: 'meta', accountId: '426197654150180', kind: 'update',
+      payload: { object_id: '123', fields: { status: 'DELETED' } },
+    }, { forcePausedCreation: true })).rejects.toThrow('use meta_delete_campaign');
   });
 });
 
