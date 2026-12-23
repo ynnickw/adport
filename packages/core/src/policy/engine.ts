@@ -128,7 +128,7 @@ export class PolicyEngine {
     // Provider state can change while an approval is pending. Re-read current
     // monetary values so relative caps also hold at apply, and do not silently
     // approve a new amount resolved from a recommendation or shared resource.
-    const preview = await provider.previewWrite(op, this.guard());
+    const preview = await provider.previewWrite(op, { ...this.guard(), applying: true });
     await this.checkBudgetPolicy(op, preview);
     const targets = (value: WritePreview) => JSON.stringify(canonicalize(value.budgetDeltas.map(({ target, toMicros, currency }) => ({ target, toMicros, ...(currency ? { currency } : {}) }))));
     if (targets(preview) !== targets(pending.preview)) {

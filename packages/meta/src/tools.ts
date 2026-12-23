@@ -100,7 +100,7 @@ export function metaTools(provider: MetaAdsProvider): AnyToolDefinition[] {
       output: apiReadOutput,
       namespace: 'meta',
       description:
-        'Read any Meta Marketing API v25 ad-account edge with fields and string query parameters, following pagination.',
+        'Read any Meta Marketing API v26 ad-account edge with fields and string query parameters, following pagination.',
       input: z.object({
         account_id: z.string(),
         edge: z.string().min(2).describe('Ad-account edge such as campaigns, adsets, ads, adcreatives, customaudiences, or pixels'),
@@ -251,7 +251,7 @@ export function metaTools(provider: MetaAdsProvider): AnyToolDefinition[] {
       name: 'meta_api_create',
       namespace: 'meta',
       description:
-        'Create an object on any Meta Marketing API v25 ad-account edge using API-shaped fields. Campaign, ad set, and ad status is forced to PAUSED; budget fields are policy-checked.',
+        'Create an object on any Meta Marketing API v26 ad-account edge using API-shaped fields. Campaign, ad set, and ad status is forced to PAUSED; budget fields are policy-checked.',
       provider: 'meta',
       kind: 'create',
       payload: z.object({
@@ -262,7 +262,7 @@ export function metaTools(provider: MetaAdsProvider): AnyToolDefinition[] {
     guardedWriteTool({
       name: 'meta_api_update',
       namespace: 'meta',
-      description: 'Update a non-budget Meta Marketing API v25 object after verifying it belongs to the selected ad account.',
+      description: 'Update a non-budget Meta Marketing API v26 object after verifying it belongs to the selected ad account.',
       provider: 'meta',
       kind: 'update',
       payload: z.object({
@@ -273,7 +273,7 @@ export function metaTools(provider: MetaAdsProvider): AnyToolDefinition[] {
     guardedWriteTool({
       name: 'meta_api_delete',
       namespace: 'meta',
-      description: 'Permanently delete a Meta Marketing API v25 object after verifying ad-account ownership.',
+      description: 'Permanently delete a Meta Marketing API v26 object after verifying ad-account ownership.',
       provider: 'meta',
       kind: 'remove',
       destructive: true,

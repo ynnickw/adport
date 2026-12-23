@@ -61,6 +61,8 @@ export interface WriteResult {
 /** Policy-derived constraints handed to providers on every preview/apply. */
 export interface WriteGuard {
   forcePausedCreation: boolean;
+  /** An approved change is being read again right before it runs. A dry run is optional here, because the real request follows at once. */
+  applying?: boolean;
 }
 
 export interface ProviderCapabilities {

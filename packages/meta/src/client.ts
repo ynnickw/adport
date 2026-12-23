@@ -11,7 +11,7 @@ export interface MetaCredentials {
 const GRAPH_BASE = 'https://graph.facebook.com';
 // Latest published Graph/Marketing API version. Bump only after Meta publishes
 // the matching reference and official Business SDK metadata.
-export const DEFAULT_GRAPH_VERSION = 'v25.0';
+export const DEFAULT_GRAPH_VERSION = 'v26.0';
 
 /** Ad account ids are numeric; Graph URL paths require the "act_" prefix. */
 export function normalizeAccountId(id: string): string {
@@ -60,7 +60,9 @@ export class MetaGraphClient {
     let next: URL;
     try { next = new URL(result.paging.next); } catch { throw new AdportError('PROVIDER_ERROR', 'Meta returned an invalid pagination destination.'); }
     const after = next.searchParams.get('after');
-    if (next.origin !== GRAPH_BASE || next.username || next.password || next.hash || next.pathname !== `/${this.version}/${path}` || !after || after.length > 4096 || /[\u0000-\u001f\u007f]/.test(after) || (result.paging.cursors?.after !== undefined && result.paging.cursors.after !== after)) {
+    // Meta answers an outgoing version with a newer one and links to that one. Only the cursor is used.
+    const [, served, edge] = /^\/v(\d+\.\d+)\/(.+)$/.exec(next.pathname) ?? [];
+    if (next.origin !== GRAPH_BASE || next.username || next.password || next.hash || edge !== path || Number(served) < Number(this.version.slice(1)) || !after || after.length > 4096 || /[\u0000-\u001f\u007f]/.test(after) || (result.paging.cursors?.after !== undefined && result.paging.cursors.after !== after)) {
       throw new AdportError('PROVIDER_ERROR', 'Meta returned an invalid pagination destination or cursor.');
     }
     return { rows: result.data, next_cursor: after };
@@ -159,6 +161,25 @@ function safeJson(raw: string): unknown {
   }
 }
 
+/** Meta accepts one edit per object every 30 seconds and counts dry runs. Checked against the rate limiting guide and live on 2026-12-23. */
+const EDIT_LIMIT_SUBCODE = 4841018;
+const EDIT_LIMIT_WAIT_MS = 31_000;
+
+export function isEditLimit(error: unknown): boolean {
+  if (!(error instanceof AdportError)) return false;
+  const details = error.details as { error?: { error_subcode?: number } } | undefined;
+  return details?.error?.error_subcode === EDIT_LIMIT_SUBCODE;
+}
+
+/** Only for one edit of one object: Meta refused the first request as a whole, so sending it again cannot repeat a change. */
+export async function withinEditLimit<T>(edit: () => Promise<T>): Promise<T> {
+  try { return await edit(); } catch (error) {
+    if (!isEditLimit(error)) throw error;
+    await new Promise(resolve => setTimeout(resolve, EDIT_LIMIT_WAIT_MS));
+    return edit();
+  }
+}
+
 /** Graph error shape: error.{message,type,code,error_subcode,error_user_msg,fbtrace_id}. */
 export function formatMetaError(status: number, raw: string): string {
   const parsed = safeJson(raw) as {
@@ -179,6 +200,7 @@ export function formatMetaError(status: number, raw: string): string {
   let message = `${parts.join(', ')}): ${error.message ?? 'request failed'}`;
   if (error.error_user_msg) message += `\n  ${error.error_user_title ? `${error.error_user_title}: ` : ''}${error.error_user_msg}`;
   if (error.code === 190) message += '\n  The access token is invalid or expired. Run `adport connect meta`.';
+  if (error.error_subcode === EDIT_LIMIT_SUBCODE) message += '\n  Meta accepts one edit per object every 30 seconds. This request changed nothing. Wait a minute before the next one.';
   if (error.fbtrace_id) message += ` [fbtrace_id: ${error.fbtrace_id}]`;
   return message;
 }
