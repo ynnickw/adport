@@ -66,6 +66,13 @@ describe('Meta customer lists', () => {
     expect(replace.writes()).toMatchObject([{ method: 'POST', path: '900/usersreplace', body: { session: { batch_seq: 1, last_batch_flag: true } } }]);
   });
 
+  // Seen live on 2026-12-23: a list of 30 people, right after it was created.
+  it('adds and removes people while Meta updates, and does not overstate a small list', async () => {
+    const audience = { operation_status: { code: 300, description: 'Updating' }, approximate_count_lower_bound: 1000, approximate_count_upper_bound: 1000 };
+    await expect((await setup({ audience })).apply({ audience_id: '900', people })).resolves.toMatchObject({ applied: true });
+    expect(shown(await (await setup({ audience })).apply({ audience_id: '900', action: 'remove', people }))).toMatchObject({ 'In the audience now': '1,000 or fewer' });
+  });
+
   it('says how far it came when Meta stops', async () => {
     const failure = () => Response.json({ error: { message: 'Terms not accepted', code: 2650, type: 'OAuthException' } }, { status: 400 });
     await expect((await setup({ csv: long(10_001), answers: [{ num_received: 10_000 }, failure()] })).apply({ audience_id: '900', ...file })).rejects.toThrow(/Meta took 10,000 of 10,001 entries, then stopped:.*Terms not accepted[^]*Nobody is counted twice\./);
@@ -74,7 +81,8 @@ describe('Meta customer lists', () => {
 
   it.each([
     ['another kind of audience', { subtype: 'LOOKALIKE' }, 'add', 'only be added to a customer list'], ['a shared audience', { permission_for_actions: { can_edit: false } }, 'add', 'does not let this ad account edit'],
-    ['a restricted audience', { operation_status: { code: 471 } }, 'add', 'Meta restricted this audience'], ['an audience that still updates', { operation_status: { code: 414 } }, 'replace', 'still updating'], ['customer values', { is_value_based: true }, 'replace', 'customer values'],
+    ['a restricted audience', { operation_status: { code: 471 } }, 'add', 'Meta restricted this audience'], ['a replace while Meta updates', { operation_status: { code: 300 } }, 'replace', 'still updating'],
+    ['another replace while one runs', { operation_status: { code: 414 } }, 'replace', 'still replacing'], ['adding people while a replace runs', { operation_status: { code: 414 } }, 'add', 'still replacing'], ['removing people while a replace runs', { operation_status: { code: 414 } }, 'remove', 'still replacing'], ['customer values', { is_value_based: true }, 'replace', 'customer values'],
   ])('refuses %s', async (_name, audience, action, message) => { await expect((await setup({ audience })).preview({ audience_id: '900', action, people })).rejects.toThrow(message); });
 
   it('asks who collected the data', async () => { await expect((await setup()).preview({ new_audience: { name: 'Customers' }, people })).rejects.toThrow('Meta asks who collected the data'); });

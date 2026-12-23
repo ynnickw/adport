@@ -87,7 +87,7 @@ export class MetaAudienceService {
     const account = normalizeAccountId(accountId), current = await this.get(account, audienceId);
     const [adsets, saved, audiences, sharing] = await Promise.all([
       this.inventory(`act_${account}/adsets`, { fields: 'id,account_id,name,status,effective_status,targeting', effective_status: EXISTING_AD_SETS }),
-      this.inventory(`act_${account}/savedaudiences`, { fields: 'id,account{id,account_id},name,targeting' }),
+      this.inventory(`act_${account}/saved_audiences`, { fields: 'id,account{id,account_id},name,targeting' }),
       this.inventory(`act_${account}/customaudiences`, { fields: 'id,account_id,name,subtype,seed_audience,lookalike_spec,rule,rule_v2' }),
       this.inventory(`${audienceId}/adaccounts`, { fields: 'id,account_id' }),
     ]);
