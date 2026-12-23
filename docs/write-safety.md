@@ -122,7 +122,7 @@ A provider can add `fieldChanges` when it has read the previous values. They hol
 
 Where the client supports MCP Apps, the preview can show **Hold to apply**. The button appears only when an operation can be approved. It calls the same tool with the original arguments and ID, so it has no extra rights.
 
-The assistant can use the same approval from the chat. While a preview is on screen and the client supports `resources/read` for apps, the card reads `adport://approvals/{id}` and removes the button once the approval is `applied`, `used`, `replaced` or `expired`. The resource returns only this state, to connections that can use the project.
+The assistant can use the same approval from the chat. While a preview is on screen and the client supports `resources/read` for apps, the card reads `ui://adport/approvals/{id}` and removes the button once the approval is `applied`, `used`, `replaced` or `expired`. The resource returns only this state, to connections that can use the project.
 
 `replaced` means a newer preview of the same tool sets the same fields of the same object. It affects the card only: the older ID stays valid until it expires, unless a previous value has changed.
 

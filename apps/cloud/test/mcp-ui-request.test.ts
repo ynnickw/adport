@@ -34,8 +34,8 @@ describe('bounded static MCP UI request classification', () => {
 
   it('serves approval states without the tenant runtime, for exact preview IDs only', async () => {
     const id = '1c8d0ac0-0765-46eb-b282-101dd3d6c27d';
-    expect(await isMcpUiResourceRequest(request(body({ params: { uri: `adport://approvals/${id}` } })))).toBe(true);
-    for (const uri of ['adport://approvals/', `adport://approvals/${id}/apply`, 'adport://policy']) expect(await isMcpUiResourceRequest(request(body({ params: { uri } })))).toBe(false);
+    expect(await isMcpUiResourceRequest(request(body({ params: { uri: `ui://adport/approvals/${id}` } })))).toBe(true);
+    for (const uri of ['ui://adport/approvals/', `ui://adport/approvals/${id}/apply`, 'adport://policy']) expect(await isMcpUiResourceRequest(request(body({ params: { uri } })))).toBe(false);
   });
 
   it('recognizes both registered resource URIs, resource listings and template listings', async () => {

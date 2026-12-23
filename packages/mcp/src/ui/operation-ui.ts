@@ -150,23 +150,22 @@ export const OPERATION_UI_SCRIPT = String.raw`
     /**
      * The assistant can use this approval from chat, or show a newer preview,
      * while the card stays on screen. Ask the server, so an old card never
-     * offers a change that is already made or no longer meant.
+     * offers a change that is already made or no longer meant. A host can stop
+     * answering while its chat is idle, so a failed read is asked again later.
      */
     async function watchApproval(pending,source,expires) {
       if(!state.hostCapabilities?.serverResources) return;
       const watch=++approvalWatch;
       const current=()=>watch===approvalWatch && state.result===source && Date.now()<expires && (!attempts.has(pending) || attempts.get(pending).closed==='used');
-      let failures=0;
-      for(let wait=3000;current() && failures<3;wait=Math.min(wait*1.5,30000)) {
+      for(let wait=3000;current();wait=Math.min(wait*1.5,30000)) {
         if(!document.hidden) try {
-          const result=await readResource('adport://approvals/'+encodeURIComponent(pending));
+          const result=await readResource('ui://adport/approvals/'+encodeURIComponent(pending));
           const next=JSON.parse(result?.contents?.[0]?.text).state;
-          failures=0;
           if(!current()) return;
           if(Object.hasOwn(closedPreviews,next) && attempts.get(pending)?.closed!==next) {
             attempts.set(pending,{closed:next});render(source);return;
           }
-        } catch {failures++;}
+        } catch {}
         await new Promise(resolve=>setTimeout(resolve,wait));
       }
     }

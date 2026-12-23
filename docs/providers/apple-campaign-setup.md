@@ -32,7 +32,7 @@ You choose one of these places in the App Store: search results, the Search tab,
 
 ### Extend a campaign that has ended
 
-An ad group can have its own end date. If it does, a longer campaign does not restart it. Change both with `apple_set_campaign_schedule` and `apple_set_ad_group_schedule`. The preview for the campaign names the ad groups that end earlier. An ad group without an end date follows its campaign.
+An ad group can have its own end date. If it does, a longer campaign does not restart it. Change both with `apple_set_campaign_schedule` and `apple_set_ad_group_schedule`. The preview for the campaign names the ad groups that end earlier. An ad group without an end date follows its campaign. Do this before the campaign ends. Apple does not allow changing the end date of a campaign that has already ended, so you need a new campaign then.
 
 ## Keywords
 
