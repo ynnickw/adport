@@ -4,7 +4,7 @@ import { readable } from './audience-review.js';
 import { MetaGraphClient, normalizeAccountId } from './client.js';
 import { EXISTING_AD_SETS, OFFSET_ONE_CURRENCIES } from './plan.js';
 import type { MetaAdsProvider } from './provider.js';
-import { accountTimeZone, time } from './schedule.js';
+import { accountTimeZone, fromLocalTime, time } from './schedule.js';
 
 type Row = Record<string, unknown>;
 const text = (value: unknown): string => typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '';
@@ -38,12 +38,8 @@ const change = z.object({
 });
 const output = z.object({ changes: z.array(change), time_zone: z.string(), since: z.string(), until: z.string(), automatic_hidden: z.number().int().nonnegative().optional(), truncated: z.boolean(), next_cursor: z.string().optional() });
 
-/** Midnight at the start of a day in a time zone. The second round corrects days on which the clocks change. */
-function startOfDay(day: string, timeZone: string, plusDays = 0): number {
-  const wanted = Date.parse(`${day}T00:00:00Z`) + plusDays * DAY_MS;
-  const offset = (at: number) => Date.parse(`${new Intl.DateTimeFormat('sv-SE', { timeZone, dateStyle: 'short', timeStyle: 'medium' }).format(at).replace(' ', 'T')}Z`) - at;
-  return wanted - offset(wanted - offset(wanted));
-}
+/** Midnight at the start of a day in a time zone. */
+const startOfDay = (day: string, timeZone: string, plusDays = 0): number => fromLocalTime(new Date(Date.parse(`${day}T00:00:00Z`) + plusDays * DAY_MS).toISOString().slice(0, 19), timeZone);
 const localTime = (at: number, timeZone: string) => new Intl.DateTimeFormat('sv-SE', { timeZone, dateStyle: 'short', timeStyle: 'short' }).format(at);
 
 /**

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { csvRows } from '../src/csv.js';
+import { csvDelimiter, csvRows } from '../src/csv.js';
 import { verifyMedia } from '../src/media.js';
 
 const bytes = (text: string) => Buffer.from(text);
@@ -21,6 +21,14 @@ describe('CSV document validation', () => {
     expect(() => [...csvRows(bytes('a\nb\nc'), { maxRows: 2 })]).toThrow('UTF-8 CSV');
     expect(() => [...csvRows(bytes('a,b'), { maxColumns: 1 })]).toThrow('UTF-8 CSV');
     expect(() => read('a\n' + '界'.repeat(90_000))).toThrow('UTF-8 CSV');
+  });
+  it('reads files with semicolons, as Excel writes them where the comma is the decimal separator', () => {
+    const value = bytes('E-Mail;Umsatz\r\na@example.com;12,50\r\n"b;c@example.com";1.200,00\r\n');
+    expect(csvDelimiter(value)).toBe(';');
+    expect([...csvRows(value, { delimiter: ';' })]).toEqual([['E-Mail', 'Umsatz'], ['a@example.com', '12,50'], ['b;c@example.com', '1.200,00']]);
+    expect(verifyMedia(value, 'kunden.csv', hash(value)).contentType).toBe('text/csv');
+    expect(csvDelimiter(bytes('"a;b;c",d\n1,2'))).toBe(',');
+    expect(csvDelimiter(bytes('email\na;b'))).toBe(',');
   });
   it('requires explicit CSV intent and retains checksum/MIME restrictions after a rename', () => {
     const value = bytes('sku_id\r\n00012\r\n');

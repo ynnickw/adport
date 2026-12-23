@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { AdportError } from './errors.js';
 import type { WriteOperation, WritePreview, WriteResult } from './provider.js';
 import { MEDIA_PLATFORMS } from './media-platforms.js';
-import { csvRows } from './csv.js';
+import { csvDelimiter, csvRows } from './csv.js';
 export { MEDIA_PLATFORMS } from './media-platforms.js';
 
 export const MAX_PROJECT_MEDIA_BYTES = 50 * 1024 * 1024;
@@ -124,7 +124,7 @@ export function verifyMedia(bytes: Uint8Array<ArrayBuffer>, name: string, expect
   // CSV has no magic signature. Require explicit intent, then validate its complete structure.
   // Stored type preserves this intent if the project file is later renamed without an extension.
   if (!contentType && (/\.csv$/i.test(name) || options.contentType === 'text/csv' || options.contentTypes?.length === 1 && options.contentTypes[0] === 'text/csv')) {
-    for (const _row of csvRows(bytes)) { /* Validate without retaining the parsed table. */ }
+    for (const _row of csvRows(bytes, { delimiter: csvDelimiter(bytes) })) { /* Validate without retaining the parsed table. */ }
     contentType = 'text/csv';
   }
   if (!contentType || (options.contentTypes && !options.contentTypes.includes(contentType))) {
