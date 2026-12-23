@@ -14,6 +14,8 @@ See what Apple Ads costs per download, find new keywords and prepare changes fro
 
 You never give Adport Cloud a private key.
 
+You can use the same Apple login in several projects. Apple keeps only the newest sign-in, so Adport passes it on to the other projects you manage.
+
 ### Command line
 
 You need an API user in Apple Ads and your own key pair.

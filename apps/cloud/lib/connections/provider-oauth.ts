@@ -1,7 +1,7 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { GA4_SCOPES, GSC_SCOPES, GTM_SCOPES } from '@adport/core';
-import { createClientSecret, type AppleCredentials } from '@adport/provider-apple';
+import { AppleAdsClient, createClientSecret, type AppleCredentials } from '@adport/provider-apple';
 import { DEFAULT_GRAPH_VERSION } from '@adport/provider-meta';
 import { TIKTOK_API_VERSION } from '@adport/provider-tiktok';
 import { env } from '@/lib/env';
@@ -16,6 +16,7 @@ import {
 import type { OAuthProvider, ProviderCredentialMap, StoredProviderCredential } from '../types';
 import { extraOAuthAdapters, pinterestManagementAdapter } from './provider-oauth-extra';
 import { gravityOAuth } from './platforms/gravity-oauth';
+import { appleUserDigest } from './platforms/apple-shared-login';
 import { ebayOAuth } from './platforms/ebay-oauth';
 import { matomoOAuth } from './platforms/matomo-oauth';
 import { posthogOAuth } from './platforms/posthog-oauth';
@@ -261,7 +262,10 @@ const apple: OAuthAdapter<'apple'> = {
     });
     const body = (await response.json().catch(() => ({}))) as { refresh_token?: string; error?: string };
     if (!response.ok || !body.refresh_token) throw providerMessage('Apple Ads', 'token exchange', body.error);
-    return { refreshToken: body.refresh_token };
+    // Apple has now ended this user's previous grant. The user ID finds the projects that still store it.
+    const me = await new AppleAdsClient({ ...application, refreshToken: body.refresh_token }).request<{ userId?: number }>('GET', 'me');
+    if (!me.result?.userId) throw providerMessage('Apple Ads', 'user lookup');
+    return { refreshToken: body.refresh_token, userDigest: appleUserDigest(me.result.userId) };
   },
   // Apple requires the user to remove the service provider in Apple Ads API settings.
   async revoke() { return false; },
