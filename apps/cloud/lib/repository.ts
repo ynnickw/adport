@@ -882,6 +882,7 @@ export interface PendingOperationRow {
   operation: Pick<PendingOperation['op'], 'tool' | 'accountId'>;
   preview: PendingOperation['preview'];
   createdBy: string | null;
+  createdByName?: string | null;
   createdAt: Date;
   expiresAt: Date;
   consumedAt: Date | null;
@@ -891,7 +892,8 @@ export interface PendingOperationRow {
 export async function listPendingOperations(organizationId: string, limit = 50, options?: { policy: Policy; pendingId?: string }): Promise<PendingOperationRow[]> {
   const sql = db();
   const rows = await sql<Array<Omit<PendingOperationRow, 'operation'> & { operation: unknown }>>`
-    select id, provider, operation_hash, operation, preview, created_by, created_at, expires_at, consumed_at
+    select id, provider, operation_hash, operation, preview, created_by, created_at, expires_at, consumed_at,
+      (select profile.display_name from public.profiles profile where profile.user_id = created_by) as created_by_name
     from public.pending_operations
     where organization_id = ${organizationId} and consumed_at is null and expires_at > now()
       ${options?.pendingId ? sql`and id = ${options.pendingId}` : sql``}

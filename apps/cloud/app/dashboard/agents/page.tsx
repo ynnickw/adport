@@ -32,16 +32,17 @@ async function renderAgents(query: AgentQuery) {
   if (query.kind === 'key') redirect('/dashboard/developer?' + new URLSearchParams({ kind: 'key', ...(query.connection ? { connection: query.connection } : {}) }));
   const baseUrl = env().ADPORT_CLOUD_BASE_URL.replace(/\/$/, '');
   const canManage = canAdminister(tenant);
-  const grants = canManage ? await listAssistantGrants(tenant.organizationId, tenant.userId) : [];
+  const grants = await listAssistantGrants(tenant.organizationId, tenant.userId, !canManage);
   const initialGrants = grants.map(grant => ({ ...grant, createdAt: grant.createdAt.toISOString(), expiresAt: grant.expiresAt.toISOString(), lastUsedAt: grant.lastUsedAt?.toISOString() ?? null }));
   const connect = <ConnectAssistantButton key={tenant.organizationId} baseUrl={baseUrl} projectName={tenant.organizationName} listings={getAssistantListings()} canManageAccounts={canManage} />;
   // With nothing connected yet, the empty list carries the one action instead of repeating it in the header.
-  const showEmptyAction = canManage && !initialGrants.some(grant => grant.status === 'active');
+  const showEmptyAction = !initialGrants.some(grant => grant.status === 'active');
   return (
     <main className="page">
       <DashboardPageHeader title="AI assistants" action={showEmptyAction ? undefined : connect} />
-      {canManage ? <AssistantConnections key={tenant.organizationId} organizationId={tenant.organizationId} currentUserId={tenant.userId} initialGrants={initialGrants} initialCheckedAt={Date.now()} emptyAction={showEmptyAction ? connect : undefined}
-        requestedConnection={query.kind === 'oauth' && query.connection ? { clientId: query.connection, scope: query.scope } : undefined} /> : <p className="inline-note">Owners and admins manage project connections.</p>}
+      <AssistantConnections key={tenant.organizationId} organizationId={tenant.organizationId} currentUserId={tenant.userId}
+        manages={['owner', 'admin'].includes(tenant.organizationRole) ? 'organization' : canManage ? 'project' : undefined} initialGrants={initialGrants} initialCheckedAt={Date.now()} emptyAction={showEmptyAction ? connect : undefined}
+        requestedConnection={query.kind === 'oauth' && query.connection ? { clientId: query.connection, scope: query.scope } : undefined} />
     </main>
   );
 }
