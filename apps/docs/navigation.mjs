@@ -13,6 +13,7 @@ const adPlatforms = [
     provider('google-conversion-goals', 'Conversion goals', 'Choose which conversion goals a Google Ads campaign optimizes for.'),
     provider('google-experiments', 'Experiments', 'Create, start and review Google Ads campaign experiments with an approval for every step.'),
     provider('google-performance-max', 'Performance Max', 'Create Performance Max campaigns and manage their asset groups, assets and brand settings.'),
+    provider('google-change-history', 'Change history', 'See who changed what in a Google Ads account and when, including changes made outside Adport.'),
   ] },
   { title: 'Meta Ads', logo: 'meta', pages: [
     provider('meta-ads', 'Overview', 'Connect Facebook and Instagram ad accounts through Adport Cloud or your own Meta Business app.'),
