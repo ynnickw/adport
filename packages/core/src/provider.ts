@@ -1,4 +1,5 @@
 import type { AcquisitionAnalytics } from './tools/acquisition.js';
+import type { CustomerListTarget } from './customer-lists.js';
 import { AdportError } from './errors.js';
 import type { NormalizedQuery, Report } from './model.js';
 import type { ReviewField, WriteReview } from './tools/review.js';
@@ -110,6 +111,8 @@ export interface StandardActions {
 
 export interface AdProvider {
   readonly acquisitionAnalytics?: AcquisitionAnalytics;
+  /** Customer lists of one ad account, for the shared upload tool. */
+  readonly customerLists?: (accountId: string) => CustomerListTarget;
   readonly id: string;
   capabilities(): ProviderCapabilities;
   listAccounts(): Promise<Account[]>;

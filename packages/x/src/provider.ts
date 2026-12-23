@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AdportError, resolveDateRange, type AdProvider, type MediaResolver, type MetricName, type NormalizedQuery, type Report, type ReportRow, type StandardActions, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, resolveDateRange, type AdProvider, type CustomerListTarget, type MediaResolver, type MetricName, type NormalizedQuery, type Report, type ReportRow, type StandardActions, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
 import { XAdsClient } from './client.js';
 import { XAdsEntities } from './entities.js';
 import { XAdsAnalytics, X_PLACEMENTS, xAccountMidnight } from './analytics.js';
@@ -11,6 +11,7 @@ import { XMediaService } from './media.js';
 import { XCardService } from './cards.js';
 import { cardWrites } from './card-schemas.js';
 import { XAudienceService } from './audiences.js';
+import { xCustomerLists } from './customer-lists.js';
 import { XMeasurementService } from './measurement.js';
 import { XPostService } from './posts.js';
 import { postWrites } from './post-schemas.js';
@@ -39,6 +40,7 @@ export class XAdsProvider extends XAdsEntities implements AdProvider {
   readonly mediaUploads: XMediaService;
   readonly cards: XCardService;
   readonly audiences: XAudienceService;
+  readonly customerLists: (accountId: string) => CustomerListTarget;
   readonly measurement: XMeasurementService;
   readonly posts: XPostService;
   readonly scheduled: XScheduledService;
@@ -46,7 +48,7 @@ export class XAdsProvider extends XAdsEntities implements AdProvider {
   readonly prerollCtas: XPrerollCtaService;
   readonly accountMedia: XAccountMediaService;
   readonly promotedAccounts: XPromotedAccountService;
-  constructor(client: XAdsClient, analytics?: XAdsAnalytics, media?: MediaResolver) { super(client); this.analytics = analytics ?? new XAdsAnalytics(client); this.measurement = new XMeasurementService(this, this.analytics); this.management = new XManagementService(this, this.measurement); this.targeting = new XTargetingService(this); this.creatives = new XCreativeService(this); this.mediaUploads = new XMediaService(this, media); this.cards = new XCardService(this, this.creatives); this.audiences = new XAudienceService(this); this.posts = new XPostService(this, this.creatives); this.scheduled = new XScheduledService(this, this.creatives, this.posts); this.directMedia = new XDirectMediaService(this, this.posts); this.prerollCtas = new XPrerollCtaService(this, this.posts); this.accountMedia = new XAccountMediaService(this, this.directMedia); this.promotedAccounts = new XPromotedAccountService(this, this.creatives, this.posts); }
+  constructor(client: XAdsClient, analytics?: XAdsAnalytics, media?: MediaResolver) { super(client); this.analytics = analytics ?? new XAdsAnalytics(client); this.measurement = new XMeasurementService(this, this.analytics); this.management = new XManagementService(this, this.measurement); this.targeting = new XTargetingService(this); this.creatives = new XCreativeService(this); this.mediaUploads = new XMediaService(this, media); this.cards = new XCardService(this, this.creatives); this.audiences = new XAudienceService(this); this.customerLists = xCustomerLists(this.audiences); this.posts = new XPostService(this, this.creatives); this.scheduled = new XScheduledService(this, this.creatives, this.posts); this.directMedia = new XDirectMediaService(this, this.posts); this.prerollCtas = new XPrerollCtaService(this, this.posts); this.accountMedia = new XAccountMediaService(this, this.directMedia); this.promotedAccounts = new XPromotedAccountService(this, this.creatives, this.posts); }
   capabilities() { return { serverDryRun: false }; }
   standardActions(): StandardActions { return { pauseCampaign: (accountId, campaignId) => ({ tool: 'x_set_campaign_status', input: { account_id: accountId, campaign_id: campaignId, status: 'PAUSED' } }) }; }
   async previewWrite(op: WriteOperation, guard: WriteGuard): Promise<WritePreview> {

@@ -4,7 +4,7 @@ import {
   type MediaResolver,
   resolveDateRange,
   type Account,
-  type AdProvider,
+  type AdProvider, type CustomerListTarget,
   type MetricName,
   type NormalizedQuery,
   type ProviderCapabilities,
@@ -20,6 +20,7 @@ import { TikTokClient } from './client.js';
 import { budgetLabel, TikTokCreativeService } from './creatives.js';
 import { TikTokAudienceService } from './audiences.js';
 import { TikTokCustomAudiences } from './custom-audiences.js';
+import { tiktokCustomerLists } from './customer-lists.js';
 import { TikTokAudienceSources } from './audience-sources.js';
 import { TikTokAudienceAuthoring } from './audience-authoring.js';
 import { TikTokMeasurementService } from './measurement.js';
@@ -69,6 +70,7 @@ export class TikTokAdsProvider implements AdProvider {
   readonly creatives: TikTokCreativeService;
   readonly audiences: TikTokAudienceService;
   readonly customAudiences: TikTokCustomAudiences;
+  readonly customerLists: (accountId: string) => CustomerListTarget;
   readonly audienceSources: TikTokAudienceSources;
   readonly audienceAuthoring: TikTokAudienceAuthoring;
   readonly audienceSharing: TikTokAudienceSharing;
@@ -89,6 +91,7 @@ export class TikTokAdsProvider implements AdProvider {
     this.creatives = new TikTokCreativeService(client, media);
     this.audiences = new TikTokAudienceService(client);
     this.customAudiences = new TikTokCustomAudiences(client, media);
+    this.customerLists = tiktokCustomerLists(client, this.customAudiences);
     this.audienceSources = new TikTokAudienceSources(client, account => authorizeAccounts([account]));
     this.audienceAuthoring = new TikTokAudienceAuthoring(client, this.customAudiences, this.audienceSources);
     this.audienceSharing = new TikTokAudienceSharing(client, this.customAudiences, authorizeAccounts);

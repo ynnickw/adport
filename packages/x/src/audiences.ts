@@ -72,6 +72,23 @@ export class XAudienceService {
     const value = { ...response.data, configuration_hash: snapshot(input.account_id, response.data) };
     return { audience: value, records: [this.record(value)] };
   }
+  /** An audience this account owns and may change. */
+  async writable(account: string, resource: string): Promise<Audience> {
+    const { audience: current } = await this.get({ account_id: account, custom_audience_id: resource });
+    this.owned(current, account);
+    return current;
+  }
+  async createCustomerList(account: string, name: string): Promise<string> {
+    await this.entities.getAccount(account);
+    return (await this.entities.client.request('POST', this.base(account), z.object({ data: z.looseObject({ id }) }), { name })).data.id;
+  }
+  /** Returns how many people X confirmed. */
+  async changeUsers(account: string, resource: string, operation: 'Update' | 'Delete', users: Row[]): Promise<number> {
+    return (await this.submit(account, resource, [{ operation_type: operation, params: { users } }])).data.success_count;
+  }
+  private submit(account: string, resource: string, operations: unknown[]) {
+    return this.entities.client.request('POST', `${this.base(account)}/${id.parse(resource)}/users`, z.object({ data: z.object({ success_count: z.number().int().nonnegative().safe(), total_count: z.number().int().nonnegative().safe() }) }), {}, operations);
+  }
   async permissions(raw: z.input<typeof audiencePermissions>) {
     const { account_id, custom_audience_id, granted_account_ids, custom_audience_permission_ids, ...input } = audiencePermissions.parse(raw);
     await this.get({ account_id, custom_audience_id });
@@ -155,7 +172,7 @@ export class XAudienceService {
       return { summary: `Submit member changes for X audience "${current.name}"`, changes: [...changes, `SHA256 ${batchHash}`], notes: uploadNotes, coercions: [], budgetDeltas: [],
         review: { provider: 'x', accountId: account, kind: op.kind, title: 'Submit audience members', subject: current.name, fields: [...input.operations.map((value, index) => ({ label: value.operation_type, after: descriptions[index]! })), { label: 'Batch SHA256', after: batchHash }], notices: uploadNotes }, execute: async () => {
         try {
-          const receipt = await this.entities.client.request('POST', `${path}/users`, z.object({ data: z.object({ success_count: z.number().int().nonnegative().safe(), total_count: z.number().int().nonnegative().safe() }) }), {}, input.operations);
+          const receipt = await this.submit(account, current.id, input.operations);
           if (receipt.data.success_count !== count || receipt.data.total_count !== count) throw new Error('Counts differ');
           return { applied: true, resourceIds: [current.id], details: { outcome: 'ACCEPTED_FOR_PROCESSING', accepted_records: count, batch_sha256: batchHash, readiness_confirmed: false }, warnings: ['Native audience processing and targeting readiness remain unconfirmed.'] };
         } catch (error) {
