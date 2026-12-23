@@ -25,7 +25,7 @@ describe('optional policy settings', () => {
     draft.budgetChangeEnabled = false;
     draft.dailyBudgetEnabled = false;
     const input = policySettingsInput(draft);
-    expect(input.policy).toEqual({ ...DEFAULT_POLICY, require_dashboard_approval: false, max_budget_delta_pct: null, max_daily_budget_micros: null, protected_accounts: ['absent', 'google-1'] });
+    expect(input.policy).toEqual({ ...DEFAULT_POLICY, require_dashboard_approval: false, dashboard_approvers: 'members', max_budget_delta_pct: null, max_daily_budget_micros: null, protected_accounts: ['absent', 'google-1'] });
     expect(policySchema.safeParse(input.policy).success).toBe(true);
     draft.budgetChangeEnabled = true;
     draft.dailyBudgetEnabled = true;
@@ -61,6 +61,21 @@ describe('optional policy settings', () => {
     expect(html).not.toContain('Discard</button>');
     expect(html).not.toContain('Save policy');
     expect(html).not.toContain('name="require_validation"');
+  });
+
+  it('keeps the choice of approvers only while approval in Adport is on', () => {
+    const draft = createPolicySettingsDraft({ ...DEFAULT_POLICY, dashboard_approvers: 'admins' }, 30, []);
+    expect(draft).toMatchObject({ dashboardApproval: true, approvers: 'admins' });
+    expect(policySettingsInput(draft).policy).toMatchObject({ require_dashboard_approval: true, dashboard_approvers: 'admins' });
+    draft.dashboardApproval = false;
+    expect(policySettingsInput(draft).policy).toMatchObject({ require_dashboard_approval: false, dashboard_approvers: 'members' });
+  });
+
+  it('asks who approves once approval in Adport is on', () => {
+    render(<PolicyForm organizationId="project" canAdminister policy={DEFAULT_POLICY} dataRetentionDays={30} planName="Growth" maxRetentionDays={90} writeAccess accounts={accounts} />);
+    expect(screen.queryByLabelText('Who can approve ad changes')).toBeNull();
+    fireEvent.click(screen.getByRole('switch', { name: 'Require approval in Adport' }));
+    expect(screen.getByRole('combobox', { name: 'Who can approve ad changes: Members, admins and owners' })).toBeTruthy();
   });
 
   it('reviews account choices locally and applies them only when the policy is saved', async () => {

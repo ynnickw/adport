@@ -112,6 +112,29 @@ describeDatabase('atomic project approval consumption', () => {
     }
   });
 
+  it('lets only owners and admins use an approval when the project says so', async () => {
+    const policy = { ...DEFAULT_POLICY, require_dashboard_approval: true, dashboard_approvers: 'admins' as const };
+    const provider = new MockProvider(), audit = new PostgresAuditStore(principal());
+    const apply = vi.spyOn(provider, 'applyWrite');
+    try {
+      await updateOrganizationSettings(principal(), policy, 7);
+      // A page from before this setting saves a policy without it.
+      await updateOrganizationSettings(principal(), { ...DEFAULT_POLICY, require_dashboard_approval: true }, 7);
+      expect((await getOrganizationPolicy(projects[0]!)).dashboard_approvers).toBe('admins');
+      const { pendingOperationId } = await new PolicyEngine(policy, store(), audit).validate(provider, op);
+      // The member's runtime may still hold the policy from before the change.
+      const as = (role: 'member' | 'admin', current: typeof DEFAULT_POLICY) =>
+        new PolicyEngine(current, new PostgresPendingStore({ ...principal(), role }, pendingOperationId), audit, { dashboardOperationId: pendingOperationId }).apply(provider, op, pendingOperationId);
+      await expect(as('member', { ...DEFAULT_POLICY, require_dashboard_approval: true })).rejects.toMatchObject({ code: 'POLICY_VIOLATION' });
+      expect(apply).not.toHaveBeenCalled();
+      expect(await store().get(pendingOperationId)).toBeDefined();
+      await as('admin', policy);
+      expect(apply).toHaveBeenCalledOnce();
+    } finally {
+      await updateOrganizationSettings(principal(), { ...DEFAULT_POLICY, require_dashboard_approval: false, dashboard_approvers: 'members' }, 7);
+    }
+  });
+
   it('checks expiry after waiting for an existing row lock', async () => {
     const value = pending(new Date(Date.now() + 1000).toISOString()); await store().put(value);
     let release!: () => void, locked!: () => void;

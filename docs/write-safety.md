@@ -39,6 +39,8 @@ Two calls at the same time with the same approval lead to one attempt at most.
 | Setting | What it does |
 | --- | --- |
 | `require_validation` | Always `true`. The preview cannot be turned off |
+| `require_dashboard_approval` | Adport Cloud only. A signed-in person applies ad changes in the dashboard. Assistants and API keys cannot |
+| `dashboard_approvers` | Adport Cloud only. `members` (default) or `admins`. With `admins`, ad changes always need dashboard approval, and only a project owner or admin can give it |
 | `protected_accounts` | Rejects every change to these accounts |
 | `paused_creation` | Creates new campaigns paused, where supported, and says so in the preview |
 | `max_budget_delta_pct` | Limits how far a known budget can change, in percent |

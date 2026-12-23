@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { parseCampaignRange } from '@/app/dashboard/reports/range';
 import { FindingsTable } from '@/app/dashboard/findings/findings-table';
 import { AccountAccessManager } from '@/app/dashboard/accounts/account-access-manager';
+import { DEFAULT_POLICY } from '@adport/core';
 import { ApprovalQueue } from '@/app/dashboard/approvals/approval-queue';
 import { ToastProvider } from '@/components/ui/toast';
 import { PendingAccountSelections } from '@/components/connections/pending-account-selections';
@@ -86,7 +87,7 @@ it('keeps active approvals in expiry order and leaves assistant-only previews re
       preview: { summary: id, changes: [], coercions: [], budgetDeltas: [], serverValidated: false },
       createdBy: null, createdAt: new Date(now), expiresAt: new Date(now + delay), consumedAt: null };
   }
-  render(<ApprovalQueue projectId="project" dashboardRequired={false} canApprove={false}
+  render(<ApprovalQueue projectId="project" policy={DEFAULT_POLICY} canApprove={false}
     pending={[operation('Later', 50_000), operation('Expired', -10), operation('Soon', 30_000)]} />);
   expect(screen.queryByRole('heading', { name: 'Expired' })).toBeNull();
   expect(within(screen.getAllByRole('article')[0]!).getByRole('heading', { name: 'Soon' })).toBeTruthy();
@@ -102,12 +103,21 @@ it('offers dashboard approval only to editors for a current proposal', async () 
     preview: { summary: 'Add campaign negative keywords', changes: ['Add [synthetic term] to campaign 42'], coercions: [], budgetDeltas: [], serverValidated: true },
     createdBy: null, createdAt: new Date(), expiresAt: new Date(Date.now() + 60_000), consumedAt: null, dashboardApproval: 'ready',
   };
-  const { rerender } = render(<ApprovalQueue projectId="project" dashboardRequired canApprove={false} pending={[operation]} />);
+  const { rerender } = render(<ApprovalQueue projectId="project" policy={{ ...DEFAULT_POLICY, require_dashboard_approval: true }} canApprove={false} pending={[operation]} />);
   expect(screen.queryByRole('button', { name: 'Hold to apply' })).toBeNull();
-  rerender(<ToastProvider><ApprovalQueue projectId="project" dashboardRequired canApprove
+  rerender(<ToastProvider><ApprovalQueue projectId="project" policy={{ ...DEFAULT_POLICY, require_dashboard_approval: true }} canApprove
     pending={[{ ...operation, id: 'stale', dashboardApproval: 'stale' }, operation]} /></ToastProvider>);
   expect(screen.getByText('Request a fresh preview to apply this change.')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Hold to apply' }), { detail: 0 });
   expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/approvals/pending?projectId=project', { method: 'POST' });
   expect(await screen.findByText('Change applied.')).toBeTruthy();
+  cleanup();
+
+  const adminsOnly = { ...DEFAULT_POLICY, require_dashboard_approval: true, dashboard_approvers: 'admins' as const };
+  const queue = (role: 'member' | 'admin') => <ToastProvider><ApprovalQueue projectId="project" policy={adminsOnly} canApprove role={role} pending={[operation]} /></ToastProvider>;
+  const second = render(queue('member'));
+  expect(screen.getByText('A project owner or admin can approve these changes.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Hold to apply' })).toBeNull();
+  second.rerender(queue('admin'));
+  expect(screen.getByRole('button', { name: 'Hold to apply' })).toBeTruthy();
 });

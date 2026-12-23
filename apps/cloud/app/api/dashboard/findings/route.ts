@@ -4,6 +4,7 @@ import type { WritePreview } from '@adport/core';
 import { sessionPrincipal } from '@/lib/auth/principal';
 import { createTenantRuntime } from '@/lib/runtime/runtime';
 import { enforceRateLimit, PostgresFindingsStore } from '@/lib/repository';
+import { ADMIN_APPROVAL_NOTE, mayApprove } from '@/lib/brief/access';
 import { env } from '@/lib/env';
 import { noStoreJson } from '@/lib/http';
 
@@ -41,12 +42,14 @@ export async function POST(request: Request) {
     // Only the exact provider-declared pause is supported. Never take a tool or payload from the browser.
     const pause = runtime.ctx.providers.get(current.provider).standardActions?.().pauseCampaign?.(current.accountId, current.entity.id);
     if (!pause || current.entity.level !== 'campaign' || !isDeepStrictEqual(pause, current.proposedAction)) return fail('Run a new audit before previewing this change.', 409);
+    const approvable = mayApprove(runtime.ctx.engine.policy, pause.tool, principal.role);
+    if (input.action === 'apply' && !approvable) return fail(ADMIN_APPROVAL_NOTE, 403);
     const { result } = await runtime.registry.call('recommendation_apply', {
       finding_id: current.id, ...(input.action === 'apply' ? { pending_operation_id: input.pending } : {}),
     }, runtime.ctx) as { result: { status: string; applied: boolean; pending_operation_id: string; expires_at: string; preview: WritePreview; result?: { warnings?: string[] } } };
     if (input.action === 'preview' && result.status === 'pending_validation') {
       const { summary, changes, coercions, notes, serverValidated } = result.preview;
-      return noStoreJson({ preview: { summary, changes, coercions, notes, serverValidated, pending: result.pending_operation_id, expires: result.expires_at } });
+      return noStoreJson({ preview: { summary, changes, coercions, notes, serverValidated, approvable, pending: result.pending_operation_id, expires: result.expires_at } });
     }
     if (!result.applied) return fail('Check History before retrying.', 409);
     return noStoreJson({ status: result.result?.warnings?.length ? 'applied_with_warnings' : 'applied' });

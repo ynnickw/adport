@@ -27,8 +27,7 @@ async function ApprovalsPage({ searchParams }: { searchParams: Promise<{ project
     </main>;
   }
   const policy = await getOrganizationPolicy(projectId);
-  const dashboardRequired = policy.require_dashboard_approval === true;
   const pending = await listPendingOperations(projectId, 50, { policy });
   const principal = pending.some(operation => operation.dashboardApproval) ? await applyPlanToPrincipal({ ...tenant, scopes: ['tools:write'] }) : undefined;
-  return <ApprovalQueue pending={pending} projectId={projectId} dashboardRequired={dashboardRequired} role={tenant.role} canApprove={principal?.scopes.includes('tools:write') === true} />;
+  return <ApprovalQueue pending={pending} projectId={projectId} policy={policy} role={tenant.role} canApprove={principal?.scopes.includes('tools:write') === true} />;
 }

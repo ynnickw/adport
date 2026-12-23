@@ -8,7 +8,7 @@ import { AdportError } from '../src/errors.js';
 import { AuditLog } from '../src/policy/audit.js';
 import { PolicyEngine, hashOperation } from '../src/policy/engine.js';
 import { PendingStore, replacesPreview } from '../src/policy/pending.js';
-import { policySchema } from '../src/policy/policy.js';
+import { approvesInDashboard, policySchema, requiresDashboardApproval } from '../src/policy/policy.js';
 import type { WriteOperation } from '../src/provider.js';
 import { MockProvider } from './fixtures/mock-provider.js';
 
@@ -434,5 +434,31 @@ describe('hashOperation', () => {
       payload: { y: { a: 3, b: 2 }, x: 1 },
     });
     expect(a).toBe(b);
+  });
+});
+
+describe('who approves ad changes', () => {
+  it('requires dashboard approval whenever only admins may approve', () => {
+    const op = budgetOp('c1', 12_000_000);
+    expect(requiresDashboardApproval(policySchema.parse({}), op)).toBe(false);
+    expect(requiresDashboardApproval(policySchema.parse({ dashboard_approvers: 'members' }), op)).toBe(false);
+    for (const input of [{ require_dashboard_approval: true }, { dashboard_approvers: 'admins' }, { require_dashboard_approval: false, dashboard_approvers: 'admins' }]) {
+      const policy = policySchema.parse(input);
+      expect(approvesInDashboard(policy)).toBe(true);
+      expect(requiresDashboardApproval(policy, op)).toBe(true);
+      expect(requiresDashboardApproval(policy, { provider: 'media', tool: 'media_rename' })).toBe(false);
+    }
+    expect(policySchema.safeParse({ dashboard_approvers: 'viewers' }).success).toBe(false);
+  });
+
+  it('refuses an assistant confirmation and keeps the preview valid when only the approvers change', async () => {
+    const op = budgetOp('c1', 12_000_000);
+    const hash = (policy: object) => hashOperation(op, policySchema.parse(policy));
+    expect(hash({ require_dashboard_approval: true, dashboard_approvers: 'admins' })).toBe(hash({ require_dashboard_approval: true, dashboard_approvers: 'members' }));
+    expect(hash({ dashboard_approvers: 'admins' })).not.toBe(hash({}));
+    const strict = makeEngine({ dashboard_approvers: 'admins' });
+    const { pendingOperationId } = await strict.validate(provider, op);
+    await expect(strict.apply(provider, op, pendingOperationId)).rejects.toMatchObject({ code: 'POLICY_VIOLATION' });
+    expect(await pending.get(pendingOperationId)).toBeDefined();
   });
 });

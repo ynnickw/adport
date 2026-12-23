@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import type { Policy } from '@adport/core';
 import { Button, Checkbox, Input, Switch } from '@/components/ui/controls';
 import { Dialog } from '@/components/ui/dialog';
+import { Select } from '@/components/ui/select';
 import { SearchField } from '@/components/ui/list-controls';
 import { PlanLimitModal } from '@/components/billing/plan-limit-modal';
 import { Field, Provider } from '@/components/ui/ui';
@@ -130,9 +131,13 @@ export function PolicyForm({ organizationId, canAdminister, policy, dataRetentio
       <PlanLimitModal limit={planLimit} onClose={() => setPlanLimit(undefined)} />
       <fieldset className="form">
         <section className="policy-section">
-          <div className="policy-section-copy"><h3>Approvals</h3><p>Assistants preview ad changes. A signed-in project member with write access applies them from Approvals.</p></div>
+          <div className="policy-section-copy"><h3>Approvals</h3><p>Assistants preview ad changes. Turn on approval in Adport to choose who can apply them.</p></div>
           <div className="policy-controls">
             <div className="policy-setting-row"><label htmlFor="dashboard-approval">Require approval in Adport</label><Switch id="dashboard-approval" disabled={disabled} checked={draft.dashboardApproval} onClick={() => update('dashboardApproval', !draft.dashboardApproval)} /></div>
+            {draft.dashboardApproval ? <Field label="Who can approve ad changes" htmlFor="dashboard-approvers" help="Viewers can never approve. Monthly budgets and rules always need an owner or admin.">
+              <Select id="dashboard-approvers" aria-label="Who can approve ad changes" disabled={disabled} value={draft.approvers} onValueChange={value => update('approvers', value as PolicySettingsDraft['approvers'])}
+                options={[{ value: 'members', label: 'Members, admins and owners' }, { value: 'admins', label: 'Only admins and owners' }]} />
+            </Field> : <p className="field-hint">People approve in their assistant. Everyone except viewers can apply changes.</p>}
           </div>
         </section>
         <section className="policy-section">

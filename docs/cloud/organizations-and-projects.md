@@ -22,6 +22,7 @@ A new project does not add another paid allowance.
 | Viewer | Only assigned ones | Nothing. Read-only and free |
 
 - **In a project,** everyone sees the same accounts, reports, approvals and history. The role decides what they can do.
+- **Members can approve ad changes,** unless the project limits this to [owners and admins](../approving-changes.md#approve-in-adport-instead).
 - **Project admins** manage the team and settings of their project.
 - **Roles from the organization** are shown in the project team and changed under Organization settings.
 - **The last owner** cannot be removed or demoted.

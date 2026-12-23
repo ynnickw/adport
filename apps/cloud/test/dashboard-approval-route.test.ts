@@ -75,3 +75,31 @@ it('applies only the stored operation through the dashboard and attributes the w
     apply.mockRestore();
   }
 });
+
+it('lets only owners and admins approve when the project says so, without using up the approval', async () => {
+  const adminsOnly = { ...policy, dashboard_approvers: 'admins' as const };
+  const approvals = new Map<string, PendingOperation>();
+  const consume = vi.fn(async (id: string, hash: string) => approvals.get(id)?.opHash === hash && approvals.delete(id));
+  const store: PendingOperationStore = {
+    async put(operation) { approvals.set(operation.id, operation); },
+    async get(id) { return approvals.get(id); },
+    async sweep() {},
+    async delete(id) { approvals.delete(id); },
+    consume,
+  };
+  mocks.get.mockImplementation((id: string) => store.get(id));
+  const audit = { append: vi.fn() };
+  const agent = await createMockContext({ engine: new PolicyEngine(adminsOnly, store, audit) });
+  mocks.runtime.mockImplementation(async (_principal: TenantPrincipal, { dashboardOperationId }: { dashboardOperationId: string }) =>
+    createMockContext({ engine: new PolicyEngine(adminsOnly, store, audit, { dashboardOperationId }) }));
+  const { pending_operation_id: id } = await agent.registry.call(tool, args, agent.ctx) as { pending_operation_id: string };
+
+  const refused = await request(id);
+  expect(refused.status).toBe(403);
+  expect(JSON.stringify(await refused.json())).toContain('A project owner or admin can approve this change.');
+  expect(consume).not.toHaveBeenCalled();
+
+  mocks.session.mockResolvedValueOnce({ ...user, role: 'admin' });
+  expect((await request(id)).status).toBe(200);
+  expect(consume).toHaveBeenCalledOnce();
+});
