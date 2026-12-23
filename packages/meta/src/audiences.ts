@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { AdportError, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation, type WritePreview } from '@adport/core';
 import { z } from 'zod';
 import { MetaGraphClient, normalizeAccountId } from './client.js';
+import { EXISTING_AD_SETS } from './plan.js';
 import type { MetaAdsProvider } from './provider.js';
 
 type Row = Record<string, unknown>;
@@ -85,7 +86,7 @@ export class MetaAudienceService {
   async usage(accountId: string, audienceId: string) {
     const account = normalizeAccountId(accountId), current = await this.get(account, audienceId);
     const [adsets, saved, audiences, sharing] = await Promise.all([
-      this.inventory(`act_${account}/adsets`, { fields: 'id,account_id,name,status,effective_status,targeting', effective_status: JSON.stringify(['ACTIVE', 'ARCHIVED', 'CAMPAIGN_PAUSED', 'DELETED', 'IN_PROCESS', 'PAUSED', 'WITH_ISSUES']) }),
+      this.inventory(`act_${account}/adsets`, { fields: 'id,account_id,name,status,effective_status,targeting', effective_status: EXISTING_AD_SETS }),
       this.inventory(`act_${account}/savedaudiences`, { fields: 'id,account{id,account_id},name,targeting' }),
       this.inventory(`act_${account}/customaudiences`, { fields: 'id,account_id,name,subtype,seed_audience,lookalike_spec,rule,rule_v2' }),
       this.inventory(`${audienceId}/adaccounts`, { fields: 'id,account_id' }),

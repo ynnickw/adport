@@ -16,6 +16,9 @@ export interface WritePlan extends Omit<WritePreview, 'serverValidated'> {
   resultWarnings?: () => string[];
 }
 
+/** Every ad set that still exists. Meta refuses the whole request when DELETED is asked for too (code 100/1815001, live on 2026-12-23). */
+export const EXISTING_AD_SETS = JSON.stringify(['ACTIVE', 'ARCHIVED', 'CAMPAIGN_PAUSED', 'IN_PROCESS', 'PAUSED', 'WITH_ISSUES']);
+
 export const PAUSED_BY_POLICY = 'status coerced to PAUSED by policy (paused_creation)';
 
 export async function inParallel<T>(items: readonly T[], run: (item: T) => Promise<void>, parallel = 3): Promise<void> {

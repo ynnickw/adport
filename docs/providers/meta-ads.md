@@ -59,6 +59,8 @@ Preview pausing the Meta campaign I name. Do not apply it yet.
 | [Media](../creative-media.md) | Images and videos | Image and video uploads |
 | [Audiences](meta-audiences.md) | Custom and lookalike audiences, where they are used | Customer list, website and lookalike audiences |
 | [Custom conversions](meta-conversions.md) | Definitions, statistics, pixels, where they are used | Create, edit, delete |
+| [A/B tests](meta-ab-tests.md) | Tests, versions, results | Start, change, cancel |
+| [Change history](meta-change-history.md) | Who changed what and when, also outside Adport | Not needed |
 | [App campaigns](meta-app-campaigns.md) | Your apps and store links | App campaigns and ad sets, SKAdNetwork |
 | Facebook Pages | Your Pages and recent posts | Not available |
 

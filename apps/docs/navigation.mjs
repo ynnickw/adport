@@ -20,6 +20,8 @@ const adPlatforms = [
     provider('meta-ad-creation', 'Ads and previews', 'Create many Meta ads with one approval, let Meta pick the best mix, and see how an ad looks in the feed, in stories and in reels.'),
     provider('meta-audiences', 'Audiences', 'Create Meta custom and lookalike audiences and see where they are used.'),
     provider('meta-conversions', 'Custom conversions', 'Create and maintain Meta custom conversions and inspect their sources.'),
+    provider('meta-ab-tests', 'A/B tests', 'Compare Meta campaigns, ad sets or ads in a test that shows each person only one version.'),
+    provider('meta-change-history', 'Change history', 'See who changed what in a Meta ad account and when, including changes made outside Adport.'),
     provider('meta-app-campaigns', 'App campaigns', 'Set up Meta app promotion campaigns, including SKAdNetwork attribution.'),
   ] },
   { title: 'Microsoft Ads', logo: 'microsoft', pages: [

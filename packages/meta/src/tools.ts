@@ -8,7 +8,9 @@ import { apiReadOutput, campaignOutput, campaignsOutput, insightsOutput, pageEng
 import { createAdSetInput } from './ad-sets.js';
 import { appPromotedObject, advertisableApplicationsOutput } from './app-schemas.js';
 import { metaManagementTools } from './manage.js';
+import { metaAbTestTools } from './ab-tests.js';
 import { metaAdTools } from './ads.js';
+import { metaHistoryTools } from './history.js';
 
 const statusSchema = z.enum(['ACTIVE', 'PAUSED']);
 
@@ -36,6 +38,8 @@ export function metaTools(provider: MetaAdsProvider): AnyToolDefinition[] {
   return [
     ...metaCreativeTools(provider),
     ...metaAdTools(provider),
+    ...metaHistoryTools(provider),
+    ...metaAbTestTools(provider),
     ...metaAudienceTools(provider),
     ...metaConversionTools(provider),
     ...metaManagementTools(),

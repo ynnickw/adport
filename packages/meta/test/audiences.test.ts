@@ -107,7 +107,7 @@ describe('Meta audience workflows', () => {
     const result = await provider.audiences.usage(account, audienceId);
     expect(result).toMatchObject({ scan_complete: true, shared_accounts: ['5555'], references: [{ kind: 'ad_set', id: '801' }, { kind: 'audience', id: '803' }, { kind: 'saved_audience', id: '802' }] });
     expect(metaTools(provider).find(tool => tool.name === 'meta_custom_audience_usage')!.output!.safeParse(result).success).toBe(true);
-    expect(JSON.parse(calls.find(call => call.url.pathname.endsWith('/adsets'))!.url.searchParams.get('effective_status')!)).toEqual(expect.arrayContaining(['PAUSED', 'ARCHIVED', 'DELETED', 'CAMPAIGN_PAUSED']));
+    expect(JSON.parse(calls.find(call => call.url.pathname.endsWith('/adsets'))!.url.searchParams.get('effective_status')!)).toEqual(['ACTIVE', 'ARCHIVED', 'CAMPAIGN_PAUSED', 'IN_PROCESS', 'PAUSED', 'WITH_ISSUES']);
     await expect(provider.previewWrite(operation('meta_delete_custom_audience', { audience_id: audienceId, expected_context_hash: result.context_hash }, 'remove'), guard)).rejects.toThrow('references, sharing');
     expect(calls.every(call => call.init.method === 'GET')).toBe(true);
   });
