@@ -210,15 +210,7 @@ describeDatabase('all-project MCP authorization and HTTP routing', () => {
     expect((await authenticateMcpOAuthAccessToken(readOnly.accessToken))?.oauthOrganizationGrantId).not.toBe(scope.oauthOrganizationGrantId);
     expect(await loadToolSelection(scope)).toEqual(target.selection);
     expect((await call(grant.accessToken, 'projects_list')).projects.map((project: { id: string }) => project.id)).toContain(separate);
-    vi.stubEnv('GA4_OAUTH_ENABLED', 'false');
-    vi.stubEnv('ANALYTICS_TEST_ORGANIZATION_IDS', separate);
-    resetEnvForTests();
-    try {
-      expect((await rpc(grant.accessToken, 'tools/list')).tools.map((tool: { name: string }) => tool.name)).toContain('analytics_acquisition_report');
-    } finally {
-      vi.stubEnv('ANALYTICS_TEST_ORGANIZATION_IDS', undefined);
-      resetEnvForTests();
-    }
+    expect((await rpc(grant.accessToken, 'tools/list')).tools.map((tool: { name: string }) => tool.name)).toContain('analytics_acquisition_report');
     expect(await call(grant.accessToken, 'accounts_list', { project_id: second, provider: 'google' }))
       .toMatchObject({ accounts: [{ id: '1234567890' }] });
     expect((await getAssistantConnectionStatus({ userId: owner, organizationId: separate, scopes: [] })).verified).toBe(true);
