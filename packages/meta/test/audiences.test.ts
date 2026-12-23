@@ -11,10 +11,14 @@ const account = '1234', audienceId = '701', guard = { forcePausedCreation: true 
 const audience = { id: audienceId, account_id: account, name: 'Customers', description: 'Original', subtype: 'CUSTOM', customer_file_source: 'USER_PROVIDED_ONLY', permission_for_actions: { can_edit: true, subtype_supports_lookalike: true }, lookalike_audience_ids: [] };
 const body = (init: RequestInit) => Object.fromEntries(new URLSearchParams(String(init.body)));
 const operation = (tool: string, payload: Record<string, unknown>, kind: WriteOperation['kind'] = 'update'): WriteOperation => ({ tool, provider: 'meta', accountId: account, kind, payload });
+/** Addresses that answered on the live API on 2026-12-23. Like Meta, the simulation refuses any other. */
+const EDGES = new Set(['adaccounts', 'adsets', 'adspixels', 'customaudiences', 'saved_audiences']);
 function setup(respond?: (url: URL, init: RequestInit) => unknown) {
   const calls: Array<{ url: URL; init: RequestInit }> = [];
   const fetcher = vi.fn(async (input: string | URL | Request, init: RequestInit = {}) => {
     const url = new URL(String(input)); calls.push({ url, init });
+    const edge = url.pathname.split('/')[3];
+    if (edge && !EDGES.has(edge)) return Response.json({ error: { message: `Unknown path components: /${edge}`, type: 'OAuthException', code: 2500 } }, { status: 400 });
     const result = respond?.(url, init);
     return result instanceof Response ? result : Response.json(result ?? (url.pathname === `/v25.0/${audienceId}` ? audience : { data: [] }));
   });
@@ -100,7 +104,7 @@ describe('Meta audience workflows', () => {
   it('discovers targeting exclusions, saved audiences, derived sources and shared accounts on fixed owned edges', async () => {
     const { provider, calls } = setup(url => {
       if (url.pathname.endsWith('/adsets')) return { data: [{ id: '801', account_id: account, name: 'Paused exclusion', status: 'PAUSED', effective_status: 'CAMPAIGN_PAUSED', targeting: { flexible_spec: [{ excluded_custom_audiences: [{ id: audienceId }] }] } }] };
-      if (url.pathname.endsWith('/savedaudiences')) return { data: [{ id: '802', account: { id: 'act_1234' }, name: 'Saved', targeting: { custom_audiences: [{ id: audienceId }] } }] };
+      if (url.pathname.endsWith('/saved_audiences')) return { data: [{ id: '802', account: { id: 'act_1234' }, name: 'Saved', targeting: { custom_audiences: [{ id: audienceId }] } }] };
       if (url.pathname.endsWith('/customaudiences')) return { data: [{ id: '803', account_id: account, subtype: 'LOOKALIKE', lookalike_spec: { origin: [{ id: audienceId }] } }] };
       if (url.pathname.endsWith('/adaccounts')) return { data: [{ id: 'act_1234', account_id: account }, { id: 'act_5555', account_id: '5555' }] };
     });

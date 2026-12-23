@@ -94,7 +94,7 @@ No platform says in advance how many people it will match. Previews are made by 
 These steps were tested in live accounts with made-up people:
 
 - **Microsoft:** creating, filling, replacing and deleting a list.
-- **Meta:** creating a list, adding and removing people.
+- **Meta:** creating a list, adding and removing people, replacing and deleting it.
 
 The other platforms follow their documentation and are covered by simulated answers. Reddit's own page does not describe how to prepare emails. Adport follows the guides of its partners [Tealium](https://docs.tealium.com/server-side-connectors/reddit-custom-audiences-connector/) and [Fivetran](https://fivetran.com/docs/activations/destinations/available-destinations/reddit) for this.
 

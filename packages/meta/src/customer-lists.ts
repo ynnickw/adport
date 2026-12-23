@@ -17,7 +17,7 @@ const SCHEMA: Record<Exclude<ListKey, 'x_handle'>, string> = { email: 'EMAIL', p
 
 /**
  * Requests follow Meta's customer file guide and Business SDK v27.0.2, checked on 2026-12-23. Meta has no dry run for them.
- * Creating a list, adding and removing people were tested live on the same day. Tests simulate the answers.
+ * Creating, adding, removing, replacing and deleting were tested live on the same day. Tests simulate the answers.
  */
 export function metaCustomerLists(client: MetaGraphClient, read: (account: string, id: string) => Promise<{ audience: Row }>): (accountId: string) => CustomerListTarget {
   return accountId => {
