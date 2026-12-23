@@ -203,6 +203,19 @@ describe('Apple campaign setup capabilities', () => {
     expect(await tool.handler(input as never, {} as never)).toMatchObject({ result, pagination: { totalCount: 101 } });
     expect(JSON.parse(String(calls.at(-1)!.init.body)).pagination.offset).toBe(100);
   });
+  // POST /v1/negative-keywords/query: adGroupId IS_NULL has no value and needs a campaignId (docs, 2026-12-24).
+  it.each(['IS_NULL', 'IS_NOT_NULL'])('lists the exclusions of a campaign with adGroupId %s', async (operator) => {
+    const { impl, calls } = fakeFetch([tokenRoute, { match: (url) => url.endsWith('/negative-keywords/query'), reply: { result: [{ id: 3, campaignId: 2, text: 'free app' }] } }]);
+    const tool = appleTools(new AppleAdsProvider(new AppleAdsClient(CREDS, impl))).find((t) => t.name === 'apple_negative_keywords')!;
+    const input = tool.input.parse({ account_id: '1', filters: [{ field: 'campaignId', value: ['2'] }, { field: 'adGroupId', operator }] });
+    await tool.handler(input as never, {} as never);
+    expect(JSON.parse(String(calls.at(-1)!.init.body)).filters).toEqual([{ field: 'campaignId', operator: 'EQUALS', value: ['2'] }, { field: 'adGroupId', operator }]);
+  });
+  it('rejects filters whose value does not fit the operator', () => {
+    const tool = appleTools(new AppleAdsProvider(new AppleAdsClient(CREDS, fakeFetch([]).impl))).find((t) => t.name === 'apple_negative_keywords')!;
+    expect(tool.input.safeParse({ account_id: '1', filters: [{ field: 'adGroupId' }] }).success).toBe(false);
+    expect(tool.input.safeParse({ account_id: '1', filters: [{ field: 'adGroupId', operator: 'IS_NULL', value: ['2'] }] }).success).toBe(false);
+  });
 });
 
 describe('createClientSecret (ES256 JWT)', () => {
