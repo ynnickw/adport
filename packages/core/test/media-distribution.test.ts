@@ -31,6 +31,12 @@ describe('central media distribution planning', () => {
     const result = await runtime.registry.call('media_distribution_plan', { media_id: ID }, runtime.ctx) as { destinations: unknown[] };
     expect(result.destinations[0]).toMatchObject({ available: false }); expect(f.apply).not.toHaveBeenCalled();
   });
+  it('plans an image, but no video, for OpenAI Ads', async () => {
+    const definitions = [{ name: 'openai_upload_image', payload: z.object({ media_id: z.string().uuid(), expected_sha256: z.string() }) }], input = { media_id: ID, provider: 'openai', account_id: 'account-1' };
+    const [image, video] = await Promise.all(['image/webp', 'video/mp4'].map(async type => { const runtime = await fixture('openai', type, definitions).runtime; return runtime.registry.call('media_distribution_plan', input, runtime.ctx) as Promise<{ destinations: unknown[] }>; }));
+    expect(image!.destinations[0]).toMatchObject({ tool: 'openai_upload_image', ready: true, arguments: { account_id: 'account-1', media_id: ID, expected_sha256: SHA } });
+    expect(video!.destinations[0]).toMatchObject({ available: false });
+  });
   it('prepares then reuses a Spotify container through existing registered schemas', async () => {
     const f = fixture('spotify', 'audio/mpeg', [{ name: 'spotify_create_asset', payload: z.object({ name: z.string(), asset_type: z.enum(['AUDIO']) }) }, { name: 'spotify_upload_asset', payload: z.object({ asset_id: z.string(), media_id: z.string().uuid(), expected_sha256: z.string() }) }]), runtime = await f.runtime;
     const first = await runtime.registry.call('media_distribution_plan', { media_id: ID }, runtime.ctx) as { destinations: unknown[] };

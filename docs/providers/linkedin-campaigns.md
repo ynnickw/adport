@@ -16,6 +16,7 @@ Every campaign belongs to a campaign group. Choose an existing group, or create 
 | `linkedin_create_campaign` | Creates a paused campaign in a group. It creates no ads or lead forms |
 | `linkedin_create_campaign_group` | Creates a group as a draft |
 | `linkedin_update_campaign`, `linkedin_update_campaign_group` | Name, start and end. A date you leave out stays |
+| `campaign_rename` | Only the name of a campaign. Set `provider` to `linkedin` |
 | `linkedin_set_campaign_status`, `linkedin_set_campaign_group_status` | Status. A group's status affects every campaign in it |
 | `linkedin_set_budget` | An existing daily or total campaign budget |
 | `linkedin_set_campaign_group_budget` | An existing total budget of a group |

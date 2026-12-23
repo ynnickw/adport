@@ -1,4 +1,4 @@
-import { creativesOutput, defineTool, guardedWriteTool, type AnyToolDefinition } from '@adport/core';
+import { entityName, creativesOutput, defineTool, guardedWriteTool, type AnyToolDefinition } from '@adport/core';
 import { z } from 'zod';
 import type { GoogleAdsProvider } from './provider.js';
 import { googlePlanningTools } from './planning.js';
@@ -107,6 +107,22 @@ export function googleTools(provider: GoogleAdsProvider): AnyToolDefinition[] {
       kind: 'update',
       payload: z.object({ campaign_id: z.string().regex(/^\d+$/), start_time: campaignTime.optional(), end_time: campaignTime.nullable().optional() })
         .refine((value) => value.start_time !== undefined || value.end_time !== undefined, 'Provide start_time or end_time'),
+    }),
+    guardedWriteTool({
+      name: 'google_rename_campaign',
+      namespace: 'google',
+      description: 'Rename a campaign. Google requires a different name for every campaign that is not removed.',
+      provider: 'google',
+      kind: 'update',
+      payload: z.object({ campaign_id: z.string().regex(/^\d+$/), name: entityName(1000) }),
+    }),
+    guardedWriteTool({
+      name: 'google_rename_ad_group',
+      namespace: 'google',
+      description: 'Rename an ad group. Its name must differ from the other ad groups in the campaign.',
+      provider: 'google',
+      kind: 'update',
+      payload: z.object({ ad_group_id: z.string().regex(/^\d+$/), name: entityName(255) }),
     }),
     guardedWriteTool({
       name: 'google_set_campaign_status',

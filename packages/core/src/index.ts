@@ -78,6 +78,7 @@ export { writeOutput } from './tools/outputs.js';
 export { TOOL_PROVIDERS, ANALYTICS_PROVIDERS, TOOL_CATEGORIES, TOOL_CATEGORY_IDS, isAnalyticsProvider, classifyTool, toolInSelection, type ToolProvider, type ToolProfile, type ToolCategory, type ToolSelection, type ToolCatalogMetadata } from './tools/catalog.js';
 export { reviewWrite, type ReviewField, type WriteReview } from './tools/review.js';
 export { earlierEnds, scheduleChanges, type DeliveryDates } from './schedule.js';
+export { entityName, renameOnly, renamePreview } from './rename.js';
 export { planningViewSchema, type PlanningView } from './planning.js';
 export { builtinTools } from './tools/builtin.js';
 export { withProjectRouting, type AgentProject, type ProjectRouter } from './tools/projects.js';

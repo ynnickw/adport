@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { AdportError, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
+import { renamePreview, AdportError, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
 import type { XParams } from './client.js';
 import { XAdsEntities } from './entities.js';
-import { campaignSchema, createCampaignSchema, deleteCampaignSchema, setBudgetSchema, setStatusSchema, xId } from './schemas.js';
+import { campaignSchema, createCampaignSchema, deleteCampaignSchema, renameCampaignSchema, setBudgetSchema, setStatusSchema, xId } from './schemas.js';
 
 export interface XWritePlan extends Omit<WritePreview, 'serverValidated'> { execute: () => Promise<string[]> }
 
@@ -57,6 +57,18 @@ export async function planXWrite(entities: XAdsEntities, op: WriteOperation, gua
           if (data[key] !== expected[key]) throw new AdportError('PROVIDER_ERROR', 'x: updated campaign response does not match the approved plan; inspect the account before retrying');
         }
         return [data.id];
+      },
+    };
+  }
+  if (op.kind === 'update' && op.tool === 'x_rename_campaign') {
+    const { campaign_id: id, name } = renameCampaignSchema.parse(op.payload), current = await entities.getCampaign(accountId, id);
+    if (current.deleted) throw new AdportError('INVALID_INPUT', 'x: a deleted campaign cannot be renamed');
+    return {
+      ...renamePreview({ provider: 'x', platform: 'X', label: 'campaign', id, before: current.name, name }),
+      execute: async () => {
+        const { data } = await entities.client.request('PUT', `${base}/${id}`, z.object({ data: campaignSchema }), { name });
+        if (data.id !== id || data.name !== name || data.entity_status !== current.entity_status || data.deleted) throw new AdportError('PROVIDER_ERROR', 'x: renamed campaign response does not match the approved plan; inspect the account before retrying');
+        return [id];
       },
     };
   }

@@ -424,7 +424,7 @@ describe('Gravity module wiring', () => {
     expect(module?.provider.id).toBe('gravity');
     const names = module!.tools.map(tool => tool.name);
     expect(names).toEqual(['gravity_list_campaigns', 'gravity_ad_groups', 'gravity_ads', 'gravity_get_ad', 'gravity_pixels', 'gravity_conversion_stats', 'gravity_conversions', 'gravity_billing',
-      'gravity_create_campaign', 'gravity_set_campaign_status', 'gravity_set_campaign_schedule', 'gravity_set_ad_group_status', 'gravity_set_ad_status', 'gravity_set_budget', 'gravity_create_ad_group', 'gravity_create_ad', 'gravity_create_pixel']);
+      'gravity_create_campaign', 'gravity_set_campaign_status', 'gravity_rename_campaign', 'gravity_rename_ad_group', 'gravity_set_campaign_schedule', 'gravity_set_ad_group_status', 'gravity_set_ad_status', 'gravity_set_budget', 'gravity_create_ad_group', 'gravity_create_ad', 'gravity_create_pixel']);
     expect(module!.tools.filter(tool => tool.annotations.readOnly).map(tool => tool.name)).toEqual(names.slice(0, 8));
     for (const tool of module!.tools.filter(t => !t.annotations?.readOnly)) expect(tool.input.shape.pending_operation_id).toBeDefined();
     vi.stubEnv('GRAVITY_API_KEY', '');
@@ -464,5 +464,23 @@ describe('Gravity campaign dates', () => {
     await expect(provider.previewWrite(op({ end_time: null }), guard)).rejects.toThrow();
     await expect(provider.previewWrite(op({ end_time: '2025-04-01T00:00:00Z' }), guard)).rejects.toThrow('must end after it starts');
     expect(calls.every(call => call.init.method === 'GET')).toBe(true);
+  });
+});
+
+// PATCH campaigns/{id} and ad-groups/{id} with a partial body; Dashboard API reference read 2026-12-23.
+describe('Gravity names', () => {
+  const group = { id: 'ag-1', campaign_id: 'camp-456', name: 'Group', status: 'active' };
+  it.each([
+    ['gravity_rename_campaign', { campaign_id: 'camp-456', name: 'New' }, 'campaigns/camp-456', campaign, '~ campaign camp-456 name: Summer Sale → New'],
+    ['gravity_rename_ad_group', { ad_group_id: 'ag-1', name: 'New' }, 'ad-groups/ag-1', group, '~ ad group ag-1 name: Group → New'],
+  ])('%s previews and sends only the name', async (tool, payload, target, current, change) => {
+    const op = { provider: 'gravity', accountId: 'abc-123', tool, kind: 'update' as const, payload };
+    const routes = (updated: object): Route[] => [infoRoute, { path: target, reply: current }, { method: 'PATCH', path: target, reply: updated }];
+    const { provider, calls } = fixture(routes({ ...current, name: 'New' }));
+    expect((await provider.previewWrite(op, guard)).changes).toEqual([change]);
+    expect(calls.every(call => call.init.method === 'GET')).toBe(true);
+    expect(await provider.applyWrite(op, guard)).toEqual({ applied: true, resourceIds: [Object.values(payload)[0]] });
+    expect(body(calls.at(-1)!)).toEqual({ name: 'New' });
+    await expect(fixture(routes(current)).provider.applyWrite(op, guard)).rejects.toThrow('name receipt mismatch');
   });
 });

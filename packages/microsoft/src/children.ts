@@ -1,4 +1,4 @@
-import { AdportError, creativeStatusAction, scheduleChanges, type Creative, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, creativeStatusAction, renameOnly, scheduleChanges, type Creative, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
 import { formatPartialErrors, MicrosoftAdsClient, type RequestScope } from './client.js';
 
 type Row = Record<string, unknown>;
@@ -137,7 +137,8 @@ export class MicrosoftChildService {
       case 'microsoft_set_ad_group_status':
       case 'microsoft_update_ad_group': {
         const current = await this.group(parent), fields = op.tool === 'microsoft_set_ad_group_status' ? { Status: p.status } : { ...(p.name !== undefined ? { Name: p.name } : {}), ...(p.cpc_bid !== undefined ? { CpcBid: { Amount: p.cpc_bid } } : {}) };
-        return mutate('AdGroups', { CampaignId: p.campaign_id, AdGroups: [{ Id: p.ad_group_id, ...fields }] }, [`~ ad group ${p.ad_group_id}: ${JSON.stringify({ Name: current.Name, Status: current.Status, CpcBid: current.CpcBid })} → ${JSON.stringify(fields)}`], [String(p.ad_group_id)]);
+        return { ...mutate('AdGroups', { CampaignId: p.campaign_id, AdGroups: [{ Id: p.ad_group_id, ...fields }] }, [`~ ad group ${p.ad_group_id}: ${JSON.stringify({ Name: current.Name, Status: current.Status, CpcBid: current.CpcBid })} → ${JSON.stringify(fields)}`], [String(p.ad_group_id)]),
+          ...(op.tool === 'microsoft_update_ad_group' ? renameOnly({ name: p.name, cpc_bid: p.cpc_bid }, { provider: 'microsoft', platform: 'Microsoft', label: 'ad group', id: String(p.ad_group_id), before: String(current.Name ?? '') }) : {}) };
       }
       case 'microsoft_create_responsive_search_ad': {
         const group = await this.group(parent);

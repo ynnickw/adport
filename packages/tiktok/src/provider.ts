@@ -319,6 +319,8 @@ export class TikTokAdsProvider implements AdProvider {
       case 'tiktok_create_ads':
       case 'tiktok_set_ad_group_status':
       case 'tiktok_set_ad_status':
+      case 'tiktok_rename_campaign':
+      case 'tiktok_rename_ad_group':
       case 'tiktok_delete_entity':
       case 'tiktok_update_ad':
       case 'tiktok_update_targeting':

@@ -1,4 +1,5 @@
 import {
+  renamePreview,
   creativeStatusAction,
   type MediaResolver,
   creativesOutput,
@@ -382,6 +383,10 @@ export class GoogleAdsProvider implements AdProvider {
         return this.planSetCampaignStatus(cid, payload);
       case 'google_set_campaign_schedule':
         return this.planSetCampaignSchedule(cid, payload);
+      case 'google_rename_campaign':
+        return this.planRename(cid, 'campaign', op.payload.campaign_id as string, op.payload.name as string);
+      case 'google_rename_ad_group':
+        return this.planRename(cid, 'ad_group', op.payload.ad_group_id as string, op.payload.name as string);
       case 'google_set_budget':
         return this.planSetBudget(cid, payload);
       case 'google_create_ad_group':
@@ -687,6 +692,21 @@ export class GoogleAdsProvider implements AdProvider {
           { validateOnly },
         );
         return (res.results ?? []).map((r) => r.resourceName ?? resourceName);
+      },
+    };
+  }
+
+  private async planRename(cid: string, entity: 'campaign' | 'ad_group', id: string, name: string): Promise<WritePlan> {
+    const service = entity === 'campaign' ? 'campaigns' : 'adGroups', label = entity === 'campaign' ? 'campaign' : 'ad group';
+    const resourceName = `customers/${cid}/${service}/${id}`;
+    const rows = await this.client.search(cid, `SELECT ${entity}.id, ${entity}.name FROM ${entity} WHERE ${entity}.id = ${id} LIMIT 1`, { maxRows: 1, includeDrafts: true });
+    const current = rows[0]?.[entity === 'campaign' ? 'campaign' : 'adGroup'] as { name?: string } | undefined;
+    if (!current) throw new AdportError('PROVIDER_ERROR', `google: ${label} ${id} not found in account ${cid}`);
+    return {
+      ...renamePreview({ provider: 'google', platform: 'Google Ads', label, id, before: current.name, name }),
+      execute: async (validateOnly) => {
+        const result = await this.client.mutate(cid, service, [{ update: { resourceName, name }, updateMask: 'name' }], { validateOnly });
+        return (result.results ?? []).map((row) => row.resourceName ?? resourceName);
       },
     };
   }

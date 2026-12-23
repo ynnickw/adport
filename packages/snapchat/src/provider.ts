@@ -1,4 +1,5 @@
 import {
+  renamePreview,
   AdportError, earlierEnds, resolveDateRange, scheduleChanges, type Account, type AdProvider, type MetricName,
   type NormalizedQuery, type Report, type ReportRow, type StandardActions,
   type WriteGuard, type WriteOperation, type WritePreview, type WriteResult, type MediaResolver,
@@ -8,7 +9,7 @@ import { SnapchatCreativeService, type SnapchatPlan } from './creatives.js';
 import { SnapchatManagementService } from './management.js';
 import {
   accountSchema, adSquadSchema, campaignSchema, createCampaignSchema, organizationSchema,
-  setBudgetSchema, setScheduleSchema, setStatusSchema, snapchatId, statSchema,
+  renameCampaignSchema, setBudgetSchema, setScheduleSchema, setStatusSchema, snapchatId, statSchema,
 } from './schemas.js';
 
 const MICROS = 1_000_000;
@@ -101,6 +102,18 @@ export class SnapchatAdsProvider implements AdProvider {
     return current;
   }
 
+  private async planRename(accountId: string, op: WriteOperation): Promise<SnapchatPlan> {
+    const { campaign_id: id, name } = renameCampaignSchema.parse(op.payload), current = await this.ownedCampaign(accountId, id);
+    return {
+      ...renamePreview({ provider: 'snapchat', platform: 'Snapchat', label: 'campaign', id, before: current.name, name }),
+      execute: async () => {
+        const data = await this.client.mutation(`adaccounts/${accountId}/campaigns/${id}`, 'PATCH', [{ op: 'replace', path: '/name', value: name }], 'campaigns', 'campaign', campaignSchema), [updated] = data.items;
+        if (data.items.length !== 1 || updated!.id !== id || updated!.ad_account_id !== accountId || updated!.name !== name) throw new AdportError('PROVIDER_ERROR', 'snapchat: campaign name receipt mismatch; reconcile before retrying', { resource_ids: data.items.map(c => c.id), warnings: data.warnings });
+        return { applied: true, resourceIds: [id], ...(data.warnings.length ? { details: { warnings: data.warnings } } : {}) };
+      },
+    };
+  }
+
   private async planSchedule(accountId: string, op: WriteOperation): Promise<SnapchatPlan> {
     const { campaign_id: id, ...dates } = setScheduleSchema.parse(op.payload);
     const current = await this.ownedCampaign(accountId, id);
@@ -155,6 +168,7 @@ export class SnapchatAdsProvider implements AdProvider {
       };
     }
     if (op.tool === 'snapchat_set_campaign_schedule' && op.kind === 'update') return this.planSchedule(accountId, op);
+    if (op.tool === 'snapchat_rename_campaign' && op.kind === 'update') return this.planRename(accountId, op);
     if (op.kind !== 'update' || !['snapchat_set_campaign_status', 'snapchat_set_budget'].includes(op.tool)) {
       if (/^snapchat_(?:create_(?:customer_audience|website_audience|mobile_audience|engagement_audience|profile_audience|lookalike|custom_conversion)|update_audience|add_audience_users|remove_audience_users|clear_audience_users|delete_audience|rename_pixel|set_adsquad_measurement|delete_custom_conversion)$/.test(op.tool)) return this.management.plan(op, guard);
       return this.creatives.plan(op, guard);

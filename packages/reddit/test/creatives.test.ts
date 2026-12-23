@@ -184,3 +184,17 @@ describe('Reddit media pulled from approved immutable sources', () => {
     const status = await provider.creatives.uploadStatus({ account_id: A, upload_id: 'upload-1', resource_receipt: detail.resource_receipt }); expect(status.warning).toContain('not proof'); expect(writes(calls)).toHaveLength(1);
   });
 });
+
+// PATCH campaigns/{id} and ad_groups/{id} change only the supplied fields; v3 OpenAPI read 2026-12-23.
+describe('Reddit names', () => {
+  it.each([
+    ['reddit_rename_campaign', { campaign_id: C, name: 'New name' }, `/api/v3/campaigns/${C}`, campaign, `~ campaign ${C} name: Campaign → New name`],
+    ['reddit_update_ad_group', { ad_group_id: G, name: 'New name' }, `/api/v3/ad_groups/${G}`, group, `~ ad group ${G} name: Group → New name`],
+  ])('%s shows the current name and sends only the new one', async (tool, payload, target, current, change) => {
+    const { provider, calls } = fixture(call => call.init.method === 'PATCH' ? { data: { ...current, ...body(call).data } } : undefined);
+    expect(await provider.previewWrite(op(tool, payload), guard)).toMatchObject({ changes: [change], budgetDeltas: [] });
+    expect(writes(calls)).toHaveLength(0);
+    expect(await provider.applyWrite(op(tool, payload), guard)).toMatchObject({ applied: true });
+    expect(writes(calls).map(call => [call.url.pathname, body(call)])).toEqual([[target, { data: { name: 'New name' } }]]);
+  });
+});

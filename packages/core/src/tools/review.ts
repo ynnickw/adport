@@ -86,7 +86,7 @@ function observedFields(changes: string[]): ReviewField[] {
  * provider writes. Providers can supply richer, observed fields in review. */
 export function reviewWrite(op: WriteOperation, preview: WritePreview): WriteReview {
   if (preview.review) return preview.review;
-  let title = label(op.tool.replace(new RegExp(`^${op.provider}_`), '').replace(/^api_/, ''));
+  let title = label(op.tool.replace(new RegExp(`^${op.provider}_`), '').replace(/^api_/, '').replace(/^(.+)_rename$/, 'rename_$1'));
   if (/_api_/.test(op.tool)) {
     const resource = op.payload.service ?? op.payload.resource ?? op.payload.edge ?? op.payload.path;
     if (typeof resource === 'string') title += ` ${resource}`;

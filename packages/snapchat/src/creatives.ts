@@ -1,4 +1,4 @@
-import { AdportError, LocalMediaResolver, type Creative, type MediaResolver, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, LocalMediaResolver, renameOnly, type Creative, type MediaResolver, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import { SnapchatAdsClient, snapchatUploadPath } from './client.js';
 import { createAd, createCreative, createGroup, targeting, updateAd, updateCreative, updateGroup, uploadMedia } from './creative-tools.js';
@@ -235,7 +235,9 @@ export class SnapchatCreativeService {
     const critical = ['status', 'daily_budget_micro', 'lifetime_budget_micro', 'bid_micro', 'bid_strategy', 'name', 'top_snap_media_id', 'headline', 'brand_name', 'type', 'billing_event', 'delivery_constraint', 'optimization_goal', 'ai_content_source'];
     for (const key of critical) if (fields[key] !== undefined) expected[key] = fields[key];
     const body = method === 'POST' ? { [entity]: [fields] } : patches(current, fields);
-    return { summary: `Snapchat ${op.tool.replace('snapchat_', '').replaceAll('_', ' ')}`, changes: [...changes, `${method} ${path}: ${JSON.stringify(body)}`], coercions, budgetDeltas, execute: () => this.mutate(account, entity, path, method, body, expected) };
+    return { summary: `Snapchat ${op.tool.replace('snapchat_', '').replaceAll('_', ' ')}`, changes: [...changes, `${method} ${path}: ${JSON.stringify(body)}`], coercions, budgetDeltas,
+      ...(op.tool === 'snapchat_update_adsquad' ? renameOnly(fields, { provider: 'snapchat', platform: 'Snapchat', label: 'ad squad', id: String(p.ad_squad_id), before: String(current.name ?? '') }) : {}),
+      execute: () => this.mutate(account, entity, path, method, body, expected) };
   }
 }
 

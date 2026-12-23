@@ -25,6 +25,7 @@ You choose one of these places in the App Store: search results, the Search tab,
 | `apple_set_budget`, `apple_set_bid` | Change the daily budget of a campaign, or a bid |
 | `apple_set_campaign_status`, `apple_set_ad_group_status` | Enable or pause |
 | `apple_set_campaign_schedule`, `apple_set_ad_group_schedule` | Change start or end dates in UTC, or remove the end date, without changing the status |
+| `campaign_rename`, `ad_group_rename` | Rename a campaign or an ad group. Set `provider` to `apple` |
 | `apple_update_targeting` | Changes the countries and placement of a campaign, or the audience, devices, locations and schedule of an ad group |
 | `apple_delete_resource` | Deletes a campaign, ad group, keyword, ad or other item permanently |
 

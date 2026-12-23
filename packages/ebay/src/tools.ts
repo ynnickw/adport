@@ -1,5 +1,5 @@
 import { defineTool, guardedWriteTool, type AnyToolDefinition } from '@adport/core';
-import { campaignIdSchema, eligibilityInputSchema, listAdsSchema, listCampaignsSchema, setAdRateSchema, setBudgetSchema, setCampaignStatusSchema } from './schemas.js';
+import { campaignIdSchema, eligibilityInputSchema, listAdsSchema, listCampaignsSchema, renameCampaignSchema, setAdRateSchema, setBudgetSchema, setCampaignStatusSchema } from './schemas.js';
 import type { EbayProvider } from './provider.js';
 
 export function ebayTools(provider: EbayProvider): AnyToolDefinition[] {
@@ -18,6 +18,8 @@ export function ebayTools(provider: EbayProvider): AnyToolDefinition[] {
       handler: input => provider.listAds(input.account_id, input.campaign_id, input.limit) }),
     guardedWriteTool({ name: 'ebay_set_campaign_status', namespace: 'ebay', provider: 'ebay', kind: 'update',
       description: 'Pause a RUNNING eBay campaign or resume a PAUSED one; reads its current status first.', payload: setCampaignStatusSchema }),
+    guardedWriteTool({ name: 'ebay_rename_campaign', namespace: 'ebay', provider: 'ebay', kind: 'update',
+      description: 'Rename an eBay campaign (up to 80 characters). The name must differ from your other campaigns; its dates stay as they are.', payload: renameCampaignSchema }),
     guardedWriteTool({ name: 'ebay_end_campaign', namespace: 'ebay', provider: 'ebay', kind: 'remove',
       description: 'Permanently end a RUNNING or PAUSED eBay campaign. An ended campaign cannot run again; pause it if it may.', payload: campaignIdSchema }),
     guardedWriteTool({ name: 'ebay_delete_campaign', namespace: 'ebay', provider: 'ebay', kind: 'remove',

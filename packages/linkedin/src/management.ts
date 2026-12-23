@@ -1,4 +1,4 @@
-import { AdportError, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, renameOnly, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import { LinkedInAdsClient } from './client.js';
 import { groupCreate, isGeoFacet, targetingEntitiesInput, targetingUpdate, updateCampaign, updateGroup } from './management-tools.js';
@@ -113,7 +113,9 @@ export class LinkedInManagementService {
       notices = [NON_DISCRIMINATION_NOTICE];
     } else throw new AdportError('INVALID_INPUT', `linkedin: unsupported management write ${type}`);
     const expected = { ...fields, ...(fields.status === undefined ? { status: current.status } : {}) };
-    return plan(`Update LinkedIn ${isGroup ? 'campaign group' : 'campaign'} ${resource}`, [...notices, `${JSON.stringify(fields)}; omitted fields and current delivery status remain unchanged.`], () => this.patch(account, entity, resource, fields, expected), money);
+    const label = isGroup ? 'campaign group' : 'campaign';
+    return { ...plan(`Update LinkedIn ${label} ${resource}`, [...notices, `${JSON.stringify(fields)}; omitted fields and current delivery status remain unchanged.`], () => this.patch(account, entity, resource, fields, expected), money),
+      ...renameOnly(fields, { provider: 'linkedin', platform: 'LinkedIn', label, id: resource, before: String(current.name ?? '') }) };
   }
 }
 

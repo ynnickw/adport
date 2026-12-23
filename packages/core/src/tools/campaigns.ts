@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { creativeSchema, type Creative } from '../creatives.js';
 import { AdportError } from '../errors.js';
 import type { Account, AdProvider, WriteOperation } from '../provider.js';
+import { entityName } from '../rename.js';
 import {
   adGroupMapping,
   adMapping,
@@ -10,6 +11,7 @@ import {
   type AdGroupProvider,
   type CampaignProvider,
   type EntityStatusMapping,
+  type RenameMapping,
 } from './campaign-mappings.js';
 import { defineTool, type ToolRegistry, type AnyToolDefinition } from './registry.js';
 import { guardedWriteTool } from './write.js';
@@ -219,6 +221,23 @@ function nativeEntityStatusProvider(registry: ToolRegistry, provider: AdProvider
   return nativeDelegatedProvider(provider, toolName, payload);
 }
 
+/** Every platform changes a name through one native tool; its own rules for names apply. */
+function renameProvider(registry: ToolRegistry, provider: AdProvider, source: string, mapping: RenameMapping,
+  accountId: string, targetId: string, name: string, campaignId?: string): AdProvider {
+  if (mapping.requiresCampaignId && !campaignId) throw new AdportError('INVALID_INPUT', `${source} requires campaign_id to rename an ad group.`);
+  const definition = registry.get(mapping.tool);
+  const nativeInput = definition.input.safeParse({
+    account_id: accountId, [mapping.idField]: targetId, name,
+    ...(mapping.requiresCampaignId ? { campaign_id: campaignId } : {}),
+  });
+  if (!nativeInput.success || nativeInput.data.account_id !== accountId || definition.namespace !== source || definition.annotations.readOnly !== false) {
+    const reason = nativeInput.success ? '' : ` ${nativeInput.error.issues[0]?.message ?? ''}`;
+    throw new AdportError('INVALID_INPUT', `This name or ID is not valid on ${source}.${reason}`);
+  }
+  const { account_id: _accountId, pending_operation_id: _pending, ...payload } = nativeInput.data;
+  return nativeDelegatedProvider(provider, mapping.tool, payload);
+}
+
 export function adGroupStatusProvider(registry: ToolRegistry, provider: AdProvider, source: AdGroupProvider,
   accountId: string, adGroupId: string, status: 'active' | 'paused', campaignId?: string): AdProvider {
   const mapping = adGroupMapping(source);
@@ -376,7 +395,8 @@ export function nativeAdGroupBudgetProvider(registry: ToolRegistry, provider: Ad
 
 export function campaignTools(registry: ToolRegistry, sources: readonly CampaignProvider[],
   writeSources: readonly CampaignProvider[],
-  budgetSources: readonly CampaignProvider[] = writeSources.filter(id => Boolean(campaignMapping(id).budget))): AnyToolDefinition[] {
+  budgetSources: readonly CampaignProvider[] = writeSources.filter(id => Boolean(campaignMapping(id).budget)),
+  renameSources: readonly CampaignProvider[] = writeSources): AnyToolDefinition[] {
   if (!sources.length) return [];
 
   const tools = [defineTool({
@@ -446,12 +466,23 @@ export function campaignTools(registry: ToolRegistry, sources: readonly Campaign
         input.provider, input.account_id, input.campaign_id, input) };
     },
   }));
+  if (renameSources.length) tools.push(guardedWriteTool({
+    name: 'campaign_rename', namespace: 'campaigns', sourceProviders: renameSources, catalog,
+    description: 'Rename one campaign. Nothing else changes.',
+    provider: 'campaigns', kind: 'update', openWorld: true,
+    payload: z.strictObject({ provider: z.enum(renameSources), account_id: id, campaign_id: id, name: entityName(1000) }),
+    contextTarget(ctx, input) {
+      return { accountId: input.account_id, provider: renameProvider(registry, ctx.providers.get(input.provider), input.provider,
+        campaignMapping(input.provider).rename, input.account_id, input.campaign_id, input.name) };
+    },
+  }));
   return tools;
 }
 
 export function adGroupTools(registry: ToolRegistry, sources: readonly AdGroupProvider[],
   writeSources: readonly AdGroupProvider[],
-  budgetSources: readonly AdGroupProvider[] = writeSources.filter(id => Boolean(adGroupMapping(id).budget))): AnyToolDefinition[] {
+  budgetSources: readonly AdGroupProvider[] = writeSources.filter(id => Boolean(adGroupMapping(id).budget)),
+  renameSources: readonly AdGroupProvider[] = writeSources): AnyToolDefinition[] {
   const tools: AnyToolDefinition[] = [];
   if (sources.length) tools.push(defineTool({
     name: 'ad_groups_list', namespace: 'campaigns', sourceProviders: sources, catalog,
@@ -537,6 +568,20 @@ export function adGroupTools(registry: ToolRegistry, sources: readonly AdGroupPr
     contextTarget(ctx, input) {
       return { accountId: input.account_id, provider: nativeAdGroupBudgetProvider(registry, ctx.providers.get(input.provider),
         input.provider, input.account_id, input.ad_group_id, input) };
+    },
+  }));
+  if (renameSources.length) tools.push(guardedWriteTool({
+    name: 'ad_group_rename', namespace: 'campaigns', sourceProviders: renameSources, catalog,
+    description: 'Rename one ad group, ad set, ad squad or line item. Nothing else changes. Some providers require campaign_id.',
+    provider: 'campaigns', kind: 'update', openWorld: true,
+    payload: z.strictObject({
+      provider: z.enum(renameSources), account_id: id, ad_group_id: id,
+      campaign_id: id.optional().describe('Parent campaign ID (required by Microsoft).'),
+      name: entityName(1000),
+    }),
+    contextTarget(ctx, input) {
+      return { accountId: input.account_id, provider: renameProvider(registry, ctx.providers.get(input.provider), input.provider,
+        adGroupMapping(input.provider).rename, input.account_id, input.ad_group_id, input.name, input.campaign_id) };
     },
   }));
   return tools;

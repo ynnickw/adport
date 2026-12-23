@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  renamePreview,
   AdportError, LocalMediaResolver, resolveDateRange, type Account, type AdProvider, type MediaResolver, type MetricName,
   type NormalizedQuery, type Report, type ReportRow, type StandardActions,
   type WriteGuard, type WriteOperation, type WritePreview, type WriteResult, type ResourceSecretStore,
@@ -12,7 +13,7 @@ import { SpotifyMeasurementService } from './measurement.js';
 import { measurementWriteNames } from './measurement-tools.js';
 import {
   accountSchema, adSetSchema, businessSchema, campaignSchema, createDraftSchema,
-  draftSchema, pagingSchema, reportSchema, setBudgetSchema, setDeliverySchema,
+  draftSchema, pagingSchema, renameAdSetSchema, renameCampaignSchema, reportSchema, setBudgetSchema, setDeliverySchema,
   setStatusSchema, spotifyId,
 } from './schemas.js';
 
@@ -63,6 +64,12 @@ export class SpotifyAdsProvider implements AdProvider {
       if (!data.campaigns.length) break;
     }
     throw new AdportError('PROVIDER_ERROR', 'spotify: campaign pagination did not terminate; refusing incomplete results');
+  }
+
+  private async rename(path: string, id: string, name: string, schema: z.ZodType<{ id: string; name: string }>): Promise<string[]> {
+    const result = await this.client.mutate(path, 'PATCH', { name }, schema);
+    if (result.id !== id || result.name !== name) throw new AdportError('PROVIDER_ERROR', 'spotify: name update response mismatch; inspect before retrying');
+    return [id];
   }
 
   async getAdSet(accountId: string, adSetId: string) {
@@ -154,6 +161,16 @@ export class SpotifyAdsProvider implements AdProvider {
           return [result.id];
         },
       };
+    }
+    if (op.tool === 'spotify_rename_campaign' && op.kind === 'update') {
+      const { campaign_id: id, name } = renameCampaignSchema.parse(op.payload), path = `${base}/campaigns/${id}`;
+      const current = await this.client.get(path, campaignSchema);
+      if (current.id !== id) throw new AdportError('PROVIDER_ERROR', 'spotify: campaign response ID mismatch');
+      return { ...renamePreview({ provider: 'spotify', platform: 'Spotify', label: 'campaign', id, before: current.name, name }), execute: () => this.rename(path, id, name, campaignSchema) };
+    }
+    if (op.tool === 'spotify_rename_ad_set' && op.kind === 'update') {
+      const { ad_set_id: id, name } = renameAdSetSchema.parse(op.payload), current = await this.getAdSet(accountId, id);
+      return { ...renamePreview({ provider: 'spotify', platform: 'Spotify', label: 'ad set', id, before: current.name, name }), execute: () => this.rename(`${base}/ad_sets/${id}`, id, name, adSetSchema) };
     }
     if (op.kind === 'update' && ['spotify_set_budget', 'spotify_set_ad_set_delivery'].includes(op.tool)) {
       const input = op.tool === 'spotify_set_budget' ? setBudgetSchema.parse(op.payload) : setDeliverySchema.parse(op.payload);

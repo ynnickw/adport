@@ -1,4 +1,4 @@
-import { AdportError, creativeStatusAction, type Creative, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, creativeStatusAction, renameOnly, type Creative, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
 import { z } from 'zod';
 import type { PinterestAdsClient } from './client.js';
 import { createAd, createGroup, updateAd, updateGroup } from './creative-tools.js';
@@ -99,7 +99,7 @@ export class PinterestCreativeService {
   async plan(op: WriteOperation, guard: WriteGuard): Promise<Plan> {
     const p = op.payload, account = op.accountId, coercions: string[] = [], budgetDeltas: WritePreview['budgetDeltas'] = [];
     let collection: 'campaigns' | 'ad_groups' | 'ads', body: Row, method: 'POST' | 'PATCH' = 'PATCH';
-    const notices: string[] = [];
+    const notices: string[] = []; let rename: ReturnType<typeof renameOnly> = {};
     const paused = (status: string) => { if (guard.forcePausedCreation && status !== 'PAUSED') { coercions.push('status coerced to PAUSED by policy (paused_creation)'); return 'PAUSED'; } return status; };
     switch (op.tool) {
       case 'pinterest_create_ad_group': {
@@ -132,7 +132,8 @@ export class PinterestCreativeService {
         }
         const effective = { ...current, ...body };
         if (effective.start_time && effective.end_time && Number(effective.end_time) <= Number(effective.start_time)) throw new AdportError('INVALID_INPUT', 'pinterest: end_time must follow start_time');
-        moneyDeltas(body, current, `ad group ${ad_group_id}`, budgetDeltas); collection = 'ad_groups'; break;
+        moneyDeltas(body, current, `ad group ${ad_group_id}`, budgetDeltas); collection = 'ad_groups';
+        rename = renameOnly(fields, { provider: 'pinterest', platform: 'Pinterest', label: 'ad group', id: ad_group_id, before: String(current.name ?? '') }); break;
       }
       case 'pinterest_update_ad': {
         const input = updateAd.parse(p), { ad_id, ...fields } = input, current = await this.owned(account, 'ads', ad_id);
@@ -162,7 +163,7 @@ export class PinterestCreativeService {
       }
       default: throw new AdportError('INVALID_INPUT', `pinterest: unsupported write ${op.tool}`);
     }
-    return { summary: `Pinterest ${op.tool.replace(/^pinterest_/, '').replaceAll('_', ' ')}`, changes: [`${method} ${collection}: ${JSON.stringify(body)}`, ...notices], coercions, budgetDeltas, execute: () => this.batch(account, collection, method, body) };
+    return { summary: `Pinterest ${op.tool.replace(/^pinterest_/, '').replaceAll('_', ' ')}`, changes: [`${method} ${collection}: ${JSON.stringify(body)}`, ...notices], coercions, budgetDeltas, ...rename, execute: () => this.batch(account, collection, method, body) };
   }
 }
 
