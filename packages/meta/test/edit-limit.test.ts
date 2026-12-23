@@ -17,7 +17,7 @@ function setup() {
   const edits = new Map<string, number>(), posts: Array<{ id: string; dryRun: boolean; refused: boolean }> = [];
   const fetcher = vi.fn(async (raw: string | URL | Request, init?: RequestInit) => {
     const id = new URL(String(raw)).pathname.split('/').at(-1)!;
-    if (init?.method !== 'POST') return Response.json({ id, account_id: account, name: 'Shoes', status: 'ACTIVE', daily_budget: '1000', lifetime_budget: '9000', bid_strategy: 'LOWEST_COST_WITHOUT_CAP' });
+    if (init?.method !== 'POST') return Response.json({ id, account_id: account, campaign_id: '10', name: 'Shoes', status: 'ACTIVE', daily_budget: '1000', lifetime_budget: '9000', bid_strategy: 'LOWEST_COST_WITHOUT_CAP' });
     const refused = Date.now() - (edits.get(id) ?? -Infinity) < 30_000;
     posts.push({ id, dryRun: String(init.body).includes('validate_only'), refused });
     if (refused) return refusal();
@@ -44,6 +44,7 @@ describe('Meta accepts one edit per object every 30 seconds', () => {
     operation('meta_update_ad', { ad_id: '30', name: 'New' }),
     operation('meta_update_targeting', { ad_set_id: '30', targeting: { geo_locations: { countries: ['US'] } } }),
     operation('meta_set_ad_set_schedule', { ad_set_id: '30', end_time: '2099-01-31T23:59:00+01:00' }),
+    operation('meta_update_ad_set', { ad_set_id: '30', name: 'New' }),
     operation('meta_set_ad_set_bidding', { ad_set_id: '30', bid_strategy: 'COST_CAP', bid_amount: 500 }),
   ])('sends an approved $tool once instead of blocking it with a second dry run', async op => {
     clock();

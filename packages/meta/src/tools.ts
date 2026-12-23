@@ -5,10 +5,11 @@ import { metaCreativeTools } from './creative-tools.js';
 import { metaAudienceTools } from './audiences.js';
 import { metaConversionTools } from './conversions.js';
 import { apiReadOutput, campaignOutput, campaignsOutput, insightsOutput, pageEngagementOutput, pagesOutput } from './outputs.js';
-import { adSetAppPromotedObject, appPromotedObject, advertisableApplicationsOutput } from './app-schemas.js';
+import { createAdSetInput } from './ad-sets.js';
+import { appPromotedObject, advertisableApplicationsOutput } from './app-schemas.js';
+import { metaManagementTools } from './manage.js';
 
 const statusSchema = z.enum(['ACTIVE', 'PAUSED']);
-const dateTime = z.iso.datetime({ offset: true });
 
 // Current outcome-based objectives (legacy values exist but new campaigns should use these).
 const objectiveSchema = z.enum([
@@ -35,6 +36,7 @@ export function metaTools(provider: MetaAdsProvider): AnyToolDefinition[] {
     ...metaCreativeTools(provider),
     ...metaAudienceTools(provider),
     ...metaConversionTools(provider),
+    ...metaManagementTools(),
     defineTool({
       name: 'meta_advertisable_applications',
       namespace: 'meta',
@@ -205,46 +207,13 @@ export function metaTools(provider: MetaAdsProvider): AnyToolDefinition[] {
       name: 'meta_create_ad_set',
       namespace: 'meta',
       description:
-        'Create an ad set after verifying parent account and app binding. For app promotion pass promoted_object and optional user_os. Omit daily_budget_cents when the campaign ' +
-        'uses CBO. Defaults: APP_INSTALLS for explicit app binding, otherwise LINK_CLICKS; IMPRESSIONS billing. With an ad-set budget and no bidding inputs, ' +
-        'uses LOWEST_COST_WITHOUT_CAP; otherwise omitted strategy inherits campaign bidding. Bid/cost caps require ' +
-        'bid_amount; minimum ROAS requires bid_constraints and VALUE optimization. For EU targeting supply dsa_beneficiary ' +
-        'and dsa_payor with the actual advertiser and payer names. Meta validates compatibility before apply.',
+        'Create an ad set in a verified campaign: what to optimize for, audience, budget and dates. For website sales or leads pass promoted_object with pixel_id and custom_event_type; ' +
+        'for app promotion pass the app. Omit the budget when the campaign has one. Defaults: OFFSITE_CONVERSIONS with a conversion event, APP_INSTALLS with an app, otherwise LINK_CLICKS; IMPRESSIONS billing; ' +
+        'LOWEST_COST_WITHOUT_CAP with an ad-set budget and no bidding inputs, otherwise campaign bidding. Bid/cost caps require bid_amount; minimum ROAS requires bid_constraints and VALUE optimization. ' +
+        'For EU targeting supply dsa_beneficiary and dsa_payor with the actual advertiser and payer names. Meta validates compatibility before apply.',
       provider: 'meta',
       kind: 'create',
-      payload: z.object({
-        campaign_id: z.string(),
-        name: z.string().min(1),
-        countries: z.array(z.string().length(2)).min(1).describe('ISO country codes for geo targeting'),
-        promoted_object: adSetAppPromotedObject.optional().describe('Required for an app-promotion parent; the app must match its campaign binding'),
-        user_os: z.array(z.string().trim().min(1).max(100)).min(1).max(10).optional().describe('Meta targeting OS strings, for example iOS_ver_14.0_and_above; compatibility is validated by Meta'),
-        daily_budget_cents: z.number().int().positive().optional(),
-        optimization_goal: z.string().optional(),
-        billing_event: z.string().optional(),
-        bid_strategy: z.enum(['LOWEST_COST_WITHOUT_CAP', 'LOWEST_COST_WITH_BID_CAP', 'COST_CAP', 'LOWEST_COST_WITH_MIN_ROAS']).optional(),
-        bid_amount: z.number().int().positive().optional().describe('Bid or cost cap in account minor currency units, not whole currency units'),
-        bid_constraints: z.object({ roas_average_floor: z.number().int().positive().describe('Meta API ROAS floor, scaled by 10000: 15000 means 1.5x') }).optional(),
-        dsa_beneficiary: z.string().trim().min(1).optional().describe('Actual person or organization benefiting from the ads; required by Meta for EU targeting'),
-        dsa_payor: z.string().trim().min(1).optional().describe('Actual person or organization paying for the ads; may be the same as the beneficiary'),
-        start_time: dateTime.optional().describe('ISO 8601 with UTC offset, e.g. 2027-01-10T00:00:00+01:00. Omit to start when active'),
-        end_time: dateTime.optional().describe('ISO 8601 with UTC offset. Omit to run without an end date'),
-        status: statusSchema.optional(),
-      }),
-    }),
-    guardedWriteTool({
-      name: 'meta_set_ad_set_schedule',
-      namespace: 'meta',
-      description:
-        'Change ad set start/end times without changing its status. Meta keeps delivery dates on ad sets, not campaigns. ' +
-        'Omitted fields stay unchanged; end_time null removes the end date of an ad set with a daily budget. ' +
-        'The start is fixed once the ad set has started.',
-      provider: 'meta',
-      kind: 'update',
-      payload: z.object({
-        ad_set_id: z.string().regex(/^\d+$/),
-        start_time: dateTime.optional().describe('ISO 8601 with UTC offset, e.g. 2027-01-10T00:00:00+01:00'),
-        end_time: dateTime.nullable().optional().describe('ISO 8601 with UTC offset, or null for no end date'),
-      }).refine((value) => value.start_time !== undefined || value.end_time !== undefined, 'Provide start_time or end_time'),
+      payload: createAdSetInput,
     }),
     guardedWriteTool({
       name: 'meta_set_ad_set_status',

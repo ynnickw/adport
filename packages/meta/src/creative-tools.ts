@@ -1,5 +1,6 @@
 import { creativesOutput, defineTool, guardedWriteTool, mediaSourceFields, type AnyToolDefinition } from '@adport/core';
 import { z } from 'zod';
+import { TARGETING_CATEGORIES } from './creatives.js';
 import type { MetaAdsProvider } from './provider.js';
 
 const id = z.string().regex(/^\d+$/);
@@ -28,8 +29,16 @@ export function metaCreativeTools(provider: MetaAdsProvider): AnyToolDefinition[
       ...(kind === 'images' || kind === 'videos' ? { presentation: 'creatives' as const } : {}), annotations: { readOnly: true },
       handler: input => provider.creatives.library(kind, input),
     })),
-    defineTool({ name: 'meta_search_targeting', namespace: 'meta', description: 'Discover interest, location or locale targeting identifiers from Meta targeting search.',
-      input: z.object({ account_id: account, type: z.enum(['adinterest', 'adgeolocation', 'adlocale']), query: z.string().min(1), country_code: z.string().length(2).optional(), limit }),
+    defineTool({ name: 'meta_search_targeting', namespace: 'meta', description: 'Find audiences for Meta targeting. detailed searches interests, behaviors and demographics by name, browse lists Meta\'s own options, suggestions finds similar ones. '
+        + 'Put each result into targeting.flexible_spec under its type, for example {"behaviors":[{"id","name"}]}. adgeolocation finds regions and cities, adlocale languages.',
+      input: z.object({ account_id: account, type: z.enum(['detailed', 'browse', 'suggestions', 'adgeolocation', 'adlocale', 'adinterest']),
+        query: z.string().trim().min(1).optional().describe('Words to look for; optional for browse, not used for suggestions'),
+        category: z.enum(TARGETING_CATEGORIES).optional().describe('Limits detailed, browse and suggestions to one kind'),
+        related_to: z.array(z.object({ type: z.enum(TARGETING_CATEGORIES), id })).min(1).max(20).optional().describe('Results to find similar options for, with suggestions'),
+        country_code: z.string().length(2).optional(), limit })
+        .superRefine((value, ctx) => {
+          if (value.type === 'suggestions' ? !value.related_to : value.type !== 'browse' && !value.query) ctx.addIssue({ code: 'custom', path: [value.type === 'suggestions' ? 'related_to' : 'query'], message: value.type === 'suggestions' ? 'suggestions needs related_to' : 'This search needs a query' });
+        }),
       output: objects, annotations: { readOnly: true }, handler: input => provider.creatives.searchTargeting(input) }),
     defineTool({ name: 'meta_delivery_estimate', namespace: 'meta', description: 'Read Meta delivery estimates for a provider-shaped targeting specification and optimization goal. Estimates are not delivery guarantees.',
       input: z.object({ account_id: account, targeting_spec: z.record(z.string(), z.unknown()), optimization_goal: z.string().min(1) }),
@@ -52,7 +61,7 @@ export function metaCreativeTools(provider: MetaAdsProvider): AnyToolDefinition[
       z.object({ creative_id: id }), 'remove'),
     write('meta_delete_image', 'Permanently remove an image hash from the selected account image library. This cannot be undone; review existing creative references before applying.',
       z.object({ image_hash: z.string().min(1) }), 'remove'),
-    write('meta_update_targeting', 'Replace one ad set targeting specification after reading its current value. Supply the complete desired targeting object; omitted targeting keys are removed. Budgets and serving status are preserved.',
+    write('meta_update_targeting', 'Replace one ad set targeting specification after reading its current value. Supply the complete desired targeting object; omitted targeting keys are removed, but Advantage+ audience stays off if it was off. Budgets and serving status are preserved.',
       z.object({ ad_set_id: id, targeting: z.record(z.string(), z.unknown()).refine(v => Object.keys(v).length > 0, 'Targeting must not be empty') })),
     write('meta_set_ad_set_bidding', 'Edit an account-owned ad set bidding strategy and optional cap/ROAS floor. Bid amounts use minor currency units. Budgets and targeting remain unchanged.',
       z.object({ ad_set_id: id, bid_strategy: z.enum(['LOWEST_COST_WITHOUT_CAP', 'LOWEST_COST_WITH_BID_CAP', 'COST_CAP', 'LOWEST_COST_WITH_MIN_ROAS']), bid_amount: z.number().int().positive().optional(), bid_constraints: z.object({ roas_average_floor: z.number().int().positive() }).optional() })),

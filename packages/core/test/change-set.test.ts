@@ -32,6 +32,13 @@ const operation = (items: readonly ChangeSetItem[]): WriteOperation => ({
 });
 const campaign = (id: string, account = 'mock-1') => provider.listCampaigns(account).find(value => value.id === id)!;
 
+it('tells providers that the second reading belongs to an approved change', async () => {
+  const engine = engineWith(), read = vi.spyOn(provider, 'previewWrite'), one = budget('c1', 12_000_000), set = setOf(pause('c1'), pause('c2')), op = operation(set.items);
+  await engine.apply(provider, one.op, (await engine.validate(provider, one.op)).pendingOperationId);
+  await engine.applySet(op, set, (await engine.validateSet(op, set)).pendingOperationId);
+  expect(read.mock.calls.map(([, guard]) => guard.applying)).toEqual([undefined, true, undefined, undefined, true, true]);
+});
+
 describe('checking rules once more after an apply has started', () => {
   const allowed = { violations: [], notices: [] };
   it('stops an increase that no longer fits next to one that started earlier, without calling the platform', async () => {

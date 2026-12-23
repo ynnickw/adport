@@ -28,7 +28,9 @@ function readableSummary(summary: string, currency?: string): string {
 
 function fieldValue(field: ReviewField, value: unknown): string {
   if (field.format === 'money' && typeof value === 'number') return field.currency ? formatMoney(value / 1e6, field.currency) : `${formatNumber(value / 1e6)} (currency unavailable)`;
-  return typeof value === 'string' || typeof value === 'number' ? String(value) : JSON.stringify(value);
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (Array.isArray(value) && value.every(item => typeof item === 'string' || typeof item === 'number')) return value.length ? value.join(', ') : 'None';
+  return typeof value === 'string' || typeof value === 'number' ? String(value) : JSON.stringify(value) ?? 'None';
 }
 
 function percentChange({ before, after }: ReviewField): string | null {
@@ -42,6 +44,11 @@ function ChangeValues({ field }: { field: ReviewField }) {
     {field.before !== undefined ? <><span>{fieldValue(field, field.before)}</span><PiArrowRight aria-hidden="true" /><span className="sr-only"> to </span></> : null}
     <strong>{fieldValue(field, field.after)}</strong>
   </span>;
+}
+
+/** What one change sets, in the words its platform uses for people. */
+function ReviewFields({ fields }: { fields: ReviewField[] }) {
+  return <dl className="ticket-fields">{fields.map((field, index) => <div key={index}><dt>{field.label}</dt><dd><ChangeValues field={field} /></dd></div>)}</dl>;
 }
 
 /** Every change this approval covers. The list scrolls so 100 changes keep the approval within reach. */
@@ -87,8 +94,14 @@ export function ApprovalTicket({ operation, projectId, canApprove, focused = fal
   focused?: boolean;
 }) {
   const preview = operation.preview, items = preview?.items?.length ? preview.items : undefined;
-  // Several budgets are listed with their own changes, never as if the first one were the whole request.
-  const delta = items ? undefined : preview?.budgetDeltas?.[0];
+  const deltas = items ? [] : preview?.budgetDeltas ?? [], review = items ? undefined : preview?.review;
+  // One budget is shown large. Several are all listed, so the first one never passes for the whole request.
+  const delta = deltas.length === 1 ? deltas[0] : undefined;
+  const isDelta = (field: ReviewField, { toMicros }: { toMicros: number }) => field.format === 'money' && field.after === toMicros;
+  const reviewed = review?.fields.filter(field => !delta || !isDelta(field, delta)) ?? [];
+  const fields = [...reviewed, ...(delta ? [] : deltas.filter(item => !reviewed.some(field => isDelta(field, item))).map((item): ReviewField =>
+    ({ label: item.target, format: 'money', currency: item.currency, before: item.fromMicros, after: item.toMicros })))];
+  const lines = items || reviewed.length ? [] : preview?.changes ?? [], validated = preview?.serverValidated && (items || Object.hasOwn(PROVIDER_LABELS, operation.provider));
   const currency = delta?.currency;
   const budgetAmount = (micros: number) => currency ? formatMoney(micros / 1e6, currency) : new Intl.NumberFormat('en', { maximumFractionDigits: 6 }).format(micros / 1e6);
   const change = delta?.fromMicros ? ((delta.toMicros - delta.fromMicros) / delta.fromMicros) * 100 : null;
@@ -111,13 +124,13 @@ export function ApprovalTicket({ operation, projectId, canApprove, focused = fal
           <span className="diff-target">{delta.target}</span>
         </p>
       ) : null}
-      <ul className="ticket-checks">
-        {items ? null : preview?.changes.map((line) => <li key={line}>{line}</li>)}
-        {preview?.serverValidated && (items || Object.hasOwn(PROVIDER_LABELS, operation.provider))
-          ? <li>{items ? 'All platforms validated these changes in a dry run.' : `${providerLabel(operation.provider)} validated the request in dry run`}</li> : null}
-      </ul>
+      {fields.length ? <ReviewFields fields={fields} /> : null}
+      {lines.length || validated ? <ul className="ticket-checks">
+        {lines.map((line) => <li key={line}>{line}</li>)}
+        {validated ? <li>{items ? 'All platforms validated these changes in a dry run.' : `${providerLabel(operation.provider)} validated the request in dry run`}</li> : null}
+      </ul> : null}
       {preview?.coercions.length ? <p className="ticket-coercion"><strong>Changed by policy</strong>{preview.coercions.join('; ')}</p> : null}
-      {[...(items ? preview!.review?.notices ?? [] : []), ...(preview?.notes ?? [])].map(note => <p className="ticket-coercion" key={note}>{note}</p>)}
+      {[...new Set([...(preview?.review?.notices ?? []), ...(preview?.notes ?? [])])].map(note => <p className="ticket-coercion" key={note}>{note}</p>)}
       <footer className="ticket-stub">
         <p className="ticket-ttl">Expires <time dateTime={operation.expiresAt.toISOString()} title={formatDate(operation.expiresAt)}>{expiryLabel(operation.expiresAt)}</time></p>
         {operation.dashboardApproval === 'ready' && canApprove
@@ -128,6 +141,7 @@ export function ApprovalTicket({ operation, projectId, canApprove, focused = fal
         <Disclosure className="ticket-details" label="Technical details">
           <div className="ticket-token"><span>Operation ID</span><code>{operation.id}</code></div>
           <p className="ticket-note"><code>{operation.operation.tool}</code></p>
+          {reviewed.length ? <ul className="ticket-lines">{preview!.changes.map((line, index) => <li key={index}>{line}</li>)}</ul> : null}
         </Disclosure>
       </footer>
     </article>
