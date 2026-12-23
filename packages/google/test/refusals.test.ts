@@ -14,7 +14,7 @@ afterEach(() => { delete process.env.ADPORT_HOME; rmSync(home, { recursive: true
 /** The dry run succeeds, then Google answers the real mutate as given. */
 async function apply(answer: () => Response) {
   const resourceName = 'customers/1234567890/campaigns/77';
-  const fetcher = async (url: string | URL | Request, init?: RequestInit) => String(url).includes('oauth2') ? Response.json({ access_token: 'token', expires_in: 3600 })
+  const fetcher = async (url: string | URL | Request, init?: RequestInit) => new URL(String(url)).hostname === 'oauth2.googleapis.com' ? Response.json({ access_token: 'token', expires_in: 3600 })
     : String(url).includes(':search') ? Response.json({ results: [{ campaign: { id: '77', name: 'Brand', status: 'ENABLED', resourceName } }] })
     : JSON.parse(String(init?.body)).validateOnly ? Response.json({}) : answer();
   const provider = new GoogleAdsProvider(new GoogleAdsRestClient({ clientId: 'a', clientSecret: 'b', refreshToken: 'c' }, 'v25', fetcher as typeof fetch));

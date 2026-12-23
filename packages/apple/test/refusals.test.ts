@@ -18,7 +18,7 @@ afterEach(() => { delete process.env.ADPORT_HOME; rmSync(home, { recursive: true
 
 /** Preview and apply a pause while Apple answers the PUT as given. */
 async function apply(answer: () => Response) {
-  const fetcher = async (url: string | URL | Request, init?: RequestInit) => String(url).includes('appleid.apple.com') ? Response.json({ access_token: 'token', expires_in: 3600 })
+  const fetcher = async (url: string | URL | Request, init?: RequestInit) => new URL(String(url)).hostname === 'appleid.apple.com' ? Response.json({ access_token: 'token', expires_in: 3600 })
     : init?.method === 'PUT' ? answer() : Response.json({ result: { id: 2, name: 'Test', status: 'ENABLED', adAccountId: 1 } });
   const provider = new AppleAdsProvider(new AppleAdsClient({ clientId: 'a', teamId: 'b', keyId: 'c', privateKeyPem }, fetcher as typeof fetch));
   const engine = new PolicyEngine(DEFAULT_POLICY), { pendingOperationId } = await engine.validate(provider, pause);
