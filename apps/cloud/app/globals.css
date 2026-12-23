@@ -756,6 +756,13 @@ time[title] { cursor: help; text-decoration: underline dotted var(--rule-strong)
 .ticket-checks li { position: relative; padding-left: 1.65rem; }
 .ticket-checks li::before { content: ""; position: absolute; left: 0; top: 0.05rem; width: 1.1rem; height: 1.1rem; border-radius: 50%; background: var(--success-soft); }
 .ticket-checks li::after { content: ""; position: absolute; left: 0.4rem; top: 0.25rem; width: 0.3rem; height: 0.55rem; border-right: 2px solid var(--success); border-bottom: 2px solid var(--success); transform: rotate(45deg); }
+.ticket-fields { margin: .9rem 1.25rem 0; font-size: .875rem; line-height: 1.45; }
+.ticket-fields > div { display: grid; grid-template-columns: minmax(0, 38%) minmax(0, 1fr); gap: .75rem; padding: .45rem 0; }
+.ticket-fields > div + div { border-top: 1px solid var(--line-soft); }
+.ticket-fields dt { color: var(--muted); overflow-wrap: anywhere; }
+.ticket-fields dd { margin: 0; }
+.ticket-fields strong { font-weight: 650; }
+.ticket-lines { margin: .5rem 0 0; padding-left: 1.1rem; color: var(--muted); font-size: .8125rem; line-height: 1.5; overflow-wrap: anywhere; }
 .ticket-bulk { container: bulk-ticket / inline-size; }
 .ticket-bulk .ticket-status i { animation: none; }
 .ticket-total { display: flex; flex-wrap: wrap; gap: .375rem .625rem; align-items: center; margin: .875rem 1.25rem 0; padding: .75rem; border-radius: var(--radius); background: var(--dashboard-canvas); color: var(--muted); font-size: .875rem; font-variant-numeric: tabular-nums; }

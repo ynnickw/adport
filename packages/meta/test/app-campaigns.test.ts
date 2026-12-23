@@ -17,6 +17,7 @@ function fixture(options: { parent?: unknown; applications?: unknown; page?: unk
     const url = new URL(String(input));
     if (init?.method === 'GET' && url.pathname.endsWith('/advertisable_applications')) return Response.json(options.page ?? { data: options.applications ?? [{ id: appId, name: 'QA app', object_store_urls: { iphone: app.object_store_url }, app_secret: 'must not return' }] });
     if (init?.method === 'GET' && url.pathname.endsWith('/' + campaignId)) return Response.json(currentParent);
+    if (init?.method === 'GET' && url.pathname.endsWith('/act_' + account)) return Response.json({ currency: 'EUR' });
     if (init?.method === 'POST' && /\/(campaigns|adsets)$/.test(url.pathname)) return Response.json({ success: true, id: '999' });
     throw new Error(`Unexpected native call: ${init?.method} ${url.pathname}`);
   });
@@ -84,7 +85,7 @@ describe('Meta app campaign binding', () => {
   it('validates app ad sets against the owned parent and sends explicit store and OS fields', async () => {
     const { provider, fetch } = fixture();
     const preview = await provider.previewWrite(adSet(), guard);
-    expect(preview.budgetDeltas).toEqual([{ target: 'new ad set "App QA" daily budget', toMicros: 1_000_000 }]);
+    expect(preview.budgetDeltas).toEqual([{ target: 'new ad set "App QA" daily budget', toMicros: 1_000_000, currency: 'EUR' }]);
     const body = postBodies(fetch)[0]!;
     expect(body.get('campaign_id')).toBe(campaignId);
     expect(body.get('promoted_object')).toBe(JSON.stringify(app));
@@ -92,7 +93,7 @@ describe('Meta app campaign binding', () => {
     expect(JSON.parse(body.get('targeting')!)).toEqual({ geo_locations: { countries: ['US'] }, user_os: ['iOS_ver_14.0_and_above'] });
     expect(body.get('status')).toBe('PAUSED');
     expect(body.get('execution_options')).toBe('["validate_only"]');
-    expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/v25.0/456', '/v25.0/act_123/advertisable_applications', '/v25.0/act_123/adsets']);
+    expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/v25.0/456', '/v25.0/act_123/advertisable_applications', '/v25.0/act_123', '/v25.0/act_123/adsets']);
   });
 
   it.each([

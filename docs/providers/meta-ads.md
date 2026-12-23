@@ -53,11 +53,11 @@ Preview pausing the Meta campaign I name. Do not apply it yet.
 
 | Area | Read | Change after approval |
 | --- | --- | --- |
-| Campaigns and ad sets | Results, status, budgets, bidding | New campaigns and ad sets, status, budgets, bidding, ad set dates |
-| Targeting | Ad set targeting, interests, delivery estimates | Ad set targeting |
-| Ads and [media](../creative-media.md) | Ads, creatives and images | New ads and creatives, image and video uploads |
+| [Campaigns and ad sets](meta-campaigns.md) | Results, status, budgets, bidding | Create, copy, rename, delete, status, budgets, bidding, dates |
+| [Targeting](meta-campaigns.md#choose-the-audience) | Ad set targeting, interests, behaviors, demographics, delivery estimates | Ad set targeting |
+| Ads and [media](../creative-media.md) | Ads, creatives and images | New ads and creatives, copies of ads, image and video uploads |
 | [Audiences](meta-audiences.md) | Custom and lookalike audiences, where they are used | Customer list, website and lookalike audiences |
-| [Custom conversions](meta-conversions.md) | Definitions, statistics, where they are used | Create, edit, delete |
+| [Custom conversions](meta-conversions.md) | Definitions, statistics, pixels, where they are used | Create, edit, delete |
 | [App campaigns](meta-app-campaigns.md) | Your apps and store links | App campaigns and ad sets, SKAdNetwork |
 | Facebook Pages | Your Pages and recent posts | Not available |
 
@@ -76,7 +76,7 @@ Meta does not let you edit a creative. To change an ad, create a new creative an
 
 ### How previews are checked
 
-For new campaigns and ad sets, Meta checks the request during the preview. Audiences and custom conversions have no such check at Meta. Their previews show `serverValidated: false`, and Meta decides when you approve the change.
+For new campaigns and ad sets, Meta checks the request during the preview. Audiences, custom conversions, deletions and copies of campaigns and ad sets have no such check at Meta. Their previews show `serverValidated: false`, and Meta decides when you approve the change.
 
 ### Several changes in a row
 
@@ -85,14 +85,6 @@ Meta accepts one edit per campaign, ad set or ad every 30 seconds and counts its
 ### Budgets
 
 A budget belongs to the campaign or to the ad set. `meta_set_budget` changes a daily budget and `meta_set_lifetime_budget` a lifetime budget. Pass the ID of the campaign or ad set that owns the budget.
-
-### Start and end dates
-
-At Meta, the dates belong to the ad set. `meta_set_ad_set_schedule` changes them. Write times with their offset, such as `2027-01-31T23:59:59+01:00`.
-
-- **No end date:** send `end_time: null`. An ad set with a lifetime budget always needs an end date.
-- **Start date:** Meta does not let you change it once the ad set has started.
-- **Restart:** an ad set that has ended but is still active can start to spend again as soon as you move its end date. The preview tells you when this applies.
 
 ### Facebook Pages in Adport Cloud
 

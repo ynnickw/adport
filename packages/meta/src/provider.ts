@@ -1,7 +1,6 @@
 import {
   AdportError,
   resolveDateRange,
-  scheduleChanges,
   type Account,
   type AdProvider,
   type MetricName,
@@ -18,13 +17,15 @@ import {
 } from '@adport/core';
 import { ACCOUNT_STATUS, isEditLimit, MetaGraphClient, normalizeAccountId, withinEditLimit } from './client.js';
 import { campaignOutput } from './outputs.js';
-import { adSetAppPromotedObject, appPromotedObject, advertisableApplication, type AppPromotedObject } from './app-schemas.js';
+import { appPromotedObject, advertisableApplication, type AppPromotedObject } from './app-schemas.js';
+import { MetaAdSetService } from './ad-sets.js';
 import { MetaCreativeService } from './creatives.js';
 import { MetaAudienceService } from './audiences.js';
 import { MetaConversionService } from './conversions.js';
+import { MetaManagementService } from './manage.js';
+import { CENTS_TO_MICROS, OFFSET_ONE_CURRENCIES, PAUSED_BY_POLICY, type WritePlan } from './plan.js';
 
-/** Meta budgets are minor currency units (cents); the policy engine speaks micros. */
-export const CENTS_TO_MICROS = 10_000;
+export { CENTS_TO_MICROS } from './plan.js';
 const CAMPAIGN_FIELDS = 'id,account_id,name,status,effective_status,objective,daily_budget,lifetime_budget,is_skadnetwork_attribution,promoted_object';
 
 const INSIGHTS_LEVEL = {
@@ -71,26 +72,26 @@ interface MetaPagePostRow {
   comments?: { summary?: { total_count?: number } };
 }
 
-interface WritePlan extends Omit<WritePreview, 'serverValidated'> {
-  execute: (validateOnly: boolean) => Promise<string[]>;
-  serverValidated?: boolean;
-  /** One request that changes one existing object. Meta limits how often that may happen. */
-  edit?: boolean;
-  resultDetails?: () => Record<string, unknown>;
-  resultWarnings?: () => string[];
-}
-
 export class MetaAdsProvider implements AdProvider {
   readonly id = 'meta';
 
   readonly creatives: MetaCreativeService;
   readonly audiences: MetaAudienceService;
   readonly conversions: MetaConversionService;
+  private readonly adSets: MetaAdSetService;
+  private readonly management: MetaManagementService;
 
   constructor(private readonly client: MetaGraphClient, private readonly selectedPageIds?: ReadonlySet<string>, media?: MediaResolver) {
     this.creatives = new MetaCreativeService(client, () => this.listPages(), media);
     this.audiences = new MetaAudienceService(client);
     this.conversions = new MetaConversionService(client);
+    this.management = new MetaManagementService(client);
+    this.adSets = new MetaAdSetService(client, {
+      campaign: (account_id, campaign_id) => this.getCampaign({ account_id, campaign_id }),
+      application: (account, applicationId) => this.verifyAdvertisableApplication(account, applicationId),
+      pages: () => this.listPages(),
+      conversions: this.conversions,
+    });
   }
 
   capabilities(): ProviderCapabilities {
@@ -335,7 +336,7 @@ export class MetaAdsProvider implements AdProvider {
 
   async previewWrite(op: WriteOperation, guard: WriteGuard): Promise<WritePreview> {
     const plan = await this.plan(op, guard);
-    const notes = [...(plan.notes ?? [])];
+    const notes = [...(plan.notes ?? [])], money = plan.budgetDeltas.length || plan.review?.fields.some(field => field.format === 'money') ? await this.accountMoney(normalizeAccountId(op.accountId)) : undefined;
     let serverValidated = plan.serverValidated ?? true;
     // A dry run counts as an edit, so it would block the approved edit that follows.
     if (serverValidated && !(plan.edit && guard.applying)) {
@@ -351,12 +352,18 @@ export class MetaAdsProvider implements AdProvider {
       summary: plan.summary,
       changes: plan.changes,
       coercions: plan.coercions,
-      budgetDeltas: plan.budgetDeltas,
+      budgetDeltas: money ? plan.budgetDeltas.map(delta => ({ ...delta, ...(delta.fromMicros === undefined ? {} : { fromMicros: delta.fromMicros * money.scale }), toMicros: delta.toMicros * money.scale, ...money.unit })) : plan.budgetDeltas,
       serverValidated,
       ...(plan.fieldChanges ? { fieldChanges: plan.fieldChanges } : {}),
       ...(notes.length ? { notes } : {}),
-      ...(plan.review ? { review: plan.review } : {}),
+      ...(plan.review ? { review: money ? { ...plan.review, fields: plan.review.fields.map(field => field.format === 'money' && typeof field.after === 'number' ? { ...field, after: field.after * money.scale, ...money.unit } : field) } : plan.review } : {}),
     };
+  }
+
+  /** Plans count in hundredths. Currencies without a minor unit are scaled here, so limits and approvals see the real amount. */
+  private async accountMoney(act: string): Promise<{ scale: number; unit: { currency?: string } }> {
+    const { currency } = await this.client.get<{ currency?: string }>(`act_${act}`, { fields: 'currency' });
+    return { scale: currency && OFFSET_ONE_CURRENCIES.has(currency) ? 100 : 1, unit: currency ? { currency } : {} };
   }
 
   async applyWrite(op: WriteOperation, guard: WriteGuard): Promise<WriteResult> {
@@ -379,11 +386,9 @@ export class MetaAdsProvider implements AdProvider {
       case 'meta_set_budget':
         return this.planSetBudget(act, payload);
       case 'meta_create_ad_set':
-        return this.planCreateAdSet(act, payload, guard);
+        return this.adSets.planCreate(act, payload, guard);
       case 'meta_set_ad_set_status':
         return this.planSetStatus(act, payload, 'ad set');
-      case 'meta_set_ad_set_schedule':
-        return this.planSetAdSetSchedule(act, payload);
       case 'meta_set_lifetime_budget':
         return this.planSetLifetimeBudget(act, payload);
       case 'meta_api_create':
@@ -393,37 +398,9 @@ export class MetaAdsProvider implements AdProvider {
       case 'meta_api_delete':
         return this.planApiDelete(act, payload);
       default:
+        if (this.management.supports(op.tool)) return this.management.plan(op);
         return this.conversions.supports(op.tool) ? this.conversions.plan(op) : this.audiences.supports(op.tool) ? this.audiences.plan(op) : this.creatives.plan(op, guard);
     }
-  }
-
-  private async planSetAdSetSchedule(act: string, payload: { ad_set_id: string; start_time?: string; end_time?: string | null }): Promise<WritePlan> {
-    const current = await this.client.get<{ account_id?: string; name?: string; status?: string; start_time?: string; end_time?: string; lifetime_budget?: string }>(payload.ad_set_id, {
-      fields: 'account_id,name,status,start_time,end_time,lifetime_budget',
-    });
-    if (normalizeAccountId(current.account_id ?? '') !== act) throw new AdportError('INVALID_INPUT', 'Meta ad set does not belong to the selected ad account.');
-    if (payload.end_time === null && Number(current.lifetime_budget ?? 0) > 0) {
-      throw new AdportError('INVALID_INPUT', 'meta: an ad set with a lifetime budget needs an end date');
-    }
-    const fields = {
-      ...(payload.start_time === undefined ? {} : { start_time: payload.start_time }),
-      // Meta's documented value for "no end date" is 0.
-      ...(payload.end_time === undefined ? {} : { end_time: payload.end_time ?? 0 }),
-    };
-    return {
-      summary: `Change dates of ad set "${current.name ?? payload.ad_set_id}"`,
-      changes: scheduleChanges({
-        provider: 'meta', entity: `ad set ${payload.ad_set_id}`, active: current.status === 'ACTIVE',
-        current: { start: current.start_time, end: current.end_time }, change: { start: payload.start_time, end: payload.end_time },
-      }),
-      coercions: [],
-      budgetDeltas: [],
-      edit: true,
-      execute: async (validateOnly) => {
-        await this.client.post(payload.ad_set_id, this.withExecutionOptions(fields, validateOnly));
-        return [payload.ad_set_id];
-      },
-    };
   }
 
   private async planSetLifetimeBudget(act: string, payload: { object_id: string; lifetime_budget_cents: number }): Promise<WritePlan> {
@@ -462,7 +439,7 @@ export class MetaAdsProvider implements AdProvider {
     const coercions: string[] = [];
     if (guard.forcePausedCreation && /^(campaigns|adsets|ads)$/.test(edge) && fields.status !== 'PAUSED') {
       fields.status = 'PAUSED';
-      coercions.push('status coerced to PAUSED by policy (paused_creation)');
+      coercions.push(PAUSED_BY_POLICY);
     }
     const budgetDeltas = collectMetaCreateBudgets(fields);
     return {
@@ -556,7 +533,7 @@ export class MetaAdsProvider implements AdProvider {
     let status = payload.status ?? 'ACTIVE';
     if (guard.forcePausedCreation && status === 'ACTIVE') {
       status = 'PAUSED';
-      coercions.push('status coerced to PAUSED by policy (paused_creation)');
+      coercions.push(PAUSED_BY_POLICY);
     }
     const fields: Record<string, unknown> = {
       name: payload.name,
@@ -661,123 +638,6 @@ export class MetaAdsProvider implements AdProvider {
           this.withExecutionOptions({ daily_budget: payload.daily_budget_cents }, validateOnly),
         );
         return [payload.object_id];
-      },
-    };
-  }
-
-  private async planCreateAdSet(
-    act: string,
-    payload: {
-      campaign_id: string;
-      name: string;
-      daily_budget_cents?: number;
-      optimization_goal?: string;
-      billing_event?: string;
-      bid_strategy?: string;
-      bid_amount?: number;
-      bid_constraints?: { roas_average_floor: number };
-      dsa_beneficiary?: string;
-      dsa_payor?: string;
-      countries: string[];
-      status?: string;
-      promoted_object?: AppPromotedObject;
-      user_os?: string[];
-      start_time?: string;
-      end_time?: string;
-    },
-    guard: WriteGuard,
-  ): Promise<WritePlan> {
-    if (payload.end_time && Date.parse(payload.end_time) <= (payload.start_time ? Date.parse(payload.start_time) : Date.now())) {
-      throw new AdportError('INVALID_INPUT', 'meta: ad set must end after it starts');
-    }
-    const coercions: string[] = [];
-    let status = payload.status ?? 'ACTIVE';
-    if (guard.forcePausedCreation && status === 'ACTIVE') {
-      status = 'PAUSED';
-      coercions.push('status coerced to PAUSED by policy (paused_creation)');
-    }
-    const fields: Record<string, unknown> = {
-      name: payload.name,
-      campaign_id: payload.campaign_id,
-      optimization_goal: payload.optimization_goal ?? (payload.promoted_object ? 'APP_INSTALLS' : 'LINK_CLICKS'),
-      billing_event: payload.billing_event ?? 'IMPRESSIONS',
-      targeting: { geo_locations: { countries: payload.countries }, ...(payload.user_os ? { user_os: payload.user_os } : {}) },
-      status,
-    };
-    // Never override campaign bidding for CBO, or infer a strategy when a caller
-    // supplied a bid cap/ROAS constraint for an inherited campaign strategy.
-    const bidStrategy = payload.bid_strategy ?? (
-      payload.daily_budget_cents !== undefined && payload.bid_amount === undefined && payload.bid_constraints === undefined
-        ? 'LOWEST_COST_WITHOUT_CAP' : undefined
-    );
-    if (bidStrategy === 'LOWEST_COST_WITHOUT_CAP' && (payload.bid_amount !== undefined || payload.bid_constraints !== undefined)) {
-      throw new AdportError('INVALID_INPUT', 'LOWEST_COST_WITHOUT_CAP cannot include bid_amount or bid_constraints.');
-    }
-    if ((bidStrategy === 'LOWEST_COST_WITH_BID_CAP' || bidStrategy === 'COST_CAP') && payload.bid_amount === undefined) {
-      throw new AdportError('INVALID_INPUT', `${bidStrategy} requires bid_amount in minor currency units.`);
-    }
-    if (bidStrategy === 'LOWEST_COST_WITH_MIN_ROAS' && (
-      payload.bid_constraints === undefined || !['VALUE', 'ADVERTISER_SILOED_VALUE'].includes(String(fields.optimization_goal))
-    )) {
-      throw new AdportError('INVALID_INPUT', 'LOWEST_COST_WITH_MIN_ROAS requires bid_constraints.roas_average_floor and VALUE or ADVERTISER_SILOED_VALUE optimization.');
-    }
-    const campaign = await this.getCampaign({ account_id: act, campaign_id: payload.campaign_id });
-    if (campaign.objective === 'OUTCOME_APP_PROMOTION' && !payload.promoted_object) {
-      throw new AdportError('INVALID_INPUT', 'App-promotion ad sets require promoted_object.application_id and object_store_url.');
-    }
-    if (campaign.is_skadnetwork_attribution && !campaign.promoted_object?.application_id) {
-      throw new AdportError('INVALID_INPUT', 'The SKAdNetwork campaign has no application binding. Meta requires this binding at campaign creation; create a new paused campaign with promoted_object.');
-    }
-    if (payload.promoted_object) {
-      adSetAppPromotedObject.parse(payload.promoted_object);
-      if (campaign.objective !== 'OUTCOME_APP_PROMOTION') throw new AdportError('INVALID_INPUT', 'The application binding requires an OUTCOME_APP_PROMOTION parent campaign.');
-      if (campaign.promoted_object?.application_id && campaign.promoted_object.application_id !== payload.promoted_object.application_id) {
-        throw new AdportError('INVALID_INPUT', 'The ad set application must match the campaign application binding.');
-      }
-      if (campaign.promoted_object?.object_store_url && campaign.promoted_object.object_store_url !== payload.promoted_object.object_store_url) {
-        throw new AdportError('INVALID_INPUT', 'The ad set store URL must match the campaign application binding.');
-      }
-      await this.verifyAdvertisableApplication(act, payload.promoted_object.application_id);
-      fields.promoted_object = payload.promoted_object;
-    }
-    if (bidStrategy !== undefined) fields.bid_strategy = bidStrategy;
-    if (payload.bid_amount !== undefined) fields.bid_amount = payload.bid_amount;
-    if (payload.bid_constraints !== undefined) fields.bid_constraints = payload.bid_constraints;
-    if (payload.dsa_beneficiary !== undefined) fields.dsa_beneficiary = payload.dsa_beneficiary;
-    if (payload.dsa_payor !== undefined) fields.dsa_payor = payload.dsa_payor;
-    if (payload.start_time !== undefined) fields.start_time = payload.start_time;
-    if (payload.end_time !== undefined) fields.end_time = payload.end_time;
-    const budgetDeltas: WritePreview['budgetDeltas'] = [];
-    if (payload.daily_budget_cents) {
-      fields.daily_budget = payload.daily_budget_cents;
-      budgetDeltas.push({
-        target: `new ad set "${payload.name}" daily budget`,
-        toMicros: payload.daily_budget_cents * CENTS_TO_MICROS,
-      });
-    }
-    return {
-      summary: `Create ad set "${payload.name}" in campaign ${payload.campaign_id} (${status})`,
-      changes: [
-        `+ ad_set "${payload.name}" targeting countries=[${payload.countries.join(', ')}] ` +
-          `goal=${fields.optimization_goal} billing=${fields.billing_event} status=${status}` +
-          (payload.daily_budget_cents ? ` daily_budget=${payload.daily_budget_cents}` : ' (budget on campaign/CBO)'),
-        `+ bidding strategy=${bidStrategy ?? 'inherited from campaign'}` +
-          (payload.bid_amount !== undefined ? ` bid_amount=${payload.bid_amount} minor units` : '') +
-          (payload.bid_constraints !== undefined ? ` bid_constraints=${JSON.stringify(payload.bid_constraints)}` : ''),
-        ...(payload.dsa_beneficiary !== undefined ? [`+ advertiser (DSA beneficiary)=${payload.dsa_beneficiary}`] : []),
-        ...(payload.dsa_payor !== undefined ? [`+ payer (DSA)=${payload.dsa_payor}`] : []),
-        ...(payload.promoted_object ? [`+ application ${payload.promoted_object.application_id} store=${payload.promoted_object.object_store_url}`] : []),
-        ...(payload.user_os ? [`+ operating systems=[${payload.user_os.join(', ')}]`] : []),
-        ...(payload.start_time || payload.end_time ? [`+ dates ${payload.start_time ?? 'start when active'} to ${payload.end_time ?? 'no end date'}`] : []),
-      ],
-      coercions,
-      budgetDeltas,
-      execute: async (validateOnly) => {
-        const res = await this.client.post<{ id?: string; success?: boolean }>(
-          `act_${act}/adsets`,
-          this.withExecutionOptions(fields, validateOnly),
-        );
-        return res.id ? [res.id] : [];
       },
     };
   }

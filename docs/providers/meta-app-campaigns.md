@@ -22,11 +22,12 @@ You approve each step. See [Approve changes](../approving-changes.md).
 | `promoted_object.object_store_url` | Required for SKAdNetwork, otherwise optional | Required |
 | `is_skadnetwork_attribution` | Turns on SKAdNetwork | Not used |
 | `user_os` | Not used | Optional targeting by operating system |
+| `promoted_object.custom_event_type` | Not used | Optional event inside the app, such as `PURCHASE` |
 
 > [!IMPORTANT]
 > Decide on SKAdNetwork when you create the campaign. Adport cannot add a missing app to an existing SKAdNetwork campaign.
 
-An ad set with an app optimizes for `APP_INSTALLS` unless you choose something else. Other ad sets use `LINK_CLICKS`. Billing uses `IMPRESSIONS` by default.
+An ad set with an app optimizes for `APP_INSTALLS`. With an event inside the app, it uses `OFFSITE_CONVERSIONS`. Billing uses `IMPRESSIONS` by default. For audience, budget and dates, see [Campaigns and ad sets](meta-campaigns.md).
 
 ## Check an existing campaign
 

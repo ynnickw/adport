@@ -93,7 +93,7 @@ export function matchesNamePattern(name: string, pattern: string): boolean {
   return true;
 }
 
-const namesCampaign = (tool: string) => /(?:^|_)(?:create|update)_/.test(tool) && /_campaign(?:_draft)?$/.test(tool);
+const namesCampaign = (tool: string) => /(?:^|_)(?:create|update|duplicate)_/.test(tool) && /_campaign(?:_draft)?$/.test(tool);
 export function campaignName(op: Pick<WriteOperation, 'tool' | 'payload'>): string | undefined {
   if (!namesCampaign(op.tool)) return undefined;
   const name = op.payload.name ?? op.payload.campaign_name;
