@@ -5,6 +5,7 @@ import {
   toolProvider,
   type AcquisitionAnalytics,
   type AdProvider,
+  type CustomerListTarget,
   type Account,
   type AnyToolDefinition,
   type NormalizedQuery,
@@ -65,6 +66,7 @@ export function createAccountScopeAuthorizer(accountIds: Partial<Record<CloudPro
 export class AccountScopedProvider implements AdProvider {
   readonly id: string;
   readonly acquisitionAnalytics?: AcquisitionAnalytics;
+  readonly customerLists?: (accountId: string) => CustomerListTarget;
 
   constructor(private readonly provider: AdProvider, private readonly allowed: ReadonlySet<string>, private readonly accounts: readonly Account[] = [],
     private readonly reportingOnly: readonly string[] = []) {
@@ -74,6 +76,7 @@ export class AccountScopedProvider implements AdProvider {
       listGoals: accountId => { assertAllowed(this.id, this.allowed, accountId); return analytics.listGoals(accountId); },
       acquisitionReport: query => { assertAllowed(this.id, this.allowed, query.account_id); return analytics.acquisitionReport(query); },
     };
+    if (provider.customerLists) this.customerLists = accountId => { this.assertWritable({ accountId }); return provider.customerLists!(accountId); };
   }
 
   capabilities() { return this.provider.capabilities(); }
@@ -95,7 +98,7 @@ export class AccountScopedProvider implements AdProvider {
     return this.provider.report({ ...query, accountIds });
   }
 
-  private assertWritable(operation: WriteOperation) {
+  private assertWritable(operation: Pick<WriteOperation, 'accountId' | 'affectedAccountIds'>) {
     for (const id of [operation.accountId, ...operation.affectedAccountIds ?? []]) {
       assertAllowed(this.id, this.allowed, id);
       if (this.reportingOnly.some(value => canonicalAccountId(this.id, value) === canonicalAccountId(this.id, id))) {

@@ -57,7 +57,7 @@ Preview pausing the Meta campaign I name. Do not apply it yet.
 | [Targeting](meta-campaigns.md#choose-the-audience) | Ad set targeting, interests, behaviors, demographics, delivery estimates | Ad set targeting |
 | [Ads and previews](meta-ad-creation.md) | Ads and creatives, how an ad looks in each placement | Up to 50 ads at once, flexible ads, copies of ads |
 | [Media](../creative-media.md) | Images and videos | Image and video uploads |
-| [Audiences](meta-audiences.md) | Custom and lookalike audiences, where they are used | Customer lists with your customers, website and lookalike audiences |
+| [Audiences](meta-audiences.md) | Custom and lookalike audiences, where they are used | Customer lists, website and lookalike audiences |
 | [Custom conversions](meta-conversions.md) | Definitions, statistics, pixels, where they are used | Create, edit, delete |
 | [Conversions from your server](meta-server-events.md) | Match quality, missing and late events | Send store sales, phone orders and leads |
 | [A/B tests](meta-ab-tests.md) | Tests, versions, results | Start, change, cancel |

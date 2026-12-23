@@ -14,6 +14,7 @@ import {
 } from './tools/campaign-mappings.js';
 import { bulkTools } from './tools/bulk.js';
 import { adGroupTools, adTools, campaignTools } from './tools/campaigns.js';
+import { CUSTOMER_LIST_PROVIDERS, customerListTools, type CustomerListProvider } from './tools/customer-lists.js';
 import { auditTools } from './audit/tools.js';
 import { CredentialStore } from './credentials/store.js';
 import { PolicyEngine } from './policy/engine.js';
@@ -51,6 +52,8 @@ export interface CreateContextOptions {
   adGroupProviders?: readonly AdGroupProvider[];
   /** Hosted catalogs can advertise ad providers before a specific project connects them. */
   adProviders?: readonly AdEntityProvider[];
+  /** Hosted catalogs can advertise customer lists before a specific project connects their platform. */
+  customerListProviders?: readonly CustomerListProvider[];
   /** Hosted runtimes inject a tenant-scoped engine with durable database stores. */
   engine?: PolicyEngine;
   /** Optional hosted authorization boundary executed before every tool handler. */
@@ -116,7 +119,7 @@ export function selectRuntimeCatalog(runtime: AdportRuntime, selection: ToolSele
   } };
 }
 
-export function createToolRegistry(options: Pick<CreateContextOptions, 'providerModules' | 'analyticsProviders' | 'campaignProviders' | 'adGroupProviders' | 'adProviders' | 'capabilityProviders' | 'mediaTools' | 'media' | 'monitoringTools' | 'briefTools'> = {}): ToolRegistry {
+export function createToolRegistry(options: Pick<CreateContextOptions, 'providerModules' | 'analyticsProviders' | 'campaignProviders' | 'adGroupProviders' | 'adProviders' | 'customerListProviders' | 'capabilityProviders' | 'mediaTools' | 'media' | 'monitoringTools' | 'briefTools'> = {}): ToolRegistry {
   const modules = options.providerModules ?? [];
   const registry = new ToolRegistry();
   registry.register(builtinTools());
@@ -174,6 +177,7 @@ export function createToolRegistry(options: Pick<CreateContextOptions, 'provider
   });
   registry.register(adTools(registry, adSources, writableAdSources));
   registry.register(bulkTools(registry, { campaignStatus: writableCampaignSources, campaignBudget: budgetCampaignSources, adGroupStatus: writableAdGroupSources, adGroupBudget: budgetAdGroupSources, adStatus: writableAdSources }));
+  registry.register(customerListTools(options.customerListProviders ?? CUSTOMER_LIST_PROVIDERS.filter(id => modules.some(module => module.provider.id === id && module.provider.customerLists))));
   return registry;
 }
 
