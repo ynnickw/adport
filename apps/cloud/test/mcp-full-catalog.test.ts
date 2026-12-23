@@ -179,7 +179,6 @@ it('counts the advertised Standard catalog and keeps the native campaign tools i
 });
 
 it('keeps the full hosted tools/list response within its wire budget on both transports', async () => {
-  vi.stubEnv('GA4_OAUTH_ENABLED', 'true');
   resetEnvForTests();
   const providerFetch = vi.fn(() => { throw new Error('Catalog discovery must not call providers'); });
   vi.stubGlobal('fetch', providerFetch);
@@ -245,8 +244,6 @@ it('keeps the full hosted tools/list response within its wire budget on both tra
 }, 60_000);
 
 it('keeps the expanded publisher catalog below the metadata limit with GTM and Search Console available', async () => {
-  vi.stubEnv('GA4_OAUTH_ENABLED', 'false');
-  vi.stubEnv('ANALYTICS_TEST_ORGANIZATION_IDS', '');
   resetEnvForTests();
   try {
     const { tools, resourcesByUri } = await listCatalog({ profile: 'full', providers: null }, true, true);
