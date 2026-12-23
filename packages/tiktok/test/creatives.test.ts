@@ -26,7 +26,7 @@ function fixture(records: Record<string, unknown> = {}) {
 // Wire contracts: official tiktok-business-api-sdk f809c396, including multipart file_api.py and OpenAPI targeting specs.
 describe('TikTok child authoring and edits', () => {
   const guard = { forcePausedCreation: true };
-  const group = { adgroup_id: '2', advertiser_id: '1', campaign_id: '3', adgroup_name: 'Test', operation_status: 'DISABLE', budget: 50, bid_price: 1 };
+  const group = { adgroup_id: '2', advertiser_id: '1', campaign_id: '3', adgroup_name: 'Test', operation_status: 'DISABLE', budget: 50, budget_mode: 'BUDGET_MODE_DAY', bid_price: 1 };
   const ad = { ad_id: '4', advertiser_id: '1', adgroup_id: '2', ad_name: 'Creative', ad_text: 'Actual copy', operation_status: 'DISABLE', ad_format: 'SINGLE_VIDEO' };
   it('creates ad groups with flat native targeting, paused status and policy-reported whole-currency money', async () => {
     const { provider, calls, op } = fixture({ 'campaign/get': { list: [{ campaign_id: '3', advertiser_id: '1' }] }, 'adgroup/create': { adgroup_id: '2', advertiser_id: '1' } });
@@ -74,7 +74,7 @@ describe('TikTok child authoring and edits', () => {
   });
   it('checks current budgets/bids in micros and sends only supplied targeting arrays', async () => {
     const { provider, calls, op } = fixture({ 'adgroup/get': { list: [group] } });
-    expect((await provider.previewWrite(op('tiktok_set_ad_group_budget', { ad_group_id: '2', budget: 60 }), guard)).budgetDeltas).toEqual([{ target: 'ad group 2 budget', fromMicros: 50_000_000, toMicros: 60_000_000 }]);
+    expect((await provider.previewWrite(op('tiktok_set_ad_group_budget', { ad_group_id: '2', budget: 60 }), guard)).budgetDeltas).toEqual([{ target: 'ad group 2 daily budget', fromMicros: 50_000_000, toMicros: 60_000_000 }]);
     expect((await provider.previewWrite(op('tiktok_set_ad_group_bidding', { ad_group_id: '2', bid_price: 1.2 }), guard)).budgetDeltas[0]).toMatchObject({ fromMicros: 1_000_000, toMicros: 1_200_000 });
     await provider.applyWrite(op('tiktok_update_targeting', { ad_group_id: '2', targeting: { age_groups: ['AGE_35_44'], audience_ids: [] } }), guard);
     expect(calls.at(-1)!.body).toEqual({ advertiser_id: '1', adgroup_id: '2', age_groups: ['AGE_35_44'], audience_ids: [] });

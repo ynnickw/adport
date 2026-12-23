@@ -1,7 +1,7 @@
 import type { AcquisitionAnalytics } from './tools/acquisition.js';
 import { AdportError } from './errors.js';
 import type { NormalizedQuery, Report } from './model.js';
-import type { WriteReview } from './tools/review.js';
+import type { ReviewField, WriteReview } from './tools/review.js';
 
 export interface Account {
   provider: string;
@@ -28,10 +28,29 @@ export interface WriteOperation {
 export interface BudgetDelta {
   /** Human-readable target, e.g. "campaign c1 daily budget". */
   target: string;
+  /** Native budget ID when several campaigns can share it. */
+  resource?: string;
   /** Currency reported by the provider; omit when unknown. */
   currency?: string;
   fromMicros?: number;
   toMicros: number;
+}
+
+/** What a budget delta limits. Names inside a target can contain "daily" or "bid", so only the words around them count. */
+export function budgetKind({ target }: Pick<BudgetDelta, 'target'>): 'bid' | 'daily' | 'total' | 'other' {
+  // Cut from the first opening to the last closing quote. An expression for this can backtrack on long names.
+  const start = target.search(/["“]/), end = Math.max(target.lastIndexOf('"'), target.lastIndexOf('”'));
+  const words = start >= 0 && end > start ? target.slice(0, start) + target.slice(end + 1) : target;
+  return /bid/i.test(words) ? 'bid' : /daily/i.test(words) ? 'daily' : /total|lifetime/i.test(words) ? 'total' : 'other';
+}
+
+/** One change of a reviewed set, with the values its platform reported. */
+export interface PreviewItem {
+  provider: string;
+  accountId: string;
+  subject: string;
+  fields: ReviewField[];
+  notices?: string[];
 }
 
 export interface WritePreview {
@@ -48,6 +67,8 @@ export interface WritePreview {
   serverValidated: boolean;
   /** Structured review, shared by the CLI and every graphical adapter. */
   review?: WriteReview;
+  /** Every change covered by one approval, in the order it was requested. */
+  items?: PreviewItem[];
 }
 
 export interface WriteResult {

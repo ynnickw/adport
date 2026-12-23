@@ -193,7 +193,9 @@ function moneyDeltas(next: Row, current: Row, target: string, deltas: WritePrevi
     if (old !== undefined && old !== null) deltas.push({ target: `${target} ${label}`, fromMicros: parse(old), toMicros: to });
     else deltas.push({ target: `${target} ${label}`, toMicros: to });
   };
-  for (const key of ['budget_in_micro_currency', 'bid_in_micro_currency']) if (next[key] !== undefined) amount(key, next[key], current[key]);
+  const schedule = String(next.budget_type ?? current.budget_type ?? '').toLowerCase();
+  if (next.budget_in_micro_currency !== undefined) amount(`${schedule} budget`.trim(), next.budget_in_micro_currency, current.budget_in_micro_currency);
+  if (next.bid_in_micro_currency !== undefined) amount('bid_in_micro_currency', next.bid_in_micro_currency, current.bid_in_micro_currency);
   const goals = record(next.optimization_goal_metadata), previous = record(current.optimization_goal_metadata);
   for (const [key, field] of [['conversion_tag_v3_goal_metadata', 'cpa_goal_value_in_micro_currency'], ['scrollup_goal_metadata', 'scrollup_goal_value_in_micro_currency']]) if (record(goals[key!])[field!] !== undefined) amount(field!, record(goals[key!])[field!], record(previous[key!])[field!]);
 }

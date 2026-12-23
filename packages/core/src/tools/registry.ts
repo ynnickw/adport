@@ -47,6 +47,8 @@ export interface AnyToolDefinition {
   namespace: string;
   /** Platforms served by a single shared tool. */
   sourceProviders?: readonly ToolProvider[];
+  /** Narrow the input to some platforms when provider is not a top-level field. */
+  inputForProviders?: (providers: readonly ToolProvider[]) => z.ZodObject<z.ZodRawShape>;
   catalog?: ToolCatalogMetadata;
   description: string;
   input: z.ZodObject<z.ZodRawShape>;
@@ -79,6 +81,7 @@ export function defineTool<S extends z.ZodObject<z.ZodRawShape>>(def: {
   namespace: string;
   /** Platforms served by a single shared tool. */
   sourceProviders?: readonly ToolProvider[];
+  inputForProviders?: AnyToolDefinition['inputForProviders'];
   description: string;
   input: S;
   hosted?: AnyToolDefinition['hosted'];

@@ -257,7 +257,8 @@ export class RedditCreativeService {
     }
     const effective = { ...current, ...fields };
     if (effective.end_time && (!effective.start_time || Date.parse(String(effective.end_time)) <= Date.parse(String(effective.start_time)))) throw new AdportError('INVALID_INPUT', 'reddit: end_time requires a preceding start_time');
-    for (const key of ['goal_value', 'bid_value']) if (fields[key] !== undefined && fields[key] !== null) budgetDeltas.push({ target: `${path} ${key}`, ...(current[key] !== undefined && current[key] !== null ? { fromMicros: micros.parse(current[key]) } : {}), toMicros: micros.parse(fields[key]) });
+    const schedule = effective.goal_type === 'LIFETIME_SPEND' ? 'lifetime budget' : effective.goal_type === 'DAILY_SPEND' ? 'daily budget' : 'budget';
+    for (const key of ['goal_value', 'bid_value']) if (fields[key] !== undefined && fields[key] !== null) budgetDeltas.push({ target: `${path} ${key === 'goal_value' ? schedule : key}`, ...(current[key] !== undefined && current[key] !== null ? { fromMicros: micros.parse(current[key]) } : {}), toMicros: micros.parse(fields[key]) });
     for (const key of ['name', 'configured_status', 'goal_value', 'bid_value', 'bid_strategy', 'post_id', 'start_time', 'end_time', 'targeting']) if (fields[key] !== undefined) expected[key] = fields[key];
     return { summary: `Reddit ${op.tool.replace('reddit_', '').replaceAll('_', ' ')}`, changes: [...notes, `${method} ${path}: ${JSON.stringify({ data: fields })}`], coercions, budgetDeltas, execute: () => this.mutation(account, path, method, fields, expected) };
   }

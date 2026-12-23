@@ -6,6 +6,8 @@ export interface CampaignBudgetMapping {
   totalTool?: string;
   totalAmountField?: string;
   totalExtra?: Readonly<Record<string, string>>;
+  /** Provider updates the campaign's existing daily or lifetime budget using one amount field. */
+  preservesType?: boolean;
 }
 
 export interface AdGroupBudgetMapping {
@@ -70,11 +72,11 @@ export const CAMPAIGN_MAPPINGS = {
   meta: { list: 'meta_list_campaigns', collection: 'campaigns', budget: { idField: 'object_id', amountField: 'daily_budget_cents', unit: 'cents', totalTool: 'meta_set_lifetime_budget', totalAmountField: 'lifetime_budget_cents' } },
   microsoft: { list: 'microsoft_campaigns', collection: 'campaigns', fields: ['Id', 'Name', 'Status'], activation: ['status', 'Active'], budget: { idField: 'campaign_id', amountField: 'daily_budget', unit: 'whole' } },
   openai: { list: 'openai_list_campaigns', activation: ['status', 'active'], budget: { idField: 'campaign_id', amountField: 'budget_micros', unit: 'micros', extra: { field: 'daily_spend_limit_micros' }, totalExtra: { field: 'lifetime_spend_limit_micros' } } },
-  pinterest: { list: 'pinterest_list_campaigns', budget: { idField: 'campaign_id', amountField: 'budget_micros', unit: 'micros' } },
+  pinterest: { list: 'pinterest_list_campaigns', budget: { idField: 'campaign_id', amountField: 'budget_micros', unit: 'micros', preservesType: true } },
   reddit: { list: 'reddit_campaigns', collection: 'campaigns', fields: ['id', 'name', 'configured_status'], activation: ['configured_status', 'ACTIVE'], budget: { idField: 'campaign_id', amountField: 'budget_micros', unit: 'micros', extra: { budget_type: 'DAILY_SPEND' }, totalExtra: { budget_type: 'LIFETIME_SPEND' } } },
   snapchat: { list: 'snapchat_list_campaigns', budget: { idField: 'campaign_id', amountField: 'budget_micros', unit: 'micros', extra: { field: 'daily_budget_micro' }, totalExtra: { field: 'lifetime_spend_cap_micro' } } },
   spotify: { list: 'spotify_list_campaigns' },
-  tiktok: { list: 'tiktok_campaigns', collection: 'campaigns', fields: ['campaign_id', 'campaign_name', 'operation_status'], activation: ['operation_status', 'ENABLE'], budget: { idField: 'campaign_id', amountField: 'budget', unit: 'whole' } },
+  tiktok: { list: 'tiktok_campaigns', collection: 'campaigns', fields: ['campaign_id', 'campaign_name', 'operation_status'], activation: ['operation_status', 'ENABLE'], budget: { idField: 'campaign_id', amountField: 'budget', unit: 'whole', preservesType: true } },
   x: { list: 'x_list_campaigns', fields: ['id', 'name', 'entity_status'], budget: { idField: 'campaign_id', amountField: 'budget_micros', unit: 'micros', extra: { budget_type: 'DAILY' }, totalExtra: { budget_type: 'TOTAL' } } },
 } satisfies Record<string, CampaignMapping>;
 

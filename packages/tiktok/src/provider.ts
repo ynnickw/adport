@@ -17,7 +17,7 @@ import {
   type WriteResult,
 } from '@adport/core';
 import { TikTokClient } from './client.js';
-import { TikTokCreativeService } from './creatives.js';
+import { budgetLabel, TikTokCreativeService } from './creatives.js';
 import { TikTokAudienceService } from './audiences.js';
 import { TikTokCustomAudiences } from './custom-audiences.js';
 import { TikTokAudienceSources } from './audience-sources.js';
@@ -499,7 +499,7 @@ export class TikTokAdsProvider implements AdProvider {
       coercions: [],
       budgetDeltas: [
         {
-          target: `campaign "${campaign.campaign_name}" ${campaign.budget_mode === 'BUDGET_MODE_DAY' ? 'daily' : 'total'} budget`,
+          target: `campaign "${campaign.campaign_name}" ${budgetLabel(campaign.budget_mode)}`,
           fromMicros: campaign.budget * UNITS_TO_MICROS,
           toMicros: payload.budget * UNITS_TO_MICROS,
         },

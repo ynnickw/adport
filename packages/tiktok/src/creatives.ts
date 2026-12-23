@@ -64,7 +64,7 @@ export class TikTokCreativeService {
         await this.owned(op.accountId, 'campaign', [value.campaign_id]);
         const { targeting, ...fields } = value;
         path = 'adgroup/create'; body = { ...fields, ...targeting, advertiser_id: op.accountId, operation_status: paused(value.operation_status, 'adgroup') };
-        for (const field of ['budget', 'bid_price', 'conversion_bid_price'] as const) if (value[field] !== undefined) budgetDeltas.push({ target: `new ad group ${value.adgroup_name} ${field}`, toMicros: Math.round(value[field]! * 1_000_000) });
+        for (const field of ['budget', 'bid_price', 'conversion_bid_price'] as const) if (value[field] !== undefined) budgetDeltas.push({ target: `new ad group "${value.adgroup_name}" ${field === 'budget' ? budgetLabel(value.budget_mode) : field}`, toMicros: Math.round(value[field]! * 1_000_000) });
         break;
       }
       case 'tiktok_create_ads': {
@@ -94,7 +94,7 @@ export class TikTokCreativeService {
         const fields = op.tool === 'tiktok_update_targeting' ? p.targeting as Row : Object.fromEntries(Object.entries(p).filter(([key]) => key !== 'ad_group_id'));
         for (const key of ['budget', 'bid_price', 'conversion_bid_price']) if (fields[key] !== undefined) {
           if (current![key] === undefined || !Number.isFinite(Number(current![key]))) throw new AdportError('INVALID_INPUT', `tiktok: current ${key} is unavailable; cannot policy-check the change`);
-          budgetDeltas.push({ target: `ad group ${p.ad_group_id} ${key}`, fromMicros: Math.round(Number(current![key]) * 1_000_000), toMicros: Math.round(Number(fields[key]) * 1_000_000) });
+          budgetDeltas.push({ target: `ad group ${p.ad_group_id} ${key === 'budget' ? budgetLabel(current!.budget_mode) : key}`, fromMicros: Math.round(Number(current![key]) * 1_000_000), toMicros: Math.round(Number(fields[key]) * 1_000_000) });
         }
         path = 'adgroup/update'; body = { advertiser_id: op.accountId, adgroup_id: p.ad_group_id, ...fields }; ids = [String(p.ad_group_id)];
         break;
@@ -145,3 +145,5 @@ function resourceIds(value: unknown, kind: 'ad' | 'adgroup' | 'image' | 'video')
   return [...new Set(Object.entries(value).flatMap(([key, item]) => key === `${kind}_id` || key === `${kind}_ids` ? (Array.isArray(item) ? item.filter(validId).map(String) : validId(item) ? [String(item)] : []) : resourceIds(item, kind)))];
 }
 function validId(value: unknown): value is string | number { return typeof value === 'string' && value.length > 0 || typeof value === 'number' && Number.isSafeInteger(value) && value > 0; }
+
+export const budgetLabel = (mode: unknown) => mode === 'BUDGET_MODE_DAY' || mode === 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET' ? 'daily budget' : mode === 'BUDGET_MODE_TOTAL' ? 'total budget' : 'budget';

@@ -63,10 +63,14 @@ it('gives every change and decision aid a card, leaves lookups without one, and 
       guarded++;
       const planned = { summary: 'Review "Example"', changes: ['~ status ACTIVE → PAUSED'], coercions: [], budgetDeltas: [], serverValidated: false };
       const engine = {
+        validateSet: async (op: { tool: string }) => { expect(op.tool).toBe(source.name); return { pendingOperationId: 'pending', expiresAt: '2099-01-01T00:00:00Z', preview: planned }; },
+        applySet: async (op: { tool: string }, _set: unknown, pending: string) => { expect(op.tool).toBe(source.name); expect(pending).toBe('pending'); return { result: { applied: true, resourceIds: ['example'] }, preview: planned }; },
         validate: async (_provider: unknown, op: { tool: string }) => { expect(op.tool).toBe(source.name); return { pendingOperationId: 'pending', expiresAt: '2099-01-01T00:00:00Z', preview: planned }; },
         apply: async (_provider: unknown, op: { tool: string }, pending: string) => { expect(op.tool).toBe(source.name); expect(pending).toBe('pending'); return { result: { applied: true, resourceIds: ['example'] }, preview: planned }; },
       } as unknown as PolicyEngine;
-      const args = source.name === 'campaign_set_status'
+      const args: Record<string, unknown> & { provider?: string } = source.name === 'campaigns_bulk_update'
+        ? { provider: 'meta', account_id: '1234567890', changes: [{ provider: 'meta', account_id: '1234567890', level: 'campaign', id: '123', status: 'paused' }] }
+        : source.name === 'campaign_set_status'
         ? { provider: 'meta', account_id: '1234567890', campaign_id: '123', status: 'paused' }
         : source.name === 'campaign_set_budget'
           ? { provider: 'meta', account_id: '1234567890', campaign_id: '123', daily_budget: 25 }

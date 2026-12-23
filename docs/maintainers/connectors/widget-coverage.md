@@ -166,8 +166,8 @@ Attempts are keyed to the pending token. A host echo cannot offer a second apply
 and a late response cannot replace a newer preview. Host facts include resource
 receipts and project/account scope, but never a reusable pending token.
 
-The current resources are `ui://adport/insight-card-v49.html` and
-`ui://adport/summary-card-v49.html`. Previously published URIs remain available
+The current resources are `ui://adport/insight-card-v50.html` and
+`ui://adport/summary-card-v50.html`. Previously published URIs remain available
 for cached conversations. Existing creative resource domains keep their configured CSP; provider logos
 and scripts are embedded.
 

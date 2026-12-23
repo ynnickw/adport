@@ -86,3 +86,34 @@ it('shows an unavailable preview or a read-only preview without an approval acti
   expect(screen.getByRole('heading', { name: 'Preview unavailable' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Hold to apply' })).toBeNull();
 });
+
+it('lists every change of a set with its own platform, account and amounts', async () => {
+  const items = [
+    { provider: 'google', accountId: '123', subject: 'Brand', fields: [{ label: 'Daily budget', format: 'money' as const, currency: 'EUR', before: 50_000_000, after: 60_000_000 }] },
+    { provider: 'meta', accountId: '456', subject: 'Retargeting', fields: [{ label: 'Status', before: 'ACTIVE', after: 'PAUSED' }], notices: ['Runs on a shared audience.'] },
+  ];
+  mocks.list.mockResolvedValue([{
+    id, provider: 'multiple', operationHash: '', operation: { tool: 'campaigns_bulk_update', accountId: 'multiple' },
+    preview: {
+      summary: 'Pause 1 campaign, set 1 daily budget in 2 accounts', changes: ['~ pause 1 campaign'], coercions: [], serverValidated: true, items,
+      budgetDeltas: [{ target: '"Brand" daily budget', currency: 'EUR', fromMicros: 50_000_000, toMicros: 60_000_000 }], notes: ['Project note.'],
+      review: { provider: 'multiple', accountId: 'multiple', kind: 'update', title: 'Apply 2 changes', notices: ['1 item will be able to spend after this is applied.'],
+        fields: [{ label: 'Changes', after: 2 }, { label: 'Daily budgets in total', format: 'money', currency: 'EUR', before: 50_000_000, after: 60_000_000 }] },
+    },
+    createdBy: null, createdAt: new Date(), expiresAt: new Date(Date.now() + 60_000), consumedAt: null, dashboardApproval: 'ready',
+  }] satisfies PendingOperationRow[]);
+  const { container } = render(await page());
+  const list = screen.getByRole('region', { name: 'All 2 changes' });
+  expect([...list.querySelectorAll('li')].map(row => row.textContent)).toEqual([
+    'BrandGoogle Ads account 123Daily budget€50.00 to €60.00', 'RetargetingMeta Ads account 456Runs on a shared audience.StatusACTIVE to PAUSED',
+  ]);
+  expect(screen.getByText('Daily budgets in total · EUR')).toBeTruthy();
+  expect(container.querySelector('.ticket-total .ticket-values')?.textContent).toBe('€50.00 to €60.00');
+  expect(screen.getByText('+20.0%')).toBeTruthy();
+  expect(container.querySelector('.ticket-diff')).toBeNull();
+  expect(container.textContent).toContain('2 platforms');
+  expect(container.textContent).not.toMatch(/multiple/i);
+  expect(screen.getByText('All platforms validated these changes in a dry run.')).toBeTruthy();
+  expect(screen.getByText('1 item will be able to spend after this is applied.')).toBeTruthy();
+  expect(screen.getByText('Project note.')).toBeTruthy();
+});

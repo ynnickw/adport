@@ -94,7 +94,7 @@ describe('Pinterest account-owned child workflows', () => {
   it('retains native DAILY budget type and policy-checks current/proposed micros', async () => {
     const { provider, calls } = fixture(call => call.init.method === 'PATCH' ? successful(call, group) : undefined);
     const operation = op('pinterest_set_ad_group_budget', { ad_group_id: G, budget_micros: 110_000_000 });
-    expect((await provider.previewWrite(operation, guard)).budgetDeltas).toEqual([{ target: `ad group ${G} budget_in_micro_currency`, fromMicros: 100_000_000, toMicros: 110_000_000 }]);
+    expect((await provider.previewWrite(operation, guard)).budgetDeltas).toEqual([{ target: `ad group ${G} daily budget`, fromMicros: 100_000_000, toMicros: 110_000_000 }]);
     await provider.applyWrite(operation, guard); expect(body(writes(calls)[0]!)).toEqual([{ id: G, budget_in_micro_currency: 110_000_000 }]);
   });
   it('returns created IDs when a batch item reports exceptions and refuses silent money/status mismatches', async () => {

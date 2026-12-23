@@ -50,6 +50,9 @@ export function decodeAuditCursor(value: unknown, projectId: string, filter: Aud
 
 export async function listAuditEventPage(projectId: string, filter: AuditFilter, boundary?: Boundary) {
   const sql = db();
+  // One approval can cover 100 changes. The set has its own closing entry, so
+  // only its unconfirmed changes are listed one by one.
+  const confirmedPart = (row: 'a' | 'step') => sql`(${sql(row)}.event = 'applied' and coalesce(${sql(row)}.details ? 'change', false))`;
   const scopes = {
     // Pick the latest event before applying the cursor, even if a change spans pages.
     all: sql`and (a.pending_id is null or not exists (
@@ -58,7 +61,7 @@ export async function listAuditEventPage(projectId: string, filter: AuditFilter,
         and (later.created_at, later.id) > (a.created_at, a.id)
     ))`,
     previews: sql`and event = 'validated'`,
-    applied: sql`and event = 'applied'`,
+    applied: sql`and event = 'applied' and not ${confirmedPart('a')}`,
     rejected: sql`and event = 'rejected'`,
     unconfirmed: sql`and event = 'note' and details->>'phase' = 'apply_failed' and details->>'outcome' = 'UNCONFIRMED'`,
     admin: sql`and event not in ('validated', 'applied', 'rejected')
@@ -80,6 +83,7 @@ export async function listAuditEventPage(projectId: string, filter: AuditFilter,
         ) order by step.created_at, step.id)
         from public.audit_events step
         where step.organization_id = a.organization_id and step.pending_id = a.pending_id
+          and not ${confirmedPart('step')}
       ) end as steps,
       to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_timestamp
     from public.audit_events a

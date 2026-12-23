@@ -47,6 +47,11 @@ export const PROVIDER_LABELS: Record<CloudProvider, string> = {
   x: 'X Ads',
 };
 
+/** False for Adport's own records, such as project files, alerts and changes that span several platforms. */
+export function isAdPlatform(name: string): boolean {
+  return Object.hasOwn(PROVIDER_LABELS, name) && usesAdAccountSlot(name);
+}
+
 export function providerLabel(name: string): string {
   return (PROVIDER_LABELS as Record<string, string>)[name] ?? name.charAt(0).toUpperCase() + name.slice(1);
 }

@@ -1,6 +1,9 @@
-import { Empty, DashboardPageHeader, Provider, formatDate, formatMoney } from '@/components/ui/ui';
+import { PiArrowRight } from 'react-icons/pi';
+import type { PreviewItem, ReviewField } from '@adport/core';
+import { Empty, DashboardPageHeader, Provider, formatDate, formatMoney, formatNumber } from '@/components/ui/ui';
 import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
-import { providerLabel } from '@/components/connections/logos';
+import { ProviderLogo, providerLabel } from '@/components/connections/logos';
+import { PROVIDER_LABELS } from '@/lib/connections/providers';
 import type { PendingOperationRow } from '@/lib/repository';
 import { Disclosure } from '@/components/ui/controls';
 import { ApproveButton } from './approve-button';
@@ -21,6 +24,59 @@ function readableSummary(summary: string, currency?: string): string {
     .replace(/(\d+) micros\b/g, (_, value: string) => money(value));
 }
 
+function fieldValue(field: ReviewField, value: unknown): string {
+  if (field.format === 'money' && typeof value === 'number') return field.currency ? formatMoney(value / 1e6, field.currency) : `${formatNumber(value / 1e6)} (currency unavailable)`;
+  return typeof value === 'string' || typeof value === 'number' ? String(value) : JSON.stringify(value);
+}
+
+function percentChange({ before, after }: ReviewField): string | null {
+  if (typeof before !== 'number' || typeof after !== 'number' || !before) return null;
+  const change = (after - before) / before * 100;
+  return `${change >= 0 ? '+' : ''}${change.toFixed(1)}%`;
+}
+
+function ChangeValues({ field }: { field: ReviewField }) {
+  return <span className="ticket-values">
+    {field.before !== undefined ? <><span>{fieldValue(field, field.before)}</span><PiArrowRight aria-hidden="true" /><span className="sr-only"> to </span></> : null}
+    <strong>{fieldValue(field, field.after)}</strong>
+  </span>;
+}
+
+/** Every change this approval covers. The list scrolls so 100 changes keep the approval within reach. */
+function ChangeList({ items, totals }: { items: PreviewItem[]; totals: ReviewField[] }) {
+  const accounts = new Set(items.map(item => `${item.provider}:${item.accountId}`)).size;
+  return <>
+    {totals.map(total => {
+      const delta = percentChange(total);
+      return <p className="ticket-total" key={total.currency}>
+        <span>{total.label}{total.currency ? ` · ${total.currency}` : ''}</span>
+        <ChangeValues field={total} />
+        {delta ? <span className="diff-delta">{delta}</span> : null}
+      </p>;
+    })}
+    <div className="ticket-changes" role="region" aria-label={`All ${items.length} changes`} tabIndex={0}>
+      <ol>{items.map((item, index) => <li key={index}>
+        <span className="provider-logo" title={providerLabel(item.provider)}><ProviderLogo name={item.provider} /></span>
+        <div>
+          <b>{item.subject}</b>
+          {accounts > 1 ? <small>{providerLabel(item.provider)} account {item.accountId}</small> : null}
+          {item.notices?.map(notice => <small key={notice}>{notice}</small>)}
+        </div>
+        <div className="ticket-change-values">{item.fields.map(field => <span key={field.label}>
+          <small>{field.label}</small><ChangeValues field={field} />
+        </span>)}</div>
+      </li>)}</ol>
+    </div>
+  </>;
+}
+
+function ChangeSource({ provider, items }: { provider: string; items?: PreviewItem[] }) {
+  const platforms = [...new Set(items?.map(item => item.provider) ?? [])];
+  if (platforms.length > 1) return <span className="provider"><span className="provider-logos" aria-hidden="true">{platforms.slice(0, 4).map(name =>
+    <span className="provider-logo" key={name}><ProviderLogo name={name} /></span>)}</span>{platforms.length} platforms</span>;
+  return Object.hasOwn(PROVIDER_LABELS, provider) ? <Provider name={provider} /> : <span className="provider">Adport</span>;
+}
+
 // One pending operation, drawn as the same preview ticket the adport.dev write-gate demo uses.
 export function ApprovalTicket({ operation, projectId, canApprove, focused = false }: {
   operation: PendingOperationRow;
@@ -28,19 +84,22 @@ export function ApprovalTicket({ operation, projectId, canApprove, focused = fal
   canApprove: boolean;
   focused?: boolean;
 }) {
-  const preview = operation.preview;
-  const delta = preview?.budgetDeltas?.[0];
+  const preview = operation.preview, items = preview?.items?.length ? preview.items : undefined;
+  // Several budgets are listed with their own changes, never as if the first one were the whole request.
+  const delta = items ? undefined : preview?.budgetDeltas?.[0];
   const currency = delta?.currency;
   const budgetAmount = (micros: number) => currency ? formatMoney(micros / 1e6, currency) : new Intl.NumberFormat('en', { maximumFractionDigits: 6 }).format(micros / 1e6);
   const change = delta?.fromMicros ? ((delta.toMicros - delta.fromMicros) / delta.fromMicros) * 100 : null;
   return (
-    <article className="ticket" id={`ticket-${operation.id}`} aria-labelledby={`summary-${operation.id}`}>
+    <article className={items ? 'ticket ticket-bulk' : 'ticket'} id={`ticket-${operation.id}`} aria-labelledby={`summary-${operation.id}`}>
       <header className="ticket-head">
         <span className="ticket-status"><i aria-hidden="true" />{focused ? 'Change preview' : 'Preview, not applied'}</span>
-        <Provider name={operation.provider} />
+        <ChangeSource provider={operation.provider} items={items} />
       </header>
       <h2 className="ticket-summary" id={`summary-${operation.id}`} title={preview?.summary}>{preview ? readableSummary(preview.summary, currency) : operation.operation.tool}</h2>
-      <p className="ticket-account">Account <span>{operation.operation.accountId}</span></p>
+      {operation.operation.accountId !== 'multiple' && Object.hasOwn(PROVIDER_LABELS, operation.provider)
+        ? <p className="ticket-account">Account <span>{operation.operation.accountId}</span></p> : null}
+      {items ? <ChangeList items={items} totals={preview!.review?.fields.filter(field => field.format === 'money') ?? []} /> : null}
       {delta ? (
         <p className="ticket-diff">
           {delta.fromMicros !== undefined ? <><s>{budgetAmount(delta.fromMicros)}</s><span className="diff-arrow" aria-hidden="true" /><span className="sr-only">to</span></> : null}
@@ -51,11 +110,12 @@ export function ApprovalTicket({ operation, projectId, canApprove, focused = fal
         </p>
       ) : null}
       <ul className="ticket-checks">
-        {preview?.changes.map((line) => <li key={line}>{line}</li>)}
-        {preview?.serverValidated ? <li>{providerLabel(operation.provider)} validated the request in dry run</li> : null}
+        {items ? null : preview?.changes.map((line) => <li key={line}>{line}</li>)}
+        {preview?.serverValidated && (items || Object.hasOwn(PROVIDER_LABELS, operation.provider))
+          ? <li>{items ? 'All platforms validated these changes in a dry run.' : `${providerLabel(operation.provider)} validated the request in dry run`}</li> : null}
       </ul>
       {preview?.coercions.length ? <p className="ticket-coercion"><strong>Changed by policy</strong>{preview.coercions.join('; ')}</p> : null}
-      {preview?.notes?.map(note => <p className="ticket-coercion" key={note}>{note}</p>)}
+      {[...(items ? preview!.review?.notices ?? [] : []), ...(preview?.notes ?? [])].map(note => <p className="ticket-coercion" key={note}>{note}</p>)}
       <footer className="ticket-stub">
         <p className="ticket-ttl">Expires <time dateTime={operation.expiresAt.toISOString()} title={formatDate(operation.expiresAt)}>{expiryLabel(operation.expiresAt)}</time></p>
         {operation.dashboardApproval === 'ready' && canApprove

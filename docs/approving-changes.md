@@ -16,6 +16,18 @@ If anything in the request differs from the preview, Adport rejects it and you n
 > [!IMPORTANT]
 > Adport requires the second request, but it cannot see who asked for it. Tell your assistant to wait for your approval, and keep your client's own tool confirmations switched on.
 
+## Change many campaigns at once
+
+You can pause, activate or set budgets for up to 100 campaigns, ad groups or ads in one request, across accounts and platforms.
+
+> Lower the daily budget of every campaign with a CPA above €60 by 10%, in all client accounts.
+
+- **One preview:** it lists every item with its account, old value and new value, and the budget total per currency.
+- **All or nothing before approval:** if one item is invalid or breaks a limit, nothing can be applied. Adport returns every problem at once.
+- **Separate results:** the platforms apply each item on their own. If one fails, the others still apply. The result and the history show which ones did not go through.
+
+Items for one account run a few at a time. Adport stops that account after three failures in a row, for example when the platform limits requests, and reports the rest as not started.
+
 ## The default limits
 
 | Rule | Default |

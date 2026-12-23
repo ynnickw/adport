@@ -261,7 +261,7 @@ it('validates daily_budget vs total_budget exclusivity, rejects unsupported tota
   await expect(context.registry.call('campaign_set_budget', {
     provider: 'reddit', account_id: '1234567890', campaign_id: '1234', daily_budget: 10, total_budget: 50,
   }, context.ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
-  for (const provider of ['apple', 'google', 'microsoft', 'pinterest', 'tiktok'] as const) {
+  for (const provider of ['apple', 'google', 'microsoft'] as const) {
     await expect(context.registry.call('campaign_set_budget', {
       provider, account_id: '1234567890', campaign_id: '1234', total_budget: 50,
     }, context.ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT', message: expect.stringContaining('daily_budget') });

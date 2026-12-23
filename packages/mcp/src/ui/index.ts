@@ -17,7 +17,7 @@ import { PLANNING_UI } from './planning-ui.js';
 import { READ_PAGE_UI } from './read-page-ui.js';
 import { REPORT_CHART_SCRIPT, REPORT_CHART_STYLES } from './report-chart-ui.js';
 
-export const ADPORT_UI_VERSION = 49;
+export const ADPORT_UI_VERSION = 50;
 export const ADPORT_UI_URI = `ui://adport/insight-card-v${ADPORT_UI_VERSION}.html`;
 export const ADPORT_SUMMARY_UI_URI = `ui://adport/summary-card-v${ADPORT_UI_VERSION}.html`;
 export const ADPORT_UI_DOMAIN = 'https://app.adport.dev';
@@ -282,6 +282,20 @@ export const ADPORT_UI_HTML = String.raw`<!doctype html>
     .review-added,.review-removed { padding:3px 7px; border-radius:5px; font-size:13px }
     .review-added { color:var(--green); background:color-mix(in srgb,var(--green) 10%,var(--paper)) }
     .review-removed { color:var(--red); background:color-mix(in srgb,var(--red) 10%,var(--paper)) }
+    .change-list { list-style:none; margin:14px 0 0; padding:0; max-height:360px; overflow:auto; overscroll-behavior:contain; border:1px solid var(--line); border-radius:10px }
+    .change-list:focus-visible { outline:2px solid var(--orange); outline-offset:2px }
+    .change-list li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 16px; padding:9px 12px; font-size:13px }
+    .change-list li + li { border-top:1px solid var(--line) }
+    .change-target { display:flex; align-items:center; gap:8px; min-width:0 }
+    .change-target .logo { width:22px; height:22px; padding:4px; flex:none }
+    .change-target span { min-width:0; overflow-wrap:anywhere }
+    .change-target b { font-weight:600 }
+    .change-target small { display:block }
+    .change-list small { color:var(--muted); font-size:11px }
+    .change-values { display:flex; flex-direction:column; align-items:flex-end; gap:2px; text-align:end; font-variant-numeric:tabular-nums }
+    .change-list p { grid-column:1/-1; margin:0; color:var(--muted); font-size:12px; line-height:1.45; overflow-wrap:anywhere }
+    .change-outcome { color:var(--green); font-size:12px; font-weight:650 }
+    .change-outcome:not([data-outcome=applied]) { color:var(--red) }
     .operation-note { margin:10px 0; color:var(--muted); font-size:12px; line-height:1.5; overflow-wrap:anywhere }
     .operation-ticket { background:var(--paper) }
     .operation-ticket-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 16px; padding:17px 20px 0 }
@@ -314,6 +328,8 @@ export const ADPORT_UI_HTML = String.raw`<!doctype html>
     .data-record { padding:12px 0; border-top:1px solid var(--line) }
     @media (max-width:420px) {
       .review-field { grid-template-columns:1fr; gap:5px }
+      .change-list li { grid-template-columns:1fr }
+      .change-values { align-items:flex-start; text-align:start }
       .operation-ticket-head,.operation-footer { padding-inline:14px }
       .operation-ticket-title,.operation-ticket-subject,.operation-ticket-body { margin-inline:14px }
     }

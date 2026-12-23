@@ -6,6 +6,7 @@ import { PendingStore, type PendingOperationStore } from './pending.js';
 import { requiresDashboardApproval, type Policy } from './policy.js';
 import { canonicalAccountId } from '../account-id.js';
 import { failureAuditDetails } from './failure.js';
+import { APPLY_WITHIN_MS, READ_WITHIN_MS, runChangeSet, type ChangeOutcome, type ChangeSet, type ChangeSetItem } from './change-set.js';
 
 export interface ValidationOutcome {
   pendingOperationId: string;
@@ -18,6 +19,15 @@ export interface ApplyOutcome {
   result: WriteResult;
   preview: WritePreview;
 }
+
+/** Project rules evaluated next to the static policy, before preview and again before apply. */
+export interface ChangeReview {
+  /** Reasons to block a change, by its position in the reviewed list. */
+  violations: Array<{ change: number; reason: string }>;
+  /** Facts the approver should see. They never block. */
+  notices: Array<{ change?: number; text: string }>;
+}
+export type ChangeReviewer = (changes: ReadonlyArray<{ op: WriteOperation; preview: WritePreview }>) => Promise<ChangeReview>;
 
 function canonicalize(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonicalize);
@@ -49,6 +59,13 @@ export function hashOperation(op: WriteOperation, policy?: Policy): string {
   return createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
 }
 
+function describeOutcome(item: ChangeSetItem, index: number, outcome: ChangeOutcome<WriteResult>) {
+  return {
+    change: index + 1, provider: item.op.provider, account_id: item.op.accountId, target: item.target, status: outcome.status,
+    ...(outcome.message ? { message: outcome.message } : {}),
+  };
+}
+
 /**
  * The single gate for all mutations. Enforces the two-step contract:
  * validate() dry-runs the operation and issues a pending-operation id;
@@ -60,24 +77,35 @@ export class PolicyEngine {
     private readonly pending: PendingOperationStore = new PendingStore(),
     private readonly audit: AuditEntryStore = new AuditLog(),
     private readonly approval: { dashboardUrl?: (pendingId: string) => string; dashboardOperationId?: string } = {},
+    /** Hosted projects check changes against their client brief. */
+    private readonly reviewer?: ChangeReviewer,
   ) {}
 
-  guard(): WriteGuard {
-    return { forcePausedCreation: this.policy.paused_creation };
+  guard(applying = false): WriteGuard {
+    return { forcePausedCreation: this.policy.paused_creation, ...(applying ? { applying } : {}) };
   }
 
   async validate(provider: AdProvider, op: WriteOperation): Promise<ValidationOutcome> {
     await this.pending.sweep(); // opportunistic cleanup of expired entries
-    await this.checkStaticPolicy(op);
-    const preview = await provider.previewWrite(op, this.guard());
-    await this.checkBudgetPolicy(op, preview);
+    return this.issue(provider.id, op, await this.preview(provider, op));
+  }
 
+  /**
+   * Preview several independent changes as one operation. One approval covers
+   * exactly this list; if any change is not allowed, nothing is approvable.
+   */
+  async validateSet(op: WriteOperation, set: ChangeSet): Promise<ValidationOutcome> {
+    await this.pending.sweep();
+    return this.issue(op.provider, op, (await this.previewSet(op, set)).preview);
+  }
+
+  private async issue(provider: string, op: WriteOperation, preview: WritePreview): Promise<ValidationOutcome> {
     const id = randomUUID();
     const now = Date.now();
     const expiresAt = new Date(now + this.policy.pending_ttl_minutes * 60_000).toISOString();
     await this.pending.put({
       id,
-      provider: provider.id,
+      provider,
       // Bind the effective policy too: changing limits or coercions requires a new preview.
       opHash: hashOperation(op, this.policy),
       op,
@@ -87,7 +115,7 @@ export class PolicyEngine {
     });
     await this.audit.append({
       event: 'validated',
-      provider: provider.id,
+      provider,
       tool: op.tool,
       accountId: op.accountId,
       pendingId: id,
@@ -101,48 +129,14 @@ export class PolicyEngine {
   }
 
   async apply(provider: AdProvider, op: WriteOperation, pendingId: string): Promise<ApplyOutcome> {
-    if (requiresDashboardApproval(this.policy, op) && this.approval.dashboardOperationId !== pendingId) {
-      await this.reject(op, 'Approve this change in the Adport dashboard.');
-    }
-    // No sweep here: an expired entry must still be readable so the caller
-    // gets PENDING_EXPIRED (actionable) instead of PENDING_NOT_FOUND.
-    const pending = await this.pending.get(pendingId);
-    const expectedHash = hashOperation(op, this.policy);
-    if (!pending) throw await this.unavailableApproval(pendingId, expectedHash);
-    if (Date.parse(pending.expiresAt) < Date.now()) {
-      await this.pending.delete(pendingId);
-      throw new AdportError(
-        'PENDING_EXPIRED',
-        `Pending operation ${pendingId} expired at ${pending.expiresAt}. Validate again.`,
-      );
-    }
-    if (pending.provider !== provider.id || pending.opHash !== expectedHash) {
-      throw new AdportError(
-        'PENDING_MISMATCH',
-        'The operation or safety policy differs from this preview. Call the tool without pending_operation_id to preview again before applying.',
-      );
-    }
-    // Policy may have changed between validate and apply; re-check.
-    await this.checkStaticPolicy(op);
+    const { pending, expectedHash } = await this.approved(provider.id, op, pendingId);
+    // Policy, project rules and provider state may have changed while the
+    // approval was pending. Re-read them so the caps also hold at apply.
+    const preview = await this.preview(provider, op, true);
+    await this.assertSameTargets(provider.id, op, pendingId, preview, pending.preview);
+    await this.start(provider.id, op, pendingId, expectedHash);
 
-    // Provider state can change while an approval is pending. Re-read current
-    // monetary values so relative caps also hold at apply, and do not silently
-    // approve a new amount resolved from a recommendation or shared resource.
-    const preview = await provider.previewWrite(op, { ...this.guard(), applying: true });
-    await this.checkBudgetPolicy(op, preview);
-    const targets = (value: WritePreview) => JSON.stringify(canonicalize(value.budgetDeltas.map(({ target, toMicros, currency }) => ({ target, toMicros, ...(currency ? { currency } : {}) }))));
-    if (targets(preview) !== targets(pending.preview)) {
-      await this.audit.append({ event: 'rejected', provider: provider.id, tool: op.tool, accountId: op.accountId, pendingId, summary: 'The proposed monetary targets changed after preview' });
-      throw new AdportError('PENDING_MISMATCH', 'The proposed monetary targets changed after preview. Request and approve a fresh preview before applying.');
-    }
-
-    if (!await this.pending.consume(pendingId, expectedHash)) throw await this.unavailableApproval(pendingId, expectedHash);
     const identity = { provider: provider.id, tool: op.tool, accountId: op.accountId, pendingId };
-    try {
-      await this.audit.append({ ...identity, event: 'note', summary: 'Approval consumed; provider apply is starting. This is not proof of a completed change.', details: { phase: 'apply_started', outcome: 'UNCONFIRMED' } });
-    } catch {
-      throw new AdportError('PROVIDER_ERROR', 'The approval was consumed, but its start audit could not be recorded. The provider apply was not called. Request a fresh preview after resolving the audit failure.', { approval_consumed: true, apply_state: 'NOT_STARTED' });
-    }
     let result: WriteResult, attempted = false;
     try {
       if (!(Date.parse(pending.expiresAt) > Date.now())) throw new AdportError('PENDING_EXPIRED', 'The approval expired before provider execution. The provider apply was not called.');
@@ -165,6 +159,179 @@ export class PolicyEngine {
     return { result, preview };
   }
 
+  /**
+   * Apply an approved set. Every change is re-checked before the first write.
+   * A change the platform refuses does not undo the others: each one reports
+   * its own outcome and leaves its own audit entry.
+   */
+  async applySet(op: WriteOperation, set: ChangeSet, pendingId: string): Promise<ApplyOutcome> {
+    const { pending, expectedHash } = await this.approved(op.provider, op, pendingId);
+    const deadline = Date.now() + APPLY_WITHIN_MS;
+    const { preview, previews } = await this.previewSet(op, set, true);
+    await this.assertSameTargets(op.provider, op, pendingId, preview, pending.preview);
+    await this.start(op.provider, op, pendingId, expectedHash);
+
+    const total = set.items.length;
+    let auditLost = false;
+    const outcomes = await runChangeSet(set.items, {
+      failuresInARow: 3, deadline,
+      expired: () => auditLost ? 'Skipped because the audit log stopped responding.'
+        : Date.parse(pending.expiresAt) > Date.now() ? undefined : 'Skipped because the approval expired.',
+      run: async (item, index) => {
+        const identity = { provider: item.op.provider, tool: item.op.tool, accountId: item.op.accountId, pendingId };
+        const position = { change: index + 1, changes: total };
+        let result: WriteResult;
+        try { result = await item.provider.applyWrite(item.op, this.guard()); }
+        catch (error) {
+          try { await this.audit.append({ ...identity, event: 'note', summary: `Change ${index + 1} of ${total} was not confirmed: ${previews[index]!.summary}`, details: { ...failureAuditDetails(item.op.provider, error), ...position } }); }
+          catch { auditLost = true; }
+          throw error;
+        }
+        try { await this.audit.append({ ...identity, event: 'applied', summary: previews[index]!.summary, details: { resourceIds: result.resourceIds, ...position, ...(result.warnings?.length ? { warnings: result.warnings } : {}) } }); }
+        catch { auditLost = true; }
+        return result;
+      },
+    });
+    const counts = { applied: 0, failed: 0, not_attempted: 0 };
+    for (const outcome of outcomes) counts[outcome.status]++;
+    const resourceIds = [...new Set(outcomes.flatMap(outcome => outcome.resourceIds ?? []))];
+    const warnings = [
+      ...(counts.failed ? [`${counts.failed} of ${total} changes were not confirmed. Check their current state before trying again.`] : []),
+      ...(counts.not_attempted ? [`${counts.not_attempted} of ${total} changes were not started.`] : []),
+      ...(auditLost ? ['Some results could not be recorded in the audit log.'] : []),
+      ...new Set(outcomes.flatMap(outcome => outcome.warnings ?? [])),
+    ];
+    const details = { counts, changes: outcomes.map((outcome, index) => describeOutcome(set.items[index]!, index, outcome)) };
+    const identity = { provider: op.provider, tool: op.tool, accountId: op.accountId, pendingId };
+    if (!counts.applied) {
+      let recorded = true;
+      try { await this.audit.append({ ...identity, event: 'note', summary: `None of the ${total} changes were confirmed. Check their current state before a new preview.`, details: { phase: 'apply_failed', outcome: counts.failed ? 'UNCONFIRMED' : 'NOT_STARTED', counts } }); }
+      catch { recorded = false; }
+      const first = outcomes.find(outcome => outcome.message);
+      throw new AdportError(first?.code ?? 'PROVIDER_ERROR', `None of the ${total} changes were confirmed. ${first?.message ?? ''} The approval was consumed. Check the current state before requesting another preview.`.replace(/\s+/g, ' '), {
+        ...details, approval_consumed: true, apply_state: counts.failed ? 'UNCONFIRMED' : 'NOT_STARTED', failure_audit_recorded: recorded,
+      });
+    }
+    const result: WriteResult = { applied: true, resourceIds, details, ...(warnings.length ? { warnings } : {}) };
+    try {
+      await this.audit.append({ ...identity, event: 'applied', summary: counts.applied === total ? preview.summary : `${counts.applied} of ${total} changes applied: ${preview.summary}`, details: { counts, ...(warnings.length ? { warnings } : {}) } });
+    } catch {
+      throw new AdportError('PROVIDER_ERROR', 'The changes ran, but the completion audit could not be recorded. The approval was consumed. Check each result; do not repeat the set.', { ...details, approval_consumed: true, apply_state: 'APPLIED_AUDIT_UNCONFIRMED', resource_ids: resourceIds });
+    }
+    return { result, preview };
+  }
+
+  /** Find a matching, unexpired approval that this caller may use. */
+  private async approved(provider: string, op: WriteOperation, pendingId: string) {
+    if (requiresDashboardApproval(this.policy, op) && this.approval.dashboardOperationId !== pendingId) {
+      await this.reject(op, 'Approve this change in the Adport dashboard.');
+    }
+    // No sweep here: an expired entry must still be readable so the caller
+    // gets PENDING_EXPIRED (actionable) instead of PENDING_NOT_FOUND.
+    const pending = await this.pending.get(pendingId);
+    const expectedHash = hashOperation(op, this.policy);
+    if (!pending) throw await this.unavailableApproval(pendingId, expectedHash);
+    if (Date.parse(pending.expiresAt) < Date.now()) {
+      await this.pending.delete(pendingId);
+      throw new AdportError(
+        'PENDING_EXPIRED',
+        `Pending operation ${pendingId} expired at ${pending.expiresAt}. Validate again.`,
+      );
+    }
+    if (pending.provider !== provider || pending.opHash !== expectedHash) {
+      throw new AdportError(
+        'PENDING_MISMATCH',
+        'The operation or safety policy differs from this preview. Call the tool without pending_operation_id to preview again before applying.',
+      );
+    }
+    return { pending, expectedHash };
+  }
+
+  /** Do not silently approve a new amount resolved from a recommendation or shared resource. */
+  private async assertSameTargets(provider: string, op: WriteOperation, pendingId: string, preview: WritePreview, approved: WritePreview): Promise<void> {
+    const targets = (value: WritePreview) => JSON.stringify(canonicalize(value.budgetDeltas.map(({ target, toMicros, currency }) => ({ target, toMicros, ...(currency ? { currency } : {}) }))));
+    if (targets(preview) === targets(approved)) return;
+    await this.audit.append({ event: 'rejected', provider, tool: op.tool, accountId: op.accountId, pendingId, summary: 'The proposed monetary targets changed after preview' });
+    throw new AdportError('PENDING_MISMATCH', 'The proposed monetary targets changed after preview. Request and approve a fresh preview before applying.');
+  }
+
+  /** Consume the approval once and record that provider execution is about to begin. */
+  private async start(provider: string, op: WriteOperation, pendingId: string, expectedHash: string): Promise<void> {
+    if (!await this.pending.consume(pendingId, expectedHash)) throw await this.unavailableApproval(pendingId, expectedHash);
+    try {
+      await this.audit.append({ provider, tool: op.tool, accountId: op.accountId, pendingId, event: 'note', summary: 'Approval consumed; provider apply is starting. This is not proof of a completed change.', details: { phase: 'apply_started', outcome: 'UNCONFIRMED' } });
+    } catch {
+      throw new AdportError('PROVIDER_ERROR', 'The approval was consumed, but its start audit could not be recorded. The provider apply was not called. Request a fresh preview after resolving the audit failure.', { approval_consumed: true, apply_state: 'NOT_STARTED' });
+    }
+  }
+
+  /** Read current provider state and check it against the policy and the project's rules. */
+  private async preview(provider: AdProvider, op: WriteOperation, applying = false): Promise<WritePreview> {
+    const blocked = this.accountProblems(op)[0];
+    if (blocked) await this.reject(op, blocked);
+    const preview = await provider.previewWrite(op, this.guard(applying));
+    const exceeded = this.budgetProblems(preview)[0];
+    if (exceeded) await this.reject(op, exceeded);
+    const review = await this.reviewer?.([{ op, preview }]);
+    if (review?.violations.length) await this.reject(op, review.violations.map(item => item.reason).join(' '));
+    return review?.notices.length ? { ...preview, notes: [...(preview.notes ?? []), ...review.notices.map(item => item.text)] } : preview;
+  }
+
+  /** Check every change, then report every problem at once so one more round is enough. */
+  private async previewSet(op: WriteOperation, set: ChangeSet, applying = false): Promise<{ preview: WritePreview; previews: WritePreview[] }> {
+    const { items } = set;
+    const problems: Array<{ change: number; reason: string; policy: boolean }> = [];
+    items.forEach((item, change) => { for (const reason of this.accountProblems(item.op)) problems.push({ change, reason, policy: true }); });
+    if (!problems.length) {
+      const outcomes = await runChangeSet(items, { failuresInARow: 10, deadline: Date.now() + READ_WITHIN_MS, run: item => item.provider.previewWrite(item.op, this.guard(applying)) });
+      const previews = outcomes.map(outcome => outcome.value);
+      outcomes.forEach((outcome, change) => {
+        if (outcome.message) problems.push({ change, reason: outcome.message, policy: outcome.code === 'POLICY_VIOLATION' });
+        else for (const reason of this.budgetProblems(outcome.value!)) problems.push({ change, reason, policy: true });
+      });
+      // Two campaigns can draw from one shared budget. Applying both amounts
+      // would leave whichever ran last, not what was reviewed.
+      const budgets = new Map<string, number>();
+      previews.forEach((preview, change) => {
+        for (const { resource } of preview?.budgetDeltas ?? []) {
+          if (!resource) continue;
+          const key = `${items[change]!.op.provider}:${resource}`, first = budgets.get(key);
+          if (first === undefined) budgets.set(key, change);
+          else problems.push({ change, reason: `Uses the same shared budget as change ${first + 1}. Set that budget once.`, policy: false });
+        }
+      });
+      if (!problems.length) {
+        const complete = previews as WritePreview[];
+        const review = await this.reviewer?.(items.map((item, index) => ({ op: item.op, preview: complete[index]! })));
+        for (const item of review?.violations ?? []) problems.push({ ...item, policy: true });
+        if (!problems.length) {
+          const noted = complete.map((preview, change) => {
+            const notices = review?.notices.filter(item => item.change === change).map(item => item.text) ?? [];
+            return notices.length ? { ...preview, notes: [...(preview.notes ?? []), ...notices] } : preview;
+          });
+          const composed = await set.compose(noted);
+          const general = review?.notices.filter(item => item.change === undefined).map(item => item.text) ?? [];
+          return { previews: noted, preview: {
+            ...composed, notes: [...(composed.notes ?? []), ...general],
+            coercions: [...new Set(noted.flatMap(preview => preview.coercions))],
+            budgetDeltas: noted.flatMap(preview => preview.budgetDeltas),
+            serverValidated: noted.every(preview => preview.serverValidated),
+          } };
+        }
+      }
+    }
+    problems.sort((a, b) => a.change - b.change);
+    const listed = problems.map(({ change, reason }) => ({ change: change + 1, target: items[change]!.target, reason }));
+    const message = `${new Set(problems.map(item => item.change)).size} of ${items.length} changes cannot be previewed, so nothing is ready to approve. `
+      + listed.slice(0, 10).map(item => `Change ${item.change} (${item.target}): ${item.reason}`).join(' ')
+      + (listed.length > 10 ? ` ${listed.length - 10} more are listed in details.` : '');
+    if (problems.some(item => item.policy)) {
+      await this.audit.append({ event: 'rejected', provider: op.provider, tool: op.tool, accountId: op.accountId, summary: message.slice(0, 1000) });
+      throw new AdportError('POLICY_VIOLATION', message, { problems: listed, policy: this.policy });
+    }
+    throw new AdportError('INVALID_INPUT', message, { problems: listed });
+  }
+
   private async unavailableApproval(id: string, expectedHash: string): Promise<AdportError> {
     const reason = await this.pending.unavailableReason?.(id, expectedHash);
     if (reason === 'expired') return new AdportError('PENDING_EXPIRED', 'This preview expired. Request a fresh preview before applying.');
@@ -179,34 +346,23 @@ export class PolicyEngine {
     return new AdportError('PENDING_NOT_FOUND', 'No unused approval was found. It may have expired or already been attempted. Check provider state and the audit log before requesting a new preview.');
   }
 
-  private async checkStaticPolicy(op: WriteOperation): Promise<void> {
-    for (const account of [op.accountId, ...(op.affectedAccountIds ?? [])]) {
-      if (this.policy.protected_accounts.some(id => canonicalAccountId(op.provider, id) === canonicalAccountId(op.provider, account))) {
-        await this.reject(op, `Account ${account} is protected by policy`);
-      }
-    }
+  private accountProblems(op: WriteOperation): string[] {
+    return [op.accountId, ...(op.affectedAccountIds ?? [])]
+      .filter(account => this.policy.protected_accounts.some(id => canonicalAccountId(op.provider, id) === canonicalAccountId(op.provider, account)))
+      .map(account => `Account ${account} is protected by policy`);
   }
 
-  private async checkBudgetPolicy(op: WriteOperation, preview: WritePreview): Promise<void> {
+  private budgetProblems(preview: WritePreview): string[] {
     const pctCap = this.policy.max_budget_delta_pct;
     const absCap = this.policy.max_daily_budget_micros;
-    for (const delta of preview.budgetDeltas) {
-      if (absCap !== null && delta.toMicros > absCap) {
-        await this.reject(
-          op,
-          `${delta.target}: ${delta.toMicros} micros exceeds the absolute budget cap (${absCap})`,
-        );
-      }
+    return preview.budgetDeltas.flatMap(delta => {
+      if (absCap !== null && delta.toMicros > absCap) return [`${delta.target}: ${delta.toMicros} micros exceeds the absolute budget cap (${absCap})`];
       if (pctCap !== null && delta.fromMicros !== undefined && delta.fromMicros > 0) {
         const pct = (Math.abs(delta.toMicros - delta.fromMicros) / delta.fromMicros) * 100;
-        if (pct > pctCap) {
-          await this.reject(
-            op,
-            `${delta.target}: ${pct.toFixed(1)}% change exceeds the ${pctCap}% budget-delta cap`,
-          );
-        }
+        if (pct > pctCap) return [`${delta.target}: ${pct.toFixed(1)}% change exceeds the ${pctCap}% budget-delta cap`];
       }
-    }
+      return [];
+    });
   }
 
   private async reject(op: WriteOperation, reason: string): Promise<never> {
