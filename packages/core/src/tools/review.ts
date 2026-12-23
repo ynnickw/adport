@@ -91,11 +91,14 @@ export function reviewWrite(op: WriteOperation, preview: WritePreview): WriteRev
     const resource = op.payload.service ?? op.payload.resource ?? op.payload.edge ?? op.payload.path;
     if (typeof resource === 'string') title += ` ${resource}`;
   }
-  const target = ['criterion_id', 'ad_id', 'ad_group_id', 'ad_set_id', 'campaign_id', 'object_id']
+  // Tools for several levels name the level in `entity`: say "Delete ad group", not "Delete entity".
+  const entity = op.tool.endsWith('_entity') && typeof op.payload.entity === 'string' ? words(op.payload.entity).replace('adsquad', 'ad squad').replace(/s$/, '') : undefined;
+  if (entity) title = title.replace(/entity$/, entity);
+  const target = entity && typeof op.payload.resource_id === 'string' ? 'resource_id' : ['criterion_id', 'ad_id', 'ad_group_id', 'ad_set_id', 'campaign_id', 'object_id']
     .find(key => typeof op.payload[key] === 'string');
   const subject = preview.summary.match(/"([^"]+)"/)?.[1]
     ?? (op.kind === 'create' && typeof op.payload.name === 'string' ? op.payload.name : undefined)
-    ?? (target ? `${label(target.replace(/_id$/, ''))} ${op.payload[target]}` : undefined);
+    ?? (target ? `${label(entity ?? target.replace(/_id$/, ''))} ${op.payload[target]}` : undefined);
   const money: ReviewField[] = preview.budgetDeltas.map(delta => ({
     label: label(delta.target), format: 'money',
     ...(delta.fromMicros === undefined ? {} : { before: delta.fromMicros }), after: delta.toMicros,
@@ -107,6 +110,7 @@ export function reviewWrite(op: WriteOperation, preview: WritePreview): WriteRev
   const adjustedStatus = preview.coercions.some(note => /status|paused|disable|draft/i.test(note));
   const original = flatten(reviewValue(op.payload, adjustedStatus) as Record<string, unknown>).filter(field => {
     const key = field.label.replaceAll(' ', '_');
+    if (entity && key === 'Entity') return false;
     if (op.kind !== 'remove' && routing.test(key)) return false;
     if (money.length && budget.test(field.label.replaceAll(' ', '_'))) return false;
     if (observed.some(item => item.label.toLowerCase() === field.label.toLowerCase()

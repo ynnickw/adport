@@ -18,7 +18,7 @@ type Boundary = { direction: 'older' | 'newer'; position: Position };
 interface AuditEventRow {
   id: string;
   event: string;
-  steps?: Array<{ event: string; phase: string | null; outcome: string | null; time: string; summary: string; actor: string | null; key: boolean }> | null;
+  steps?: Array<{ event: string; phase: string | null; outcome: string | null; time: string; summary: string; actor: string | null; name: string | null; key: boolean }> | null;
   phase?: string | null;
   outcome?: string | null;
   provider: string;
@@ -26,6 +26,7 @@ interface AuditEventRow {
   accountId: string;
   summary: string;
   actorUserId: string | null;
+  actorName: string | null;
   apiKeyId: string | null;
   createdAt: Date;
   cursorTimestamp: string;
@@ -75,13 +76,14 @@ export async function listAuditEventPage(projectId: string, filter: AuditFilter,
   // PostgreSQL timestamps carry microseconds and IDs are bigint; JavaScript Date/number must not make the cursor.
   const batch = await sql<AuditEventRow[]>`
     select id::text as id, event, provider, tool, account_id, summary, actor_user_id, api_key_id, created_at,
+      (select profile.display_name from public.profiles profile where profile.user_id = a.actor_user_id) as actor_name,
       details->>'phase' as phase, details->>'outcome' as outcome,
       case when a.pending_id is not null then (
         select jsonb_agg(jsonb_build_object(
           'event', step.event, 'phase', step.details->>'phase', 'outcome', step.details->>'outcome',
-          'time', step.created_at, 'summary', step.summary, 'actor', step.actor_user_id, 'key', step.api_key_id is not null
+          'time', step.created_at, 'summary', step.summary, 'actor', step.actor_user_id, 'name', profile.display_name, 'key', step.api_key_id is not null
         ) order by step.created_at, step.id)
-        from public.audit_events step
+        from public.audit_events step left join public.profiles profile on profile.user_id = step.actor_user_id
         where step.organization_id = a.organization_id and step.pending_id = a.pending_id
           and not ${confirmedPart('step')}
       ) end as steps,

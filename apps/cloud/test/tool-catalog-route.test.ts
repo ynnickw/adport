@@ -33,10 +33,14 @@ describe('assistant catalog settings authorization', () => {
     expect((await patch({ organization_id: project, connection: { ...connection, user_id: '33333333-3333-4333-8333-333333333333' }, selection })).status).toBe(403);
     expect(mocks.save).not.toHaveBeenCalled();
   });
-  it.each(['member', 'viewer'])('rejects a %s', async role => {
+  it.each(['member', 'viewer'])('lets a %s change only their own assistant', async role => {
     mocks.session.mockResolvedValue({ organizationId: project, userId: user, role });
-    expect((await patch({ organization_id: project, connection, selection })).status).toBe(403);
-    expect(mocks.save).not.toHaveBeenCalled();
+    expect((await patch({ organization_id: project, connection, selection })).status).toBe(200);
+    expect(mocks.save).toHaveBeenCalledOnce();
+    expect((await patch({ organization_id: project, connection: { ...connection, user_id: '33333333-3333-4333-8333-333333333333' }, selection })).status).toBe(403);
+    expect((await patch({ organization_id: project, connection: { type: 'key', id: user }, selection })).status).toBe(403);
+    expect(mocks.sql).not.toHaveBeenCalled();
+    expect(mocks.save).toHaveBeenCalledOnce();
   });
   it('rejects inactive grants and forged organization scopes', async () => {
     mocks.grants.mockResolvedValue([{ ...grant, status: 'revoked' }]);

@@ -3,8 +3,9 @@ import { hostedToolCatalogCounts } from '../runtime/runtime';
 import { listMcpOAuthGrants, listMcpProjects } from '../mcp/oauth-repository';
 import { CLOUD_PROVIDERS } from '../types';
 
-export async function listAssistantGrants(organizationId: string, userId?: string) {
-  const grants = await listMcpOAuthGrants(organizationId, userId);
+/** Owners and admins see every connection that reaches the project. Everyone else sees their own. */
+export async function listAssistantGrants(organizationId: string, userId?: string, ownOnly = false) {
+  const grants = (await listMcpOAuthGrants(organizationId, userId)).filter(grant => !ownOnly || grant.userId === userId);
   const catalogs = new Map<string, ReturnType<typeof loadCatalog>>();
   async function loadCatalog(groupIds?: string[]) {
     const projects = await listMcpProjects({ userId, organizationId, oauthOrganizationGroupIds: groupIds });

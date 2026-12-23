@@ -62,7 +62,9 @@ Preview pausing the Gravity campaign I name. Do not apply it yet.
 | Conversions and pixels | Records, daily counts, installation status | Register a pixel |
 | Billing | Spend, billed, unbilled, credits | Not available |
 
-To edit existing ad text or targeting, send server-side conversion events or archive campaigns, use Gravity's dashboard or API.
+To edit existing ad text or targeting, or to send server-side conversion events, use Gravity's dashboard or API.
+
+Campaigns, ad groups and ads cannot be deleted or archived, because Gravity's API does not allow it. Pause them instead.
 
 ### Tools that read
 

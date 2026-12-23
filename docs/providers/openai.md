@@ -49,9 +49,9 @@ Preview a spend-limit change for the campaign I name. Keep the existing limit ty
 
 | Area | Read | Change after approval |
 | --- | --- | --- |
-| Campaigns | Status, budgets, results | Create paused, pause, activate, change the budget |
-| Ad groups | Status, results | Pause, activate |
-| Ads | Review status, results | Pause, activate |
+| Campaigns | Status, budgets, results | Create paused, pause, activate, change the budget and dates, archive |
+| Ad groups | Status, results | Pause, activate, archive |
+| Ads | Review status, results | Pause, activate, archive |
 | Conversion tracking | Sources, goals, recent events, attributed sales | Not available |
 
 You cannot yet create ad groups or ads, upload files, manage custom audiences or product feeds, change pixels or goals, use the Bulk API, or set spend-limit windows.
@@ -77,6 +77,7 @@ You cannot yet create ad groups or ads, upload files, manage custom audiences or
 | `openai_set_campaign_schedule` | Changes a campaign's start and end time, or removes the end time |
 | `openai_set_ad_group_status` | Sets an ad group to `active` or `paused` |
 | `openai_set_ad_status` | Sets an ad to `active` or `paused` |
+| `openai_archive_entity` | Archives one campaign, ad group or ad for good. OpenAI has no delete, and archived items can never run again |
 | `openai_set_budget` | Changes the existing daily or lifetime limit. It cannot switch between the two |
 
 A new campaign can also have a schedule, countries or location IDs, and either a bidding type or an objective with a billing event. Conversion bidding needs one event setting.

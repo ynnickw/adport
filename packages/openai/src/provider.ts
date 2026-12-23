@@ -7,7 +7,7 @@ import {
 } from '@adport/core';
 import type { OpenAIAdsClient } from './client.js';
 import {
-  accountSchema, adGroupSchema, adSchema, campaignSchema, createCampaignSchema, insightRowSchema,
+  accountSchema, adGroupSchema, adSchema, archiveEntitySchema, campaignSchema, createCampaignSchema, insightRowSchema,
   openaiId, setAdGroupStatusSchema, setAdStatusSchema, setBudgetSchema, setCampaignScheduleSchema, setCampaignStatusSchema,
   type OpenAIAccount, type OpenAICampaign, type OpenAIInsightRow,
 } from './schemas.js';
@@ -125,6 +125,7 @@ export class OpenAIAdsProvider implements AdProvider {
     if (op.tool === 'openai_set_budget' && op.kind === 'update') return this.planBudget(op);
     if (op.tool === 'openai_set_campaign_schedule' && op.kind === 'update') return this.planSchedule(op);
     if (op.kind === 'update' && Object.hasOwn(STATUS_TOOLS, op.tool)) return this.planStatus(op);
+    if (op.tool === 'openai_archive_entity' && op.kind === 'remove') return this.planArchive(op);
     throw new AdportError('INVALID_INPUT', `openai: unsupported write ${op.tool}`);
   }
 
@@ -208,6 +209,25 @@ export class OpenAIAdsProvider implements AdProvider {
         const updated = await this.client.post(`campaigns/${current.id}`, campaignSchema, body);
         if (updated.id !== current.id || Object.entries(body).some(([key, value]) => (updated[key] ?? null) !== value)) throw new AdportError('PROVIDER_ERROR', 'openai: campaign schedule receipt mismatch; reconcile before retrying', { resource_ids: [current.id] });
         return { applied: true, resourceIds: [current.id] };
+      },
+    };
+  }
+
+  private async planArchive(op: WriteOperation): Promise<Plan> {
+    const input = archiveEntitySchema.parse(op.payload), id = input.resource_id;
+    const spec = STATUS_TOOLS[`openai_set_${input.entity}_status`];
+    const current = await this.client.get(`${spec.path}/${id}`, spec.entity);
+    if (current.id !== id) throw new AdportError('PROVIDER_ERROR', `openai: ${spec.label} response does not match the requested ${spec.label}`);
+    if (current.status === 'archived') throw new AdportError('INVALID_INPUT', `openai: ${spec.label} ${id} is already archived`);
+    return {
+      summary: `Permanently archive OpenAI Ads ${spec.label} "${current.name}"`,
+      changes: [`- ${spec.label} ${id} "${current.name}" (${current.status} → archived)`],
+      notes: ['Archiving cannot be undone. Pause it instead if it may run again.'],
+      coercions: [], budgetDeltas: [],
+      execute: async () => {
+        const updated = await this.client.post(`${spec.path}/${id}/archive`, spec.entity);
+        if (updated.id !== id || updated.status !== 'archived') throw new AdportError('PROVIDER_ERROR', `openai: archiving ${spec.label} ${id} was not confirmed; check it before retrying`, { resource_ids: [id] });
+        return { applied: true, resourceIds: [id] };
       },
     };
   }

@@ -27,7 +27,7 @@ it('uses lossless and project-and-filter-bound cursor positions', () => {
 
 it('keeps the active filter on both page links but resets it when switching filters', async () => {
   const token = encodeAuditCursor(project, 'applied', position);
-  query.mockResolvedValue({ rows: [{ ...position, createdAt: new Date(position.timestamp), cursorTimestamp: position.timestamp, provider: 'cloud', event: 'applied', tool: 'tool', accountId: 'test', summary: 'Change applied', actorUserId: null, apiKeyId: null }], newerCursor: 'newer-token', olderCursor: 'older-token' });
+  query.mockResolvedValue({ rows: [{ ...position, createdAt: new Date(position.timestamp), cursorTimestamp: position.timestamp, provider: 'cloud', event: 'applied', tool: 'tool', accountId: 'test', summary: 'Change applied', actorUserId: null, actorName: null, apiKeyId: null }], newerCursor: 'newer-token', olderCursor: 'older-token' });
   const html = await draw({ show: 'applied', older: token });
   expect(query).toHaveBeenCalledWith(project, 'applied', { direction: 'older', position });
   expect(html).toContain('show=applied&amp;older=older-token');
@@ -50,8 +50,21 @@ it.each(['invalid', 'ambiguous', 'other project', 'repeated'])('starts at latest
   expect(query).toHaveBeenCalledWith(project, 'all', undefined);
 });
 
+it('names the teammate behind an entry and its steps', async () => {
+  const time = position.timestamp;
+  query.mockResolvedValue({ rows: [{ ...position, createdAt: new Date(time), cursorTimestamp: time, provider: 'google', event: 'applied', tool: 'tool', accountId: 'test',
+    summary: 'Change applied', actorUserId: 'someone', actorName: 'Anna Example', apiKeyId: null, steps: [
+      { event: 'validated', phase: null, outcome: null, time, summary: 'Previewed', actor: 'other', name: 'Ben Example', key: false },
+      { event: 'applied', phase: null, outcome: null, time, summary: 'Applied', actor: 'someone', name: 'Anna Example', key: false },
+    ] }], newerCursor: undefined, olderCursor: undefined });
+  const html = await draw({});
+  expect(html).toContain('<span class="history-actor">Anna Example</span>');
+  expect(html).toContain('Ben Example');
+  expect(html).not.toContain('Teammate');
+});
+
 it('distinguishes provider attempts and invitation acceptance without exposing raw details', async () => {
-  const base = { createdAt: new Date(position.timestamp), cursorTimestamp: position.timestamp, provider: 'google', event: 'note', tool: 'google_add_keywords', accountId: 'test', summary: 'Fixture', actorUserId: null, apiKeyId: null };
+  const base = { createdAt: new Date(position.timestamp), cursorTimestamp: position.timestamp, provider: 'google', event: 'note', tool: 'google_add_keywords', accountId: 'test', summary: 'Fixture', actorUserId: null, actorName: null, apiKeyId: null };
   query.mockResolvedValue({ rows: [
     { ...base, id: '1', phase: 'apply_started', outcome: 'UNCONFIRMED' },
     { ...base, id: '2', phase: 'apply_failed', outcome: 'UNCONFIRMED' },

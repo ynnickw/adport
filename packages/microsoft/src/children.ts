@@ -103,6 +103,10 @@ export class MicrosoftChildService {
         return created;
       },
     });
+    const remove = (collection: string, body: Row, label: string, current: Row, children?: string): Plan => ({
+      ...mutate(collection, body, [`- ${label}${current.Name ? ` "${current.Name}"` : ''} (${current.Status ?? 'status unknown'})`, ...(children ? [`! ${children}`] : []), '! Microsoft cannot restore it. Past results stay in reports.'], [label.split(' ').at(-1)!]),
+      summary: `Permanently delete Microsoft ${label}${current.Name ? ` "${current.Name}"` : ''}`,
+    });
     const creationStatus = (requested: unknown) => guard.forcePausedCreation ? 'Paused' : requested ?? 'Paused';
     const creationCoercion = (requested: unknown) => guard.forcePausedCreation && requested === 'Active' ? ['status coerced to Paused by policy (paused_creation)'] : [];
     const assetLinks = (value: unknown, current: unknown = []): Row[] => (value as string[]).map((text, index) => {
@@ -157,6 +161,16 @@ export class MicrosoftChildService {
         }
         return mutate('Ads', { AdGroupId: p.ad_group_id, Ads: [fields] }, [`~ ad ${p.ad_id}: ${JSON.stringify(current)} → ${JSON.stringify(fields)}`,
           ...(op.tool === 'microsoft_update_responsive_search_ad' ? [`Serving status remains ${current.Status}. Omitted content fields remain unchanged.`] : [])], [String(p.ad_id)]);
+      }
+      case 'microsoft_delete_entity': {
+        if (p.entity === 'campaign') {
+          const campaign = object(await this.campaign(op.accountId, parent.campaign_id));
+          if (campaign.ExperimentId && String(campaign.ExperimentId) !== '0') throw new AdportError('INVALID_INPUT', 'microsoft: this campaign belongs to an experiment; use microsoft_end_experiment or microsoft_delete_experiment');
+          return remove('Campaigns', { AccountId: op.accountId, CampaignIds: [parent.campaign_id] }, `campaign ${parent.campaign_id}`, campaign, 'All its ad groups, ads, keywords and experiments are deleted too.');
+        }
+        if (p.entity === 'ad_group') return remove('AdGroups', { CampaignId: parent.campaign_id, AdGroupIds: [parent.ad_group_id] }, `ad group ${parent.ad_group_id}`, await this.group(parent), 'All its ads and keywords are deleted too.');
+        const ad = String(p.ad_id);
+        return remove('Ads', { AdGroupId: parent.ad_group_id, AdIds: [ad] }, `ad ${ad}`, await this.ad(parent, ad, String(p.ad_type ?? 'ResponsiveSearch')));
       }
       case 'microsoft_add_keywords': {
         await this.group(parent);

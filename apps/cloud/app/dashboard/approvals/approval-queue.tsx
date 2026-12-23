@@ -133,7 +133,7 @@ export function ApprovalTicket({ operation, projectId, canApprove, needsAdmin = 
       {preview?.coercions.length ? <p className="ticket-coercion"><strong>Changed by policy</strong>{preview.coercions.join('; ')}</p> : null}
       {[...new Set([...(preview?.review?.notices ?? []), ...(preview?.notes ?? [])])].map(note => <p className="ticket-coercion" key={note}>{note}</p>)}
       <footer className="ticket-stub">
-        <p className="ticket-ttl">Expires <time dateTime={operation.expiresAt.toISOString()} title={formatDate(operation.expiresAt)}>{expiryLabel(operation.expiresAt)}</time></p>
+        <p className="ticket-ttl">{operation.createdByName ? `Requested by ${operation.createdByName} · ` : null}Expires <time dateTime={operation.expiresAt.toISOString()} title={formatDate(operation.expiresAt)}>{expiryLabel(operation.expiresAt)}</time></p>
         {operation.dashboardApproval === 'ready' && canApprove
           ? <ApproveButton key={operation.id} projectId={projectId} pendingId={operation.id} showReceipt={focused} />
           : null}

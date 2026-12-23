@@ -66,13 +66,13 @@ export function AuditHistory({ filter, result, paged, currentUserId }: {
                     <DataCell label="Summary">{entry.summary}{entry.event === 'applied' && isAdPlatform(entry.provider) && !['*', 'multiple'].includes(entry.accountId) ? <div className="impact-link"><Link prefetch={false} className="review-link" href={`/dashboard/briefing?change=${entry.id}`}>Compare results →</Link></div> : null}<Disclosure className="history-details" label={entry.steps && entry.steps.length > 1 ? `View ${entry.steps.length} steps` : 'Details'}>
                       {entry.steps && entry.steps.length > 1 ? <ol className="history-steps">
                         {entry.steps.map((step, index) => <li key={index}>
-                          <EventStatus entry={step} /> · {step.key ? 'API key' : step.actor ? step.actor === currentUserId ? 'You' : 'Teammate' : 'Adport'}
+                          <EventStatus entry={step} /> · {step.key ? 'API key' : step.actor ? step.actor === currentUserId ? 'You' : step.name ?? 'Teammate' : 'Adport'}
                           <time dateTime={step.time}>{new Date(step.time).toISOString().replace('T', ' ').replace('Z', ' UTC')}</time>
                           {step.summary}
                         </li>)}
                       </ol> : null}
                       <dl className="history-meta"><div><dt>Tool</dt><dd><code>{entry.tool}</code></dd></div><div><dt>{entry.provider === 'cloud' ? 'Target' : 'Account'}</dt><dd>{entry.accountId === 'multiple' ? 'Several accounts' : <code>{entry.accountId}</code>}</dd></div><div><dt>Time</dt><dd>{formatDate(entry.createdAt)}</dd></div></dl></Disclosure></DataCell>
-                    <DataCell label="Actor"><span className="history-actor">{entry.apiKeyId ? 'API key' : entry.actorUserId ? entry.actorUserId === currentUserId ? 'You' : 'Teammate' : 'Adport'}</span></DataCell>
+                    <DataCell label="Actor"><span className="history-actor">{entry.apiKeyId ? 'API key' : entry.actorUserId ? entry.actorUserId === currentUserId ? 'You' : entry.actorName ?? 'Teammate' : 'Adport'}</span></DataCell>
                   </tr>
                 ))}
             </DataTable>

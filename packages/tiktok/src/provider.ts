@@ -319,6 +319,7 @@ export class TikTokAdsProvider implements AdProvider {
       case 'tiktok_create_ads':
       case 'tiktok_set_ad_group_status':
       case 'tiktok_set_ad_status':
+      case 'tiktok_delete_entity':
       case 'tiktok_update_ad':
       case 'tiktok_update_targeting':
       case 'tiktok_set_ad_group_budget':
@@ -379,6 +380,9 @@ export class TikTokAdsProvider implements AdProvider {
     payload: { path: string; body: Record<string, unknown> },
   ): Promise<WritePlan> {
     const path = validateTikTokMutationPath(payload.path, 'update');
+    if (payload.body.operation_status === 'DELETE') {
+      throw new AdportError('INVALID_INPUT', 'tiktok: deleting is not an update; use tiktok_delete_entity');
+    }
     if (containsTikTokBudget(payload.body)) {
       throw new AdportError('INVALID_INPUT', 'tiktok: budget updates require a typed budget tool for policy checks');
     }

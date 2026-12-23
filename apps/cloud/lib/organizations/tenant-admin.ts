@@ -7,6 +7,7 @@ import type { TenantPrincipal } from '../types';
 import { getOrganizationEntitlement, recommendedUpgradePlan } from '../billing/plans';
 import { PlanLimitError } from '../billing/plan-limit';
 import { capturePlanLimitReached } from '../product-analytics/plan-limit-analytics';
+import { revokeKeysWithoutAdmin } from './api-key-access';
 import { lockProjectOrganization } from './member-capacity';
 import { requireProjectAdminAccess, resolveMembership } from '../repository';
 
@@ -47,7 +48,7 @@ export async function changeOrganizationMemberRole(
 ): Promise<void> {
   requireAssignableRole(principal, role);
   await db().begin(async (sql) => {
-    await lockProjectOrganization(principal.organizationId, sql);
+    const organizationId = await lockProjectOrganization(principal.organizationId, sql);
     const { role: actorRole } = await resolveMembership(principal.userId!, principal.organizationId, sql);
     requireAssignableRole({ ...principal, role: actorRole }, role);
     await requireProjectManagedMember(sql, principal.organizationId, targetUserId);
@@ -76,13 +77,14 @@ export async function changeOrganizationMemberRole(
       values (${principal.organizationId}, ${principal.userId ?? null}, 'member_role_updated', 'cloud',
         'member_role_update', ${targetUserId}, ${`Changed member role to ${role}`})
     `;
+    await revokeKeysWithoutAdmin(sql, { organizationId, userId: targetUserId, actorUserId: principal.userId ?? null });
   });
 }
 
 export async function removeOrganizationMember(principal: TenantPrincipal, targetUserId: string): Promise<void> {
   requireMemberAdmin(principal);
   await db().begin(async (sql) => {
-    await lockProjectOrganization(principal.organizationId, sql);
+    const organizationId = await lockProjectOrganization(principal.organizationId, sql);
     const { role: actorRole } = await resolveMembership(principal.userId!, principal.organizationId, sql);
     requireMemberAdmin({ ...principal, role: actorRole });
     await requireProjectManagedMember(sql, principal.organizationId, targetUserId);
@@ -117,6 +119,7 @@ export async function removeOrganizationMember(principal: TenantPrincipal, targe
       values (${principal.organizationId}, ${principal.userId ?? null}, 'member_removed', 'cloud',
         'member_remove', ${targetUserId}, 'Removed organization member')
     `;
+    await revokeKeysWithoutAdmin(sql, { organizationId, userId: targetUserId, actorUserId: principal.userId ?? null });
   });
 }
 

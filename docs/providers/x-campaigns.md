@@ -39,6 +39,7 @@ You can only choose the event when you create the line item. Adport cannot chang
 | `x_set_line_item_bidding` | The bidding strategy `AUTO`, `MAX` or `TARGET`, and the bid |
 | `x_update_line_item` | Name, start and end |
 | `x_delete_line_item` | Deletes the line item. Remove its ads first |
+| `x_delete_campaign` | Deletes the campaign permanently. Delete its line items first, because X does not do it for you |
 
 Settings you leave out stay as they are.
 

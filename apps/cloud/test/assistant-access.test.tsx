@@ -114,15 +114,17 @@ describe('project assistant access', () => {
     expect(html).not.toContain('Add accounts');
   });
 
-  it.each(['member', 'viewer'])('does not query or expose project credential metadata to a %s', async role => {
-    mocks.tenant.mockResolvedValue({ organizationId: 'project', organizationName: 'Acme', role });
+  it.each(['member', 'viewer'])('shows a %s only their own assistants and no project credentials', async role => {
+    mocks.tenant.mockResolvedValue({ organizationId: 'project', organizationName: 'Acme', userId: 'user', role });
+    mocks.grants.mockResolvedValue([grant, { ...grant, clientName: 'Teammate assistant', userId: 'teammate' }]);
     const html = renderToStaticMarkup(await AgentsPage());
-    expect(mocks.grants).not.toHaveBeenCalled();
+    expect(html).toContain('Manage access for Codex');
+    expect(html).toContain('Disconnect Codex');
+    expect(html).not.toContain('Teammate assistant');
     expect(mocks.connected).not.toHaveBeenCalled();
     expect(html).toContain('>Connect assistant</button>');
     expect(html).not.toContain('Refresh status');
     expect(html).not.toContain('Create key');
-    expect(html).not.toContain('Connected assistants');
     const developer = renderToStaticMarkup(await DeveloperPage());
     expect(developer).toContain('Only project owners and admins');
     expect(developer).not.toContain('Create API key');
