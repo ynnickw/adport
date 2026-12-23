@@ -32,10 +32,15 @@ export function appleTools(provider: AppleAdsProvider): AnyToolDefinition[] {
       description: `Enable or pause an existing Apple Ads ${entity.replaceAll('_', ' ')}. Parent campaign and ad-group statuses remain independent.`,
       payload: z.object({ [id]: idSchema, status: statusSchema }),
     })),
-    ...(['adgroups', 'keywords', 'negative-keywords', 'product-pages'] as const).map((resource) => defineTool({
+    ...([
+      ['adgroups', ''],
+      ['keywords', ' Apple requires a campaignId or adGroupId filter unless you pass resource_id.'],
+      ['negative-keywords', ' Apple requires an adGroupId filter unless you pass resource_id, so negatives of a whole campaign are not listed.'],
+      ['product-pages', ''],
+    ] as const).map(([resource, requiredFilter]) => defineTool({
       name: `apple_${resource.replaceAll('-', '_')}`,
       namespace: 'apple',
-      description: `Read Apple ${resource}, including all returned targeting, bids, match types, statuses and creative destinations. Use resource_id for a single record, or filters and offset for paginated queries.`,
+      description: `Read Apple ${resource}, including all returned targeting, bids, match types, statuses and creative destinations. Use resource_id for a single record, or filters and offset for paginated queries.${requiredFilter}`,
       input: z.object({
         account_id: idSchema,
         resource_id: z.string().regex(/^[A-Za-z0-9-]+$/).optional(),
