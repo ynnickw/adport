@@ -42,7 +42,9 @@ describe('dashboard pricing presentation', () => {
     const html = await render({ billing: 'annual', intent: 'active_accounts', plan: 'premium' });
     for (const total of [190, 390, 790]) expect(html).toContain(`€${total} billed yearly`);
     expect(html).toContain('Continue with Growth');
-    expect(html).toContain('2 active ad accounts · 1 editor');
+    expect(html).toContain('aria-label="Free plan"');
+    expect(html).toContain('<strong>2</strong> active ad accounts');
+    expect(html).toContain('<strong>1</strong> editor');
     expect(html).toContain('No card required');
     expect(html).not.toContain('€0 billed yearly');
     expect(html).not.toContain('Read-only access.');

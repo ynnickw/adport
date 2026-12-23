@@ -5,7 +5,7 @@ import { db } from '@/lib/db';
 import { env } from '@/lib/env';
 import { currentStripeSubscription, lockBillingOrganization, stripeClient, stripePriceId } from './billing';
 import { getOrganizationEntitlement, subscriptionEnded, type BillingInterval, type PlanId } from './plans';
-import { businessCheckout, VatHold, type vatDetails } from './business-checkout';
+import { businessCheckout, VatHold } from './business-checkout';
 
 type PaidPlan = Extract<PlanId, 'operator' | 'premium' | 'agency'>;
 interface CheckoutAttempt {
@@ -55,7 +55,7 @@ async function expireLegacyCheckouts(organizationId: string, customerId: string 
   }
 }
 
-export async function subscriptionCheckoutUrl(organizationId: string, userId: string, plan: PaidPlan, interval: BillingInterval, details?: ReturnType<typeof vatDetails>): Promise<string> {
+export async function subscriptionCheckoutUrl(organizationId: string, userId: string, plan: PaidPlan, interval: BillingInterval): Promise<string> {
   // Allocate and commit the attempt before creating a payable session. If the
   // following transaction fails after Stripe responds, the same key survives.
   const prepared = await db().begin(async sql => {
@@ -65,7 +65,7 @@ export async function subscriptionCheckoutUrl(organizationId: string, userId: st
     let reusable: Stripe.Checkout.Session | undefined;
     if (previous) {
       const data = previous.parameters.subscription_data;
-      const currentTerms = data?.metadata?.businessCheckout === '2' && !data.trial_period_days && !data.trial_end;
+      const currentTerms = data?.metadata?.businessCheckout === '3' && !data.trial_period_days && !data.trial_end;
       const expired = previous.parameters.expires_at && previous.parameters.expires_at <= Date.now() / 1000;
       // Never replay a pre-migration trial request just to find a lost session.
       if (!previous.sessionId && (!currentTerms || expired)) {
@@ -78,7 +78,7 @@ export async function subscriptionCheckoutUrl(organizationId: string, userId: st
           if (!subscription || !subscriptionEnded(subscription.status)) throw new Error('Checkout is already complete. Refresh billing while confirmation finishes.');
         }
         if (session.status === 'open' && previous.plan === plan && previous.interval === interval
-          && currentTerms && session.url && !details) {
+          && currentTerms && session.url) {
           reusable = session;
         } else if (session.status === 'open') {
           // Stripe rejects expiration if payment completed meanwhile. In that case
@@ -96,7 +96,7 @@ export async function subscriptionCheckoutUrl(organizationId: string, userId: st
     }
     let business;
     try {
-      business = await businessCheckout(stripeClient(), customerId, details);
+      business = await businessCheckout(stripeClient(), customerId);
     } catch (error) {
       if (!(error instanceof VatHold)) throw error;
       if (reusable) {
@@ -107,7 +107,8 @@ export async function subscriptionCheckoutUrl(organizationId: string, userId: st
       return { hold: error };
     }
     if (reusable?.url) {
-      if (Boolean(previous?.parameters.customer_update) === Boolean(business.fields.customer_update)) return { url: reusable.url };
+      if (previous?.parameters.automatic_tax?.enabled === business.fields.automatic_tax?.enabled
+        && previous?.parameters.tax_id_collection?.enabled === business.fields.tax_id_collection?.enabled) return { url: reusable.url };
       await stripeClient().checkout.sessions.expire(reusable.id);
       await sql`delete from private.billing_checkout_attempts where organization_id = ${organizationId}`;
     }
@@ -121,7 +122,7 @@ export async function subscriptionCheckoutUrl(organizationId: string, userId: st
       metadata: { organizationId, plan, interval },
       subscription_data: {
         ...business.invoice,
-        metadata: { organizationId, plan, interval, analyticsActorUserId: userId, businessCheckout: '2' },
+        metadata: { organizationId, plan, interval, analyticsActorUserId: userId, businessCheckout: '3' },
       },
       success_url: new URL('/dashboard/billing?checkout=complete', baseUrl).toString(),
       cancel_url: new URL('/dashboard/billing?' + new URLSearchParams({ checkout: 'canceled', plan, billing: interval, compare: '1' }), baseUrl).toString(),

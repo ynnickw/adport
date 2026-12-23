@@ -5,15 +5,16 @@ Pro, Growth and Business share one Checkout flow. Use the authenticated billing 
 ## Before rollout
 
 - Confirm one German EU VAT ID is present on the live Adport Stripe account and the API key can list account tax IDs. The checkout attaches that ID to subscription invoices.
+- Check Stripe Tax head office, product codes, price tax behavior and registrations against the business’s actual registrations. Enabling automatic tax alone does not register the business or guarantee collection.
 - Verify the hourly reconciliation job, support notification address and email delivery. Search logs for `Stripe VAT review needed` as a fallback. Test with a sandbox customer and check the finalized PDF for both IDs, company name, address, amount and applicable wording.
 - Expire any outstanding pre-change checkout links before handing a customer a replacement. Check for a completed payment or subscription first.
 
-## Automatic EU VAT verification
+## Stripe-hosted business details
 
-Owners can select **Add an EU VAT ID** and enter their registered business name, address and VAT ID. The VAT prefix determines the billing country. Adport stores these details on the Stripe customer before creating a payment session. The form checks again every five seconds for up to two minutes while [Stripe verifies the ID](https://docs.stripe.com/billing/customer/tax-ids). If verification takes longer, the buyer can retry.
+Owners choose a plan and billing interval in Adport. Stripe Checkout collects the billing address, optional business name and optional tax ID where supported. Stripe saves these details on the customer. Stripe hides the tax ID field when the customer already has an ID.
 
-Adport uses the name and address provided by the buyer for invoicing, even when the registry omits those fields or formats them differently. VAT number verification does not establish that the buyer owns the number. For a verified EU VAT ID outside Germany, Adport sets reverse charge automatically, preserves existing invoice footer text and checks the saved Stripe settings before payment. German IDs do not trigger reverse charge.
+New self-service checkouts use Stripe Tax. [Stripe checks ID formatting at checkout](https://docs.stripe.com/tax/checkout/tax-ids) and can apply reverse charge before government verification finishes. Stripe adds the applicable invoice wording automatically. A customer can therefore have a reverse-charge invoice without a manual exemption or customer footer.
 
-Payment stays blocked for invalid or pending VAT IDs, conflicting billing countries and unconfirmed invoice settings. Buyers can update their name and address with the same ID. Contact support to replace a saved VAT ID. Unchecking the box does not bypass a saved VAT ID.
+Customers with a saved EU VAT ID keep their invoice details. Conflicting, pending or invalid saved IDs block a new session until resolved. Customers already configured for manual reverse charge retain their existing exemption and invoice footer. Existing subscriptions are unchanged.
 
-Hourly reconciliation flags subsequent problems on active subscriptions. It does not change finalized invoices.
+Hourly reconciliation checks active subscriptions for VAT verification issues and billing country mismatches. It alerts support without changing access or finalized invoices. Review any flagged invoice and arrange corrections where necessary.

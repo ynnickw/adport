@@ -175,7 +175,8 @@ async function syncLockedSubscription(sql: BillingSql, organizationId: string, d
       cancellation_reason = ${cancellationReason}, last_synced_at = now()
     where organization_id = ${organizationId}
   `;
-  if (!changed) return { updated: false };
+  const automaticTax = subscription.automatic_tax?.enabled === true;
+  if (!changed) return { updated: false, automaticTax };
 
   const effectivePlan = subscriptionHasAccess(status) ? plan : 'reader';
   const maxActiveAccounts = await applyOrganizationPlanLimits(sql, organizationId, effectivePlan);
@@ -184,7 +185,7 @@ async function syncLockedSubscription(sql: BillingSql, organizationId: string, d
     values (${defaultProjectId}, 'subscription_updated', 'cloud', ${eventId ? 'stripe_webhook' : 'stripe_reconcile'}, '*',
       ${`Subscription changed to ${effectivePlan} (${status})`}, ${sql.json({ plan: effectivePlan, status, maxActiveAccounts, cancellationReason } as never)})
   `;
-  return { updated: true, analytics: previous.status !== status && subscription.metadata.analyticsActorUserId
+  return { updated: true, automaticTax, analytics: previous.status !== status && subscription.metadata.analyticsActorUserId
     ? { userId: subscription.metadata.analyticsActorUserId, status, plan } : undefined };
 }
 
@@ -215,9 +216,13 @@ export async function applyOrganizationPlanLimits(sql: BillingSql, organizationI
 }
 
 export async function reconcileOrganizationSubscription(organizationId: string, customerId: string): Promise<boolean> {
+  return (await reconcileSubscription(organizationId, customerId)).updated;
+}
+
+async function reconcileSubscription(organizationId: string, customerId: string) {
   return db().begin(async sql => {
     const defaultProjectId = await lockBillingOrganization(sql, organizationId);
-    return (await syncLockedSubscription(sql, organizationId, defaultProjectId, customerId)).updated;
+    return syncLockedSubscription(sql, organizationId, defaultProjectId, customerId);
   });
 }
 
@@ -265,13 +270,14 @@ export async function reconcileBillingSubscriptions() {
     if (Date.now() >= deadline) break;
     checked++;
     try {
-      if (await reconcileOrganizationSubscription(organization.organizationId, organization.providerCustomerId)) updated++;
+      const result = await reconcileSubscription(organization.organizationId, organization.providerCustomerId);
+      if (result.updated) updated++;
       // EU VAT validation is asynchronous. Re-read after Checkout, including
       // later corrections in the portal, without changing access or tax status.
       if (organization.status === 'active' || organization.status === 'trialing') {
         const customer = await stripeClient().customers.retrieve(organization.providerCustomerId, { expand: ['tax_ids'] });
         if (!customer.deleted) {
-          const reason = vatReview(customer);
+          const reason = vatReview(customer, result.automaticTax);
           if (reason) {
             console.warn('Stripe VAT review needed', organization.organizationId, reason);
             await alertVatReview(organization.providerCustomerId, reason);

@@ -46,6 +46,21 @@
 .pricing-connector > span { display: grid; gap: .1rem; font-size: 1rem; font-weight: 700; line-height: 1.35; }
 .pricing-connector small { color: var(--muted); font-size: .75rem; font-weight: 500; }
 
+.plan-art { display:flex; flex-direction:column-reverse; justify-content:center; align-items:center; width:2.75rem; height:2.6rem; }
+.plan-art i {
+  display:block; height:.49rem; width:1.75rem; position:relative; transition:transform .3s var(--ease-out, ease-out);
+}
+.plan-art i::after {
+  content:""; position:absolute; width:100%; height:1.75rem; top:50%; left:50%; border-radius:.32rem;
+  background:linear-gradient(135deg,#ffe4cc,#ffad70); border:1px solid #eb7e2d;
+  transform:translate(-50%,-50%) scaleY(.48) rotate(45deg); box-shadow:3px 3px 0 #fa862f;
+}
+.plan-art i:last-child::after { background:linear-gradient(140deg,#ffb269 6%,#ff6b00 82%); border-color:#ff7f1f; box-shadow:3px 3px 0 #e3610a; }
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  .pricing-card:hover .plan-art i:last-child { transform:translateY(-4px); }
+  .pricing-card:hover .plan-art i:nth-last-child(2) { transform:translateY(-1.5px); }
+}
+
 /* Three paid plans, with the free entry point directly underneath. */
 .pricing-billing { display: flex; justify-content: center; gap: .3rem; width: fit-content; margin: 2rem auto 3rem; padding: .35rem; border: 1px solid var(--rule); border-radius: 999px; background: var(--raised); }
 .pricing-billing button { border: 0; border-radius: 999px; padding: .7rem 1.15rem; background: transparent; color: var(--muted); font: 650 .875rem var(--sans); cursor: pointer; transition: color 160ms, background 160ms; }
@@ -71,7 +86,7 @@
 .pricing-action:hover { background: #39393c; border-color: #39393c; }
 .pricing-action-primary { border-color: var(--signal); background: var(--signal); color: var(--ink); }
 .pricing-action-primary:hover { border-color: var(--signal-hover); background: var(--signal-hover); }
-.pricing-card-body > .pricing-action { display: flex; min-height: 3.25rem; }
+.pricing-card-offer > .pricing-action { display: flex; min-height: 3.25rem; }
 .pricing-trial-note { display: block; margin: .65rem 0 0; color: var(--muted); font-size: .75rem; line-height: 1.5; text-align: center; }
 .pricing-list-title { margin: 1.65rem 0 .9rem; font-size: .8125rem; font-weight: 750; }
 .pricing-features { display: grid; gap: .85rem; padding: 0; margin: 0; list-style: none; }

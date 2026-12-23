@@ -514,20 +514,31 @@ select { min-width: 11rem; border: 1px solid var(--line); border-radius: 999px; 
 :is(.dashboard-pricing, .pricing-paywall) .pricing-heading > p:last-child { font-size: .8125rem; line-height: 1.6; color: var(--muted); }
 :is(.dashboard-pricing, .pricing-paywall) .pricing-billing { justify-content: flex-start; margin: 0 0 1.25rem; }
 :is(.dashboard-pricing, .pricing-paywall) .pricing-billing :is(a, button) { padding: .4rem .8rem; font-size: .75rem; }
-:is(.dashboard-pricing, .pricing-paywall) .pricing-cards { gap: 1rem; }
-:is(.dashboard-pricing, .pricing-paywall) .pricing-card { border-radius: var(--radius); }
-:is(.dashboard-pricing, .pricing-paywall) .pricing-card-featured { box-shadow: none; }
-:is(.dashboard-pricing, .pricing-paywall) .pricing-card-header, :is(.dashboard-pricing, .pricing-paywall) .pricing-card-featured .pricing-card-header { min-height: 0; padding: 1.1rem 1.15rem 0; border: 0; border-radius: 0; background: transparent; }
-:is(.dashboard-pricing, .pricing-paywall) .pricing-card h3 { margin: 0; font-size: 1rem; font-weight: 700; }
-:is(.dashboard-pricing, .pricing-paywall) .pricing-card-body { padding: .85rem 1.15rem 1.15rem; }
-:is(.dashboard-pricing, .pricing-paywall) .pricing-amount strong { font-size: 2rem; letter-spacing: -.045em; }
-:is(.dashboard-pricing, .pricing-paywall) .pricing-amount > span, :is(.dashboard-pricing, .pricing-paywall) .pricing-billing-note { font-size: .75rem; }
-:is(.dashboard-pricing, .pricing-paywall) .pricing-billing-note { margin: .25rem 0 0; }
-:is(.dashboard-pricing, .pricing-paywall) .pricing-limits { gap: .4rem; margin: 1.15rem 0; font-size: .8125rem; }
-:is(.dashboard-pricing, .pricing-paywall) .pricing-limits strong { min-width: 1.65rem; font-size: .875rem; font-weight: 700; }
-:is(.dashboard-pricing, .pricing-paywall) .pricing-action, :is(.dashboard-pricing, .pricing-paywall) .pricing-card-body > .billing-action-form > .pricing-action { min-height: 2.5rem; padding: .5rem .75rem; border-radius: .4rem; font-size: .75rem; }
-:is(.dashboard-pricing, .pricing-paywall) .pricing-trial-note { margin-top: .6rem; font-size: .6875rem; }
-:is(.dashboard-pricing, .pricing-paywall) .pricing-recommended { top: .8rem; right: .8rem; left: auto; transform: none; padding: .2rem .5rem; font-size: .5625rem; }
+.pricing-surface .pricing-cards { gap: .9rem; max-width: none; }
+.dashboard-pricing .pricing-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.pricing-paywall .pricing-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pricing-surface .pricing-card {
+  display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 0;
+  border-radius: 1.25rem; box-shadow: 0 2px 3px #25170203, 0 9px 22px -18px #25170224;
+}
+.pricing-surface .pricing-card-featured, .dashboard-pricing .pricing-card:has(.pricing-action-primary) {
+  border-color: var(--signal); background: linear-gradient(#fff4eb, white 54%);
+  box-shadow: 0 0 0 .5px var(--signal), 0 16px 34px -23px #df69084d;
+}
+.pricing-surface .pricing-card .pricing-card-header { min-height: 0; padding: 1rem 1.1rem 0; border: 0; background: transparent; }
+.pricing-plan-title { display: flex; align-items: center; justify-content: space-between; gap: .3rem; }
+.pricing-surface .pricing-plan-title h3 { margin: 0; font-size: 1.4rem; line-height: 1.15; font-weight: 750; letter-spacing: -.035em; }
+.pricing-surface .pricing-card .pricing-description { margin: .4rem 0 0; color: var(--ink-soft); font-size: .875rem; line-height: 1.4; }
+.pricing-surface .pricing-card-body { display: grid; grid-row: span 2; grid-template-rows: subgrid; row-gap: 0; min-width: 0; padding: .95rem 1.1rem 1.2rem; }
+.pricing-surface .pricing-amount strong { font-size: 2.35rem; letter-spacing: -.05em; }
+.pricing-surface .pricing-amount > span, .pricing-surface .pricing-billing-note { font-size: .8125rem; }
+.pricing-surface .pricing-limits { align-content: start; padding-inline: 0; list-style: none; font-size: .8375rem; line-height: 1.4; }
+.pricing-limits li { display: flex; gap: .45rem; align-items: baseline; }
+.pricing-limits li svg { flex: none; color: var(--go); width: .875rem; height: .875rem; align-self: flex-start; margin-top: .12rem; }
+.pricing-surface .pricing-limits strong { font-size: inherit; font-weight: 700; }
+:is(.dashboard-pricing, .pricing-paywall) .pricing-action, :is(.dashboard-pricing, .pricing-paywall) .pricing-card-offer > .billing-action-form > .pricing-action { min-height: 2.75rem; padding: .55rem .6rem; border-radius: 2rem; font-size: .84rem; line-height: 1.25; }
+.pricing-surface .pricing-trial-note { margin-top: .6rem; font-size: .75rem; }
+.pricing-surface .pricing-card .pricing-recommended { top: -.7rem; padding: .24rem .7rem; font-size: .68rem; text-transform: none; letter-spacing: .01em; }
 :is(.dashboard-pricing, .pricing-paywall) .pricing-shared-note { max-width: none; text-align: left; font-size: .75rem; line-height: 1.65; }
 :is(.dashboard-pricing, .pricing-paywall) .pricing-paid-features { margin: 1rem 0 1.5rem; }
 :is(.dashboard-pricing, .pricing-paywall) .pricing-free { gap: 1.25rem; margin-top: 0; padding: 1rem 1.15rem; border-radius: var(--radius); }
@@ -548,7 +559,7 @@ select { min-width: 11rem; border: 1px solid var(--line); border-radius: 999px; 
 .pricing-surface .pricing-billing a[aria-current="true"] > span { color: #ffad73; }
 .pricing-surface .pricing-billing a:focus-visible { outline: 2px solid var(--signal); outline-offset: 3px; }
 .pricing-surface .billing-action-form { margin: 0; }
-.pricing-card-body > .billing-action-form > .pricing-action { display: flex; width: 100%; min-height: 3.25rem; }
+.pricing-card-offer > .billing-action-form > .pricing-action { display: flex; width: 100%; min-height: 3.25rem; }
 .pricing-action-current, .pricing-action-current:hover { border-color: var(--rule); background: var(--paper); color: var(--muted); cursor: default; }
 .pricing-surface .pricing-next a, .pricing-surface .pricing-local a { text-decoration: underline; text-underline-offset: .25rem; }
 .pricing-dismiss { border: 0; padding: 0; background: transparent; color: var(--ink-soft); font-size: .875rem; font-weight: 650; text-decoration: underline; text-underline-offset: .25rem; }
@@ -559,7 +570,6 @@ select { min-width: 11rem; border: 1px solid var(--line); border-radius: 999px; 
 .inline-upgrade-button { display: inline; padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; text-decoration: underline; text-underline-offset: .2em; }
 .account-picker-footer > .callout { margin: .65rem 0 1rem; }
 .billing-plans { scroll-margin-top: 1rem; }
-@container (max-width: 42rem) { .dashboard-pricing .pricing-cards { grid-template-columns: 1fr; } .dashboard-pricing .pricing-free { align-items: stretch; flex-direction: column; } .dashboard-pricing .pricing-free > div:last-child { grid-template-columns: auto 1fr; } }
 
 /* ── Direct support ─────────────────────────────────────────────────── */
 .support-fab { position: fixed; z-index: 50; right: 1.35rem; bottom: 1.35rem; display: flex; align-items: center; gap: 0.6rem; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--ink); padding: 0.35rem 0.8rem 0.35rem 0.35rem; box-shadow: var(--shadow-float); font-size: 0.8125rem; font-weight: 650; }
@@ -1704,7 +1714,6 @@ input.control-checkbox:disabled { cursor: not-allowed; opacity: .45; }
 .paywall-plan-context strong { color: var(--ink); }
 .paywall-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .8125rem; }
 .paywall-footer .button { margin-left: auto; }
-@container (max-width: 42rem) { .pricing-paywall .pricing-cards { grid-template-columns: 1fr; } }
 @media (max-width: 520px) {
   .app-dialog.pricing-paywall { width: calc(100vw - 1rem); max-height: calc(100dvh - 1rem); }
   .pricing-paywall > .dialog-heading, .paywall-footer, .paywall-scroll > .cloud-pricing { padding-inline: .9rem; }
@@ -2092,12 +2101,28 @@ input.control-checkbox:disabled { cursor: not-allowed; opacity: .45; }
 .review-details summary { cursor: pointer; width: fit-content; }
 .review-details p { margin: .5rem 0 0; }
 
-.checkout-vat { margin-bottom: .65rem; font-size: .8rem; text-align: left; }
-.checkout-vat > label { display: flex; align-items: center; gap: .4rem; cursor: pointer; }
-.checkout-vat fieldset { display: grid; gap: .6rem; min-width: 0; border: 0; padding: 0; margin: .8rem 0; }
-.checkout-vat legend { font-weight: 600; margin-bottom: .5rem; }
-.checkout-vat fieldset input { display: block; width: 100%; min-width: 0; margin-top: .25rem; padding: .5rem; border: 1px solid var(--border); border-radius: .4rem; background: var(--raised); color: var(--ink); }
-.checkout-vat fieldset p { margin: 0; line-height: 1.45; color: var(--muted); }
+.plan-summary .plan-current-line > #current-plan { color: var(--muted); font-size: .85rem; }
+.plan-summary .plan-current-line strong { font-size: 1rem; }
+.plan-summary + .billing-plans .dashboard-pricing { margin-top: 1rem; }
+.pricing-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; }
+.pricing-surface .pricing-toolbar :is(.pricing-heading, .pricing-billing) { margin: 0; }
+.dashboard-scroll .settings-page > .settings-section.plan-summary { padding-block: .45rem; }
+.plan-summary .settings-row { padding-block: .45rem; }
+.pricing-surface .pricing-card .pricing-amount { gap: .35rem; }
+.pricing-surface .pricing-card .pricing-amount strong::before,
+.pricing-surface .pricing-card .pricing-amount strong::after { content: none; }
+.pricing-surface .pricing-card .pricing-billing-note { min-height: 0; margin: .15rem 0 1rem; }
+.pricing-surface .pricing-card .pricing-limits { margin: 1rem 0 0; padding-top: .9rem; border-top: 1px solid var(--rule); gap: .5rem; }
+.pricing-surface .pricing-card .pricing-limits strong { min-width: 0; margin-right: .1rem; }
+@container (max-width: 59rem) {
+  .dashboard-pricing .pricing-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 46rem) {
+  .pricing-paywall .pricing-cards { grid-template-columns: 1fr; gap: 1.4rem; }
+}
+@container (max-width: 31rem) {
+  .dashboard-pricing .pricing-cards { grid-template-columns: 1fr; gap: 1.4rem; }
+}
 
 /* ── Alerts and scheduled reports ───────────────────────────────────── */
 .monitoring-notice { margin-bottom: 1rem; }

@@ -46,6 +46,7 @@ function UpgradePaywall({ limit, onClose, source }: { limit: PlanLimitDetails; o
     catch { setCopyFailedFor(plan); }
   }
   const actions: Partial<Record<PaidPlanId, React.ReactNode>> = {};
+  let checkout = false;
   const notes: Partial<Record<PaidPlanId, React.ReactNode>> = {};
   const minimum = limit.recommendedPlan === 'enterprise' ? PAID_PLAN_IDS.length : PAID_PLAN_IDS.indexOf(limit.recommendedPlan);
   function upgradeInteraction(plan: UpgradeClickedEvent['target_plan'], action: UpgradeClickedEvent['action']): UpgradeClickedEvent {
@@ -59,16 +60,17 @@ function UpgradePaywall({ limit, onClose, source }: { limit: PlanLimitDetails; o
     else if (!coversRequest) actions[plan] = <span className="pricing-action pricing-action-current">Doesn’t cover this request</span>;
     else if (!canManage) actions[plan] = <Button className={className} type="button" onClick={() => void copy(plan)}>Copy {catalog[plan].name} plan link</Button>;
     else if (billing?.hasSubscription) actions[plan] = billing.portalAvailable && billing.available[plan][interval] ? <BillingForm key={interval} action={changeProjectSubscriptionForm.bind(null, context.projectId ?? limit.projectId, plan, interval)} label={planChangeLabel(context.planId, plan, interval)} pendingLabel="Opening plan change…" className={className} analytics={isPlanUpgrade(context.planId, plan) ? upgradeInteraction(plan, 'change_plan') : undefined} /> : <span className="pricing-action pricing-action-current">Billing unavailable</span>;
-    else if (billing?.available[plan][interval]) actions[plan] = <BillingForm key={interval} checkout action={startProjectSubscriptionForm.bind(null, context.projectId ?? limit.projectId, plan, interval)} label={context.planId !== 'reader' ? planChangeLabel(context.planId, plan, interval) : `Subscribe to ${catalog[plan].name}`} pendingLabel="Opening checkout…" className={className} analytics={isPlanUpgrade(context.planId, plan) ? upgradeInteraction(plan, 'checkout') : undefined} />;
-    else actions[plan] = <span className="pricing-action pricing-action-current">Checkout unavailable</span>;
-    notes[plan] = coversRequest && canManage && context.planId !== plan && billing?.available[plan][interval]
-      ? billing.hasSubscription ? billing.portalAvailable ? 'Review changes in the billing portal' : null
-        : 'Charged at checkout · cancel anytime' : null;
+    else if (billing?.available[plan][interval]) {
+      checkout = true;
+      actions[plan] = <BillingForm key={interval} action={startProjectSubscriptionForm.bind(null, context.projectId ?? limit.projectId, plan, interval)} label={context.planId !== 'reader' ? planChangeLabel(context.planId, plan, interval) : `Subscribe to ${catalog[plan].name}`} pendingLabel="Opening checkout…" className={className} analytics={isPlanUpgrade(context.planId, plan) ? upgradeInteraction(plan, 'checkout') : undefined} />;
+    } else actions[plan] = <span className="pricing-action pricing-action-current">Checkout unavailable</span>;
+    notes[plan] = coversRequest && canManage && context.planId !== plan && billing?.available[plan][interval] && billing.hasSubscription && billing.portalAvailable
+      ? 'Review changes in the billing portal' : null;
   }
   return <Dialog title={PLAN_LIMIT_TITLES[limit.kind]} onClose={onClose} className="pricing-paywall pricing-surface" portal>
     <PaywallImpression limit_kind={limit.kind} recommended_plan={limit.recommendedPlan} source={source} />
     <div className="paywall-scroll">
-      <PricingComparison variant="paywall" monitoring={limit.kind === 'alerts' || limit.kind === 'scheduled_reports'} showHeading={false} currentPlanId={context.planId} requestedPlan={limit.recommendedPlan} interval={interval}
+      <PricingComparison variant="paywall" checkout={checkout} monitoring={limit.kind === 'alerts' || limit.kind === 'scheduled_reports'} showHeading={false} currentPlanId={context.planId} requestedPlan={limit.recommendedPlan} interval={interval}
         onIntervalChange={value => { setInterval(value); setCopyFailedFor(undefined); }} actions={actions} notes={notes} canManageBilling={canManage} idPrefix={`paywall-${id}`}
         onEnterpriseContact={() => { if (isPlanUpgrade(context.planId, 'enterprise')) track(upgradeInteraction('enterprise', 'contact')); }}
         context={<div className="paywall-context"><p>{limit.message}</p><p className="paywall-plan-context">
