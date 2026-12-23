@@ -123,4 +123,17 @@ describe('scoped provider gallery controls', () => {
       expect(f.document.querySelector('video')).toBe(player);expect(player.currentTime).toBe(3);expect(player.getAttribute('src')).toBe(original.media[0]!.url);expect(player.getAttribute('aria-label')).toBe('Renamed card');
     } finally { f.dom.window.close(); }
   });
+  it('links to each placement of an ad preview and renews expired links in place', () => {
+    const link = (label: string, url: string) => ({ placement: label, label, url }), show = (token: string, tool = 'meta_preview_ad') => ({ structuredContent: structuredResult(tool, 'creatives', {
+      creatives: [{ id: 'draft', provider: 'meta', account_id: account, name: 'New ad', status: 'Draft', headlines: ['Try it'], descriptions: ['Fresh coffee'], landing_urls: ['https://example.com/'], media: [], actions: [] }], truncated: false,
+      previews: [link('Instagram story', `https://business.facebook.com/preview?t=${token}`), link('Bad <b>link</b>', 'javascript:alert(1)'), link('Facebook <feed>', 'https://business.facebook.com/feed')],
+    }, undefined, { project_id: project }, { can_write: true }, { arguments: { account_id: account, project_id: project } }, undefined, { provider: 'meta', accountId: account }) });
+    const f = fixture(show('1'));try {
+      const links = () => [...f.document.querySelectorAll<HTMLAnchorElement>('.creative-previews a')];
+      expect(links().map(node => [node.textContent, node.href, node.target, node.rel])).toEqual([['Instagram story', 'https://business.facebook.com/preview?t=1', '_blank', 'noopener noreferrer'], ['Facebook <feed>', 'https://business.facebook.com/feed', '_blank', 'noopener noreferrer']]);
+      expect(f.document.querySelector('.creative-status')!.textContent).toBe('Draft');expect(f.document.querySelector('iframe')).toBeNull();
+      f.notify(show('2'));expect(links()[0]!.href).toBe('https://business.facebook.com/preview?t=2');expect(links()).toHaveLength(2);
+    } finally { f.dom.window.close(); }
+    const plain = fixture(page([creative()]));try { expect(plain.document.querySelector('.creative-previews')).toBeNull(); } finally { plain.dom.window.close(); }
+  });
 });

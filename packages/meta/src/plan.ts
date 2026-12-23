@@ -10,8 +10,15 @@ export interface WritePlan extends Omit<WritePreview, 'serverValidated'> {
   serverValidated?: boolean;
   /** One request that changes one existing object. Meta limits how often that may happen. */
   edit?: boolean;
+  /** Many requests. Meta checked them for the preview, so an approved change is not checked a second time. */
+  bulk?: boolean;
   resultDetails?: () => Record<string, unknown>;
   resultWarnings?: () => string[];
 }
 
 export const PAUSED_BY_POLICY = 'status coerced to PAUSED by policy (paused_creation)';
+
+export async function inParallel<T>(items: readonly T[], run: (item: T) => Promise<void>, parallel = 3): Promise<void> {
+  const queue = [...items];
+  await Promise.all(Array.from({ length: parallel }, async () => { for (let item = queue.shift(); item !== undefined; item = queue.shift()) await run(item); }));
+}

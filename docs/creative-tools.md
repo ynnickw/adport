@@ -9,7 +9,7 @@ In clients that support MCP Apps, such as ChatGPT and Claude, ads and media appe
 | Platform | See ads and media | Change |
 | --- | --- | --- |
 | [Google Ads](providers/google-ads.md) | `google_ads`, `google_assets` | `google_update_responsive_search_ad`, `google_set_ad_status` |
-| [Meta](providers/meta-ads.md) | `meta_list_ads`, `meta_list_creatives` | `meta_create_link_creative`, `meta_create_creative`, `meta_update_ad` |
+| [Meta](providers/meta-ads.md) | `meta_list_ads`, `meta_list_creatives` | `meta_create_ads`, `meta_create_link_creative`, `meta_create_creative`, `meta_update_ad` |
 | [Microsoft Ads](providers/microsoft.md) | `microsoft_ads`, `microsoft_images` | `microsoft_update_responsive_search_ad`, `microsoft_upload_image` |
 | [TikTok](providers/tiktok-campaign-setup.md) | `tiktok_ads`, `tiktok_videos` | `tiktok_update_ad`, `tiktok_upload_image`, `tiktok_upload_video` |
 | [LinkedIn](providers/linkedin-creatives.md) | `linkedin_creatives`, `linkedin_get_sponsored_post` | `linkedin_update_text_ad`, `linkedin_update_sponsored_post` |

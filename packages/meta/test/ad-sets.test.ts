@@ -10,7 +10,7 @@ const account = '1234', guard = { forcePausedCreation: true };
 const pixel = { id: '900', name: 'Shop', last_fired_time: '2026-12-16T08:00:00+0000' };
 const purchase = { pixel_id: pixel.id, custom_event_type: 'PURCHASE' };
 
-function setup(options: { objective?: string; pixels?: unknown[]; conversion?: Record<string, unknown>; currency?: string } = {}) {
+function setup(options: { objective?: string; pixels?: unknown[]; conversion?: Record<string, unknown>; currency?: string; selectedPages?: string[] } = {}) {
   const calls: Array<{ method: string; path: string; body: URLSearchParams }> = [];
   const provider = new MetaAdsProvider(new MetaGraphClient({ accessToken: 'test' }, 'v26.0', (async (raw: string | URL | Request, init: RequestInit = {}) => {
     const path = new URL(String(raw)).pathname.replace('/v26.0/', '');
@@ -26,7 +26,7 @@ function setup(options: { objective?: string; pixels?: unknown[]; conversion?: R
     if (path === '801') return Response.json({ id: '801', name: 'Past buyers' });
     if (path === 'me/accounts') return Response.json({ data: [{ id: '50', name: 'Shop page' }] });
     throw new Error(`Unexpected call ${init.method} ${path}`);
-  }) as typeof fetch));
+  }) as typeof fetch), options.selectedPages && new Set(options.selectedPages));
   return { provider, calls, posted: () => Object.fromEntries(calls.at(-1)!.body) as Record<string, string> };
 }
 const create = (payload: Record<string, unknown> = {}): WriteOperation => ({ tool: 'meta_create_ad_set', provider: 'meta', accountId: account, kind: 'create',
@@ -89,7 +89,10 @@ describe('ad sets that optimize for conversions', () => {
     const form = setup({ objective: 'OUTCOME_LEADS' });
     await form.provider.previewWrite(create({ promoted_object: { page_id: '50' }, destination_type: 'ON_AD' }), guard);
     expect(form.posted()).toMatchObject({ optimization_goal: 'LEAD_GENERATION', destination_type: 'ON_AD', promoted_object: '{"page_id":"50"}' });
-    await expect(form.provider.previewWrite(create({ promoted_object: { page_id: '51' }, destination_type: 'ON_AD' }), guard)).rejects.toThrow('Choose a Facebook Page');
+    // Meta lists Page 50, but this project did not select it.
+    const other = setup({ objective: 'OUTCOME_LEADS', selectedPages: ['51'] });
+    await expect(other.provider.previewWrite(create({ promoted_object: { page_id: '50' }, destination_type: 'ON_AD' }), guard)).rejects.toThrow('Facebook Page 50 is not selected for this project.');
+    expect(other.calls.every(call => call.method === 'GET')).toBe(true);
     await expect(setup({ conversion: { is_archived: true } }).provider.previewWrite(create({ promoted_object: { custom_conversion_id: '701' } }), guard)).rejects.toThrow('archived');
     await expect(setup({ conversion: { account_id: '9' } }).provider.previewWrite(create({ promoted_object: { custom_conversion_id: '701' } }), guard)).rejects.toThrow('does not belong');
   });
