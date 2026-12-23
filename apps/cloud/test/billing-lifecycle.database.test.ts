@@ -157,13 +157,21 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
       expect(urls[0]).toContain('checkout.stripe.com');
       expect(stripe.create).toHaveBeenCalledTimes(1);
       expect(stripe.create.mock.calls[0]![0]).toMatchObject({ customer: managed, mode: 'subscription',
-        billing_address_collection: 'required', tax_id_collection: { enabled: true, required: 'if_supported' },
+        automatic_tax: { enabled: true }, billing_address_collection: 'required', tax_id_collection: { enabled: true, required: 'if_supported' },
         name_collection: { business: { enabled: true } }, line_items: [{ price: price.id, quantity: 1 }],
-        subscription_data: { metadata: { organizationId: organization } } });
+        subscription_data: { invoice_settings: { account_tax_ids: ['txi_seller'] }, metadata: { organizationId: organization } } });
       const first = [...sessions.values()][0]!;
       first.status = 'expired';
+      const vat = { type: 'eu_vat', value: 'FR12345678901', verification: { status: 'verified' } };
+      stripe.getCustomer.mockResolvedValueOnce({ tax_exempt: 'none', name: 'Business', address: {
+        country: 'FR', line1: '1 Rue Test', city: 'Paris', postal_code: '75001',
+      }, tax_ids: { data: [vat] } });
       expect(await annualCheckout(token)).not.toBe(urls[0]);
       expect(stripe.create).toHaveBeenCalledTimes(2);
+      const renewal = stripe.create.mock.calls[1]![0];
+      expect(renewal).toMatchObject({ automatic_tax: { enabled: true } });
+      expect(renewal).not.toHaveProperty('tax_id_collection');
+      expect(renewal).not.toHaveProperty('customer_update');
       const second = [...sessions.values()][1]!;
       current = [annual];
       Object.assign(second, { status: 'complete', subscription: annual.id, payment_status: 'unpaid' });
