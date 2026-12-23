@@ -87,6 +87,15 @@ describe('stateless hosted MCP HTTP lifecycle with the real SDK', () => {
     expect(mocks.runtime).not.toHaveBeenCalled();expect(mocks.servers).toHaveLength(1);expect(mocks.servers[0]!.closed).toHaveBeenCalled();
     if (method === 'resources/read') expect(body.result.contents[0]).toMatchObject({ uri, mimeType: 'text/html;profile=mcp-app' });
   });
+  it.each([false, true])('times tool lists only, and sends the whole list (modern: %s)', async modern => {
+    const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+    try {
+      const response = await POST(post('tools/list', {}, modern));expect(response.status).toBe(200);const text = await finite(response);expect(text).toContain('"tools":[');
+      await finite(await POST(post('resources/list', {}, modern)));
+      const timed = log.mock.calls.map(call => JSON.parse(call[0] as string)).filter(line => line.event.startsWith('mcp_tool_list'));
+      expect(timed).toEqual([expect.objectContaining({ event: 'mcp_tool_list_sent', path: '/mcp', status: 200, bytes: Buffer.byteLength(text) })]);
+    } finally { log.mockRestore(); }
+  });
   it('closes a legacy notification response and its request server', async () => {
     const response = await POST(post('notifications/initialized', {}, false, null));expect(response.status).toBe(202);expect(await finite(response)).toBe('');expect(mocks.servers[0]!.closed).toHaveBeenCalled();
   });
