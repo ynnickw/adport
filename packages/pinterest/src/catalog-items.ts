@@ -5,6 +5,7 @@ import type { PinterestAdsClient } from './client.js';
 import type { PinterestCatalogService } from './catalogs.js';
 import { catalogType, groupHash } from './product-group-schemas.js';
 import { itemUpdateMask } from './catalog-item-attributes.js';
+import { catalogReadFailure } from './local-catalog-schemas.js';
 import { attributeSchema, batchReference, itemBatchApply, itemContext, itemCopy, itemIdField, itemIdsField, itemNamedApply, itemOperation, itemRead, itemRequest, itemSelection, itemWriteOperations, sourceId } from './catalog-item-schemas.js';
 
 type Row = Record<string, unknown>;
@@ -48,11 +49,11 @@ export class PinterestCatalogItems {
   private snapshot(selection: Selection, type: Kind, owner: string, row: Current) { return hash({ selection, catalog_type: type, owner, id: row.id, state: row.state, attributes: row.attributes, diagnostic_hash: row.diagnostic_hash }); }
   private async selected(selection: Selection) { const result = await this.catalogs.getCatalog(selection.account_id, selection.catalog_id);return { catalog: result.catalog, owner: result.context_hash }; }
   private async readSet(selection: Selection, type: Kind, ids: string[]): Promise<Current[]> {
-    const result = await this.client.mutate('catalogs/items', 'POST', { country: selection.country, language: selection.language, filters: { catalog_id: selection.catalog_id, catalog_type: type, [itemIdsField[type]]: ids } }, z.object({ items: z.array(z.record(z.string(), z.json())).max(1000) }), this.params(selection.account_id)).catch(error => { throw failure(error); });
+    const result = await this.client.mutate('catalogs/items', 'POST', { country: selection.country, language: selection.language, filters: { catalog_id: selection.catalog_id, catalog_type: type, [itemIdsField[type]]: ids } }, z.object({ items: z.array(z.record(z.string(), z.json())).max(1000) }), this.params(selection.account_id)).catch(error => { throw catalogReadFailure(error); });
     const found = new Map<string, Current>();
     for (const raw of result.items) {
       const id = sourceId.parse(raw[itemIdField[type]]), errors = diagnostics(raw.errors), kind = raw.item_response_kind, family = type === 'RETAIL' ? 'retail' : type === 'HOTEL' ? 'hotel' : 'creative_assets';
-      if (!ids.includes(id) || found.has(id) || raw.catalog_type !== type || raw.catalog_id !== undefined && raw.catalog_id !== selection.catalog_id || kind !== undefined && ![family + '_item', family + '_item_error'].includes(String(kind)) || errors.length && raw.attributes !== undefined || kind === family + '_item_error' && raw.attributes !== undefined) throw failure(undefined);
+      if (!ids.includes(id) || found.has(id) || raw.catalog_type !== type || raw.catalog_id !== undefined && raw.catalog_id !== selection.catalog_id || kind !== undefined && ![family + '_item', family + '_item_error'].includes(String(kind)) || errors.length && raw.attributes !== undefined || kind === family + '_item_error' && raw.attributes !== undefined) throw catalogReadFailure(undefined);
       const attrs = raw.attributes === undefined ? undefined : z.record(z.string(), z.json()).parse(raw.attributes), state = attrs ? 'PRESENT' : 'NATIVE_ITEM_ERROR';
       found.set(id, { id, state, attributes: attrs, pins: raw.pins === null ? null : raw.pins === undefined ? undefined : z.array(z.unknown()).max(11).parse(raw.pins), diagnostics: errors, diagnostic_hash: errors.length ? hash(raw.errors) : undefined });
     }
@@ -123,8 +124,8 @@ export class PinterestCatalogItems {
   private batchRows(data: z.infer<typeof nativeBatch>, manifest: z.infer<typeof manifestRow>[]) {
     const seen = new Set<string>(), values = new Map<string, Row>();
     for (const row of data.items ?? []) {
-      const id = sourceId.parse(row[itemIdField[data.catalog_type]]);if (seen.has(id) || !manifest.some(value => value.source_id === id)) throw failure(undefined);seen.add(id);
-      const status = z.enum(['SUCCESS', 'FAILURE', 'PROCESSING']).optional().parse(row.status), errors = diagnostics(row.errors), warnings = diagnostics(row.warnings);if (status === 'SUCCESS' && errors.length) throw failure(undefined);
+      const id = sourceId.parse(row[itemIdField[data.catalog_type]]);if (seen.has(id) || !manifest.some(value => value.source_id === id)) throw catalogReadFailure(undefined);seen.add(id);
+      const status = z.enum(['SUCCESS', 'FAILURE', 'PROCESSING']).optional().parse(row.status), errors = diagnostics(row.errors), warnings = diagnostics(row.warnings);if (status === 'SUCCESS' && errors.length) throw catalogReadFailure(undefined);
       values.set(id, { id, source_id: id, status: status ?? 'UNCONFIRMED', errors, warnings });
     }
     return manifest.map(row => values.get(row.source_id) ?? { id: row.source_id, source_id: row.source_id, status: data.status === 'FAILED' ? 'BATCH_FAILED' : 'UNCONFIRMED', errors: [], warnings: [] });
@@ -134,7 +135,7 @@ export class PinterestCatalogItems {
     const { catalog, owner } = await this.selected(proof);if (catalog.catalog_type !== proof.catalog_type || owner !== proof.owner_context_hash) throw new AdportError('POLICY_VIOLATION', 'Current catalog ownership/type differs from the batch receipt.');return proof;
   }
   async status(value: unknown, reconcile = false) {
-    const proof = await this.verifiedReceipt(value), data = await this.client.get(`catalogs/items/batch/${proof.batch_id}`, nativeBatch, this.params(proof.account_id)).catch(error => { throw failure(error, [proof.batch_id]); });if (data.batch_id !== proof.batch_id || data.catalog_type !== proof.catalog_type) throw failure(undefined);
+    const proof = await this.verifiedReceipt(value), data = await this.client.get(`catalogs/items/batch/${proof.batch_id}`, nativeBatch, this.params(proof.account_id)).catch(error => { throw catalogReadFailure(error, [proof.batch_id]); });if (data.batch_id !== proof.batch_id || data.catalog_type !== proof.catalog_type) throw catalogReadFailure(undefined);
     const records = this.batchRows(data, proof.manifest);let readback_error: Row | undefined;
     if (reconcile) {
       try {

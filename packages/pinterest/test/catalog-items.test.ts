@@ -70,6 +70,12 @@ describe('Pinterest processing receipts and media privacy', () => {
     const f = catalogItemFixture(), result = await submitted(f), receipt = (result.details as Row).batch_receipt, payload = f.client.verifyCatalogBatchReceipt(receipt) as Row, before = f.calls.length;
     await expect(f.provider.catalogItems.status({ account_id: CI_ACCOUNT, batch_receipt: receipt + 'x' })).rejects.toThrow();await expect(f.provider.catalogItems.status({ account_id: CI_ACCOUNT, batch_receipt: f.client.catalogBatchReceipt({ ...payload, expires_at: 0 }) })).rejects.toThrow('expired');expect(f.calls).toHaveLength(before);
   });
+  it.each(['items', 'batch status'])('says a refused %s read changed nothing, names the permission and hides the native message', async kind => {
+    const f = catalogItemFixture(), receipt = ((await submitted(f)).details as Row).batch_receipt as string, writes = f.writes().length;
+    f.itemState.hook = ({ url }) => url.pathname.startsWith('/v5/catalogs/items') ? Response.json({ message: CI_PRIVATE }, { status: 403 }) : undefined;
+    const error = await (kind === 'items' ? f.provider.catalogItems.list({ ...f.selection, item_ids: [CI_ID] }) : f.provider.catalogItems.status({ account_id: CI_ACCOUNT, batch_receipt: receipt })).catch((caught: Error) => caught);
+    expect(String(error)).toMatch(/nothing was changed.*denied access \(HTTP 403\).*catalog scopes/);expect(String(error)).not.toMatch(/unconfirmed|reconcile/i);expect(JSON.stringify(error)).not.toContain(CI_PRIVATE);expect(f.writes()).toHaveLength(writes);
+  });
   it.each([401,403])('retains scoped HTTP %s readback recovery without leaking native bodies or replaying a write', async status => {
     const f = catalogItemFixture(), result = await submitted(f);f.itemState.nativeStatus = 'COMPLETED';f.itemState.hook = ({url}) => url.pathname === '/v5/catalogs/items' ? Response.json({ message: CI_PRIVATE }, { status }) : undefined;
     const data = await f.provider.catalogItems.status({ account_id: CI_ACCOUNT, batch_receipt: (result.details as Row).batch_receipt },true);expect(data).toMatchObject({ readback_error: { status: 'READBACK_UNAVAILABLE', http_status: status }, all_items_native_successful: true });absent(data);expect(f.writes()).toHaveLength(1);

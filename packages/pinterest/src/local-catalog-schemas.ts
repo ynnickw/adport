@@ -15,6 +15,14 @@ export const localObject = (value: unknown): LocalRow => value && typeof value =
 export const localScope = z.object({ account_id: pinterestId, catalog_id: groupId }).strict();
 export type LocalScope = z.infer<typeof localScope>;
 export const localFailure = (error?: unknown, ids: string[] = [], extra: LocalRow = {}) => { const detail = error instanceof AdportError ? localObject(error.details) : {};return new AdportError('PROVIDER_ERROR', 'Pinterest local catalog operation is unconfirmed. No mutation was retried. Reconcile known IDs before preparing another approval; native bodies and private links are hidden.', { ...(typeof detail.http_status === 'number' ? { http_status: detail.http_status } : {}), ...(ids.length ? { resource_ids: [...new Set(ids)] } : {}), ...extra }); };
+/** Reads change nothing, so a failed one must not sound like an uncertain write. Writes wrap their own readbacks in localFailure() or failure(). */
+export const catalogReadFailure = (error: unknown, ids: string[] = []) => {
+  const detail = error instanceof AdportError ? localObject(error.details) : {}, status = typeof detail.http_status === 'number' ? detail.http_status : undefined, scope = Array.isArray(detail.missing_scopes);
+  const reason = scope ? ' The connection is missing the catalogs:read permission. Ask its owner to review catalog access; refreshing the same grant cannot add permissions.'
+    : status === 403 ? ' Pinterest denied access (HTTP 403). Check the app’s Trial/Standard access, its catalog scopes and the ad-account permissions; signing in again alone may not help.'
+    : status !== undefined ? ` Pinterest returned HTTP ${status}.` : '';
+  return new AdportError('PROVIDER_ERROR', `Pinterest catalog data could not be read, and nothing was changed.${reason} Pinterest’s own message stays hidden because it can contain private links.`, { ...(status !== undefined ? { http_status: status } : {}), ...(scope ? { missing_scopes: detail.missing_scopes } : {}), ...(ids.length ? { resource_ids: ids } : {}) });
+};
 export function localBound(value: unknown) { if (Buffer.byteLength(localCanonical(value)) > 2 * 1024 * 1024) throw new AdportError('INVALID_INPUT', 'Local catalog request exceeds2MiB; split the batch.'); }
 export function publicLocal(value: unknown, key = ''): unknown {
   if (Array.isArray(value)) return value.map(item => publicLocal(item,key));
