@@ -33,5 +33,6 @@ it('switches prices and the matching plan action in place, preserving the upgrad
   expect(pro.getByText('€19')).toBeTruthy();
   fireEvent.click(pro.getByRole('button', { name: 'Choose Pro' }));
   await waitFor(() => expect(monthly).toHaveBeenCalledOnce());
-  expect(container.querySelector('.pricing-free .pricing-trial-note')).toBeNull();
+  expect(container.querySelectorAll('.pricing-cards article')).toHaveLength(4);
+  expect(within(screen.getByRole('article', { name: 'Free plan' })).getByText('No card required')).toBeTruthy();
 });

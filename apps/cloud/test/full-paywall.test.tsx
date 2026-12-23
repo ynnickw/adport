@@ -54,14 +54,23 @@ describe('contextual upgrade paywall', () => {
   });
 });
 
-it.each(['alerts', 'scheduled_reports'] as const)('shows monitoring limits and check frequency on the %s cards', kind => {
+it.each(['active_accounts', 'members', 'retention', 'alerts', 'scheduled_reports'] as const)('shows all core limits on the %s paywall, with monitoring first when relevant', kind => {
   const html = renderToStaticMarkup(<UpgradeProvider value={{ planId: 'reader', canManageBilling: true, billingOptions: options }}>
     <PlanLimitModal limit={{ ...limit, kind }} onClose={() => {}} /></UpgradeProvider>);
   const cards = html.split('Compare all features')[0]!;
-  for (const count of [5, 25, 100]) {
-    expect(cards).toContain(`<strong>${count}</strong> active alerts`);
-    expect(cards).toContain(`<strong>${count}</strong> scheduled reports`);
+  expect(cards).toContain('approvals, budget limits, unlimited projects and unlimited read-only viewers');
+  for (const [name, accounts, editors, days, count, frequency] of [
+    ['Pro', 5, 2, 90, 5, 'every 6 hours'],
+    ['Growth', 20, 5, 365, 25, 'hourly'],
+    ['Business', 60, 15, 730, 100, 'hourly'],
+  ] as const) {
+    const card = cards.split(`aria-label="${name} plan"`)[1]!.split('</article>')[0]!;
+    expect(card).toContain(`<strong>${accounts}</strong> active ad accounts`);
+    expect(card).toContain(`<strong>${editors}</strong> editors`);
+    expect(card).toContain(`<strong>${days}</strong> days of audit history`);
+    expect(card).toContain(`<strong>${count}</strong> email alerts · ${frequency}`);
+    expect(card).toContain(`<strong>${count}</strong> scheduled reports`);
+    expect(card.includes('SAML single sign-on')).toBe(name === 'Business');
+    expect(card.indexOf('email alerts') < card.indexOf('active ad accounts')).toBe(kind === 'alerts' || kind === 'scheduled_reports');
   }
-  expect(cards).toContain('Checked every 6 hours');
-  expect(cards).toContain('Checked hourly');
 });

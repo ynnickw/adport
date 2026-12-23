@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type Stripe from 'stripe';
-import { businessCheckout, vatReview, vatDetails } from '@/lib/billing/business-checkout';
+import { businessCheckout, vatReview } from '@/lib/billing/business-checkout';
 
 function buyer(status = 'verified', country = 'PL', prefix = 'PL') {
   return {
@@ -22,25 +22,10 @@ describe('company billing', () => {
     customer.tax_ids = undefined;
     expect(vatReview(customer)).toBeNull();
     expect(await businessCheckout(client(customer), 'cus_test')).toEqual({
-      fields: { name_collection: { business: { enabled: true, optional: true } },
+      fields: { automatic_tax: { enabled: true }, tax_id_collection: { enabled: true }, name_collection: { business: { enabled: true, optional: true } },
         customer_update: { address: 'auto', name: 'auto' } },
       invoice: { invoice_settings: { account_tax_ids: ['txi_de'] } },
     });
-  });
-  it('submits new IDs for verification', async () => {
-    const customer = buyer();
-    customer.tax_exempt = 'none';
-    const stripe = client(customer);
-    customer.tax_ids = undefined;
-    stripe.customers.update = vi.fn().mockResolvedValue(customer);
-    stripe.customers.createTaxId = vi.fn().mockResolvedValue({});
-    const form = new FormData();
-    for (const [key, value] of Object.entries({ euBusiness: 'on', company: 'Studio', street: 'Test 1', city: 'Warsaw', postal: '00-001', vat: 'pl 0000000000' })) form.set(key, value);
-    await expect(businessCheckout(stripe, 'cus_test', vatDetails(form))).rejects.toThrow(/pending/);
-    expect(stripe.customers.createTaxId).toHaveBeenCalledWith('cus_test', { type: 'eu_vat', value: 'PL0000000000' });
-    expect(stripe.customers.update).toHaveBeenCalledWith('cus_test', { name: 'Studio', address: { country: 'PL', line1: 'Test 1', city: 'Warsaw', postal_code: '00-001' } });
-    form.set('vat', 'invalid');
-    expect(() => vatDetails(form)).toThrow(/country prefix/);
   });
   it.each([{}, { verified_name: '---', verified_address: '---' },
     { verified_name: 'Owner', verified_address: 'Example 8 M1' }])('accepts a verified ID regardless of registry identity %j', async registry => {
@@ -50,21 +35,13 @@ describe('company billing', () => {
     const vat = customer.tax_ids!.data[0]!;
     Object.assign(vat.verification!, registry);
     const stripe = client(customer);
-    stripe.customers.update = vi.fn().mockResolvedValue({ ...customer, tax_exempt: 'reverse', invoice_settings: { footer: 'Reverse charge' } });
-    await expect(businessCheckout(stripe, 'cus_test')).resolves.toMatchObject({ fields: {} });
-    expect(stripe.customers.update).toHaveBeenCalledWith('cus_test', {
-      tax_exempt: 'reverse', invoice_settings: { footer: expect.stringMatching(/^Existing terms\nSteuerschuldnerschaft/) }, expand: ['tax_ids'],
-    });
+    expect(vatReview(customer, true)).toBeNull();
+    await expect(businessCheckout(stripe, 'cus_test')).resolves.toMatchObject({ fields: { automatic_tax: { enabled: true } } });
   });
-  it('saves buyer supplied invoice details for the same verified ID', async () => {
-    const customer = buyer();
-    const stripe = client(customer);
-    stripe.customers.update = vi.fn().mockResolvedValue(customer);
-    const address = { country: 'PL', line1: 'Example 8/1', city: 'Warsaw', postal_code: '00-001' };
-    await businessCheckout(stripe, 'cus_test', { name: 'Studio Owner', address, value: 'PL0000000000' });
-    expect(stripe.customers.update).toHaveBeenCalledWith('cus_test', {
-      name: 'Studio Owner', address: { ...address, line2: '' }, expand: ['tax_ids'],
-    });
+  it.each(['pending', 'unavailable', 'unverified'])('still flags %s IDs after automatic checkout', status => {
+    const customer = buyer(status);
+    customer.tax_exempt = 'none';
+    expect(vatReview(customer, true)).toBe(status);
   });
   it('requires complete invoice details before applying reverse charge', async () => {
     const customer = buyer();
@@ -76,11 +53,11 @@ describe('company billing', () => {
     const customer = buyer('verified', 'DE', 'DE');
     customer.tax_exempt = 'none';
     customer.invoice_settings.footer = null;
-    await expect(businessCheckout(client(customer), 'cus_test')).resolves.toMatchObject({ fields: {} });
+    await expect(businessCheckout(client(customer), 'cus_test')).resolves.toMatchObject({ fields: { automatic_tax: { enabled: true } } });
   });
   it('preserves approved details and explicitly includes the seller ID', async () => {
     expect(await businessCheckout(client(buyer()), 'cus_test')).toEqual({
-      fields: {}, invoice: { invoice_settings: { account_tax_ids: ['txi_de'] } },
+      fields: { automatic_tax: { enabled: false } }, invoice: { invoice_settings: { account_tax_ids: ['txi_de'] } },
     });
     await expect(businessCheckout(client(buyer(), false), 'cus_test')).rejects.toThrow(/account VAT/);
   });

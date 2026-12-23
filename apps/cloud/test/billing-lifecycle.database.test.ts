@@ -355,7 +355,7 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
     await freeCustomer();
     const urls = await Promise.all([subscriptionCheckoutUrl(organization, owner, 'operator', 'monthly'), subscriptionCheckoutUrl(organization, owner, 'operator', 'monthly')]);
     expect(stripe.create.mock.calls[0]![0].subscription_data).not.toHaveProperty('trial_period_days');
-    expect(stripe.create.mock.calls[0]![0]).not.toHaveProperty('tax_id_collection');
+    expect(stripe.create.mock.calls[0]![0]).toMatchObject({ tax_id_collection: { enabled: true }, automatic_tax: { enabled: true } });
     expect(urls[0]).toBe(urls[1]); expect(stripe.customer).toHaveBeenCalledTimes(1); expect(stripe.create).toHaveBeenCalledTimes(1);
     expect(stripe.create.mock.calls[0]![0]).toMatchObject({
       name_collection: { business: { enabled: true, optional: true } },
@@ -374,6 +374,15 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
     expect(stripe.expire).toHaveBeenCalledOnce();
     expect(stripe.create).toHaveBeenCalledOnce();
     expect([...sessions.values()].some(session => session.status === 'open')).toBe(false);
+  });
+  it('replaces sessions opened before Stripe-hosted tax collection', async () => {
+    await freeCustomer();
+    await subscriptionCheckoutUrl(organization, owner, 'operator', 'monthly');
+    await db()`update private.billing_checkout_attempts set parameters = jsonb_set(parameters, '{subscription_data,metadata,businessCheckout}', '"2"'::jsonb)
+      where organization_id = ${organization}`;
+    await subscriptionCheckoutUrl(organization, owner, 'operator', 'monthly');
+    expect(stripe.expire).toHaveBeenCalledOnce();
+    expect(stripe.create).toHaveBeenCalledTimes(2);
   });
   it('expires a previous trial link even for the same plan and interval', async () => {
     await freeCustomer();
