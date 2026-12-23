@@ -24,6 +24,7 @@ export {
   type Account,
   type AdProvider,
   type BudgetDelta,
+  type PreviewItem,
   type ProviderCapabilities,
   type StandardAction,
   type StandardActions,
@@ -51,7 +52,9 @@ export { FileResourceSecretStore, resourceSecretKey, type ResourceSecretScope, t
 export { policySchema, loadPolicy, DEFAULT_POLICY, requiresDashboardApproval, type Policy, type LoadedPolicy } from './policy/policy.js';
 export { PendingStore, type PendingOperation, type PendingOperationStore } from './policy/pending.js';
 export { AuditLog, type AuditEntry, type AuditEntryStore } from './policy/audit.js';
-export { PolicyEngine, hashOperation, type ApplyOutcome, type ValidationOutcome } from './policy/engine.js';
+export { PolicyEngine, hashOperation, type ApplyOutcome, type ChangeReview, type ChangeReviewer, type ValidationOutcome } from './policy/engine.js';
+export { type ChangeSet, type ChangeSetItem } from './policy/change-set.js';
+export { MAX_BULK_CHANGES } from './tools/bulk.js';
 export {
   ToolRegistry,
   defineTool,

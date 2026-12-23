@@ -12,6 +12,7 @@ import {
   type AdGroupProvider,
   type CampaignProvider,
 } from './tools/campaign-mappings.js';
+import { bulkTools } from './tools/bulk.js';
 import { adGroupTools, adTools, campaignTools } from './tools/campaigns.js';
 import { auditTools } from './audit/tools.js';
 import { CredentialStore } from './credentials/store.js';
@@ -76,7 +77,7 @@ function toolForSelection(tool: AnyToolDefinition, selection: ToolSelection): An
   }
   if (!tool.sourceProviders || !selection.providers) return tool;
   const sources = tool.sourceProviders.filter(id => selection.providers!.includes(id));
-  return { ...tool, sourceProviders: sources, input: tool.input.safeExtend({ provider: z.enum(sources) }) };
+  return { ...tool, sourceProviders: sources, input: tool.inputForProviders?.(sources) ?? tool.input.safeExtend({ provider: z.enum(sources) }) };
 }
 
 /** Filter execution as well as discovery; shared reads also see only selected providers. */
@@ -160,6 +161,7 @@ export function createToolRegistry(options: Pick<CreateContextOptions, 'provider
     return !module || module.tools.some(tool => tool.name === statusTool && tool.annotations.readOnly === false);
   });
   registry.register(adTools(registry, adSources, writableAdSources));
+  registry.register(bulkTools(registry, { campaignStatus: writableCampaignSources, campaignBudget: budgetCampaignSources, adGroupStatus: writableAdGroupSources, adGroupBudget: budgetAdGroupSources, adStatus: writableAdSources }));
   return registry;
 }
 

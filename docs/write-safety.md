@@ -22,6 +22,15 @@ Two calls at the same time with the same approval lead to one attempt at most.
 > [!NOTE]
 > Some platforms can test a change on their side. Adport uses this where it exists, but it does not replace the approval.
 
+## Sets of changes
+
+`campaigns_bulk_update` binds up to 100 status and budget changes to one approval.
+
+- **Preview:** every change goes through the same platform check, account check and budget limits as a single change. One problem rejects the set, and `details.problems` lists all of them. Two changes that would set the same shared budget are rejected.
+- **Apply:** all changes are read again before the first one is sent. A changed target or a new policy problem rejects the set, and nothing is sent.
+- **Results:** there is no rollback across platforms. `result.details` gives every change the status `applied`, `failed` or `not_attempted`. A failed change is not confirmed, so read its current state before you try again.
+- **Audit:** each change gets its own `applied` or `apply_failed` entry with `details.change`, and one last entry closes the set with the counts.
+
 ## Policy
 
 `adport policy` shows the active values and where they come from.

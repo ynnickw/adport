@@ -107,7 +107,7 @@ it('counts the advertised Standard catalog and keeps the native campaign tools i
   const fullResult = await listCatalog(full, false);
   const names = standardResult.tools.map(tool => tool.name);
   expect(names).toEqual(expect.arrayContaining([
-    'campaigns_list', 'campaign_set_status', 'campaign_set_budget',
+    'campaigns_list', 'campaign_set_status', 'campaign_set_budget', 'campaigns_bulk_update',
     'ad_groups_list', 'ad_group_set_status', 'ad_group_set_budget', 'ads_list', 'ad_set_status',
     'google_gaql', 'linkedin_set_campaign_status',
   ]));
@@ -132,8 +132,11 @@ it('counts the advertised Standard catalog and keeps the native campaign tools i
     .toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: true });
   expect(fullResult.tools.map(tool => tool.name)).toEqual(expect.arrayContaining([
     'meta_list_campaigns', 'meta_list_ad_sets', 'meta_list_ads', 'meta_set_budget', 'meta_set_lifetime_budget', 'linkedin_set_campaign_status',
-    'campaign_set_status', 'campaign_set_budget', 'ad_groups_list', 'ad_group_set_status', 'ad_group_set_budget', 'ads_list', 'ad_set_status',
+    'campaign_set_status', 'campaign_set_budget', 'campaigns_bulk_update', 'ad_groups_list', 'ad_group_set_status', 'ad_group_set_budget', 'ads_list', 'ad_set_status',
   ]));
+  // Ad level changes are not offered for a platform outside the connection.
+  expect(standardResult.tools.find(tool => tool.name === 'campaigns_bulk_update')?.inputSchema.properties?.changes)
+    .toMatchObject({ maxItems: 100, items: { properties: { provider: { enum: [...providers].sort() } } } });
   expect(fullResult.tools.map(tool => tool.name)).not.toContain('meta_set_campaign_status');
   expect(fullResult.tools.map(tool => tool.name)).not.toContain('meta_set_ad_set_status');
   expect(fullResult.tools.map(tool => tool.name)).not.toContain('meta_set_ad_status');

@@ -483,6 +483,7 @@ export class PostgresPendingStore {
         when exists (
           select 1 from public.audit_events a
           where a.pending_id = p.id and a.organization_id = p.organization_id and a.event = 'applied'
+            and not coalesce(a.details ? 'change', false)
         ) then 'recorded'
         when p.consumed_at < p.expires_at then 'used'
         when p.expires_at <= clock_timestamp() then 'expired'

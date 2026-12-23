@@ -6,6 +6,9 @@ import { createTenantRuntime } from '@/lib/runtime/runtime';
 import { env } from '@/lib/env';
 import { apiError, HttpError, noStoreJson } from '@/lib/http';
 
+/** An approved set can contain 100 platform changes. */
+export const maxDuration = 300;
+
 const input = z.object({ projectId: z.string().uuid(), id: z.string().uuid() });
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {

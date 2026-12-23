@@ -665,6 +665,7 @@ export class GoogleAdsProvider implements AdProvider {
       budgetDeltas: [
         {
           target: `campaign "${current.name}" daily budget`,
+          resource: current.budgetResource,
           fromMicros: current.budgetMicros,
           toMicros: payload.daily_budget_micros,
         },

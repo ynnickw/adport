@@ -79,7 +79,7 @@ describe('Reddit named children and policy gates', () => {
   it.each(['budget', 'bidding'])('reads current micros for child %s and patches native values only', async kind => {
     const { provider, calls } = fixture(call => call.init.method === 'PATCH' ? { data: { ...group, ...body(call).data } } : undefined);
     const operation = op(`reddit_set_ad_group_${kind}`, kind === 'budget' ? { ad_group_id: G, budget_micros: 11_000_000 } : { ad_group_id: G, bid_micros: 110_000 });
-    expect((await provider.previewWrite(operation, guard)).budgetDeltas[0]).toMatchObject({ fromMicros: kind === 'budget' ? 10_000_000 : 100_000, toMicros: kind === 'budget' ? 11_000_000 : 110_000 }); await provider.applyWrite(operation, guard); expect(body(writes(calls)[0]!).data).toEqual(kind === 'budget' ? { goal_value: 11_000_000 } : { bid_value: 110_000 });
+    expect((await provider.previewWrite(operation, guard)).budgetDeltas[0]).toMatchObject({ target: `ad_groups/${G} ${kind === 'budget' ? 'daily budget' : 'bid_value'}`, fromMicros: kind === 'budget' ? 10_000_000 : 100_000, toMicros: kind === 'budget' ? 11_000_000 : 110_000 }); await provider.applyWrite(operation, guard); expect(body(writes(calls)[0]!).data).toEqual(kind === 'budget' ? { goal_value: 11_000_000 } : { bid_value: 110_000 });
   });
   it('refuses foreign parent accounts, foreign audiences and unsupported current targeting before writes', async () => {
     const foreign = fixture(call => call.url.pathname === `/api/v3/campaigns/${C}` ? { data: { ...campaign, ad_account_id: 'other' } } : undefined);

@@ -270,6 +270,8 @@ async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRun
     ...(options.surface === 'mcp' ? hostedRegistryOptions(discoveryProjects) : { capabilityProviders: CLOUD_PROVIDERS }),
     engine,
     authorizeToolCall: enforceAccountScope ? (tool, input) => {
+      // A set of changes names no single platform. It asks again for each change.
+      if (tool.inputForProviders && input.provider === undefined) return;
       const platform = toolProvider(tool, input);
       if (platform !== 'core' && platform !== 'audit' && !connected.has(platform)) {
         if (tool.namespace === 'gtm') return rejectUnavailableGtm(principal, !tool.annotations.readOnly);
