@@ -521,7 +521,7 @@ select { min-width: 11rem; border: 1px solid var(--line); border-radius: 999px; 
   display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 0;
   border-radius: 1.25rem; box-shadow: 0 2px 3px #25170203, 0 9px 22px -18px #25170224;
 }
-.pricing-surface .pricing-card-featured, .dashboard-pricing .pricing-card:has(.pricing-action-primary) {
+.pricing-surface .pricing-card-featured {
   border-color: var(--signal); background: linear-gradient(#fff4eb, white 54%);
   box-shadow: 0 0 0 .5px var(--signal), 0 16px 34px -23px #df69084d;
 }

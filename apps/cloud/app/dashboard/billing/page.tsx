@@ -87,7 +87,7 @@ async function BillingPage({ searchParams }: { searchParams: Promise<{ checkout?
   const actions: Record<BillingInterval, Partial<Record<PaidPlanId, React.ReactNode>>> = { monthly: {}, annual: {} };
   const notes: Record<BillingInterval, Partial<Record<PaidPlanId, React.ReactNode>>> = { monthly: {}, annual: {} };
   const checkout = { monthly: false, annual: false };
-  const primaryPlan = requestedPlan ?? recommendedUpgradePlan(entitlement.plan.id);
+  const primaryPlan = requestedPlan ?? 'premium';
   for (const optionInterval of ['monthly', 'annual'] as const) {
     for (const id of PAID_PLAN_IDS) {
       const selected = entitlement.plan.id === id && (!hasSubscription || !subscriptionInterval || optionInterval === subscriptionInterval);

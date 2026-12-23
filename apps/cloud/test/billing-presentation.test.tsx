@@ -30,9 +30,18 @@ beforeEach(() => {
 const render = async (query: { plan?: string; intent?: string; billing?: string; projectId?: string; checkout?: string; view?: string } = {}) => renderToStaticMarkup(await BillingPage({ searchParams: Promise.resolve(query) }));
 
 describe('dashboard pricing presentation', () => {
+  it.each(['monthly', 'annual'])('highlights Growth by default for %s billing without selecting a plan', async billing => {
+    const html = await render({ view: 'plans', billing });
+    expect(html).toContain('class="pricing-card pricing-card-featured" aria-label="Growth plan"');
+    expect(html).toContain('Subscribe to Growth');
+    const props = mocks.pricing.mock.calls.at(-1)![0];
+    expect(props.actions[billing].premium.props.className).toContain('pricing-action-primary');
+    expect(props.actions[billing].operator.props.className).not.toContain('pricing-action-primary');
+    expect(props.billingLinks.annual).not.toContain('plan=');
+  });
   it('shows dashboard cards with unchanged prices and contextual upgrade before usage', async () => {
     const html = await render({ intent: 'active_accounts', plan: 'operator' });
-    expect(html).toContain('pricing-card-featured');
+    expect(html).toContain('class="pricing-card pricing-card-featured" aria-label="Pro plan"');
     for (const price of ['€19', '€39', '€79', '€0']) expect(html).toContain(price);
     expect(html).toContain('Continue with Pro');
     expect(html.indexOf('Available plans')).toBeLessThan(html.indexOf('Plan usage'));

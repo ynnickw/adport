@@ -35,7 +35,7 @@ export function PricingComparison({ checkout = false, currentPlanId, requestedPl
     </div>
     <div className="pricing-cards">
       {variant === 'dashboard' && <PlanCard planId="reader" interval={interval} compact action={free} />}
-      {plans.map(id => <PlanCard key={id} planId={id} interval={interval} compact={compact} monitoring={monitoring} featured={requestedPlan ? requestedPlan === id : compact ? false : id === 'premium'} badge={requestedPlan === id && currentPlanId !== id || (!compact && !requestedPlan && id === 'premium') ? 'Recommended' : undefined} action={actions[id]} note={notes?.[id]} />)}
+      {plans.map(id => <PlanCard key={id} planId={id} interval={interval} compact={compact} monitoring={monitoring} featured={(requestedPlan ?? 'premium') === id} badge={requestedPlan === id && currentPlanId !== id || (!compact && !requestedPlan && id === 'premium') ? 'Recommended' : undefined} action={actions[id]} note={notes?.[id]} />)}
     </div>
     {checkout && <p className="pricing-shared-note">Charged at checkout · Cancel anytime</p>}
     {compact ? <p className="pricing-shared-note pricing-paid-features">All plans include approvals, budget limits, unlimited projects and unlimited read-only viewers.</p> : null}
