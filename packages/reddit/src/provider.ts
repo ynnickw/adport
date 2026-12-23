@@ -306,7 +306,7 @@ export class RedditAdsProvider implements AdProvider {
       ...(payload.spend_cap_micros ? { spend_cap: payload.spend_cap_micros } : {}),
     };
     const budgetDeltas: WritePreview['budgetDeltas'] = [];
-    if (payload.budget_micros) budgetDeltas.push({ target: `new campaign "${payload.name}" budget`, toMicros: payload.budget_micros });
+    if (payload.budget_micros) budgetDeltas.push({ target: `new campaign "${payload.name}" ${payload.budget_type === 'LIFETIME_SPEND' ? 'lifetime' : 'daily'} budget`, toMicros: payload.budget_micros });
     if (payload.spend_cap_micros) budgetDeltas.push({ target: `new campaign "${payload.name}" spend cap`, toMicros: payload.spend_cap_micros });
     return {
       summary: `Create Reddit campaign "${payload.name}" (${payload.objective}, ${status.toLowerCase()})`,
@@ -346,7 +346,7 @@ export class RedditAdsProvider implements AdProvider {
       summary: `Change Reddit campaign "${campaign.name}" budget ${campaign.goal_value ?? '?'} → ${payload.budget_micros} micros`,
       changes: [`~ campaign ${campaign.id} ${campaign.goal_type ?? 'goal'} ${campaign.goal_value ?? '?'} → ${payload.budget_micros}`],
       coercions: [],
-      budgetDeltas: [{ target: `campaign "${campaign.name}" budget`, fromMicros: campaign.goal_value, toMicros: payload.budget_micros }],
+      budgetDeltas: [{ target: `campaign "${campaign.name}" ${campaign.goal_type === 'LIFETIME_SPEND' ? 'lifetime' : 'daily'} budget`, fromMicros: campaign.goal_value, toMicros: payload.budget_micros }],
       execute: async () => verifyReceipt(await this.client.patch<RedditCampaign>(`campaigns/${encodeURIComponent(campaign.id)}`, {
         data: { goal_value: payload.budget_micros },
       }), accountId, { id: campaign.id, goal_value: payload.budget_micros }),

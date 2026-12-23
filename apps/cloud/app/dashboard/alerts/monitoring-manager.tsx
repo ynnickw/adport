@@ -7,6 +7,7 @@ import type { AlertView, ScheduledReportView } from '@adport/core';
 import { PlanLimitModal } from '@/components/billing/plan-limit-modal';
 import { UpgradeButton } from '@/components/billing/upgrade-button';
 import { ProviderLogo, providerLabel } from '@/components/connections/logos';
+import type { Mutate, ProjectAccount } from '@/components/dashboard/project-form';
 import { ActionPopover } from '@/components/ui/action-popover';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
 import { Button, Spinner } from '@/components/ui/controls';
@@ -21,8 +22,7 @@ import { AlertDialog, ReportDialog } from './monitoring-dialogs';
 
 export type AlertItem = AlertView & { recipientIds: string[] };
 export type ScheduleItem = ScheduledReportView & { recipientIds: string[] };
-export interface MonitoringAccount { provider: string; accountId: string; name: string; currency: string | null }
-export type Mutate = (body: Record<string, unknown>) => Promise<string | undefined>;
+export type MonitoringAccount = ProjectAccount;
 
 const ALERT_STATUS: Record<AlertView['status'], [string, string]> = {
   pending: ['Awaiting check', 'neutral'], ok: ['In range', ''], triggered: ['Triggered', 'critical'], no_data: ['No data', 'neutral'], error: ['Check failed', 'warn'],
@@ -59,7 +59,6 @@ export function MonitoringManager({ projectId, userId, userEmail, canEdit, alert
   const linkedRow = useRef<HTMLTableRowElement>(null);
   useEffect(() => { linkedRow.current?.scrollIntoView?.({ block: 'center' }); }, []);
 
-  /** Returns an error to show next to the action, or nothing after success. */
   const mutate: Mutate = async body => {
     try {
       const response = await fetch('/api/dashboard/monitoring?' + new URLSearchParams({ projectId }), {

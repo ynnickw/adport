@@ -24,8 +24,10 @@ export const policySchema = z.object({
 export type Policy = z.infer<typeof policySchema>;
 
 export function requiresDashboardApproval(policy: Policy, operation: { provider: string; tool: string }): boolean {
-  // Project files, alerts, report schedules and browser-managed catalog permissions are not ad changes.
-  return policy.require_dashboard_approval === true && operation.provider !== 'media' && operation.provider !== 'monitoring'
+  // An assistant must not be able to loosen the rules its own changes are checked against.
+  if (operation.tool === 'brief_rules_save') return true;
+  // Project files, notes, alerts, report schedules and browser-managed catalog permissions are not ad changes.
+  return policy.require_dashboard_approval === true && !['media', 'monitoring', 'brief'].includes(operation.provider)
     && operation.tool !== 'tiktok_set_catalog_access' && operation.tool !== 'reddit_set_catalog_access';
 }
 

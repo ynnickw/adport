@@ -34,6 +34,8 @@ export interface BudgetDelta {
   currency?: string;
   fromMicros?: number;
   toMicros: number;
+  /** The new amount comes on top of current spend, for example when a campaign leaves a shared budget that keeps its amount. */
+  additional?: boolean;
 }
 
 /** What a budget delta limits. Names inside a target can contain "daily" or "bid", so only the words around them count. */

@@ -166,7 +166,7 @@ describe('X campaign write plans', () => {
     const plan = await planXWrite(entities, createOp, guard);
     expect(calls.every(c => c.init.method === 'GET')).toBe(true);
     expect(plan.coercions).toEqual(['status coerced to PAUSED by policy (paused_creation)']);
-    expect(plan.budgetDeltas).toEqual([{ target: 'new campaign daily budget', toMicros: 20_000_001 }]);
+    expect(plan.budgetDeltas).toEqual([{ target: 'new campaign daily budget', currency: 'EUR', toMicros: 20_000_001 }]);
     expect(await plan.execute()).toEqual(['c1']);
     expect(Object.fromEntries(calls[1]!.url.searchParams)).toEqual({ name: 'New & paused', funding_instrument_id: 'f1', budget_optimization: 'LINE_ITEM', entity_status: 'PAUSED', daily_budget_amount_local_micro: '20000001' });
     expect(calls[1]!.init.method).toBe('POST'); verifySignature(calls[1]!);
@@ -187,7 +187,7 @@ describe('X campaign write plans', () => {
   it('changes only the approved daily budget and preserves total cap and status', async () => {
     const { entities, calls } = fixture(({ init }) => ({ data: { ...campaign, total_budget_amount_local_micro: 100_000_000, ...(init.method === 'PUT' ? { daily_budget_amount_local_micro: 11_000_001 } : {}) } }));
     const plan = await planXWrite(entities, budgetOp, guard);
-    expect(plan.budgetDeltas).toEqual([{ target: 'campaign c1 daily budget', fromMicros: 10_000_001, toMicros: 11_000_001 }]);
+    expect(plan.budgetDeltas).toEqual([{ target: 'campaign c1 daily budget', currency: 'EUR', fromMicros: 10_000_001, toMicros: 11_000_001 }]);
     await plan.execute(); expect(calls[1]!.init.method).toBe('PUT');
     expect(Object.fromEntries(calls[1]!.url.searchParams)).toEqual({ daily_budget_amount_local_micro: '11000001' });
   });

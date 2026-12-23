@@ -1,6 +1,7 @@
-import type { DateRange, ReportFrequency } from '@adport/core';
+import type { DateRange, MonthProgress, ReportFrequency } from '@adport/core';
 import type { compareAccounts } from '../dashboard/comparison';
 import { escapeEmailHtml as escape, renderEmail } from '../email/layout';
+import { dailyTarget, longDate, money, monthName, type Pace } from '../brief/options';
 import { providerLabel } from '../connections/providers';
 import { describeCondition, formatMetric, metricShortName, METRIC_LABELS } from './options';
 import type { AlertRule } from './store';
@@ -103,6 +104,51 @@ export function failingMessage(input: { projectName: string; provider: string; r
       [...names, ...(rest > 0 ? [`and ${rest} more`] : [])],
     ],
     links: input.links, action: 'Manage alerts', about: `You receive these alerts as a member of ${input.projectName}. We’ll only send this notice once per interruption.`, off: '',
+  });
+}
+
+const BUDGET_NOTICE = {
+  over_pace: ['Heading over budget', '#ff6b00'], under_pace: ['Behind budget', '#ff6b00'], exceeded: ['Over budget', '#c02a1d'],
+} as const satisfies Partial<Record<Pace, readonly [string, string]>>;
+
+export function budgetMessage(pace: keyof typeof BUDGET_NOTICE, input: {
+  projectName: string; provider: string | null; target: string; amount: number; currency: string; spent: number; projected: number; dailyAverage: number;
+  detail: string | null; progress: MonthProgress; timeZone: string; links: MessageLinks;
+}): MonitoringMessage {
+  const { amount, currency, spent, projected, progress } = input, [status, color] = BUDGET_NOTICE[pace];
+  const cash = (value: number) => money(value, currency), end = longDate(`${progress.month}-${String(progress.days).padStart(2, '0')}`);
+  const actual = pace === 'exceeded';
+  const difference = (actual ? spent : projected) - amount;
+  const label = actual ? 'Spent so far' : `Forecast for ${end}`;
+  const headline = `${cash(Math.abs(difference))} ${difference < 0 ? 'under' : 'over'} budget`;
+  const details = [`${cash(spent)} of ${cash(amount)} spent`,
+    `Projected by ${end}: ${cash(projected)} (${Math.round(projected / amount * 100)}% of the budget)`,
+    `Daily average over seven full days: ${cash(input.dailyAverage)}`];
+  const next = actual ? 'The budget for this month is used up. You can pause campaigns or lower daily budgets to limit further spend.'
+    : `To land on the budget, spend about ${cash(dailyTarget(amount, spent, progress))} per day until ${end}.`;
+  const context = [`Includes today’s spend so far in ${input.timeZone}. This may still rise.`, ...(input.detail ? [input.detail] : []), 'Adport did not change any campaign.'];
+  return compose({
+    projectName: input.projectName, ...(input.provider ? { provider: input.provider } : {}),
+    subject: `${status}: ${input.target}, ${monthName(progress.month)}`, heading: input.target, preheader: `${label} · ${headline}. ${details[0]}.`,
+    blocks: [
+      { lines: [label, headline, ...details], html: `<div style="border-left:3px solid ${color};padding-left:14px">
+          <strong style="font-size:14px">${escape(label)}</strong>
+          <div style="margin:3px 0 8px;font-size:24px;line-height:30px;font-weight:bold;overflow-wrap:anywhere">${escape(headline)}</div>
+          ${details.map(note).join('')}</div>` },
+      [next],
+      { lines: context, html: context.map(note).join('') },
+    ],
+    links: input.links, action: 'Open project brief', about: `You receive budget emails as a member of ${input.projectName}, at most one of each kind per budget and month.`, off: 'Stop budget emails',
+  });
+}
+
+export function budgetFailingMessage(input: { projectName: string; reason: string; budgets: string[]; links: MessageLinks }): MonitoringMessage {
+  const names = input.budgets.slice(0, 10), rest = input.budgets.length - names.length;
+  return compose({
+    projectName: input.projectName, subject: 'Monthly budgets cannot be checked', heading: 'Budget checks failed', preheader: `No spend data for over 24 hours in ${input.projectName}.`,
+    blocks: [highlight('Checks unavailable for over 24 hours', [input.reason]), ['Alerts for these budgets will resume when spend data is available.'],
+      [...names, ...(rest > 0 ? [`and ${rest} more`] : [])]],
+    links: input.links, action: 'Open project brief', about: `You receive budget emails as a member of ${input.projectName}. We’ll only send this notice once per interruption.`, off: 'Stop budget emails',
   });
 }
 

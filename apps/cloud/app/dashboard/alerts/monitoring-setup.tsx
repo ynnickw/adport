@@ -1,11 +1,9 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { AlertSaveInput, ScheduledReportSaveInput } from '@adport/core';
-import { PiBellRinging, PiCalendarDots, PiRobot } from 'react-icons/pi';
-import { Button, Textarea } from '@/components/ui/controls';
-import { CopyButton } from '@/components/ui/copy-button';
-import { Dialog } from '@/components/ui/dialog';
+import { PiBellRinging, PiCalendarDots } from 'react-icons/pi';
+import { AgentPromptDialog } from '@/components/dashboard/agent-prompt';
 
 type Setup = { kind: 'alert'; draft: AlertSaveInput; currency?: string | null }
   | { kind: 'report'; draft: ScheduledReportSaveInput };
@@ -29,37 +27,12 @@ function setupPrompt(setup: Setup, projectId: string, missing: string[]) {
   ].join('\n\n');
 }
 
-export function SetupButton({ saving, onClick }: { saving: boolean; onClick: () => void }) {
-  return <Button type="button" className="button secondary small monitoring-assistant" disabled={saving} onClick={onClick}>
-    <PiRobot aria-hidden="true" />Set up with your agent
-  </Button>;
-}
-
 export function SetupDialog(props: Setup & { projectId: string; missing: string[]; onBack: () => void; children: ReactNode }) {
   const { kind, draft, projectId, missing, onBack, children } = props;
-  const [copyFailed, setCopyFailed] = useState(false);
-  const prompt = setupPrompt(props, projectId, missing);
-  const Icon = kind === 'report' ? PiCalendarDots : PiBellRinging;
-  return <Dialog title="Set up with your agent" className="monitoring-dialog monitoring-prompt" onClose={onBack}>
-    <div className="monitoring-fields">
-      <p className="monitoring-prompt-intro">Paste this prompt into your agent’s chat. It needs write access to Adport through MCP and will preview the {kind === 'report' ? 'schedule' : 'alert'} for your approval.</p>
-      <div className="monitoring-preview">
-        <Icon aria-hidden="true" /><div>
-          {children}
-          {missing.length ? <p>Your agent will ask for {missing.join(', ')}.</p> : null}
-        </div>
-      </div>
-      <div className="first-answer">
-        <p className="first-answer-help">The prompt includes your draft settings, project ID{draft.ad_account_id ? ', account ID' : ''}{draft.recipients?.length ? ' and ' + draft.recipients.join(', ') : ''}. Copying won’t save changes.</p>
-        <details open={copyFailed}><summary>View setup prompt</summary>
-          {copyFailed ? <p role="status">Couldn’t copy automatically. Select the prompt and copy it manually.</p> : null}
-          <Textarea aria-label="Setup prompt" readOnly rows={7} value={prompt} onFocus={event => event.target.select()} />
-        </details>
-      </div>
-    </div>
-    <footer><div className="modal-actions">
-      <Button type="button" className="button secondary" onClick={onBack}>Back to {kind}</Button>
-      <CopyButton primary inline label="Copy setup prompt" value={prompt} onCopyFailure={() => setCopyFailed(true)} />
-    </div></footer>
-  </Dialog>;
+  return <AgentPromptDialog prompt={setupPrompt(props, projectId, missing)} backLabel={`Back to ${kind}`} onBack={onBack} icon={kind === 'report' ? <PiCalendarDots aria-hidden="true" /> : <PiBellRinging aria-hidden="true" />}
+    intro={`Paste this prompt into your agent’s chat. It needs write access to Adport through MCP and will preview the ${kind === 'report' ? 'schedule' : 'alert'} for your approval.`}
+    help={`The prompt includes your draft settings, project ID${draft.ad_account_id ? ', account ID' : ''}${draft.recipients?.length ? ' and ' + draft.recipients.join(', ') : ''}. Copying won’t save changes.`}>
+    {children}
+    {missing.length ? <p>Your agent will ask for {missing.join(', ')}.</p> : null}
+  </AgentPromptDialog>;
 }

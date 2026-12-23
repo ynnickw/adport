@@ -3,71 +3,21 @@ import { randomUUID } from 'node:crypto';
 import type { DateRange, MetricName, Report, ReportRow } from '@adport/core';
 import { db } from '@/lib/db';
 import { getOrganizationEntitlement } from '../billing/plans';
+import { checkNextBudgets, type BudgetResult } from '../brief/run';
 import { canonicalAccountId } from '../connections/account-scope';
-import { describeProviderError } from '../connections/provider-errors';
 import { compareAccounts } from '../dashboard/comparison';
-import { emailReady } from '../email/send';
-import { createTenantRuntime } from '../runtime/runtime';
 import { manageUrl, unsubscribeUrl } from './links';
 import { alertMessage, failingMessage, reportMessage, type ReportAccountResult } from './messages';
 import { isMoney } from './options';
 import { enqueueEmail, pruneMonitoring, sendDueEmails, type OutboxResult } from './outbox';
+import { classify, CONCURRENCY, findAccount, pool, PROJECT_BUDGET_MS, projectContext, projectReader, ReadFailure, type ProjectContext, type Reader } from './reader';
 import { alertRange, evaluateAlert, nextCheck, nextRun, reportPeriod, requiredMetrics, transition, type Evaluation } from './rules';
-import { availableAccounts, overPlanLimit, projectMembers, type AlertRule, type AvailableAccount, type ReportSchedule } from './store';
+import { overPlanLimit, type AlertRule, type AvailableAccount, type ReportSchedule } from './store';
 
-const CONCURRENCY = 4;
-const READ_TIMEOUT_MS = 45_000;
-/** One large or slow project must not use up everyone's run. */
-const PROJECT_BUDGET_MS = 90_000;
-const ROW_LIMIT = 1000;
 const MAX_REPORT_ATTEMPTS = 3;
 const REPORT_METRICS: MetricName[] = ['spend', 'clicks', 'conversions'];
 
-type Reader = (provider: string, query: { accountId: string; level: 'account' | 'campaign'; metrics: MetricName[]; dateRange: DateRange }) => Promise<Report>;
-type FailureKind = 'access' | 'rate_limit' | 'temporary';
-export interface MonitoringResult { alerts: { checked: number; failed: number; deferred: number }; reports: { sent: number; retrying: number }; emails: OutboxResult; errors: number }
-
-class ReadFailure extends Error {
-  constructor(message: string, readonly kind: FailureKind) { super(message); }
-}
-
-function classify(error: unknown, provider: string): ReadFailure {
-  if (error instanceof ReadFailure) return error;
-  const raw = error instanceof Error ? error.message : String(error);
-  const kind: FailureKind = /\b429\b|rate.?limit|too many requests|quota|resource_exhausted/i.test(raw) ? 'rate_limit'
-    : /\b40[13]\b|invalid_grant|expired|revoked|permission|not connected/i.test(raw) ? 'access' : 'temporary';
-  // Never log account data or upstream bodies. They can contain customer details.
-  console.error('Monitoring read failed', { provider, kind });
-  return new ReadFailure(describeProviderError(error, provider).replace(/ Retry in a moment\.$/, '').slice(0, 500), kind);
-}
-
-/** Read-only by construction: this principal has no write scope and only the report call is exposed. */
-async function projectReader(projectId: string): Promise<Reader> {
-  const runtime = await createTenantRuntime({ organizationId: projectId, scopes: ['tools:read'] }, { surface: 'dashboard' });
-  return async (provider, { accountId, ...query }) => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      return await Promise.race([
-        runtime.ctx.providers.get(provider).report({ ...query, accountIds: [accountId], limit: ROW_LIMIT }),
-        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new ReadFailure('The platform did not respond in time.', 'temporary')), READ_TIMEOUT_MS); }),
-      ]);
-    } finally { clearTimeout(timer); }
-  };
-}
-
-const findAccount = (accounts: AvailableAccount[], provider: string, id: string) =>
-  accounts.find(account => account.provider === provider && canonicalAccountId(provider, account.accountId) === canonicalAccountId(provider, id));
-
-async function pool(deadline: number, work: () => Promise<boolean>): Promise<number> {
-  let errors = 0;
-  await Promise.all(Array.from({ length: CONCURRENCY }, async () => {
-    while (Date.now() < deadline) {
-      try { if (!await work()) return; }
-      catch (error) { errors++; console.error('Monitoring step failed', { name: error instanceof Error ? error.name : 'unknown' }); }
-    }
-  }));
-  return errors;
-}
+export interface MonitoringResult { alerts: { checked: number; failed: number; deferred: number }; budgets: BudgetResult; reports: { sent: number; retrying: number }; emails: OutboxResult; errors: number }
 
 /**
  * Claim every due alert of one project, so equal alerts share a read and one
@@ -109,15 +59,6 @@ async function recordFailure(rule: AlertRule, token: string, detail: string, che
       failing_since = coalesce(failing_since, now()), next_check_at = ${nextCheck(new Date(), checkEveryHours, row.failureCount + 1)},
       claim_token = null, claimed_until = null where id = ${rule.id}`;
   });
-}
-
-interface ProjectContext { id: string; name: string; accounts: AvailableAccount[]; memberIds: Set<string>; emailReady: boolean }
-
-async function projectContext(id: string): Promise<ProjectContext> {
-  const [accounts, members, [project]] = await Promise.all([
-    availableAccounts(id), projectMembers(id), db()<Array<{ name: string }>>`select name from public.organizations where id = ${id}`,
-  ]);
-  return { id, name: project?.name ?? 'your project', accounts, memberIds: new Set(members.map(member => member.userId)), emailReady: emailReady() };
 }
 
 /** Store the outcome, the incident change and its emails in one transaction, so a crash can neither lose nor repeat a notice. */
@@ -347,20 +288,21 @@ async function produceReport(schedule: ClaimedSchedule, token: string, runDeadli
 /** One bounded pass. Safe to repeat or overlap: unfinished work stays due for the next one. */
 export async function runMonitoring(budgetMs = 270_000): Promise<MonitoringResult> {
   const start = Date.now();
-  const result: MonitoringResult = { alerts: { checked: 0, failed: 0, deferred: 0 }, reports: { sent: 0, retrying: 0 }, emails: { sent: 0, skipped: 0, failed: 0, retrying: 0 }, errors: 0 };
+  const result: MonitoringResult = { alerts: { checked: 0, failed: 0, deferred: 0 }, budgets: { checked: 0, failed: 0, deferred: 0 }, reports: { sent: 0, retrying: 0 }, emails: { sent: 0, skipped: 0, failed: 0, retrying: 0 }, errors: 0 };
   const send = async (deadline: number) => {
     const sent = await sendDueEmails(deadline);
     for (const key of ['sent', 'skipped', 'failed', 'retrying'] as const) result.emails[key] += sent[key];
   };
-  const alertDeadline = start + budgetMs * 0.45, reportDeadline = start + budgetMs * 0.75;
+  const alertDeadline = start + budgetMs * 0.4, budgetDeadline = start + budgetMs * 0.6, reportDeadline = start + budgetMs * 0.8;
   result.errors += await pool(alertDeadline, async () => {
     const token = randomUUID(), rules = await claimAlerts(token);
     if (!rules.length) return false;
     await checkProject(token, rules, alertDeadline, result.alerts);
     return true;
   });
-  // Alerts are time-sensitive, so they leave before any report is built.
-  await send(start + budgetMs * 0.55);
+  // Alerts are time-sensitive, so they leave before budgets or reports are built.
+  await send(start + budgetMs * 0.5);
+  result.errors += await pool(budgetDeadline, () => checkNextBudgets(budgetDeadline, result.budgets));
   result.errors += await pool(reportDeadline, async () => {
     const token = randomUUID(), schedule = await claimSchedule(token);
     if (!schedule) return false;

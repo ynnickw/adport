@@ -119,7 +119,7 @@ describe('Microsoft shared daily budgets', () => {
   it('detaches using native string zero plus explicit DailyBudget and preserves the pool', async () => {
     const f = fixture(); f.state.campaigns[0]!.BudgetId = '100'; f.state.budgets[0]!.AssociationCount = 1;
     const current = await f.provider.budgets.campaignBudget(account, '9'), operation = op('microsoft_unassign_shared_budget', { campaign_id: '9', daily_budget: 1.05, expected_campaign_hash: current.snapshot_hash });
-    expect((await f.provider.previewWrite(operation, guard)).budgetDeltas[0]).toMatchObject({ fromMicros: 1000000, toMicros: 1050000 });
+    expect((await f.provider.previewWrite(operation, guard)).budgetDeltas[0]).toMatchObject({ fromMicros: 1000000, toMicros: 1050000, additional: true });
     await f.provider.applyWrite(operation, guard);
     expect(writes(f.calls)[0]!.body).toEqual({ AccountId: account, Campaigns: [{ Id: '9', BudgetId: '0', DailyBudget: 1.05, BudgetType: 'DailyBudgetStandard' }] });
     expect(f.state.budgets[0]).toMatchObject({ Amount: 1, AssociationCount: 0 });

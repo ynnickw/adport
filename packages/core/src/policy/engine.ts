@@ -5,6 +5,7 @@ import { AuditLog, type AuditEntryStore } from './audit.js';
 import { PendingStore, type PendingOperationStore } from './pending.js';
 import { requiresDashboardApproval, type Policy } from './policy.js';
 import { canonicalAccountId } from '../account-id.js';
+import { dailyBudgetChange } from './brief-rules.js';
 import { failureAuditDetails } from './failure.js';
 import { APPLY_WITHIN_MS, READ_WITHIN_MS, runChangeSet, type ChangeOutcome, type ChangeSet, type ChangeSetItem } from './change-set.js';
 
@@ -27,7 +28,9 @@ export interface ChangeReview {
   /** Facts the approver should see. They never block. */
   notices: Array<{ change?: number; text: string }>;
 }
-export type ChangeReviewer = (changes: ReadonlyArray<{ op: WriteOperation; preview: WritePreview }>) => Promise<ChangeReview>;
+type ReviewedChanges = ReadonlyArray<{ op: WriteOperation; preview: WritePreview }>;
+/** `startedBy` names an apply that recorded its start and asks whether changes that started earlier still leave room for it. */
+export type ChangeReviewer = (changes: ReviewedChanges, startedBy?: string) => Promise<ChangeReview>;
 
 function canonicalize(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonicalize);
@@ -58,6 +61,9 @@ export function hashOperation(op: WriteOperation, policy?: Policy): string {
   });
   return createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
 }
+
+/** Later checks need the exact amounts, not only the summary. A new campaign starts paused, so its budget adds nothing yet. */
+const budgetDetails = (op: WriteOperation, { budgetDeltas }: WritePreview) => budgetDeltas.length && op.kind !== 'create' ? { budgetDeltas } : {};
 
 function describeOutcome(item: ChangeSetItem, index: number, outcome: ChangeOutcome<WriteResult>) {
   return {
@@ -134,7 +140,7 @@ export class PolicyEngine {
     // approval was pending. Re-read them so the caps also hold at apply.
     const preview = await this.preview(provider, op, true);
     await this.assertSameTargets(provider.id, op, pendingId, preview, pending.preview);
-    await this.start(provider.id, op, pendingId, expectedHash);
+    await this.start(provider.id, op, pendingId, expectedHash, [{ op, preview }]);
 
     const identity = { provider: provider.id, tool: op.tool, accountId: op.accountId, pendingId };
     let result: WriteResult, attempted = false;
@@ -152,7 +158,7 @@ export class PolicyEngine {
       throw new AdportError(original?.code ?? 'PROVIDER_ERROR', `${original?.message ?? 'Provider apply outcome could not be confirmed.'} The approval was consumed. Reconcile provider state before requesting another preview; do not replay this apply.${recorded ? '' : ' The failure audit could not be recorded.'}`, { ...details, approval_consumed: true, apply_state: attempted ? 'UNCONFIRMED' : 'NOT_STARTED', failure_audit_recorded: recorded });
     }
     try {
-      await this.audit.append({ ...identity, event: 'applied', summary: preview.summary, details: { resourceIds: result.resourceIds, ...(result.warnings?.length ? { warnings: result.warnings } : {}) } });
+      await this.audit.append({ ...identity, event: 'applied', summary: preview.summary, details: { resourceIds: result.resourceIds, ...budgetDetails(op, preview), ...(result.warnings?.length ? { warnings: result.warnings } : {}) } });
     } catch {
       throw new AdportError('PROVIDER_ERROR', 'The provider reported the change applied, but the completion audit could not be recorded. The approval was consumed. Reconcile these resource IDs; do not repeat the write.', { approval_consumed: true, apply_state: 'APPLIED_AUDIT_UNCONFIRMED', resource_ids: result.resourceIds });
     }
@@ -169,7 +175,7 @@ export class PolicyEngine {
     const deadline = Date.now() + APPLY_WITHIN_MS;
     const { preview, previews } = await this.previewSet(op, set, true);
     await this.assertSameTargets(op.provider, op, pendingId, preview, pending.preview);
-    await this.start(op.provider, op, pendingId, expectedHash);
+    await this.start(op.provider, op, pendingId, expectedHash, set.items.map((item, index) => ({ op: item.op, preview: previews[index]! })));
 
     const total = set.items.length;
     let auditLost = false;
@@ -187,7 +193,7 @@ export class PolicyEngine {
           catch { auditLost = true; }
           throw error;
         }
-        try { await this.audit.append({ ...identity, event: 'applied', summary: previews[index]!.summary, details: { resourceIds: result.resourceIds, ...position, ...(result.warnings?.length ? { warnings: result.warnings } : {}) } }); }
+        try { await this.audit.append({ ...identity, event: 'applied', summary: previews[index]!.summary, details: { resourceIds: result.resourceIds, ...budgetDetails(item.op, previews[index]!), ...position, ...(result.warnings?.length ? { warnings: result.warnings } : {}) } }); }
         catch { auditLost = true; }
         return result;
       },
@@ -256,13 +262,28 @@ export class PolicyEngine {
   }
 
   /** Consume the approval once and record that provider execution is about to begin. */
-  private async start(provider: string, op: WriteOperation, pendingId: string, expectedHash: string): Promise<void> {
+  private async start(provider: string, op: WriteOperation, pendingId: string, expectedHash: string, changes: ReviewedChanges): Promise<void> {
     if (!await this.pending.consume(pendingId, expectedHash)) throw await this.unavailableApproval(pendingId, expectedHash);
+    const identity = { provider, tool: op.tool, accountId: op.accountId, pendingId };
+    const budgets = !this.reviewer ? [] : changes.filter(change => change.op.kind !== 'create' && dailyBudgetChange(change.preview.budgetDeltas) > 0)
+      .map(change => ({ provider: change.op.provider, accountId: change.op.accountId, budgetDeltas: change.preview.budgetDeltas }));
     try {
-      await this.audit.append({ provider, tool: op.tool, accountId: op.accountId, pendingId, event: 'note', summary: 'Approval consumed; provider apply is starting. This is not proof of a completed change.', details: { phase: 'apply_started', outcome: 'UNCONFIRMED' } });
+      await this.audit.append({ ...identity, event: 'note', summary: 'Approval consumed; provider apply is starting. This is not proof of a completed change.', details: { phase: 'apply_started', outcome: 'UNCONFIRMED', ...(budgets.length ? { budgets } : {}) } });
     } catch {
       throw new AdportError('PROVIDER_ERROR', 'The approval was consumed, but its start audit could not be recorded. The provider apply was not called. Request a fresh preview after resolving the audit failure.', { approval_consumed: true, apply_state: 'NOT_STARTED' });
     }
+    if (!budgets.length || !this.reviewer) return;
+    // Two increases that each fit can exceed a monthly budget together. The
+    // recorded start makes them visible to each other, so the later one stops here.
+    let reason: string, violation = true;
+    try {
+      const { violations } = await this.reviewer(changes, pendingId);
+      if (!violations.length) return;
+      reason = [...new Set(violations.map(item => item.reason))].join(' ');
+    } catch { reason = 'The project rules could not be checked again.'; violation = false; }
+    try { await this.audit.append({ ...identity, event: 'rejected', summary: reason, details: { phase: 'apply_failed', outcome: 'NOT_STARTED' } }); } catch { /* Nothing was sent, and the start entry expires by itself. */ }
+    throw new AdportError(violation ? 'POLICY_VIOLATION' : 'PROVIDER_ERROR', `${violation ? 'Policy violation: ' : ''}${reason} The approval was consumed and nothing was changed. Request a fresh preview.`,
+      { approval_consumed: true, apply_state: 'NOT_STARTED', ...(violation ? { policy: this.policy } : {}) });
   }
 
   /** Read current provider state and check it against the policy and the project's rules. */

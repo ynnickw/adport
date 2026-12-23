@@ -58,9 +58,10 @@ async function handle(request: Request): Promise<Response> {
       server = createMcpServer({
         ...uiOptions,
         runtime,
-        instructions: principal.oauthTokenId
+        instructions: (principal.oauthTokenId
           ? 'Call projects_list to discover the projects and platforms authorized for this connection. Use project_id on operations to choose the intended project; it is required when multiple projects are available. Each project has its own accounts and policies. New connected platforms are available after their accounts are enabled, without reconnecting the assistant.'
-          : 'This connection is scoped to one Adport project. Use accounts_list to find authorized accounts and capabilities_list to check tool availability.',
+          : 'This connection is scoped to one Adport project. Use accounts_list to find authorized accounts and capabilities_list to check tool availability.')
+          + ' Call brief_get once per project before you judge results or propose changes. It holds the goals, monthly budgets, rules and notes the team agreed on. Follow its guidance, and offer to save new decisions with brief_note_add.',
         productionOnly: true,
         scopes: toolScopes,
         notConnectedMessage: 'This provider is not connected or available in the selected Adport project. Open Connections in the Adport dashboard to connect a supported provider, then Accounts to enable agent access.'

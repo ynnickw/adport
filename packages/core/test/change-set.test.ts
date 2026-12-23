@@ -32,6 +32,40 @@ const operation = (items: readonly ChangeSetItem[]): WriteOperation => ({
 });
 const campaign = (id: string, account = 'mock-1') => provider.listCampaigns(account).find(value => value.id === id)!;
 
+describe('checking rules once more after an apply has started', () => {
+  const allowed = { violations: [], notices: [] };
+  it('stops an increase that no longer fits next to one that started earlier, without calling the platform', async () => {
+    const reviewer = vi.fn<ChangeReviewer>(async (_changes, startedBy) => startedBy ? { violations: [{ change: 0, reason: 'The budget is taken.' }], notices: [] } : allowed);
+    const engine = engineWith({}, reviewer), { op } = budget('c1', 12_000_000), before = campaign('c1').dailyBudgetMicros;
+    const { pendingOperationId } = await engine.validate(provider, op);
+    await expect(engine.apply(provider, op, pendingOperationId)).rejects.toMatchObject({ code: 'POLICY_VIOLATION', message: expect.stringContaining('The budget is taken. The approval was consumed and nothing was changed.'), details: { approval_consumed: true, apply_state: 'NOT_STARTED' } });
+    expect(campaign('c1').dailyBudgetMicros).toBe(before);
+    expect(reviewer.mock.calls.map(([, startedBy]) => startedBy)).toEqual([undefined, undefined, pendingOperationId]);
+    expect((await audit.read()).slice(1)).toMatchObject([
+      { event: 'note', pendingId: pendingOperationId, details: { phase: 'apply_started', budgets: [{ provider: 'mock', accountId: 'mock-1', budgetDeltas: [{ toMicros: 12_000_000 }] }] } },
+      { event: 'rejected', pendingId: pendingOperationId, details: { outcome: 'NOT_STARTED' } },
+    ]);
+    await expect(engine.apply(provider, op, pendingOperationId)).rejects.toMatchObject({ code: 'PENDING_NOT_FOUND' });
+  });
+
+  it('does the same for a set, and stops when the rules cannot be read', async () => {
+    const engine = engineWith({}, async (_changes, startedBy) => { if (startedBy) throw new Error('database down'); return allowed; });
+    const set = setOf(pause('c1'), budget('c2', 26_000_000)), op = operation(set.items);
+    const { pendingOperationId } = await engine.validateSet(op, set);
+    await expect(engine.applySet(op, set, pendingOperationId)).rejects.toMatchObject({ code: 'PROVIDER_ERROR', message: expect.stringContaining('could not be checked again'), details: { apply_state: 'NOT_STARTED' } });
+    expect(campaign('c1').status).toBe('ENABLED');
+  });
+
+  it('asks only when a daily budget goes up', async () => {
+    const reviewer = vi.fn<ChangeReviewer>(async () => allowed), engine = engineWith({}, reviewer);
+    for (const { op } of [pause('c1'), budget('c1', 9_000_000)]) {
+      const { pendingOperationId } = await engine.validate(provider, op);
+      await engine.apply(provider, op, pendingOperationId);
+    }
+    expect(reviewer.mock.calls.every(([, startedBy]) => startedBy === undefined)).toBe(true);
+  });
+});
+
 describe('one approval for several changes', () => {
   it('previews every change, then applies and audits each one under the same approval', async () => {
     const set = setOf(pause('c1'), budget('c2', 21_000_000), budget('c3', 6_000_000, 'mock-2')), op = operation(set.items);
@@ -50,7 +84,7 @@ describe('one approval for several changes', () => {
     expect(entries.map(entry => entry.event)).toEqual(['validated', 'note', 'applied', 'applied', 'applied', 'applied']);
     expect(entries.every(entry => entry.pendingId === pendingOperationId)).toBe(true);
     expect(entries.filter(entry => (entry.details as { change?: number } | undefined)?.change)).toEqual(expect.arrayContaining([
-      expect.objectContaining({ tool: 'mock_set_budget', accountId: 'mock-2', details: { resourceIds: ['c3'], change: 3, changes: 3 } }),
+      expect.objectContaining({ tool: 'mock_set_budget', accountId: 'mock-2', details: { budgetDeltas: [expect.objectContaining({ target: expect.stringContaining('daily budget') })], resourceIds: ['c3'], change: 3, changes: 3 } }),
     ]));
     expect(entries.at(-1)).toMatchObject({ event: 'applied', tool: 'campaigns_bulk_update', details: { counts: { applied: 3 } } });
     await expect(engine.applySet(op, set, pendingOperationId)).rejects.toMatchObject({ code: 'PENDING_NOT_FOUND' });

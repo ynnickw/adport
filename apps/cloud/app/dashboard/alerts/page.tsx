@@ -1,11 +1,9 @@
-import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
-import { Button } from '@/components/ui/controls';
 import { Notice } from '@/components/ui/feedback';
 import { DashboardPageHeader } from '@/components/ui/ui';
 import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
 import { withDashboardDeadline } from '../load';
 import { monitoringDashboard } from '@/lib/monitoring/store';
-import { selectProjectAction } from '../projects/actions';
+import { OtherProject } from '../other-project';
 import { MonitoringManager } from './monitoring-manager';
 
 export const metadata = { title: 'Alerts & reports' };
@@ -19,14 +17,7 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
 
 async function renderAlerts(projectId?: string, alert?: string, report?: string) {
   const tenant = await requireDashboardTenant();
-  if (projectId && projectId !== tenant.organizationId) {
-    const target = tenant.projects.find(project => project.id === projectId && !project.archivedAt);
-    const destination = '/dashboard/alerts?' + new URLSearchParams({ ...(alert ? { alert } : {}), ...(report ? { report } : {}) });
-    return <main className="page"><DashboardPageHeader title="Open the right project" description={target ? `This link is for ${target.name}.` : 'You no longer have access to the project in this link. Its emails stop automatically.'} />
-      {target ? <form action={selectProjectAction}><input type="hidden" name="projectId" value={target.id} /><input type="hidden" name="return_to" value={destination} /><Button type="submit" className="button">Open {target.name}</Button></form>
-        : <Link className="button secondary" href="/dashboard/alerts">View your current project</Link>}
-    </main>;
-  }
+  if (projectId && projectId !== tenant.organizationId) return <OtherProject tenant={tenant} projectId={projectId} path="/dashboard/alerts" query={{ ...(alert ? { alert } : {}), ...(report ? { report } : {}) }} />;
   const { alerts, schedules, accounts, members, canEdit } = await monitoringDashboard(tenant);
   return <main className="page">
     <DashboardPageHeader title="Alerts & reports" />

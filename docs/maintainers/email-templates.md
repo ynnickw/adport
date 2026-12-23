@@ -2,9 +2,10 @@
 
 Supabase Auth renders the customer-facing account emails. The dashboard and
 website support forms send internal notifications through Amazon SES using the
-same layout in `apps/cloud/lib/email/layout.ts`. [Alerts and scheduled
-reports](../cloud/alerts-and-reports.md) use it too, with their copy in
-`apps/cloud/lib/monitoring/messages.ts`.
+same layout in `apps/cloud/lib/email/layout.ts`. [Alerts, scheduled
+reports](../cloud/alerts-and-reports.md) and
+[budget emails](../cloud/project-brief.md#emails-about-budgets) use it too, with
+their copy in `apps/cloud/lib/monitoring/messages.ts`.
 
 The app sends through Amazon SES with `SES_REGION`, `SES_ACCESS_KEY_ID`,
 `SES_SECRET_ACCESS_KEY` and `EMAIL_FROM`. The sender's domain must be verified

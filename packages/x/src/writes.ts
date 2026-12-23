@@ -21,7 +21,7 @@ export async function planXWrite(entities: XAdsEntities, op: WriteOperation, gua
     return {
       summary: `Create X campaign "${input.name}"`, changes: [`+ ${JSON.stringify(params)} (${funding.currency})`, 'Campaign only; serving also requires line items, targeting and creatives.'],
       coercions: status !== input.status ? ['status coerced to PAUSED by policy (paused_creation)'] : [],
-      budgetDeltas: [{ target: 'new campaign daily budget', toMicros: input.daily_budget_micros }, ...(input.total_budget_micros !== undefined ? [{ target: 'new campaign total budget', toMicros: input.total_budget_micros }] : [])],
+      budgetDeltas: [{ target: 'new campaign daily budget', currency: funding.currency, toMicros: input.daily_budget_micros }, ...(input.total_budget_micros !== undefined ? [{ target: 'new campaign total budget', currency: funding.currency, toMicros: input.total_budget_micros }] : [])],
       execute: async () => {
         const { data } = await entities.client.request('POST', base, z.object({ data: campaignSchema }), params);
         if (data.name !== input.name || data.funding_instrument_id !== funding.id || data.currency !== funding.currency || data.entity_status !== status || data.deleted || data.budget_optimization !== 'LINE_ITEM' || data.daily_budget_amount_local_micro !== input.daily_budget_micros || data.total_budget_amount_local_micro !== (input.total_budget_micros ?? null)) {
@@ -46,7 +46,7 @@ export async function planXWrite(entities: XAdsEntities, op: WriteOperation, gua
       const total = input.budget_type === 'TOTAL' ? input.budget_micros : current.total_budget_amount_local_micro;
       if (daily !== null && total !== null && daily > total) throw new AdportError('INVALID_INPUT', 'x: daily budget cannot exceed total budget');
       params = { [field]: input.budget_micros };
-      budgetDeltas.push({ target: `campaign ${current.id} ${input.budget_type.toLowerCase()} budget`, fromMicros: from, toMicros: input.budget_micros });
+      budgetDeltas.push({ target: `campaign ${current.id} ${input.budget_type.toLowerCase()} budget`, currency: current.currency, fromMicros: from, toMicros: input.budget_micros });
     } else params = { entity_status: input.status };
     return {
       summary: `Update X campaign "${current.name}"`, changes: Object.entries(params).map(([key, value]) => `~ ${key}: ${current[key as keyof typeof current]} → ${value}`), coercions: [], budgetDeltas,

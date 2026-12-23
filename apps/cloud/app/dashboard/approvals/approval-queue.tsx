@@ -5,6 +5,8 @@ import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigati
 import { ProviderLogo, providerLabel } from '@/components/connections/logos';
 import { PROVIDER_LABELS } from '@/lib/connections/providers';
 import type { PendingOperationRow } from '@/lib/repository';
+import type { TenantPrincipal } from '@/lib/types';
+import { mayApprove, RULES_TOOL } from '@/lib/brief/access';
 import { Disclosure } from '@/components/ui/controls';
 import { ApproveButton } from './approve-button';
 
@@ -121,6 +123,7 @@ export function ApprovalTicket({ operation, projectId, canApprove, focused = fal
         {operation.dashboardApproval === 'ready' && canApprove
           ? <ApproveButton key={operation.id} projectId={projectId} pendingId={operation.id} showReceipt={focused} />
           : null}
+        {operation.dashboardApproval === 'ready' && !canApprove && !focused && operation.operation.tool === RULES_TOOL ? <p className="ticket-note">A project owner or admin can approve this change.</p> : null}
         {operation.dashboardApproval === 'stale' ? <p className="ticket-note">Request a fresh preview to apply this change.</p> : null}
         <Disclosure className="ticket-details" label="Technical details">
           <div className="ticket-token"><span>Operation ID</span><code>{operation.id}</code></div>
@@ -131,13 +134,16 @@ export function ApprovalTicket({ operation, projectId, canApprove, focused = fal
   );
 }
 
-export function ApprovalQueue({ pending, projectId, dashboardRequired, canApprove }: {
+export function ApprovalQueue({ pending, projectId, dashboardRequired, canApprove, role }: {
   pending: PendingOperationRow[];
   projectId: string;
   dashboardRequired: boolean;
   canApprove: boolean;
+  role?: TenantPrincipal['role'];
 }) {
   const ordered = pending.filter(operation => operation.expiresAt.getTime() > Date.now()).sort((a, b) => a.expiresAt.getTime() - b.expiresAt.getTime());
+  // Project rules are always approved here, other changes only when the policy asks for it.
+  const here = ordered.filter(operation => operation.dashboardApproval).length;
   return (
     <main className="page">
       <DashboardPageHeader title="Approvals" action={<Link href="/dashboard/audit" className="button secondary">View history</Link>} />
@@ -148,13 +154,14 @@ export function ApprovalQueue({ pending, projectId, dashboardRequired, canApprov
       ) : (
         <section aria-label={`${ordered.length} pending operations`}>
           <div className="approval-intro"><div>
-            <strong>{dashboardRequired ? 'Dashboard approval required' : 'Approve in your assistant'}</strong>
-            <p>{dashboardRequired ? canApprove ? 'Review each proposed ad change before applying it.' : 'A project member with write access can approve these changes.'
-              : 'Return to the conversation that created the preview to approve or decline.'}</p>
+            <strong>{dashboardRequired || here === ordered.length ? 'Dashboard approval required' : here ? 'Approve here or in your assistant' : 'Approve in your assistant'}</strong>
+            <p>{dashboardRequired || here === ordered.length ? canApprove ? 'Review each proposed change before applying it.' : 'A project member with write access can approve these changes.'
+              : here ? 'Project rules are approved here. For the other changes, return to the conversation that created the preview.'
+                : 'Return to the conversation that created the preview to approve or decline.'}</p>
           </div>
             <span className="card-note">{pending.length === 50 ? `${ordered.length} shown · latest 50 loaded` : `${ordered.length} awaiting review`}</span></div>
           <div className="ticket-grid">
-            {ordered.map(operation => <ApprovalTicket key={operation.id} operation={operation} projectId={projectId} canApprove={canApprove} />)}
+            {ordered.map(operation => <ApprovalTicket key={operation.id} operation={operation} projectId={projectId} canApprove={canApprove && mayApprove(operation.operation.tool, role)} />)}
           </div>
         </section>
       )}
