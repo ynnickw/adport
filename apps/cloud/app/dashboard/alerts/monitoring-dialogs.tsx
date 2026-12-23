@@ -1,56 +1,22 @@
 'use client';
 
 import { dashboardReadSignal } from '@/lib/dashboard/read-signal';
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { AlertSaveInput, AlertWindow, MetricName, ReportFrequency, ScheduledReportSaveInput } from '@adport/core';
-import { PiBellRinging, PiCalendarDots, PiEnvelopeSimple, PiStack } from 'react-icons/pi';
-import { Button, Checkbox, Disclosure, Input } from '@/components/ui/controls';
+import { PiBellRinging, PiCalendarDots, PiStack } from 'react-icons/pi';
+import { SetupButton } from '@/components/dashboard/agent-prompt';
+import { accountBrand, accountKey, accountOptions, FormActions, Recipients, TimeZoneInput, useSubmit, type Mutate } from '@/components/dashboard/project-form';
+import { Button, Input } from '@/components/ui/controls';
 import { Dialog } from '@/components/ui/dialog';
 import { LoadingStatus, Notice } from '@/components/ui/feedback';
 import { Select } from '@/components/ui/select';
 import { Field, Provider } from '@/components/ui/ui';
-import { ProviderLogo, providerLabel } from '@/components/connections/logos';
 import { dependsOnConversions, describeCondition, describeSchedule, FREQUENCY_LABELS, isMoney, isRatio, METRIC_LABELS, supportsToday, WEEKDAYS, WINDOW_LABELS } from '@/lib/monitoring/options';
 import { alertRange, isTimeZone, nextRun, reportPeriod } from '@/lib/monitoring/timing';
-import { SetupButton, SetupDialog } from './monitoring-setup';
-import type { AlertItem, MonitoringAccount, Mutate, ScheduleItem } from './monitoring-manager';
+import { SetupDialog } from './monitoring-setup';
+import type { AlertItem, MonitoringAccount, ScheduleItem } from './monitoring-manager';
 
 const METRICS = Object.keys(METRIC_LABELS) as MetricName[], ALERT_WINDOWS = Object.keys(WINDOW_LABELS) as AlertWindow[], REPORT_FREQUENCIES = Object.keys(FREQUENCY_LABELS) as ReportFrequency[];
-const accountKey = (provider: string, id: string) => JSON.stringify([provider, id]);
-function accountBrand(provider: string) {
-  return { icon: <span className="provider-logo"><ProviderLogo name={provider} /></span>, description: providerLabel(provider) };
-}
-function accountOptions(accounts: MonitoringAccount[]) {
-  const counts = new Map<string, number>();
-  for (const { name } of accounts) counts.set(name, (counts.get(name) ?? 0) + 1);
-  return accounts.map(({ provider, name, accountId }) => ({
-    value: accountKey(provider, accountId),
-    label: counts.get(name) === 1 ? name : `${name} (${accountId})`,
-    ...accountBrand(provider),
-  }));
-}
-
-function TimeZoneInput({ id, value, onChange }: { id: string; value: string; onChange: (value: string) => void }) {
-  const list = useId();
-  // Browser and server time zone lists can use different aliases on an email deep link.
-  const [zones, setZones] = useState(['UTC']);
-  useEffect(() => {
-    if (typeof Intl.supportedValuesOf === 'function') setZones(['UTC', ...Intl.supportedValuesOf('timeZone').filter(zone => zone !== 'UTC')]);
-  }, []);
-  return <><Input id={id} list={list} value={value} required autoComplete="off" spellCheck={false} onChange={event => onChange(event.target.value)} />
-    <datalist id={list}>{zones.map(zone => <option key={zone} value={zone} />)}</datalist></>;
-}
-
-function Recipients({ members, value, onChange }: { members: string[]; value: string[]; onChange: (value: string[]) => void }) {
-  const summary = value.length === 0 ? 'Choose at least one recipient' : value.length === 1 ? value[0] : `${value.length} recipients`;
-  return <Disclosure className="monitoring-recipients" label={<><PiEnvelopeSimple aria-hidden="true" /> Send to <strong>{summary}</strong></>}>
-    <fieldset><legend className="sr-only">Project members</legend>
-      {members.map(email => <label key={email}><Checkbox checked={value.includes(email)} onChange={event => onChange(event.target.checked ? [...value, email] : value.filter(item => item !== email))} /><span>{email}</span></label>)}
-    </fieldset>
-    <p className="field-hint">Only current project members can receive emails.</p>
-  </Disclosure>;
-}
-
 function usePreviewTime() {
   const [now, setNow] = useState<Date>();
   useEffect(() => {
@@ -64,22 +30,6 @@ function usePreviewTime() {
 function dates(range: { start: string; end: string }) {
   const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
   return day.formatRange(new Date(range.start), new Date(range.end));
-}
-
-function useSubmit(mutate: Mutate, onClose: () => void) {
-  const [error, setError] = useState<string>(), [saving, setSaving] = useState(false);
-  return { error, saving, async submit(event: FormEvent, body: Record<string, unknown>) {
-    event.preventDefault();
-    setSaving(true); setError(undefined);
-    const failure = await mutate(body);
-    setSaving(false);
-    if (failure) setError(failure); else onClose();
-  } };
-}
-
-function Actions({ error, saving, disabled, label, onClose }: { error?: string; saving: boolean; disabled: boolean; label: string; onClose: () => void }): ReactNode {
-  return <footer>{error ? <Notice tone="error">{error}</Notice> : null}
-    <div className="modal-actions"><Button type="button" className="button secondary" onClick={onClose}>Cancel</Button><Button type="submit" className="button" pending={saving} pendingLabel="Saving…" disabled={disabled}>{label}</Button></div></footer>;
 }
 
 export function AlertDialog({ alert, preset, projectId, accounts, members, userEmail, mutate, onClose }: {
@@ -200,7 +150,7 @@ export function AlertDialog({ alert, preset, projectId, accounts, members, userE
           <p>{activeWindow === 'today' ? 'Today’s results are still changing. ' : ''}Email on trigger and recovery. No campaign changes.</p>
         </div></div>
       </div>
-      <Actions error={error} saving={saving} disabled={!valid} label={alert ? 'Save alert' : 'Create alert'} onClose={onClose} />
+      <FormActions error={error} saving={saving} disabled={!valid} label={alert ? 'Save alert' : 'Create alert'} onClose={onClose} />
     </form>
   </Dialog>;
 }
@@ -268,7 +218,7 @@ export function ReportDialog({ schedule, projectId, accounts, members, userEmail
           {period ? <p>{schedule && !schedule.enabled ? 'Resume this schedule to send reports.' : `Compares ${dates(period.after)} with ${dates(period.before)}.`}</p> : null}
         </div></div>
       </div>
-      <Actions error={error} saving={saving} disabled={!recipients.length || !validZone} label={schedule ? 'Save report' : 'Create report'} onClose={onClose} />
+      <FormActions error={error} saving={saving} disabled={!recipients.length || !validZone} label={schedule ? 'Save report' : 'Create report'} onClose={onClose} />
     </form>
   </Dialog>;
 }

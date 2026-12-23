@@ -131,6 +131,7 @@ export const areas = [
     { title: 'Use Adport', pages: [
       page('approving-changes', 'docs/approving-changes.md', 'Approve changes', 'How an ad change is previewed, checked against your limits, approved and recorded, and which limits apply by default.'),
       page('weekly-briefing', 'docs/cloud/weekly-review.md', 'Weekly briefing', 'Compare the last seven days with the seven before, review findings and check results after a change.'),
+      page('project-brief', 'docs/cloud/project-brief.md', 'Project brief', 'Record goals, monthly budgets, rules and decisions for a client, follow the budget pace and let every assistant read them.'),
       page('alerts-and-reports', 'docs/cloud/alerts-and-reports.md', 'Alerts & reports', 'Set email alerts for spend, CPA and ROAS and schedule daily, weekly or monthly performance reports.'),
       page('projects-and-roles', 'docs/projects-and-roles.md', 'Projects and roles', 'Separate clients or brands into projects, and choose who can view reports or change ads.'),
       page('creative-media', 'docs/creative-media.md', 'Media library', 'Upload images and videos to a private project library and use them in ads on several platforms.'),

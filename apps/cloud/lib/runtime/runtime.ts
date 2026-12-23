@@ -1,5 +1,5 @@
 import 'server-only';
-import { AD_GROUP_PROVIDERS, AD_PROVIDERS, ANALYTICS_PROVIDERS, CAMPAIGN_PROVIDERS, AdportError, createContext, createToolRegistry, selectRuntimeCatalog, PolicyEngine, toolProvider, type ToolRegistry, type ToolSelection, type AdportRuntime, type AnyToolDefinition, type ProviderModule } from '@adport/core';
+import { AD_GROUP_PROVIDERS, AD_PROVIDERS, ANALYTICS_PROVIDERS, CAMPAIGN_PROVIDERS, AdportError, createContext, createToolRegistry, projectRuleReviewer, selectRuntimeCatalog, PolicyEngine, toolProvider, type ToolRegistry, type ToolSelection, type AdportRuntime, type AnyToolDefinition, type ProviderModule } from '@adport/core';
 import { toolAccessPath } from '@/lib/assistants/tool-access-link';
 import { summarizeToolCatalog } from '@/lib/mcp/tool-selection';
 import { AppleAdsClient, AppleAdsProvider, appleTools } from '@adport/provider-apple';
@@ -45,6 +45,8 @@ import { CLOUD_PROVIDERS, type CloudProvider, type HostedOAuthGrant, type Provid
 import { isSyntheticReviewer } from '../assistants/synthetic-reviewer';
 import { HttpError } from '@/lib/http';
 import { ProjectMediaLibrary } from '../media/media';
+import { ProjectBrief } from '../brief/service';
+import { projectRules } from '../brief/store';
 import { ProjectMonitoring } from '../monitoring/service';
 import { instrumentCloudTools } from './analytics-tools';
 import { PostgresResourceSecretStore } from '../connections/resource-credentials';
@@ -261,7 +263,8 @@ async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRun
     env().ADPORT_CLOUD_BASE_URL,
   ).href;
   const engine = new PolicyEngine(policy, new PostgresPendingStore(principal, options.dashboardOperationId),
-    new PostgresAuditStore(principal), { dashboardUrl, dashboardOperationId: options.dashboardOperationId });
+    new PostgresAuditStore(principal), { dashboardUrl, dashboardOperationId: options.dashboardOperationId },
+    projectRuleReviewer(startedBy => projectRules(principal.organizationId, { visible: options.catalog?.providers ?? null, startedBy })));
   const authorizeAccounts = createAccountScopeAuthorizer(enabledAccountIds);
   const connected = new Set(modules.map(module => module.provider.id));
   const discoveryProjects = options.discoveryProjectIds ?? [principal.organizationId];
@@ -283,6 +286,8 @@ async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRun
     media,
     monitoringTools: true,
     monitoring: new ProjectMonitoring(principal),
+    briefTools: true,
+    brief: new ProjectBrief(principal),
   });
   if (options.surface === 'mcp') completeMcpCatalog(runtime.registry, discoveryProjects, connected.has('gravity'));
   const selected = options.catalog ? selectRuntimeCatalog(runtime, options.catalog, false, {
@@ -302,6 +307,7 @@ function hostedRegistryOptions(projectIds: readonly string[]) {
     adProviders: AD_PROVIDERS,
     mediaTools: true,
     monitoringTools: true,
+    briefTools: true,
   };
 }
 

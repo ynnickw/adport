@@ -51,6 +51,7 @@ async function PoliciesPage({ searchParams }: { searchParams: Promise<{ setup?: 
             currency: account.currency, status: account.status, enabled: account.enabled, reportingOnly: account.reportingOnly,
           }))}
         />
+        <p className="field-hint">Monthly budgets, blocked words and dates without changes are part of the <Link href="/dashboard/brief">project brief</Link>.</p>
       </section>
     </main>
   );

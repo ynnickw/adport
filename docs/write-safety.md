@@ -48,6 +48,15 @@ Two calls at the same time with the same approval lead to one attempt at most.
 - **Local:** the policy file does not depend on Adport Cloud.
 - **Spend on a single day:** a limit covers the configured amount, not what the platform delivers. Budgets that average over time are marked in the review, for example [Pinterest average daily budgets](providers/pinterest-budgets.md).
 
+## Project rules
+
+In Adport Cloud, the [project brief](cloud/project-brief.md) can add rules to the policy: blocked words, a campaign name pattern, dates without changes and monthly budgets. The policy engine loads them at the preview and again before the change is applied, for every surface and for each change in a set.
+
+- A broken rule is a policy violation. Approval in the dashboard does not override it.
+- A budget increase is measured against the last spend reading plus increases applied in the last seven days. Without a reading from the last 48 hours it is rejected if the project blocks increases, and noted in the preview if it does not.
+- After a daily budget increase has recorded its `apply_started` entry, the engine checks the rules once more, this time counting increases that started earlier and have not finished. Of several that exceed a monthly budget together, the later ones stop before the platform is called. Their approval is used up, and the audit log shows `rejected`.
+- `brief_rules_save` always needs approval by a project owner or admin in the dashboard, even if the policy lets assistants confirm changes themselves.
+
 ## When a result is unknown
 
 An approval stays used up after a timeout, a partial change, a failed check or a failed audit entry. Adport never opens it again and never repeats the call.

@@ -23,6 +23,8 @@ import { builtinTools } from './tools/builtin.js';
 import { ToolRegistry, type AnyToolDefinition, type ToolContext } from './tools/registry.js';
 import type { FindingsRepository } from './audit/store.js';
 import { mediaTools } from './tools/media.js';
+import { briefTools } from './tools/brief.js';
+import type { BriefService } from './brief.js';
 import { monitoringTools } from './tools/monitoring.js';
 import type { MonitoringService } from './monitoring.js';
 import type { MediaLibrary } from './media.js';
@@ -61,6 +63,9 @@ export interface CreateContextOptions {
   /** Advertise alert and schedule tools. Only hosts with a scheduler set this. */
   monitoringTools?: boolean;
   monitoring?: MonitoringService;
+  /** Advertise the project brief. Only hosts that store projects set this. */
+  briefTools?: boolean;
+  brief?: BriefService;
 }
 
 export interface AdportRuntime {
@@ -111,7 +116,7 @@ export function selectRuntimeCatalog(runtime: AdportRuntime, selection: ToolSele
   } };
 }
 
-export function createToolRegistry(options: Pick<CreateContextOptions, 'providerModules' | 'analyticsProviders' | 'campaignProviders' | 'adGroupProviders' | 'adProviders' | 'capabilityProviders' | 'mediaTools' | 'media' | 'monitoringTools'> = {}): ToolRegistry {
+export function createToolRegistry(options: Pick<CreateContextOptions, 'providerModules' | 'analyticsProviders' | 'campaignProviders' | 'adGroupProviders' | 'adProviders' | 'capabilityProviders' | 'mediaTools' | 'media' | 'monitoringTools' | 'briefTools'> = {}): ToolRegistry {
   const modules = options.providerModules ?? [];
   const registry = new ToolRegistry();
   registry.register(builtinTools());
@@ -119,6 +124,7 @@ export function createToolRegistry(options: Pick<CreateContextOptions, 'provider
   if (options.mediaTools ?? Boolean(options.media)) registry.register(mediaTools());
   registry.register(auditTools());
   if (options.monitoringTools) registry.register(monitoringTools());
+  if (options.briefTools) registry.register(briefTools());
 
   for (const module of modules) {
     registry.register(module.tools);
@@ -180,6 +186,7 @@ export async function createContext(options: CreateContextOptions = {}): Promise
     findings: options.findings,
     media: options.media,
     monitoring: options.monitoring,
+    brief: options.brief,
   };
   ctx.registry = registry;
   return { ctx, registry, policySource: source };

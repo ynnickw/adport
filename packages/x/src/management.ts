@@ -48,7 +48,7 @@ export class XManagementService {
       params = { campaign_id: input.campaign_id, name: input.name, objective: input.objective, product_type: input.product_type, placements: input.placements.join(','), start_time: input.start_time, end_time: input.end_time, entity_status: status, bid_strategy: input.bid_strategy, standard_delivery: input.standard_delivery };
       for (const key of ['android_app_store_identifier', 'ios_app_store_identifier', 'advertiser_domain', 'goal', 'primary_web_event_tag'] as const) if (input[key] !== undefined) params[key] = input[key];
       if (input.categories) params.categories = input.categories.join(',');
-      for (const [source, target] of [['bid_micros', 'bid_amount_local_micro'], ['daily_budget_micros', 'daily_budget_amount_local_micro'], ['total_budget_micros', 'total_budget_amount_local_micro']] as const) if (input[source] !== undefined) { params[target] = input[source]; budgetDeltas.push({ target: `new line item ${target}`, toMicros: input[source] }); }
+      for (const [source, target] of [['bid_micros', 'bid_amount_local_micro'], ['daily_budget_micros', 'daily_budget_amount_local_micro'], ['total_budget_micros', 'total_budget_amount_local_micro']] as const) if (input[source] !== undefined) { params[target] = input[source]; budgetDeltas.push({ target: `new line item ${target}`, currency: campaign.currency, toMicros: input[source] }); }
       expected = { ...params, deleted: false };
       const measurementNotes = ['Native objective/goal/account eligibility is checked by X on apply; this is a local preview.', 'No pixel code is installed and no conversion event is sent. Event status does not prove current measurement accuracy.'];
       return { summary: `Create X line item ${input.name}`, changes: [`Native POST ${base}: ${JSON.stringify(params)}; currency ${campaign.currency}. ${input.android_app_store_identifier || input.ios_app_store_identifier ? 'Native app-store parameters add platform targeting.' : ''}`], coercions, budgetDeltas,
@@ -85,7 +85,7 @@ export class XManagementService {
           if (parent.budget_optimization !== 'LINE_ITEM') throw new AdportError('INVALID_INPUT', 'x: line-item budgets require LINE_ITEM parent budget optimization');
           const daily = key === 'daily_budget_amount_local_micro' ? target : current.daily_budget_amount_local_micro, total = key === 'total_budget_amount_local_micro' ? target : current.total_budget_amount_local_micro;
           if (daily !== null && daily !== undefined && total !== null && total !== undefined && daily > total) throw new AdportError('INVALID_INPUT', 'x: daily budget cannot exceed total');
-          params = { [key]: target }; budgetDeltas.push({ target: `line item ${current.id} ${key}`, fromMicros: previous, toMicros: target }); break;
+          params = { [key]: target }; budgetDeltas.push({ target: `line item ${current.id} ${key}`, currency: current.currency, fromMicros: previous, toMicros: target }); break;
         }
         case 'x_set_line_item_bidding': {
           const input = setLineBid.parse(op.payload), strategy = input.bid_strategy ?? current.bid_strategy;
@@ -94,7 +94,7 @@ export class XManagementService {
           const previous = current.bid_strategy === 'AUTO' ? undefined : current.bid_amount_local_micro, amount = input.bid_micros ?? previous;
           if (current.bid_strategy !== 'AUTO' && (previous === undefined || previous === null)) throw new AdportError('INVALID_INPUT', 'x: current monetary bid is unavailable');
           this.bid(current.objective, strategy, amount, false); params = { ...(input.bid_strategy ? { bid_strategy: strategy } : {}), ...(input.bid_micros !== undefined ? { bid_amount_local_micro: input.bid_micros } : {}) };
-          if (input.bid_micros !== undefined) budgetDeltas.push({ target: `line item ${current.id} bid`, ...(previous !== undefined && previous !== null ? { fromMicros: previous } : {}), toMicros: input.bid_micros }); break;
+          if (input.bid_micros !== undefined) budgetDeltas.push({ target: `line item ${current.id} bid`, currency: current.currency, ...(previous !== undefined && previous !== null ? { fromMicros: previous } : {}), toMicros: input.bid_micros }); break;
         }
         default: throw new AdportError('INVALID_INPUT', `x: unsupported management write ${op.tool}`);
       }

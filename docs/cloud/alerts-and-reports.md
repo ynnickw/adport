@@ -8,7 +8,7 @@ Alerts and reports only read data. An alert never changes a campaign.
 
 ## Alerts
 
-Select **New alert** and choose an account or campaign, a metric, a threshold and a time window. For your first alert, try **Daily spend limit**, **High CPA** or **Low ROAS**.
+Select **New alert** and choose an account or campaign, a metric, a threshold and a time window. For your first alert, try **Daily spend limit**, **High CPA** or **Low ROAS**. To follow spend over a whole month, set a [monthly budget](project-brief.md#follow-monthly-budgets).
 
 Check the dates in the preview and expand **Send to** to choose project members.
 

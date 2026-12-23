@@ -5,6 +5,7 @@ import { AdportError } from '../errors.js';
 import type { PolicyEngine } from '../policy/engine.js';
 import type { ProviderRegistry } from '../provider.js';
 import type { MediaLibrary } from '../media.js';
+import type { BriefService } from '../brief.js';
 import type { MonitoringService } from '../monitoring.js';
 import { classifyTool, type ToolCatalogMetadata, type ToolProvider, type ToolSelection } from './catalog.js';
 
@@ -37,6 +38,8 @@ export interface ToolContext {
   media?: MediaLibrary;
   /** Hosted projects with a scheduler inject alerts and report schedules. */
   monitoring?: MonitoringService;
+  /** Hosted projects inject what they agreed with their client. */
+  brief?: BriefService;
   /** Metadata discovery never invokes hidden handlers or changes access. */
   catalog?: ToolCatalogContext;
 }

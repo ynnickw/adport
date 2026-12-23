@@ -22,6 +22,7 @@ const retryKeys: Record<string, string[]> = {
   '/dashboard/assets': ['project_id'],
   '/dashboard/audit': ['show', 'older', 'newer'],
   '/dashboard/billing': ['projectId', 'plan', 'intent', 'billing', 'view', 'checkout'],
+  '/dashboard/brief': ['projectId'],
   '/dashboard/briefing': ['change', 'agency'],
   '/dashboard/policies': ['setup', 'return_to'],
 };

@@ -39,6 +39,10 @@ Items for one account run a few at a time. Adport stops that account after three
 | Protected accounts that reject all changes | None |
 | Time to approve a preview | 15 minutes |
 
+### Add rules for a client
+
+In Adport Cloud, the [project brief](cloud/project-brief.md) adds monthly budgets, words that ads must not contain, a pattern for campaign names, and dates without changes. A change that breaks one of these rules is rejected, just like one over your limits.
+
 ### Change the limits
 
 <!-- tabs -->

@@ -69,6 +69,9 @@ export { gtmTools, gtmWriteSchemas, GTM_SCOPES, type GtmReader } from './tools/g
 export { guardedWriteTool } from './tools/write.js';
 export * from './monitoring.js';
 export { monitoringTools } from './tools/monitoring.js';
+export * from './brief.js';
+export { briefTools } from './tools/brief.js';
+export { activeFreeze, dailyBudgetChange, projectRuleReviewer, reviewAgainstRules, type PlannedBudget, type ProjectRules } from './policy/brief-rules.js';
 export { hostedFeedUrl } from './tools/feed-source.js';
 export { writeOutput } from './tools/outputs.js';
 export { TOOL_PROVIDERS, ANALYTICS_PROVIDERS, TOOL_CATEGORIES, TOOL_CATEGORY_IDS, isAnalyticsProvider, classifyTool, toolInSelection, type ToolProvider, type ToolProfile, type ToolCategory, type ToolSelection, type ToolCatalogMetadata } from './tools/catalog.js';

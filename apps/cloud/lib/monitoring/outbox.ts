@@ -15,12 +15,13 @@ const PACE_MS = 200;
 interface EmailAccount { provider: string; accountId: string }
 
 export async function enqueueEmail(sql: postgres.TransactionSql, email: {
-  organizationId: string; userId: string; kind: 'alert_triggered' | 'alert_recovered' | 'checks_failing' | 'report'; dedupeKey: string;
-  alertRuleId?: string; reportScheduleId?: string; accounts: EmailAccount[]; message: MonitoringMessage;
+  organizationId: string; userId: string; dedupeKey: string;
+  kind: 'alert_triggered' | 'alert_recovered' | 'checks_failing' | 'report' | 'budget_over_pace' | 'budget_under_pace' | 'budget_exceeded' | 'budget_failing';
+  alertRuleId?: string; reportScheduleId?: string; projectBudgetId?: string; accounts: EmailAccount[]; message: MonitoringMessage;
 }): Promise<boolean> {
   const rows = await sql`insert into private.monitoring_emails
-    (organization_id, user_id, alert_rule_id, report_schedule_id, kind, dedupe_key, accounts, message)
-    values (${email.organizationId}, ${email.userId}, ${email.alertRuleId ?? null}, ${email.reportScheduleId ?? null}, ${email.kind},
+    (organization_id, user_id, alert_rule_id, report_schedule_id, project_budget_id, kind, dedupe_key, accounts, message)
+    values (${email.organizationId}, ${email.userId}, ${email.alertRuleId ?? null}, ${email.reportScheduleId ?? null}, ${email.projectBudgetId ?? null}, ${email.kind},
       ${email.dedupeKey}, ${sql.json(email.accounts as never)}, ${sql.json(email.message as never)})
     on conflict (dedupe_key) do nothing returning id`;
   return rows.length === 1;
@@ -51,6 +52,8 @@ async function claimEmail(token: string): Promise<ClaimedEmail | undefined> {
           where rule.id = item.alert_rule_id and rule.enabled and item.user_id = any(rule.recipient_ids)))
         and (item.report_schedule_id is null or exists (select 1 from private.report_schedules schedule
           where schedule.id = item.report_schedule_id and schedule.enabled and item.user_id = any(schedule.recipient_ids)))
+        and (item.kind not like 'budget%' or exists (select 1 from private.project_briefs brief
+          where brief.organization_id = item.organization_id and item.user_id = any(brief.budget_recipient_ids)))
         and not exists (select 1 from jsonb_array_elements(item.accounts) needed where not exists (
           select 1 from public.organization_ad_accounts account where account.organization_id = item.organization_id
             and account.provider = needed->>'provider' and account.account_id = needed->>'accountId' and account.enabled))

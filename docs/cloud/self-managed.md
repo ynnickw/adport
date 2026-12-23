@@ -116,7 +116,7 @@ Adport's product telemetry is off in this mode. The settings page shows that you
 
 ## Email alerts and scheduled reports
 
-To enable [alerts and scheduled reports](alerts-and-reports.md), configure Amazon SES and an hourly job.
+To enable [alerts and scheduled reports](alerts-and-reports.md), configure Amazon SES and an hourly job. The same job reads spend for [monthly budgets](project-brief.md#follow-monthly-budgets).
 
 Set these server variables:
 

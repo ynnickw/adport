@@ -93,7 +93,7 @@ async function requireCapacity(kind: 'alerts' | 'scheduled_reports', principal: 
   throw error;
 }
 
-function requireAccount(accounts: AvailableAccount[], provider: string, accountId: string, scope: PlatformScope): AvailableAccount {
+export function requireAccount(accounts: AvailableAccount[], provider: string, accountId: string, scope: PlatformScope): AvailableAccount {
   if (scope && !scope.includes(provider)) throw invalid(`This connection cannot use ${providerLabel(provider)}. Change its platform access first.`);
   if (!usesAdAccountSlot(provider)) throw invalid('Choose an ad platform. Analytics and tracking sources are not supported.');
   const account = accounts.find(item => item.provider === provider && canonicalAccountId(provider, item.accountId) === canonicalAccountId(provider, accountId));
@@ -113,7 +113,7 @@ function resolveRecipients(emails: string[] | undefined, current: string[] | und
   throw invalid('Set recipients. This connection is not linked to a person, so there is no default.');
 }
 
-function requireTimeZone(value: string): string {
+export function requireTimeZone(value: string): string {
   if (!isTimeZone(value)) throw invalid(`"${value}" is not a known time zone. Use an IANA name such as "Europe/Berlin".`);
   return value;
 }
@@ -175,9 +175,9 @@ export async function resolveAlert(principal: TenantPrincipal, input: AlertSaveI
   return { existing, rule, conditionChanged, emails: emailsOf(rule.recipientIds, members), accountName: account?.name ?? rule.accountId };
 }
 
-const emailsOf = (ids: readonly string[], members: Member[]) => ids.flatMap(id => members.find(member => member.userId === id)?.email ?? []);
+export const emailsOf = (ids: readonly string[], members: Member[]) => ids.flatMap(id => members.find(member => member.userId === id)?.email ?? []);
 
-async function requireEditor(principal: TenantPrincipal, sql: Sql): Promise<void> {
+export async function requireEditor(principal: TenantPrincipal, sql: Sql): Promise<void> {
   if (!principal.userId) return;
   const { role } = await resolveMembership(principal.userId, principal.organizationId, sql);
   if (role === 'viewer') throw new HttpError('Project write access required.', 403);

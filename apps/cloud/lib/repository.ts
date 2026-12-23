@@ -335,8 +335,9 @@ export async function recordAudit(
     summary: string;
     details?: unknown;
   },
+  sql: postgres.Sql | postgres.TransactionSql = db(),
 ): Promise<void> {
-  await db()`
+  await sql`
     insert into public.audit_events
       (organization_id, actor_user_id, api_key_id, event, provider, tool, account_id, pending_id, summary, details)
     values
@@ -501,12 +502,13 @@ export class PostgresPendingStore {
       // revalidating at the provider must still honor a newly enabled rule.
       const [settings] = await sql<Array<{ policy: unknown }>>`
         select policy from public.organization_settings where organization_id = ${this.principal.organizationId} for share`;
-      const [selected] = await sql<Array<{ operation: unknown }>>`select operation from public.pending_operations
+      const [selected] = await sql<Array<{ operation: unknown; provider: string }>>`select operation, provider from public.pending_operations
         where id = ${id} and organization_id = ${this.principal.organizationId}
           and operation_hash = ${expectedHash} and consumed_at is null for update`;
       if (!selected) return false;
       const policy = policySchema.parse(settings?.policy ?? {});
-      if (policy.require_dashboard_approval || this.dashboardOperationId === id) {
+      // Project rules need dashboard approval under every policy.
+      if (policy.require_dashboard_approval || this.dashboardOperationId === id || selected.provider === 'brief') {
         const operation = openPendingOperation(this.principal.organizationId, id, selected.operation);
         if (requiresDashboardApproval(policy, operation) && this.dashboardOperationId !== id) {
           throw new AdportError('POLICY_VIOLATION', 'Approve this change in the Adport dashboard.');
@@ -536,7 +538,14 @@ export class PostgresAuditStore {
   constructor(private readonly principal: TenantPrincipal) {}
 
   async append(entry: Omit<AuditEntry, 'ts'>): Promise<void> {
-    await recordAudit(this.principal, entry);
+    const starts = entry.details !== null && typeof entry.details === 'object' && 'budgets' in entry.details;
+    if (!starts) return recordAudit(this.principal, entry);
+    // Applies that raise a budget look for others that started before them. One
+    // at a time, so an entry with a lower number is always visible by then.
+    await db().begin(async sql => {
+      await sql`select pg_advisory_xact_lock(hashtextextended(${`adport:budget-start:${this.principal.organizationId}`}, 0))`;
+      await recordAudit(this.principal, entry, sql);
+    });
   }
 }
 

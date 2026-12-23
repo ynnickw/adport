@@ -1,6 +1,7 @@
 import { AdportError, requiresDashboardApproval } from '@adport/core';
 import { z } from 'zod';
 import { sessionPrincipal } from '@/lib/auth/principal';
+import { mayApprove } from '@/lib/brief/access';
 import { enforceRateLimit, PostgresPendingStore } from '@/lib/repository';
 import { createTenantRuntime } from '@/lib/runtime/runtime';
 import { env } from '@/lib/env';
@@ -31,6 +32,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (!pending || Date.parse(pending.expiresAt) <= Date.now()) {
       throw new HttpError('This preview has expired or was already attempted. Check the audit history.', 409);
     }
+    // Checked before the approval is used up, so an admin can still approve it.
+    if (!mayApprove(pending.op.tool, principal.role)) throw new HttpError('A project owner or admin approves monthly budgets and rules.', 403);
     const runtime = await createTenantRuntime(principal, { surface: 'dashboard', dashboardOperationId: id });
     if (!requiresDashboardApproval(runtime.ctx.engine.policy, pending.op)) {
       throw new HttpError('This preview is not eligible for dashboard approval. Check the project policy.', 409);
