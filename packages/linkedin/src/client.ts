@@ -1,4 +1,4 @@
-import { AdportError } from '@adport/core';
+import { AdportError, isRefusedStatus, statusCode, trackWriteRequest } from '@adport/core';
 import { z } from 'zod';
 import { linkedinErrorDetails } from './native-errors.js';
 
@@ -143,7 +143,9 @@ export class LinkedInAdsClient {
   async uploadImage(url: string, bytes: Uint8Array<ArrayBuffer>): Promise<void> {
     const target = new URL(url);
     if (target.origin !== 'https://www.linkedin.com' || !target.pathname.startsWith('/dms-uploads/') || target.username || target.password || target.hash) throw new AdportError('PROVIDER_ERROR', 'linkedin: unrecognized native image upload destination');
-    const response = await this.fetchImpl(target.href, { method: 'PUT', headers: { authorization: `Bearer ${await this.accessToken()}`, 'content-type': 'application/octet-stream' }, body: bytes, redirect: 'error', signal: AbortSignal.timeout(60_000) });
+    const token = await this.accessToken();
+    trackWriteRequest();
+    const response = await this.fetchImpl(target.href, { method: 'PUT', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream' }, body: bytes, redirect: 'error', signal: AbortSignal.timeout(60_000) });
     if (!response.ok) throw new AdportError('PROVIDER_ERROR', `linkedin: image upload HTTP ${response.status}; inspect its initialized image before retrying`);
   }
   validateMediaUpload(url: string, kind: 'video' | 'document', resource: string): URL {
@@ -156,6 +158,7 @@ export class LinkedInAdsClient {
   }
   async uploadMedia(url: string, bytes: Uint8Array<ArrayBuffer>, kind: 'video' | 'document', resource: string): Promise<string> {
     const target = this.validateMediaUpload(url, kind, resource);
+    trackWriteRequest();
     const response = await this.fetchImpl(target.href, { method: 'PUT', headers: { 'content-type': 'application/octet-stream', ...(kind === 'document' ? { authorization: `Bearer ${await this.accessToken()}` } : {}) }, body: bytes, redirect: 'error', signal: AbortSignal.timeout(90_000) });
     if (response.status !== (kind === 'video' ? 200 : 201)) throw new AdportError('PROVIDER_ERROR', 'linkedin: native media transfer was not acknowledged');
     const etag = response.headers.get('etag')?.replace(/^"(.*)"$/, '$1');
@@ -172,6 +175,7 @@ export class LinkedInAdsClient {
     const query = Object.entries(params).map(([key, value]) => `${encodeURIComponent(key)}=${key === 'fields' && typeof value === 'string' ? value.split(',').map(restli).join(',') : restli(value)}`).join('&');
     const url = new URL(path, LINKEDIN_API_BASE); url.search = query;
     const token = await this.accessToken();
+    const refuse = method === 'GET' ? undefined : trackWriteRequest();
     const response = await this.fetchImpl(url.href, {
       method, headers: { authorization: `Bearer ${token}`, 'Linkedin-Version': version, 'X-Restli-Protocol-Version': '2.0.0',
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...(partial ? { 'X-RestLi-Method': 'PARTIAL_UPDATE' } : method === 'DELETE' ? { 'X-RestLi-Method': 'DELETE' } : params.q ? { 'X-RestLi-Method': 'FINDER' } : {}) },
@@ -183,7 +187,12 @@ export class LinkedInAdsClient {
     }
     if (!response.ok) {
       const advice = response.status === 403 ? ' Check Advertising API approval, r_ads_reporting/rw_ads scopes and account roles; reauthorization alone may not help.' : response.status === 401 ? ' Reauthorize your own LinkedIn app; a non-refreshable token must be replaced.' : '';
-      const details = await linkedinErrorDetails(response, [token, this.tokens.refreshToken, this.credentials.clientSecret]);
+      let answered = false;
+      const details = await linkedinErrorDetails(response, [token, this.tokens.refreshToken, this.credentials.clientSecret], body => { answered = typeof body.message === 'string' || typeof body.code === 'string'; });
+      if (answered && isRefusedStatus(response.status)) {
+        const inputs = Array.isArray(details.input_errors) ? details.input_errors.flatMap(error => error.code ?? []) : [];
+        refuse?.(inputs.length ? inputs : [details.native_code ?? statusCode(response.status)]);
+      }
       throw new AdportError('PROVIDER_ERROR', `linkedin: HTTP ${response.status}${details.native_code ? ` [${details.native_code}]` : ''}.${advice}`, details);
     }
     return response;

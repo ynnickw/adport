@@ -21,12 +21,24 @@ export function trackWriteRequest(): (codes: readonly unknown[]) => void {
   return codes => { request.refused = codes; };
 }
 
-/** A 4xx answer means the request was not carried out, except for a timeout, a conflict or a closed connection. */
-export const isRefusedStatus = (status: number): boolean => status >= 400 && status < 500 && ![408, 409, 499].includes(status);
+/** A 4xx answer means the request was not carried out, except for a timeout, a conflict, a lock or a closed connection. */
+export const isRefusedStatus = (status: number): boolean => status >= 400 && status < 500 && ![408, 409, 423, 499].includes(status);
+
+/** Bring a platform's fixed error code, such as "accessDenied" or "INVALID.AD_SET", into the form that a reason accepts. Only for fields that hold codes. */
+export function errorCode(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !/^[A-Za-z][A-Za-z0-9_.]{1,99}$/.test(value)) return undefined;
+  return value.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replaceAll('.', '_').toUpperCase();
+}
+
+const STATUS_CODES: Record<number, string> = {
+  401: 'ACCESS_TOKEN_EXPIRED_OR_INVALID', 402: 'PAYMENT_REQUIRED', 403: 'MISSING_PERMISSION', 404: 'NOT_FOUND', 410: 'NOT_FOUND', 413: 'REQUEST_TOO_LARGE', 429: 'TOO_MANY_REQUESTS',
+};
+/** The general reason behind an HTTP status, for platforms that send no code of their own. */
+export const statusCode = (status: number): string => STATUS_CODES[status] ?? 'INVALID_REQUEST';
 
 function readable(codes: readonly unknown[]): string | undefined {
   const known = codes.filter((code): code is string => typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,99}$/.test(code));
-  return [...new Set(known)].slice(0, 3).map(code => code.charAt(0) + code.slice(1).toLowerCase().replaceAll('_', ' ')).join(', ') || undefined;
+  return [...new Set(known)].slice(0, 3).map(code => code.charAt(0) + code.slice(1).toLowerCase().replaceAll('_', ' ').replace(/\be(?=\d)/g, 'E')).join(', ') || undefined;
 }
 
 /** Follow the requests of one provider apply. One request that was accepted, or whose result is unknown, rules out a refusal. */

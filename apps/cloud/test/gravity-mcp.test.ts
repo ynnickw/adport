@@ -1,6 +1,9 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { createContext } from '@adport/core';
+import { DEFAULT_POLICY, PolicyEngine, createContext } from '@adport/core';
 import { GravityProvider, gravityTools } from '@adport/provider-gravity';
 import { GravityMcpTransport } from '@/lib/connections/platforms/gravity-mcp';
 
@@ -57,4 +60,18 @@ it('never dispatches an unknown or incompatible operation and never treats an ap
   await expect(client().patch('campaigns/c', schema, { status: 'paused' })).rejects.toThrow(/approval/);
   expect(f.call).toHaveBeenCalledTimes(2);
   await expect(client().get('https://untrusted.example', schema)).rejects.toThrow(/Unsupported/);
+});
+
+it('leaves a failed change unknown, because Gravity reports no status', async () => {
+  vi.stubEnv('ADPORT_HOME', mkdtempSync(path.join(tmpdir(), 'adport-gravity-')));
+  f.discover.mockResolvedValue({ tools: [descriptor] });
+  f.call.mockResolvedValue({ isError: true, content: [{ type: 'text', text: '{"detail":"Not allowed"}' }] });
+  const provider = { id: 'gravity', capabilities: () => ({ serverDryRun: false }), listAccounts: async () => [], report: vi.fn(),
+    previewWrite: async () => ({ summary: 'Pause', changes: [], coercions: [], budgetDeltas: [], serverValidated: false }),
+    applyWrite: async () => { await client().patch('campaigns/c', schema, { status: 'paused' }); return { applied: true as const, resourceIds: [] }; } };
+  const op = { tool: 'gravity_set_campaign_status', provider: 'gravity', accountId: 'a', kind: 'update' as const, payload: { campaign_id: 'c' } };
+  const engine = new PolicyEngine(DEFAULT_POLICY), { pendingOperationId } = await engine.validate(provider, op);
+  await expect(engine.apply(provider, op, pendingOperationId)).rejects.toMatchObject({ details: { apply_state: 'UNCONFIRMED' } });
+  await expect(engine.approvalState(pendingOperationId)).resolves.toEqual({ state: 'used' });
+  vi.unstubAllEnvs();
 });

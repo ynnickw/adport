@@ -1,4 +1,4 @@
-import { AdportError } from '@adport/core';
+import { AdportError, isRefusedStatus, statusCode, trackWriteRequest } from '@adport/core';
 import { z } from 'zod';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
@@ -60,6 +60,23 @@ export async function exchangePinterestCode(input: { clientId: string; clientSec
   return token.refresh_token;
 }
 
+/** These paths read with POST. */
+const POST_READS = /^catalogs\/items$|\/(?:query|audience_sizing)$/;
+const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * Batches answer 200 and put a failed item's error into `exceptions`, as a list or one object
+ * (github.com/pinterest/api-description, v5). The codes if every item failed and none has a result.
+ */
+function batchRefusal(raw: unknown): unknown[] | undefined {
+  if (isObject(raw) && Array.isArray(raw.keywords) && Array.isArray(raw.errors)) return !raw.keywords.length && raw.errors.length ? ['INVALID_REQUEST'] : undefined;
+  const items: unknown = isObject(raw) ? raw.items : raw;
+  if (!Array.isArray(items) || !items.length) return undefined;
+  const errors = items.map(item => !isObject(item) || isObject(item.data) && item.data.id !== undefined ? [] : [item.exceptions ?? []].flat().filter(isObject));
+  if (errors.some(item => !item.length)) return undefined;
+  return errors.flat().map(error => typeof error.code === 'number' ? `ERROR_${error.code}` : undefined);
+}
+
 export class PinterestAdsClient {
   private token?: { value: string; expiresAt: number; scopes?: ReadonlySet<string> };
   private refreshToken: string;
@@ -94,6 +111,7 @@ export class PinterestAdsClient {
     for (const key of required) body.set(key, parameters[key]!);
     body.set('file', new Blob([bytes], { type: 'video/mp4' }), name);
     // The signed Storage capability replaces OAuth here; never forward a bearer token.
+    trackWriteRequest();
     const response = await this.fetchImpl(destination.href, { method: 'POST', body, redirect: 'error', signal: AbortSignal.timeout(120_000) });
     if (response.status !== 204) throw new AdportError('PROVIDER_ERROR', 'pinterest: video transfer was not confirmed');
   }
@@ -104,6 +122,7 @@ export class PinterestAdsClient {
     const token = await this.accessToken();
     const missingCatalogScope = method === 'GET' && (path === 'catalogs' || path.startsWith('catalogs/'))
       && this.token?.value === token && this.token.scopes !== undefined && !this.token.scopes.has('catalogs:read');
+    const refuse = method === 'GET' || method === 'POST' && POST_READS.test(path) ? undefined : trackWriteRequest();
     const response = await this.fetchImpl(url.href, {
       method, headers: { authorization: `Bearer ${token}`, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}), redirect: 'error', signal: AbortSignal.timeout(30_000),
@@ -118,8 +137,10 @@ export class PinterestAdsClient {
         : response.status === 403 ? ' Check app Trial/Standard access, endpoint-specific scopes and ad-account permissions; reauthorization alone may not help.' : '';
       const details: Record<string, unknown> = { http_status: response.status };
       if (response.status === 401 && missingCatalogScope) details.missing_scopes = ['catalogs:read'];
+      const answer: unknown = await response.json().catch(() => undefined), code = isObject(answer) ? answer.code : undefined;
+      if (typeof code === 'number' && isRefusedStatus(response.status)) refuse?.([[400, 422].includes(response.status) ? `ERROR_${code}` : statusCode(response.status)]);
       if ([400, 404, 409, 422].includes(response.status)) {
-        const error = z.object({ code: z.union([z.string(), z.number()]).optional(), message: z.string().max(2000).optional() }).safeParse(await response.json().catch(() => undefined));
+        const error = z.object({ code: z.union([z.string(), z.number()]).optional(), message: z.string().max(2000).optional() }).safeParse(answer);
         if (error.success) {
           if (error.data.code !== undefined) details.api_code = error.data.code;
           const payload = body && typeof body === 'object' && !Array.isArray(body) ? body as Record<string, unknown> : {};
@@ -131,6 +152,8 @@ export class PinterestAdsClient {
       throw new AdportError('PROVIDER_ERROR', `pinterest: HTTP ${response.status}.${advice}${details.api_message ? ` ${details.api_message}` : ''}`, details);
     }
     const raw: unknown = response.status === 204 ? undefined : await response.json();
+    const refusal = refuse && batchRefusal(raw);
+    if (refusal) refuse(refusal);
     const parsed = schema.safeParse(raw);
     if (!parsed.success) {
       const value = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};

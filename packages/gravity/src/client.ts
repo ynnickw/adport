@@ -1,4 +1,4 @@
-import { AdportError } from '@adport/core';
+import { AdportError, errorCode, isRefusedStatus, statusCode, trackWriteRequest } from '@adport/core';
 import { z } from 'zod';
 
 export const GRAVITY_API_BASE = 'https://platform.trygravity.com/advertiser-dashboard/';
@@ -46,6 +46,7 @@ export class GravityClient {
   }
 
   private async send(url: URL, method: 'GET' | 'POST' | 'PATCH', body?: unknown): Promise<unknown> {
+    const refuse = method === 'GET' ? undefined : trackWriteRequest();
     let response: Response;
     try {
       response = await this.fetchImpl(url.href, {
@@ -68,7 +69,10 @@ export class GravityClient {
         : response.status === 402 ? ' Billing is not ready for activation; add a payment method in the Gravity dashboard.'
         : response.status === 429 ? ` Rate limited; retry after ${retryAfter && /^\d+$/.test(retryAfter) ? `${retryAfter} s` : 'a short wait'}.` : '';
       const message = errorMessage(raw);
-      const code = errorCode(raw);
+      const code = nativeCode(raw);
+      // Gravity documents 409 as a refusal too, for example when no conversion event arrived yet:
+      // https://docs.trygravity.com/api-reference/advertiser/overview.md
+      if ((message !== undefined || code) && (isRefusedStatus(response.status) || response.status === 409)) refuse?.([errorCode(code) ?? (response.status === 409 ? 'CONFLICT_WITH_THE_CURRENT_STATE' : statusCode(response.status))]);
       throw new AdportError('PROVIDER_ERROR', `gravity: HTTP ${response.status}.${advice}${message ? ` ${this.redact(message)}` : ''}`, {
         http_status: response.status, ...(code ? { provider_code: code } : {}),
       });
@@ -87,7 +91,7 @@ function errorMessage(raw: unknown): string | undefined {
   return undefined;
 }
 
-function errorCode(raw: unknown): string | undefined {
+function nativeCode(raw: unknown): string | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const { error, detail } = raw as Record<string, unknown>;
   for (const envelope of [error, detail]) {

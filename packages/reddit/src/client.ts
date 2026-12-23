@@ -1,4 +1,4 @@
-import { AdportError } from '@adport/core';
+import { AdportError, isRefusedStatus, statusCode, trackWriteRequest } from '@adport/core';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 export interface RedditCredentials {
@@ -116,6 +116,8 @@ export class RedditAdsClient {
 
   private async send<T>(url: string, init: { method: string; body?: string }): Promise<RedditEnvelope<T>> {
     const accessToken = await this.accessToken();
+    // Reports are read with POST.
+    const refuse = init.method === 'GET' || /\/(?:reports|history|query|search)$/.test(new URL(url).pathname) ? undefined : trackWriteRequest();
     const response = await this.fetchImpl(url, {
       method: init.method,
       headers: {
@@ -131,6 +133,8 @@ export class RedditAdsClient {
     const parsed = raw ? safeJson(raw) : response.status === 204 ? { data: {} } : undefined;
     if (!response.ok) {
       const message = this.redact(redditErrorMessage(parsed));
+      // Reddit's own errors are { error: { code, message } }, and the code only repeats the HTTP status.
+      if (isRefusedStatus(response.status) && parsed && typeof parsed === 'object' && ('error' in parsed || 'message' in parsed)) refuse?.([statusCode(response.status)]);
       throw new AdportError(
         'PROVIDER_ERROR',
         `Reddit Ads API ${response.status} ${init.method} ${new URL(url).pathname}: ${message}`,

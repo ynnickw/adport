@@ -1,6 +1,6 @@
 import 'server-only';
 import { Client, StreamableHTTPClientTransport, type Tool } from '@modelcontextprotocol/client';
-import { AdportError } from '@adport/core';
+import { AdportError, trackWriteRequest } from '@adport/core';
 import type { z } from 'zod';
 
 export const GRAVITY_RESOURCE = 'https://platform.trygravity.ai/mcp';
@@ -120,6 +120,8 @@ export class GravityMcpTransport {
         if (!tool) continue;
         const args = toolArguments(tool, ids, fields, method !== 'GET');
         if (!args) continue;
+        // Gravity's MCP server reports a failure as text without a status, so the result of a failed change stays unknown.
+        if (method !== 'GET') trackWriteRequest();
         const result = await client.callTool({ name, arguments: args });
         if (!('content' in result) || !Array.isArray(result.content) || result.isError) throw new AdportError('PROVIDER_ERROR', 'Gravity declined the advertiser operation. Check the grant, permissions and any pending change in Gravity.');
         const block = result.content.length === 1 ? result.content[0] : undefined;
