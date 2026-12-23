@@ -17,6 +17,12 @@ export interface PendingOperation {
 
 /** Where a preview stands. A card that is still on screen reads it to stop offering a closed approval. */
 export type ApprovalState = 'open' | 'replaced' | 'applied' | 'used' | 'expired';
+export interface ApprovalStatus {
+  state: ApprovalState;
+  /** Set for a used approval that changed nothing: the platform refused the change, or it was never sent. */
+  outcome?: 'REFUSED' | 'NOT_STARTED';
+  reason?: string;
+}
 
 /**
  * Whether a later preview revises an earlier one: the same tool and object, and
@@ -46,7 +52,7 @@ export interface PendingOperationStore {
   /** Describe a matching inactive approval without making it reusable. */
   unavailableReason?(id: string, expectedHash: string): Promise<'expired' | 'used' | 'recorded' | undefined>;
   /** Report the state without the operation. Undefined when this store has no such preview. */
-  state?(id: string): Promise<ApprovalState | undefined>;
+  state?(id: string): Promise<ApprovalStatus | undefined>;
   /** Atomically consume one matching, unexpired approval before provider execution. */
   consume(id: string, expectedHash: string): Promise<boolean>;
   delete(id: string): Promise<void>;
@@ -97,17 +103,17 @@ export class PendingStore implements PendingOperationStore {
     } finally { await fs.rm(claimed, { force: true }); }
   }
 
-  async state(id: string): Promise<ApprovalState> {
+  async state(id: string): Promise<ApprovalStatus> {
     const current = await this.get(id);
     // Only consuming or expiry removes a file, and a card stops asking once its preview expires.
-    if (!current) return 'used';
-    if (!(Date.parse(current.expiresAt) > Date.now())) return 'expired';
+    if (!current) return { state: 'used' };
+    if (!(Date.parse(current.expiresAt) > Date.now())) return { state: 'expired' };
     for (const name of await fs.readdir(this.dir)) {
       if (!name.endsWith('.json') || name === `${id}.json`) continue;
       const other = await this.get(name.slice(0, -5)).catch(() => undefined);
-      if (other && other.createdAt > current.createdAt && replacesPreview(other.op, current.op)) return 'replaced';
+      if (other && other.createdAt > current.createdAt && replacesPreview(other.op, current.op)) return { state: 'replaced' };
     }
-    return 'open';
+    return { state: 'open' };
   }
 
   /** Remove expired entries. Called opportunistically; never throws on races. */

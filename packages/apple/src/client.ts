@@ -1,4 +1,4 @@
-import { AdportError } from '@adport/core';
+import { AdportError, isRefusedStatus, trackWriteRequest } from '@adport/core';
 import { createClientSecret } from './jwt.js';
 
 export interface AppleCredentials {
@@ -84,6 +84,8 @@ export class AppleAdsClient {
     if (options.body !== undefined && options.form !== undefined) {
       throw new AdportError('INVALID_INPUT', 'Apple Ads request cannot contain both JSON and multipart bodies');
     }
+    // Apple reads lists and reports with POST to a path that ends in /query.
+    const refuse = method === 'GET' || /\/query$/.test(path) ? undefined : trackWriteRequest();
     const response = await this.fetchImpl(`${APPLE_ADS_BASE}/${path.replace(/^\//, '')}`, {
       method,
       headers: {
@@ -96,6 +98,8 @@ export class AppleAdsClient {
     });
     const raw = await response.text();
     if (!response.ok) {
+      const codes = appleErrorCodes(raw);
+      if (codes && isRefusedStatus(response.status)) refuse?.(codes);
       throw new AdportError('PROVIDER_ERROR', formatAppleError(response.status, raw), safeJson(raw));
     }
     return (raw ? JSON.parse(raw) : { result: undefined }) as AppleEnvelope<T>;
@@ -108,6 +112,14 @@ function safeJson(raw: string): unknown {
   } catch {
     return raw;
   }
+}
+
+/** The specific codes if Apple sent any. Undefined unless the whole request failed: a bulk answer can carry results and an error. */
+function appleErrorCodes(raw: string): unknown[] | undefined {
+  const { error, result } = (safeJson(raw) ?? {}) as Partial<AppleEnvelope<unknown>>;
+  if (!error || result !== undefined && result !== null) return undefined;
+  const codes = Array.isArray(error.details) ? error.details.flatMap(detail => detail?.code ?? []) : [];
+  return codes.length ? codes : [error.code];
 }
 
 /** v1 error shape: {"error":{"code","message","details":[{"code","message"}]}}. */

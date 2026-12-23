@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import type {
   Account,
   ApprovalState,
+  ApprovalStatus,
   AuditEntry,
   AuditFinding,
   FindingStatus,
@@ -498,9 +499,14 @@ export class PostgresPendingStore {
     return row?.reason ?? undefined;
   }
 
-  async state(id: string): Promise<ApprovalState | undefined> {
-    const [row] = await db()<Array<{ provider: string; operation: unknown; createdAt: Date; reason: ApprovalState }>>`
-      select provider, operation, created_at, case
+  async state(id: string): Promise<ApprovalStatus | undefined> {
+    const [row] = await db()<Array<{ provider: string; operation: unknown; createdAt: Date; state: ApprovalState; unchanged: Pick<ApprovalStatus, 'outcome' | 'reason'> | null }>>`
+      select provider, operation, created_at, (
+        select jsonb_strip_nulls(jsonb_build_object('outcome', a.details->>'outcome', 'reason', a.details->>'reason')) from public.audit_events a
+        where a.pending_id = p.id and a.organization_id = p.organization_id and a.details->>'phase' = 'apply_failed'
+          and a.details->>'outcome' in ('REFUSED', 'NOT_STARTED') and not a.details ? 'change'
+        order by a.id desc limit 1
+      ) as unchanged, case
         when exists (
           select 1 from public.audit_events a
           where a.pending_id = p.id and a.organization_id = p.organization_id and a.event = 'applied'
@@ -509,11 +515,12 @@ export class PostgresPendingStore {
         when p.consumed_at < p.expires_at then 'used'
         when p.expires_at <= clock_timestamp() then 'expired'
         else 'open'
-      end as reason
+      end as state
       from public.pending_operations p
       where p.id = ${id} and p.organization_id = ${this.principal.organizationId}
     `;
-    if (row?.reason !== 'open') return row?.reason;
+    if (!row) return undefined;
+    if (row.state !== 'open') return { state: row.state, ...(row.state === 'used' ? row.unchanged : {}) };
     const newer = await db()<Array<{ id: string; operation: unknown }>>`
       select id, operation from public.pending_operations
       where organization_id = ${this.principal.organizationId} and provider = ${row.provider}
@@ -521,7 +528,7 @@ export class PostgresPendingStore {
       order by created_at desc limit 50
     `;
     const operation = openPendingOperation(this.principal.organizationId, id, row.operation);
-    return newer.some(item => replacesPreview(openPendingOperation(this.principal.organizationId, item.id, item.operation), operation)) ? 'replaced' : 'open';
+    return newer.some(item => replacesPreview(openPendingOperation(this.principal.organizationId, item.id, item.operation), operation)) ? { state: 'replaced' } : { state: 'open' };
   }
 
   async consume(id: string, expectedHash: string): Promise<boolean> {

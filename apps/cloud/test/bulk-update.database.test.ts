@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
-import { AdportError, type WriteOperation } from '@adport/core';
+import { AdportError, trackWriteRequest, type WriteOperation } from '@adport/core';
 import { GoogleAdsProvider } from '@adport/provider-google';
 import { MetaAdsProvider } from '@adport/provider-meta';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -24,7 +24,7 @@ describeDatabase('bulk campaign changes in a hosted project', () => {
   const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
   let user = '', project = '';
   const writes: Array<[string, string, string]> = [];
-  let failing = '';
+  let failing = '', refusing = false;
   const principal = () => ({ organizationId: project, userId: user, role: 'owner' as const, scopes: ['tools:read', 'tools:write'] });
   const assistant = () => createTenantRuntime(principal(), { surface: 'mcp', catalog: { profile: 'standard', providers: ['google', 'meta'] } });
   const changes = [
@@ -59,13 +59,14 @@ describeDatabase('bulk campaign changes in a hosted project', () => {
       vi.spyOn(provider.prototype, 'applyWrite').mockImplementation(async (op: WriteOperation) => {
         const id = String(op.payload.campaign_id ?? op.payload.ad_set_id);
         writes.push([op.provider, op.tool, id]);
+        if (refusing && id === failing) trackWriteRequest()(['CAMPAIGN_REMOVED']);
         if (id === failing) throw new AdportError('PROVIDER_ERROR', 'Fixture refusal');
         return { applied: true, resourceIds: [id] };
       });
     }
   }, 60_000);
   beforeEach(async () => {
-    writes.length = 0; failing = '';
+    writes.length = 0; failing = ''; refusing = false;
     await db()`delete from public.audit_events where organization_id = ${project}`;
     await db()`update public.organization_settings set policy = policy - 'require_dashboard_approval' where organization_id = ${project}`;
   });
@@ -90,6 +91,16 @@ describeDatabase('bulk campaign changes in a hosted project', () => {
     expect(history.rows[0]!.steps!.map(step => [step.event, step.phase])).toEqual([['validated', null], ['note', 'apply_started'], ['note', 'apply_failed'], ['applied', null]]);
     expect((await listAuditEventPage(project, 'applied')).rows).toHaveLength(1);
     expect((await listAuditEventPage(project, 'unconfirmed')).rows).toMatchObject([{ provider: 'google', accountId: '1111111111' }]);
+  });
+
+  it('lists a change the platform refused as rejected instead of unconfirmed', async () => {
+    const runtime = await assistant(), preview = await runtime.registry.call(TOOL, { changes }, runtime.ctx) as Preview;
+    failing = '2'; refusing = true;
+    expect(await runtime.registry.call(TOOL, { changes, pending_operation_id: preview.pending_operation_id }, runtime.ctx))
+      .toMatchObject({ status: 'applied', result: { details: { counts: { applied: 2, refused: 1, failed: 0 } } } });
+    expect((await listAuditEventPage(project, 'unconfirmed')).rows).toHaveLength(0);
+    expect((await listAuditEventPage(project, 'rejected')).rows).toMatchObject([{ accountId: '1111111111', summary: expect.stringContaining('Campaign removed') }]);
+    expect((await listAuditEventPage(project, 'all')).rows).toMatchObject([{ event: 'applied', provider: 'multiple' }]);
   });
 
   it('refuses the whole set when one change targets an account that is not enabled', async () => {

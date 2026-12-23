@@ -170,7 +170,8 @@ warnings remain visible. Currency and integer-micro precision are preserved.
 | Explicit partial result | Partial state and per-result details; no replay button |
 | Approval used from chat or the dashboard, or replaced by a newer preview | One line; no active approval |
 | Expired, policy blocked, incomplete, or read-only capability | No active approval |
-| Provider/transport failure or timeout | Unconfirmed; check status before retrying |
+| Platform clearly refused the change, or it was never sent | Not applied, with the reason; no active approval |
+| Provider/transport failure or timeout | Read the approval state; Unconfirmed unless it shows the outcome |
 | Cancelled or result not delivered | Honest interrupted/missing-result state |
 
 Attempts are keyed to the pending token. A host echo cannot offer a second apply,

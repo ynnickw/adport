@@ -1,12 +1,12 @@
 import 'server-only';
-import type { ApprovalState } from '@adport/core';
+import type { ApprovalStatus } from '@adport/core';
 import { db } from '../db';
 import { PostgresPendingStore } from '../repository';
 import type { TenantPrincipal } from '../types';
 import { listMcpProjects } from './oauth-repository';
 
 /** Cards know a preview's ID, not its project. Look only in projects this connection may use. */
-export async function readApprovalState(principal: TenantPrincipal, pendingId: string): Promise<ApprovalState | undefined> {
+export async function readApprovalState(principal: TenantPrincipal, pendingId: string): Promise<ApprovalStatus | undefined> {
   const projectIds = principal.oauthProjectIds ?? (principal.oauthOrganizationGroupId
     ? (await listMcpProjects(principal)).map(project => project.id) : [principal.organizationId]);
   const [pending] = await db()<Array<{ organizationId: string }>>`

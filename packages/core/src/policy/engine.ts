@@ -2,11 +2,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { AdportError } from '../errors.js';
 import type { AdProvider, WriteGuard, WriteOperation, WritePreview, WriteResult } from '../provider.js';
 import { AuditLog, type AuditEntryStore } from './audit.js';
-import { PendingStore, type ApprovalState, type PendingOperationStore } from './pending.js';
+import { PendingStore, type ApprovalStatus, type PendingOperationStore } from './pending.js';
 import { requiresDashboardApproval, type Policy } from './policy.js';
 import { canonicalAccountId } from '../account-id.js';
 import { dailyBudgetChange } from './brief-rules.js';
 import { failureAuditDetails } from './failure.js';
+import { observeWrite, type WriteRefusal } from './write-outcome.js';
 import { reviewWrite } from '../tools/review.js';
 import { APPLY_WITHIN_MS, READ_WITHIN_MS, runChangeSet, type ChangeOutcome, type ChangeSet, type ChangeSetItem } from './change-set.js';
 
@@ -67,9 +68,12 @@ export function hashOperation(op: WriteOperation, policy?: Policy): string {
 /** Later checks need the exact amounts, not only the summary. A new campaign starts paused, so its budget adds nothing yet. */
 const budgetDetails = (op: WriteOperation, { budgetDeltas }: WritePreview) => budgetDeltas.length && op.kind !== 'create' ? { budgetDeltas } : {};
 
-function describeOutcome(item: ChangeSetItem, index: number, outcome: ChangeOutcome<WriteResult>) {
+const refused = ({ reason }: WriteRefusal) => `The platform refused this change${reason ? `: ${reason}` : ''}. Nothing was changed.`;
+const nextPreview = 'The approval was used. Correct the request, then ask for a new preview.';
+
+function describeOutcome(item: ChangeSetItem, index: number, outcome: ChangeOutcome<WriteResult>, status: ChangeOutcome<WriteResult>['status'] | 'refused') {
   return {
-    change: index + 1, provider: item.op.provider, account_id: item.op.accountId, target: item.target, status: outcome.status,
+    change: index + 1, provider: item.op.provider, account_id: item.op.accountId, target: item.target, status,
     ...(outcome.message ? { message: outcome.message } : {}),
   };
 }
@@ -94,11 +98,20 @@ export class PolicyEngine {
   }
 
   /** Where a preview stands, without what it changes. */
-  async approvalState(pendingId: string): Promise<ApprovalState | undefined> {
-    const state = await this.pending.state?.(pendingId);
-    if (state !== 'used' || !(this.audit instanceof AuditLog)) return state;
+  async approvalState(pendingId: string): Promise<ApprovalStatus | undefined> {
+    const status = await this.pending.state?.(pendingId);
+    if (status?.state !== 'used' || !(this.audit instanceof AuditLog)) return status;
     // Local approvals leave no row behind. The audit log says how they ended.
-    return (await this.audit.read()).some(entry => entry.event === 'applied' && entry.pendingId === pendingId) ? 'applied' : state;
+    for (const entry of (await this.audit.read()).reverse()) {
+      if (entry.pendingId !== pendingId) continue;
+      const details = (entry.details ?? {}) as { change?: number; phase?: string; outcome?: string; reason?: string };
+      if (details.change !== undefined) continue;
+      if (entry.event === 'applied') return { state: 'applied' };
+      if (details.phase === 'apply_failed' && (details.outcome === 'REFUSED' || details.outcome === 'NOT_STARTED')) {
+        return { state: 'used', outcome: details.outcome, ...(details.reason ? { reason: details.reason } : {}) };
+      }
+    }
+    return status;
   }
 
   async validate(provider: AdProvider, op: WriteOperation): Promise<ValidationOutcome> {
@@ -153,19 +166,23 @@ export class PolicyEngine {
     await this.start(provider.id, op, pendingId, expectedHash, [{ op, preview }]);
 
     const identity = { provider: provider.id, tool: op.tool, accountId: op.accountId, pendingId };
+    const write = observeWrite();
     let result: WriteResult, attempted = false;
     try {
       if (!(Date.parse(pending.expiresAt) > Date.now())) throw new AdportError('PENDING_EXPIRED', 'The approval expired before provider execution. The provider apply was not called.');
       attempted = true;
-      result = await provider.applyWrite(op, this.guard());
+      result = await write.run(() => provider.applyWrite(op, this.guard()));
     }
     catch (error) {
+      const refusal = write.refusal();
       let recorded = true;
-      try { await this.audit.append({ ...identity, event: 'note', summary: attempted ? 'Provider apply did not confirm completion. Changes may be partial or unknown; reconcile before a new preview. The approval cannot be replayed.' : 'Approval expired before provider execution. The provider apply was not called; the approval cannot be replayed.', details: { ...failureAuditDetails(provider.id, error), ...(!attempted ? { outcome: 'NOT_STARTED' } : {}) } }); }
+      try { await this.audit.append({ ...identity, event: refusal ? 'rejected' : 'note', summary: refusal ? `Not applied: ${preview.summary}. ${refused(refusal)}` : attempted ? 'Provider apply did not confirm completion. Changes may be partial or unknown; reconcile before a new preview. The approval cannot be replayed.' : 'Approval expired before provider execution. The provider apply was not called; the approval cannot be replayed.', details: { ...failureAuditDetails(provider.id, error, refusal), ...(!attempted ? { outcome: 'NOT_STARTED' } : {}) } }); }
       catch { recorded = false; }
       const original = error instanceof AdportError ? error : undefined;
       const details = original?.details && typeof original.details === 'object' && !Array.isArray(original.details) ? original.details as Record<string, unknown> : original?.details !== undefined ? { native_details: original.details } : {};
-      throw new AdportError(original?.code ?? 'PROVIDER_ERROR', `${original?.message ?? 'Provider apply outcome could not be confirmed.'} The approval was consumed. Reconcile provider state before requesting another preview; do not replay this apply.${recorded ? '' : ' The failure audit could not be recorded.'}`, { ...details, approval_consumed: true, apply_state: attempted ? 'UNCONFIRMED' : 'NOT_STARTED', failure_audit_recorded: recorded });
+      const consequence = refusal ? `${original ? 'Nothing was changed.' : refused(refusal)} ${nextPreview}`
+        : 'The approval was consumed. Reconcile provider state before requesting another preview; do not replay this apply.';
+      throw new AdportError(original?.code ?? 'PROVIDER_ERROR', `${original ? `${original.message} ` : refusal ? '' : 'Provider apply outcome could not be confirmed. '}${consequence}${recorded ? '' : ' The failure audit could not be recorded.'}`, { ...details, approval_consumed: true, apply_state: refusal ? 'REFUSED' : attempted ? 'UNCONFIRMED' : 'NOT_STARTED', ...(refusal?.reason ? { refusal_reason: refusal.reason } : {}), failure_audit_recorded: recorded });
     }
     try {
       await this.audit.append({ ...identity, event: 'applied', summary: preview.summary, details: { resourceIds: result.resourceIds, ...budgetDetails(op, preview), ...(result.warnings?.length ? { warnings: result.warnings } : {}) } });
@@ -188,6 +205,7 @@ export class PolicyEngine {
     await this.start(op.provider, op, pendingId, expectedHash, set.items.map((item, index) => ({ op: item.op, preview: previews[index]! })));
 
     const total = set.items.length;
+    const refusals = new Map<number, WriteRefusal>();
     let auditLost = false;
     const outcomes = await runChangeSet(set.items, {
       failuresInARow: 3, deadline,
@@ -196,10 +214,13 @@ export class PolicyEngine {
       run: async (item, index) => {
         const identity = { provider: item.op.provider, tool: item.op.tool, accountId: item.op.accountId, pendingId };
         const position = { change: index + 1, changes: total };
+        const write = observeWrite();
         let result: WriteResult;
-        try { result = await item.provider.applyWrite(item.op, this.guard()); }
+        try { result = await write.run(() => item.provider.applyWrite(item.op, this.guard())); }
         catch (error) {
-          try { await this.audit.append({ ...identity, event: 'note', summary: `Change ${index + 1} of ${total} was not confirmed: ${previews[index]!.summary}`, details: { ...failureAuditDetails(item.op.provider, error), ...position } }); }
+          const refusal = write.refusal();
+          if (refusal) refusals.set(index, refusal);
+          try { await this.audit.append({ ...identity, event: refusal ? 'rejected' : 'note', summary: refusal ? `Change ${index + 1} of ${total} was not applied: ${previews[index]!.summary}. ${refused(refusal)}` : `Change ${index + 1} of ${total} was not confirmed: ${previews[index]!.summary}`, details: { ...failureAuditDetails(item.op.provider, error, refusal), ...position } }); }
           catch { auditLost = true; }
           throw error;
         }
@@ -208,24 +229,30 @@ export class PolicyEngine {
         return result;
       },
     });
-    const counts = { applied: 0, failed: 0, not_attempted: 0 };
-    for (const outcome of outcomes) counts[outcome.status]++;
+    const statuses = outcomes.map((outcome, index) => refusals.has(index) ? 'refused' as const : outcome.status);
+    const counts = { applied: 0, failed: 0, refused: 0, not_attempted: 0 };
+    for (const status of statuses) counts[status]++;
     const resourceIds = [...new Set(outcomes.flatMap(outcome => outcome.resourceIds ?? []))];
     const warnings = [
       ...(counts.failed ? [`${counts.failed} of ${total} changes were not confirmed. Check their current state before trying again.`] : []),
+      ...(counts.refused ? [`The platform refused ${counts.refused} of ${total} changes. Those changed nothing.`] : []),
       ...(counts.not_attempted ? [`${counts.not_attempted} of ${total} changes were not started.`] : []),
       ...(auditLost ? ['Some results could not be recorded in the audit log.'] : []),
       ...new Set(outcomes.flatMap(outcome => outcome.warnings ?? [])),
     ];
-    const details = { counts, changes: outcomes.map((outcome, index) => describeOutcome(set.items[index]!, index, outcome)) };
+    const details = { counts, changes: outcomes.map((outcome, index) => describeOutcome(set.items[index]!, index, outcome, statuses[index]!)) };
     const identity = { provider: op.provider, tool: op.tool, accountId: op.accountId, pendingId };
     if (!counts.applied) {
       let recorded = true;
-      try { await this.audit.append({ ...identity, event: 'note', summary: `None of the ${total} changes were confirmed. Check their current state before a new preview.`, details: { phase: 'apply_failed', outcome: counts.failed ? 'UNCONFIRMED' : 'NOT_STARTED', counts } }); }
+      // One change with an unknown result leaves the whole set unknown.
+      const outcome = counts.failed ? 'UNCONFIRMED' : counts.refused ? 'REFUSED' : 'NOT_STARTED';
+      const reason = outcome === 'REFUSED' ? [...new Set([...refusals.values()].flatMap(refusal => refusal.reason ?? []))].slice(0, 3).join(', ') : '';
+      const summary = counts.failed ? `None of the ${total} changes were confirmed.` : `None of the ${total} changes were applied.`;
+      try { await this.audit.append({ ...identity, event: outcome === 'REFUSED' ? 'rejected' : 'note', summary: `${summary} ${counts.failed ? 'Check their current state before a new preview.' : `${reason ? `The platform refused them: ${reason}. ` : ''}Nothing was changed.`}`, details: { phase: 'apply_failed', outcome, ...(reason ? { reason } : {}), counts } }); }
       catch { recorded = false; }
       const first = outcomes.find(outcome => outcome.message);
-      throw new AdportError(first?.code ?? 'PROVIDER_ERROR', `None of the ${total} changes were confirmed. ${first?.message ?? ''} The approval was consumed. Check the current state before requesting another preview.`.replace(/\s+/g, ' '), {
-        ...details, approval_consumed: true, apply_state: counts.failed ? 'UNCONFIRMED' : 'NOT_STARTED', failure_audit_recorded: recorded,
+      throw new AdportError(first?.code ?? 'PROVIDER_ERROR', `${summary} ${first?.message ?? ''} ${counts.failed ? 'The approval was consumed. Check the current state before requesting another preview.' : `Nothing was changed. ${nextPreview}`}`.replace(/\s+/g, ' '), {
+        ...details, approval_consumed: true, apply_state: outcome, ...(reason ? { refusal_reason: reason } : {}), failure_audit_recorded: recorded,
       });
     }
     const result: WriteResult = { applied: true, resourceIds, details, ...(warnings.length ? { warnings } : {}) };

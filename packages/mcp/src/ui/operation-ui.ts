@@ -44,7 +44,7 @@ export const OPERATION_UI_SCRIPT = String.raw`
       }).join('')+'</dl>';
     }
     /** Every change one approval covers, never a sample: the list scrolls instead. */
-    const outcomeLabels={applied:'Applied',failed:'Not confirmed',not_attempted:'Skipped'};
+    const outcomeLabels={applied:'Applied',failed:'Not confirmed',refused:'Not applied',not_attempted:'Skipped'};
     function changeListHTML(items,result) {
       const outcomes=new Map(arr(result?.details?.changes).filter(object).map(item=>[item.change,item]));
       const several=key=>new Set(items.map(item=>item[key])).size>1, platforms=several('provider'), accounts=platforms || several('accountId');
@@ -139,6 +139,7 @@ export const OPERATION_UI_SCRIPT = String.raw`
       unavailable:'Approval unavailable',
       stale:'Preview changed',
       blocked:'Blocked',
+      not_applied:'Not applied',
       unconfirmed:'Unconfirmed',
     };
     const closedPreviews={
@@ -146,7 +147,14 @@ export const OPERATION_UI_SCRIPT = String.raw`
       used:{title:'Approval used',note:'Check the result in chat'},
       replaced:{title:'Replaced by a newer preview'},
       expired:{title:'Expired'},
+      not_applied:{title:'Not applied',tone:'failed'},
     };
+    async function readApproval(pending) {
+      const result=await readResource('ui://adport/approvals/'+encodeURIComponent(pending));
+      const status=JSON.parse(result?.contents?.[0]?.text);
+      return {...status,state:status.state==='used' && ['REFUSED','NOT_STARTED'].includes(status.outcome)?'not_applied':status.state};
+    }
+    const unchangedNote=status=>(status.outcome==='REFUSED'?'The platform refused this change'+(typeof status.reason==='string'?': '+status.reason:'')+'.':'The change was not sent.')+' Nothing was changed.';
     /**
      * The assistant can use this approval from chat, or show a newer preview,
      * while the card stays on screen. Ask the server, so an old card never
@@ -159,11 +167,10 @@ export const OPERATION_UI_SCRIPT = String.raw`
       const current=()=>watch===approvalWatch && state.result===source && Date.now()<expires && (!attempts.has(pending) || attempts.get(pending).closed==='used');
       for(let wait=3000;current();wait=Math.min(wait*1.5,30000)) {
         if(!document.hidden) try {
-          const result=await readResource('ui://adport/approvals/'+encodeURIComponent(pending));
-          const next=JSON.parse(result?.contents?.[0]?.text).state;
+          const status=await readApproval(pending),next=status.state;
           if(!current()) return;
           if(Object.hasOwn(closedPreviews,next) && attempts.get(pending)?.closed!==next) {
-            attempts.set(pending,{closed:next});render(source);return;
+            attempts.set(pending,{closed:next,...(next==='not_applied'?{note:unchangedNote(status)}:{})});render(source);return;
           }
         } catch {}
         await new Promise(resolve=>setTimeout(resolve,wait));
@@ -230,7 +237,7 @@ export const OPERATION_UI_SCRIPT = String.raw`
       }
       if (attempt?.closed) {
         const closed=closedPreviews[attempt.closed];
-        renderLine({title:closed.title,text:[title,target,closed.note].filter(Boolean).join(' · '),provider,tone:closed.tone,
+        renderLine({title:closed.title,text:[title,target,attempt.note || closed.note].filter(Boolean).join(' · '),provider,tone:closed.tone,
           details:'<div class="operation-details">'+(accountId?'<p>Account '+esc(accountId)+'</p>':'')+changeList+detailRows+'</div>'});
         if(attempt.closed==='used') watchApproval(pending,state.result,expires);
         return;
@@ -312,6 +319,7 @@ export const OPERATION_UI_SCRIPT = String.raw`
       }
       if (code==='PENDING_MISMATCH') return 'stale';
       if (['POLICY_VIOLATION','PLAN_LIMIT','NOT_CONNECTED','INVALID_INPUT'].includes(code)) return 'blocked';
+      if (['REFUSED','NOT_STARTED'].includes(data.details?.apply_state)) return 'not_applied';
       return 'unconfirmed';
     }
     function callHostTool(tool,args) {
@@ -337,6 +345,12 @@ export const OPERATION_UI_SCRIPT = String.raw`
         else if(['partial','partially_applied'].includes(outcome.status)) attempts.set(pending,{phase:'partial',data:value});
         else attempts.set(pending,{phase:'unconfirmed',message:'The change was not confirmed as applied. Check its status before retrying.'});
       } catch(error) {attempts.set(pending,{phase:'unconfirmed',message:error?.message || 'The change could not be confirmed. Check its status before retrying.'});}
+      // Some hosts replace a failed result with a general message. Adport still knows how the change ended.
+      if(attempts.get(pending).phase==='unconfirmed' && state.hostCapabilities?.serverResources) try {
+        const status=await readApproval(pending);
+        if(status.state==='not_applied') attempts.set(pending,{phase:'not_applied',message:unchangedNote(status)+' Ask for a new preview to try again.'});
+        else if(status.state==='applied') attempts.set(pending,{phase:'recorded',message:'Adport recorded this change as applied.'});
+      } catch {}
       // A late response belongs to its original review, never a newer preview.
       const attempt=attempts.get(pending),outcome=attempt.data?operationOf(attempt.data,{tool}):null;
       if(pendingOf(state.result)===pending) {
