@@ -17,7 +17,7 @@ import { PLANNING_UI } from './planning-ui.js';
 import { READ_PAGE_UI } from './read-page-ui.js';
 import { REPORT_CHART_SCRIPT, REPORT_CHART_STYLES } from './report-chart-ui.js';
 
-export const ADPORT_UI_VERSION = 50;
+export const ADPORT_UI_VERSION = 51;
 export const ADPORT_UI_URI = `ui://adport/insight-card-v${ADPORT_UI_VERSION}.html`;
 export const ADPORT_SUMMARY_UI_URI = `ui://adport/summary-card-v${ADPORT_UI_VERSION}.html`;
 export const ADPORT_UI_DOMAIN = 'https://app.adport.dev';
@@ -524,6 +524,14 @@ ${TREND_UI_SCRIPT}
         } else send({jsonrpc:'2.0',id:requestId,method:'tools/call',params:{name:tool,arguments:parameters}});
       }).then(result=>result==null?result:normalizeToolResult(result));
     }
+    async function readResource(uri,timeoutMs=10000) {
+      const requestId=id++;
+      return new Promise((resolve,reject)=>{
+        const timer=setTimeout(()=>{pendingRequests.delete(requestId);reject(new Error('The host did not answer.'));},timeoutMs);
+        pendingRequests.set(requestId,{resolve,reject,timer});
+        send({jsonrpc:'2.0',id:requestId,method:'resources/read',params:{uri}});
+      });
+    }
 ${MEDIA_UPLOAD_UI}
 ${MEDIA_LIBRARY_UI}
 ${CREATIVE_UI_SCRIPT}
@@ -547,7 +555,7 @@ ${PLANNING_UI}
       return {};
     }
     function render(result) {
-      cancelHold();clearTimeout(expiryTimer);trendResize?.disconnect();
+      cancelHold();clearTimeout(expiryTimer);approvalWatch++;trendResize?.disconnect();
       let data=resultData(result);
       if (!object(data)) data={value:data};
       const meta = data._adport || readPresentation(data);

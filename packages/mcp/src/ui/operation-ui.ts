@@ -8,7 +8,7 @@ export const OPERATION_UI_SCRIPT = String.raw`
       return callTool(tool,args,slowTools.get(tool));
     }
     const attempts = new Map(), pendingRequests = new Map();
-    let cancelHold = () => {}, expiryTimer;
+    let cancelHold = () => {}, expiryTimer, approvalWatch = 0;
     const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
     ${OPERATION_RECONCILIATION_UI}
     const human = value => String(value).replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[_.]/g,' ').replace(/^./,c=>c.toUpperCase());
@@ -118,8 +118,8 @@ export const OPERATION_UI_SCRIPT = String.raw`
         if(pendingOf(state.result)===pending) render(state.result);
       }
     }
-    function operationTicketHeading(title,subject,provider,name,isPreview) {
-      const label=isPreview?'Change preview':'Change result';
+    function operationTicketHeading(title,subject,provider,name,isPreview,outcome='Change result') {
+      const label=isPreview?'Change preview':outcome;
       const platform=provider?'<span class="operation-ticket-provider">'+logo(provider)+esc(name)+'</span>':'';
       return '<header class="operation-ticket-head"><span class="operation-ticket-label"><i aria-hidden="true"></i>'+label+'</span>'+platform+'</header>'
         +'<h2 class="operation-ticket-title">'+esc(title)+'</h2>'
@@ -141,6 +141,35 @@ export const OPERATION_UI_SCRIPT = String.raw`
       blocked:'Blocked',
       unconfirmed:'Unconfirmed',
     };
+    const closedPreviews={
+      applied:{title:'Approved',tone:'done'},
+      used:{title:'Approval used',note:'Check the result in chat'},
+      replaced:{title:'Replaced by a newer preview'},
+      expired:{title:'Expired'},
+    };
+    /**
+     * The assistant can use this approval from chat, or show a newer preview,
+     * while the card stays on screen. Ask the server, so an old card never
+     * offers a change that is already made or no longer meant.
+     */
+    async function watchApproval(pending,source,expires) {
+      if(!state.hostCapabilities?.serverResources) return;
+      const watch=++approvalWatch;
+      const current=()=>watch===approvalWatch && state.result===source && Date.now()<expires && (!attempts.has(pending) || attempts.get(pending).closed==='used');
+      let failures=0;
+      for(let wait=3000;current() && failures<3;wait=Math.min(wait*1.5,30000)) {
+        if(!document.hidden) try {
+          const result=await readResource('adport://approvals/'+encodeURIComponent(pending));
+          const next=JSON.parse(result?.contents?.[0]?.text).state;
+          failures=0;
+          if(!current()) return;
+          if(Object.hasOwn(closedPreviews,next) && attempts.get(pending)?.closed!==next) {
+            attempts.set(pending,{closed:next});render(source);return;
+          }
+        } catch {failures++;}
+        await new Promise(resolve=>setTimeout(resolve,wait));
+      }
+    }
     function renderOperation(raw,meta) {
       clearTimeout(expiryTimer);
       let data=operationOf(raw,meta), pending=data.pending_operation_id;
@@ -200,7 +229,14 @@ export const OPERATION_UI_SCRIPT = String.raw`
         return renderLine({title:'Applied',text:[title,target,change].filter(Boolean).join(' · '),provider,tone:'done',
           details:'<div class="operation-details">'+(accountId?'<p>Account '+esc(accountId)+'</p>':'')+changeList+detailRows+'</div>'});
       }
-      const body=operationTicketHeading(title,subject,provider,name,isPreview)
+      if (attempt?.closed) {
+        const closed=closedPreviews[attempt.closed];
+        renderLine({title:closed.title,text:[title,target,closed.note].filter(Boolean).join(' · '),provider,tone:closed.tone,
+          details:'<div class="operation-details">'+(accountId?'<p>Account '+esc(accountId)+'</p>':'')+changeList+detailRows+'</div>'});
+        if(attempt.closed==='used') watchApproval(pending,state.result,expires);
+        return;
+      }
+      const body=operationTicketHeading(title,subject,provider,name,isPreview,applied && !accepted?'Change applied':undefined)
         +'<div class="operation-ticket-body">'+visibleFields+extraFields+changeList+checked+notices+(items.length?'':receiptMarkup(data,false))+feedback+linkFeedback+recovery+'</div>'
         +'<footer class="operation-footer">'+expiresLabel+'<div class="operation-ticket-controls">'
         +'<button type="button" class="operation-details-toggle" aria-expanded="false" aria-controls="operation-details">Technical details${phosphor('caret-down')}</button>'
@@ -224,6 +260,7 @@ export const OPERATION_UI_SCRIPT = String.raw`
         if(canApprove) app.querySelectorAll('[data-approve]').forEach(button=>{cancelHold=bindHold(button,()=>{if(state.result===source) approve(meta.tool,approval.arguments,pending,expires);});});
         const updateExpiry=()=>{if(state.result===source && !attempts.has(pending)) {if(Date.now()>=expires) render(state.result);else expiryTimer=setTimeout(updateExpiry,Math.min(expires-Date.now()+5,2147483647));}};
         expiryTimer=setTimeout(updateExpiry,Math.min(expires-Date.now()+5,2147483647));
+        watchApproval(pending,source,expires);
       }
     }
     function openApprovalLink(event,link,url) {

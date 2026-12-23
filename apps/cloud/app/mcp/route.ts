@@ -12,6 +12,7 @@ import { routeMcpProjects } from '@/lib/mcp/projects';
 import { principalToolSelection } from '@/lib/assistants/tool-catalog';
 import { narrowToolSelectionFromUrl } from '@/lib/mcp/tool-url-filter';
 import { diagnoseMcpRejection, recordMcpUiResponse } from '@/lib/mcp/transport-diagnostics';
+import { readApprovalState } from '@/lib/mcp/approval-state';
 import { inspectMcpRequest, type McpDiscoveryMethod } from '@/lib/mcp/ui-request';
 import { mcpPostOnlyResponse, serveMcpHttp } from '@/lib/mcp/http';
 
@@ -43,6 +44,7 @@ async function handle(request: Request): Promise<Response> {
       uiDomain: mcpUiDomain(oauthClient?.redirectUris ?? []),
       uiResourceDomains: [...ADPORT_UI_RESOURCE_DOMAINS, new URL(env().NEXT_PUBLIC_SUPABASE_URL).origin],
       uiConnectDomains: [new URL(env().NEXT_PUBLIC_SUPABASE_URL).origin],
+      approvalState: (id: string) => readApprovalState(principal, id),
       icons: [{
         src: `${oauthIssuerUrl()}/icon.svg?brand=orange-dot-v2`,
         mimeType: 'image/svg+xml',

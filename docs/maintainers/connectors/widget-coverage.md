@@ -29,6 +29,14 @@ away. These always keep the full card: warnings, policy adjustments, individual
 outcomes, partial results, pending processing, unconfirmed writes, and a change
 applied from its own review card.
 
+A preview card watches its approval through the `adport://approvals/{id}` resource,
+first at once, then with pauses growing from 3 to 30 seconds until it expires. It shrinks
+to one line when the assistant applied the change from chat, someone approved it in the
+dashboard, or a newer preview replaced it. This is a resource and not a tool, so hosts
+answer without a confirmation, the model does not see it, and the published tool
+catalogs do not change. Hosts without `serverResources` keep the button until expiry;
+the server still rejects a second use.
+
 ## Tool coverage
 
 The 2026-11-04 connected catalog is captured in
@@ -158,6 +166,7 @@ warnings remain visible. Currency and integer-micro precision are preserved.
 | Applied with warnings | Warnings visible and included in the host receipt |
 | Accepted for processing | Processing pending; never labelled processed |
 | Explicit partial result | Partial state and per-result details; no replay button |
+| Approval used from chat or the dashboard, or replaced by a newer preview | One line; no active approval |
 | Expired, policy blocked, incomplete, or read-only capability | No active approval |
 | Provider/transport failure or timeout | Unconfirmed; check status before retrying |
 | Cancelled or result not delivered | Honest interrupted/missing-result state |
@@ -166,8 +175,8 @@ Attempts are keyed to the pending token. A host echo cannot offer a second apply
 and a late response cannot replace a newer preview. Host facts include resource
 receipts and project/account scope, but never a reusable pending token.
 
-The current resources are `ui://adport/insight-card-v50.html` and
-`ui://adport/summary-card-v50.html`. Previously published URIs remain available
+The current resources are `ui://adport/insight-card-v51.html` and
+`ui://adport/summary-card-v51.html`. Previously published URIs remain available
 for cached conversations. Existing creative resource domains keep their configured CSP; provider logos
 and scripts are embedded.
 

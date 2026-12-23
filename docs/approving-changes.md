@@ -11,7 +11,18 @@ This is the same in ChatGPT, Claude, the command line and the API.
 3. **You review it.** Check the account, the campaign and the currency.
 4. **You approve.** The assistant repeats the request with the approval ID from the preview. Adport checks the limits again, applies the change once and records it.
 
-If anything in the request differs from the preview, Adport rejects it and you need a new preview.
+If anything in the request differs from the preview, Adport rejects it and you need a new preview. The same happens if the current value was changed in the meantime.
+
+### Two ways to approve
+
+ChatGPT, Claude and other apps that support cards show the preview as a card. You can then approve in either place:
+
+- **On the card:** hold **Hold to apply** for a second.
+- **In the chat:** tell the assistant to go ahead. It applies the change itself.
+
+Both use the same approval, and it works only once. In apps that let cards read from Adport, the card shrinks to one line as soon as it is no longer needed. **Approved** means the change was made from the chat or the dashboard. **Replaced by a newer preview** means the assistant prepared the same change again with other values.
+
+If you already asked for a change without a review, the assistant may apply it right after the preview.
 
 > [!IMPORTANT]
 > Adport requires the second request, but it cannot see who asked for it. Tell your assistant to wait for your approval, and keep your client's own tool confirmations switched on.

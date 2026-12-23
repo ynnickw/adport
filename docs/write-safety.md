@@ -16,6 +16,7 @@ The command line, the local MCP server, the hosted MCP server and the REST API s
 - The platform or an argument differs from the preview.
 - The account has been protected in the meantime.
 - The change breaks the policy, or the policy changed after the preview.
+- A previous value shown in the preview is no longer the current one.
 
 Two calls at the same time with the same approval lead to one attempt at most.
 
@@ -109,7 +110,7 @@ Local approvals are files in `pending/` in the Adport folder. Cloud approvals ar
 
 ### Custom approval stores
 
-A custom store must implement `consume(id, expectedHash)` as one atomic step that checks and uses up the matching, unexpired approval. Reading and then deleting is not enough when several callers run at once.
+A custom store can implement `state(id)`, so that cards notice when an approval is closed. It must implement `consume(id, expectedHash)` as one atomic step that checks and uses up the matching, unexpired approval. Reading and then deleting is not enough when several callers run at once.
 
 The file store renames the pending file. Postgres locks and consumes the row in a short transaction. The platform is called after that transaction has been committed.
 
@@ -119,7 +120,11 @@ A provider can add `fieldChanges` when it has read the previous values. They hol
 
 ### Approve button in ChatGPT and Claude
 
-Where the client supports MCP Apps, the preview can show **Approve and apply**. The button appears only when an operation can be approved. It calls the same tool with the original arguments and ID, so it has no extra rights.
+Where the client supports MCP Apps, the preview can show **Hold to apply**. The button appears only when an operation can be approved. It calls the same tool with the original arguments and ID, so it has no extra rights.
+
+The assistant can use the same approval from the chat. While a preview is on screen and the client supports `resources/read` for apps, the card reads `adport://approvals/{id}` and removes the button once the approval is `applied`, `used`, `replaced` or `expired`. The resource returns only this state, to connections that can use the project.
+
+`replaced` means a newer preview of the same tool sets the same fields of the same object. It affects the card only: the older ID stays valid until it expires, unless a previous value has changed.
 
 If the client cannot confirm the result, check the status before you try again. The client may also show its own confirmation, which Adport cannot turn off.
 

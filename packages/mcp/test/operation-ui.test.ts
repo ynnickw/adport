@@ -212,6 +212,54 @@ describe('minimal guarded operation review', () => {
     ui.message({ jsonrpc: '2.0', id: call.id, result: { structuredContent: { status: 'applied', applied: true } } }); await settle();
     expect(visible(ui.app.innerHTML)).toContain('Hold to apply'); expect(visible(ui.app.innerHTML)).not.toContain('>Applied<');
   });
+  describe('while the card stays on screen', () => {
+    const connect = (hostCapabilities: Record<string, unknown> = { serverResources: {} }) => {
+      const ui = widget(); ui.message({ jsonrpc: '2.0', id: 1, result: { hostCapabilities, hostContext: {} } }); return ui;
+    };
+    const reads = (ui: ReturnType<typeof widget>) => ui.sent.filter((value: any) => value.method === 'resources/read') as Array<{ id: number; params: { uri: string } }>;
+    const answer = async (ui: ReturnType<typeof widget>, state: string) => {
+      ui.message({ jsonrpc: '2.0', id: reads(ui).at(-1)!.id, result: { contents: [{ text: JSON.stringify({ state }) }] } }); await settle();
+    };
+
+    it.each([
+      ['applied', '<b>Approved</b>', 'Brand search'],
+      ['replaced', '<b>Replaced by a newer preview</b>', 'Brand search'],
+      ['used', '<b>Approval used</b>', 'Check the result in chat'],
+    ])('withdraws the button once the approval is %s', async (state, title, text) => {
+      const ui = connect(); send(ui, preview());
+      expect(reads(ui).map(read => read.params.uri)).toEqual(['adport://approvals/pending']);
+      await answer(ui, 'open'); expect(ui.app.innerHTML).toContain('Hold to apply');
+      ui.elapse(3000); await settle(); expect(reads(ui)).toHaveLength(2);
+      await answer(ui, state);
+      expect(ui.app.innerHTML).toContain(title); expect(ui.app.innerHTML).toContain(text);
+      expect(ui.app.innerHTML).not.toMatch(/data-approve|Hold to apply/);
+      expect(ui.app.innerHTML).toContain('$30.00');
+      send(ui, preview()); expect(ui.app.innerHTML).not.toContain('data-approve');
+      expect(calls(ui)).toHaveLength(0);
+    });
+    it('follows a used approval until its result is recorded, then stops asking', async () => {
+      const ui = connect(); send(ui, preview()); await answer(ui, 'used');
+      await answer(ui, 'applied'); expect(ui.app.innerHTML).toContain('<b>Approved</b>');
+      const asked = reads(ui).length; ui.elapse(60_000); await settle(); expect(reads(ui)).toHaveLength(asked);
+    });
+    it('withdraws the dashboard link after someone approved it there', async () => {
+      const ui = connect(); send(ui, { ...preview(), dashboard_approval_url: 'https://app.adport.dev/approvals/pending' });
+      expect(ui.app.innerHTML).toContain('data-dashboard-approval'); await answer(ui, 'applied');
+      expect(ui.app.innerHTML).not.toContain('data-dashboard-approval');
+    });
+    it('keeps the button when the server cannot answer, and gives up after three failures', async () => {
+      const ui = connect(); send(ui, preview());
+      for (let i = 0; i < 6; i++) { ui.elapse(30_000); await settle(); ui.elapse(30_000); await settle(); }
+      expect(reads(ui)).toHaveLength(3); expect(ui.app.innerHTML).toContain('Hold to apply');
+    });
+    it('never overwrites an apply that started from this card', async () => {
+      const ui = connect(); send(ui, preview()); ui.approvals[0]!.click(); await answer(ui, 'used');
+      expect(ui.app.innerHTML).toContain('Applying…');
+    });
+    it('does not ask hosts that cannot read resources', () => {
+      const ui = connect({}); send(ui, preview()); expect(reads(ui)).toHaveLength(0); expect(ui.app.innerHTML).toContain('Hold to apply');
+    });
+  });
   it('honors an error inside a forwarded tool reply even when the payload claims success', async () => {
     const ui = widget(); send(ui, preview()); ui.approvals[0]!.click();
     const failure = { isError: true, structuredContent: { status: 'applied', applied: true, message: 'Provider could not confirm.' } };

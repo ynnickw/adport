@@ -8,6 +8,7 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { db, closeDbForTests } from '@/lib/db';
 import { PostgresPendingStore, PostgresAuditStore, getOrganizationPolicy, resolveMembership, listPendingOperations } from '@/lib/repository';
+import { readApprovalState } from '@/lib/mcp/approval-state';
 import { updateOrganizationSettings } from '@/lib/organizations/tenant-admin';
 
 const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
@@ -48,6 +49,23 @@ describeDatabase('atomic project approval consumption', () => {
     expect(await store().consume(expired.id, expired.opHash)).toBe(false);
     await store().sweep();
     expect(await store().unavailableReason(expired.id, expired.opHash)).toBe('expired');
+  });
+
+  it('reports where a preview stands, only to connections that may use its project', async () => {
+    const at = (seconds: number, payload: Record<string, unknown> = {}) => ({ ...pending(), op: { ...op, payload: { ...op.payload, ...payload } }, createdAt: new Date(Date.now() - seconds * 1000).toISOString() });
+    const first = at(30), elsewhere = at(20, { campaign_id: 'c2' }), second = at(10, { daily_budget_micros: 11_000_000 });
+    for (const value of [first, elsewhere]) await store().put(value);
+    expect(await store().state(first.id)).toBe('open');
+    await store().put(second);
+    expect([await store().state(first.id), await store().state(elsewhere.id), await store().state(second.id)]).toEqual(['replaced', 'open', 'open']);
+    expect(await store(1).state(first.id)).toBeUndefined();
+    expect(await readApprovalState(principal(1), second.id)).toBeUndefined();
+    expect(await readApprovalState({ ...principal(1), oauthProjectIds: [projects[1]!, projects[0]!] }, second.id)).toBe('open');
+    expect(await store().consume(second.id, second.opHash)).toBe(true);
+    expect([await store().state(second.id), await store().state(first.id)]).toEqual(['used', 'replaced']);
+    await new PostgresAuditStore(principal()).append({ event: 'applied', provider: 'mock', tool: op.tool, accountId: op.accountId, pendingId: second.id, summary: 'Synthetic result' });
+    expect(await store().state(second.id)).toBe('applied');
+    for (const value of [first, elsewhere]) await store().delete(value.id);
   });
 
   it('seals stored payloads, keeps dashboard summaries free of arguments, and reads legacy rows', async () => {
