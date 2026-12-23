@@ -34,6 +34,7 @@
   {"name":"apple_search_geo","view":"data","guarded":false},
   {"name":"apple_search_suggestions","view":"data","guarded":false},
   {"name":"apple_search_term_popularity","view":"data","guarded":false},
+  {"name":"apple_set_ad_group_schedule","view":"operation","guarded":true},
   {"name":"apple_set_ad_group_status","view":"operation","guarded":true},
   {"name":"apple_set_ad_status","view":"operation","guarded":true},
   {"name":"apple_set_bid","view":"operation","guarded":true},

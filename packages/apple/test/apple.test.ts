@@ -98,13 +98,79 @@ describe('Apple campaign setup capabilities', () => {
     const provider = new AppleAdsProvider(new AppleAdsClient(CREDS, impl));
     await expect(provider.applyWrite({ tool: 'apple_create_keywords', provider: 'apple', accountId: '1', kind: 'create', payload: { ad_group_id: '2', keywords: [{ text: 'test', match_type: 'EXACT' }] } }, guard)).rejects.toThrow('failed items');
   });
-  it('edits only campaign dates and validates against the existing start', async () => {
-    const { impl, calls } = fakeFetch([tokenRoute, { match: (url) => url.endsWith('/campaigns/2'), reply: { result: { id: 2, name: 'test', startTime: '2026-10-01T00:00:00.000', status: 'PAUSED' } } }]);
-    const provider = new AppleAdsProvider(new AppleAdsClient(CREDS, impl));
-    const op = { tool: 'apple_set_campaign_schedule', provider: 'apple', accountId: '1', kind: 'update' as const, payload: { campaign_id: '2', end_time: '2026-11-01T00:00:00.000Z' } };
-    await provider.applyWrite(op, guard);
-    expect(JSON.parse(String(calls.at(-1)!.init.body))).toEqual({ endTime: '2026-11-01T00:00:00.000' });
-    await expect(provider.previewWrite({ ...op, payload: { ...op.payload, end_time: '2026-09-01T00:00:00.000Z' } }, guard)).rejects.toThrow('after its start');
+  // CampaignUpdate and AdGroupUpdate: startTime/endTime mutable, endTime nullable (docs and Node SDK 0ad7f1e8, 2026-12-23).
+  // An ad group without endTime inherits the campaign end date.
+  describe('schedules', () => {
+    const campaign = { id: 2, adAccountId: 1, name: 'Couples', status: 'PAUSED', startTime: '2026-10-01T00:00:00.000', endTime: '2026-10-10T00:00:00.000' };
+    const group = { id: 5, adAccountId: 1, campaignId: 2, name: 'Exact', status: 'PAUSED', startTime: '2026-10-01T00:00:00.000', endTime: '2026-10-10T00:00:00.000' };
+    const setup = (changes: { campaign?: object; group?: object } = {}) => {
+      const { impl, calls } = fakeFetch([tokenRoute,
+        { match: url => url.endsWith('/campaigns/2'), reply: { result: { ...campaign, ...changes.campaign } } },
+        { match: url => url.endsWith('/adgroups/query'), reply: { result: [{ ...group, ...changes.group }, { id: 6, name: 'Follows campaign', endTime: null }, { id: 7, name: 'Removed', endTime: '2026-10-02T00:00:00.000', deleted: true }] } },
+        { match: url => url.endsWith('/adgroups/5'), reply: { result: { ...group, ...changes.group } } },
+      ]);
+      const provider = new AppleAdsProvider(new AppleAdsClient(CREDS, impl));
+      const op = (tool: string, payload: Record<string, unknown>) => ({ tool, provider: 'apple', accountId: '1', kind: 'update' as const, payload });
+      return { provider, op, puts: () => calls.filter(c => c.init.method === 'PUT').map(c => ({ path: c.url.split('/v1/')[1], body: JSON.parse(String(c.init.body)) })), calls };
+    };
+
+    it('edits only campaign dates and validates against the existing start', async () => {
+      const { provider, op, puts, calls } = setup();
+      const write = op('apple_set_campaign_schedule', { campaign_id: '2', end_time: '2026-11-01T00:00:00.000Z' });
+      const preview = await provider.previewWrite(write, guard);
+      expect(preview.changes[0]).toBe('~ campaign 2 endTime 2026-10-10T00:00:00.000 → 2026-11-01T00:00:00.000');
+      expect(puts()).toEqual([]);
+      expect(JSON.parse(String(calls.find(c => c.url.endsWith('/adgroups/query'))!.init.body)).filters).toEqual([{ field: 'campaignId', operator: 'EQUALS', value: ['2'] }]);
+      await provider.applyWrite(write, guard);
+      expect(puts()).toEqual([{ path: 'campaigns/2', body: { endTime: '2026-11-01T00:00:00.000' } }]);
+      await expect(provider.previewWrite(op('apple_set_campaign_schedule', { campaign_id: '2', end_time: '2026-09-01T00:00:00.000Z' }), guard)).rejects.toThrow('after its start');
+    });
+    it('names ad groups that would keep an extended campaign stopped', async () => {
+      const extend = { campaign_id: '2', end_time: '2026-11-01T00:00:00.000' };
+      const { provider, op } = setup();
+      const notices = (await provider.previewWrite(op('apple_set_campaign_schedule', extend), guard)).changes.filter(change => change.startsWith('!'));
+      expect(notices).toEqual([expect.stringMatching(/^! 1 ad group\(s\) .*"Exact" \(5, ends 2026-10-10T00:00:00\.000\)\. .*apple_set_ad_group_schedule/)]);
+      const aligned = setup({ group: { endTime: '2026-11-01T00:00:00.000' } });
+      expect((await aligned.provider.previewWrite(op('apple_set_campaign_schedule', extend), guard)).changes).toHaveLength(1);
+    });
+    it('edits only ad-group dates and warns when the campaign ends first', async () => {
+      const { provider, op, puts } = setup();
+      const write = op('apple_set_ad_group_schedule', { ad_group_id: '5', end_time: '2026-11-01T00:00:00.000Z' });
+      expect((await provider.previewWrite(write, guard)).changes).toEqual([
+        '~ ad group 5 endTime 2026-10-10T00:00:00.000 → 2026-11-01T00:00:00.000',
+        expect.stringMatching(/^! Campaign "Couples" \(2\) ends 2026-10-10T00:00:00\.000.*apple_set_campaign_schedule/),
+      ]);
+      expect(puts()).toEqual([]);
+      expect(await provider.applyWrite(write, guard)).toEqual({ applied: true, resourceIds: ['5'] });
+      expect(puts()).toEqual([{ path: 'adgroups/5', body: { endTime: '2026-11-01T00:00:00.000' } }]);
+      await expect(provider.previewWrite(op('apple_set_ad_group_schedule', { ad_group_id: '5', start_time: '2026-10-11T00:00:00.000' }), guard)).rejects.toThrow('ad group end must be after its start');
+    });
+    it('clears an ad-group end date with null so it follows the campaign', async () => {
+      const { provider, op, puts } = setup({ campaign: { endTime: null } });
+      const write = op('apple_set_ad_group_schedule', { ad_group_id: '5', end_time: null });
+      expect((await provider.previewWrite(write, guard)).changes).toEqual(['~ ad group 5 endTime 2026-10-10T00:00:00.000 → (campaign end date)']);
+      await provider.applyWrite(write, guard);
+      expect(puts()).toEqual([{ path: 'adgroups/5', body: { endTime: null } }]);
+    });
+    it('warns only when an ended, enabled entity would resume delivery', async () => {
+      const ended = setup({ group: { status: 'ENABLED', endTime: '2020-01-02T00:00:00.000', startTime: '2020-01-01T00:00:00.000' }, campaign: { endTime: null } });
+      const restart = expect.stringContaining('restart delivery and spend immediately');
+      const preview = (payload: object) => ended.provider.previewWrite(ended.op('apple_set_ad_group_schedule', { ad_group_id: '5', ...payload }), guard);
+      expect((await preview({ end_time: '2999-01-01T00:00:00.000' })).changes).toContainEqual(restart);
+      expect((await preview({ start_time: '2998-01-01T00:00:00.000', end_time: '2999-01-01T00:00:00.000' })).changes).not.toContainEqual(restart);
+      const paused = setup({ group: { endTime: '2020-01-02T00:00:00.000', startTime: '2020-01-01T00:00:00.000' }, campaign: { endTime: null } });
+      expect((await paused.provider.previewWrite(ended.op('apple_set_ad_group_schedule', { ad_group_id: '5', end_time: '2999-01-01T00:00:00.000' }), guard)).changes).not.toContainEqual(restart);
+    });
+    it.each(['apple_set_campaign_schedule', 'apple_set_ad_group_schedule'])('%s refuses another account and empty changes', async (tool) => {
+      const { provider, op, puts } = setup({ campaign: { adAccountId: 9 }, group: { adAccountId: 9 } });
+      const target = tool === 'apple_set_campaign_schedule' ? { campaign_id: '2' } : { ad_group_id: '5' };
+      await expect(provider.applyWrite(op(tool, { ...target, end_time: '2026-11-01T00:00:00.000' }), guard)).rejects.toThrow('selected ad account');
+      expect(puts()).toEqual([]);
+      const input = appleTools(provider).find(t => t.name === tool)!.input;
+      expect(input.safeParse({ account_id: '1', ...target }).success).toBe(false);
+      expect(input.safeParse({ account_id: '1', ...target, end_time: null }).success).toBe(true);
+      expect(input.safeParse({ account_id: '1', ...target, start_time: null }).success).toBe(false);
+    });
   });
   it('creates a product page creative and links it to a paused ad', async () => {
     const { impl, calls } = fakeFetch([tokenRoute, { match: () => true, reply: { result: { id: 3 } } }]);
@@ -321,6 +387,21 @@ describe('AppleAdsProvider', () => {
       bidStrategyType: 'MANUAL_CPT',
       bidStrategyGoal: 'TAP',
     });
+    expect(body).not.toHaveProperty('startTime');
+    expect(body).not.toHaveProperty('endTime');
+  });
+
+  it('creates campaigns with a future UTC start and an end date', async () => {
+    const { impl, calls } = fakeFetch([tokenRoute, { match: (url) => url.endsWith('/v1/campaigns'), reply: { result: { id: 1 } } }]);
+    const provider = new AppleAdsProvider(new AppleAdsClient(CREDS, impl));
+    const op = {
+      tool: 'apple_create_campaign', provider: 'apple', accountId: '1', kind: 'create' as const,
+      payload: { name: 'Holiday', adam_id: 1, countries_or_regions: ['US'], daily_budget: 3.5, currency: 'EUR', start_time: '2026-12-26T00:00:00.000Z', end_time: '2027-01-04T23:59:59.000' },
+    };
+    expect((await provider.previewWrite(op, { forcePausedCreation: true })).changes[0]).toContain('start=2026-12-26T00:00:00.000 end=2027-01-04T23:59:59.000');
+    await provider.applyWrite(op, { forcePausedCreation: true });
+    expect(JSON.parse(String(calls.at(-1)!.init.body))).toMatchObject({ startTime: '2026-12-26T00:00:00.000', endTime: '2027-01-04T23:59:59.000', status: 'PAUSED' });
+    await expect(provider.previewWrite({ ...op, payload: { ...op.payload, end_time: '2026-12-25T00:00:00.000' } }, { forcePausedCreation: true })).rejects.toThrow('after its start');
   });
 
   it('updates budgets via a partial v1 PUT and reports the delta', async () => {

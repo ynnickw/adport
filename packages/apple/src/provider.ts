@@ -45,6 +45,17 @@ interface AppleCampaign {
   endTime?: string;
 }
 
+interface AppleScheduled {
+  id?: number | string;
+  name?: string;
+  status?: string | null;
+  adAccountId?: number | string | null;
+  campaignId?: number | null;
+  startTime?: string | null;
+  endTime?: string | null;
+  deleted?: boolean | null;
+}
+
 interface SpendRow {
   impressions?: number;
   taps?: number;
@@ -90,6 +101,13 @@ const APPLE_READ_POST_ROOTS = /^(?:(?:adgroups|ads|assets|business-brands|busine
 const APPLE_CREATE_PATHS = /^(?:ad-accounts|adgroups|ads|campaigns|creatives|keywords|keywords\/bulk-create|location-groups|negative-keywords|negative-keywords\/bulk-create|shared-budgets)$/;
 const APPLE_UPDATE_PATHS = /^(?:ad-accounts|adgroups|ads|campaigns|creatives|keywords|location-groups|negative-keywords|shared-budgets)\/[^/?]+$|^(?:keywords|negative-keywords)\/bulk-update$/;
 const APPLE_DELETE_PATHS = /^(?:adgroups|ads|assets|campaigns|creatives|keywords|location-groups|negative-keywords|shared-budgets)\/[^/?]+$/;
+
+/** Apple reads and writes UTC date-times without an offset. */
+const appleTime = (value: string) => value.replace(/Z$/, '');
+const utcMs = (value: string) => Date.parse(value.endsWith('Z') ? value : `${value}Z`);
+function assertEndAfterStart(entity: string, start?: string | null, end?: string | null): void {
+  if (start && end && utcMs(end) <= utcMs(start)) throw new AdportError('INVALID_INPUT', `apple: ${entity} end must be after its start`);
+}
 
 export class AppleAdsProvider implements AdProvider {
   readonly id = 'apple';
@@ -331,20 +349,10 @@ export class AppleAdsProvider implements AdProvider {
           } })),
         } }, guard);
       }
-      case 'apple_set_campaign_schedule': {
-        const p = op.payload as { campaign_id: string; start_time?: string; end_time?: string };
-        const current = await this.getCampaign(op.accountId, p.campaign_id);
-        const start = p.start_time ?? current.startTime;
-        const end = p.end_time ?? current.endTime;
-        const utc = (value: string) => value.endsWith('Z') ? value : `${value}Z`;
-        if (start && end && Date.parse(utc(end)) <= Date.parse(utc(start))) {
-          throw new AdportError('INVALID_INPUT', 'apple: campaign end must be after its start');
-        }
-        const body = { ...(p.start_time ? { startTime: p.start_time.replace(/Z$/, '') } : {}), ...(p.end_time ? { endTime: p.end_time.replace(/Z$/, '') } : {}) };
-        const plan = await this.planApiUpdate(op.accountId, { path: `campaigns/${p.campaign_id}`, body });
-        plan.changes = Object.entries(body).map(([key, value]) => `~ campaign ${p.campaign_id} ${key} ${current[key as 'startTime' | 'endTime'] ?? '(unset)'} → ${value}`);
-        return plan;
-      }
+      case 'apple_set_campaign_schedule':
+        return this.planSetSchedule(op.accountId, 'campaign', String(op.payload.campaign_id), payload);
+      case 'apple_set_ad_group_schedule':
+        return this.planSetSchedule(op.accountId, 'ad group', String(op.payload.ad_group_id), payload);
       case 'apple_create_creative': {
         const p = op.payload as { name: string; adam_id: string; product_page_id?: string };
         return this.planApiCreate(op.accountId, { path: 'creatives', body: {
@@ -397,9 +405,12 @@ export class AppleAdsProvider implements AdProvider {
       daily_budget: number;
       currency: string;
       status?: string;
+      start_time?: string;
+      end_time?: string;
     },
     guard: WriteGuard,
   ): Promise<WritePlan> {
+    assertEndAfterStart('campaign', payload.start_time, payload.end_time);
     const coercions: string[] = [];
     let status = payload.status ?? 'ENABLED';
     if (guard.forcePausedCreation && status === 'ENABLED') {
@@ -420,11 +431,13 @@ export class AppleAdsProvider implements AdProvider {
         supplyPlacement: { include: [payload.placement ?? 'APPSTORE_SEARCH_RESULTS'] },
       },
       status,
+      ...(payload.start_time ? { startTime: appleTime(payload.start_time) } : {}),
+      ...(payload.end_time ? { endTime: appleTime(payload.end_time) } : {}),
     };
     return {
       summary: `Create Apple Ads campaign "${payload.name}" (${status}), daily budget ${payload.daily_budget} ${payload.currency}`,
       changes: [
-        `+ campaign "${payload.name}" app=${payload.adam_id} regions=[${payload.countries_or_regions.join(', ')}] status=${status}`,
+        `+ campaign "${payload.name}" app=${payload.adam_id} regions=[${payload.countries_or_regions.join(', ')}] status=${status}${body.startTime ? ` start=${body.startTime}` : ''}${body.endTime ? ` end=${body.endTime}` : ''}`,
       ],
       coercions,
       budgetDeltas: [
@@ -455,6 +468,64 @@ export class AppleAdsProvider implements AdProvider {
         return [payload.campaign_id];
       },
     };
+  }
+
+  private async planSetSchedule(
+    adAccountId: string,
+    entity: 'campaign' | 'ad group',
+    id: string,
+    payload: { start_time?: string; end_time?: string | null },
+  ): Promise<WritePlan> {
+    const path = `${entity === 'campaign' ? 'campaigns' : 'adgroups'}/${id}`;
+    const { result: current } = await this.client.request<AppleScheduled | undefined>('GET', path, { adAccountId });
+    if (!current || current.deleted || String(current.id) !== id || (current.adAccountId != null && String(current.adAccountId) !== adAccountId)) {
+      throw new AdportError('INVALID_INPUT', `apple: ${entity} was not found in the selected ad account`);
+    }
+    const body = {
+      ...(payload.start_time === undefined ? {} : { startTime: appleTime(payload.start_time) }),
+      ...(payload.end_time === undefined ? {} : { endTime: payload.end_time === null ? null : appleTime(payload.end_time) }),
+    };
+    const next = { ...current, ...body };
+    assertEndAfterStart(entity, next.startTime, next.endTime);
+    const noEnd = entity === 'campaign' ? '(no end date)' : '(campaign end date)';
+    const now = Date.now();
+    const restarts = current.status === 'ENABLED' && current.endTime && utcMs(current.endTime) <= now
+      && (!next.endTime || utcMs(next.endTime) > now) && (!next.startTime || utcMs(next.startTime) <= now);
+    return {
+      summary: `Change schedule of Apple ${entity} "${current.name ?? id}"`,
+      changes: [
+        ...(body.startTime === undefined ? [] : [`~ ${entity} ${id} startTime ${current.startTime ?? '(unset)'} → ${body.startTime}`]),
+        ...(body.endTime === undefined ? [] : [`~ ${entity} ${id} endTime ${current.endTime ?? noEnd} → ${body.endTime ?? noEnd}`]),
+        ...(restarts ? [`! This ${entity} has ended but is still ENABLED, so the new end date can restart delivery and spend immediately.`] : []),
+        ...(entity === 'campaign' ? await this.earlierAdGroupEnds(adAccountId, id, next.endTime) : await this.earlierCampaignEnd(adAccountId, next)),
+      ],
+      coercions: [],
+      budgetDeltas: [],
+      execute: async () => {
+        await this.client.request('PUT', path, { adAccountId, body });
+        return [id];
+      },
+    };
+  }
+
+  /** Ad groups with their own end date stop then, even when the campaign runs longer. */
+  private async earlierAdGroupEnds(adAccountId: string, campaignId: string, campaignEnd?: string | null): Promise<string[]> {
+    const { result } = await this.client.request<AppleScheduled[] | undefined>('POST', 'adgroups/query', {
+      adAccountId,
+      body: { filters: [{ field: 'campaignId', operator: 'EQUALS', value: [campaignId] }], pagination: { offset: 0, pageSize: 1000 } },
+    });
+    const earlier = (result ?? []).filter(group => !group.deleted && group.endTime && (!campaignEnd || utcMs(group.endTime) < utcMs(campaignEnd)));
+    if (!earlier.length) return [];
+    const names = earlier.slice(0, 5).map(group => `"${group.name ?? group.id}" (${group.id}, ends ${group.endTime})`).join(', ');
+    return [`! ${earlier.length} ad group(s) end before the campaign and stop then: ${names}${earlier.length > 5 ? ', …' : ''}. Change them with apple_set_ad_group_schedule.`];
+  }
+
+  private async earlierCampaignEnd(adAccountId: string, group: AppleScheduled): Promise<string[]> {
+    if (!group.campaignId) return [];
+    const campaign = await this.getCampaign(adAccountId, String(group.campaignId));
+    // Without its own end date the ad group follows the campaign, so an ended campaign still matters.
+    const stopsFirst = campaign.endTime && utcMs(campaign.endTime) < (group.endTime ? utcMs(group.endTime) : Date.now());
+    return stopsFirst ? [`! Campaign "${campaign.name}" (${campaign.id}) ends ${campaign.endTime}, so this ad group stops then. Change it with apple_set_campaign_schedule.`] : [];
   }
 
   private async planCreateAdGroup(
@@ -494,8 +565,8 @@ export class AppleAdsProvider implements AdProvider {
       ...(payload.automated_keywords_opt_in !== undefined
         ? { automatedKeywordsOptIn: payload.automated_keywords_opt_in }
         : {}),
-      startTime: payload.start_time.replace(/Z$/, ''),
-      ...(payload.end_time ? { endTime: payload.end_time.replace(/Z$/, '') } : {}),
+      startTime: appleTime(payload.start_time),
+      ...(payload.end_time ? { endTime: appleTime(payload.end_time) } : {}),
     };
     return {
       summary: `Create Apple Ads ad group "${payload.name}" (${status}), bid ${payload.bid} ${payload.currency}`,
