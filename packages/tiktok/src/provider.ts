@@ -26,6 +26,7 @@ import { TikTokMeasurementService } from './measurement.js';
 import { TikTokAutomatedRulesService } from './automated-rules.js';
 import { TikTokCatalogService } from './catalogs.js';
 import { TikTokAudienceSharing } from './audience-sharing.js';
+import { isSmartPlus, newRequestId, updateStatus, usesSmartPlus } from './smart-plus.js';
 import { audienceSharingWrites } from './audience-sharing-schemas.js';
 import type { TikTokCatalogAccessStore } from './catalog-access.js';
 
@@ -55,7 +56,11 @@ interface TikTokCampaign {
   budget: number;
   budget_mode: string;
   objective_type: string;
+  campaign_automation_type?: string;
 }
+
+/** Create a whole campaign but accept no status, so it would start running at once. */
+const ALWAYS_ACTIVE = ['campaign/gmv_max/create', 'business/spark_ad/create'];
 
 type WritePlan = Omit<WritePreview, 'serverValidated'> & { execute: () => Promise<string[] | WriteResult> };
 
@@ -358,7 +363,10 @@ export class TikTokAdsProvider implements AdProvider {
     const coercions: string[] = [];
     if (guard.forcePausedCreation) {
       coerceTikTokCreatedStatuses(body, coercions);
-      if (['campaign/create', 'adgroup/create'].includes(path) && body.operation_status !== 'DISABLE') {
+      if (ALWAYS_ACTIVE.includes(path)) {
+        throw new AdportError('POLICY_VIOLATION', `tiktok: /${path} cannot create anything paused, which your policy (paused_creation) requires`);
+      }
+      if (['campaign/create', 'adgroup/create', 'smart_plus/campaign/create', 'smart_plus/adgroup/create', 'smart_plus/ad/create'].includes(path) && body.operation_status !== 'DISABLE') {
         body.operation_status = 'DISABLE';
         coercions.push('operation_status set to DISABLE by policy (paused_creation)');
       }
@@ -415,7 +423,7 @@ export class TikTokAdsProvider implements AdProvider {
 
   private async planCreateCampaign(
     accountId: string,
-    payload: { campaign_name: string; objective_type: string; budget_mode: string; budget?: number; operation_status?: string },
+    payload: { campaign_name: string; objective_type: string; app_promotion_type?: string; catalog_enabled?: boolean; budget_mode: string; budget?: number; budget_optimize_on?: boolean; operation_status?: string },
     guard: WriteGuard,
   ): Promise<WritePlan> {
     const coercions: string[] = [];
@@ -431,24 +439,35 @@ export class TikTokAdsProvider implements AdProvider {
     const budgetDeltas: WritePreview['budgetDeltas'] = [];
     if (payload.budget) {
       budgetDeltas.push({
-        target: `new campaign "${payload.campaign_name}" ${payload.budget_mode === 'BUDGET_MODE_DAY' ? 'daily' : 'total'} budget`,
+        target: `new campaign "${payload.campaign_name}" ${budgetLabel(payload.budget_mode)}`,
         toMicros: payload.budget * UNITS_TO_MICROS,
       });
     }
+    const smart = usesSmartPlus(payload.objective_type);
+    const fields = {
+      ...(payload.app_promotion_type ? { app_promotion_type: payload.app_promotion_type } : {}),
+      ...(payload.objective_type === 'WEB_CONVERSIONS' ? { sales_destination: 'WEBSITE' } : {}),
+      ...(payload.catalog_enabled ? { catalog_enabled: true, catalog_type: 'ECOMMERCE' } : {}),
+      // Smart+ shares the campaign budget across ad groups unless this is false.
+      ...(smart ? { budget_optimize_on: payload.budget_optimize_on ?? false } : {}),
+    };
     return {
-      summary: `Create TikTok campaign "${payload.campaign_name}" (${payload.objective_type}, ${operationStatus === 'DISABLE' ? 'paused' : 'active'})`,
+      summary: `Create TikTok ${smart ? 'Upgraded Smart+ ' : ''}campaign "${payload.campaign_name}" (${payload.objective_type}, ${operationStatus === 'DISABLE' ? 'paused' : 'active'})`,
       changes: [
         `+ campaign "${payload.campaign_name}" objective=${payload.objective_type} ${payload.budget_mode}` +
           (payload.budget ? ` budget=${payload.budget}` : '') +
+          Object.entries(fields).map(([key, value]) => ` ${key}=${value}`).join('') +
           ` operation_status=${operationStatus}`,
       ],
       coercions,
       budgetDeltas,
       execute: async () => {
-        const data = await this.client.post<{ campaign_id?: string }>('campaign/create', {
+        const data = await this.client.post<{ campaign_id?: string }>(smart ? 'smart_plus/campaign/create' : 'campaign/create', {
           advertiser_id: accountId,
+          ...(smart ? { request_id: newRequestId() } : {}),
           campaign_name: payload.campaign_name,
           objective_type: payload.objective_type,
+          ...fields,
           budget_mode: payload.budget_mode,
           ...(payload.budget ? { budget: payload.budget } : {}),
           operation_status: operationStatus,
@@ -473,14 +492,7 @@ export class TikTokAdsProvider implements AdProvider {
       changes,
       coercions: [],
       budgetDeltas: [],
-      execute: async () => {
-        await this.client.post('campaign/status/update', {
-          advertiser_id: accountId,
-          campaign_ids: payload.campaign_ids,
-          operation_status: payload.operation_status,
-        });
-        return payload.campaign_ids;
-      },
+      execute: () => updateStatus(this.client, accountId, 'campaign', payload.campaign_ids.map(id => ({ ...campaigns.find(campaign => campaign.campaign_id === id)! })), payload.operation_status),
     };
   }
 
@@ -511,7 +523,7 @@ export class TikTokAdsProvider implements AdProvider {
         },
       ],
       execute: async () => {
-        await this.client.post('campaign/update', {
+        await this.client.post(isSmartPlus({ ...campaign }) ? 'smart_plus/campaign/update' : 'campaign/update', {
           advertiser_id: accountId,
           campaign_id: payload.campaign_id,
           budget: payload.budget,
