@@ -7,7 +7,7 @@ Create TikTok campaigns, ad groups and ads, change budgets and targeting, and up
 1. **Create a campaign** with `tiktok_create_campaign`, or choose an existing one.
 2. **Find your locations** with `tiktok_search_targeting`. It needs the objective and placement, and for some objectives the promotion type.
 3. **Create the ad group** with `tiktok_create_ad_group`. Set the placement, promotion, optimization, budget, bidding and schedule. Schedule times are in UTC.
-4. **Choose who posts the ad.** `tiktok_identities` lists the identities you may already use.
+4. **Choose who posts the ad.** `tiktok_identities` lists the identities you may already use. If TikTok refuses with error `40001`, see [Profile permission recovery](tiktok.md#profile-permission-recovery).
 5. **Add the media.** Upload an image or video, or find an existing video with `tiktok_videos`.
 6. **Create up to 20 ads** in one call with `tiktok_create_ads`. It supports standard and Spark ads.
 
@@ -109,6 +109,6 @@ Save locations, interests, audiences, devices and actions as a template to use a
 
 ### What was tested
 
-Requests are tested against the [official SDK](https://github.com/tiktok/tiktok-business-api-sdk/tree/f809c396520df2d7b201a9ccc5378d822b728ed3), its [saved audience model](https://github.com/tiktok/tiktok-business-api-sdk/blob/f809c396520df2d7b201a9ccc5378d822b728ed3/python_sdk/docs/SavedAudienceCreateBody.md) and [Audience API](https://github.com/tiktok/tiktok-business-api-sdk/blob/f809c396520df2d7b201a9ccc5378d822b728ed3/python_sdk/docs/AudienceApi.md). On 2026-12-23, these steps were checked live in Adport Cloud with a paused campaign and ad group: create, rename (also with emoji), change the end time and delete. The ad and media tools have not yet been verified live.
+Requests are tested against the [official SDK](https://github.com/tiktok/tiktok-business-api-sdk/tree/f809c396520df2d7b201a9ccc5378d822b728ed3), its [saved audience model](https://github.com/tiktok/tiktok-business-api-sdk/blob/f809c396520df2d7b201a9ccc5378d822b728ed3/python_sdk/docs/SavedAudienceCreateBody.md) and [Audience API](https://github.com/tiktok/tiktok-business-api-sdk/blob/f809c396520df2d7b201a9ccc5378d822b728ed3/python_sdk/docs/AudienceApi.md). On 2026-12-23, these steps were checked live in Adport Cloud with a paused campaign and ad group: create, rename (also with emoji), change the end time and delete. Uploading a video and an image was checked live on the same day. Creating, editing and deleting ads has not yet been verified live, because TikTok refused access to the test advertiser's profiles.
 
 <!-- /accordion -->

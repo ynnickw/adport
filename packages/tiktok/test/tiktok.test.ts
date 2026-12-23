@@ -79,6 +79,11 @@ describe('TikTokClient', () => {
     await expect(new TikTokClient(CREDS, impl).get('campaign/get', { advertiser_id: '1' })).rejects.not.toThrow(/Pixel access/);
     expect(calls).toHaveLength(2);
   });
+  it.each(['identity/get', '/identity/info/'])('explains denied %s reads and keeps TikTok’s own reason', async path => {
+    const { impl, calls } = fakeFetch([{ match: () => true, reply: { code: 40001, message: 'No permission for identities', request_id: 'identity-qa' } }]);
+    await expect(new TikTokClient(CREDS, impl).get(path, { advertiser_id: '1' })).rejects.toThrow(/No permission for identities.*permission to read identities.*reconnect TikTok.*cannot add an unapproved.*identity-qa/s);
+    expect(calls).toHaveLength(1);
+  });
   it('sends the Access-Token header, keeps the trailing slash, and JSON-encodes array params', async () => {
     const { impl, calls } = fakeFetch([{ match: (url) => url.includes('/advertiser/info/'), reply: advertiserInfoReply }]);
     const client = new TikTokClient(CREDS, impl);

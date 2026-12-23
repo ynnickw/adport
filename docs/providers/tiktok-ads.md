@@ -72,6 +72,8 @@ A successful sign-in does not unlock every feature. Your access also depends on 
 
 If campaigns work but Pixels fail with error `40001`, see [Pixel permission recovery](tiktok.md#pixel-permission-recovery).
 
+If `tiktok_identities` fails with error `40001`, see [Profile permission recovery](tiktok.md#profile-permission-recovery). You need a profile ID to create ads.
+
 ## Technical details
 
 <!-- accordion -->

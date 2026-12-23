@@ -56,6 +56,17 @@ describe('TikTok audience event-source proofs', () => {
   it('supports chunking one native live-video page with stable snapshot/identity cursors', async () => {
     const f = audienceAuthoringFixture();f.sourceState.live.push({ live_id: '9002', finish_timestamp: '2026-11-02 12:00:00' });const input = { ...sourceInput('ENGAGEMENT_LIVE_VIDEO'), page_size: 1 }, first = await f.provider.audienceSources.list(input), second = await f.provider.audienceSources.list({ ...input, cursor: first.next_cursor });expect(second.records[0]!.id).toBe('9002');expect(second.complete).toBe(true);await expect(f.provider.audienceSources.list({ ...input, identity_id: 'other', cursor: first.next_cursor })).rejects.toThrow('selection changed');
   });
+  it('says why a denied profile read failed instead of calling it an uncertain change', async () => {
+    const f = audienceAuthoringFixture();f.sourceState.hook = ({ url }) => url.pathname.endsWith('/identity/get/') ? Response.json({ code: 40001, message: 'No permission for identities', request_id: 'identity-qa' }) : undefined;
+    const error = await f.provider.audienceSources.identities({ account_id: CUSTOM_ACCOUNT, identity_type: 'CUSTOMIZED_USER' }).catch((caught: Error) => caught);
+    expect(String(error)).toMatch(/No permission for identities.*Ads need one/s);expect(String(error)).not.toMatch(/unconfirmed|Reconcile/);expect(f.writes()).toHaveLength(0);
+  });
+  it.each([['pixel/list', 40001, 'TikTok denied access (error 40001)'], ['pixel/list', 50000, 'TikTok returned error 50000'], ['dmp/custom_audience/get', 40001, 'TikTok denied access (error 40001)']] as const)('reports a failed %s read (%i) as a read and hides the native message', async (path, code, reason) => {
+    const f = audienceAuthoringFixture();f.sourceState.hook = ({ url }) => url.pathname.endsWith('/' + path + '/') ? Response.json({ code, message: 'PRIVATE-native' }) : undefined;
+    const read = path === 'pixel/list' ? f.provider.audienceSources.list(sourceInput('PIXEL')) : f.provider.customAudiences.inspect(CUSTOM_ACCOUNT, ['1']);
+    const error = await read.catch((caught: Error) => caught);
+    expect(String(error)).toContain(reason);expect(String(error)).toContain('nothing was changed');expect(String(error)).not.toMatch(/unconfirmed|PRIVATE-native/);expect(error).toMatchObject({ details: { native_code: code } });expect(f.writes()).toHaveLength(0);
+  });
   it('keeps native identity aliases, numeric pagination and returned BC references without granting access', async () => {
     const f = audienceAuthoringFixture();f.sourceState.identities.push({ ...sourceIdentity, identity_id: 'other', identity_authorized_bc_id: '6002', display_name: 'Other linked identity' });const result = await f.provider.audienceSources.identities({ account_id: CUSTOM_ACCOUNT, identity_type: 'BC_AUTH_TT', identity_authorized_bc_id: '6001', page_size: 1 });expect(result.complete).toBe(false);expect(result.next_page).toBe(2);expect(result.identity_list[0]!.identity_id).toBe(sourceIdentity.identity_id);expect(f.writes()).toHaveLength(0);
   });
