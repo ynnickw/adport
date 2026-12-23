@@ -39,6 +39,7 @@ const adPlatforms = [
     provider('tiktok-ads', 'Overview', 'Connect TikTok Ads through Adport Cloud or your own developer app and check the permissions it needs.'),
     provider('tiktok-campaign-setup', 'Campaigns and creative', 'Create TikTok campaigns, ad groups and ads, and manage their creative.'),
     provider('tiktok', 'Rules and Pixels', 'Manage TikTok automated rules and recover missing Pixel permissions.'),
+    provider('tiktok-events', 'Conversions from your server', 'Send store sales, phone orders and leads to TikTok, and create the event sets they go to.'),
     provider('tiktok-custom-audiences', 'Custom audiences', 'Create TikTok custom audiences from customer files.'),
     provider('tiktok-audience-authoring', 'Rule and lookalike audiences', 'Build TikTok rule-based and lookalike audiences.'),
     provider('tiktok-audience-sharing', 'Audience sharing', 'Share a TikTok audience with another advertiser, or stop sharing it.'),

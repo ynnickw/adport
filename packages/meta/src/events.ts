@@ -1,10 +1,9 @@
-import { createHash } from 'node:crypto';
-import { AdportError, PERSON_HEADERS, PERSON_KEYS, PERSON_LABELS, count, countryCodeField, defineTool, fileFields, fromFile, guardedWriteTool, hashed, personFields, readTable, reasons, type AnyToolDefinition, type MediaResolver, type MediaSource, type PersonKey, type ReviewField, type WriteOperation } from '@adport/core';
+import { AdportError, CONVERSION_HEADERS, CONVERSION_KEYS, MAX_CONVERSION_FILE_BYTES, PERSON_HEADERS, PERSON_KEYS, PERSON_LABELS, contentHash, conversionFields, conversionIds, conversionReview, countryCodeField, currencyField, defineTool, fileFields, fromFile, guardedWriteTool, hashed, personFields, readConversions, readTable, reasons, sendConversions, standardNames, type AnyToolDefinition, type Conversion as AnyConversion, type ConversionKey, type MediaResolver, type MediaSource, type PersonKey, type ReviewField, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
 import { normalizeAccountId, type MetaGraphClient } from './client.js';
 import type { WritePlan } from './plan.js';
 import type { MetaAdsProvider } from './provider.js';
-import { accountTimeZone, fromLocalTime, showTime, time } from './schedule.js';
+import { accountTimeZone } from './schedule.js';
 
 type Row = Record<string, unknown>;
 const text = (value: unknown): string => typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '';
@@ -14,15 +13,12 @@ const invalid: (message: string) => never = message => { throw new AdportError('
 const number = (value: number) => value.toLocaleString('en');
 
 /** Meta takes this many events in one request. */
-const BATCH = 1000, MAX_FILE_EVENTS = 20_000, MAX_FILE_BYTES = 20 * 1024 * 1024, DAY_MS = 86_400_000;
+const BATCH = 1000, DAY_MS = 86_400_000;
 /** App and messaging events need device and conversation data that a list of conversions does not have. */
 const SOURCES = { website: 'Website', physical_store: 'Store', phone_call: 'Phone call', email: 'Email', chat: 'Chat', system_generated: 'Automatic, such as a renewal', other: 'Other' } as const;
 type Source = keyof typeof SOURCES;
 const source = z.enum(Object.keys(SOURCES) as [Source, ...Source[]]);
-const currency = z.string().regex(/^[A-Za-z]{3}$/).transform(value => value.toUpperCase());
-const STANDARD = new Map(['PageView', 'ViewContent', 'Search', 'AddToCart', 'AddToWishlist', 'InitiateCheckout', 'AddPaymentInfo', 'Purchase', 'Lead', 'CompleteRegistration', 'Contact', 'CustomizeProduct', 'Donate', 'FindLocation', 'Schedule', 'StartTrial', 'SubmitApplication', 'Subscribe'].map(name => [name.toLowerCase(), name]));
-/** Meta takes "purchase" for a custom event that no ad set optimizes for. */
-const standardName = (value: string): string => STANDARD.get(value.toLowerCase().replace(/[\s_-]/g, '')) ?? value;
+const standardName = standardNames(['PageView', 'ViewContent', 'Search', 'AddToCart', 'AddToWishlist', 'InitiateCheckout', 'AddPaymentInfo', 'Purchase', 'Lead', 'CompleteRegistration', 'Contact', 'CustomizeProduct', 'Donate', 'FindLocation', 'Schedule', 'StartTrial', 'SubmitApplication', 'Subscribe']);
 const eventName = z.string().trim().min(1).max(50).transform(standardName).describe('Standard name such as Purchase, Lead or CompleteRegistration, or your own');
 
 /** Sent as they are, because Meta cannot match them otherwise. */
@@ -38,19 +34,15 @@ const customer = z.object({
   fbc: z.string().regex(CLICK).optional().describe('Value of the _fbc cookie'), fbp: z.string().regex(CLICK).optional().describe('Value of the _fbp cookie'), lead_id: z.string().regex(LEAD).optional().describe('ID of a lead from a Meta lead form'),
 }).strict();
 const event = z.object({
-  event_name: eventName, event_time: time.describe('When it happened, with offset'), action_source: source.describe('Where it happened'),
+  event_name: eventName, action_source: source.describe('Where it happened'),
   event_id: z.string().min(1).max(100).optional().describe('The same ID your pixel sends for this event, so Meta counts it once'),
-  customer, value: z.number().nonnegative().optional().describe('In whole units of the currency, such as 49.90'), currency: currency.optional(), order_id: z.string().min(1).max(100).optional(),
-  content_ids: z.array(z.string().min(1).max(100)).min(1).max(100).optional(), content_type: z.enum(['product', 'product_group']).optional(),
+  customer, ...conversionFields,
   event_source_url: z.url({ protocol: /^https?$/ }).optional().describe('Page address. Required for website events'),
 }).strict();
-const FILE_KEYS = ['event_name', 'event_time', 'action_source', 'event_id', 'value', 'currency', 'order_id', 'event_source_url', 'fbclid', ...PERSON_KEYS, 'ip_address', 'user_agent', 'fbc', 'fbp', 'lead_id'] as const;
+const FILE_KEYS = [...CONVERSION_KEYS, 'action_source', 'fbclid', ...PERSON_KEYS, 'ip_address', 'user_agent', 'fbc', 'fbp', 'lead_id'] as const;
 type FileKey = typeof FILE_KEYS[number];
 const HEADERS: Record<FileKey, readonly string[]> = {
-  ...PERSON_HEADERS,
-  event_name: ['eventname', 'event', 'conversion', 'conversionname', 'ereignis'], event_time: ['eventtime', 'eventdate', 'time', 'timestamp', 'date', 'datetime', 'conversiontime', 'orderdate', 'purchasedate', 'createdat', 'paidat', 'datum', 'zeitpunkt', 'bestelldatum', 'kaufdatum'],
-  action_source: ['actionsource'], event_id: ['eventid'], value: ['value', 'amount', 'revenue', 'total', 'conversionvalue', 'ordertotal', 'betrag', 'umsatz', 'summe'], currency: ['currency', 'currencycode', 'waehrung', 'wahrung'],
-  order_id: ['orderid', 'ordernumber', 'order', 'transactionid', 'bestellnummer', 'bestellid', 'rechnungsnummer'], event_source_url: ['eventsourceurl', 'url', 'pageurl', 'landingpage'],
+  ...PERSON_HEADERS, ...CONVERSION_HEADERS, action_source: ['actionsource'],
   fbclid: ['fbclid'], fbc: ['fbc'], fbp: ['fbp'], lead_id: ['leadid', 'metaleadid', 'facebookleadid'], ip_address: ['ip', 'ipaddress', 'clientipaddress'], user_agent: ['useragent', 'clientuseragent'],
 };
 
@@ -58,7 +50,7 @@ const input = z.object({
   pixel_id: z.string().regex(/^\d+$/).describe('Pixel or dataset, from meta_list_pixels'),
   ...fileFields,
   columns: z.partialRecord(z.enum(FILE_KEYS), z.string().min(1).max(200)).optional().describe('Header of a column with an unusual name'),
-  defaults: z.object({ event_name: eventName.optional(), action_source: source.optional(), currency: currency.optional() }).strict().optional().describe('For a file, where a row has no value of its own'),
+  defaults: z.object({ event_name: eventName.optional(), action_source: source.optional(), currency: currencyField.optional() }).strict().optional().describe('For a file, where a row has no value of its own'),
   phone_country_code: countryCodeField,
   events: z.array(event).min(1).max(BATCH).optional().describe('Only for a few events. Prefer a file'),
   limited_data_use: z.boolean().optional().describe('Limited Data Use for people in US states with privacy laws'),
@@ -69,32 +61,7 @@ const input = z.object({
   if (fromFile(value) && !value.expected_sha256) issue('A file needs expected_sha256');
 });
 type Input = z.infer<typeof input>;
-/** `day` is set when only the day is known, so an ID made from it stays the same. */
-interface Conversion { name: string; at: number; day?: string; source: Source; id?: string; customer: Customer; value?: number; currency?: string; order_id?: string; content_ids?: string[]; content_type?: string; url?: string }
-
-const SYMBOLS: Record<string, RegExp> = { '€': /^EUR$/, '£': /^GBP$/, $: /D$/ };
-/** Amounts as people write them. "1.234" can be 1234 or 1.234, so it is not guessed. Another currency next to the amount is not ignored. */
-export function amount(raw: string, money: string | undefined): number | undefined {
-  const value = raw.replace(/[^\d.,-]/g, ''), unit = raw.replace(/[\d.,\s'’-]/g, '').toUpperCase();
-  if (unit && unit !== money && !SYMBOLS[unit]?.test(money ?? '')) return undefined;
-  const decimal = /^\d+(?:[.,]\d{1,2})?$/.test(value) ? value.replace(',', '.') : /^\d{1,3}(?:,\d{3})+\.\d{1,2}$/.test(value) ? value.replaceAll(',', '') : /^\d{1,3}(?:\.\d{3})+,\d{1,2}$/.test(value) ? value.replaceAll('.', '').replace(',', '.') : undefined;
-  return decimal === undefined ? undefined : Number(decimal);
-}
-
-/** A time without an offset is meant in the time zone of the ad account. A day without a time counts from noon. */
-export function moment(raw: string, timeZone: string, now: number): { at: number; day?: string } | undefined {
-  const value = raw.trim();
-  if (/^\d{10}$/.test(value)) return { at: Number(value) * 1000 };
-  if (/^\d{13}$/.test(value)) return { at: Number(value) };
-  const [, day, clock, offset] = /^(\d{4}-\d\d-\d\d|\d{1,2}\.\d{1,2}\.\d{4})(?:[T ,]+(\d\d:\d\d(?::\d\d)?)(?:\.\d+)? ?(Z|UTC|[+-]\d\d:?\d\d)?)?$/i.exec(value) ?? [];
-  if (!day) return undefined;
-  const [date, month, year] = day.split('.'), iso = month ? `${year}-${month.padStart(2, '0')}-${date!.padStart(2, '0')}` : day, seconds = clock?.length === 5 ? `${clock}:00` : clock;
-  if (Number.isNaN(Date.parse(`${iso}T${seconds ?? '00:00:00'}Z`)) || new Date(`${iso}T00:00:00Z`).toISOString().slice(0, 10) !== iso) return undefined;
-  if (offset) return { at: Date.parse(`${iso}T${seconds}${/^(?:Z|UTC)$/i.test(offset) ? 'Z' : offset.replace(/^([+-]\d\d):?(\d\d)$/, '$1:$2')}`) };
-  if (seconds) return { at: fromLocalTime(`${iso}T${seconds}`, timeZone) };
-  const noon = fromLocalTime(`${iso}T12:00:00`, timeZone);
-  return { at: noon <= now ? noon : fromLocalTime(`${iso}T00:00:00`, timeZone), day: iso };
-}
+interface Conversion extends AnyConversion { source: Source; customer: Customer & Record<string, string> }
 
 /** Meta refuses events that match too many people. These combinations come from its best practices. */
 const TOO_BROAD: ReadonlyArray<ReadonlySet<string>> = [new Set(['city', 'state', 'zip', 'country', 'user_agent']), new Set(['first_name']), new Set(['last_name'])];
@@ -129,18 +96,13 @@ export class MetaEventService {
     const act = normalizeAccountId(op.accountId), payload = op.payload as unknown as Input, now = Date.now();
     const [pixel, timeZone] = await Promise.all([this.pixel(act, payload.pixel_id), accountTimeZone(this.client, act)]);
     const { found, skipped, unused } = payload.events ? { found: given(payload.events, now), skipped: new Map<string, number>(), unused: [] } : await this.file(payload, timeZone, now);
-    if (!found.length) invalid(`No event in the file can be sent: ${reasons(skipped)}.`);
     const stores = found.filter(item => item.source === 'physical_store').length;
     if (stores && pixel.is_consolidated_container === false) invalid('This pixel cannot take store sales yet. Turn it into a dataset in Events Manager first.');
     const events = wire(found, payload.limited_data_use === true), name = text(pixel.name) || payload.pixel_id, total = found.length;
-    const names = new Map<string, number>(), values = new Map<string, number>(), places = new Set<string>(), keys = new Set<string>();
-    for (const item of found) { count(names, item.name); if (item.currency && item.value) count(values, item.currency, item.value); places.add(SOURCES[item.source]); for (const key of Object.keys(item.customer)) keys.add(key); }
-    const plainKeys = (Object.keys(BROWSER) as BrowserKey[]).filter(key => keys.has(key)), times = found.map(item => item.at), first = times.reduce((a, b) => Math.min(a, b)), last = times.reduce((a, b) => Math.max(a, b));
-    const shownTime = (at: number) => showTime(new Date(at).toISOString(), timeZone);
+    const { names, fields: summary } = conversionReview(found, timeZone), places = new Set(found.map(item => SOURCES[item.source])), keys = new Set(found.flatMap(item => Object.keys(item.customer)));
+    const plainKeys = (Object.keys(BROWSER) as BrowserKey[]).filter(key => keys.has(key));
     const fields: ReviewField[] = [
-      { label: 'Events', after: [...names].map(([key, value]) => `${number(value)} ${key}`).join(', ') },
-      ...(values.size ? [{ label: 'Total value', after: [...values].map(([key, value]) => `${value.toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${key}`).join(', ') }] : []),
-      { label: 'Happened', after: `${first === last ? shownTime(first) : `${shownTime(first)} to ${shownTime(last)}`} (${timeZone})` },
+      ...summary,
       { label: 'Where', after: [...places].join(', ') },
       { label: 'Matched by', after: sentence((Object.keys(LABELS) as Array<keyof typeof LABELS>).filter(key => keys.has(key)).map(key => LABELS[key])) },
       ...(skipped.size ? [{ label: 'Left out', after: reasons(skipped) }] : []),
@@ -151,7 +113,7 @@ export class MetaEventService {
     let details: Row = {}, warnings: string[] = [];
     return {
       summary: `Send ${number(total)} conversion event${total === 1 ? '' : 's'} to Meta pixel "${name}"`, coercions: [], budgetDeltas: [], serverValidated: false,
-      changes: [`+ ${total} events to pixel ${payload.pixel_id}: ${[...names].map(([key, value]) => `${value} ${key}`).join(', ')}; prepared events ${sha256(found.map(item => ({ ...item, ...identity(item) })))}${payload.limited_data_use ? '; Limited Data Use' : ''}${payload.test_event_code ? `; test code ${payload.test_event_code}` : ''}`],
+      changes: [`+ ${total} events to pixel ${payload.pixel_id}: ${[...names].map(([key, value]) => `${value} ${key}`).join(', ')}; prepared events ${contentHash(found.map(item => ({ ...item, ...identity(item) })))}${payload.limited_data_use ? '; Limited Data Use' : ''}${payload.test_event_code ? `; test code ${payload.test_event_code}` : ''}`],
       review: { provider: 'meta', accountId: act, kind: 'create', title: 'Send conversions', subject: name, fields, notices: [
         'Meta uses these events for reports and to optimize your ads. They cannot be taken back.',
         `Adport hashes ${plainKeys.length ? `the data before it goes to Meta, except: ${plainKeys.map(key => LABELS[key]).join(', ')}` : 'the data before it goes to Meta'}. You need the right to use it for ads.`,
@@ -164,48 +126,32 @@ export class MetaEventService {
   }
 
   private async file(payload: Input, timeZone: string, now: number): Promise<{ found: Conversion[]; skipped: Map<string, number>; unused: string[] }> {
-    const { bytes } = await this.media.read(payload as MediaSource, { maxBytes: MAX_FILE_BYTES, contentTypes: ['text/csv'] }), { rows, columns, unused } = readTable<FileKey>(bytes, HEADERS, payload.columns), { defaults = {} } = payload;
-    if (rows.length > MAX_FILE_EVENTS) invalid(`A file can have up to ${number(MAX_FILE_EVENTS)} events. Split it.`);
-    if (!columns.has('event_time')) invalid(`The file needs a column with the time of each event. It has: ${[...unused, ...[...columns.keys()]].join(', ')}. Name it with columns, such as {"event_time": "Paid on"}.`);
-    if (!columns.has('event_name') && !defaults.event_name) invalid('Say what happened: add a column event_name, or pass it in defaults, such as Purchase.');
-    if (!columns.has('action_source') && !defaults.action_source) invalid('Say where it happened: add a column action_source, or pass it in defaults, such as physical_store or phone_call.');
-    const found: Conversion[] = [], skipped = new Map<string, number>();
-    for (const cells of rows) {
-      const cell = (key: FileKey) => { const index = columns.get(key); return index === undefined ? '' : cells[index]!.trim(); };
-      const when = moment(cell('event_time'), timeZone, now), where = source.safeParse(cell('action_source').toLowerCase() || defaults.action_source), name = cell('event_name') ? standardName(cell('event_name')) : defaults.event_name;
-      if (!when) { count(skipped, 'without a clear time, such as 2026-12-20 14:30'); continue; }
-      if (!where.success) { count(skipped, 'with an unknown action_source'); continue; }
-      if (!name || name.length > 50) { count(skipped, 'without a usable event name'); continue; }
-      const person: Customer = {}, money = currency.safeParse(cell('currency') || defaults.currency), value = cell('value') ? amount(cell('value'), money.data) : undefined;
+    const { bytes } = await this.media.read(payload as MediaSource, { maxBytes: MAX_CONVERSION_FILE_BYTES, contentTypes: ['text/csv'] }), table = readTable<FileKey>(bytes, HEADERS, payload.columns), { defaults = {} } = payload;
+    if (!table.columns.has('action_source') && !defaults.action_source) invalid('Say where it happened: add a column action_source, or pass it in defaults, such as physical_store or phone_call.');
+    const finish = (event: Omit<AnyConversion, 'customer'>, cell: (key: FileKey) => string): Conversion | string => {
+      const where = source.safeParse(cell('action_source').toLowerCase() || defaults.action_source), person: Record<string, string> = {};
+      if (!where.success) return 'with an unknown action_source';
       for (const key of PERSON_KEYS) { const result = cell(key) && hashed(key, cell(key), payload.phone_country_code); if (result) person[key] = result; }
       if (z.union([z.ipv4(), z.ipv6()]).safeParse(cell('ip_address')).success) person.ip_address = cell('ip_address');
       if (cell('user_agent')) person.user_agent = cell('user_agent');
-      if (CLICK.test(cell('fbc'))) person.fbc = cell('fbc'); else if (cell('fbclid')) person.fbc = `fb.1.${when.at}.${cell('fbclid')}`;
+      if (CLICK.test(cell('fbc'))) person.fbc = cell('fbc'); else if (cell('fbclid')) person.fbc = `fb.1.${event.at}.${cell('fbclid')}`;
       if (CLICK.test(cell('fbp'))) person.fbp = cell('fbp');
       if (LEAD.test(cell('lead_id'))) person.lead_id = cell('lead_id');
-      const url = z.url({ protocol: /^https?$/ }).safeParse(cell('event_source_url'));
-      const item: Conversion = { name, ...when, source: where.data, customer: person, ...(cell('event_id') ? { id: cell('event_id') } : {}), ...(value === undefined ? {} : { value }), ...(money.success ? { currency: money.data } : {}), ...(cell('order_id') ? { order_id: cell('order_id') } : {}), ...(url.success ? { url: url.data } : {}) };
-      const wrong = cell('value') && value === undefined ? 'with a value that is not clear, such as 1.234' : problem(item, now);
-      if (wrong) count(skipped, wrong); else found.push(item);
-    }
-    return { found, skipped, unused };
+      const item = { ...event, source: where.data, customer: person };
+      return problem(item, now) ?? item;
+    };
+    return { ...readConversions<FileKey, Conversion>(table, { timeZone, now, defaults, name: standardName, finish }), unused: table.unused };
   }
 
   private async send(pixelId: string, events: Row[], testCode: string | undefined): Promise<{ details: Row; warnings: string[] }> {
-    let received = 0;
-    const warnings = new Set<string>();
-    for (let start = 0; start < events.length; start += BATCH) {
+    const warnings = new Set<string>(), received = await sendConversions('Meta', pixelId, events, BATCH, async part => {
       // Meta defines lead IDs as numbers, and they can be too long for JavaScript.
-      const data = JSON.stringify(events.slice(start, start + BATCH)).replace(/"lead_id":"(\d+)"/g, '"lead_id":$1');
-      try {
-        const result = await this.client.post<Row>(`${pixelId}/events`, { data, ...(testCode ? { test_event_code: testCode } : {}) });
-        if (typeof result.events_received !== 'number') throw new AdportError('PROVIDER_ERROR', 'Meta did not confirm that it received the events.');
-        received += result.events_received;
-        for (const message of Array.isArray(result.messages) ? result.messages.map(text).filter(Boolean).slice(0, 10) : []) warnings.add(message);
-      } catch (error) {
-        throw new AdportError('PROVIDER_ERROR', `Meta received ${number(received)} of ${number(events.length)} events, then stopped: ${error instanceof AdportError ? error.message : 'The connection to Meta was interrupted.'}\n  Correct the problem and send the same events again within 48 hours. Each one has an ID, so Meta keeps only the first copy.`, { resourceIds: [pixelId], events_received: received });
-      }
-    }
+      const data = JSON.stringify(part).replace(/"lead_id":"(\d+)"/g, '"lead_id":$1');
+      const result = await this.client.post<Row>(`${pixelId}/events`, { data, ...(testCode ? { test_event_code: testCode } : {}) });
+      if (typeof result.events_received !== 'number') throw new AdportError('PROVIDER_ERROR', 'Meta did not confirm that it received the events.');
+      for (const message of Array.isArray(result.messages) ? result.messages.map(text).filter(Boolean).slice(0, 10) : []) warnings.add(message);
+      return result.events_received;
+    });
     return { details: { pixel_id: pixelId, events_sent: events.length, events_received: received }, warnings: [...warnings] };
   }
 
@@ -239,22 +185,15 @@ function given(events: NonNullable<Input['events']>, now: number): Conversion[] 
   });
 }
 
-const sha256 = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 /** What stays the same when the same event is read again. A click ID carries the time, which moves when only the day is known. */
 const identity = ({ at, day, customer: person }: Conversion) => ({ at: day ?? at, customer: Object.entries(person).map(([key, value]) => [key, key === 'fbc' ? value.replace(/^fb\.\d\.\d+\./, '') : value]).sort(([a], [b]) => a! < b! ? -1 : 1) });
-/** Events without an ID get one from their content, so the same list sent twice is recognized. Equal rows are numbered. */
 function wire(events: Conversion[], limited: boolean): Row[] {
-  const seen = new Map<string, number>();
-  return events.map(item => {
+  const ids = conversionIds(events, item => [item.name, item.source, item.order_id, item.value, item.currency, identity(item)]);
+  return events.map((item, index) => {
     const { customer: person } = item;
-    let eventId = item.id;
-    if (!eventId) {
-      const base = sha256([item.name, item.source, item.order_id, item.value, item.currency, identity(item)]).slice(0, 32);
-      count(seen, base); eventId = `adport-${base}${seen.get(base)! > 1 ? `-${seen.get(base)}` : ''}`;
-    }
     const custom = { value: item.value, currency: item.currency, order_id: item.order_id, content_ids: item.content_ids, content_type: item.content_type };
     return {
-      event_name: item.name, event_time: Math.floor(item.at / 1000), event_id: eventId, action_source: item.source, ...(item.url ? { event_source_url: item.url } : {}),
+      event_name: item.name, event_time: Math.floor(item.at / 1000), event_id: ids[index], action_source: item.source, ...(item.url ? { event_source_url: item.url } : {}),
       user_data: Object.fromEntries(Object.entries(person).map(([key, value]) => key in HASHED ? [HASHED[key as PersonKey], [value]] : [BROWSER[key as BrowserKey], value])),
       ...(Object.values(custom).some(value => value !== undefined) ? { custom_data: custom } : {}),
       // Zero asks Meta to find out where the person is.
