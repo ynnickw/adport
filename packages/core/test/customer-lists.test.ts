@@ -138,6 +138,7 @@ describe('customer_list_upload', () => {
     [{ people: [{ email: 'mary@example.com' }] }, 'Pass either audience_id or new_audience'], [{ audience_id: '900' }, 'Pass one of media_id, file_path or people'], [{ audience_id: '900', media_id: file.media_id }, 'A file needs expected_sha256'],
     [{ new_audience: { name: 'A' }, action: 'replace', ...file }, 'Use action add'], [{ audience_id: '900', limited_data_use: true, ...file }, 'no Limited Data Use setting'],
     [{ audience_id: '900', google: { customer_match_terms: 'accepted', consent: 'granted' }, ...file }, 'google is for Google only'],
+    [{ audience_id: '900', microsoft: { customer_match_terms: 'accepted' }, ...file }, 'microsoft is for Microsoft only'],
   ])('checks the request %#', async (input, message) => {
     const error = await (await setup()).call(input).catch((caught: AdportError) => caught) as AdportError;
     expect(`${error.message} ${JSON.stringify(error.details)}`).toContain(message);

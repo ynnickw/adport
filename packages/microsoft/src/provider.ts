@@ -6,6 +6,7 @@ import {
   resolveDateRange,
   type Account,
   type AdProvider,
+  type CustomerListTarget,
   type MetricName,
   type MediaResolver,
   type NormalizedQuery,
@@ -31,6 +32,8 @@ import { MicrosoftPlanningService } from './planning.js';
 import { MicrosoftConversionService, MICROSOFT_CONVERSION_WRITES } from './conversions.js';
 import { MicrosoftAudienceService, MICROSOFT_AUDIENCE_WRITES } from './audiences.js';
 import { MicrosoftAudienceTargetingService, MICROSOFT_AUDIENCE_TARGETING_WRITES } from './audience-targeting.js';
+import { MicrosoftCustomerListService } from './customer-lists.js';
+import { changeHistory, HISTORY_COLUMNS, type MicrosoftHistoryQuery } from './history.js';
 import { MicrosoftOfflineReportService } from './offline-reports.js';
 import { MicrosoftOfflineConversionService, MICROSOFT_OFFLINE_CONVERSION_WRITES } from './offline-conversions.js';
 import { MicrosoftGeneralTargetingService, MICROSOFT_GENERAL_TARGETING_WRITES } from './general-targeting.js';
@@ -76,6 +79,7 @@ export class MicrosoftAdsProvider implements AdProvider {
   readonly conversions: MicrosoftConversionService;
   readonly audiences: MicrosoftAudienceService;
   readonly audienceTargeting: MicrosoftAudienceTargetingService;
+  readonly customerLists: (account: string) => CustomerListTarget;
   readonly offlineReports: MicrosoftOfflineReportService;
   readonly offlineConversions: MicrosoftOfflineConversionService;
   readonly experiments: MicrosoftExperimentService;
@@ -96,6 +100,7 @@ export class MicrosoftAdsProvider implements AdProvider {
     this.conversions = new MicrosoftConversionService(client, (account, refresh) => this.scopeFor(account, refresh), (account, campaign) => this.lookupCampaign(account, campaign));
     this.audiences = new MicrosoftAudienceService(client, (account, refresh) => this.scopeFor(account, refresh), (account, campaign) => this.lookupCampaign(account, campaign), account => this.listCampaigns(account));
     this.audienceTargeting = new MicrosoftAudienceTargetingService(client, (account, refresh) => this.scopeFor(account, refresh), (account, campaign) => this.lookupCampaign(account, campaign), (account, audience, type) => this.audiences.get(account, audience, type));
+    this.customerLists = new MicrosoftCustomerListService(client, (account, refresh) => this.scopeFor(account, refresh), (account, campaign) => this.lookupCampaign(account, campaign)).target;
     this.offlineReports = new MicrosoftOfflineReportService(client, (account, refresh) => this.scopeFor(account, refresh), (account, campaign) => this.lookupCampaign(account, campaign));
     this.offlineConversions = new MicrosoftOfflineConversionService(client, (account, refresh) => this.scopeFor(account, refresh), (account, campaign) => this.lookupCampaign(account, campaign), this.conversions);
     this.experiments = new MicrosoftExperimentService(client, (account, refresh) => this.scopeFor(account, refresh), (account, campaign) => this.lookupCampaign(account, campaign), account => this.listCampaigns(account), async account => { await this.scopeFor(account); return this.currencies.get(account); });
@@ -222,12 +227,23 @@ export class MicrosoftAdsProvider implements AdProvider {
     return { rows: records.slice(0, input.limit), truncated: records.length > input.limit, report_type: type };
   }
 
+  async changeHistory(query: MicrosoftHistoryQuery) {
+    const account = query.account_id;
+    await this.scopeFor(account);
+    // The lines above the table name the time zone.
+    return changeHistory(async (since, until) => {
+      const bytes = await this.reportCsv(account, since, until, 'SearchCampaignChangeHistoryReportRequest', HISTORY_COLUMNS, { ReportName: 'Change history', ExcludeReportHeader: false, Aggregation: undefined });
+      return bytes ? this.reportTable(bytes) : [];
+    }, this.currencies.get(account) ?? '', query);
+  }
+
   private async reportCsv(
     accountId: string,
     start: string,
     end: string,
     type: string,
     columns: string[],
+    settings: Record<string, unknown> = {},
   ): Promise<Uint8Array | undefined> {
     const scope = await this.scopeFor(accountId);
     const toDate = (iso: string) => {
@@ -253,6 +269,7 @@ export class MicrosoftAdsProvider implements AdProvider {
           Columns: columns,
           Scope: { AccountIds: [accountId] },
           Time: { CustomDateRangeStart: toDate(start), CustomDateRangeEnd: toDate(end) },
+          ...settings,
         },
       },
       scope,
@@ -276,16 +293,20 @@ export class MicrosoftAdsProvider implements AdProvider {
         if (!url) return undefined; // Success with null URL = no data for the range.
         return this.client.download(url);
       }
-      await new Promise((resolve) => setTimeout(resolve, interval));
+      // Most reports are ready after a few seconds.
+      await new Promise((resolve) => setTimeout(resolve, Math.min(interval, 1_000 * 2 ** attempt)));
     }
     throw new AdportError('PROVIDER_ERROR', `microsoft: report not ready after ${maxAttempts} polls`);
   }
 
-  private reportObjects(zipBytes: Uint8Array): Array<Record<string, string>> {
+  private reportTable(zipBytes: Uint8Array): string[][] {
     const files = unzipSync(zipBytes);
     const selected = Object.entries(files).find(([name]) => name.toLowerCase().endsWith('.csv'))?.[1] ?? Object.values(files)[0];
-    if (!selected) return [];
-    const rows = parseCsv(new TextDecoder().decode(selected).replace(/^\uFEFF/, ''));
+    return selected ? parseCsv(new TextDecoder().decode(selected).replace(/^\uFEFF/, '')) : [];
+  }
+
+  private reportObjects(zipBytes: Uint8Array): Array<Record<string, string>> {
+    const rows = this.reportTable(zipBytes);
     const header = rows[0];
     return header ? rows.slice(1).map(row => Object.fromEntries(header.map((key, index) => [key, row[index] ?? '']))) : [];
   }
