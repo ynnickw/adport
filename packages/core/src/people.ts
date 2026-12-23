@@ -9,10 +9,10 @@ import { AdportError } from './errors.js';
  */
 export const PERSON_KEYS = ['email', 'phone', 'first_name', 'last_name', 'city', 'state', 'zip', 'country', 'external_id'] as const;
 export type PersonKey = typeof PERSON_KEYS[number];
-/** Lists can also name people by the ID of their phone or by their account. */
-export const LIST_KEYS = [...PERSON_KEYS, 'mobile_ad_id', 'x_handle'] as const;
+/** Lists can also name people by the ID of their phone, by their account or by their work. */
+export const LIST_KEYS = [...PERSON_KEYS, 'mobile_ad_id', 'x_handle', 'company', 'job_title'] as const;
 export type ListKey = typeof LIST_KEYS[number];
-export const PERSON_LABELS: Record<ListKey, string> = { email: 'email', phone: 'phone', first_name: 'first name', last_name: 'last name', city: 'city', state: 'state', zip: 'postal code', country: 'country', external_id: 'customer ID', mobile_ad_id: 'advertising ID', x_handle: 'X username' };
+export const PERSON_LABELS: Record<ListKey, string> = { email: 'email', phone: 'phone', first_name: 'first name', last_name: 'last name', city: 'city', state: 'state', zip: 'postal code', country: 'country', external_id: 'customer ID', mobile_ad_id: 'advertising ID', x_handle: 'X username', company: 'company', job_title: 'job title' };
 
 const HASHED = /^[a-f0-9]{64}$/;
 const letters = (value: string) => value.replace(/[^\p{L}\p{M}]/gu, '');
@@ -53,6 +53,7 @@ export function normalized(key: ListKey, raw: string, countryCode?: string): str
     case 'external_id': return raw.trim();
     case 'mobile_ad_id': return /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value) && !/^[0-]+$/.test(value) ? value : undefined;
     case 'x_handle': return value.match(/^(?:(?:https?:\/\/)?(?:www\.)?(?:x|twitter)\.com\/|@)?([a-z0-9_]{1,15})\/?$/)?.[1];
+    case 'company': case 'job_title': return value.replace(/\s+/g, ' ');
     default: return letters(value) || undefined;
   }
 }
@@ -87,6 +88,7 @@ export const PERSON_HEADERS: Record<PersonKey, readonly string[]> = {
 export const LIST_HEADERS: Record<ListKey, readonly string[]> = {
   ...PERSON_HEADERS, mobile_ad_id: ['mobileadid', 'mobileadvertiserid', 'madid', 'maid', 'idfa', 'gaid', 'aaid', 'advertisingid', 'maidsha256', 'mobileadidsha256'],
   x_handle: ['xhandle', 'xusername', 'twitter', 'twitterhandle', 'twitterusername'],
+  company: ['company', 'companyname', 'employer', 'employeecompany', 'organization', 'organisation', 'firma', 'unternehmen', 'arbeitgeber'], job_title: ['jobtitle', 'title', 'position', 'occupation', 'jobtitel', 'berufsbezeichnung'],
 };
 const plain = (header: string) => header.normalize('NFKD').toLowerCase().replace(/ß/g, 'ss').replace(/[^a-z0-9]/g, '');
 

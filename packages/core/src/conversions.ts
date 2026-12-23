@@ -122,12 +122,12 @@ export function conversionIds<T extends Conversion>(events: readonly T[], identi
   });
 }
 
-/** Sends the events in parts. `send` returns how many the platform took. */
-export async function sendConversions<T>(platform: string, sourceId: string, events: readonly T[], size: number, send: (part: T[], start: number) => Promise<number>): Promise<number> {
+/** Sends the events in parts. `send` returns how many the platform took. `next` says what to do after a stop when the platform may count an event twice. */
+export async function sendConversions<T>(platform: string, sourceId: string, events: readonly T[], size: number, send: (part: T[], start: number) => Promise<number>, next?: (received: number) => string): Promise<number> {
   let received = 0;
   for (let start = 0; start < events.length; start += size) {
     try { received += await send(events.slice(start, start + size), start); } catch (error) {
-      throw new AdportError('PROVIDER_ERROR', `${platform} received ${number(received)} of ${number(events.length)} events, then stopped: ${error instanceof AdportError ? error.message : `The connection to ${platform} was interrupted.`}\n  Correct the problem and send the same events again within 48 hours. Each one has an ID, so ${platform} keeps only the first copy.`, { resourceIds: [sourceId], events_received: received });
+      throw new AdportError('PROVIDER_ERROR', `${platform} received ${number(received)} of ${number(events.length)} events, then stopped: ${error instanceof AdportError ? error.message : `The connection to ${platform} was interrupted.`}\n  ${next?.(received) ?? `Correct the problem and send the same events again within 48 hours. Each one has an ID, so ${platform} keeps only the first copy.`}`, { resourceIds: [sourceId], events_received: received });
     }
   }
   return received;

@@ -20,7 +20,7 @@ const REASONS: Record<string, string> = {
 async function asked<T>(request: Promise<T>): Promise<T> {
   try { return await request; } catch (error) {
     if (!(error instanceof AdportError)) throw error;
-    if (error.code === 'NOT_CONNECTED') throw new AdportError('NOT_CONNECTED', NEEDS_PERMISSION);
+    if (error.code === 'NOT_CONNECTED') throw new AdportError('NOT_CONNECTED', NEEDS_PERMISSION, { missing_permission: 'datamanager' });
     const { reasons = [], ...details } = (error.details ?? {}) as { reasons?: string[] }, known = reasons.map(reason => REASONS[reason]).find(Boolean);
     throw known ? new AdportError(error.code, known, { ...details, reasons }) : error;
   }
@@ -56,7 +56,7 @@ export function googleCustomerLists(client: GoogleAdsRestClient, audiences: Goog
       usable: person => ADDRESS.every(key => person[key]) ? person : Object.fromEntries(Object.entries(person).filter(([key]) => !ADDRESS.includes(key as ListKey))),
       async check({ action, new_audience: created, google }) {
         if (action !== 'remove' && !google) invalid(`Google asks two things before it takes customer data. Ask the user, then pass both answers as google. 1. Do they accept Google's Customer Match policy for this ad account (https://support.google.com/adspolicy/answer/6299717)? 2. Did everyone in the list agree to the use of their data for ads, or does nobody in it live in the EEA, the UK or Switzerland?`);
-        if ((await client.dataManagerAccess()).scope_status === 'MISSING') throw new AdportError('NOT_CONNECTED', NEEDS_PERMISSION);
+        if ((await client.dataManagerAccess()).scope_status === 'MISSING') throw new AdportError('NOT_CONNECTED', NEEDS_PERMISSION, { missing_permission: 'datamanager' });
         if (created) await asked(client.createCustomerList(account, created.name, true));
         return {
           ...(action !== 'remove' ? { fields: [

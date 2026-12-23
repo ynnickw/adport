@@ -560,7 +560,7 @@ export function createMcpServer({ runtime, catalog = { profile: 'full', provider
           ? err.details.planLimit : undefined;
         const payload = provenance(
           err instanceof AdportError
-            ? { ...err.toJSON(), ...(planLimit ? { code: 'PLAN_LIMIT', planLimit } : {}), ...(err.code === 'NOT_CONNECTED' && notConnectedMessage && !(err.details && typeof err.details === 'object' && 'connection_recovery' in err.details) ? { message: notConnectedMessage } : {}) }
+            ? { ...err.toJSON(), ...(planLimit ? { code: 'PLAN_LIMIT', planLimit } : {}), ...(err.code === 'NOT_CONNECTED' && notConnectedMessage && !(err.details && typeof err.details === 'object' && ('connection_recovery' in err.details || 'missing_permission' in err.details)) ? { message: notConnectedMessage } : {}) }
             : {
               error: 'INTERNAL',
               // Unexpected exceptions can contain credentials or private paths.

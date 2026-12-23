@@ -86,7 +86,7 @@ export class LinkedInManagementService {
       const direct = current.status === 'DRAFT';
       return plan(`${direct ? 'Delete' : 'Request deletion of'} LinkedIn ${isGroup ? 'campaign group' : 'campaign'} ${resource}`, [direct ? 'Native DELETE for an empty draft.' : 'Set status PENDING_DELETION; this requests removal and does not prove completion.'], async () => { if (direct) { await this.client.remove(`adAccounts/${account}/${entity}/${resource}`); return { applied: true, resourceIds: [resource], details: { deletion: 'DELETED' } }; } const result = await this.patch(account, entity, resource, { status: 'PENDING_DELETION' }, { status: 'PENDING_DELETION' }); return { ...result, details: { deletion: 'PENDING_DELETION' } }; });
     }
-    let fields: Row, money: WritePreview['budgetDeltas'] = [], notices: string[] = [];
+    let fields: Row, money: WritePreview['budgetDeltas'] = [], notices: string[] = [], audiences: string[] = [];
     if (type === 'linkedin_update_campaign_group' || type === 'linkedin_update_campaign') fields = this.metadata(current, isGroup ? updateGroup.parse(p) : updateCampaign.parse(p));
     else if (type === 'linkedin_set_campaign_group_status') {
       const status = z.enum(['ACTIVE', 'PAUSED', 'ARCHIVED']).parse(p.status);
@@ -104,17 +104,16 @@ export class LinkedInManagementService {
     } else if (type === 'linkedin_update_targeting') {
       const input = targetingUpdate.parse(p); fields = {};
       if (input.targeting_criteria) {
-        for (const facets of [...input.targeting_criteria.include.and.map(clause => clause.or), input.targeting_criteria.exclude?.or ?? {}]) if (Object.keys(facets).some(key => ['urn:li:adTargetingFacet:audienceMatchingSegments', 'urn:li:adTargetingFacet:dynamicSegments'].includes(key))) throw new AdportError('INVALID_INPUT', 'linkedin: custom audience reference edits require a dedicated account-availability workflow');
         const previous = targetingSchema.safeParse(current.targetingCriteria);
         if (!previous.success) throw new AdportError('INVALID_INPUT', 'linkedin: current targeting is unsupported; refusing a partial reset');
-        const merged = { ...previous.data, ...input.targeting_criteria }; validateTargeting(merged); fields.targetingCriteria = merged;
+        const merged = { ...previous.data, ...input.targeting_criteria }; validateTargeting(merged); audiences = await this.provider.matchedAudiences.describe(account, input.targeting_criteria); fields.targetingCriteria = merged;
       }
       if (input.audience_expansion_enabled !== undefined) fields.audienceExpansionEnabled = input.audience_expansion_enabled;
       notices = [NON_DISCRIMINATION_NOTICE];
     } else throw new AdportError('INVALID_INPUT', `linkedin: unsupported management write ${type}`);
     const expected = { ...fields, ...(fields.status === undefined ? { status: current.status } : {}) };
     const label = isGroup ? 'campaign group' : 'campaign';
-    return { ...plan(`Update LinkedIn ${label} ${resource}`, [...notices, `${JSON.stringify(fields)}; omitted fields and current delivery status remain unchanged.`], () => this.patch(account, entity, resource, fields, expected), money),
+    return { ...plan(`Update LinkedIn ${label} ${resource}`, [...notices, `${JSON.stringify(fields)}; omitted fields and current delivery status remain unchanged.`], () => this.patch(account, entity, resource, fields, expected), money), ...(audiences.length ? { notes: audiences } : {}),
       ...renameOnly(fields, { provider: 'linkedin', platform: 'LinkedIn', label, id: resource, before: String(current.name ?? '') }) };
   }
 }

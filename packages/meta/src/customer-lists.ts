@@ -13,7 +13,7 @@ const BATCH = 10_000;
 const FLAGGED = 471, REPLACING = 414, UPDATING = 300;
 /** Meta returned this number as both bounds for a list of 30 people. */
 const SMALLEST_SIZE = 1_000;
-const SCHEMA: Record<Exclude<ListKey, 'x_handle'>, string> = { email: 'EMAIL', phone: 'PHONE', first_name: 'FN', last_name: 'LN', city: 'CT', state: 'ST', zip: 'ZIP', country: 'COUNTRY', external_id: 'EXTERN_ID', mobile_ad_id: 'MADID' };
+const SCHEMA: Record<Exclude<ListKey, 'x_handle' | 'company' | 'job_title'>, string> = { email: 'EMAIL', phone: 'PHONE', first_name: 'FN', last_name: 'LN', city: 'CT', state: 'ST', zip: 'ZIP', country: 'COUNTRY', external_id: 'EXTERN_ID', mobile_ad_id: 'MADID' };
 
 /**
  * Requests follow Meta's customer file guide and Business SDK v27.0.2, checked on 2026-12-23. Meta has no dry run for them.

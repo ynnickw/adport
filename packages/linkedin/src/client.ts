@@ -5,9 +5,12 @@ import { linkedinErrorDetails } from './native-errors.js';
 export const LINKEDIN_API_BASE = 'https://api.linkedin.com/rest/';
 export const LINKEDIN_API_VERSION = '202608';
 export const LINKEDIN_CREATIVE_METADATA_VERSION = '202610';
+/** The first version that matches conversions by phone number. */
+export const LINKEDIN_CONVERSION_EVENTS_VERSION = '202611';
 /** The social scopes read and change the Page posts behind sponsored ads. LinkedIn grants them with the Advertising API product. */
 export const LINKEDIN_SCOPES = ['rw_ads', 'r_ads_reporting', 'r_organization_social', 'w_organization_social'];
 export const LINKEDIN_TOKEN_URL = 'https://www.linkedin.com/oauth/v2/accessToken';
+export const LINKEDIN_INTROSPECTION_URL = 'https://www.linkedin.com/oauth/v2/introspectToken';
 export interface LinkedInTokens {
   accessToken: string;
   expiresAt?: number;
@@ -91,8 +94,25 @@ export class LinkedInAdsClient {
     await this.partialUpdate(path, { $set: fields });
   }
   async partialUpdate(path: string, patch: Record<string, unknown>, params: Record<string, RestliValue> = {}): Promise<void> {
-    const response = await this.request(path, 'POST', params, { patch }, true);
+    const response = await this.request(path, 'POST', params, { patch }, 'PARTIAL_UPDATE');
     if (response.status !== 204) throw new AdportError('PROVIDER_ERROR', 'linkedin: partial update did not return 204; inspect the account before retrying');
+  }
+  /** Returns the places of the elements that LinkedIn refused. It can answer without a body when it takes all of them. */
+  async batchCreate(path: string, elements: readonly unknown[], version?: string): Promise<number[]> {
+    const response = await this.request(path, 'POST', {}, { elements }, 'BATCH_CREATE', true, version), text = await response.text();
+    let answer: unknown;
+    try { answer = text ? JSON.parse(text) : {}; } catch { /* Handled below. */ }
+    const parsed = z.object({ elements: z.array(z.looseObject({ status: z.number() })).optional() }).safeParse(answer);
+    if (!parsed.success || parsed.data.elements && parsed.data.elements.length !== elements.length) throw new AdportError('PROVIDER_ERROR', 'LinkedIn gave an unclear answer, so it is not known how many entries it took.');
+    return (parsed.data.elements ?? []).flatMap(({ status }, index) => status >= 200 && status < 300 ? [] : [index]);
+  }
+  /** What the user allowed this app to do. Unknown when LinkedIn cannot be asked, for example without the secret of the app. */
+  async scopes(): Promise<string[] | undefined> {
+    const { clientId, clientSecret } = this.credentials;
+    if (!clientId || !clientSecret) return undefined;
+    const response = await this.fetchImpl(LINKEDIN_INTROSPECTION_URL, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, token: await this.accessToken() }), redirect: 'error', signal: AbortSignal.timeout(10_000) }).catch(() => undefined);
+    const result = z.object({ active: z.literal(true), scope: z.string().min(1) }).safeParse(response?.ok ? await response.json().catch(() => undefined) : undefined);
+    return result.success ? result.data.scope.split(/[\s,]+/) : undefined;
   }
   async createCreative(path: string, body: unknown, params: Record<string, RestliValue> = {}): Promise<string> {
     const response = await this.request(path, 'POST', params, body), raw = response.headers.get('x-restli-id');
@@ -111,7 +131,7 @@ export class LinkedInAdsClient {
   async creativeMetadata<T>(path: string, schema: z.ZodType<T>): Promise<T> {
     // Metadata exists only on single-creative GETs from 202610. Do not project it
     // on the older finder schema or change unrelated mutation API versions.
-    const response = await this.request(path, 'GET', { fields: 'id,account,campaign,name,intendedStatus,content,leadgenCallToAction,metadata' }, undefined, false, true, LINKEDIN_CREATIVE_METADATA_VERSION);
+    const response = await this.request(path, 'GET', { fields: 'id,account,campaign,name,intendedStatus,content,leadgenCallToAction,metadata' }, undefined, undefined, true, LINKEDIN_CREATIVE_METADATA_VERSION);
     const parsed = schema.safeParse(await response.json());
     if (!parsed.success) throw new AdportError('PROVIDER_ERROR', 'linkedin: malformed creative metadata response');
     return parsed.data;
@@ -171,7 +191,7 @@ export class LinkedInAdsClient {
     const response = await this.request('videos', 'POST', { action: 'finalizeUpload' }, body);
     if (response.status !== 200) throw new AdportError('PROVIDER_ERROR', 'linkedin: video finalization was not acknowledged');
   }
-  private async request(path: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', params: Record<string, RestliValue>, body?: unknown, partial = false, retry = true, version: string = LINKEDIN_API_VERSION): Promise<Response> {
+  private async request(path: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', params: Record<string, RestliValue>, body?: unknown, restliMethod?: 'PARTIAL_UPDATE' | 'BATCH_CREATE', retry = true, version: string = LINKEDIN_API_VERSION): Promise<Response> {
     const campaignConversion = /^campaignConversions\/\(campaign:urn%3Ali%3AsponsoredCampaign%3A[1-9]\d*,conversion:urn%3Alla%3AllaPartnerConversion%3A[1-9]\d*\)$/.test(path);
     if (!campaignConversion && !/^[a-zA-Z]+(?:\/(?:[a-zA-Z0-9]+|urn%3Ali%3A[a-zA-Z]+%3A[a-zA-Z0-9_-]+))*$/.test(path)) throw new AdportError('INVALID_INPUT', 'linkedin: invalid API resource path');
     const query = Object.entries(params).map(([key, value]) => `${encodeURIComponent(key)}=${key === 'fields' && typeof value === 'string' ? value.split(',').map(restli).join(',') : restli(value)}`).join('&');
@@ -180,12 +200,12 @@ export class LinkedInAdsClient {
     const refuse = method === 'GET' ? undefined : trackWriteRequest();
     const response = await this.fetchImpl(url.href, {
       method, headers: { authorization: `Bearer ${token}`, 'Linkedin-Version': version, 'X-Restli-Protocol-Version': '2.0.0',
-        ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...(partial ? { 'X-RestLi-Method': 'PARTIAL_UPDATE' } : method === 'DELETE' ? { 'X-RestLi-Method': 'DELETE' } : params.q ? { 'X-RestLi-Method': 'FINDER' } : {}) },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}), redirect: 'error', signal: AbortSignal.timeout(30_000),
+        ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...(restliMethod ? { 'X-RestLi-Method': restliMethod } : method === 'DELETE' ? { 'X-RestLi-Method': 'DELETE' } : params.q ? { 'X-RestLi-Method': 'FINDER' } : {}) },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}), redirect: 'error', signal: AbortSignal.timeout(restliMethod === 'BATCH_CREATE' ? 60_000 : 30_000),
     });
     if (response.status === 401 && method === 'GET' && retry && this.canRefresh()) {
       if (this.tokens.accessToken === token) this.tokens.expiresAt = 0;
-      return this.request(path, method, params, body, partial, false, version);
+      return this.request(path, method, params, body, restliMethod, false, version);
     }
     if (!response.ok) {
       const advice = response.status === 403 ? ' Check Advertising API approval, r_ads_reporting/rw_ads scopes and account roles; reauthorization alone may not help.' : response.status === 401 ? ' Reauthorize your own LinkedIn app; a non-refreshable token must be replaced.' : '';

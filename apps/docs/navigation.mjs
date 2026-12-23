@@ -55,7 +55,8 @@ const adPlatforms = [
     provider('linkedin-campaigns', 'Campaigns and targeting', 'Campaign groups, targeting, bids, budgets and saved audiences in LinkedIn Ads.'),
     provider('linkedin-creatives', 'Ads and media', 'Text ads, sponsored content, images, video and documents in LinkedIn Ads.'),
     provider('linkedin-lead-forms', 'Lead forms', 'Create LinkedIn lead forms and connect them to ads.'),
-    provider('linkedin-conversions', 'Conversions', 'Set up LinkedIn conversion rules and inspect Insight Tags.'),
+    provider('linkedin-audiences', 'Audiences', 'Upload customer lists to LinkedIn and use them in campaigns.'),
+    provider('linkedin-conversions', 'Conversions', 'Set up LinkedIn conversion rules, inspect Insight Tags and send leads and sales.'),
     provider('linkedin-demographics', 'Demographic reports', 'Report on LinkedIn Ads by job title, industry, company size and other professional groups.'),
   ] },
   { title: 'Pinterest Ads', logo: 'pinterest', pages: [

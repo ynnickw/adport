@@ -20,7 +20,7 @@ Read these guides with search at [docs.adport.dev](https://docs.adport.dev/). Th
 - [Reporting semantics](reporting-semantics.md): currencies, date ranges, attribution and comparison limits
 - [Project brief and monthly budgets](cloud/project-brief.md): client goals, budget pacing, and rules for ad changes
 - [Alerts and scheduled reports](cloud/alerts-and-reports.md): email alerts for spend, CPA and ROAS, and daily, weekly or monthly reports
-- [Customer lists](customer-lists.md): upload one CSV to Google, Meta, Microsoft, TikTok, Snapchat, Pinterest, Reddit or X
+- [Customer lists](customer-lists.md): upload one CSV to Google, Meta, Microsoft, TikTok, Snapchat, Pinterest, Reddit, X or LinkedIn
 - [Write safety and audit](write-safety.md): previews, approval binding, policy and audit records
 - [Creative editing and private media](creative-media.md): visual tools, project uploads and provider workflows
 - [Google Tag Manager](../packages/gtm/README.md): tracking configuration and guarded publishing
@@ -37,7 +37,7 @@ Read these guides with search at [docs.adport.dev](https://docs.adport.dev/). Th
 | Snapchat Ads | [Connection](providers/snapchat.md), [Campaigns](providers/snapchat-campaign-setup.md) |
 | Spotify Ads | [Connection](providers/spotify.md), [Campaign drafts and media](providers/spotify-campaign-setup.md) |
 | Pinterest Ads | [Connection](providers/pinterest.md), [Campaigns](providers/pinterest-campaign-setup.md), [Budgets](providers/pinterest-budgets.md), [Catalog items](providers/pinterest-catalog-items.md), [Product groups](providers/pinterest-product-groups.md), [Local inventory](providers/pinterest-local-inventory.md) |
-| LinkedIn Ads | [Connection and tools](providers/linkedin.md) |
+| LinkedIn Ads | [Connection and tools](providers/linkedin.md), [Audiences](providers/linkedin-audiences.md), [Conversions](providers/linkedin-conversions.md) |
 | X Ads | [Connection](providers/x.md), [Account media](providers/x-account-media.md), [Direct media](providers/x-direct-media.md), [Posts](providers/x-posts.md), [Scheduled posts](providers/x-scheduled-posts.md), [Reposts](providers/x-reposts.md), [Promoted accounts](providers/x-promoted-accounts.md), [Preroll CTAs](providers/x-preroll-ctas.md) |
 | OpenAI Ads | [Connection and tools](providers/openai.md) |
 | Gravity | [Connection and tools](providers/gravity.md) |

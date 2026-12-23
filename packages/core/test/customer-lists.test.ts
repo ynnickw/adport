@@ -41,6 +41,7 @@ describe('customer data', () => {
     ['zip', '94035-1234', undefined, '94035'], ['zip', 'SW1A 1AA', undefined, 'sw1a1aa'], ['country', 'Deutschland', undefined, 'de'], ['country', 'United Kingdom', undefined, 'gb'], ['country', 'France', undefined, 'fr'], ['country', 'Atlantis', undefined, undefined], ['external_id', ' Ab-12 ', undefined, 'Ab-12'],
     ['mobile_ad_id', 'AB1234CD-E123-12FA-A123-123456789012', undefined, 'ab1234cd-e123-12fa-a123-123456789012'], ['mobile_ad_id', '00000000-0000-0000-0000-000000000000', undefined, undefined], ['mobile_ad_id', 'ab1234cd', undefined, undefined],
     ['x_handle', '@Mary_1', undefined, 'mary_1'], ['x_handle', 'https://x.com/Mary_1/', undefined, 'mary_1'], ['x_handle', 'Mary Miller', undefined, undefined],
+    ['company', ' Example  GmbH ', undefined, 'example gmbh'], ['job_title', 'Head of\tSales', undefined, 'head of sales'],
   ] as const)('prepares %s "%s"', (key, raw, code, result) => { expect(normalized(key, raw, code)).toBe(result); });
 });
 
@@ -112,6 +113,12 @@ describe('customer_list_upload', () => {
   it('leaves out data a platform cannot use on its own', async () => {
     const own = await setup({ usable: ({ country: _country, ...person }) => person, csv: 'email,country\nmary@example.com,DE\n,DE' }), preview = await own.call({ audience_id: '900', ...file });
     expect(shown(preview)).toEqual({ 'People to add': '1 person', 'Matched by': 'Email', 'Left out': '1 without a usable email or phone', 'Columns not used': 'country' });
+  });
+
+  it('matches a name with its company only where a platform knows companies', async () => {
+    const csv = 'Vorname;Nachname;Firma;Position\nMary;Smith;Example GmbH;CEO\nTom;Sawyer;;', keys = ['email', 'first_name', 'last_name', 'company', 'job_title'] as const, own = await setup({ csv, keys, plain: keys.slice(1) }), preview = await own.call({ audience_id: '900', ...file });
+    expect(shown(preview)).toEqual({ 'People to add': '1 person', 'Matched by': 'First name, last name, company, job title', 'Left out': '1 without a usable email or name with company' });
+    await expect((await setup({ csv })).call({ audience_id: '900', ...file })).rejects.toThrow('It has: Vorname, Nachname, Firma, Position.');
   });
 
   it('knows when a replacement keeps the former people until the end', async () => {

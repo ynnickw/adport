@@ -147,7 +147,7 @@ async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRun
     modules.push({ provider: scopeProvider(provider), tools: pinterestTools(provider) });
   }
   if (credentials.linkedin && providerAllowedForOrganization('linkedin', principal.organizationId)) {
-    const provider = new LinkedInAdsProvider(new LinkedInAdsClient({ ...cloudProviderApp('linkedin'), ...credentials.linkedin, onTokens: persistTokens('linkedin') }), media);
+    const provider = new LinkedInAdsProvider(new LinkedInAdsClient({ ...cloudProviderApp('linkedin'), ...credentials.linkedin, onTokens: persistTokens('linkedin') }), media, 'PARTNER_API');
     modules.push({ provider: scopeProvider(provider), tools: linkedinTools(provider) });
   }
   if (credentials.ebay && providerAllowedForOrganization('ebay', principal.organizationId)) {
