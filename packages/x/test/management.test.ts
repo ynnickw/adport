@@ -120,3 +120,22 @@ describe('X line-item lifecycle and wire format', () => {
     await expect(runtime.registry.call('x_set_line_item_budget', { ...args, budget_micros: 25_000_000 }, runtime.ctx)).rejects.toThrow('budget-delta cap'); const blocked = new PolicyEngine({ ...DEFAULT_POLICY, protected_accounts: [A] }, new PendingStore(path.join(directory, 'blocked')), audit); await expect(blocked.validate(provider, op('x_set_line_item_status', { line_item_id: L, status: 'PAUSED' }))).rejects.toThrow('protected');
   });
 });
+
+// PUT accounts/:account_id/campaigns/:id and line_items/:id take the name as a query parameter; v12 reference read 2026-12-23.
+describe('X names', () => {
+  it.each([
+    ['x_rename_campaign', { campaign_id: C, name: 'New + Ü' }, `/12/accounts/${A}/campaigns/${C}`, `~ campaign ${C} name: Campaign → New + Ü`],
+    ['x_update_line_item', { line_item_id: L, name: 'New + Ü' }, `/12/accounts/${A}/line_items/${L}`, `~ line item ${L} name:  → New + Ü`],
+  ])('%s shows the current name and sends only the new one', async (tool, payload, target, change) => {
+    const { provider, calls } = fixture(call => call.init.method === 'PUT' && call.url.pathname.includes('/campaigns/') ? { data: { ...campaign, name: call.url.searchParams.get('name') } } : undefined);
+    expect(await provider.previewWrite(op(tool, payload), guard)).toMatchObject({ changes: [change], budgetDeltas: [] });
+    expect(writes(calls)).toHaveLength(0);
+    expect(await provider.applyWrite(op(tool, payload), guard)).toMatchObject({ applied: true });
+    expect(writes(calls).map(call => [call.init.method, call.url.pathname, Object.fromEntries(call.url.searchParams)])).toEqual([['PUT', target, { name: 'New + Ü' }]]);
+  });
+  it('refuses deleted campaigns and a receipt with another status', async () => {
+    const write = op('x_rename_campaign', { campaign_id: C, name: 'New' });
+    await expect(fixture(call => call.url.pathname.includes('/campaigns/') ? { data: { ...campaign, deleted: true } } : undefined).provider.previewWrite(write, guard)).rejects.toThrow('deleted campaign');
+    await expect(fixture(call => call.init.method === 'PUT' ? { data: { ...campaign, name: 'New', entity_status: 'ACTIVE' } } : undefined).provider.applyWrite(write, guard)).rejects.toThrow('does not match the approved plan');
+  });
+});

@@ -25,6 +25,11 @@ export class OpenAIAdsClient {
     return this.parse(await this.send(this.url(path), 'POST', body, idempotencyKey), schema);
   }
 
+  /** The content type, with its boundary, comes from the form itself. */
+  async postForm<T>(path: string, schema: z.ZodType<T>, form: FormData): Promise<T> {
+    return this.parse(await this.send(this.url(path), 'POST', form), schema);
+  }
+
   /** Follows `after` cursors until `has_more` is false or `max` rows were read. */
   async list<T extends z.ZodType>(path: string, item: T, params: Params = {}, max = 10_000): Promise<{ items: z.infer<T>[]; truncated: boolean }> {
     const envelope = listEnvelope(item), items: z.infer<T>[] = [], seen = new Set<string>();
@@ -67,10 +72,10 @@ export class OpenAIAdsClient {
       headers: {
         authorization: `Bearer ${this.credentials.apiKey}`,
         accept: 'application/json',
-        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+        ...(body !== undefined && !(body instanceof FormData) ? { 'content-type': 'application/json' } : {}),
         ...(idempotencyKey ? { 'idempotency-key': idempotencyKey } : {}),
       },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      ...(body !== undefined ? { body: body instanceof FormData ? body : JSON.stringify(body) } : {}),
       redirect: 'error', signal: AbortSignal.timeout(30_000),
     });
     const raw: unknown = await response.json().catch(() => undefined);

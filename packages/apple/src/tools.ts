@@ -1,4 +1,4 @@
-import { defineTool, guardedWriteTool, mediaSourceFields, type AnyToolDefinition } from '@adport/core';
+import { entityName, defineTool, guardedWriteTool, mediaSourceFields, type AnyToolDefinition } from '@adport/core';
 import { z } from 'zod';
 import type { AppleAdsProvider } from './provider.js';
 import { appleNativeTools } from './native-tools.js';
@@ -61,6 +61,16 @@ export function appleTools(provider: AppleAdsProvider): AnyToolDefinition[] {
       description: 'Add campaign OR ad-group negative keywords in one preview/apply pair. Exclusions are ENABLED to prevent matching; this does not enable campaigns or ads.',
       payload: z.object({ campaign_id: idSchema.optional(), ad_group_id: idSchema.optional(), keywords: z.array(z.object({ text: z.string().trim().min(1), match_type: z.enum(['BROAD', 'EXACT']) })).min(1).max(100) })
         .refine((v) => Boolean(v.campaign_id) !== Boolean(v.ad_group_id), 'Specify exactly one campaign_id or ad_group_id'),
+    }),
+    guardedWriteTool({
+      name: 'apple_rename_campaign', namespace: 'apple', provider: 'apple', kind: 'update',
+      description: 'Rename a campaign. Apple requires a different name for every campaign in the account.',
+      payload: z.object({ campaign_id: idSchema, name: entityName(200) }),
+    }),
+    guardedWriteTool({
+      name: 'apple_rename_ad_group', namespace: 'apple', provider: 'apple', kind: 'update',
+      description: 'Rename an ad group. Its name must differ from the other ad groups in the campaign.',
+      payload: z.object({ ad_group_id: idSchema, name: entityName(200) }),
     }),
     guardedWriteTool({
       name: 'apple_set_campaign_schedule', namespace: 'apple', provider: 'apple', kind: 'update',

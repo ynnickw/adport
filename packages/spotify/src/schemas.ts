@@ -1,3 +1,4 @@
+import { entityName } from '@adport/core';
 import { z } from 'zod';
 
 // Spotify Ads v3 reference contracts, reviewed 2026-08-31.
@@ -35,6 +36,8 @@ export const createDraftSchema = z.object({
   delivery_goal_group: z.enum(['AWARENESS', 'WEBSITE_TRAFFIC', 'APP_PROMOTION', 'ENGAGEMENT_ON_SPOTIFY', 'LEAD_GEN', 'VIDEO_VIEWS']),
   status: z.enum(['PAUSED', 'ACTIVE']).default('PAUSED'),
 });
+export const renameCampaignSchema = z.object({ campaign_id: spotifyId, name: entityName(200, 2) });
+export const renameAdSetSchema = z.object({ ad_set_id: spotifyId, name: entityName(200, 2) });
 export const setStatusSchema = z.object({ campaign_id: spotifyId, status: z.enum(['PAUSED', 'ACTIVE']) });
 export const setBudgetSchema = z.object({ ad_set_id: spotifyId, budget_micros: z.number().int().positive().safe() });
 export const setDeliverySchema = z.object({ ad_set_id: spotifyId, delivery: z.enum(['OFF', 'ON']) });

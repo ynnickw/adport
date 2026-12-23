@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import { AdportError } from '../errors.js';
-import { mediaPlatformSchema, type ManagedMediaLibrary, type MediaAsset } from '../media.js';
+import { MEDIA_PLATFORMS, type ManagedMediaLibrary, type MediaAsset } from '../media.js';
 import { defineTool, type ToolContext } from './registry.js';
 
 /** References to the existing tools, not additional provider implementations. */
-export const MEDIA_UPLOAD_TOOLS = new Set(['google_upload_image_asset', 'meta_upload_image', 'meta_upload_video', 'tiktok_upload_image', 'tiktok_upload_video', 'tiktok_upload_product_set', 'tiktok_import_catalog_file', 'tiktok_upload_catalog_videos', 'apple_upload_asset', 'microsoft_upload_image', 'reddit_upload_asset', 'snapchat_upload_media', 'spotify_upload_asset', 'pinterest_upload_video', 'pinterest_create_image_pin', 'linkedin_upload_image', 'linkedin_upload_video', 'linkedin_upload_document', 'x_upload_media']);
+export const MEDIA_UPLOAD_TOOLS = new Set(['google_upload_image_asset', 'meta_upload_image', 'meta_upload_video', 'tiktok_upload_image', 'tiktok_upload_video', 'tiktok_upload_product_set', 'tiktok_import_catalog_file', 'tiktok_upload_catalog_videos', 'apple_upload_asset', 'microsoft_upload_image', 'reddit_upload_asset', 'snapchat_upload_media', 'spotify_upload_asset', 'pinterest_upload_video', 'pinterest_create_image_pin', 'linkedin_upload_image', 'linkedin_upload_video', 'linkedin_upload_document', 'x_upload_media', 'openai_upload_image']);
 export const MEDIA_PREPARATION_TOOLS = new Set(['spotify_create_asset', 'snapchat_create_media']);
 const labels: Record<string, string> = { owner_organization: 'LinkedIn organization', promoted_object_id: 'Business Brand ID', as_user_id: 'Authorized X user ID', profile_id: 'Reddit profile ID', poster_media_id: 'Poster image from your library', poster_expected_sha256: 'Poster image checksum', board_id: 'Pinterest board', expected_board_privacy: 'Board visibility', original_content: 'I own this original content', confirm_publication: 'Publish this Pin publicly', asset_id: 'Spotify asset', snapchat_media_id: 'Snapchat media container' };
 const parameters = z.record(z.string(), z.unknown()).default({}).refine(value => Object.keys(value).length <= 32 && JSON.stringify(value).length <= 16_384, 'Provider parameters are too large').refine(value => !['account_id', 'project_id', 'media_id', 'file_path', 'expected_sha256', 'pending_operation_id'].some(key => Object.hasOwn(value, key)), 'Source, account and approvals cannot be overridden in parameters');
@@ -20,6 +20,7 @@ function recipe(provider: string, asset: MediaAsset, params: Record<string, unkn
   if (provider === 'linkedin') tool = ['image/png', 'image/jpeg', 'image/gif'].includes(asset.content_type) ? 'linkedin_upload_image' : asset.content_type === 'video/mp4' ? 'linkedin_upload_video' : asset.content_type === 'application/pdf' ? 'linkedin_upload_document' : undefined;
   if (provider === 'pinterest') tool = ['image/png', 'image/jpeg'].includes(asset.content_type) ? 'pinterest_create_image_pin' : asset.content_type === 'video/mp4' ? 'pinterest_upload_video' : undefined;
   if (provider === 'reddit' && (image || video)) { tool = 'reddit_upload_asset'; defaults.type = image ? 'IMAGE' : 'VIDEO'; }
+  if (provider === 'openai' && ['image/png', 'image/jpeg', 'image/webp'].includes(asset.content_type)) { tool = 'openai_upload_image'; defaults = {}; }
   if (provider === 'x' && (image || video)) tool = 'x_upload_media';
   if (provider === 'spotify' && (image || video || audio)) {
     tool = params.asset_id ? 'spotify_upload_asset' : 'spotify_create_asset';
@@ -34,7 +35,7 @@ function recipe(provider: string, asset: MediaAsset, params: Record<string, unkn
 
 export function mediaDistributionTools() {
   return [defineTool({ name: 'media_distribution_plan', namespace: 'core', description: 'Plan reuse of one central project asset across connected, enabled ad accounts. Returns existing guarded provider upload tools and exact source arguments; missing provider-specific choices are explicit. No upload, approval token, ad creation or publication. Spotify/Snapchat first prepare an asset container, then plan again with its ID. Pinterest images create original Pins and require explicit board visibility and content consent.',
-    input: z.object({ media_id: z.string().uuid(), provider: mediaPlatformSchema.optional(), account_id: z.string().min(1).optional(), parameters }).refine(value => Boolean(value.provider) === Boolean(value.account_id), 'Choose both provider and account_id, or neither'),
+    input: z.object({ media_id: z.string().uuid(), provider: z.enum([...MEDIA_PLATFORMS, 'openai']).optional(), account_id: z.string().min(1).optional(), parameters }).refine(value => Boolean(value.provider) === Boolean(value.account_id), 'Choose both provider and account_id, or neither'),
     annotations: { readOnly: true, openWorld: false },
     async handler(input, ctx) {
       const library = ctx.media as ManagedMediaLibrary | undefined;

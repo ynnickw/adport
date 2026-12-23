@@ -184,3 +184,23 @@ describe('Microsoft deletion', () => {
     expect([accepts({ entity: 'campaign', ad_group_id: '20' }), accepts({ entity: 'ad_group' }), accepts({ entity: 'ad_group', ad_group_id: '20', ad_id: '30' }), accepts({ entity: 'ad', ad_id: '30' })]).toEqual([false, false, false, false]);
   });
 });
+
+// PUT Campaigns and PUT AdGroups change only the supplied fields; v13 REST definitions read 2026-12-23.
+describe('Microsoft names', () => {
+  const updated = (path: string, _body: unknown, method: string) => method === 'PUT' && ['Campaigns', 'AdGroups'].includes(path) ? { PartialErrors: [] } : undefined;
+  it('renames a campaign without touching its budget or status', async () => {
+    const { provider, calls } = setup(updated), write = { ...op('microsoft_rename_campaign', {}), payload: { campaign_id: '10', name: 'New' } };
+    expect(await provider.previewWrite(write, guard)).toMatchObject({ summary: 'Rename Microsoft Advertising campaign "Parent"', changes: ['~ campaign 10 name: Parent → New'], budgetDeltas: [] });
+    expect(calls.some(call => call.init.method === 'PUT')).toBe(false);
+    expect(await provider.applyWrite(write, guard)).toMatchObject({ applied: true, resourceIds: ['10'] });
+    expect(calls.at(-1)).toMatchObject({ path: 'Campaigns', body: { AccountId: '777', Campaigns: [{ Name: 'New' }] }, init: { method: 'PUT' } });
+    expect(Object.keys((calls.at(-1)!.body.Campaigns as object[])[0]!).sort()).toEqual(['Id', 'Name']);
+  });
+  it('shows the current ad group name, and the bid too when both change', async () => {
+    const { provider, calls } = setup(updated);
+    expect(await provider.previewWrite(op('microsoft_update_ad_group', { name: 'New' }), guard)).toMatchObject({ changes: ['~ ad group 20 name: Group → New'], fieldChanges: [{ field: 'Name', before: 'Group', after: 'New' }] });
+    expect((await provider.previewWrite(op('microsoft_update_ad_group', { name: 'New', cpc_bid: 1 }), guard)).changes[0]).toContain('"CpcBid":{"Amount":1}');
+    await provider.applyWrite(op('microsoft_update_ad_group', { name: 'New' }), guard);
+    expect(calls.at(-1)).toMatchObject({ path: 'AdGroups', body: { CampaignId: '10', AdGroups: [{ Id: '20', Name: 'New' }] } });
+  });
+});

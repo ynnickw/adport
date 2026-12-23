@@ -769,3 +769,30 @@ describe('AppleAdsProvider', () => {
     }, { forcePausedCreation: true })).rejects.toThrow('monetary updates require a typed budget or bid tool');
   });
 });
+
+// PUT campaigns/{id} and adgroups/{id} take a partial body; Apple Ads Platform API v1 reference read 2026-12-23.
+describe('renaming campaigns and ad groups', () => {
+  const guard = { forcePausedCreation: true };
+  const op = (tool: string, payload: Record<string, unknown>) => ({ tool, provider: 'apple', accountId: '1', kind: 'update' as const, payload });
+  const setup = (path: string, result: object | undefined) => {
+    const { impl, calls } = fakeFetch([tokenRoute, { match: url => url.endsWith(`/${path}`), reply: { result } }]);
+    return { provider: new AppleAdsProvider(new AppleAdsClient(CREDS, impl)), puts: () => calls.filter(call => call.init.method === 'PUT') };
+  };
+  it.each([
+    ['apple_rename_campaign', { campaign_id: '2', name: 'New' }, 'campaigns/2', { id: 2, adAccountId: 1, name: 'Old' }, '~ campaign 2 name: Old → New'],
+    ['apple_rename_ad_group', { ad_group_id: '5', name: 'New' }, 'adgroups/5', { id: 5, adAccountId: 1, name: 'Old' }, '~ ad group 5 name: Old → New'],
+  ])('%s previews and sends only the name', async (tool, payload, path, current, change) => {
+    const { provider, puts } = setup(path, current);
+    expect((await provider.previewWrite(op(tool, payload), guard)).changes).toEqual([change]);
+    expect(puts()).toHaveLength(0);
+    expect(await provider.applyWrite(op(tool, payload), guard)).toEqual({ applied: true, resourceIds: [String(current.id)] });
+    expect(puts().map(call => [call.url.split('/v1/')[1], JSON.parse(String(call.init.body))])).toEqual([[path, { name: 'New' }]]);
+  });
+  it('refuses deleted campaigns and campaigns of another account', async () => {
+    for (const current of [{ id: 2, adAccountId: 1, name: 'Old', deleted: true }, { id: 2, adAccountId: 9, name: 'Old' }]) {
+      const { provider, puts } = setup('campaigns/2', current);
+      await expect(provider.applyWrite(op('apple_rename_campaign', { campaign_id: '2', name: 'New' }), guard)).rejects.toThrow('was not found');
+      expect(puts()).toHaveLength(0);
+    }
+  });
+});

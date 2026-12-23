@@ -227,7 +227,7 @@ async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRun
     modules.push({ provider: scopeProvider(provider), tools: gravityTools(provider).filter(tool => canEdit || tool.annotations.readOnly) });
   }
   if (credentials.openai) {
-    const provider = new OpenAIAdsProvider(new OpenAIAdsClient(credentials.openai));
+    const provider = new OpenAIAdsProvider(new OpenAIAdsClient(credentials.openai), media);
     modules.push({ provider: scopeProvider(provider), tools: openaiTools(provider) });
   }
   if (credentials.microsoft) {

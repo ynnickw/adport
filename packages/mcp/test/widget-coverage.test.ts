@@ -72,6 +72,10 @@ it('gives every change and decision aid a card, leaves lookups without one, and 
         ? { provider: 'meta', account_id: '1234567890', changes: [{ provider: 'meta', account_id: '1234567890', level: 'campaign', id: '123', status: 'paused' }] }
         : source.name === 'campaign_set_status'
         ? { provider: 'meta', account_id: '1234567890', campaign_id: '123', status: 'paused' }
+        : source.name === 'campaign_rename'
+        ? { provider: 'meta', account_id: '1234567890', campaign_id: '123', name: 'New name' }
+        : source.name === 'ad_group_rename'
+        ? { provider: 'meta', account_id: '1234567890', ad_group_id: '123', name: 'New name' }
         : source.name === 'campaign_set_budget'
           ? { provider: 'meta', account_id: '1234567890', campaign_id: '123', daily_budget: 25 }
           : source.name === 'ad_group_set_status'

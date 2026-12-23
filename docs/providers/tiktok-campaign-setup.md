@@ -31,6 +31,7 @@ New campaigns, ad groups and ads start paused while that [safety rule](../approv
 | --- | --- |
 | `tiktok_set_campaign_status`, `tiktok_set_ad_group_status`, `tiktok_set_ad_status` | Pause (`DISABLE`) or enable up to 20 items |
 | `tiktok_set_budget`, `tiktok_set_ad_group_budget` | Change a campaign's or ad group's budget |
+| `campaign_rename`, `ad_group_rename` | Renames a campaign or an ad group. Set `provider` to `tiktok`. TikTok does not accept emoji |
 | `tiktok_set_ad_group_schedule` | Changes an ad group's start and end time, in UTC |
 | `tiktok_set_ad_group_bidding` | Changes bids or target ROAS. ROAS is a ratio, not an amount |
 | `tiktok_update_targeting` | Changes an ad group's targeting |
@@ -102,6 +103,7 @@ Save locations, interests, audiences, devices and actions as a template to use a
 | `tiktok_delete_entity` | `{campaign,adgroup,ad}/status/update` with `operation_status:DELETE` |
 | `tiktok_update_ad` | `POST ad/update` with `patch_update:true` and `creatives` |
 | `tiktok_update_targeting`, `tiktok_set_ad_group_schedule` | `POST adgroup/update` |
+| `campaign_rename`, `ad_group_rename` | `POST campaign/update`, `POST adgroup/update`, or their `smart_plus` versions for Upgraded Smart+ |
 | `tiktok_search_targeting` | `POST tool/targeting/search`, which only reads |
 | Upload tools | `file/{image,video}/ad/upload` with an MD5 signature |
 

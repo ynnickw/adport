@@ -50,7 +50,7 @@ Preview a 10% lower daily budget for the campaign I name. Do not apply it yet.
 
 | Area | Read | Change after approval |
 | --- | --- | --- |
-| Campaigns and ad groups | Spend, results, status, bidding | Status, budget, bidding, start and end dates, new paused campaigns, delete |
+| Campaigns and ad groups | Spend, results, status, bidding | Status, budget, bidding, name, start and end dates, new paused campaigns, delete |
 | [Keywords](google-keywords.md) | Ideas, search volume, search terms | Keywords, landing pages, negative lists |
 | Ads and [assets](google-assets.md) | Ad copy, images, sitelinks, labels | Responsive search ads, assets, labels |
 | [Targeting](google-targeting.md) | Locations, languages, devices, schedule | The same |

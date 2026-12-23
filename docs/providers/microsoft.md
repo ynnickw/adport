@@ -19,6 +19,7 @@ Tools that change something:
 | --- | --- |
 | `microsoft_create_campaign`, `microsoft_create_ad_group` | Creates a campaign or a search ad group |
 | `microsoft_update_ad_group` | Changes an ad group's name or bid |
+| `campaign_rename`, `ad_group_rename` | Renames a campaign or an ad group. Set `provider` to `microsoft`. An ad group also needs `campaign_id` |
 | `microsoft_set_ad_group_schedule` | Changes an ad group's start and end date, or removes the end date |
 | `microsoft_create_responsive_search_ad` | Creates an ad with 3 to 15 headlines and 2 to 4 descriptions |
 | `microsoft_update_responsive_search_ad` | Edits the fields you supply and keeps the rest, including pinned positions |

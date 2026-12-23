@@ -1,3 +1,4 @@
+import { entityName } from '@adport/core';
 import { z } from 'zod';
 
 export const xId = z.string().regex(/^[a-z0-9]+$/).min(1).max(64);
@@ -33,5 +34,6 @@ export const createCampaignSchema = z.object({
   status: z.enum(['ACTIVE', 'PAUSED']).default('PAUSED'),
 });
 export const deleteCampaignSchema = z.object({ campaign_id: xId });
+export const renameCampaignSchema = z.object({ campaign_id: xId, name: entityName(255) });
 export const setStatusSchema = z.object({ campaign_id: xId, status: z.enum(['ACTIVE', 'PAUSED']) });
 export const setBudgetSchema = z.object({ campaign_id: xId, budget_type: z.enum(['DAILY', 'TOTAL']), budget_micros: micros.positive() });

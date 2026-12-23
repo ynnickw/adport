@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  renamePreview,
   AdportError, earlierEnds, LocalMediaResolver, resolveDateRange, scheduleChanges, type Account, type AdProvider, type MediaResolver, type MetricName,
   type NormalizedQuery, type Report, type ReportRow, type StandardActions,
   type WriteGuard, type WriteOperation, type WritePreview, type WriteResult,
@@ -16,7 +17,7 @@ import { PinterestCatalogItems } from './catalog-items.js';
 import { PinterestLocalStores } from './local-stores.js';
 import { PinterestLocalInventory } from './local-inventory.js';
 import { PinterestCampaignBudgets } from './campaign-budgets.js';
-import { accountSchema, batchResponseSchema, campaignSchema, createCampaignSchema, entitySchema, entityStatus, pinterestId, setBudgetSchema, setScheduleSchema, setStatusSchema } from './schemas.js';
+import { accountSchema, batchResponseSchema, campaignSchema, createCampaignSchema, entitySchema, entityStatus, pinterestId, renameCampaignSchema, setBudgetSchema, setScheduleSchema, setStatusSchema } from './schemas.js';
 
 interface Plan extends Omit<WritePreview, 'serverValidated'> { execute: () => Promise<string[]>; resultDetails?: () => unknown; resultWarnings?: () => string[] }
 const LEVEL = {
@@ -155,7 +156,7 @@ export class PinterestAdsProvider implements AdProvider {
     if (!parsed.success) throw new AdportError('PROVIDER_ERROR', 'pinterest: campaign batch returned incomplete data; inspect account before retrying');
     const data = parsed.data;
     if (data.ad_account_id !== accountId || (body.id && data.id !== body.id)
-      || Object.entries(body).some(([key, value]) => ['status', 'daily_spend_cap', 'lifetime_spend_cap', ...(body.id ? ['start_time', 'end_time'] : [])].includes(key) && data[key] !== value)) {
+      || Object.entries(body).some(([key, value]) => ['status', 'daily_spend_cap', 'lifetime_spend_cap', ...(body.id ? ['name', 'start_time', 'end_time'] : [])].includes(key) && data[key] !== value)) {
       throw new AdportError('PROVIDER_ERROR', 'pinterest: campaign write response mismatch; inspect before retrying');
     }
     return [data.id];
@@ -204,6 +205,10 @@ export class PinterestAdsProvider implements AdProvider {
       };
     }
     if (op.tool === 'pinterest_set_campaign_schedule' && op.kind === 'update') return this.planSchedule(accountId, op);
+    if (op.tool === 'pinterest_rename_campaign' && op.kind === 'update') {
+      const { campaign_id: id, name } = renameCampaignSchema.parse(op.payload), current = await this.getCampaign(accountId, id);
+      return { ...renamePreview({ provider: 'pinterest', platform: 'Pinterest', label: 'campaign', id, before: current.name, name }), execute: () => this.write(accountId, 'PATCH', { id, name }) };
+    }
     if (op.kind === 'update' && ['pinterest_set_campaign_status', 'pinterest_set_budget'].includes(op.tool)) {
       const input = op.tool === 'pinterest_set_budget' ? setBudgetSchema.parse(op.payload) : setStatusSchema.parse(op.payload);
       const current = await this.getCampaign(accountId, input.campaign_id);

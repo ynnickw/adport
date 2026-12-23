@@ -56,7 +56,7 @@ Preview a 10% lower daily budget for the Apple Ads campaign I name. Do not apply
 
 | Area | Read | Change after approval |
 | --- | --- | --- |
-| [Campaigns and ad groups](apple-campaign-setup.md) | Status, bids, budgets, targeting | New campaigns and ad groups, status, bids, budgets, dates, targeting |
+| [Campaigns and ad groups](apple-campaign-setup.md) | Status, bids, budgets, targeting | New campaigns and ad groups, status, bids, budgets, names, dates, targeting |
 | [Keywords](apple-campaign-setup.md#keywords) | Keywords, search terms, suggestions, popularity | Keywords, negative keywords, bids, Search Match |
 | [Ads](apple-campaign-setup.md#ads-and-product-pages) | Ads, creatives, custom product pages | New ads, names, status |
 | [Reports](apple-campaign-setup.md#reports-and-research) | Results, impression share, change history | Not needed |

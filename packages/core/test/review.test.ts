@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { renameOnly, renamePreview } from '../src/rename.js';
 import { parseObservedChange, reviewWrite } from '../src/tools/review.js';
 import type { WriteOperation, WritePreview } from '../src/provider.js';
 
@@ -38,6 +39,15 @@ describe('shared guarded-write review', () => {
     expect(remove('microsoft_delete_entity', { entity: 'ad_group', campaign_id: '7', ad_group_id: '8' }, { summary: 'Permanently delete Microsoft ad group 8 "Old"', changes: ['- ad group 8 "Old" (Paused)', '! All its ads and keywords are deleted too.'] }))
       .toMatchObject({ title: 'Delete ad group', subject: 'Old', notices: ['All its ads and keywords are deleted too.'] });
     expect(remove('snapchat_delete_entity', { entity: 'adsquads', resource_id: '9' }, { summary: 'Delete' })).toMatchObject({ title: 'Delete ad squad', subject: 'Ad squad 9' });
+  });
+  it('shows a rename as one field with the current name', () => {
+    const rename = renamePreview({ provider: 'google', platform: 'Google Ads', label: 'campaign', id: '7', before: 'Old', name: 'New' });
+    expect(reviewWrite({ ...operation({ campaign_id: '7', name: 'New' }), tool: 'campaign_rename' }, plan(rename)))
+      .toMatchObject({ title: 'Rename campaign', subject: 'Old', fields: [{ label: 'Name', before: 'Old', after: 'New' }], notices: [] });
+    expect(() => renamePreview({ provider: 'google', platform: 'Google Ads', label: 'campaign', id: '7', before: 'New', name: 'New' })).toThrow('already has this name');
+    const names = { provider: 'x', platform: 'X', label: 'line item', id: '7', before: 'Old' };
+    expect(renameOnly({ name: 'New', cpc_bid: undefined }, names).summary).toBe('Rename X line item "Old"');
+    expect(renameOnly({ name: 'New', cpc_bid: 1 }, names)).toEqual({});
   });
   it('omits credentials in nested inputs and uses metadata for binary uploads', () => {
     const review = reviewWrite(operation({ access_token: 'do-not-show', expected_parent_hash: 'f'.repeat(64), body: { objects: [{ client_secret: 'secret', expected_snapshot_hash: '0'.repeat(64), name: 'A' }], content_base64: 'AAAA' } }), plan());

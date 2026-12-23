@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CredentialStore } from '@adport/core';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { OpenAIAdsClient } from '../src/client.js';
@@ -237,7 +238,7 @@ describe('OpenAI Ads module', () => {
   it('registers guarded write tools with pending operation ids', () => {
     const { provider } = fixture([]);
     const tools = openaiTools(provider);
-    expect(tools.map(t => t.name)).toEqual(['openai_conversion_sources', 'openai_conversion_event_settings', 'openai_conversion_events', 'openai_conversion_insights', 'openai_list_campaigns', 'openai_ad_groups', 'openai_ads', 'openai_create_campaign', 'openai_set_campaign_status', 'openai_set_campaign_schedule', 'openai_set_ad_group_status', 'openai_set_ad_status', 'openai_archive_entity', 'openai_set_budget']);
+    expect(tools.map(t => t.name)).toEqual(['openai_conversion_sources', 'openai_conversion_event_settings', 'openai_conversion_events', 'openai_conversion_insights', 'openai_list_campaigns', 'openai_ad_groups', 'openai_ads', 'openai_create_campaign', 'openai_create_ad_group', 'openai_upload_image', 'openai_create_ad', 'openai_rename_campaign', 'openai_rename_ad_group', 'openai_set_campaign_status', 'openai_set_campaign_schedule', 'openai_set_ad_group_status', 'openai_set_ad_status', 'openai_archive_entity', 'openai_set_budget']);
     for (const tool of tools.filter(t => !t.annotations.readOnly)) expect(tool.input.shape.pending_operation_id).toBeDefined();
   });
   it('loads from stored credentials or OPENAI_ADS_API_KEY', async () => {
@@ -312,5 +313,89 @@ describe('OpenAI Ads archiving', () => {
   it('refuses archived items and unconfirmed receipts', async () => {
     await expect(fixture([accountRoute, { path: 'ads/item_1', reply: { ...item, status: 'archived' } }]).provider.previewWrite(op('ad'), guard)).rejects.toThrow('already archived');
     await expect(fixture([accountRoute, { path: 'ads/item_1', reply: item }, { method: 'POST', path: 'ads/item_1/archive', reply: item }]).provider.applyWrite(op('ad'), guard)).rejects.toThrow('was not confirmed');
+  });
+});
+
+// POST /ad_groups, /upload and /ads, OpenAPI 2.3.0 and the ad guides read 2026-12-23.
+describe('OpenAI Ads ad groups, images and ads', () => {
+  const op = (tool: string, input: Record<string, unknown>, kind: 'create' | 'update' = 'create') => {
+    const { account_id, ...payload } = openaiTools({} as OpenAIAdsProvider).find(entry => entry.name === tool)!.input.parse({ account_id: account.id, ...input }) as Record<string, unknown>;
+    return { provider: 'openai', accountId: String(account_id), tool, kind, payload };
+  };
+  const body = (call: { init: RequestInit }) => JSON.parse(String(call.init.body));
+  const campaignRoute: Route = { path: 'campaigns/cmpn_123', reply: campaign };
+  const group = { id: 'adgrp_1', campaign_id: 'cmpn_123', name: 'Runners', status: 'paused' };
+  const creates = (path: string, extra: Record<string, unknown> = {}): Route => ({ method: 'POST', path, reply: (_url: URL, init: RequestInit) => ({ id: 'new_1', ...JSON.parse(String(init.body)), ...extra }) });
+  const bid = { campaign_id: 'cmpn_123', name: 'Runners', bidding_strategy: 'target_cpc', bid_micros: 1_500_000, status: 'active', context_hints: ['running shoes'] };
+
+  it('creates a paused ad group with a target cost and reports the bid to the budget rules', async () => {
+    const { provider, calls } = fixture([accountRoute, campaignRoute, creates('ad_groups')]), write = op('openai_create_ad_group', bid);
+    const preview = await provider.previewWrite(write, guard);
+    expect(preview).toMatchObject({ summary: 'Create OpenAI Ads ad group "Runners" in campaign "Launch"', budgetDeltas: [{ target: 'new ad group bid', currency: 'EUR', toMicros: 1_500_000 }], coercions: [expect.stringContaining('paused')] });
+    expect(calls.every(call => call.init.method === 'GET')).toBe(true);
+    expect(await provider.applyWrite(write, guard)).toEqual({ applied: true, resourceIds: ['new_1'] });
+    expect(body(calls.at(-1)!)).toEqual({ campaign_id: 'cmpn_123', name: 'Runners', status: 'paused', context_hints: ['running shoes'], bidding_config: { billing_event_type: 'click', strategy: 'target_cpc', target_micros: 1_500_000 } });
+    expect(calls.at(-1)!.init.headers).toHaveProperty('idempotency-key');
+  });
+  it('sends maximum bids as max_bid_micros, explains bids per impression and reports another saved strategy', async () => {
+    const { provider, calls } = fixture([accountRoute, { ...campaignRoute, reply: { ...campaign, bidding_type: 'impressions' } }, creates('ad_groups', { bidding_config: { target_strategy: 'target_cpc', target_micros: 60_000 } })]);
+    const write = op('openai_create_ad_group', { ...bid, bidding_strategy: 'fixed_bid', bid_micros: 60_000 });
+    expect((await provider.previewWrite(write, guard)).notes).toEqual(expect.arrayContaining(['This bid equals 60 EUR per 1,000 impressions.']));
+    expect(await provider.applyWrite(write, guard)).toMatchObject({ applied: true, warnings: [expect.stringContaining('target_cpc instead of fixed_bid')] });
+    expect(body(calls.at(-1)!).bidding_config).toEqual({ billing_event_type: 'impression', strategy: 'fixed_bid', max_bid_micros: 60_000 });
+  });
+  it('requires a bid exactly where OpenAI does not set it itself', async () => {
+    const parse = (input: object) => openaiTools({} as OpenAIAdsProvider).find(entry => entry.name === 'openai_create_ad_group')!.input.safeParse({ account_id: account.id, ...bid, ...input }).success;
+    expect([parse({}), parse({ bid_micros: undefined }), parse({ bidding_strategy: 'maximize_clicks' }), parse({ bidding_strategy: 'maximize_clicks', bid_micros: undefined })]).toEqual([true, false, false, true]);
+    const { provider } = fixture([accountRoute, campaignRoute]), preview = await provider.previewWrite(op('openai_create_ad_group', { ...bid, bidding_strategy: 'maximize_clicks', bid_micros: undefined }), guard);
+    expect(preview.budgetDeltas).toEqual([]);
+    expect(preview.notes).toEqual([expect.stringContaining('Only the campaign budget limits the spend')]);
+    const refused = (changes: object, input: object) => fixture([accountRoute, { ...campaignRoute, reply: { ...campaign, ...changes } }]).provider.previewWrite(op('openai_create_ad_group', { ...bid, ...input }), guard);
+    await expect(refused({}, { bidding_strategy: 'target_cpa' })).rejects.toThrow('optimizes for clicks');
+    await expect(refused({ bidding_type: 'conversions' }, {})).rejects.toThrow('optimizes for conversions');
+    await expect(refused({ budget: { lifetime_spend_limit_micros: 50_000_000 } }, { bidding_strategy: 'maximize_clicks', bid_micros: undefined })).rejects.toThrow('daily spend limit');
+  });
+  it('refuses archived parents and receipts with another bid or status', async () => {
+    const write = op('openai_create_ad_group', bid);
+    await expect(fixture([accountRoute, { ...campaignRoute, reply: { ...campaign, status: 'archived' } }]).provider.previewWrite(write, guard)).rejects.toThrow('is archived');
+    for (const extra of [{ status: 'active' }, { bidding_config: { strategy: 'target_cpc', target_micros: 9 } }]) {
+      await expect(fixture([accountRoute, campaignRoute, creates('ad_groups', extra)]).provider.applyWrite(write, guard)).rejects.toMatchObject({ details: { resource_ids: ['new_1'] } });
+    }
+  });
+  it('uploads the approved image as multipart form data', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'adport-openai-')); dirs.push(dir);
+    const file = path.join(dir, 'shoe.png'), bytes = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'); await writeFile(file, bytes);
+    const { provider, calls } = fixture([accountRoute, { method: 'POST', path: 'upload', reply: { file_id: 'file_1' } }]);
+    const write = op('openai_upload_image', { file_path: file, expected_sha256: createHash('sha256').update(bytes).digest('hex') });
+    expect((await provider.previewWrite(write, guard)).changes[0]).toContain('shoe.png (image/png, 16 bytes');
+    expect(calls.every(call => call.init.method === 'GET')).toBe(true);
+    expect(await provider.applyWrite(write, guard)).toEqual({ applied: true, resourceIds: ['file_1'] });
+    const sent = calls.at(-1)!.init, uploaded = (sent.body as FormData).get('file') as File;
+    expect([uploaded.name, uploaded.type, Buffer.from(await uploaded.arrayBuffer()).equals(bytes)]).toEqual(['shoe.png', 'image/png', true]);
+    // fetch adds the multipart content type with its boundary.
+    expect(Object.keys(sent.headers as object).map(key => key.toLowerCase())).not.toContain('content-type');
+    await writeFile(file, Buffer.concat([bytes, Buffer.from('x')]));
+    await expect(provider.applyWrite(write, guard)).rejects.toThrow();
+    expect(calls.filter(call => call.init.method === 'POST')).toHaveLength(1);
+  });
+  it('creates a paused ad and returns its review status', async () => {
+    const input = { ad_group_id: 'adgrp_1', name: 'Shoe ad', title: 'Run further', body: 'Light shoes for long runs.', target_url: 'https://example.com', file_id: 'file_1', status: 'active' };
+    const { provider, calls } = fixture([accountRoute, { path: 'ad_groups/adgrp_1', reply: group }, creates('ads', { review_status: 'in_review' })]), write = op('openai_create_ad', input);
+    expect(await provider.previewWrite(write, guard)).toMatchObject({ summary: 'Create OpenAI Ads ad "Shoe ad" in ad group "Runners"', notes: [expect.stringContaining('reviews the ad')], coercions: [expect.stringContaining('paused')] });
+    expect(calls.every(call => call.init.method === 'GET')).toBe(true);
+    expect(await provider.applyWrite(write, guard)).toEqual({ applied: true, resourceIds: ['new_1'], details: { review_status: 'in_review' } });
+    expect(body(calls.at(-1)!)).toEqual({ ad_group_id: 'adgrp_1', name: 'Shoe ad', status: 'paused', creative: { type: 'chat_card', title: 'Run further', body: 'Light shoes for long runs.', target_url: 'https://example.com', file_id: 'file_1' } });
+    const changed = creates('ads', { creative: { type: 'chat_card', title: 'Something else', body: input.body, target_url: input.target_url, file_id: 'file_1' } });
+    await expect(fixture([accountRoute, { path: 'ad_groups/adgrp_1', reply: group }, changed]).provider.applyWrite(write, guard)).rejects.toThrow('ad creation receipt mismatch');
+  });
+  it.each([
+    ['openai_rename_campaign', { campaign_id: 'cmpn_123' }, 'campaigns/cmpn_123', campaign, '~ campaign cmpn_123 name: Launch → New'],
+    ['openai_rename_ad_group', { ad_group_id: 'adgrp_1' }, 'ad_groups/adgrp_1', group, '~ ad group adgrp_1 name: Runners → New'],
+  ])('%s sends only the name', async (tool, target, route, current, change) => {
+    const { provider, calls } = fixture([accountRoute, { path: route, reply: current }, { method: 'POST', path: route, reply: { ...current, name: 'New' } }]), write = op(tool, { ...target, name: 'New' }, 'update');
+    expect((await provider.previewWrite(write, guard)).changes).toEqual([change]);
+    expect(await provider.applyWrite(write, guard)).toEqual({ applied: true, resourceIds: [current.id] });
+    expect(body(calls.at(-1)!)).toEqual({ name: 'New' });
+    await expect(fixture([accountRoute, { path: route, reply: { ...current, status: 'archived' } }]).provider.previewWrite(write, guard)).rejects.toThrow('is archived');
   });
 });

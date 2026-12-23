@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { AdportError, creativeStatusAction, scheduleChanges, type Creative, type MediaResolver, type MediaSource, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
+import { renamePreview, AdportError, creativeStatusAction, scheduleChanges, type Creative, type MediaResolver, type MediaSource, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
 import type { z } from 'zod';
 import type { groupPayload } from './creative-tools.js';
 import type { TikTokClient } from './client.js';
@@ -8,7 +8,7 @@ type Row = Record<string, unknown>;
 type PageInfo = { total_page?: number; total_number?: number };
 interface Page { account_id: string; page: number; page_size: number }
 interface List { list?: Row[]; page_info?: PageInfo }
-interface Plan { summary: string; changes: string[]; coercions: string[]; budgetDeltas: WritePreview['budgetDeltas']; execute: () => Promise<string[]> }
+interface Plan { summary: string; changes: string[]; coercions: string[]; budgetDeltas: WritePreview['budgetDeltas']; execute: () => Promise<string[] | WriteResult> }
 
 /** Contracts checked against TikTok-owned SDK f809c396 and v1.3 OpenAPI files. */
 export class TikTokCreativeService {
@@ -83,11 +83,30 @@ export class TikTokCreativeService {
         // POST /{campaign,adgroup,ad}/status/update/ with operation_status DELETE; v1.3 has no separate delete endpoint.
         const entity = p.entity === 'ad_group' ? 'adgroup' : p.entity as 'campaign' | 'ad', label = String(p.entity).replace('_', ' '), id = String(p.resource_id);
         const [current] = await this.owned(op.accountId, entity, [id]);
-        if (String(current!.campaign_automation_type ?? '').startsWith('UPGRADED_SMART_PLUS')) throw new AdportError('INVALID_INPUT', `tiktok: ${label} ${id} belongs to an Upgraded Smart+ campaign; delete it in TikTok Ads Manager`);
+        if (isSmartPlus(current!)) throw new AdportError('INVALID_INPUT', `tiktok: ${label} ${id} belongs to an Upgraded Smart+ campaign; delete it in TikTok Ads Manager`);
         const name = String(current![`${entity}_name`] ?? id), children = { campaign: 'All its ad groups and ads are deleted too.', adgroup: 'All its ads are deleted too.', ad: undefined }[entity];
         return { summary: `Permanently delete TikTok ${label} "${name}"`, budgetDeltas, coercions,
           changes: [`- ${label} ${id} "${name}" (${current!.operation_status ?? current!.secondary_status ?? 'status unknown'})`, ...(children ? [`! ${children}`] : []), '! TikTok cannot restore it. Reports leave out deleted items unless you filter for them.'],
           execute: async () => { await this.client.post(`${entity}/status/update`, { advertiser_id: op.accountId, [`${entity}_ids`]: [id], operation_status: 'DELETE' }); return [id]; } };
+      }
+      case 'tiktok_rename_campaign':
+      case 'tiktok_rename_ad_group': {
+        const entity = op.tool === 'tiktok_rename_campaign' ? 'campaign' : 'adgroup', label = entity === 'campaign' ? 'campaign' : 'ad group';
+        const id = String(entity === 'campaign' ? p.campaign_id : p.ad_group_id), name = String(p.name), [current] = await this.owned(op.accountId, entity, [id]);
+        const plan = renamePreview({ provider: 'tiktok', platform: 'TikTok', label, id, before: current![`${entity}_name`] as string | undefined, name });
+        const fields = { advertiser_id: op.accountId, [`${entity}_id`]: id, [`${entity}_name`]: name };
+        // Upgraded Smart+ has its own endpoints; the regular ones refuse it.
+        if (isSmartPlus(current!)) return { ...plan, execute: async () => { await this.client.post(`smart_plus/${entity}/update`, fields); return [id]; } };
+        if (entity === 'campaign') return { ...plan, execute: async () => { await this.client.post('campaign/update', fields); return [id]; } };
+        // adgroup/update is documented as a full replacement. Hours and languages left out mean "no limit", so both are sent again,
+        // and everything else is compared afterwards.
+        const kept = Object.fromEntries(['dayparting', 'languages'].filter(key => (current![key] as string | string[] | null | undefined)?.length).map(key => [key, current![key]]));
+        return { ...plan, execute: async () => {
+          await this.client.post('adgroup/update', { ...fields, ...kept });
+          const [after] = await this.owned(op.accountId, entity, [id]);
+          const changed = Object.keys(current!).filter(key => !['adgroup_name', 'modify_time', 'secondary_status'].includes(key) && JSON.stringify(after![key]) !== JSON.stringify(current![key]));
+          return { applied: true, resourceIds: [id], ...(changed.length ? { warnings: [`These ad group settings read differently after the rename: ${changed.join(', ')}. Check them in TikTok.`] } : {}) };
+        } };
       }
       case 'tiktok_update_ad': {
         const [ad] = await this.owned(op.accountId, 'ad', [String(p.ad_id)]);
@@ -148,6 +167,7 @@ export class TikTokCreativeService {
 }
 
 function truncated(data: List, input: Page): boolean { return data.page_info?.total_page !== undefined ? input.page < data.page_info.total_page : data.page_info?.total_number !== undefined ? input.page * input.page_size < data.page_info.total_number : (data.list?.length ?? 0) >= input.page_size; }
+function isSmartPlus(row: Row): boolean { return String(row.campaign_automation_type ?? '').startsWith('UPGRADED_SMART_PLUS'); }
 function safeUrl(value: unknown): string[] { try { const url = new URL(String(value)); return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password ? [url.toString()] : []; } catch { return []; } }
 function resourceIds(value: unknown, kind: 'ad' | 'adgroup' | 'image' | 'video'): string[] {
   if (Array.isArray(value)) return [...new Set(value.flatMap(item => resourceIds(item, kind)))];

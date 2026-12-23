@@ -48,7 +48,7 @@ Preview an unpublished Spotify campaign draft. Do not publish or launch any ads.
 
 | Area | Read | Change after approval |
 | --- | --- | --- |
-| Published campaigns and ad sets | Settings, budgets, delivery | Campaign status, ad set budget, ad set delivery |
+| Published campaigns and ad sets | Settings, budgets, delivery | Campaign status, names, ad set budget, ad set delivery |
 | [Campaign drafts](spotify-campaign-setup.md) | Drafts, ad text and media | Create, edit, check, publish, delete |
 | [Audio, images and video](spotify-campaign-setup.md#upload-media) | Assets and processing status | Upload, rename |
 | [Audiences](spotify-campaign-setup.md#audiences) | Audiences, estimates | Event and engagement audiences, lookalikes |
@@ -62,6 +62,7 @@ Preview an unpublished Spotify campaign draft. Do not publish or launch any ads.
 | --- | --- |
 | `spotify_set_campaign_status` | Pauses or activates a campaign |
 | `spotify_set_budget` | Changes an ad set's budget. Daily stays daily, lifetime stays lifetime |
+| `campaign_rename`, `ad_group_rename` | Renames a published campaign or ad set. Set `provider` to `spotify` |
 | `spotify_set_ad_set_delivery` | Turns an ad set on or off |
 
 New campaigns always start as drafts. Spotify's direct way to create a campaign has no status field, so Adport could not guarantee that it starts paused.
