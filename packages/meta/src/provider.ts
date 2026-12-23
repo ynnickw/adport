@@ -1,5 +1,6 @@
 import {
   AdportError,
+  LocalMediaResolver,
   resolveDateRange,
   type Account,
   type AdProvider,
@@ -24,6 +25,8 @@ import { MetaAdService } from './ads.js';
 import { creativeFields, MetaCreativeService } from './creatives.js';
 import { MetaAudienceService } from './audiences.js';
 import { MetaConversionService } from './conversions.js';
+import { MetaCustomerListService } from './customer-lists.js';
+import { MetaEventService } from './events.js';
 import { changeHistory } from './history.js';
 import { MetaManagementService } from './manage.js';
 import { CENTS_TO_MICROS, OFFSET_ONE_CURRENCIES, PAUSED_BY_POLICY, type WritePlan } from './plan.js';
@@ -79,6 +82,8 @@ export class MetaAdsProvider implements AdProvider {
   readonly id = 'meta';
 
   readonly abTests: MetaAbTestService;
+  readonly events: MetaEventService;
+  private readonly customerLists: MetaCustomerListService;
   readonly ads: MetaAdService;
   readonly creatives: MetaCreativeService;
   readonly audiences: MetaAudienceService;
@@ -86,9 +91,11 @@ export class MetaAdsProvider implements AdProvider {
   private readonly adSets: MetaAdSetService;
   private readonly management: MetaManagementService;
 
-  constructor(private readonly client: MetaGraphClient, private readonly selectedPageIds?: ReadonlySet<string>, media?: MediaResolver) {
+  constructor(private readonly client: MetaGraphClient, private readonly selectedPageIds?: ReadonlySet<string>, media: MediaResolver = new LocalMediaResolver()) {
     this.creatives = new MetaCreativeService(client, page => this.usePage(page), media);
     this.audiences = new MetaAudienceService(client);
+    this.customerLists = new MetaCustomerListService(client, media, (account, id) => this.audiences.get(account, id));
+    this.events = new MetaEventService(client, media);
     this.conversions = new MetaConversionService(client);
     this.management = new MetaManagementService(client);
     this.abTests = new MetaAbTestService(client, (level, id, account) => this.management.owned(account, level, id));
@@ -427,6 +434,8 @@ export class MetaAdsProvider implements AdProvider {
         if (this.management.supports(op.tool)) return this.management.plan(op);
         if (this.ads.supports(op.tool)) return this.ads.plan(op, guard);
         if (this.abTests.supports(op.tool)) return this.abTests.plan(op);
+        if (this.customerLists.supports(op.tool)) return this.customerLists.plan(op);
+        if (this.events.supports(op.tool)) return this.events.plan(op);
         return this.conversions.supports(op.tool) ? this.conversions.plan(op) : this.audiences.supports(op.tool) ? this.audiences.plan(op) : this.creatives.plan(op, guard);
     }
   }

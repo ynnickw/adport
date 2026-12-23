@@ -33,3 +33,10 @@ export function scheduleFields({ start_time, end_time }: Schedule, timeZone: str
   const shown = (value: string) => `${showTime(value, timeZone)} (${timeZone})`;
   return [{ label: 'Start', after: start_time ? shown(start_time) : 'Right away' }, { label: 'End', after: end_time ? shown(end_time) : 'No end date' }];
 }
+
+/** A clock time such as 2026-12-20T14:30:00 in a time zone. The second round corrects days on which the clocks change. */
+export function fromLocalTime(clock: string, timeZone: string): number {
+  const wanted = Date.parse(`${clock}Z`);
+  const offset = (at: number) => Date.parse(`${new Intl.DateTimeFormat('sv-SE', { timeZone, dateStyle: 'short', timeStyle: 'medium' }).format(at).replace(' ', 'T')}Z`) - at;
+  return wanted - offset(wanted - offset(wanted));
+}

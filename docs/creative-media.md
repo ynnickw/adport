@@ -11,7 +11,7 @@ The library belongs to Adport Cloud. You can fill it from the app, from your ass
 | File types | Images, video, audio, PDF and CSV |
 | File size | 50 MiB. A platform can have a lower limit |
 | Files in one batch | 50 |
-| CSV | UTF-8, 100,000 rows, 256 columns, 256 KiB in a field |
+| CSV | UTF-8, separated by commas or semicolons, 100,000 rows, 256 columns, 256 KiB in a field |
 
 A stored file never changes. To replace it, upload the new version and use its new ID.
 
