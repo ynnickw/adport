@@ -129,8 +129,9 @@ it('counts the advertised Standard catalog and keeps the native campaign tools i
   expect(names).toEqual(expect.arrayContaining([
     'campaigns_list', 'campaign_set_status', 'campaign_set_budget', 'campaign_rename', 'campaigns_bulk_update',
     'ad_groups_list', 'ad_group_set_status', 'ad_group_set_budget', 'ad_group_rename', 'ads_list', 'ad_set_status',
-    'google_gaql', 'linkedin_set_campaign_status',
+    'google_gaql', 'linkedin_set_campaign_status', 'customer_list_upload',
   ]));
+  expect(standardResult.tools.find(tool => tool.name === 'customer_list_upload')?.inputSchema.properties?.provider).toEqual({ type: 'string', enum: ['meta'] });
   expect(names).not.toContain('meta_list_campaigns');
   expect(names).not.toContain('meta_set_campaign_status');
   expect(names).not.toContain('meta_list_ad_sets');

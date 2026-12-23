@@ -8,7 +8,7 @@ Create website and lookalike audiences for Facebook and Instagram ads, upload cu
 | --- | --- | --- |
 | Website visitors | `meta_create_website_audience` | A pixel (`pixel_id`), part of the page address (`url_contains`), how long people stay in the audience (`retention_seconds`) and the `prefill` choice |
 | Lookalike | `meta_create_lookalike_audience` | A source audience you own, a two-letter `country` such as `DE`, and a `ratio` |
-| Customer list | `meta_upload_customer_list` | A CSV with your customers. See [Upload customers](#upload-customers) |
+| Customer list | `customer_list_upload` | A CSV with your customers. See [Upload customers](#upload-customers) |
 
 ```prompt
 Preview a Meta website audience of people who visited a page with "/pricing" in the address in the last 30 days.
@@ -25,30 +25,16 @@ A new audience is not attached to any ad set. You add it to the targeting in a s
 
 ## Upload customers
 
-Show ads to people who already bought from you, leave them out, or build a lookalike from them.
-
-1. **Add the CSV** to your [media library](../creative-media.md). On the command line, you can also pass the path of a local file.
-2. **Ask for the upload.** Name the audience, or ask for a new one.
-3. **Check the preview.** It shows how many people can be used, which data is matched, and which rows and columns are left out.
-4. **Approve it.** Meta needs up to 24 hours to update the audience.
+Show ads to people who already bought from you, leave them out, or build a lookalike from them. Adport reads a normal CSV, hashes the data and sends it to Meta. The steps are the same on every platform. See [Customer lists](../customer-lists.md).
 
 ```prompt
 Upload the CSV "customers" from my media library to a new Meta audience "Customers 2026".
 We collected the data ourselves. Show me the preview first.
 ```
 
-| You want to | `action` |
-| --- | --- |
-| Add people | `add` |
-| Remove people, for example after they object | `remove` |
-| Replace the whole list | `replace`. Everyone who is not in the file is removed |
-
-- **Columns:** email, phone, first name, last name, city, state, postal code, country, your customer ID and mobile advertising ID. Adport knows the usual names in English and German. Use `columns` for others.
-- **Best match:** use email and phone. A name alone is not enough.
-- **Phone numbers** need a country code. If yours have none, pass `phone_country_code`, such as `49`.
-
-> [!IMPORTANT]
-> Adport hashes the data before it goes to Meta. Only mobile advertising IDs stay readable, because Meta asks for that. You still need the right to use the data for ads. The CSV stays in your media library until you delete it.
+- **Who collected the data:** Meta asks for this when you create an audience.
+- **Best match:** use email and phone. Meta also takes names, addresses, your customer ID and advertising IDs, but a name alone is not enough.
+- **Time:** Meta needs up to 24 hours to update the audience.
 
 ## Find and edit audiences
 
@@ -98,9 +84,7 @@ Meta offers no `validate_only` check for audiences. Previews are made by Adport 
 
 ### How customer lists are sent
 
-Adport brings each value into the form Meta asks for, hashes it with SHA-256 and sends 10,000 people at a time. Values that are already SHA-256 stay as they are. People listed twice are sent once. If Meta stops in the middle, you see how many people it took. You can send the same list again.
-
-`limited_data_use` turns on Meta's Limited Data Use for people in US states with privacy laws. Uploads follow Meta's documentation and are covered by simulated answers, not yet by a test in a live account.
+Adport sends 10,000 people at a time. If Meta stops in the middle, you see how many it took. Advertising IDs stay readable, because Meta asks for that. Everything else is hashed. `limited_data_use` turns on Meta's Limited Data Use for people in US states with privacy laws.
 
 ### What the usage check covers
 

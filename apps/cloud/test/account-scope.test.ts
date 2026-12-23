@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { defineTool, type AdProvider, type AnyToolDefinition, type NormalizedQuery } from '@adport/core';
+import { defineTool, type AdProvider, type AnyToolDefinition, type CustomerListTarget, type NormalizedQuery } from '@adport/core';
 import { z } from 'zod';
 import { AccountScopedProvider, createAccountScopeAuthorizer } from '@/lib/connections/account-scope';
 
@@ -66,6 +66,16 @@ describe('AccountScopedProvider', () => {
     }
     expect(raw.previewWrite).not.toHaveBeenCalled();
     expect(raw.applyWrite).not.toHaveBeenCalled();
+  });
+
+  it('opens customer lists only for accounts that may be changed', () => {
+    const raw = provider(), customerLists = vi.fn(() => ({}) as CustomerListTarget);
+    const scoped = new AccountScopedProvider({ ...raw, customerLists }, new Set(['1234567890', '5555555555']), [], ['5555555555']);
+    expect(() => scoped.customerLists!('9999999999')).toThrow(/not active/);
+    expect(() => scoped.customerLists!('5555555555')).toThrow('reporting-only');
+    expect(customerLists).not.toHaveBeenCalled();
+    scoped.customerLists!('1234567890'); expect(customerLists).toHaveBeenCalledExactlyOnceWith('1234567890');
+    expect(new AccountScopedProvider(raw, new Set(['1234567890'])).customerLists).toBeUndefined();
   });
 
   it('checks every operation destination before provider preview and apply', async () => {

@@ -7,10 +7,11 @@ Build customer lists and retargeting audiences, save targeting for reuse, send c
 | Tool | What it does |
 | --- | --- |
 | `reddit_audiences`, `reddit_get_audience` | Shows audiences with owner, size and whether they are ready |
+| `customer_list_upload` | Uploads a normal CSV to a new or existing customer list |
 | `reddit_create_customer_audience` | Creates an empty customer list |
 | `reddit_create_pixel_audience` | Creates retargeting from a Pixel |
 | `reddit_create_engagement_audience` | Creates retargeting from people who engaged with your campaigns |
-| `reddit_update_audience_users` | Adds or removes people in a customer list |
+| `reddit_update_audience_users` | Adds or removes people you hashed yourself |
 | `reddit_delete_audience` | Deletes an audience permanently |
 
 The Pixel must be available to your account, and the campaigns must belong to it. You can see lookalike audiences, but Reddit offers no documented way to create them here. Audiences cannot be renamed.
@@ -20,7 +21,16 @@ The Pixel must be available to your account, and the campaigns must belong to it
 
 ### Fill a customer list
 
-1. **Hash the data** with SHA-256, in lowercase. Adport does not accept plain email addresses or device IDs.
+Use a normal CSV with emails or advertising IDs. Adport hashes the data and creates the audience with one approval. See [Customer lists](../customer-lists.md) for the steps. Reddit needs at least 1,000 matched people before it shows ads to a list.
+
+```prompt
+Upload the CSV "customers" from my media library to a new Reddit audience "Customers 2026".
+Show me the preview first.
+```
+
+If your system already hashes the data by Reddit's rules, you can send the rows directly:
+
+1. **Hash the data** with SHA-256, in lowercase. This tool does not accept plain email addresses or device IDs.
 2. **Name the columns:** `EMAIL_SHA256`, `MAID_SHA256` or both, in the same order as your data.
 3. **Preview and approve** `reddit_update_audience_users` with up to 2,500 different rows.
 

@@ -3,7 +3,7 @@ import {
   AdportError,
   resolveDateRange,
   type Account,
-  type AdProvider,
+  type AdProvider, type CustomerListTarget,
   type MetricName,
   type NormalizedQuery,
   type ProviderCapabilities,
@@ -24,6 +24,7 @@ import { RedditCatalogContentService } from './catalog-content.js';
 import { RedditCatalogFeeds } from './catalog-feeds.js';
 import { RedditCatalogProducts } from './catalog-products.js';
 import type { RedditCatalogAccessStore } from './catalog-access.js';
+import { redditCustomerLists } from './customer-lists.js';
 import { RedditManagementService } from './management.js';
 import { readAccountContext } from './account-context.js';
 
@@ -61,11 +62,12 @@ export class RedditAdsProvider implements AdProvider {
   readonly id = 'reddit';
   readonly creatives: RedditCreativeService;
   readonly management: RedditManagementService;
+  readonly customerLists: (accountId: string) => CustomerListTarget;
   readonly catalogs: RedditCatalogService;
   readonly catalogContent: RedditCatalogContentService;
   readonly catalogProducts: RedditCatalogProducts;
   readonly catalogFeeds: RedditCatalogFeeds;
-  constructor(private readonly client: RedditAdsClient, media?: MediaResolver, catalogAccess?: RedditCatalogAccessStore) { this.creatives = new RedditCreativeService(client, media); this.management = new RedditManagementService(client, this.creatives);this.catalogs = new RedditCatalogService(client, catalogAccess);this.catalogContent = new RedditCatalogContentService(client, this.catalogs);this.catalogFeeds = new RedditCatalogFeeds(client, this.catalogs);this.catalogProducts = new RedditCatalogProducts(client, this.catalogs); }
+  constructor(private readonly client: RedditAdsClient, media?: MediaResolver, catalogAccess?: RedditCatalogAccessStore) { this.creatives = new RedditCreativeService(client, media); this.management = new RedditManagementService(client, this.creatives);this.customerLists = redditCustomerLists(client, this.management);this.catalogs = new RedditCatalogService(client, catalogAccess);this.catalogContent = new RedditCatalogContentService(client, this.catalogs);this.catalogFeeds = new RedditCatalogFeeds(client, this.catalogs);this.catalogProducts = new RedditCatalogProducts(client, this.catalogs); }
 
   capabilities(): ProviderCapabilities {
     return { serverDryRun: false };
