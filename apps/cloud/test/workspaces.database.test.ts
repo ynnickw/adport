@@ -59,7 +59,7 @@ describeDatabase('company organizations and isolated projects', () => {
     }
     owner = users[0]!; client = users[1]!; outsider = users[2]!;
     company = (await resolveMembership(owner)).organizationId;
-    await db()`update public.organization_subscriptions set plan = 'agency', status = 'active' where organization_id = ${company}`;
+    await db()`update public.organization_subscriptions set plan = 'business', status = 'active' where organization_id = ${company}`;
     firstProject = await createProject(owner, company, 'Client Alpha');
     secondProject = await createProject(owner, company, 'Client Beta');
   });
@@ -78,10 +78,10 @@ describeDatabase('company organizations and isolated projects', () => {
     const roots = await db()<Array<{ defaultProjectId: string }>>`select default_project_id from public.organization_groups where id = ${company}`;
     expect(roots[0]?.defaultProjectId).toBe(company);
     expect((await resolveMembership(owner, firstProject)).role).toBe('owner');
-    expect((await getOrganizationEntitlement(secondProject)).plan.id).toBe('agency');
+    expect((await getOrganizationEntitlement(secondProject)).plan.id).toBe('business');
     expect((await getOrganizationEntitlement(secondProject)).billingOrganizationId).toBe(company);
     const separate = await createOrganization(owner, 'Independent company');
-    expect((await getOrganizationEntitlement(separate)).plan.id).toBe('reader');
+    expect((await getOrganizationEntitlement(separate)).plan.id).toBe('free');
     await expect(createProject(outsider, company, 'Unauthorized project')).rejects.toThrow('owner or admin');
   });
 
@@ -260,7 +260,7 @@ describeDatabase('company organizations and isolated projects', () => {
   });
 
   it('serializes account activation across projects and enforces organization-wide seats', async () => {
-    await db()`update public.organization_subscriptions set plan = 'operator' where organization_id = ${company}`;
+    await db()`update public.organization_subscriptions set plan = 'pro' where organization_id = ${company}`;
     await saveOrganizationMember({ actorUserId: owner, organizationId: company, userId: client, role: 'member', projectIds: [firstProject] });
     await expect(saveOrganizationMember({ actorUserId: owner, organizationId: company, userId: outsider, role: 'member', projectIds: [firstProject] })).rejects.toThrow('editing-member limit');
     await saveOrganizationMember({ actorUserId: owner, organizationId: company, userId: outsider, role: 'viewer', projectIds: [firstProject] });
@@ -269,7 +269,7 @@ describeDatabase('company organizations and isolated projects', () => {
       for (let i = 0; i < 3; i++) await db()`insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name)
         values (${projectId}, ${connections[0]!.id}, 'google', ${`account-${i}`}, ${`Account ${i}`})`;
     }
-    const enable = (projectId: string, i: number) => setOrganizationAdAccountEnabled({ principal: { organizationId: projectId, userId: owner, role: 'owner', scopes: [] }, provider: 'google', accountId: `account-${i}`, enabled: true, maxActiveAccounts: 5, currentPlan: 'Operator', recommendedPlan: 'premium' });
+    const enable = (projectId: string, i: number) => setOrganizationAdAccountEnabled({ principal: { organizationId: projectId, userId: owner, role: 'owner', scopes: [] }, provider: 'google', accountId: `account-${i}`, enabled: true, maxActiveAccounts: 5, currentPlan: 'Operator', recommendedPlan: 'growth' });
     await enable(firstProject, 0); await enable(firstProject, 1); await enable(firstProject, 2); await enable(secondProject, 0);
     const concurrent = await Promise.allSettled([enable(secondProject, 1), enable(secondProject, 2)]);
     expect(concurrent.filter(result => result.status === 'fulfilled')).toHaveLength(1);
@@ -307,7 +307,7 @@ describeDatabase('company organizations and isolated projects', () => {
     canonical.mockRestore();
     const enabled = await db()<Array<{ count: number }>>`select count(*)::int as count from public.organization_ad_accounts where organization_id in ${db()([firstProject, secondProject])} and enabled`;
     expect(enabled[0]?.count).toBe(2);
-    expect((await getOrganizationEntitlement(secondProject)).plan.id).toBe('reader');
+    expect((await getOrganizationEntitlement(secondProject)).plan.id).toBe('free');
     delete process.env.STRIPE_OPERATOR_PRICE_ID;
     resetEnvForTests();
   });
@@ -356,13 +356,13 @@ describeDatabase('company organizations and isolated projects', () => {
   });
 
   it('handles more simultaneous team edits than the database pool without waiting for a second connection', async () => {
-    await db()`update public.organization_subscriptions set plan = 'operator', status = 'active' where organization_id = ${company}`;
+    await db()`update public.organization_subscriptions set plan = 'pro', status = 'active' where organization_id = ${company}`;
     await Promise.all(Array.from({ length: 12 }, () => saveOrganizationMember({ actorUserId: owner, organizationId: company, userId: client, role: 'viewer', projectIds: [secondProject] })));
     expect((await resolveMembership(client, secondProject)).role).toBe('viewer');
   });
 
   it('serializes concurrent owner demotions so an organization always retains an owner', async () => {
-    await db()`update public.organization_subscriptions set plan = 'operator', status = 'active' where organization_id = ${company}`;
+    await db()`update public.organization_subscriptions set plan = 'pro', status = 'active' where organization_id = ${company}`;
     await saveOrganizationMember({ actorUserId: owner, organizationId: company, userId: client, role: 'owner', projectIds: [] });
     const results = await Promise.allSettled([
       saveOrganizationMember({ actorUserId: owner, organizationId: company, userId: owner, role: 'member', projectIds: [firstProject] }),
@@ -412,7 +412,7 @@ describeDatabase('company organizations and isolated projects', () => {
 
   it('allows one of two owners to leave, even when both try at the same time', async () => {
     const organization = await createOrganization(owner, 'Concurrent departures fixture');
-    await db()`update public.organization_subscriptions set plan = 'operator', status = 'active' where organization_id = ${organization}`;
+    await db()`update public.organization_subscriptions set plan = 'pro', status = 'active' where organization_id = ${organization}`;
     await saveOrganizationMember({ actorUserId: owner, organizationId: organization, userId: client, role: 'owner', projectIds: [] });
     const results = await Promise.allSettled([leaveCompany(owner, organization), leaveCompany(client, organization)]);
     expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
@@ -436,7 +436,7 @@ describeDatabase('company organizations and isolated projects', () => {
 
     beforeAll(async () => {
       organization = await createOrganization(owner, 'Mixed access fixture');
-      await db()`update public.organization_subscriptions set plan = 'agency', status = 'active' where organization_id = ${organization}`;
+      await db()`update public.organization_subscriptions set plan = 'business', status = 'active' where organization_id = ${organization}`;
       alpha = await createProject(owner, organization, 'Mixed Alpha');
       beta = await createProject(owner, organization, 'Mixed Beta');
       gamma = await createProject(owner, organization, 'Mixed Gamma');

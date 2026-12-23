@@ -64,7 +64,7 @@ describe('dashboard changes', () => {
     mocks.store.saveAlert.mockResolvedValue({ id: item, created: true, summary: 'Created alert "Spend"' });
     expect(await (await post({ action: 'save_alert', alert: { metric: 'spend' } })).json()).toEqual({ message: 'Created alert "Spend".' });
     expect(mocks.audit).toHaveBeenCalledWith(editor, expect.objectContaining({ provider: 'monitoring', tool: 'alert_save', accountId: project }));
-    mocks.store.saveAlert.mockRejectedValue(new PlanLimitError({ kind: 'alerts', currentPlan: 'Free', recommendedPlan: 'operator', message: 'Limit' }));
+    mocks.store.saveAlert.mockRejectedValue(new PlanLimitError({ kind: 'alerts', currentPlan: 'Free', recommendedPlan: 'pro', message: 'Limit' }));
     const limited = await post({ action: 'save_alert', alert: {} });
     expect(limited.status).toBe(402); expect(await limited.json()).toMatchObject({ code: 'PLAN_LIMIT', planLimit: { kind: 'alerts' } });
     expect((await post({ action: 'save_alert', alert: { organization_id: item } })).status).toBe(400);

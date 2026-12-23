@@ -10,9 +10,9 @@ vi.mock('@/components/ui/dialog', () => ({ Dialog: ({ title, children, portal }:
 vi.mock('@/app/dashboard/billing/actions', () => ({ startProjectSubscriptionForm: mocks.checkout, changeProjectSubscriptionForm: mocks.portal }));
 vi.mock('@/app/dashboard/billing/billing-form', () => ({ BillingForm: (props: { label: string }) => { mocks.forms(props); return <button>{props.label}</button>; } }));
 
-const options: BillingOptions = { hasSubscription: false, portalAvailable: false, available: { operator: { monthly: true, annual: true }, premium: { monthly: true, annual: true }, agency: { monthly: true, annual: true } } };
-const limit = { kind: 'active_accounts' as const, currentPlan: 'Free', recommendedPlan: 'premium' as const, message: 'Your selection needs 12 accounts.' };
-const render = (canManageBilling = true, billingOptions = options) => renderToStaticMarkup(<UpgradeProvider value={{ planId: 'reader', canManageBilling, projectId: 'project', billingOptions }}><PlanLimitModal limit={limit} onClose={() => {}} /></UpgradeProvider>);
+const options: BillingOptions = { hasSubscription: false, portalAvailable: false, available: { pro: { monthly: true, annual: true }, growth: { monthly: true, annual: true }, business: { monthly: true, annual: true } } };
+const limit = { kind: 'active_accounts' as const, currentPlan: 'Free', recommendedPlan: 'growth' as const, message: 'Your selection needs 12 accounts.' };
+const render = (canManageBilling = true, billingOptions = options) => renderToStaticMarkup(<UpgradeProvider value={{ planId: 'free', canManageBilling, projectId: 'project', billingOptions }}><PlanLimitModal limit={limit} onClose={() => {}} /></UpgradeProvider>);
 
 beforeEach(() => vi.clearAllMocks());
 describe('contextual upgrade paywall', () => {
@@ -26,7 +26,7 @@ describe('contextual upgrade paywall', () => {
   it('starts checkout directly for the selected paid plan instead of routing through another pricing page', async () => {
     render();
     expect(mocks.forms).toHaveBeenCalledTimes(2);
-    for (const [index, id] of ['premium', 'agency'].entries()) {
+    for (const [index, id] of ['growth', 'business'].entries()) {
       await mocks.forms.mock.calls[index]![0].action({}, new FormData());
       expect(mocks.checkout).toHaveBeenLastCalledWith('project', id, 'monthly', {}, expect.any(FormData));
     }
@@ -43,11 +43,11 @@ describe('contextual upgrade paywall', () => {
     render(true, { ...options, hasSubscription: true, portalAvailable: true });
     await mocks.forms.mock.calls[0]![0].action({}, new FormData());
     expect(mocks.portal).toHaveBeenCalledOnce();
-    expect(mocks.portal).toHaveBeenCalledWith('project', 'premium', 'monthly', {}, expect.any(FormData));
+    expect(mocks.portal).toHaveBeenCalledWith('project', 'growth', 'monthly', {}, expect.any(FormData));
     expect(mocks.checkout).not.toHaveBeenCalled();
   });
   it('keeps the comparison usable when checkout is not configured', () => {
-    const html = render(true, { ...options, available: { operator: { monthly: false, annual: false }, premium: { monthly: false, annual: false }, agency: { monthly: false, annual: false } } });
+    const html = render(true, { ...options, available: { pro: { monthly: false, annual: false }, growth: { monthly: false, annual: false }, business: { monthly: false, annual: false } } });
     expect(html).toContain('Checkout unavailable');
     expect(html).toContain('Continue with Free');
     expect(mocks.forms).not.toHaveBeenCalled();
@@ -55,7 +55,7 @@ describe('contextual upgrade paywall', () => {
 });
 
 it.each(['active_accounts', 'members', 'retention', 'alerts', 'scheduled_reports'] as const)('shows all core limits on the %s paywall, with monitoring first when relevant', kind => {
-  const html = renderToStaticMarkup(<UpgradeProvider value={{ planId: 'reader', canManageBilling: true, billingOptions: options }}>
+  const html = renderToStaticMarkup(<UpgradeProvider value={{ planId: 'free', canManageBilling: true, billingOptions: options }}>
     <PlanLimitModal limit={{ ...limit, kind }} onClose={() => {}} /></UpgradeProvider>);
   const cards = html.split('Compare all features')[0]!;
   expect(cards).toContain('approvals, budget limits, unlimited projects and unlimited read-only viewers');

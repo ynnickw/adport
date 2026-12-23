@@ -2,22 +2,28 @@
 
 The shared public catalog is `apps/cloud/lib/billing/plan-catalog.json`. The dashboard reads it directly. The adport.dev pricing pages are generated from a copy in the separate website repository; update that copy and regenerate the site when plans or prices change.
 
-| Public plan | Stable internal ID | Monthly EUR | Annual EUR | Active accounts | Editing members | Audit days |
+| Public plan | Plan ID | Monthly EUR | Annual EUR | Active accounts | Editing members | Audit days |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Free | reader | 0 | 0 | 2 | 1 | 30 |
-| Pro | operator | 19 | 190 | 5 | 2 | 90 |
-| Growth | premium | 39 | 390 | 20 | 5 | 365 |
-| Business | agency | 79 | 790 | 60 | 15 | 730 |
+| Free | free | 0 | 0 | 2 | 1 | 30 |
+| Pro | pro | 19 | 190 | 5 | 2 | 90 |
+| Growth | growth | 39 | 390 | 20 | 5 | 365 |
+| Business | business | 79 | 790 | 60 | 15 | 730 |
 
 Alert and scheduled report allowances are in the same catalog (`maxAlerts`, `alertCheckHours`, `maxScheduledReports`). See [alerts and scheduled reports](alerts-and-reports.md#plan-limits). The [project brief](project-brief.md) is in every plan. Its budgets are read as often as alerts, but at most every six hours.
 
-Every plan includes reporting, previews, approved changes, budget limits and account protection. The historical ID `reader` identifies Free. A credential still needs explicit write scope, an eligible editor and provider permissions. Read-only credentials and viewers stay read-only. Analytics and tracking sources do not consume advertising slots.
+Every plan includes reporting, previews, approved changes, budget limits and account protection. A credential still needs explicit write scope, an eligible editor and provider permissions. Read-only credentials and viewers stay read-only. Analytics and tracking sources do not consume advertising slots.
 
 Organizations on Free when the two-account plan launched keep three reporting slots, including after an upgrade and return to Free. Of the enabled ad accounts across all active projects, the first two by discovery date can make changes. The third is marked **Reporting only** in Accounts. Disable another active account to change which two can be edited. This exception is per organization and does not transfer with a project. New organizations get two slots. Downgrading disables excess accounts in Adport without changing live campaigns.
 
 Allowances are shared per organization, across unlimited projects. Read-only viewers do not consume editing seats. Owners and admins count; a member editing multiple projects consumes one seat. A project-level editor cannot hide behind an organization viewer role. Database triggers and authenticated handlers enforce promotions and concurrent invitations. Existing read-only access is retained after a downgrade; write scopes are limited to the plan's editing seats, ordered by owner/admin/member, membership age, then user ID. Owners retain organization/billing rights even when their ad access is read-only. Organization settings lets owners choose which people remain editors by changing others to Viewer.
 
-The Business plan retains the stable `agency` ID and existing Stripe price IDs. This is a display-name change; prices, allowances, subscriptions, and historical mappings are unchanged.
+## Plan ID rollout
+
+Deploy the compatible app first. It accepts both old and current IDs in links, actions, analytics and Stripe price mappings. The old IDs `reader`, `operator`, `premium` and `agency` correspond to `free`, `pro`, `growth` and `business`. Enterprise stays `enterprise`. Use these aliases when grouping historical analytics. Keep historical events, existing checkout parameters and subscription metadata intact.
+
+After older workers drain, verify the backup and apply `20261224100000_canonical_cloud_plan_ids.sql` in one transaction. The PostgreSQL enum renames preserve stored values, defaults and check constraints. The migration also replaces the capacity trigger function. Compare plan counts, active Stripe IDs, renewal dates and managed limits before and after. Check both paid and complimentary access.
+
+For rollback, keep the compatible application live. In one transaction reverse the four enum renames and restore the capacity function from `20261215124358_managed_annual_contracts.sql` before reverting the app. Do not replay checkout or change Stripe subscriptions.
 
 ## Stripe
 
@@ -25,10 +31,10 @@ Current checkout requires these server variables:
 
 - Pro: `STRIPE_PRO_PRICE_ID`, `STRIPE_PRO_ANNUAL_PRICE_ID`
 - Growth: `STRIPE_GROWTH_PRICE_ID`, `STRIPE_GROWTH_ANNUAL_PRICE_ID`
-- Business: `STRIPE_AGENCY_V2_PRICE_ID`, `STRIPE_AGENCY_V2_ANNUAL_PRICE_ID`
+- Business: `STRIPE_BUSINESS_PRICE_ID`, `STRIPE_BUSINESS_ANNUAL_PRICE_ID`
 - Portal: `STRIPE_BILLING_PORTAL_CONFIGURATION_ID`
 
-The original Operator/Premium/Agency variables remain webhook-only legacy mappings. `STRIPE_LEGACY_PRICE_PLAN_MAP` is a JSON object mapping additional historical price IDs to stable plan IDs. An old price is never offered as a fallback for new checkout: missing current configuration disables the corresponding CTA, preventing a €39 card from silently charging an old €79 price.
+The previous `STRIPE_AGENCY_V2_*` variables remain valid aliases for the same Business prices during rollout. The original Operator/Premium/Agency variables remain webhook-only legacy mappings. `STRIPE_LEGACY_PRICE_PLAN_MAP` is a JSON object mapping additional historical price IDs to stable plan IDs. An old price is never offered as a fallback for new checkout: missing current configuration disables the corresponding CTA, preventing a €39 card from silently charging an old €79 price.
 
 The live/test product and recurring-price pairs were created with the Stripe CLI in the verified Adport account and catalog metadata `catalog_version=2026-10-31`. Live prices are EUR 1900/3900/7900 cents monthly and 19000/39000/79000 cents yearly. Existing products, prices, and subscriptions are retained. Only a customer's explicit plan change changes an existing subscription's price. Each Checkout uses quantity one, organization metadata, and the signed subscription webhook for entitlement changes. All new self-service subscriptions are billed at checkout. The Free plan remains available without a card. See [business checkout](business-checkout.md) for Stripe Tax and VAT verification.
 

@@ -12,14 +12,14 @@ vi.mock('@/components/billing/plan-usage', () => ({ PlanUsage: () => <div>Usage<
 vi.mock('@/app/dashboard/billing/billing-form', () => ({ BillingForm: (props: { label: string }) => { mocks.forms(props); return <button>{props.label}</button>; } }));
 vi.mock('@/app/dashboard/billing/actions', () => ({ startProjectSubscriptionForm: mocks.checkout, changeProjectSubscriptionForm: mocks.change, openProjectBillingPortalForm: mocks.portal }));
 import BillingPage from '@/app/dashboard/billing/page';
-const base = { plan: PLANS.premium, status: 'active', providerCustomerId: 'cus_owned', providerSubscriptionId: 'sub_owned', billingOrganizationId: 'company', currentPeriodEnd: null, cancelAtPeriodEnd: false };
+const base = { plan: PLANS.growth, status: 'active', providerCustomerId: 'cus_owned', providerSubscriptionId: 'sub_owned', billingOrganizationId: 'company', currentPeriodEnd: null, cancelAtPeriodEnd: false };
 const tenant = { organizationId: 'project', organizationGroupId: 'company', organizationGroupName: 'Wettberg', organizationRole: 'owner', userId: 'owner', onboardingCompletedAt: new Date(), projects: [{ id: 'project', organizationId: 'company' }] };
 const render = async (query = {}) => renderToStaticMarkup(await BillingPage({ searchParams: Promise.resolve({ view: 'plans', ...query }) }));
 beforeEach(() => { vi.clearAllMocks(); mocks.tenant.mockResolvedValue(tenant); mocks.entitlement.mockResolvedValue(base); mocks.details.mockResolvedValue({ interval: 'monthly' }); mocks.usage.mockResolvedValue({ editingMembers: 2 }); });
 describe('plan management in the dashboard', () => {
   it('shows managed capacity without checkout or portal controls', async () => {
     mocks.entitlement.mockResolvedValue({ ...base, managedAnnual: true, plan: PLANS.enterprise });
-    const html = await render({ plan: 'operator', billing: 'monthly' });
+    const html = await render({ plan: 'pro', billing: 'monthly' });
     expect(html).toContain('Annual billing');
     expect(html).toContain('Enterprise access');
     expect(mocks.forms).not.toHaveBeenCalled();
@@ -46,9 +46,9 @@ describe('plan management in the dashboard', () => {
     for (const text of ['Downgrade to Pro', 'Upgrade to Business', 'Downgrade to Free', 'Current plan', 'Choose your plan', 'Compare all features']) expect(html).toContain(text);
     expect(html).not.toContain('Start 7-day free trial');
     expect(html).not.toContain('One organization. Your whole team in control.');
-    for (const [label, plan] of [['Downgrade to Pro', 'operator'], ['Upgrade to Business', 'agency'], ['Downgrade to Free', 'reader']]) {
+    for (const [label, plan] of [['Downgrade to Pro', 'pro'], ['Upgrade to Business', 'business'], ['Downgrade to Free', 'free']]) {
       const form = mocks.forms.mock.calls.find(([props]) => props.label === label)![0];
-      if (plan === 'agency') expect(form.analytics).toMatchObject({ event: 'upgrade_clicked', source: 'billing_page', target_plan: 'agency', interval: 'monthly', action: 'change_plan' });
+      if (plan === 'business') expect(form.analytics).toMatchObject({ event: 'upgrade_clicked', source: 'billing_page', target_plan: 'business', interval: 'monthly', action: 'change_plan' });
       else expect(form.analytics).toBeUndefined();
       await form.action({}, new FormData());
       expect(mocks.change).toHaveBeenLastCalledWith('project', plan, 'monthly', {}, expect.any(FormData));
@@ -61,10 +61,10 @@ describe('plan management in the dashboard', () => {
     const html = await render({ billing: 'monthly' });
     expect(html).toContain('Switch to monthly billing');
     await mocks.forms.mock.calls.find(([props]) => props.label === 'Switch to monthly billing')![0].action({}, new FormData());
-    expect(mocks.change).toHaveBeenLastCalledWith('project', 'premium', 'monthly', {}, expect.any(FormData));
+    expect(mocks.change).toHaveBeenLastCalledWith('project', 'growth', 'monthly', {}, expect.any(FormData));
   });
   it('shows a pending downgrade without changing current access or offering it twice', async () => {
-    mocks.details.mockResolvedValue({ interval: 'monthly', scheduled: { planId: 'operator', name: 'Pro', interval: 'monthly', startsAt: new Date('2026-12-01T00:00:00Z') } });
+    mocks.details.mockResolvedValue({ interval: 'monthly', scheduled: { planId: 'pro', name: 'Pro', interval: 'monthly', startsAt: new Date('2026-12-01T00:00:00Z') } });
     const html = await render();
     expect(html).toContain('Change scheduled'); expect(html).toContain('Your Growth access stays active until then');
     expect(html).not.toContain('Downgrade to Pro');
@@ -74,7 +74,7 @@ describe('plan management in the dashboard', () => {
     const html = await render();
     expect(html).toContain('Complimentary'); expect(html).toContain('Downgrade to Pro'); expect(html).toContain('Upgrade to Business'); expect(html).not.toContain('7-day free trial');
     await mocks.forms.mock.calls.find(([props]) => props.label === 'Downgrade to Pro')![0].action({}, new FormData());
-    expect(mocks.checkout).toHaveBeenCalledWith('project', 'operator', 'monthly', {}, expect.any(FormData));
+    expect(mocks.checkout).toHaveBeenCalledWith('project', 'pro', 'monthly', {}, expect.any(FormData));
     const free = mocks.forms.mock.calls.find(([props]) => props.label === 'Switch to Free')![0];
     expect(free.confirmation.description).toContain('complimentary access will end');
     expect(mocks.details).not.toHaveBeenCalled();

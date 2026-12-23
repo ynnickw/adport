@@ -62,7 +62,7 @@ suite('one-time provider account selection (local database)', () => {
 
   it('keeps a working grant and enabled accounts until a verified replacement is saved', async () => {
     await saveAccountSelection(principal, id, ['chosen'], undefined,
-      { maxActiveAccounts: 3, currentPlan: 'Free', currentPlanId: 'reader' });
+      { maxActiveAccounts: 3, currentPlan: 'Free', currentPlanId: 'free' });
     const previous = await getConnectionRevision(principal.organizationId, 'google');
     const replacementId = randomUUID();
     const replacement = { principal, id: replacementId, provider: 'google' as const, accounts, previous,
@@ -78,7 +78,7 @@ suite('one-time provider account selection (local database)', () => {
     const [staged] = await admin`select ciphertext from private.provider_account_selections where id = ${replacementId}`;
     expect(staged!.ciphertext).not.toContain('replacement-only');
     await expect(saveAccountSelection(principal, replacementId, ['excluded'], undefined,
-      { maxActiveAccounts: 0, currentPlan: 'Free', currentPlanId: 'reader' })).rejects.toThrow(/plan allows/);
+      { maxActiveAccounts: 0, currentPlan: 'Free', currentPlanId: 'free' })).rejects.toThrow(/plan allows/);
     expect((await loadProviderCredentials(principal.organizationId)).google?.refreshToken).toBe('fixture-only');
     expect((await loadEnabledAccountIds(principal.organizationId)).google).toEqual(new Set(['chosen']));
 
@@ -122,7 +122,7 @@ suite('one-time provider account selection (local database)', () => {
     const second = randomUUID();
     await stageAccountSelection({ principal, id: first, provider: 'matomo', accounts: sites, previous: undefined,
       grant: { credential: { url: 'https://analytics.example.test', tokenAuth: 'old' }, scopes: [] }, returnPath: '/dashboard/analytics' });
-    await saveAccountSelection(principal, first, ['1'], undefined, { maxActiveAccounts: 0, currentPlan: 'Free', currentPlanId: 'reader' });
+    await saveAccountSelection(principal, first, ['1'], undefined, { maxActiveAccounts: 0, currentPlan: 'Free', currentPlanId: 'free' });
     try {
       const previous = await getConnectionRevision(principal.organizationId, 'matomo');
       await stageAccountSelection({ principal, id: second, provider: 'matomo', accounts: sites, previous,
@@ -144,7 +144,7 @@ suite('one-time provider account selection (local database)', () => {
       accessToken: 'local-posthog-access', refreshToken: 'local-posthog-refresh', expiresAt: 4102444800 }, scopes: [] });
     const first = randomUUID(), same = randomUUID(), other = randomUUID();
     await stageAccountSelection({ principal, id: first, provider: 'posthog', accounts: projects, previous: undefined, grant: grant('us'), returnPath: '/dashboard/analytics' });
-    await saveAccountSelection(principal, first, ['2'], undefined, { maxActiveAccounts: 0, currentPlan: 'Free', currentPlanId: 'reader' });
+    await saveAccountSelection(principal, first, ['2'], undefined, { maxActiveAccounts: 0, currentPlan: 'Free', currentPlanId: 'free' });
     try {
       await stageAccountSelection({ principal, id: same, provider: 'posthog', accounts: projects, previous: await getConnectionRevision(principal.organizationId, 'posthog'),
         grant: grant('us'), returnPath: '/dashboard/analytics' });
@@ -168,7 +168,7 @@ suite('one-time provider account selection (local database)', () => {
       accounts: [{ provider: 'gtm', id: '101', name: 'Tracking account' }], returnPath: '/dashboard/accounts' });
     await expect(getAccountSelection(other, selectionId)).resolves.toBeUndefined();
     await saveAccountSelection(principal, selectionId, ['101'], undefined,
-      { maxActiveAccounts: 3, currentPlan: 'Free', currentPlanId: 'reader' });
+      { maxActiveAccounts: 3, currentPlan: 'Free', currentPlanId: 'free' });
     expect((await loadEnabledAccountIds(principal.organizationId)).gtm).toEqual(new Set(['101']));
     expect((await loadProviderCredentials(principal.organizationId)).gtm).toMatchObject({ refreshToken: 'gtm-fixture-only' });
     expect((await loadProviderCredentials(other.organizationId)).gtm).toBeUndefined();
@@ -185,7 +185,7 @@ suite('one-time provider account selection (local database)', () => {
     expect((await loadProviderCredentials(principal.organizationId)).openai).toBeUndefined();
     await expect(getAccountSelection(other, selectionId)).resolves.toBeUndefined();
     await saveAccountSelection(principal, selectionId, ['adacct_selected'], undefined,
-      { maxActiveAccounts: 3, currentPlan: 'Reader', currentPlanId: 'reader' });
+      { maxActiveAccounts: 3, currentPlan: 'Reader', currentPlanId: 'free' });
     expect((await loadEnabledAccountIds(principal.organizationId)).openai).toEqual(new Set(['adacct_selected']));
     expect((await loadProviderCredentials(principal.organizationId)).openai).toMatchObject({ apiKey: 'openai-fixture-only' });
     expect((await loadProviderCredentials(other.organizationId)).openai).toBeUndefined();
@@ -199,10 +199,10 @@ suite('one-time provider account selection (local database)', () => {
     expect(await getAccountSelection(principal, id)).toBeUndefined();
     expect(await admin`select id from private.provider_account_selections where id = ${id}`).toHaveLength(0);
     await expect(saveAccountSelection(principal, id, ['excluded'])).rejects.toThrow(/expired or was already saved/);
-    await expect(setOrganizationAdAccountEnabled({ principal, provider: 'google', accountId: 'excluded', enabled: true, maxActiveAccounts: 3, currentPlan: 'Reader', recommendedPlan: 'operator' })).rejects.toThrow(/not found/);
+    await expect(setOrganizationAdAccountEnabled({ principal, provider: 'google', accountId: 'excluded', enabled: true, maxActiveAccounts: 3, currentPlan: 'Reader', recommendedPlan: 'pro' })).rejects.toThrow(/not found/);
   });
 
-  const activation = { maxActiveAccounts: 3, currentPlan: 'Free', currentPlanId: 'reader' as const };
+  const activation = { maxActiveAccounts: 3, currentPlan: 'Free', currentPlanId: 'free' as const };
   it('explicitly adds and enables the chosen accounts in one transaction', async () => {
     await saveAccountSelection(principal, id, ['chosen'], undefined, activation);
     expect(await listOrganizationAdAccounts(principal.organizationId)).toMatchObject([{ accountId: 'chosen', enabled: true }]);
@@ -261,7 +261,7 @@ suite('one-time provider account selection (local database)', () => {
 
   it('invalidates old selections on reauthorization and preserves selected active access', async () => {
     await saveAccountSelection(principal, id, ['chosen']);
-    await setOrganizationAdAccountEnabled({ principal, provider: 'google', accountId: 'chosen', enabled: true, maxActiveAccounts: 3, currentPlan: 'Reader', recommendedPlan: 'operator' });
+    await setOrganizationAdAccountEnabled({ principal, provider: 'google', accountId: 'chosen', enabled: true, maxActiveAccounts: 3, currentPlan: 'Reader', recommendedPlan: 'pro' });
     const nextId = randomUUID();
     await upsertProviderConnection({ organizationId: principal.organizationId, userId: principal.userId!, provider: 'google', credential: { refreshToken: 'next-fixture' }, selectionId: nextId });
     expect(await loadEnabledAccountIds(principal.organizationId)).toEqual({});

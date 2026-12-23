@@ -1,24 +1,25 @@
 import 'server-only';
+import { databasePlan } from './database-plan';
 import type Stripe from 'stripe';
 import { env } from '@/lib/env';
 import { db } from '@/lib/db';
 import { applyOrganizationPlanLimits, lockBillingOrganization, planForPrice, stripeClient, stripePriceId } from './billing';
 import { getOrganizationEntitlement, PLANS, subscriptionEnded, type BillingInterval, type OrganizationEntitlement, type PlanId } from './plans';
 
-type TargetPlan = Extract<PlanId, 'reader' | 'operator' | 'premium' | 'agency'>;
+type TargetPlan = Extract<PlanId, 'free' | 'pro' | 'growth' | 'business'>;
 
 export async function endComplimentaryPlan(organizationId: string, userId: string): Promise<void> {
   await db().begin(async sql => {
     const defaultProjectId = await lockBillingOrganization(sql, organizationId);
     const current = await getOrganizationEntitlement(defaultProjectId, sql);
     if (current.billingProvider === 'stripe' || current.providerCustomerId || current.providerSubscriptionId) throw new Error('Stripe billing must be managed in the billing portal.');
-    if (current.plan.id === 'reader') return;
-    await sql`update public.organization_subscriptions set plan = 'reader', status = 'active', current_period_end = null,
+    if (current.plan.id === 'free') return;
+    await sql`update public.organization_subscriptions set plan = ${databasePlan(sql, 'free')}, status = 'active', current_period_end = null,
       cancel_at_period_end = false, cancel_at = null, canceled_at = null, cancellation_reason = null
       where organization_id = ${organizationId}`;
-    await applyOrganizationPlanLimits(sql, organizationId, 'reader');
+    await applyOrganizationPlanLimits(sql, organizationId, 'free');
     await sql`insert into public.audit_events (organization_id, actor_user_id, event, provider, tool, account_id, summary, details)
-      values (${defaultProjectId}, ${userId}, 'subscription_updated', 'cloud', 'end_complimentary_plan', '*', 'Owner switched complimentary access to Free', ${sql.json({ previousPlan: current.plan.id, plan: 'reader' } as never)})`;
+      values (${defaultProjectId}, ${userId}, 'subscription_updated', 'cloud', 'end_complimentary_plan', '*', 'Owner switched complimentary access to Free', ${sql.json({ previousPlan: current.plan.id, plan: 'free' } as never)})`;
   });
 }
 
@@ -60,7 +61,7 @@ export async function subscriptionPlanChangeUrl(entitlement: OrganizationEntitle
   const subscription = await ownedSubscription(entitlement, organizationId);
   const returnUrl = new URL('/dashboard/billing', env().ADPORT_CLOUD_BASE_URL).toString();
   let flow: Stripe.BillingPortal.SessionCreateParams.FlowData;
-  if (target === 'reader') {
+  if (target === 'free') {
     flow = { type: 'subscription_cancel', subscription_cancel: { subscription: subscription.id } };
   } else {
     const item = subscription.items.data[0];

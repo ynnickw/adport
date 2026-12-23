@@ -25,7 +25,7 @@ const tenant = { organizationId: 'project-a', organizationGroupId: 'company-a', 
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.tenant.mockResolvedValue(tenant);
-  mocks.entitlement.mockResolvedValue({ plan: PLANS.reader, status: 'active', providerSubscriptionId: null, providerCustomerId: null, cancelAtPeriodEnd: false, currentPeriodEnd: null });
+  mocks.entitlement.mockResolvedValue({ plan: PLANS.free, status: 'active', providerSubscriptionId: null, providerCustomerId: null, cancelAtPeriodEnd: false, currentPeriodEnd: null });
 });
 const render = async (query: { plan?: string; intent?: string; billing?: string; projectId?: string; checkout?: string; view?: string } = {}) => renderToStaticMarkup(await BillingPage({ searchParams: Promise.resolve(query) }));
 
@@ -35,12 +35,12 @@ describe('dashboard pricing presentation', () => {
     expect(html).toContain('class="pricing-card pricing-card-featured" aria-label="Growth plan"');
     expect(html).toContain('Subscribe to Growth');
     const props = mocks.pricing.mock.calls.at(-1)![0];
-    expect(props.actions[billing].premium.props.className).toContain('pricing-action-primary');
-    expect(props.actions[billing].operator.props.className).not.toContain('pricing-action-primary');
+    expect(props.actions[billing].growth.props.className).toContain('pricing-action-primary');
+    expect(props.actions[billing].pro.props.className).not.toContain('pricing-action-primary');
     expect(props.billingLinks.annual).not.toContain('plan=');
   });
   it('shows dashboard cards with unchanged prices and contextual upgrade before usage', async () => {
-    const html = await render({ intent: 'active_accounts', plan: 'operator' });
+    const html = await render({ intent: 'active_accounts', plan: 'pro' });
     expect(html).toContain('class="pricing-card pricing-card-featured" aria-label="Pro plan"');
     for (const price of ['€19', '€39', '€79', '€0']) expect(html).toContain(price);
     expect(html).toContain('Continue with Pro');
@@ -48,7 +48,7 @@ describe('dashboard pricing presentation', () => {
     expect(html).toContain('Current plan');
   });
   it('shows annual totals without changing the catalog or losing the upgrade context', async () => {
-    const html = await render({ billing: 'annual', intent: 'active_accounts', plan: 'premium' });
+    const html = await render({ billing: 'annual', intent: 'active_accounts', plan: 'growth' });
     for (const total of [190, 390, 790]) expect(html).toContain(`€${total} billed yearly`);
     expect(html).toContain('Continue with Growth');
     expect(html).toContain('aria-label="Free plan"');
@@ -74,7 +74,7 @@ describe('dashboard pricing presentation', () => {
     expect(html).not.toContain('Manage billing');
   });
   it('requires an explicit switch before showing a different organization’s billing', async () => {
-    const html = await render({ projectId: 'project-b', intent: 'members', plan: 'premium' });
+    const html = await render({ projectId: 'project-b', intent: 'members', plan: 'growth' });
     expect(html).toContain('View Northstar plans');
     expect(html).toContain('name="projectId" value="project-b"');
     expect(mocks.entitlement).not.toHaveBeenCalled();
@@ -87,7 +87,7 @@ describe('dashboard pricing presentation', () => {
     expect(html).not.toContain('name="projectId"');
   });
   it('puts subscription status first and makes plan comparison an explicit top-level action', async () => {
-    mocks.entitlement.mockResolvedValue({ plan: PLANS.premium, status: 'active', providerSubscriptionId: 'sub_test', providerCustomerId: 'cus_test', cancelAtPeriodEnd: false, currentPeriodEnd: new Date('2027-01-01T00:00:00Z') });
+    mocks.entitlement.mockResolvedValue({ plan: PLANS.growth, status: 'active', providerSubscriptionId: 'sub_test', providerCustomerId: 'cus_test', cancelAtPeriodEnd: false, currentPeriodEnd: new Date('2027-01-01T00:00:00Z') });
     const html = await render();
     expect(html).toContain('Manage billing');
     expect(html).toContain('Current period ends Jan 1, 2027');
