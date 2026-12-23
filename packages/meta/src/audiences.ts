@@ -120,7 +120,7 @@ export class MetaAudienceService {
     references.sort((a, b) => `${a.kind}:${a.id}`.localeCompare(`${b.kind}:${b.id}`));
     const complete = [adsets, saved, audiences, sharing].every(value => value.complete);
     const context = { snapshot_hash: current.snapshot_hash, references, shared_accounts: sharedAccounts, derived_audience_ids: derivedIds, scan_complete: complete };
-    return { ...current, ...context, context_hash: digest(context), notes: ['Usage covers the visible selected-account ad sets (including paused, archived and deleted statuses), saved audiences, audience rules/derived sources and native shared-account edge.', 'Meta does not provide an atomic compare-and-set or a global freeze of audience usage. Usage is re-read at apply; concurrent native changes remain possible.', ...(!complete ? ['At least one inventory exceeded 5,000 rows or 50 pages. Deletion is blocked.'] : [])] };
+    return { ...current, ...context, context_hash: digest(context), notes: ['Usage covers the visible selected-account ad sets (including paused and archived ones), saved audiences, audience rules/derived sources and native shared-account edge.', 'Meta does not provide an atomic compare-and-set or a global freeze of audience usage. Usage is re-read at apply; concurrent native changes remain possible.', ...(!complete ? ['At least one inventory exceeded 5,000 rows or 50 pages. Deletion is blocked.'] : [])] };
   }
   private editable(audience: Row) {
     if (object(audience.permission_for_actions).can_edit !== true) throw new AdportError('INVALID_INPUT', 'Meta did not grant edit permission for this audience.');

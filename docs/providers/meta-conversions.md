@@ -71,7 +71,7 @@ If a result is unclear, Adport does not try again. If Meta already returned an I
 
 ### What the usage check covers
 
-It reads up to 5,000 ad sets or 50 pages of the selected account, in every state, and looks at `promoted_object.custom_conversion_id`. `scan_complete` shows whether everything was read. It does not cover past use.
+It reads up to 5,000 active, paused and archived ad sets or 50 pages of the selected account, and looks at `promoted_object.custom_conversion_id`. `scan_complete` shows whether everything was read. It does not cover past use.
 
 After a deletion (`DELETE`), Adport confirms that the conversion is archived or missing from the full list. An error 400 or 403 does not count as proof.
 
