@@ -60,9 +60,12 @@ export class AppleAdsClient {
     });
     const raw = await response.text();
     if (!response.ok) {
+      const { error } = (safeJson(raw) ?? {}) as { error?: unknown };
+      // The OAuth code tells a revoked grant (invalid_grant) from a rejected key (invalid_client).
+      const reason = typeof error === 'string' && /^[a-z_]+$/.test(error) ? `, ${error}` : '';
       throw new AdportError(
         'PROVIDER_ERROR',
-        `Apple Ads OAuth failed (${response.status}). Check the client identity, uploaded public key, and delegated account access.`,
+        `Apple Ads OAuth failed (HTTP ${response.status}${reason}). Check the client identity, uploaded public key, and delegated account access.`,
         safeJson(raw),
       );
     }
