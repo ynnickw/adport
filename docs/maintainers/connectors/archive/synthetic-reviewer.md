@@ -15,5 +15,3 @@ Use the real owner's normal OAuth flow for production testing. An installed
 ChatGPT connector or saved submission may retain the old scanned catalog until
 it is reauthorized with the correct workspace and rescanned. Such stale demo
 tools cannot execute against the production server after deployment.
-
-See [production readiness](../production-readiness.md) for the actual release gates.
