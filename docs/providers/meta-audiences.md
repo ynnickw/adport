@@ -35,6 +35,8 @@ We collected the data ourselves. Show me the preview first.
 - **Who collected the data:** Meta asks for this when you create an audience.
 - **Best match:** use email and phone. Meta also takes names, addresses, your customer ID and advertising IDs, but a name alone is not enough.
 - **Time:** Meta needs up to 24 hours to update the audience.
+- **Replacing the whole list:** Meta only does this when it has finished the last update. You can add or remove people before that, but not while a replacement is running.
+- **Size:** Meta does not give an exact number for small lists. Adport then shows "1,000 or fewer".
 
 ## Find and edit audiences
 
