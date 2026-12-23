@@ -29,6 +29,7 @@ const ACCESS_HINTS: Array<[endpoints: string[], hint: string]> = [
   [['file/video/suggestcover'], 'Access to suggested video covers was denied. To go on without them, pass your own cover in image_ids. Check the developer app’s permission “Generate thumbnails for videos”'],
   [['file/music/get'], 'Access to the music library was denied. Carousel ads need a music_id from it. Check the developer app’s permission “Read music library”'],
   [['creative/cta/recommend', 'creative/portfolio/create'], 'Access to calls to action that TikTok picks was denied. Upgraded Smart+ needs them for lead ads, ads from a TikTok profile and ads without call_to_action. Check the developer app’s permission “CTA recommendation”'],
+  [['event/track', 'offline/get', 'offline/create', 'crm/list', 'crm/create'], 'Access to conversion events was denied. TikTok has to approve the measurement permissions for the developer app, such as “Report Conversion Event”. Check that approval, your TikTok user’s access to this account’s events'],
 ];
 
 /** Code 40001 on a feature TikTok approves separately. The sign-in itself is fine. */

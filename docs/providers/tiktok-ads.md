@@ -51,6 +51,7 @@ Preview pausing the TikTok campaign I name. Do not apply it yet.
 | --- | --- | --- |
 | [Campaigns, ad groups and ads](tiktok-campaign-setup.md) | Results, budgets, bids, targeting, status | New campaigns and ads, copy, media, budget, bids, status |
 | [Rules and Pixels](tiktok.md) | Automated rules and their history, Pixels, event statistics | Pixel name and matching settings |
+| [Conversions from your server](tiktok-events.md) | Event sets | Send store sales, phone orders and leads, new event sets |
 | [Custom audiences](tiktok-custom-audiences.md) | Status, coverage, expiry | Customer files, members, name, deletion |
 | [Rule and lookalike audiences](tiktok-audience-authoring.md) | Event sources, identities | New audiences, lookalike refresh |
 | [Audience sharing](tiktok-audience-sharing.md) | Who an audience is shared with | Share, stop sharing |

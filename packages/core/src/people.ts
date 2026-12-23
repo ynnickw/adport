@@ -67,15 +67,15 @@ export function hashed(key: ListKey, raw: string, countryCode?: string, spelling
 
 const PROBLEMS: Partial<Record<ListKey, string>> = { email: 'This is not an email address', phone: 'Phone numbers need their country code, such as +49 170 1234567', country: 'Use a two-letter country code, such as DE', mobile_ad_id: 'This is not an advertising ID', x_handle: 'This is not an X username' };
 export const personProblem = (key: ListKey): string => PROBLEMS[key] ?? 'This value cannot be used';
-const field = (key: PersonKey) => z.string().min(1).max(320).transform((value, context) => {
-  const result = hashed(key, value);
+/** Hashed while the request is read, so neither a preview nor a stored approval contains the plain value. */
+export const personField = (key: PersonKey, spelling?: (value: string) => string) => z.string().min(1).max(320).transform((value, context) => {
+  const result = hashed(key, value, undefined, spelling);
   if (result === undefined) { context.addIssue({ code: 'custom', message: personProblem(key) }); return z.NEVER; }
   return result;
 }).optional();
-/** Hashed while the request is read, so neither a preview nor a stored approval contains the plain values. */
 export const personFields = {
-  email: field('email'), phone: field('phone').describe('With country code'), first_name: field('first_name'), last_name: field('last_name'), city: field('city'),
-  state: field('state').describe('Two letters for the US'), zip: field('zip'), country: field('country').describe('Two letters'), external_id: field('external_id').describe('Your own customer ID'),
+  email: personField('email'), phone: personField('phone').describe('With country code'), first_name: personField('first_name'), last_name: personField('last_name'), city: personField('city'),
+  state: personField('state').describe('Two letters for the US'), zip: personField('zip'), country: personField('country').describe('Two letters'), external_id: personField('external_id').describe('Your own customer ID'),
 };
 export type Person = Partial<Record<PersonKey, string>>;
 
