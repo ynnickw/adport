@@ -28,10 +28,10 @@ beforeAll(() => {
   process.env.ADPORT_HOME = home;
   // Clients keep the fetch they are created with. Sign-in works, everything else is refused.
   vi.stubGlobal('fetch', async (input: string | URL | Request) => {
-    const url = String(input instanceof Request ? input.url : input);
-    if (/token/i.test(new URL(url).pathname)) return Response.json({ access_token: 'x', refresh_token: 'x', expires_in: 3600, token_type: 'bearer', scope: '' });
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (/token/i.test(url.pathname)) return Response.json({ access_token: 'x', refresh_token: 'x', expires_in: 3600, token_type: 'bearer', scope: '' });
     refused++;
-    return url.includes('tiktok.com') ? Response.json({ code: 40001, message: 'No permission', request_id: 'qa' }) : Response.json({ message: 'No permission' }, { status: 403 });
+    return url.hostname === 'business-api.tiktok.com' ? Response.json({ code: 40001, message: 'No permission', request_id: 'qa' }) : Response.json({ message: 'No permission' }, { status: 403 });
   });
 });
 afterAll(() => { vi.unstubAllGlobals(); if (previous === undefined) delete process.env.ADPORT_HOME; else process.env.ADPORT_HOME = previous; rmSync(home, { recursive: true, force: true }); });
