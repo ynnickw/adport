@@ -5,7 +5,7 @@ Create Apple Ads campaigns, choose keywords, show custom product pages and resea
 ## Create a campaign
 
 1. **Find your app** with `apple_search_apps`. Check with `apple_app_eligibility` that Apple allows ads for it.
-2. **Create the campaign** with `apple_create_campaign`. Choose the countries, daily budget and placement.
+2. **Create the campaign** with `apple_create_campaign`. Choose the countries, daily budget and placement, and start and end dates if you want them.
 3. **Create an ad group** with `apple_create_ad_group`. It needs a bid and a start time in UTC.
 4. **Add keywords** with `apple_create_keywords`, for ads in search results.
 5. **Enable it** when you are ready. Campaign, ad group, keyword and ad each have their own status.
@@ -24,11 +24,15 @@ You choose one of these places in the App Store: search results, the Search tab,
 | `apple_campaigns`, `apple_adgroups` | Show campaigns, and ad groups with bids, devices, Search Match and status |
 | `apple_set_budget`, `apple_set_bid` | Change the daily budget of a campaign, or a bid |
 | `apple_set_campaign_status`, `apple_set_ad_group_status` | Enable or pause |
-| `apple_set_campaign_schedule` | Changes start or end dates in UTC, without changing the status |
+| `apple_set_campaign_schedule`, `apple_set_ad_group_schedule` | Change start or end dates in UTC, or remove the end date, without changing the status |
 | `apple_update_targeting` | Changes the countries and placement of a campaign, or the audience, devices, locations and schedule of an ad group |
 | `apple_delete_resource` | Deletes a campaign, ad group, keyword, ad or other item permanently |
 
 `apple_update_targeting` replaces the whole list for each setting you supply. Settings you leave out stay as they are.
+
+### Extend a campaign that has ended
+
+An ad group can have its own end date. If it does, a longer campaign does not restart it. Change both with `apple_set_campaign_schedule` and `apple_set_ad_group_schedule`. The preview for the campaign names the ad groups that end earlier. An ad group without an end date follows its campaign.
 
 ## Keywords
 

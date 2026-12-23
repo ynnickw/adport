@@ -15,6 +15,8 @@ const keywordSchema = z.object({
 }).refine((v) => (v.bid === undefined) === (v.currency === undefined), 'Provide bid and currency together');
 const timestamp = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z?$/)
   .refine((v) => Number.isFinite(Date.parse(v.endsWith('Z') ? v : `${v}Z`)), 'Expected UTC date-time');
+const scheduleFields = { start_time: timestamp.optional(), end_time: timestamp.nullable().optional() };
+const hasSchedule = (value: { start_time?: string; end_time?: string | null }) => value.start_time !== undefined || value.end_time !== undefined;
 
 export function appleTools(provider: AppleAdsProvider): AnyToolDefinition[] {
   return [
@@ -62,9 +64,13 @@ export function appleTools(provider: AppleAdsProvider): AnyToolDefinition[] {
     }),
     guardedWriteTool({
       name: 'apple_set_campaign_schedule', namespace: 'apple', provider: 'apple', kind: 'update',
-      description: 'Edit campaign start/end dates in UTC without changing serving status. Omitted fields remain unchanged.',
-      payload: z.object({ campaign_id: idSchema, start_time: timestamp.optional(), end_time: timestamp.optional() })
-        .refine((v) => Boolean(v.start_time || v.end_time), 'Provide start_time or end_time'),
+      description: 'Edit campaign start/end dates in UTC without changing serving status. Omitted fields remain unchanged; end_time null removes the end date. Ad groups keep their own end dates; the preview names those ending earlier.',
+      payload: z.object({ campaign_id: idSchema, ...scheduleFields }).refine(hasSchedule, 'Provide start_time or end_time'),
+    }),
+    guardedWriteTool({
+      name: 'apple_set_ad_group_schedule', namespace: 'apple', provider: 'apple', kind: 'update',
+      description: 'Edit ad-group start/end dates in UTC without changing serving status. Omitted fields remain unchanged; end_time null removes the ad-group end date so it follows the campaign.',
+      payload: z.object({ ad_group_id: idSchema, ...scheduleFields }).refine(hasSchedule, 'Provide start_time or end_time'),
     }),
     guardedWriteTool({
       name: 'apple_create_creative', namespace: 'apple', provider: 'apple', kind: 'create',
@@ -125,6 +131,8 @@ export function appleTools(provider: AppleAdsProvider): AnyToolDefinition[] {
         daily_budget: z.number().positive(),
         currency: z.string().length(3).describe('Org currency, e.g. USD/EUR'),
         status: statusSchema.optional(),
+        start_time: timestamp.optional().describe('UTC start: YYYY-MM-DDTHH:mm:ss.SSS. Omit to start when enabled'),
+        end_time: timestamp.optional().describe('UTC end. Omit to run without an end date'),
       }),
     }),
     guardedWriteTool({
