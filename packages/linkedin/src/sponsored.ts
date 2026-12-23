@@ -81,7 +81,7 @@ export class LinkedInSponsoredService {
       if (post.id !== resource) throw new AdportError('PROVIDER_ERROR', 'linkedin: post readback returned a different ID');
       return post;
     }
-    catch (error) { throw new AdportError('PROVIDER_ERROR', `linkedin: sponsored post read failed. Posts additionally require r_organization_social and an eligible Page role; existing advertising access does not imply that permission. ${error instanceof Error ? error.message : ''}`); }
+    catch (error) { throw new AdportError('PROVIDER_ERROR', `linkedin: sponsored post read failed. Posts need the r_organization_social permission and a role on the LinkedIn Page. Connections made before Adport asked for it must connect LinkedIn Ads again. ${error instanceof Error ? error.message : ''}`); }
   }
 
   private ownDarkPost(account: string, post: Post, author: string) {
