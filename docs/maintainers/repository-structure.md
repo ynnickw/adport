@@ -23,7 +23,6 @@ packages/
   mcp/                       stdio adapter and embedded MCP views
 plugins/adport/               Claude directory plugin
 plugins/adport-codex/         Codex plugin with the shared Adport guidance
-plugins/ads-autopilot/        Skill for ad management with written limits, listed in .claude-plugin/marketplace.json
 supabase/                    local database configuration and migration history
 scripts/
   repository/                source-tree and contributor checks
