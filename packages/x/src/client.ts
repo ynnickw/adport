@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import OAuth from 'oauth-1.0a';
 import { z } from 'zod';
-import { AdportError } from '@adport/core';
+import { AdportError, isRefusedStatus, statusCode, trackWriteRequest } from '@adport/core';
 
 export const X_ADS_API_BASE = 'https://ads-api.x.com/12/';
 export interface XAdsCredentials {
@@ -74,6 +74,7 @@ export class XAdsClient {
     // Single-resource writes use query parameters; documented batches use JSON.
     // JSON is excluded from OAuth 1 form-parameter normalization.
     const headers = this.signer.toHeader(this.signer.authorize({ url: url.href, method }, this.token));
+    const refuse = method === 'GET' ? undefined : trackWriteRequest();
     let response: Response;
     try {
       response = await this.fetchImpl(url.href, { method, headers: { ...headers, accept: 'application/json', ...(jsonBody !== undefined ? { 'content-type': 'application/json' } : {}) }, ...(jsonBody !== undefined ? { body: JSON.stringify(jsonBody) } : {}), redirect: 'error', signal: AbortSignal.timeout(30_000) });
@@ -81,6 +82,8 @@ export class XAdsClient {
       throw new AdportError('PROVIDER_ERROR', `x: transport failed${method === 'GET' ? '' : '; write outcome unknown, inspect the account before retrying'}`);
     }
     if (!response.ok) {
+      const codes = isRefusedStatus(response.status) ? xErrorCodes(await response.json().catch(() => undefined)) : undefined;
+      if (codes) refuse?.(codes.length ? codes : [statusCode(response.status)]);
       const guidance = response.status === 403 ? 'Check Ads API app approval and this user’s ad-account permissions; reconnecting alone may not help.'
         : response.status === 401 ? 'Check OAuth 1.0a credentials, token permissions and the local clock. Regenerate user tokens after Ads API approval.'
         : response.status === 429 ? 'Rate limit reached; wait for the provider reset before retrying.' : 'Provider request failed.';
@@ -95,6 +98,10 @@ export class XAdsClient {
     if (body && typeof body === 'object' && 'operation_errors' in body && nonempty(body.operation_errors)) {
       const data = /^batch\/accounts\/[a-z0-9]+\/(?:targeting_criteria|line_items)$/.test(path) && 'data' in body && Array.isArray(body.data) ? body.data : [];
       const ids = data.flatMap(row => row && typeof row === 'object' && typeof row.id === 'string' && /^[a-z0-9]{1,32}$/.test(row.id) ? [row.id] : []).slice(0, 500);
+      // A batch fails or succeeds as a whole, https://docs.x.com/x-ads-api/campaign-management/reference.
+      const created = 'data' in body && (!Array.isArray(body.data) || body.data.some(row => row !== null));
+      const refused = path.startsWith('batch/') && !created ? xErrorCodes(body) : undefined;
+      if (refused) refuse?.(refused.length ? refused : [statusCode(400)]);
       throw new AdportError('PROVIDER_ERROR', 'x: provider rejected batch operations; inspect the account before retrying', { resource_ids: ids });
     }
     const parsed = schema.safeParse(body);
@@ -119,6 +126,15 @@ export class XAdsClient {
       cursors.add(page.next_cursor); cursor = page.next_cursor;
     }
   }
+}
+
+/** The fixed codes of X's own error answer, never its messages. Undefined for any other body. The media API sends a title and no codes. */
+function xErrorCodes(body: unknown): unknown[] | undefined {
+  if (!body || typeof body !== 'object') return undefined;
+  const { errors, operation_errors, title } = body as Record<string, unknown>;
+  const items = [errors, operation_errors].flatMap(value => Array.isArray(value) ? value.flat() : []);
+  if (!items.length && typeof title !== 'string') return undefined;
+  return items.flatMap(item => item && typeof item === 'object' && typeof item.code === 'string' ? [item.code] : []);
 }
 
 function mutationReceipt(method: XMethod, path: string, body: unknown) {

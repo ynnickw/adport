@@ -105,7 +105,7 @@ adport audit show --limit 50
 
 ## If a change was not applied
 
-The platform can refuse a change after you approve it, for example because the campaign has already ended. For Google, Meta and Apple Ads, Adport then shows **Not applied** with the reason, and nothing was changed. Ask for a new preview once the reason is fixed.
+The platform can refuse a change after you approve it, for example because the campaign has already ended. Adport then shows **Not applied** with the reason, and nothing was changed. Ask for a new preview once the reason is fixed.
 
 ## If the result is unclear
 

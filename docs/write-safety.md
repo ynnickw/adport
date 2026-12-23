@@ -62,15 +62,22 @@ In Adport Cloud, the [project brief](cloud/project-brief.md) can add rules to th
 
 ## When the platform refuses a change
 
-Google, Meta and Apple Ads can refuse a change after its approval, for example because a campaign has ended. Adport reports this as **Not applied** and gives the reason. Nothing was changed. The approval is still used up, so a corrected change needs a new preview.
+A platform can refuse a change after its approval, for example because a campaign has ended. Adport reports this as **Not applied** and gives the reason. Nothing was changed. The approval is still used up, so a corrected change needs a new preview.
 
 Adport says so only if the platform clearly refused every request that could have changed something:
 
-- The platform answered with an HTTP status from 400 to 499 and its own error. Timeouts (408), conflicts (409) and closed connections (499) do not count. A conflict does count when Google lists the errors of the rejected request.
-- Meta did not mark the error as unknown or temporary, other than a rate limit.
-- No earlier request of the same change went through.
+- **Its own error:** the platform answered with an HTTP status from 400 to 499 and an error in its own format. Timeouts (408), conflicts (409), locks (423) and closed connections (499) do not count.
+- **Errors in a successful answer:** TikTok, Microsoft, Snapchat, Pinterest and X can answer 200 and still refuse. This counts if TikTok sent a rejection code, or if every item of the request failed.
+- **Conflicts that are refusals:** a 409 counts if Google lists the errors of the rejected request, or if eBay or Gravity names the rule that stopped the change.
+- **Not temporary:** the platform did not mark the error as internal, unknown or partial. Rate limits do count, because the request was not carried out.
+- **Nothing before it:** no earlier request of the same change went through.
 
-Every other failure is unknown, and so is every failure on the other platforms.
+Every other failure is unknown. This works the same on every platform that Adport can change. Google Analytics, Search Console, Matomo and PostHog are read-only.
+
+The reason uses the platform's own code if it has a readable one. Otherwise it names the general cause, such as "Missing permission", or the number of the error.
+
+> [!NOTE]
+> If you connected Gravity in Adport Cloud by signing in, a failed change always counts as unknown. Gravity reports these failures as text without a status. A connection with an API key works like the other platforms.
 
 ## When a result is unknown
 

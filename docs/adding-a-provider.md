@@ -33,6 +33,7 @@ Run `pnpm install` after adding the package so the workspace and lockfile pick i
 - Call the REST API with `fetch`. Avoid large vendor SDKs; the CLI is installed globally and should stay small.
 - Validate every response with a zod schema. Treat an unexpected shape as a `PROVIDER_ERROR`, not as missing data.
 - Map provider failures to `AdportError` codes. Never include tokens, request credentials or raw account data in error messages.
+- Call `trackWriteRequest()` right before each request that can change something, and call the function it returns when the platform clearly refused the whole request. Add the platform's error format to `packages/mcp/test/refusals.test.ts`, which fails if a platform is missing. See [write safety](write-safety.md#when-the-platform-refuses-a-change).
 - Pagination must terminate. Detect repeated cursors and empty intermediate pages, and refuse incomplete results rather than returning a partial list.
 
 ## 3. Implement `AdProvider`

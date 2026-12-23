@@ -1,4 +1,4 @@
-import { AdportError } from '@adport/core';
+import { AdportError, errorCode, isRefusedStatus, statusCode, trackWriteRequest } from '@adport/core';
 
 export interface GtmCredentials { clientId: string; clientSecret: string; refreshToken: string }
 export type GtmResource = Record<string, unknown>;
@@ -35,11 +35,17 @@ export class GtmClient {
       this.accessToken = { token: token.access_token, expiresAt: Date.now() + (Number(token.expires_in ?? 3600) - 60) * 1000 };
     }
     const params = new URLSearchParams(query);
+    const refuse = method === 'GET' ? undefined : trackWriteRequest();
     const response = await this.fetchImpl(`${GTM_API_BASE}/${path}${params.size ? `?${params}` : ''}`, {
       method, redirect: 'error', headers: { authorization: `Bearer ${this.accessToken.token}`, 'content-type': 'application/json' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     const result = await response.json().catch(() => ({})) as GtmResource;
+    const error = result.error as { errors?: Array<{ reason?: unknown }> } | undefined;
+    if (error && typeof error === 'object' && isRefusedStatus(response.status)) {
+      const reasons = Array.isArray(error.errors) ? error.errors.flatMap(item => errorCode(item?.reason) ?? []) : [];
+      refuse?.(reasons.length ? reasons : [statusCode(response.status)]);
+    }
     // Upstream response bodies may contain custom code or private configuration.
     if (!response.ok) throw new AdportError('PROVIDER_ERROR', `Google Tag Manager API request failed (HTTP ${response.status}). Check GTM permissions, API enablement and the requested resource.`, { status: response.status });
     return result;

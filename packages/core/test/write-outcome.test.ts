@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AdportError, AuditLog, PendingStore, PolicyEngine, isRefusedStatus, policySchema, trackWriteRequest } from '../src/index.js';
+import { AdportError, AuditLog, PendingStore, PolicyEngine, errorCode, isRefusedStatus, policySchema, trackWriteRequest } from '../src/index.js';
 import type { ChangeSet, ChangeSetItem, WriteOperation } from '../src/index.js';
 import { MockProvider } from './fixtures/mock-provider.js';
 
@@ -58,9 +58,14 @@ describe('a change the platform refused', () => {
     expect(status).toEqual({ state: 'used', outcome: 'REFUSED' });
   });
 
+  it('brings the codes of all platforms into one form', () => {
+    expect(['accessDenied', 'InvalidCampaignId', 'INVALID.AD_SET.START_TIME', 'capi_event_not_received', 'TOO_LOW'].map(errorCode)).toEqual(['ACCESS_DENIED', 'INVALID_CAMPAIGN_ID', 'INVALID_AD_SET_START_TIME', 'CAPI_EVENT_NOT_RECEIVED', 'TOO_LOW']);
+    expect(['Budget is too low', 'user@example.com', '', 'a'.repeat(200), 400, null].map(errorCode)).toEqual(Array(6).fill(undefined));
+  });
+
   it('counts only answers that mean the request was not carried out', () => {
     expect([400, 401, 403, 404, 422, 429].every(isRefusedStatus)).toBe(true);
-    expect([200, 302, 408, 409, 499, 500, 502, 503, 504].some(isRefusedStatus)).toBe(false);
+    expect([200, 302, 408, 409, 423, 499, 500, 502, 503, 504].some(isRefusedStatus)).toBe(false);
   });
 });
 

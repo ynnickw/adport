@@ -1,4 +1,4 @@
-import { AdportError } from '@adport/core';
+import { AdportError, errorCode, isRefusedStatus, trackWriteRequest } from '@adport/core';
 
 export interface MicrosoftCredentials {
   developerToken: string;
@@ -116,12 +116,16 @@ export class MicrosoftAdsClient {
     };
     if (scope.customerId) headers.CustomerId = scope.customerId;
     if (scope.customerAccountId) headers.CustomerAccountId = scope.customerAccountId;
+    // Reads are also POST requests, to paths such as Campaigns/QueryByIds. Only Campaign Management changes something.
+    const refuse = method === 'GET' || service !== 'campaign' || /\/Query[A-Za-z]*$/.test(path) ? undefined : trackWriteRequest();
     const response = await this.fetchImpl(`${hosts(this.sandbox)[service]}/${path.replace(/^\//, '')}`, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const raw = await response.text();
+    const refusal = refuse && microsoftRefusal(response.status, safeJson(raw), body);
+    if (refusal) refuse(refusal);
     if (!response.ok || options.privatePayload && response.status !== 200) {
       if (options.privatePayload) throw new AdportError('PROVIDER_ERROR', `microsoft: private request failed (HTTP ${response.status}); native response values omitted`);
       throw new AdportError('PROVIDER_ERROR', formatMicrosoftError(response.status, raw), safeJson(raw));
@@ -151,6 +155,36 @@ function safeJson(raw: string): unknown {
   } catch {
     return raw;
   }
+}
+
+type Fields = Record<string, unknown>;
+const fields = (value: unknown): Fields => value && typeof value === 'object' && !Array.isArray(value) ? value as Fields : {};
+const present = (value: unknown): Fields[] => Array.isArray(value) ? value.filter(item => item !== null).map(fields) : [];
+
+/**
+ * The error codes if Microsoft carried out nothing. An error answer rejects the whole request. A successful one lists
+ * the items that were not added, updated or deleted, by their index in the request, so every item must be on that list:
+ * https://learn.microsoft.com/advertising/campaign-management-service/batcherror. Code 0 is an internal error.
+ */
+function microsoftRefusal(status: number, answer: unknown, body: unknown): unknown[] | undefined {
+  const result = fields(answer);
+  let errors: Fields[];
+  if (status !== 200) {
+    errors = ['OperationErrors', 'BatchErrors', 'Errors'].flatMap(key => present(result[key]));
+    if (!isRefusedStatus(status)) return undefined;
+  } else {
+    const lists = Object.values(fields(body)).filter(Array.isArray), items = lists[0] ?? [];
+    const partial = present(result.PartialErrors), nested = present(result.NestedPartialErrors);
+    const failed = (index: number) => partial.some(error => error.Index === index) || nested.some(error => {
+      if (error.Index !== index) return false;
+      const parts = present(error.BatchErrors), children = fields(items[index]).NegativeKeywords;
+      return !parts.length || !Array.isArray(children) || children.every((_child, child) => parts.some(part => part.Index === child));
+    });
+    if (lists.length !== 1 || !items.length || !items.every((_item, index) => failed(index))) return undefined;
+    errors = [...partial, ...nested.flatMap(error => present(error.BatchErrors).length ? present(error.BatchErrors) : [error])];
+  }
+  if (!errors.length || errors.some(error => error.Code === 0)) return undefined;
+  return errors.map(error => errorCode(typeof error.ErrorCode === 'string' ? error.ErrorCode.replace(/^CampaignService(?=[A-Z])/, '') : undefined) ?? (typeof error.Code === 'number' ? `ERROR_${error.Code}` : undefined));
 }
 
 interface BatchErrorItem {

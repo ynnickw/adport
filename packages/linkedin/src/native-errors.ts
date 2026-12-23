@@ -2,7 +2,7 @@ type Row = Record<string, unknown>;
 const row = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 
 /** Preserve the documented machine diagnostics, never free-form messages or input values. */
-export async function linkedinErrorDetails(response: Response, secrets: readonly (string | undefined)[]): Promise<Row> {
+export async function linkedinErrorDetails(response: Response, secrets: readonly (string | undefined)[], onBody?: (body: Row) => void): Promise<Row> {
   const details: Row = { http_status: response.status };
   const safe = (value: unknown, pattern: RegExp) => typeof value === 'string' && pattern.test(value) && !secrets.some(secret => secret && value.includes(secret)) ? value : undefined;
   const requestId = safe(response.headers.get('x-li-uuid') ?? response.headers.get('x-li-request-id'), /^[A-Za-z0-9._:+/=-]{1,200}$/);
@@ -23,6 +23,7 @@ export async function linkedinErrorDetails(response: Response, secrets: readonly
     for (const part of chunks) { bytes.set(part, offset); offset += part.byteLength; }
     body = row(JSON.parse(new TextDecoder().decode(bytes)));
   } catch { return details; }
+  onBody?.(body);
   const code = safe(body.code, /^[A-Z][A-Z0-9_]{0,99}$/);
   if (code) details.native_code = code;
   if (typeof body.serviceErrorCode === 'number' && Number.isSafeInteger(body.serviceErrorCode) && body.serviceErrorCode >= 0) details.service_error_code = body.serviceErrorCode;

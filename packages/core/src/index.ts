@@ -51,7 +51,7 @@ export { CredentialStore, type CredentialRecord, type CredentialSource } from '.
 export { FileResourceSecretStore, resourceSecretKey, type ResourceSecretScope, type ResourceSecretStore } from './credentials/resources.js';
 export { policySchema, loadPolicy, DEFAULT_POLICY, approvesInDashboard, requiresDashboardApproval, type Policy, type LoadedPolicy } from './policy/policy.js';
 export { PendingStore, replacesPreview, type ApprovalState, type ApprovalStatus, type PendingOperation, type PendingOperationStore } from './policy/pending.js';
-export { isRefusedStatus, trackWriteRequest } from './policy/write-outcome.js';
+export { errorCode, isRefusedStatus, statusCode, trackWriteRequest } from './policy/write-outcome.js';
 export { AuditLog, type AuditEntry, type AuditEntryStore } from './policy/audit.js';
 export { PolicyEngine, hashOperation, type ApplyOutcome, type ChangeReview, type ChangeReviewer, type ValidationOutcome } from './policy/engine.js';
 export { type ChangeSet, type ChangeSetItem } from './policy/change-set.js';
