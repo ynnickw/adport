@@ -132,6 +132,16 @@ describe('Microsoft account audiences', () => {
     await expect(f.provider.applyWrite(op('microsoft_delete_remarketing_list', { audience_id: '100', expected_snapshot_hash: current.snapshot_hash }, 'remove'), guard)).rejects.toThrow('is referenced'); expect(writes(f.calls)).toHaveLength(0);
   });
 
+  it('checks and deletes a customer list like a remarketing list', async () => {
+    const f = fixture(); f.state.audiences.push(existing('100', { Type: 'CustomerList', Name: 'Customers', MembershipDuration: -1 }));
+    const current = await f.provider.audiences.get(account, '100', 'CustomerList'), operation = op('microsoft_delete_remarketing_list', { audience_id: '100', audience_type: 'CustomerList', expected_snapshot_hash: current.snapshot_hash }, 'remove');
+    f.state.associations.push({ Id: '700', CampaignId: '9', Criterion: { Type: 'AudienceCriterion', AudienceId: '100', AudienceType: 'CustomerList' } });
+    await expect(f.provider.applyWrite(operation, guard)).rejects.toThrow('is referenced'); expect(writes(f.calls)).toHaveLength(0);
+    f.state.associations = [];
+    expect(await f.provider.previewWrite(operation, guard)).toMatchObject({ summary: 'Delete Microsoft customer list "Customers"' });
+    expect(await f.provider.applyWrite(operation, guard)).toEqual({ applied: true, resourceIds: ['100'] }); expect(f.state.audiences).toEqual([]);
+  });
+
   it('deletes only unused owned lists, previews the similar-list cascade and confirms both disappear', async () => {
     const f = fixture(); f.state.audiences.push(existing(), existing('101', { Type: 'SimilarRemarketingList', SourceId: '100' }));
     const current = await f.provider.audiences.get(account, '100', 'RemarketingList'), operation = op('microsoft_delete_remarketing_list', { audience_id: '100', expected_snapshot_hash: current.snapshot_hash }, 'remove');

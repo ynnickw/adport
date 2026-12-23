@@ -11,6 +11,8 @@ export interface NewCustomerList { name: string; customer_file_source?: 'USER_PR
 
 /** Google takes customer data only with these two answers. Only the user can give them. */
 export interface GoogleListAnswers { customer_match_terms: 'accepted'; consent: 'granted' | 'not_required' }
+/** Microsoft takes customer data only when its terms are accepted. Only the user can do that. */
+export interface MicrosoftListAnswers { customer_match_terms: 'accepted' }
 
 export interface CustomerListTransfer {
   action: CustomerListAction;
@@ -22,6 +24,7 @@ export interface CustomerListTransfer {
   keys: readonly ListKey[];
   limitedDataUse: boolean;
   google?: GoogleListAnswers;
+  microsoft?: MicrosoftListAnswers;
   /**
    * Kept up to date while sending, so an interrupted upload can say how far it came. `kept` means that a replacement
    * removes the people from before last. `details` and `warnings` are added to the result.
@@ -52,9 +55,9 @@ export interface CustomerListTarget {
   /** What the platform checked in advance, when it checks anything. */
   checked?: string;
   /** Refuses requests the platform would refuse, and adds what the user should know before they approve. */
-  check?(request: Pick<CustomerListRequest, 'action' | 'new_audience' | 'google'>): ListReview | void | Promise<ListReview | void>;
+  check?(request: Pick<CustomerListRequest, 'action' | 'new_audience' | 'google' | 'microsoft'>): ListReview | void | Promise<ListReview | void>;
   /** Refuses audiences that cannot take the action. `keys` narrows what this audience holds. */
-  audience(id: string, action: CustomerListAction): Promise<{ name?: string; size?: string; keys?: readonly ListKey[] }>;
+  audience(id: string, action: CustomerListAction): Promise<{ name?: string; size?: string; keys?: readonly ListKey[]; notices?: string[] }>;
   send(transfer: CustomerListTransfer): Promise<void>;
 }
 
@@ -122,7 +125,7 @@ function prepare(target: CustomerListTarget, allowed: readonly ListKey[], given:
 
 export interface CustomerListRequest extends Partial<MediaSource> {
   audience_id?: string; new_audience?: NewCustomerList; action: CustomerListAction; people?: ListedPerson[];
-  columns?: Partial<Record<ListKey, string>>; phone_country_code?: string; limited_data_use?: boolean; google?: GoogleListAnswers;
+  columns?: Partial<Record<ListKey, string>>; phone_country_code?: string; limited_data_use?: boolean; google?: GoogleListAnswers; microsoft?: MicrosoftListAnswers;
 }
 
 /** One preview and one way to send for every platform. No platform has a dry run for people. */
@@ -167,7 +170,7 @@ export async function planCustomerList(target: CustomerListTarget, op: WriteOper
       provider: op.provider, accountId: op.accountId, kind: action === 'remove' ? 'remove' : newAudience ? 'create' : 'update', subject: name, fields,
       title: { add: 'Add people to audience', remove: 'Remove people from audience', replace: 'Replace people in audience' }[action],
       notices: [
-        ...(action === 'replace' ? ['Everyone who is not in this list is removed from the audience.'] : []), ...extra.notices ?? [],
+        ...(action === 'replace' ? ['Everyone who is not in this list is removed from the audience.'] : []), ...current?.notices ?? [], ...extra.notices ?? [],
         ...(action !== 'remove' && target.minimum && total < target.minimum && (newAudience || action === 'replace') ? [`${platform} shows ads to a list once it matches at least ${number(target.minimum)} people. This one is shorter.`] : []),
         `Adport hashes ${readable.length ? `everything except the ${either(readable)}` : 'the data'} before it goes to ${platform}. You need the right to use it for ads.`,
         `${platform} needs ${target.processing ?? 'some time'} to update the audience.`,
@@ -176,7 +179,7 @@ export async function planCustomerList(target: CustomerListTarget, op: WriteOper
     notes: [target.checked ?? `${platform} cannot check a list in advance. It decides when you approve.`],
     execute: async () => {
       const transfer: CustomerListTransfer = {
-        action, people: list.people, keys: list.keys, limitedDataUse, ...(input.google ? { google: input.google } : {}), ...(newAudience ? { newAudience } : {}), ...(input.audience_id ? { audienceId: input.audience_id } : {}),
+        action, people: list.people, keys: list.keys, limitedDataUse, ...(input.google ? { google: input.google } : {}), ...(input.microsoft ? { microsoft: input.microsoft } : {}), ...(newAudience ? { newAudience } : {}), ...(input.audience_id ? { audienceId: input.audience_id } : {}),
         progress: { sent: 0, total, ...(input.audience_id ? { audienceId: input.audience_id } : {}) },
       }, { progress } = transfer;
       try { await target.send(transfer); } catch (error) { throw interrupted(platform, transfer, error); }

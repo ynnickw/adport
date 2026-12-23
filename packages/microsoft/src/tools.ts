@@ -11,6 +11,7 @@ import { microsoftBudgetTools } from './budgets.js';
 import { microsoftPlanningTools } from './planning.js';
 import { microsoftConversionTools } from './conversions.js';
 import { microsoftAudienceTools } from './audiences.js';
+import { microsoftHistoryTools } from './history.js';
 import { microsoftAudienceTargetingTools } from './audience-targeting.js';
 import { microsoftOfflineReportTools } from './offline-reports.js';
 import { microsoftOfflineConversionTools } from './offline-conversions.js';
@@ -30,6 +31,7 @@ export function microsoftTools(provider: MicrosoftAdsProvider): AnyToolDefinitio
     ...microsoftPlanningTools(provider),
     ...microsoftConversionTools(provider),
     ...microsoftAudienceTools(provider),
+    ...microsoftHistoryTools(provider),
     ...microsoftAudienceTargetingTools(provider),
     ...microsoftOfflineReportTools(provider),
     ...microsoftOfflineConversionTools(provider),
