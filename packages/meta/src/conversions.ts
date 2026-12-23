@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { AdportError, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation, type WritePreview } from '@adport/core';
 import { z } from 'zod';
 import { MetaGraphClient, normalizeAccountId } from './client.js';
+import { EXISTING_AD_SETS } from './plan.js';
 import type { MetaAdsProvider } from './provider.js';
 
 type Row = Record<string, unknown>;
@@ -110,7 +111,7 @@ export class MetaConversionService {
   }
   async usage(accountId: string, conversionId: string) {
     const account = normalizeAccountId(accountId), current = await this.get(account, conversionId);
-    const inventory = await this.inventory(`act_${account}/adsets`, { fields: 'id,account_id,name,status,effective_status,promoted_object', effective_status: JSON.stringify(['ACTIVE', 'ARCHIVED', 'CAMPAIGN_PAUSED', 'DELETED', 'IN_PROCESS', 'PAUSED', 'WITH_ISSUES']) });
+    const inventory = await this.inventory(`act_${account}/adsets`, { fields: 'id,account_id,name,status,effective_status,promoted_object', effective_status: EXISTING_AD_SETS });
     const references = inventory.rows.filter(value => {
       if (typeof value.account_id !== 'string' || normalizeAccountId(value.account_id) !== account) throw new AdportError('INVALID_INPUT', 'Meta returned an ad set outside the selected ad account.');
       const reference = object(value.promoted_object).custom_conversion_id;

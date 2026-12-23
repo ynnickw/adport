@@ -45,7 +45,7 @@ export class MetaManagementService {
     return this.planDuplicate(act, level, op.payload as DuplicatePayload);
   }
 
-  private async owned(act: string, level: Level, objectId: string, fields: string = LEVELS[level].fields): Promise<Row> {
+  async owned(act: string, level: Level, objectId: string, fields: string = LEVELS[level].fields): Promise<Row> {
     const { label } = LEVELS[level];
     if (!/^\d+$/.test(objectId)) invalid(`Meta ${label} IDs are numeric.`);
     const row = await this.client.get<Row>(objectId, { fields }).catch(error => {

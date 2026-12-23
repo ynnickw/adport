@@ -71,7 +71,7 @@ Meta offers no `validate_only` check for audiences. Previews are made by Adport 
 
 ### What the usage check covers
 
-It reads ad sets in every state, including active, paused, archived and deleted ones, plus saved audiences, audience rules, lookalikes and shared accounts. Each list is read up to 5,000 rows or 50 pages. `scan_complete` shows whether everything was read. The check only sees what your ad account can see.
+It reads active, paused and archived ad sets, plus saved audiences, audience rules, lookalikes and shared accounts. Each list is read up to 5,000 rows or 50 pages. `scan_complete` shows whether everything was read. The check only sees what your ad account can see.
 
 If Meta's answer to a deletion is unclear, Adport says so and does not try again. Check the audience at Meta first.
 

@@ -19,10 +19,12 @@ import { ACCOUNT_STATUS, isEditLimit, MetaGraphClient, normalizeAccountId, withi
 import { campaignOutput } from './outputs.js';
 import { appPromotedObject, advertisableApplication, type AppPromotedObject } from './app-schemas.js';
 import { MetaAdSetService } from './ad-sets.js';
+import { MetaAbTestService } from './ab-tests.js';
 import { MetaAdService } from './ads.js';
 import { creativeFields, MetaCreativeService } from './creatives.js';
 import { MetaAudienceService } from './audiences.js';
 import { MetaConversionService } from './conversions.js';
+import { changeHistory } from './history.js';
 import { MetaManagementService } from './manage.js';
 import { CENTS_TO_MICROS, OFFSET_ONE_CURRENCIES, PAUSED_BY_POLICY, type WritePlan } from './plan.js';
 
@@ -76,6 +78,7 @@ interface MetaPagePostRow {
 export class MetaAdsProvider implements AdProvider {
   readonly id = 'meta';
 
+  readonly abTests: MetaAbTestService;
   readonly ads: MetaAdService;
   readonly creatives: MetaCreativeService;
   readonly audiences: MetaAudienceService;
@@ -88,6 +91,7 @@ export class MetaAdsProvider implements AdProvider {
     this.audiences = new MetaAudienceService(client);
     this.conversions = new MetaConversionService(client);
     this.management = new MetaManagementService(client);
+    this.abTests = new MetaAbTestService(client, (level, id, account) => this.management.owned(account, level, id));
     this.ads = new MetaAdService(client, { page: page => this.usePage(page), owned: (id, account, fields) => this.creatives.owned(id, account, fields), card: (content, account, ad) => this.creatives.card(content, account, ad), creativeFields });
     this.adSets = new MetaAdSetService(client, {
       campaign: (account_id, campaign_id) => this.getCampaign({ account_id, campaign_id }),
@@ -160,6 +164,8 @@ export class MetaAdsProvider implements AdProvider {
     if (this.selectedPageIds === undefined || this.selectedPageIds.has(pageId)) return;
     if ((await this.grantedPages()).some(page => page.id === pageId)) throw new AdportError('INVALID_INPUT', `Facebook Page ${pageId} is not selected for this project. Select it under Accounts, then try again.`);
   }
+
+  changeHistory(query: Parameters<typeof changeHistory>[1]) { return changeHistory(this.client, query); }
 
   async pageEngagement(input: { page_id: string; post_limit?: number }): Promise<{
     page: Record<string, unknown>;
@@ -420,6 +426,7 @@ export class MetaAdsProvider implements AdProvider {
       default:
         if (this.management.supports(op.tool)) return this.management.plan(op);
         if (this.ads.supports(op.tool)) return this.ads.plan(op, guard);
+        if (this.abTests.supports(op.tool)) return this.abTests.plan(op);
         return this.conversions.supports(op.tool) ? this.conversions.plan(op) : this.audiences.supports(op.tool) ? this.audiences.plan(op) : this.creatives.plan(op, guard);
     }
   }
