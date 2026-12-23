@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { AdportError, creativeStatusAction, type Creative, type MediaResolver, type MediaSource, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, creativeStatusAction, scheduleChanges, type Creative, type MediaResolver, type MediaSource, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
 import type { z } from 'zod';
 import type { groupPayload } from './creative-tools.js';
 import type { TikTokClient } from './client.js';
@@ -98,6 +98,21 @@ export class TikTokCreativeService {
         }
         path = 'adgroup/update'; body = { advertiser_id: op.accountId, adgroup_id: p.ad_group_id, ...fields }; ids = [String(p.ad_group_id)];
         break;
+      }
+      case 'tiktok_set_ad_group_schedule': {
+        const group = String(p.ad_group_id), [current] = await this.owned(op.accountId, 'adgroup', [group]);
+        const text = (value: unknown) => typeof value === 'string' && value ? value : undefined;
+        const openEnded = current!.schedule_type === 'SCHEDULE_FROM_NOW';
+        const before = { start: text(current!.schedule_start_time), end: openEnded ? undefined : text(current!.schedule_end_time) };
+        const start = p.start_time as string | undefined, end = p.end_time as string | null | undefined;
+        if (end === null && current!.budget_mode === 'BUDGET_MODE_TOTAL') throw new AdportError('INVALID_INPUT', 'tiktok: an ad group with a total budget needs an end date');
+        const type = (end === undefined ? before.end : end) ? 'SCHEDULE_START_END' : 'SCHEDULE_FROM_NOW';
+        // TikTok fixes the start once it has passed, so it is sent only when the change needs it.
+        const retyped = type !== current!.schedule_type, nextStart = start ?? before.start;
+        if (retyped && !nextStart) throw new AdportError('PROVIDER_ERROR', 'tiktok: current start time is unavailable; provide start_time');
+        const changes = scheduleChanges({ provider: 'tiktok', entity: `ad group ${group}`, active: current!.operation_status === 'ENABLE', current: before, change: { start, end }, time: value => Date.parse(`${value.replace(' ', 'T')}Z`) });
+        body = { advertiser_id: op.accountId, adgroup_id: group, ...(retyped ? { schedule_type: type } : {}), ...(start || retyped ? { schedule_start_time: nextStart } : {}), ...(end ? { schedule_end_time: end } : {}) };
+        return { summary: `Change dates of TikTok ad group "${current!.adgroup_name ?? group}" (UTC)`, changes, budgetDeltas, coercions, execute: async () => { await this.client.post('adgroup/update', body); return [group]; } };
       }
       default: throw new AdportError('PROVIDER_ERROR', `tiktok: unsupported creative tool ${op.tool}`);
     }

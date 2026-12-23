@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import {
-  AdportError, LocalMediaResolver, resolveDateRange, type Account, type AdProvider, type MediaResolver, type MetricName,
+  AdportError, earlierEnds, LocalMediaResolver, resolveDateRange, scheduleChanges, type Account, type AdProvider, type MediaResolver, type MetricName,
   type NormalizedQuery, type Report, type ReportRow, type StandardActions,
   type WriteGuard, type WriteOperation, type WritePreview, type WriteResult,
 } from '@adport/core';
@@ -16,7 +16,7 @@ import { PinterestCatalogItems } from './catalog-items.js';
 import { PinterestLocalStores } from './local-stores.js';
 import { PinterestLocalInventory } from './local-inventory.js';
 import { PinterestCampaignBudgets } from './campaign-budgets.js';
-import { accountSchema, batchResponseSchema, campaignSchema, createCampaignSchema, entitySchema, entityStatus, pinterestId, setBudgetSchema, setStatusSchema } from './schemas.js';
+import { accountSchema, batchResponseSchema, campaignSchema, createCampaignSchema, entitySchema, entityStatus, pinterestId, setBudgetSchema, setScheduleSchema, setStatusSchema } from './schemas.js';
 
 interface Plan extends Omit<WritePreview, 'serverValidated'> { execute: () => Promise<string[]>; resultDetails?: () => unknown; resultWarnings?: () => string[] }
 const LEVEL = {
@@ -155,10 +155,26 @@ export class PinterestAdsProvider implements AdProvider {
     if (!parsed.success) throw new AdportError('PROVIDER_ERROR', 'pinterest: campaign batch returned incomplete data; inspect account before retrying');
     const data = parsed.data;
     if (data.ad_account_id !== accountId || (body.id && data.id !== body.id)
-      || Object.entries(body).some(([key, value]) => ['status', 'daily_spend_cap', 'lifetime_spend_cap'].includes(key) && data[key] !== value)) {
+      || Object.entries(body).some(([key, value]) => ['status', 'daily_spend_cap', 'lifetime_spend_cap', ...(body.id ? ['start_time', 'end_time'] : [])].includes(key) && data[key] !== value)) {
       throw new AdportError('PROVIDER_ERROR', 'pinterest: campaign write response mismatch; inspect before retrying');
     }
     return [data.id];
+  }
+  private async planSchedule(accountId: string, op: WriteOperation): Promise<Plan> {
+    const { campaign_id: id, ...dates } = setScheduleSchema.parse(op.payload);
+    const current = await this.getCampaign(accountId, id);
+    const iso = (seconds: unknown) => typeof seconds === 'number' && seconds > 0 ? new Date(seconds * 1000).toISOString() : null;
+    const change = { ...(dates.start_time ? { start: iso(dates.start_time) } : {}), ...(dates.end_time ? { end: iso(dates.end_time) } : {}) };
+    const groups = await this.collect(`ad_accounts/${accountId}/ad_groups`, entitySchema, new URLSearchParams({ campaign_ids: id, entity_statuses: 'ACTIVE,PAUSED' }));
+    return {
+      summary: `Change dates of Pinterest campaign "${current.name ?? id}"`,
+      changes: [
+        ...scheduleChanges({ provider: 'pinterest', entity: `campaign ${id}`, active: current.status === 'ACTIVE', current: { start: iso(current.start_time), end: iso(current.end_time) }, change }),
+        ...earlierEnds(groups.map(group => ({ id: group.id, name: group.name, end: iso(group.end_time) })), change.end ?? iso(current.end_time), 'ad group', 'pinterest_update_ad_group'),
+      ],
+      coercions: [], budgetDeltas: [],
+      execute: () => this.write(accountId, 'PATCH', { id, ...dates }),
+    };
   }
   private async plan(op: WriteOperation, guard: WriteGuard): Promise<Plan> {
     const accountId = pinterestId.parse(op.accountId);
@@ -187,6 +203,7 @@ export class PinterestAdsProvider implements AdProvider {
         execute: () => this.write(accountId, 'POST', body),
       };
     }
+    if (op.tool === 'pinterest_set_campaign_schedule' && op.kind === 'update') return this.planSchedule(accountId, op);
     if (op.kind === 'update' && ['pinterest_set_campaign_status', 'pinterest_set_budget'].includes(op.tool)) {
       const input = op.tool === 'pinterest_set_budget' ? setBudgetSchema.parse(op.payload) : setStatusSchema.parse(op.payload);
       const current = await this.getCampaign(accountId, input.campaign_id);

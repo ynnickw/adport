@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import {
-  AdportError, resolveDateRange, type Account, type AdProvider, type EntityLevel, type MetricName,
+  AdportError, resolveDateRange, scheduleChanges, type Account, type AdProvider, type EntityLevel, type MetricName,
   type NormalizedQuery, type Report, type ReportRow, type StandardActions,
   type WriteGuard, type WriteOperation, type WritePreview, type WriteResult,
 } from '@adport/core';
@@ -8,7 +8,7 @@ import type { GravityClient } from './client.js';
 import {
   adGroupMetricsSchema, adGroupSchema, adSchema, adUnitMetricsSchema, advertiserSchema, campaignListSchema, campaignSchema,
   createAdGroupSchema, createAdSchema, createCampaignSchema, createPixelSchema, gravityId, metricsSchema, pixelSchema,
-  setAdGroupStatusSchema, setAdStatusSchema, setBudgetSchema, setCampaignStatusSchema,
+  setAdGroupStatusSchema, setAdStatusSchema, setBudgetSchema, setCampaignScheduleSchema, setCampaignStatusSchema,
   type GravityAdvertiser, type GravityTotals,
 } from './schemas.js';
 
@@ -149,6 +149,7 @@ export class GravityProvider implements AdProvider {
     if (op.tool === 'gravity_create_ad' && op.kind === 'create') return this.planAd(op, guard);
     if (op.tool === 'gravity_create_pixel' && op.kind === 'create') return this.planPixel(op);
     if (op.tool === 'gravity_set_budget' && op.kind === 'update') return this.planBudget(op);
+    if (op.tool === 'gravity_set_campaign_schedule' && op.kind === 'update') return this.planSchedule(op);
     if (op.kind === 'update' && Object.hasOwn(STATUS_TOOLS, op.tool)) return this.planStatus(op);
     throw new AdportError('INVALID_INPUT', `gravity: unsupported write ${op.tool}`);
   }
@@ -271,6 +272,29 @@ export class GravityProvider implements AdProvider {
         const value = updated[input.field];
         if (updated.campaign_id !== current.campaign_id || typeof value !== 'number' || micros(value) !== input.budget_micros) throw new AdportError('PROVIDER_ERROR', 'gravity: campaign budget receipt mismatch; reconcile before retrying', { resource_ids: [current.campaign_id] });
         return { applied: true, resourceIds: [current.campaign_id] };
+      },
+    };
+  }
+
+  private async planSchedule(op: WriteOperation): Promise<Plan> {
+    const { campaign_id, ...body } = setCampaignScheduleSchema.parse(op.payload);
+    const current = await this.client.get(`campaigns/${campaign_id}`, campaignSchema);
+    if (current.campaign_id !== campaign_id) throw new AdportError('PROVIDER_ERROR', 'gravity: campaign response does not match the requested campaign');
+    // New dates can make an active campaign spend for longer.
+    if (current.status === 'active') this.requireScope('spend');
+    return {
+      summary: `Change dates of Gravity campaign "${current.name}"`,
+      changes: scheduleChanges({
+        provider: 'gravity', entity: `campaign ${campaign_id}`, active: current.status === 'active',
+        current: { start: current.start_time, end: current.end_time }, change: { start: body.start_time, end: body.end_time },
+        // Gravity returns UTC times without an offset.
+        time: value => Date.parse(/(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? value : `${value}Z`),
+      }),
+      coercions: [], budgetDeltas: [],
+      execute: async () => {
+        const updated = await this.client.patch(`campaigns/${campaign_id}`, campaignSchema, body);
+        if (updated.campaign_id !== campaign_id) throw new AdportError('PROVIDER_ERROR', 'gravity: campaign schedule receipt mismatch; reconcile before retrying', { resource_ids: [campaign_id] });
+        return { applied: true, resourceIds: [campaign_id] };
       },
     };
   }

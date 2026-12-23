@@ -8,6 +8,7 @@ import { apiReadOutput, campaignOutput, campaignsOutput, insightsOutput, pageEng
 import { adSetAppPromotedObject, appPromotedObject, advertisableApplicationsOutput } from './app-schemas.js';
 
 const statusSchema = z.enum(['ACTIVE', 'PAUSED']);
+const dateTime = z.iso.datetime({ offset: true });
 
 // Current outcome-based objectives (legacy values exist but new campaigns should use these).
 const objectiveSchema = z.enum([
@@ -225,8 +226,25 @@ export function metaTools(provider: MetaAdsProvider): AnyToolDefinition[] {
         bid_constraints: z.object({ roas_average_floor: z.number().int().positive().describe('Meta API ROAS floor, scaled by 10000: 15000 means 1.5x') }).optional(),
         dsa_beneficiary: z.string().trim().min(1).optional().describe('Actual person or organization benefiting from the ads; required by Meta for EU targeting'),
         dsa_payor: z.string().trim().min(1).optional().describe('Actual person or organization paying for the ads; may be the same as the beneficiary'),
+        start_time: dateTime.optional().describe('ISO 8601 with UTC offset, e.g. 2027-01-10T00:00:00+01:00. Omit to start when active'),
+        end_time: dateTime.optional().describe('ISO 8601 with UTC offset. Omit to run without an end date'),
         status: statusSchema.optional(),
       }),
+    }),
+    guardedWriteTool({
+      name: 'meta_set_ad_set_schedule',
+      namespace: 'meta',
+      description:
+        'Change ad set start/end times without changing its status. Meta keeps delivery dates on ad sets, not campaigns. ' +
+        'Omitted fields stay unchanged; end_time null removes the end date of an ad set with a daily budget. ' +
+        'The start is fixed once the ad set has started.',
+      provider: 'meta',
+      kind: 'update',
+      payload: z.object({
+        ad_set_id: z.string().regex(/^\d+$/),
+        start_time: dateTime.optional().describe('ISO 8601 with UTC offset, e.g. 2027-01-10T00:00:00+01:00'),
+        end_time: dateTime.nullable().optional().describe('ISO 8601 with UTC offset, or null for no end date'),
+      }).refine((value) => value.start_time !== undefined || value.end_time !== undefined, 'Provide start_time or end_time'),
     }),
     guardedWriteTool({
       name: 'meta_set_ad_set_status',

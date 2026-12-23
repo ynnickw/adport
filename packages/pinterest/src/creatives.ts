@@ -99,6 +99,7 @@ export class PinterestCreativeService {
   async plan(op: WriteOperation, guard: WriteGuard): Promise<Plan> {
     const p = op.payload, account = op.accountId, coercions: string[] = [], budgetDeltas: WritePreview['budgetDeltas'] = [];
     let collection: 'campaigns' | 'ad_groups' | 'ads', body: Row, method: 'POST' | 'PATCH' = 'PATCH';
+    const notices: string[] = [];
     const paused = (status: string) => { if (guard.forcePausedCreation && status !== 'PAUSED') { coercions.push('status coerced to PAUSED by policy (paused_creation)'); return 'PAUSED'; } return status; };
     switch (op.tool) {
       case 'pinterest_create_ad_group': {
@@ -109,6 +110,7 @@ export class PinterestCreativeService {
         if (parent.is_campaign_budget_optimization && input.pacing_delivery_type !== 'STANDARD') throw new AdportError('INVALID_INPUT', 'pinterest: CBO permits only STANDARD pacing');
         if (input.budget_type === 'LIFETIME' && !input.end_time) throw new AdportError('INVALID_INPUT', 'pinterest: lifetime budgets require end_time');
         if (input.lifetime_frequency_cap && !input.end_time) throw new AdportError('INVALID_INPUT', 'pinterest: a frequency cap requires end_time');
+        if (parent.is_campaign_budget_optimization && (input.start_time || input.end_time)) notices.push('! This campaign owns the budget (CBO), so Pinterest uses the campaign dates and can ignore these ad group dates. Set them with pinterest_set_campaign_schedule.');
         checkTargeting(input.targeting_spec);
         await this.verifyOptimization(account, input.optimization_goal_metadata);
         body = { ...input, status: paused(input.status), ...(input.budget_in_micro_currency !== undefined ? { budget_type: input.budget_type ?? 'DAILY' } : {}) };
@@ -160,7 +162,7 @@ export class PinterestCreativeService {
       }
       default: throw new AdportError('INVALID_INPUT', `pinterest: unsupported write ${op.tool}`);
     }
-    return { summary: `Pinterest ${op.tool.replace(/^pinterest_/, '').replaceAll('_', ' ')}`, changes: [`${method} ${collection}: ${JSON.stringify(body)}`], coercions, budgetDeltas, execute: () => this.batch(account, collection, method, body) };
+    return { summary: `Pinterest ${op.tool.replace(/^pinterest_/, '').replaceAll('_', ' ')}`, changes: [`${method} ${collection}: ${JSON.stringify(body)}`, ...notices], coercions, budgetDeltas, execute: () => this.batch(account, collection, method, body) };
   }
 }
 

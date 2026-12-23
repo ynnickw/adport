@@ -3,7 +3,7 @@ import { z } from 'zod';
 import {
   billingInputSchema, billingSchema, conversionPageSchema, createCampaignSchema, listAdGroupsSchema, listCampaignsSchema, listConversionsSchema,
   adGroupSchema, adSchema, gravityId, conversionStatsInput, conversionStatsSchema, createAdGroupSchema, createAdSchema, createPixelSchema, getAdSchema, listedPixelSchema,
-  setAdGroupStatusSchema, setAdStatusSchema, setBudgetSchema, setCampaignStatusSchema,
+  setAdGroupStatusSchema, setAdStatusSchema, setBudgetSchema, setCampaignScheduleSchema, setCampaignStatusSchema,
 } from './schemas.js';
 import type { GravityProvider } from './provider.js';
 
@@ -115,6 +115,8 @@ export function gravityTools(provider: GravityProvider): AnyToolDefinition[] {
       description: 'Create a draft or paused Gravity campaign with one generative ad group built from a target context. Exactly one daily or total budget in micros (whole cents); total budgets need end_time. Conversions campaigns need conversion_type. Preview is local.', payload: createCampaignSchema }),
     guardedWriteTool({ name: 'gravity_set_campaign_status', namespace: 'gravity', provider: 'gravity', kind: 'update',
       description: 'Pause or activate a Gravity campaign; reads its current status first. Activation can fail on billing or the conversion event check.', payload: setCampaignStatusSchema }),
+    guardedWriteTool({ name: 'gravity_set_campaign_schedule', namespace: 'gravity', provider: 'gravity', kind: 'update',
+      description: 'Change Gravity campaign start/end times (ISO 8601 with UTC offset) without changing its status. Omitted fields stay unchanged; Gravity documents no way to remove an end date.', payload: setCampaignScheduleSchema }),
     guardedWriteTool({ name: 'gravity_set_ad_group_status', namespace: 'gravity', provider: 'gravity', kind: 'update',
       description: 'Pause or activate a Gravity ad group; reads its current status first.', payload: setAdGroupStatusSchema }),
     guardedWriteTool({ name: 'gravity_set_ad_status', namespace: 'gravity', provider: 'gravity', kind: 'update',
