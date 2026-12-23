@@ -84,6 +84,19 @@ describe('TikTokClient', () => {
     await expect(new TikTokClient(CREDS, impl).get(path, { advertiser_id: '1' })).rejects.toThrow(/No permission for identities.*permission to read identities.*reconnect TikTok.*cannot add an unapproved.*identity-qa/s);
     expect(calls).toHaveLength(1);
   });
+  // Permission names as shown for the app in TikTok's developer portal on 2026-12-23.
+  it.each([
+    ['get', 'file/video/suggestcover', /own cover in image_ids.*“Generate thumbnails for videos”/s],
+    ['get', 'file/music/get', /music_id.*“Read music library”/s],
+    ['get', 'creative/cta/recommend', /lead ads.*“CTA recommendation”/s],
+    ['post', 'creative/portfolio/create', /lead ads.*“CTA recommendation”/s],
+    ['get', 'optimizer/rule/list', /permission for this feature/],
+  ] as const)('names the missing permission when TikTok denies %s %s', async (method, path, hint) => {
+    const { impl, calls } = fakeFetch([{ match: () => true, reply: { code: 40001, message: `No permission: advertiser does not grant you /${path}/ permission`, request_id: 'creative-qa' } }]);
+    const error = await new TikTokClient(CREDS, impl)[method]<unknown>(path, { advertiser_id: '1' }).catch(String);
+    expect(error).toMatch(hint);expect(error).toMatch(/does not grant you.*reconnect TikTok.*cannot add an unapproved.*creative-qa/s);
+    expect(calls).toHaveLength(1);
+  });
   it('sends the Access-Token header, keeps the trailing slash, and JSON-encodes array params', async () => {
     const { impl, calls } = fakeFetch([{ match: (url) => url.includes('/advertiser/info/'), reply: advertiserInfoReply }]);
     const client = new TikTokClient(CREDS, impl);

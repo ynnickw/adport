@@ -22,13 +22,20 @@ const CODE_HINTS: Record<number, string> = {
   40133: 'Rate limited (advertiser level). Back off and retry.',
 };
 
+/** What the refused endpoint is for, and which app permission covers it. Permission names as in TikTok's developer portal. */
+const ACCESS_HINTS: Array<[endpoints: string[], hint: string]> = [
+  [['pixel/list', 'pixel/event/stats'], 'Pixel access was denied. Check the developer app’s Pixel/measurement permission'],
+  [['identity/get', 'identity/info'], 'Access to TikTok profiles (identities) was denied. Ads need one. Check the developer app’s permission to read identities'],
+  [['file/video/suggestcover'], 'Access to suggested video covers was denied. To go on without them, pass your own cover in image_ids. Check the developer app’s permission “Generate thumbnails for videos”'],
+  [['file/music/get'], 'Access to the music library was denied. Carousel ads need a music_id from it. Check the developer app’s permission “Read music library”'],
+  [['creative/cta/recommend', 'creative/portfolio/create'], 'Access to calls to action that TikTok picks was denied. Upgraded Smart+ needs them for lead ads, ads from a TikTok profile and ads without call_to_action. Check the developer app’s permission “CTA recommendation”'],
+];
+
 /** Code 40001 on a feature TikTok approves separately. The sign-in itself is fine. */
 function accessHint(path = '') {
   const endpoint = path.replace(/^\/|\/$/g, '');
-  const denied = ['pixel/list', 'pixel/event/stats'].includes(endpoint) ? 'Pixel access was denied. Check the developer app’s Pixel/measurement permission'
-    : ['identity/get', 'identity/info'].includes(endpoint) ? 'Access to TikTok profiles (identities) was denied. Ads need one. Check the developer app’s permission to read identities'
-    : undefined;
-  return denied && `${denied} and this advertiser’s grant. After the app gains approval, reconnect TikTok in Adport Cloud under Ad platforms. Choose Reconnect on the TikTok Ads row or in its Manage menu, then select the same advertiser. For local Adport, run \`adport connect tiktok\`. Reconnecting alone cannot add an unapproved app permission.`;
+  const denied = ACCESS_HINTS.find(([endpoints]) => endpoints.includes(endpoint))?.[1] ?? 'Access was denied. Check the developer app’s permission for this feature';
+  return `${denied} and this advertiser’s grant. After the app gains approval, reconnect TikTok in Adport Cloud under Ad platforms. Choose Reconnect on the TikTok Ads row or in its Manage menu, then select the same advertiser. For local Adport, run \`adport connect tiktok\`. Reconnecting alone cannot add an unapproved app permission.`;
 }
 
 /**
@@ -117,7 +124,7 @@ export class TikTokClient {
     if (envelope.code !== 0) {
       const refusal = refusalCode(envelope.code);
       if (refusal) refuse?.([refusal]);
-      const hint = (envelope.code === 40001 && accessHint(path)) || CODE_HINTS[envelope.code];
+      const hint = envelope.code === 40001 ? accessHint(path) : CODE_HINTS[envelope.code];
       throw new AdportError(
         'PROVIDER_ERROR',
         `TikTok API error ${envelope.code}: ${envelope.message}${hint ? `\n  ${hint}` : ''}` +

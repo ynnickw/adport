@@ -64,6 +64,18 @@ Every ad is posted from a TikTok profile, which TikTok calls an identity. Campai
 
 Follow the steps for [Pixel permission recovery](#pixel-permission-recovery), but ask TikTok to approve the app for reading identities. The error shows TikTok's own reason.
 
+### Creative permission recovery
+
+TikTok approves some features for ads separately. Without them, a request fails with error `40001`:
+
+| What fails | Permission the app needs | Until then |
+| --- | --- | --- |
+| Automatic cover for a video ad | Generate thumbnails for videos | Pass your own cover in `image_ids` |
+| `tiktok_music` | Read music library | No carousel ads without a known `music_id` |
+| Upgraded Smart+ lead ads, ads from a TikTok profile and ads without `call_to_action` | CTA recommendation | Use a custom identity and name a `call_to_action`. Lead ads have to wait |
+
+After TikTok approves the permission, connect again as described in [Pixel permission recovery](#pixel-permission-recovery).
+
 ## Technical details
 
 <!-- accordion -->
