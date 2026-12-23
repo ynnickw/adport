@@ -33,6 +33,7 @@ Pin previews in `pinterest_ads` need the `boards:read` and `pins:read` permissio
 | --- | --- |
 | `pinterest_set_campaign_schedule` | Changes the start and end time of a campaign |
 | `pinterest_update_ad_group` | Changes name, schedule, targeting and optimization |
+| `campaign_rename`, `ad_group_rename` | Renames a campaign or an ad group. Set `provider` to `pinterest` |
 | `pinterest_set_ad_group_bidding` | Changes the bid |
 | `pinterest_set_ad_group_budget` | Changes an ad group budget when the campaign does not use CBO |
 | `pinterest_set_budget` | Changes the amount of a CBO campaign budget. See [Budgets](pinterest-budgets.md) |

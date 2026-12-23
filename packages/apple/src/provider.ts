@@ -1,4 +1,5 @@
 import {
+  renamePreview,
   AdportError,
   LocalMediaResolver,
   type MediaResolver,
@@ -353,6 +354,10 @@ export class AppleAdsProvider implements AdProvider {
         return this.planSetSchedule(op.accountId, 'campaign', String(op.payload.campaign_id), payload);
       case 'apple_set_ad_group_schedule':
         return this.planSetSchedule(op.accountId, 'ad group', String(op.payload.ad_group_id), payload);
+      case 'apple_rename_campaign':
+        return this.planRename(op.accountId, 'campaign', String(op.payload.campaign_id), String(op.payload.name));
+      case 'apple_rename_ad_group':
+        return this.planRename(op.accountId, 'ad group', String(op.payload.ad_group_id), String(op.payload.name));
       case 'apple_create_creative': {
         const p = op.payload as { name: string; adam_id: string; product_page_id?: string };
         return this.planApiCreate(op.accountId, { path: 'creatives', body: {
@@ -470,17 +475,33 @@ export class AppleAdsProvider implements AdProvider {
     };
   }
 
+  private async ownedParent(adAccountId: string, entity: 'campaign' | 'ad group', id: string) {
+    const path = `${entity === 'campaign' ? 'campaigns' : 'adgroups'}/${id}`;
+    const { result: current } = await this.client.request<AppleScheduled | undefined>('GET', path, { adAccountId });
+    if (!current || current.deleted || String(current.id) !== id || (current.adAccountId != null && String(current.adAccountId) !== adAccountId)) {
+      throw new AdportError('INVALID_INPUT', `apple: ${entity} was not found in the selected ad account`);
+    }
+    return { path, current };
+  }
+
+  private async planRename(adAccountId: string, entity: 'campaign' | 'ad group', id: string, name: string): Promise<WritePlan> {
+    const { path, current } = await this.ownedParent(adAccountId, entity, id);
+    return {
+      ...renamePreview({ provider: 'apple', platform: 'Apple Ads', label: entity, id, before: current.name, name }),
+      execute: async () => {
+        await this.client.request('PUT', path, { adAccountId, body: { name } });
+        return [id];
+      },
+    };
+  }
+
   private async planSetSchedule(
     adAccountId: string,
     entity: 'campaign' | 'ad group',
     id: string,
     payload: { start_time?: string; end_time?: string | null },
   ): Promise<WritePlan> {
-    const path = `${entity === 'campaign' ? 'campaigns' : 'adgroups'}/${id}`;
-    const { result: current } = await this.client.request<AppleScheduled | undefined>('GET', path, { adAccountId });
-    if (!current || current.deleted || String(current.id) !== id || (current.adAccountId != null && String(current.adAccountId) !== adAccountId)) {
-      throw new AdportError('INVALID_INPUT', `apple: ${entity} was not found in the selected ad account`);
-    }
+    const { path, current } = await this.ownedParent(adAccountId, entity, id);
     const body = {
       ...(payload.start_time === undefined ? {} : { startTime: appleTime(payload.start_time) }),
       ...(payload.end_time === undefined ? {} : { endTime: payload.end_time === null ? null : appleTime(payload.end_time) }),

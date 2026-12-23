@@ -1,3 +1,4 @@
+import { entityName } from '@adport/core';
 import { z } from 'zod';
 
 // Official Snap Marketing API v1 contracts, reviewed 2026-08-31.
@@ -39,6 +40,7 @@ export const createCampaignSchema = z.object({
   regulations: z.object({ restricted_delivery_signals: z.boolean() }).optional(),
 });
 export const setStatusSchema = z.object({ campaign_id: snapchatId, status: snapchatStatus });
+export const renameCampaignSchema = z.object({ campaign_id: snapchatId, name: entityName(375) });
 export const setScheduleSchema = z.object({
   campaign_id: snapchatId, start_time: z.iso.datetime({ offset: true }).optional(), end_time: z.iso.datetime({ offset: true }).nullable().optional(),
 }).refine(value => value.start_time !== undefined || value.end_time !== undefined, 'Provide start_time or end_time');

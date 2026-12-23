@@ -1,3 +1,4 @@
+import { entityName } from '@adport/core';
 import { z } from 'zod';
 
 // Pinterest's official OpenAPI 5.28.0, reviewed 2026-08-31.
@@ -33,6 +34,7 @@ export const createCampaignSchema = z.object({
   if (value.objective_type === 'APP_INSTALL' && (!value.app_id || !value.app_platform)) ctx.addIssue({ code: 'custom', path: ['app_id'], message: 'APP_INSTALL requires app_id and app_platform and Pinterest beta access.' });
 });
 export const setStatusSchema = z.object({ campaign_id: pinterestId, status: z.enum(['PAUSED', 'ACTIVE']) });
+export const renameCampaignSchema = z.object({ campaign_id: pinterestId, name: entityName(1000) });
 export const setScheduleSchema = z.object({
   campaign_id: pinterestId, start_time: z.number().int().positive().safe().optional(), end_time: z.number().int().positive().safe().optional(),
 }).refine(value => value.start_time !== undefined || value.end_time !== undefined, 'Provide start_time or end_time');

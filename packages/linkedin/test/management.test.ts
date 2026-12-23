@@ -187,3 +187,13 @@ describe('LinkedIn campaign-group lifecycle', () => {
     const { provider } = fixture(call => call.url.pathname.endsWith(`/adCampaignGroups/${G}`) && call.init.method === 'GET' ? { ...group, status: 'ACTIVE' } : undefined); await expect(provider.applyWrite(op('linkedin_update_campaign_group', { campaign_group_id: G, name: 'Edited' }), guard)).rejects.toMatchObject({ details: { resource_ids: [G] } });
   });
 });
+
+describe('LinkedIn names', () => {
+  it('shows the current name when nothing else changes', async () => {
+    const { provider, calls } = fixture(), rename = op('linkedin_update_campaign', { campaign_id: C, name: 'New' });
+    expect(await provider.previewWrite(rename, guard)).toMatchObject({ summary: 'Rename LinkedIn campaign "Campaign"', changes: [`~ campaign ${C} name: Campaign → New`] });
+    await provider.applyWrite(rename, guard);
+    expect(body(writes(calls)[0]!)).toEqual({ patch: { $set: { name: 'New' } } });
+    expect((await provider.previewWrite(op('linkedin_update_campaign', { campaign_id: C, name: 'New', start_time: 1_800_000_000_001 }), guard)).summary).toBe(`Update LinkedIn campaign ${C}`);
+  });
+});

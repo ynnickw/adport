@@ -1,4 +1,5 @@
 import {
+  renamePreview,
   AdportError,
   LocalMediaResolver,
   METRICS,
@@ -342,6 +343,8 @@ export class MicrosoftAdsProvider implements AdProvider {
         return this.planCreateCampaign(op.accountId, payload, guard);
       case 'microsoft_set_campaign_status':
         return this.planSetStatus(op.accountId, payload);
+      case 'microsoft_rename_campaign':
+        return this.planRename(op.accountId, payload);
       case 'microsoft_set_budget':
         return this.planSetBudget(op.accountId, payload);
       case 'microsoft_api_create':
@@ -514,6 +517,17 @@ export class MicrosoftAdsProvider implements AdProvider {
       budgetDeltas: [],
       execute: async () => {
         await this.updateCampaign(accountId, { Id: current.Id, Status: payload.status });
+        return [payload.campaign_id];
+      },
+    };
+  }
+
+  private async planRename(accountId: string, payload: { campaign_id: string; name: string }): Promise<WritePlan> {
+    const current = await this.lookupCampaign(accountId, payload.campaign_id);
+    return {
+      ...renamePreview({ provider: 'microsoft', platform: 'Microsoft Advertising', label: 'campaign', id: payload.campaign_id, before: current.Name, name: payload.name }),
+      execute: async () => {
+        await this.updateCampaign(accountId, { Id: current.Id, Name: payload.name });
         return [payload.campaign_id];
       },
     };

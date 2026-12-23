@@ -142,7 +142,12 @@ export function createToolRegistry(options: Pick<CreateContextOptions, 'provider
     const module = modules.find(entry => entry.provider.id === id);
     return !module || module.tools.some(tool => tool.name === id + '_set_budget' && tool.annotations.readOnly === false);
   });
-  registry.register(campaignTools(registry, campaignSources, writableCampaignSources, budgetCampaignSources));
+  const renamed = <T extends string>(ids: readonly T[], tool: (id: T) => string) => ids.filter(id => {
+    const module = modules.find(entry => entry.provider.id === id);
+    return !module || module.tools.some(entry => entry.name === tool(id) && entry.annotations.readOnly === false);
+  });
+  registry.register(campaignTools(registry, campaignSources, writableCampaignSources, budgetCampaignSources,
+    renamed(campaignSources, id => campaignMapping(id).rename.tool)));
   const adGroupSources = options.adGroupProviders ?? AD_GROUP_PROVIDERS.filter(id => modules.some(module =>
     module.provider.id === id && module.tools.some(tool => tool.name === adGroupMapping(id).list)));
   const writableAdGroupSources = adGroupSources.filter(id => {
@@ -157,7 +162,8 @@ export function createToolRegistry(options: Pick<CreateContextOptions, 'provider
     const module = modules.find(entry => entry.provider.id === id);
     return !module || module.tools.some(tool => tool.name === budget.tool && tool.annotations.readOnly === false);
   });
-  registry.register(adGroupTools(registry, adGroupSources, writableAdGroupSources, budgetAdGroupSources));
+  registry.register(adGroupTools(registry, adGroupSources, writableAdGroupSources, budgetAdGroupSources,
+    renamed(adGroupSources, id => adGroupMapping(id).rename.tool)));
   const adSources = options.adProviders ?? AD_PROVIDERS.filter(id => modules.some(module =>
     module.provider.id === id && module.tools.some(tool => tool.name === adMapping(id).list)));
   const writableAdSources = adSources.filter(id => {

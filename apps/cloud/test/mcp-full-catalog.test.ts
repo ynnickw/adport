@@ -107,8 +107,8 @@ it('counts the advertised Standard catalog and keeps the native campaign tools i
   const fullResult = await listCatalog(full, false);
   const names = standardResult.tools.map(tool => tool.name);
   expect(names).toEqual(expect.arrayContaining([
-    'campaigns_list', 'campaign_set_status', 'campaign_set_budget', 'campaigns_bulk_update',
-    'ad_groups_list', 'ad_group_set_status', 'ad_group_set_budget', 'ads_list', 'ad_set_status',
+    'campaigns_list', 'campaign_set_status', 'campaign_set_budget', 'campaign_rename', 'campaigns_bulk_update',
+    'ad_groups_list', 'ad_group_set_status', 'ad_group_set_budget', 'ad_group_rename', 'ads_list', 'ad_set_status',
     'google_gaql', 'linkedin_set_campaign_status',
   ]));
   expect(names).not.toContain('meta_list_campaigns');
@@ -132,7 +132,8 @@ it('counts the advertised Standard catalog and keeps the native campaign tools i
     .toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: true });
   expect(fullResult.tools.map(tool => tool.name)).toEqual(expect.arrayContaining([
     'meta_list_campaigns', 'meta_list_ad_sets', 'meta_list_ads', 'meta_set_budget', 'meta_set_lifetime_budget', 'linkedin_set_campaign_status',
-    'campaign_set_status', 'campaign_set_budget', 'campaigns_bulk_update', 'ad_groups_list', 'ad_group_set_status', 'ad_group_set_budget', 'ads_list', 'ad_set_status',
+    'campaign_set_status', 'campaign_set_budget', 'campaign_rename', 'campaigns_bulk_update', 'ad_groups_list', 'ad_group_set_status', 'ad_group_set_budget', 'ad_group_rename', 'ads_list', 'ad_set_status',
+    'linkedin_update_campaign',
   ]));
   // Ad level changes are not offered for a platform outside the connection.
   expect(standardResult.tools.find(tool => tool.name === 'campaigns_bulk_update')?.inputSchema.properties?.changes)
@@ -141,6 +142,8 @@ it('counts the advertised Standard catalog and keeps the native campaign tools i
   expect(fullResult.tools.map(tool => tool.name)).not.toContain('meta_set_ad_set_status');
   expect(fullResult.tools.map(tool => tool.name)).not.toContain('meta_set_ad_status');
   expect(fullResult.tools.map(tool => tool.name)).not.toContain('google_set_budget');
+  expect(fullResult.tools.map(tool => tool.name)).not.toContain('meta_update_campaign');
+  expect(fullResult.tools.map(tool => tool.name)).not.toContain('google_rename_campaign');
   expect(catalogToolCount(catalog, standard, scopes, true)).toBe(standardResult.tools.length);
   expect(catalogToolCount(catalog, full, scopes, true)).toBe(fullResult.tools.length);
 

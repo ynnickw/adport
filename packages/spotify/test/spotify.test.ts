@@ -277,3 +277,20 @@ describe('Spotify guarded writes and credentials', () => {
     expect((await stat(path.join(dir, 'credentials.json'))).mode & 0o777).toBe(0o600);
   });
 });
+
+// PATCH campaigns/{id} and ad_sets/{id} with a partial body; Ads API v3 reference read 2026-12-23.
+describe('Spotify names', () => {
+  it.each([
+    ['spotify_rename_campaign', { campaign_id: CAMPAIGN, name: 'New' }, `campaigns/${CAMPAIGN}`, campaign, `~ campaign ${CAMPAIGN} name: Synthetic campaign → New`],
+    ['spotify_rename_ad_set', { ad_set_id: ADSET, name: 'New' }, `ad_sets/${ADSET}`, adSet, `~ ad set ${ADSET} name: Synthetic ad set → New`],
+  ])('%s previews and sends only the name', async (tool, payload, target, current, change) => {
+    const op: WriteOperation = { provider: 'spotify', accountId: ACCOUNT, tool, kind: 'update', payload };
+    const reply = (name?: string) => fixture(call => call.url.pathname.endsWith(`/ad_accounts/${ACCOUNT}`) ? account : { ...current, ...(call.init.method === 'PATCH' && name ? { name } : {}) });
+    const { client, calls } = reply('New'), provider = new SpotifyAdsProvider(client), patches = () => calls.filter(call => call.init.method === 'PATCH');
+    expect((await provider.previewWrite(op, guard)).changes).toEqual([change]);
+    expect(patches()).toHaveLength(0);
+    expect(await provider.applyWrite(op, guard)).toMatchObject({ applied: true, resourceIds: [current.id] });
+    expect(patches().map(call => [call.url.pathname.endsWith(`/ad_accounts/${ACCOUNT}/${target}`), JSON.parse(String(call.init.body))])).toEqual([[true, { name: 'New' }]]);
+    await expect(new SpotifyAdsProvider(reply().client).applyWrite(op, guard)).rejects.toThrow('name update response mismatch');
+  });
+});

@@ -1,4 +1,4 @@
-import { AdportError, type WriteGuard, type WriteOperation } from '@adport/core';
+import { AdportError, renameOnly, type WriteGuard, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
 import type { XParams } from './client.js';
 import { XAdsEntities } from './entities.js';
@@ -102,6 +102,8 @@ export class XManagementService {
       expected = { ...preserved, ...params };
     }
     const value = current;
-    return { summary: `${remove ? 'Delete' : 'Update'} X line item ${value.name ?? value.id}`, changes: [`Native ${method} ${path}: ${JSON.stringify(params)}`], coercions, budgetDeltas, execute: () => this.receipt(method, path, params, value.currency, expected) };
+    return { summary: `${remove ? 'Delete' : 'Update'} X line item ${value.name ?? value.id}`, changes: [`Native ${method} ${path}: ${JSON.stringify(params)}`], coercions, budgetDeltas,
+      ...(op.tool === 'x_update_line_item' ? renameOnly(params, { provider: 'x', platform: 'X', label: 'line item', id: String(value.id), before: value.name }) : {}),
+      execute: () => this.receipt(method, path, params, value.currency, expected) };
   }
 }

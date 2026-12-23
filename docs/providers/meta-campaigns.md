@@ -88,8 +88,7 @@ At Meta, the dates belong to the ad set. `meta_set_ad_set_schedule` changes them
 
 | Tool | What it does |
 | --- | --- |
-| `meta_update_campaign` | Renames a campaign |
-| `meta_update_ad_set` | Renames an ad set |
+| `campaign_rename`, `ad_group_rename` | Renames a campaign or an ad set. Set `provider` to `meta` |
 | `meta_delete_campaign` | Deletes a campaign with all its ad sets and ads |
 | `meta_delete_ad_set` | Deletes an ad set with all its ads |
 | `meta_delete_ad` | Deletes an ad |

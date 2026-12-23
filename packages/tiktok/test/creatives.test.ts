@@ -196,3 +196,38 @@ describe('TikTok deletion', () => {
     expect(calls).toHaveLength(0);
   });
 });
+
+// /campaign/update/, /adgroup/update/ and their /smart_plus/ counterparts; v1.3 reference read 2026-12-23.
+// adgroup/update replaces the whole ad group: hours and languages that are left out are reset.
+describe('TikTok names', () => {
+  const guard = { forcePausedCreation: true };
+  const campaign = { campaign_id: '3', advertiser_id: '1', campaign_name: 'Old', operation_status: 'DISABLE' };
+  const group = { adgroup_id: '2', advertiser_id: '1', adgroup_name: 'Old group', operation_status: 'ENABLE', dayparting: '1'.repeat(336), languages: ['de'], age_groups: ['AGE_25_34'], modify_time: '1' };
+  const posts = (calls: ReturnType<typeof fixture>['calls']) => calls.filter(call => call.init.method === 'POST').map(call => [call.url.pathname.replace('/open_api/v1.3/', ''), call.body]);
+  it.each([['MANUAL', 'campaign/update/'], ['UPGRADED_SMART_PLUS', 'smart_plus/campaign/update/']])('renames a %s campaign through %s', async (campaign_automation_type, path) => {
+    const { provider, calls, op } = fixture({ 'campaign/get': { list: [{ ...campaign, campaign_automation_type }] } }), input = op('tiktok_rename_campaign', { campaign_id: '3', name: 'New' });
+    expect((await provider.previewWrite(input, guard)).changes).toEqual(['~ campaign 3 name: Old → New']);
+    expect(posts(calls)).toEqual([]);
+    expect(await provider.applyWrite(input, guard)).toEqual({ applied: true, resourceIds: ['3'] });
+    expect(posts(calls)).toEqual([[path, { advertiser_id: '1', campaign_id: '3', campaign_name: 'New' }]]);
+  });
+  it('sends hours and languages again and reports settings that changed anyway', async () => {
+    const records = { 'adgroup/get': { list: [group] } }, { provider, calls, op } = fixture(records), input = op('tiktok_rename_ad_group', { ad_group_id: '2', name: 'New' });
+    expect((await provider.previewWrite(input, guard)).changes).toEqual(['~ ad group 2 name: Old group → New']);
+    expect(posts(calls)).toEqual([]);
+    expect(await provider.applyWrite(input, guard)).toEqual({ applied: true, resourceIds: ['2'] });
+    expect(posts(calls)).toEqual([['adgroup/update/', { advertiser_id: '1', adgroup_id: '2', adgroup_name: 'New', dayparting: group.dayparting, languages: ['de'] }]]);
+
+    let reads = 0;
+    const reset = fixture({ 'adgroup/get': { get list() { return [reads++ ? { ...group, adgroup_name: 'New', modify_time: '2', age_groups: null } : group]; } } });
+    expect(await reset.provider.applyWrite(input, guard)).toMatchObject({ applied: true, warnings: [expect.stringContaining('age_groups')] });
+  });
+  it('uses the Smart+ endpoint for Upgraded Smart+ ad groups and refuses foreign ones', async () => {
+    const smart = fixture({ 'adgroup/get': { list: [{ ...group, campaign_automation_type: 'UPGRADED_SMART_PLUS' }] } }), input = smart.op('tiktok_rename_ad_group', { ad_group_id: '2', name: 'New' });
+    await smart.provider.applyWrite(input, guard);
+    expect(posts(smart.calls)).toEqual([['smart_plus/adgroup/update/', { advertiser_id: '1', adgroup_id: '2', adgroup_name: 'New' }]]);
+    const foreign = fixture({ 'adgroup/get': { list: [{ ...group, advertiser_id: '9' }] } });
+    await expect(foreign.provider.applyWrite(input, guard)).rejects.toThrow();
+    expect(posts(foreign.calls)).toEqual([]);
+  });
+});

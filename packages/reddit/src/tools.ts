@@ -1,7 +1,7 @@
 import { defineTool, guardedWriteTool, type AnyToolDefinition } from '@adport/core';
 import { z } from 'zod';
 import type { RedditAdsProvider } from './provider.js';
-import { createCampaign, redditId, setCampaignBudget, setCampaignStatus } from './schemas.js';
+import { createCampaign, redditId, renameCampaign, setCampaignBudget, setCampaignStatus } from './schemas.js';
 import { redditAccountContext } from './account-context.js';
 import { redditCreativeTools } from './creative-tools.js';
 import { redditCatalogTools } from './catalog-tools.js';
@@ -74,6 +74,12 @@ export function redditTools(provider: RedditAdsProvider, options: { catalogAcces
       description: 'Create a Reddit campaign through API v3. Campaigns are forced PAUSED. CBO budgets and spend caps are integer micros.',
       provider: 'reddit', kind: 'create',
       payload: createCampaign,
+    }),
+    guardedWriteTool({
+      name: 'reddit_rename_campaign', namespace: 'reddit',
+      description: 'Rename a Reddit campaign after verifying ad-account ownership.',
+      provider: 'reddit', kind: 'update',
+      payload: renameCampaign,
     }),
     guardedWriteTool({
       name: 'reddit_set_campaign_status', namespace: 'reddit',
