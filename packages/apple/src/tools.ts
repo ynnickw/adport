@@ -17,6 +17,11 @@ const timestamp = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z
   .refine((v) => Number.isFinite(Date.parse(v.endsWith('Z') ? v : `${v}Z`)), 'Expected UTC date-time');
 const scheduleFields = { start_time: timestamp.optional(), end_time: timestamp.nullable().optional() };
 const hasSchedule = (value: { start_time?: string; end_time?: string | null }) => value.start_time !== undefined || value.end_time !== undefined;
+const equalsFilter = z.object({ field: z.string().min(1), operator: z.literal('EQUALS').default('EQUALS'), value: z.array(z.string()).min(1) });
+// A negative keyword without an ad group belongs to the campaign. Apple takes the null operators without a value.
+const negativeKeywordFilter = z.object({
+  field: z.string().min(1), operator: z.enum(['EQUALS', 'IS_NULL', 'IS_NOT_NULL']).default('EQUALS'), value: z.array(z.string()).min(1).optional(),
+}).refine((filter) => (filter.operator === 'EQUALS') === (filter.value !== undefined), 'EQUALS needs a value. IS_NULL and IS_NOT_NULL take none');
 
 export function appleTools(provider: AppleAdsProvider): AnyToolDefinition[] {
   return [
@@ -33,18 +38,18 @@ export function appleTools(provider: AppleAdsProvider): AnyToolDefinition[] {
       payload: z.object({ [id]: idSchema, status: statusSchema }),
     })),
     ...([
-      ['adgroups', ''],
-      ['keywords', ' Apple requires a campaignId or adGroupId filter unless you pass resource_id.'],
-      ['negative-keywords', ' Apple requires an adGroupId filter unless you pass resource_id, so negatives of a whole campaign are not listed.'],
-      ['product-pages', ''],
-    ] as const).map(([resource, requiredFilter]) => defineTool({
+      ['adgroups', '', equalsFilter],
+      ['keywords', ' Apple requires a campaignId or adGroupId filter unless you pass resource_id.', equalsFilter],
+      ['negative-keywords', ' Apple requires an adGroupId filter unless you pass resource_id. For negatives set on the campaign itself, filter by campaignId and adGroupId IS_NULL. IS_NOT_NULL returns those of all its ad groups.', negativeKeywordFilter],
+      ['product-pages', '', equalsFilter],
+    ] as const).map(([resource, requiredFilter, filterSchema]) => defineTool({
       name: `apple_${resource.replaceAll('-', '_')}`,
       namespace: 'apple',
       description: `Read Apple ${resource}, including all returned targeting, bids, match types, statuses and creative destinations. Use resource_id for a single record, or filters and offset for paginated queries.${requiredFilter}`,
       input: z.object({
         account_id: idSchema,
         resource_id: z.string().regex(/^[A-Za-z0-9-]+$/).optional(),
-        filters: z.array(z.object({ field: z.string().min(1), operator: z.literal('EQUALS').default('EQUALS'), value: z.array(z.string()).min(1) })).default([]),
+        filters: z.array(filterSchema).default([]),
         offset: z.number().int().nonnegative().default(0),
         limit: z.number().int().positive().max(1000).default(100),
       }),

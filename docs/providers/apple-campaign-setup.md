@@ -42,7 +42,7 @@ An ad group can have its own end date. If it does, a longer campaign does not re
 | `apple_keywords` | Shows keywords with match type, bid and status |
 | `apple_create_keywords` | Adds up to 100 keywords at once, paused by default |
 | `apple_set_keyword_status` | Enables or pauses a keyword |
-| `apple_negative_keywords` | Shows excluded searches |
+| `apple_negative_keywords` | Shows excluded searches of an ad group or a whole campaign |
 | `apple_create_negative_keywords` | Excludes searches for one campaign or one ad group |
 | `apple_set_search_match` | Turns Search Match on or off. You cannot turn it off where Apple requires it |
 
@@ -118,7 +118,8 @@ After that, link the creative with `apple_create_ad`. A change to a creative can
 
 - **Times** use UTC in the form `YYYY-MM-DDTHH:mm:ss.SSS`, with an optional `Z`. `start_time` is required for an ad group.
 - **Ad groups** can be filtered by `campaignId`. Pass `resource_id` for a single record.
-- **Keywords** need a `campaignId` or `adGroupId` filter. Negative keywords need an `adGroupId` filter, so `apple_negative_keywords` does not list the ones you set for a whole campaign.
+- **Keywords** need a `campaignId` or `adGroupId` filter. Negative keywords always need an `adGroupId` filter.
+- **Negative keywords of a campaign:** filter by `campaignId` and add `adGroupId` with `IS_NULL` for the ones set on the campaign itself, or with `IS_NOT_NULL` for the ones in its ad groups. Leave out the value for both.
 - **Filters:** `apple_adgroups`, `apple_keywords`, `apple_negative_keywords` and `apple_product_pages` accept `EQUALS` with a list that holds one value. Newer tools accept Apple's other operators and single values.
 - **Long lists** use `offset` and `limit`.
 - **The app or Maps setting** of a campaign (supply source) cannot be changed.
