@@ -117,8 +117,9 @@ After that, link the creative with `apple_create_ad`. A change to a creative can
 ### Fields and formats
 
 - **Times** use UTC in the form `YYYY-MM-DDTHH:mm:ss.SSS`, with an optional `Z`. `start_time` is required for an ad group.
-- **Ad groups** are filtered by `campaignId`, keywords by `adGroupId`. Pass `resource_id` for a single record.
-- **Filters:** `apple_adgroups`, `apple_keywords` and `apple_product_pages` accept `EQUALS` with a list. Newer tools accept Apple's other operators and single values.
+- **Ad groups** can be filtered by `campaignId`. Pass `resource_id` for a single record.
+- **Keywords** need a `campaignId` or `adGroupId` filter. Negative keywords need an `adGroupId` filter, so `apple_negative_keywords` does not list the ones you set for a whole campaign.
+- **Filters:** `apple_adgroups`, `apple_keywords`, `apple_negative_keywords` and `apple_product_pages` accept `EQUALS` with a list that holds one value. Newer tools accept Apple's other operators and single values.
 - **Long lists** use `offset` and `limit`.
 - **The app or Maps setting** of a campaign (supply source) cannot be changed.
 - **Location groups** keep their type, fixed or by rules. An ad group only accepts groups of the same brand that are `VALID`.
