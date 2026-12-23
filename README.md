@@ -215,7 +215,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow and the [repository
 
 New here? Browse [good first issues](https://github.com/ynnickw/adport/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) or [learn how to add a provider](docs/adding-a-provider.md). You can run the default tests without an ad account.
 
-Bug fixes, documentation, provider tests, and practical feedback from advertisers are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), the [roadmap](ROADMAP.md) and [governance](GOVERNANCE.md); commits require a DCO sign-off (`git commit -s`). The [release guide](docs/maintainers/releasing.md) explains versioning, verification, and publishing.
+Bug fixes, documentation, provider tests, and practical feedback from advertisers are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), the [roadmap](ROADMAP.md) and [governance](GOVERNANCE.md); commits require a DCO sign-off (`git commit -s`), and first-time contributors sign the [contributor agreement](CLA.md). The [release guide](docs/maintainers/releasing.md) explains versioning, verification, and publishing.
 
 Use [GitHub Discussions](https://github.com/ynnickw/adport/discussions) for questions and ideas, and [GitHub issues](https://github.com/ynnickw/adport/issues/new/choose) for reproducible bugs and feature proposals. See [SUPPORT.md](SUPPORT.md) for help, [SECURITY.md](SECURITY.md) for private vulnerability reports, and the [Code of Conduct](CODE_OF_CONDUCT.md) for community expectations.
 
