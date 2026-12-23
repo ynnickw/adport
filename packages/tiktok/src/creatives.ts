@@ -47,7 +47,7 @@ export class TikTokCreativeService {
     const data = await this.client.get<List>(`${entity}/get`, { advertiser_id: account, filtering: { [`${entity}_ids`]: ids }, page: 1, page_size: Math.max(ids.length, 100) });
     return ids.map(id => {
       const row = data.list?.find(row => String(row[key]) === id);
-      if (!row || (row.advertiser_id !== undefined && String(row.advertiser_id) !== account) || row.operation_status === 'DELETE') throw new AdportError('INVALID_INPUT', `tiktok: ${entity} ${id} was not found in the selected advertiser`);
+      if (!row || (row.advertiser_id !== undefined && String(row.advertiser_id) !== account) || row.operation_status === 'DELETE' || String(row.secondary_status ?? '').endsWith('_DELETE')) throw new AdportError('INVALID_INPUT', `tiktok: ${entity} ${id} was not found in the selected advertiser`);
       return row;
     });
   }
@@ -78,6 +78,16 @@ export class TikTokCreativeService {
         ids = p[entity === 'ad' ? 'ad_ids' : 'ad_group_ids'] as string[];
         const current = await this.owned(op.accountId, entity, ids);
         return { summary: `Set ${ids.length} TikTok ${entity}(s) → ${p.operation_status}`, changes: current.map(row => `~ ${row[`${entity}_id`]} status ${row.operation_status ?? 'unknown'} → ${p.operation_status}`), budgetDeltas, coercions, execute: async () => { await this.client.post(`${entity}/status/update`, { advertiser_id: op.accountId, [`${entity}_ids`]: ids, operation_status: p.operation_status, ...(entity === 'adgroup' ? { allow_partial_success: false } : {}) }); return ids; } };
+      }
+      case 'tiktok_delete_entity': {
+        // POST /{campaign,adgroup,ad}/status/update/ with operation_status DELETE; v1.3 has no separate delete endpoint.
+        const entity = p.entity === 'ad_group' ? 'adgroup' : p.entity as 'campaign' | 'ad', label = String(p.entity).replace('_', ' '), id = String(p.resource_id);
+        const [current] = await this.owned(op.accountId, entity, [id]);
+        if (String(current!.campaign_automation_type ?? '').startsWith('UPGRADED_SMART_PLUS')) throw new AdportError('INVALID_INPUT', `tiktok: ${label} ${id} belongs to an Upgraded Smart+ campaign; delete it in TikTok Ads Manager`);
+        const name = String(current![`${entity}_name`] ?? id), children = { campaign: 'All its ad groups and ads are deleted too.', adgroup: 'All its ads are deleted too.', ad: undefined }[entity];
+        return { summary: `Permanently delete TikTok ${label} "${name}"`, budgetDeltas, coercions,
+          changes: [`- ${label} ${id} "${name}" (${current!.operation_status ?? current!.secondary_status ?? 'status unknown'})`, ...(children ? [`! ${children}`] : []), '! TikTok cannot restore it. Reports leave out deleted items unless you filter for them.'],
+          execute: async () => { await this.client.post(`${entity}/status/update`, { advertiser_id: op.accountId, [`${entity}_ids`]: [id], operation_status: 'DELETE' }); return [id]; } };
       }
       case 'tiktok_update_ad': {
         const [ad] = await this.owned(op.accountId, 'ad', [String(p.ad_id)]);

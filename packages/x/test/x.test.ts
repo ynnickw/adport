@@ -227,3 +227,25 @@ describe('X campaign write plans', () => {
     await expect(planXWrite(entities, { ...pauseOp, kind: 'remove' }, guard)).rejects.toThrow('unsupported write'); expect(calls).toHaveLength(0);
   });
 });
+
+// DELETE accounts/:account_id/campaigns/:campaign_id returns the campaign with deleted=true; X does not cascade. v12 reference read 2026-12-23.
+describe('X campaign deletion', () => {
+  const deleteOp: WriteOperation = { provider: 'x', accountId: 'a1', tool: 'x_delete_campaign', kind: 'remove', payload: { campaign_id: 'c1' } };
+  const line = { id: 'l1', name: null, campaign_id: 'c1', currency: 'EUR', entity_status: 'PAUSED', deleted: true, placements: ['ALL_ON_TWITTER'], product_type: 'PROMOTED_TWEETS', objective: 'ENGAGEMENTS' };
+  const setup = (lines: object[], options: { current?: object; receipt?: object } = {}) => fixture(({ url, init }) => url.pathname.endsWith('/line_items') ? { data: lines, next_cursor: null }
+    : { data: init.method === 'DELETE' ? { ...campaign, deleted: true, ...options.receipt } : { ...campaign, ...options.current } });
+  it('previews without a write, then deletes a campaign whose line items are gone', async () => {
+    const { entities, calls } = setup([line, { ...line, id: 'l2', campaign_id: 'other', deleted: false }]);
+    const plan = await planXWrite(entities, deleteOp, { forcePausedCreation: true });
+    expect(plan.changes[0]).toBe('- campaign c1 "Synthetic campaign" (PAUSED)');
+    expect(calls.every(call => call.init.method === 'GET')).toBe(true);
+    expect(await plan.execute()).toEqual(['c1']);
+    expect(calls.at(-1)!.init.method).toBe('DELETE'); expect(calls.at(-1)!.url.pathname).toBe('/12/accounts/a1/campaigns/c1'); verifySignature(calls.at(-1)!);
+  });
+  it('refuses remaining line items, deleted campaigns and unconfirmed receipts', async () => {
+    await expect(planXWrite(setup([{ ...line, deleted: false }]).entities, deleteOp, { forcePausedCreation: true })).rejects.toThrow('x_delete_line_item: l1');
+    await expect(planXWrite(setup([], { current: { deleted: true } }).entities, deleteOp, { forcePausedCreation: true })).rejects.toThrow('already deleted');
+    const plan = await planXWrite(setup([], { receipt: { deleted: false } }).entities, deleteOp, { forcePausedCreation: true });
+    await expect(plan.execute()).rejects.toThrow('was not confirmed');
+  });
+});

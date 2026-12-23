@@ -31,6 +31,14 @@ describe('shared guarded-write review', () => {
     expect(review.fields).toEqual([{ label: 'Object id', after: '456' }]); expect(review.notices).toHaveLength(1);
     expect(reviewWrite(operation(), plan({ review }))).toBe(review);
   });
+  it('names the level and the deleted item, not its parent, for tools that cover several levels', () => {
+    const remove = (tool: string, payload: Record<string, unknown>, extra: Partial<WritePreview>) => reviewWrite({ ...operation(payload), tool, provider: tool.split('_')[0]!, kind: 'remove' }, plan(extra));
+    expect(remove('google_remove_entity', { entity: 'ad', resource_id: '9', ad_group_id: '8' }, { summary: 'Permanently delete Google Ads ad 9' }))
+      .toMatchObject({ title: 'Remove ad', subject: 'Ad 9', fields: [{ label: 'Resource id', after: '9' }, { label: 'Ad group id', after: '8' }] });
+    expect(remove('microsoft_delete_entity', { entity: 'ad_group', campaign_id: '7', ad_group_id: '8' }, { summary: 'Permanently delete Microsoft ad group 8 "Old"', changes: ['- ad group 8 "Old" (Paused)', '! All its ads and keywords are deleted too.'] }))
+      .toMatchObject({ title: 'Delete ad group', subject: 'Old', notices: ['All its ads and keywords are deleted too.'] });
+    expect(remove('snapchat_delete_entity', { entity: 'adsquads', resource_id: '9' }, { summary: 'Delete' })).toMatchObject({ title: 'Delete ad squad', subject: 'Ad squad 9' });
+  });
   it('omits credentials in nested inputs and uses metadata for binary uploads', () => {
     const review = reviewWrite(operation({ access_token: 'do-not-show', expected_parent_hash: 'f'.repeat(64), body: { objects: [{ client_secret: 'secret', expected_snapshot_hash: '0'.repeat(64), name: 'A' }], content_base64: 'AAAA' } }), plan());
     expect(JSON.stringify(review)).not.toContain('do-not-show'); expect(JSON.stringify(review)).not.toContain('secret');

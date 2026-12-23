@@ -35,6 +35,7 @@ New campaigns, ad groups and ads start paused while that [safety rule](../approv
 | `tiktok_set_ad_group_bidding` | Changes bids or target ROAS. ROAS is a ratio, not an amount |
 | `tiktok_update_targeting` | Changes an ad group's targeting |
 | `tiktok_update_ad` | Edits the text or media of an ad. Its status and everything you leave out stay as they are |
+| `tiktok_delete_entity` | Deletes one campaign, ad group or ad, with everything inside it |
 
 > [!WARNING]
 > New targeting replaces the old list for each setting you supply. To add one location, send the existing locations too. Settings you leave out do not change.
@@ -44,6 +45,7 @@ If Adport cannot read the current budget or bid, it rejects the preview.
 - **Dates belong to the ad group** at TikTok, not to the campaign.
 - **Start time:** it is fixed once it has passed.
 - **No end date:** send `end_time: null`. An ad group with a total budget always needs an end date.
+- **Deleting is permanent.** TikTok cannot restore it, and reports leave out deleted items unless you filter for them. Delete Upgraded Smart+ campaigns in TikTok Ads Manager.
 
 ## Images and videos
 
@@ -97,6 +99,7 @@ Save locations, interests, audiences, devices and actions as a template to use a
 | `tiktok_ad_groups`, `tiktok_ads`, `tiktok_identities` | `GET adgroup/get`, `GET ad/get`, `GET identity/get` |
 | `tiktok_create_ad_group`, `tiktok_create_ads` | `POST adgroup/create`, `POST ad/create` |
 | Status tools for ad groups and ads | `adgroup/status/update`, `ad/status/update` |
+| `tiktok_delete_entity` | `{campaign,adgroup,ad}/status/update` with `operation_status:DELETE` |
 | `tiktok_update_ad` | `POST ad/update` with `patch_update:true` and `creatives` |
 | `tiktok_update_targeting`, `tiktok_set_ad_group_schedule` | `POST adgroup/update` |
 | `tiktok_search_targeting` | `POST tool/targeting/search`, which only reads |

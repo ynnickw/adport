@@ -154,3 +154,33 @@ describe('Microsoft ad group dates', () => {
     await expect(owned.provider.previewWrite(op('microsoft_set_ad_group_schedule', { end_date: '2099-02-28' }), guard)).rejects.toThrow('sets the dates for all its ad groups');
   });
 });
+
+// DeleteCampaigns, DeleteAdGroups and DeleteAds are HTTP DELETE with a JSON body; REST v13 reference read 2026-12-23.
+describe('Microsoft deletion', () => {
+  const gone = (path: string, _body: Record<string, unknown>, method: string) => method === 'DELETE' ? { PartialErrors: [] } : undefined;
+  it.each([
+    [{ entity: 'campaign' }, 'Campaigns', { AccountId: '777', CampaignIds: ['10'] }, '- campaign 10 "Parent" (Paused)', '10'],
+    [{ entity: 'ad_group' }, 'AdGroups', { CampaignId: '10', AdGroupIds: ['20'] }, '- ad group 20 "Group" (Paused)', '20'],
+    [{ entity: 'ad', ad_id: '30' }, 'Ads', { AdGroupId: '20', AdIds: ['30'] }, '- ad 30 (Paused)', '30'],
+  ])('previews and deletes $entity', async (payload, path, body, change, id) => {
+    const { provider, calls } = setup(gone), input = op('microsoft_delete_entity', payload, 'remove');
+    const preview = await provider.previewWrite(input, guard);
+    expect(preview.summary).toMatch(/^Permanently delete Microsoft/);
+    expect(preview.changes[0]).toBe(change);
+    expect(calls.every(call => call.init.method !== 'DELETE')).toBe(true);
+    expect(await provider.applyWrite(input, guard)).toMatchObject({ applied: true, resourceIds: [id] });
+    expect(calls.at(-1)).toMatchObject({ path, body, init: { method: 'DELETE' } });
+  });
+  it('refuses experiment campaigns and reports partial errors', async () => {
+    const experiment = setup(path => path === 'Campaigns/QueryByAccountId' ? { Campaigns: [{ Id: '10', Name: 'Copy', Status: 'Active', ExperimentId: '5' }] } : undefined);
+    await expect(experiment.provider.previewWrite(op('microsoft_delete_entity', { entity: 'campaign' }, 'remove'), guard)).rejects.toThrow('microsoft_end_experiment');
+    const failed = setup((_path, _body, method) => method === 'DELETE' ? { PartialErrors: [{ Index: 0, Code: 1100, ErrorCode: 'CampaignServiceInvalidCampaignId', Message: 'Invalid' }] } : undefined);
+    await expect(failed.provider.applyWrite(op('microsoft_delete_entity', { entity: 'campaign' }, 'remove'), guard)).rejects.toThrow('CampaignServiceInvalidCampaignId');
+  });
+  it('needs exactly the parents of the chosen level', () => {
+    const { input } = microsoftTools(setup().provider).find(tool => tool.name === 'microsoft_delete_entity')!;
+    const accepts = (value: Record<string, unknown>) => input.safeParse({ account_id: '777', campaign_id: '10', ...value }).success;
+    expect([accepts({ entity: 'campaign' }), accepts({ entity: 'ad_group', ad_group_id: '20' }), accepts({ entity: 'ad', ad_group_id: '20', ad_id: '30' })]).toEqual([true, true, true]);
+    expect([accepts({ entity: 'campaign', ad_group_id: '20' }), accepts({ entity: 'ad_group' }), accepts({ entity: 'ad_group', ad_group_id: '20', ad_id: '30' }), accepts({ entity: 'ad', ad_id: '30' })]).toEqual([false, false, false, false]);
+  });
+});

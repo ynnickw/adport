@@ -50,7 +50,7 @@ Preview a 10% lower daily budget for the campaign I name. Do not apply it yet.
 
 | Area | Read | Change after approval |
 | --- | --- | --- |
-| Campaigns and ad groups | Spend, results, status, bidding | Status, budget, bidding, start and end dates, new paused campaigns |
+| Campaigns and ad groups | Spend, results, status, bidding | Status, budget, bidding, start and end dates, new paused campaigns, delete |
 | [Keywords](google-keywords.md) | Ideas, search volume, search terms | Keywords, landing pages, negative lists |
 | Ads and [assets](google-assets.md) | Ad copy, images, sitelinks, labels | Responsive search ads, assets, labels |
 | [Targeting](google-targeting.md) | Locations, languages, devices, schedule | The same |
@@ -68,6 +68,15 @@ Preview a 10% lower daily budget for the campaign I name. Do not apply it yet.
 
 > [!WARNING]
 > A campaign that has ended but is still enabled can start to spend again as soon as you move its end date. The preview tells you when this applies.
+
+## Delete campaigns, ad groups and ads
+
+`google_remove_entity` deletes one campaign, ad group or ad. Google calls this "remove" and checks the request during the preview.
+
+- **It is permanent.** Google cannot restore it. Pause it instead if you may need it again.
+- **Everything inside stops too.** If a campaign has its own budget, Google removes that as well.
+- **Past results stay** in reports.
+- **Campaigns of an experiment** are refused. Use the [experiment tools](google-experiments.md).
 
 ## Ask for any report field
 

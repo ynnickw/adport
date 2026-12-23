@@ -100,5 +100,6 @@ export const listAdsSchema = z.object({
 }).strict();
 export const eligibilityInputSchema = z.object({ account_id: ebayMarketplace }).strict();
 export const setCampaignStatusSchema = z.object({ campaign_id: ebayId, status: z.enum(['active', 'paused']) });
+export const campaignIdSchema = z.object({ campaign_id: ebayId });
 export const setBudgetSchema = z.object({ campaign_id: ebayId, budget_micros: budgetMicros.describe('New daily budget in micros of the marketplace currency (whole cents)') });
 export const setAdRateSchema = z.object({ campaign_id: ebayId, bid_percentage: bidPercentage });

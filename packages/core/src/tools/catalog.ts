@@ -83,7 +83,7 @@ export function classifyTool(name: string, namespace: string): ToolCatalogMetada
     : /audience|targeting|demographic/.test(operation) ? 'audiences'
     : /report|insight|forecast|estimate|keyword_ideas|historical_metrics/.test(operation) ? 'reporting'
     : /creative|image|video|asset|media|product_page|pin|board|lead_form|lead_ad|catalog|feed/.test(operation) || namespace === 'media' ? 'creatives'
-    : /campaign|ad_group|ad_set|adset|keyword|budget|bidding|^ads?$|_ad$/.test(operation) ? 'campaigns'
+    : /campaign|^(?:delete|remove|archive)_entity$|ad_group|ad_set|adset|keyword|budget|bidding|^ads?$|_ad$/.test(operation) ? 'campaigns'
     : ['core', 'audit', 'mock'].includes(namespace) ? 'core' : 'administration';
   return { category, exposure: standard ? 'standard' : 'specialist' };
 }

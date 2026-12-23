@@ -5,13 +5,13 @@ import {
 import { z } from 'zod';
 import type { EbayClient } from './client.js';
 import {
-  EBAY_MARKETPLACES, PROGRAMS, adPageSchema, campaignPageSchema, campaignSchema, ebayMarketplace, eligibilitySchema,
+  EBAY_MARKETPLACES, PROGRAMS, adPageSchema, campaignIdSchema, campaignPageSchema, campaignSchema, ebayMarketplace, eligibilitySchema,
   setAdRateSchema, setBudgetSchema, setCampaignStatusSchema, type EbayCampaign, type EbayMarketplace,
 } from './schemas.js';
 import { campaignReportTask, parseCampaignReport, reportWindow, runReportTask, type CampaignTotals, type FundingModel } from './report.js';
 
 type Plan = Omit<WritePreview, 'serverValidated'> & { execute: () => Promise<WriteResult> };
-type Api = Pick<EbayClient, 'get' | 'post' | 'download' | 'wait'>;
+type Api = Pick<EbayClient, 'get' | 'post' | 'delete' | 'download' | 'wait'>;
 
 /** Seller-facing explanations for SellerIneligibleReasonEnum (Account API). */
 const INELIGIBLE: Record<string, string> = {
@@ -220,6 +220,8 @@ export class EbayProvider implements AdProvider {
   private async plan(op: WriteOperation, _guard: WriteGuard): Promise<Plan> {
     if (op.provider !== this.id) throw new AdportError('INVALID_INPUT', 'ebay: provider mismatch');
     this.assertAccount(op.accountId);
+    if (op.kind === 'remove' && op.tool === 'ebay_end_campaign') return this.planEnd(op);
+    if (op.kind === 'remove' && op.tool === 'ebay_delete_campaign') return this.planDelete(op);
     if (op.kind !== 'update') throw new AdportError('INVALID_INPUT', `ebay: unsupported write ${op.tool}`);
     if (op.tool === 'ebay_set_campaign_status') return this.planStatus(op);
     if (op.tool === 'ebay_set_budget') return this.planBudget(op);
@@ -248,6 +250,39 @@ export class EbayProvider implements AdProvider {
         const after = await this.client.get('marketing', `ad_campaign/${current.campaignId}`, campaignSchema);
         return { applied: true, resourceIds: [current.campaignId],
           ...(after.campaignStatus !== target ? { warnings: [`eBay accepted the ${action} request; the campaign currently reports ${after.campaignStatus}.`] } : {}) };
+      },
+    };
+  }
+
+  private async planEnd(op: WriteOperation): Promise<Plan> {
+    const current = await this.campaign(op.accountId, campaignIdSchema.parse(op.payload).campaign_id), id = current.campaignId;
+    if (!['RUNNING', 'PAUSED'].includes(current.campaignStatus)) throw new AdportError('INVALID_INPUT', `ebay: only RUNNING or PAUSED campaigns can be ended; campaign ${id} is ${current.campaignStatus}`);
+    return {
+      summary: `Permanently end eBay campaign "${current.campaignName ?? id}"`,
+      changes: [`~ ${id} campaignStatus: ${current.campaignStatus} → ENDED`],
+      fieldChanges: [{ field: 'status', before: current.campaignStatus, after: 'ENDED' }],
+      notes: ['An ended campaign cannot run again. Pause it instead if it may.'],
+      coercions: [], budgetDeltas: [],
+      execute: async () => {
+        await this.client.post('marketing', `ad_campaign/${id}/end`, z.unknown());
+        const after = await this.client.get('marketing', `ad_campaign/${id}`, campaignSchema);
+        return { applied: true, resourceIds: [id],
+          ...(after.campaignStatus !== 'ENDED' ? { warnings: [`eBay accepted the request; the campaign currently reports ${after.campaignStatus}. It can be deleted once it reports ENDED.`] } : {}) };
+      },
+    };
+  }
+
+  private async planDelete(op: WriteOperation): Promise<Plan> {
+    const current = await this.campaign(op.accountId, campaignIdSchema.parse(op.payload).campaign_id), id = current.campaignId;
+    if (current.campaignStatus !== 'ENDED') throw new AdportError('INVALID_INPUT', `ebay: only ENDED campaigns can be deleted; campaign ${id} is ${current.campaignStatus}. End it first with ebay_end_campaign.`);
+    return {
+      summary: `Permanently delete eBay campaign "${current.campaignName ?? id}"`,
+      changes: [`- campaign ${id} "${current.campaignName ?? id}" (${current.campaignStatus})`],
+      notes: ['eBay cannot restore it. The listings themselves stay.'],
+      coercions: [], budgetDeltas: [],
+      execute: async () => {
+        await this.client.delete('marketing', `ad_campaign/${id}`, z.unknown());
+        return { applied: true, resourceIds: [id] };
       },
     };
   }

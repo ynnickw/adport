@@ -117,6 +117,18 @@ export function googleTools(provider: GoogleAdsProvider): AnyToolDefinition[] {
       payload: z.object({ campaign_id: z.string(), status: statusSchema }),
     }),
     guardedWriteTool({
+      name: 'google_remove_entity',
+      namespace: 'google',
+      description:
+        'Permanently delete one campaign, ad group or ad (native remove, status REMOVED). Google cannot restore it; past results stay in reports. ' +
+        'Prefer pausing. Experiment campaigns are refused. An ad also needs ad_group_id.',
+      provider: 'google',
+      kind: 'remove',
+      destructive: true,
+      payload: z.object({ entity: z.enum(['campaign', 'ad_group', 'ad']), resource_id: z.string().regex(/^\d+$/), ad_group_id: z.string().regex(/^\d+$/).optional() })
+        .refine((value) => (value.entity === 'ad') === (value.ad_group_id !== undefined), 'Provide ad_group_id for an ad, and only for an ad'),
+    }),
+    guardedWriteTool({
       name: 'google_set_budget',
       namespace: 'google',
       description: "Change a campaign's daily budget. The preview warns when the budget is shared across campaigns.",

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GoogleAdsRestClient, formatGoogleAdsError, normalizeCustomerId } from '../src/client.js';
+import { googleTools } from '../src/tools.js';
 import { GoogleAdsProvider } from '../src/provider.js';
 
 type FetchCall = { url: string; init: RequestInit };
@@ -637,5 +638,45 @@ describe('campaign dates', () => {
     expect(preview.changes).toContain('+ dates 2098-01-01 00:00:00 to 2098-01-31 23:59:59 (account time zone)');
     expect(JSON.parse(String(calls.at(-1)!.init.body)).mutateOperations[1].campaignOperation.create).toMatchObject({ startDateTime: '2098-01-01 00:00:00', endDateTime: '2098-01-31 23:59:59' });
     await expect(provider.previewWrite({ ...create, payload: { ...create.payload, end_time: '2097-01-31' } }, { forcePausedCreation: true })).rejects.toThrow('must end after it starts');
+  });
+});
+
+// campaigns/adGroups/adGroupAds:mutate with a `remove` resource name; googleapis v25 protos read 2026-12-23.
+describe('removing campaigns, ad groups and ads', () => {
+  const guard = { forcePausedCreation: true };
+  const op = (payload: Record<string, unknown>) => ({ tool: 'google_remove_entity', provider: 'google', accountId: '1234567890', kind: 'remove' as const, payload });
+  const search = (row: Record<string, unknown> | undefined) => ({ match: (url: string) => url.includes('googleAds:search'), reply: { results: row ? [row] : [] } });
+  const mutate = (service: string, resourceName: string) => ({ match: (url: string) => url.includes(`/${service}:mutate`), reply: { results: [{ resourceName }] } });
+  const cid = 'customers/1234567890';
+  it.each([
+    [{ entity: 'campaign', resource_id: '77' }, 'campaigns', `${cid}/campaigns/77`, { campaign: { resourceName: `${cid}/campaigns/77`, name: 'Old', status: 'PAUSED', experimentType: 'BASE' }, campaignBudget: { explicitlyShared: false } }, '- campaign 77 "Old" (PAUSED)'],
+    [{ entity: 'ad_group', resource_id: '88' }, 'adGroups', `${cid}/adGroups/88`, { adGroup: { resourceName: `${cid}/adGroups/88`, name: 'Old group', status: 'ENABLED' } }, '- ad group 88 "Old group" (ENABLED)'],
+    [{ entity: 'ad', resource_id: '99', ad_group_id: '88' }, 'adGroupAds', `${cid}/adGroupAds/88~99`, { adGroupAd: { resourceName: `${cid}/adGroupAds/88~99`, status: 'PAUSED' } }, '- ad 99 (PAUSED)'],
+  ])('validates on the server first, then removes $entity', async (payload, service, resourceName, row, change) => {
+    const { impl, calls } = fakeFetch([tokenRoute, search(row), mutate(service, resourceName)]);
+    const provider = new GoogleAdsProvider(new GoogleAdsRestClient(CREDS, 'v25', impl));
+    const preview = await provider.previewWrite(op(payload), guard);
+    expect(preview).toMatchObject({ serverValidated: true, changes: [change] });
+    expect(preview.notes?.some(note => note.includes('budget'))).toBe(payload.entity === 'campaign');
+    expect(JSON.parse(String(calls.at(-1)!.init.body))).toMatchObject({ validateOnly: true, operations: [{ remove: resourceName }] });
+    expect(await provider.applyWrite(op(payload), guard)).toEqual({ applied: true, resourceIds: [resourceName] });
+    expect(JSON.parse(String(calls.at(-1)!.init.body)).validateOnly).not.toBe(true);
+  });
+  it('refuses missing, removed and experiment campaigns before any mutate call', async () => {
+    const campaign = { resourceName: `${cid}/campaigns/77`, name: 'Old', status: 'PAUSED', experimentType: 'BASE' };
+    for (const [row, message] of [
+      [undefined, 'was not found'], [{ campaign: { ...campaign, status: 'REMOVED' } }, 'already been removed'],
+      [{ campaign: { ...campaign, experimentType: 'EXPERIMENT' } }, 'google_end_experiment'],
+    ] as const) {
+      const { impl, calls } = fakeFetch([tokenRoute, search(row)]);
+      await expect(new GoogleAdsProvider(new GoogleAdsRestClient(CREDS, 'v25', impl)).previewWrite(op({ entity: 'campaign', resource_id: '77' }), guard)).rejects.toThrow(message);
+      expect(calls.some(call => call.url.includes(':mutate'))).toBe(false);
+    }
+  });
+  it('needs the ad group for an ad, and only for an ad', () => {
+    const { input } = googleTools({} as GoogleAdsProvider).find(tool => tool.name === 'google_remove_entity')!;
+    expect(input.safeParse({ account_id: '1234567890', entity: 'ad', resource_id: '99' }).success).toBe(false);
+    expect(input.safeParse({ account_id: '1234567890', entity: 'campaign', resource_id: '77', ad_group_id: '88' }).success).toBe(false);
+    expect(input.safeParse({ account_id: '1234567890', entity: 'ad', resource_id: '99', ad_group_id: '88' }).success).toBe(true);
   });
 });
