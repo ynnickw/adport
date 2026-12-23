@@ -140,7 +140,9 @@ Save locations, interests, audiences, devices and actions as a template to use a
 
 ### What was tested
 
-Requests are tested against the [official SDK](https://github.com/tiktok/tiktok-business-api-sdk/tree/f809c396520df2d7b201a9ccc5378d822b728ed3), its [saved audience model](https://github.com/tiktok/tiktok-business-api-sdk/blob/f809c396520df2d7b201a9ccc5378d822b728ed3/python_sdk/docs/SavedAudienceCreateBody.md) and [Audience API](https://github.com/tiktok/tiktok-business-api-sdk/blob/f809c396520df2d7b201a9ccc5378d822b728ed3/python_sdk/docs/AudienceApi.md). On 2026-12-23, these steps were checked live in Adport Cloud with a paused campaign and ad group: create, rename (also with emoji), change the end time and delete. Uploading a video and an image was checked live on the same day. Creating, editing and deleting ads has not yet been verified live, because the test connection does not have [every permission that ads need](tiktok.md#creative-permission-recovery).
+Requests are tested against the [official SDK](https://github.com/tiktok/tiktok-business-api-sdk/tree/f809c396520df2d7b201a9ccc5378d822b728ed3), its [saved audience model](https://github.com/tiktok/tiktok-business-api-sdk/blob/f809c396520df2d7b201a9ccc5378d822b728ed3/python_sdk/docs/SavedAudienceCreateBody.md) and [Audience API](https://github.com/tiktok/tiktok-business-api-sdk/blob/f809c396520df2d7b201a9ccc5378d822b728ed3/python_sdk/docs/AudienceApi.md).
+
+On 2026-12-23, these steps were checked live in Adport Cloud with a paused campaign and ad group: create, rename (also with emoji), change the end time and delete. Uploading a video and an image was checked live on the same day. Creating, editing and deleting ads has not yet been verified live, because the test connection does not have [every permission that ads need](tiktok.md#creative-permission-recovery).
 
 Upgraded Smart+ requests follow TikTok's API reference as of 2026-12-23. On the same day, these steps were checked live in Adport Cloud with paused items:
 
