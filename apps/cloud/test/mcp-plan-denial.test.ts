@@ -32,7 +32,7 @@ const freePrincipal: TenantPrincipal = {
   role: 'owner',
   scopes: ['tools:read'],
   grantedScopes: ['tools:read', 'tools:write'],
-  entitlement: { planId: 'reader', planName: 'Free', writeAccess: true },
+  entitlement: { planId: 'free', planName: 'Free', writeAccess: true },
 };
 
 beforeEach(() => {
@@ -116,7 +116,7 @@ describe('hosted MCP entitlement explanation', () => {
     const options = await serverOptions({
       ...freePrincipal,
       scopes: ['tools:read', 'tools:write'],
-      entitlement: { planId: 'premium', planName: 'Premium', writeAccess: true },
+      entitlement: { planId: 'growth', planName: 'Premium', writeAccess: true },
     });
     expect(options.scopeDenials).toBeUndefined();
     expect(options.scopes).toEqual(['tools:read', 'tools:write']);

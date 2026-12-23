@@ -5,9 +5,9 @@ import { recommendUpgradePlan, type PlanRequirements, type UpgradePlanId } from 
 import { HttpError } from '@/lib/http';
 import type postgres from 'postgres';
 import catalog from './plan-catalog.json';
+import { storedPlanId, type PlanId } from './plan-ids';
 
-export const PLAN_IDS = ['reader', 'operator', 'premium', 'agency', 'enterprise'] as const;
-export type PlanId = (typeof PLAN_IDS)[number];
+export { PLAN_IDS, type PlanId } from './plan-ids';
 export type BillingInterval = 'monthly' | 'annual';
 export type SubscriptionStatus = 'active' | 'trialing' | 'past_due' | 'canceled' | 'incomplete' | 'unpaid' | 'paused' | 'incomplete_expired';
 
@@ -39,7 +39,7 @@ export interface PlanDefinition {
 }
 
 // Public marketing pages are generated from this same catalog.
-// Stable IDs preserve existing subscriptions and OAuth entitlement checks.
+// Stored aliases are normalized before entitlement checks.
 export const PLANS: Record<PlanId, PlanDefinition> = catalog as Record<PlanId, PlanDefinition>;
 
 export interface OrganizationEntitlement {
@@ -87,16 +87,16 @@ export async function getOrganizationEntitlement(organizationId: string, sql: po
     limit 1
   `;
   const subscription = rows[0] ?? {
-    plan: 'reader' as const,
+    plan: 'free' as const,
     status: 'active' as const,
     providerCustomerId: null,
     providerSubscriptionId: null,
     currentPeriodEnd: null,
     cancelAtPeriodEnd: false,
   };
-  const entitledPlan = subscriptionHasAccess(subscription.status) ? subscription.plan : 'reader';
-  const plan = entitledPlan === 'reader' && rows[0]?.freeAccountLimit
-    ? { ...PLANS.reader, maxActiveAccounts: rows[0].freeAccountLimit }
+  const entitledPlan = subscriptionHasAccess(subscription.status) ? storedPlanId(subscription.plan) : 'free';
+  const plan = entitledPlan === 'free' && rows[0]?.freeAccountLimit
+    ? { ...PLANS.free, maxActiveAccounts: rows[0].freeAccountLimit }
     : entitledPlan === 'enterprise' && rows[0]?.managedAnnual
       ? { ...PLANS.enterprise, maxActiveAccounts: rows[0].maxAccounts, maxMembers: rows[0].maxEditors }
       : PLANS[entitledPlan];

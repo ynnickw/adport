@@ -19,8 +19,8 @@ import { POST as callRestTool } from '@/app/api/v1/tools/[tool]/route';
 
 const actor = { userId: 'actor', organizationId: '11111111-1111-4111-8111-111111111111' };
 const paidProjectId = '22222222-2222-4222-8222-222222222222';
-const free: TenantPrincipal = { ...actor, role: 'owner', scopes: ['tools:read'], grantedScopes: ['tools:read', 'tools:write'], entitlement: { planId: 'reader', planName: 'Free', writeAccess: true } };
-const account = { principal: free, provider: 'google' as const, accountId: 'private-account-id', enabled: true, maxActiveAccounts: 2, currentPlan: 'Free', recommendedPlan: 'operator' as const };
+const free: TenantPrincipal = { ...actor, role: 'owner', scopes: ['tools:read'], grantedScopes: ['tools:read', 'tools:write'], entitlement: { planId: 'free', planName: 'Free', writeAccess: true } };
+const account = { principal: free, provider: 'google' as const, accountId: 'private-account-id', enabled: true, maxActiveAccounts: 2, currentPlan: 'Free', recommendedPlan: 'pro' as const };
 const handler = vi.fn(async () => ({ ok: true }));
 const registry = new ToolRegistry();
 registry.register(defineTool({ name: 'write_test', namespace: 'core', description: 'Fixture', input: z.object({}), annotations: { readOnly: false }, handler }));
@@ -39,7 +39,7 @@ beforeEach(() => {
     if (query.includes('select account_selection_id, status')) return [{ status: 'connected' }];
     if (query.includes('select enabled, name')) return [{ enabled: false, name: 'Private ad account' }];
     if (query.includes('organization_editing_member_count')) return [{ count: 1, existing: false }];
-    if (query.includes('select subscription.plan')) return [{ plan: 'reader', status: 'active' }];
+    if (query.includes('select subscription.plan')) return [{ plan: 'free', status: 'active' }];
     if (query.includes('select member.role')) return [{ role: 'owner' }];
     return [];
   });
@@ -52,7 +52,7 @@ beforeEach(() => {
 describe('server-originated paywall events', () => {
   it('tracks only a blocked account activation, never account identity or a successful activation', async () => {
     await expect(setOrganizationAdAccountEnabled(account)).rejects.toMatchObject({ code: 'PLAN_LIMIT' });
-    expect(mocks.capture).toHaveBeenCalledExactlyOnceWith(actor, { event: 'plan_limit_reached', limit_kind: 'active_accounts', recommended_plan: 'operator', surface: 'dashboard' });
+    expect(mocks.capture).toHaveBeenCalledExactlyOnceWith(actor, { event: 'plan_limit_reached', limit_kind: 'active_accounts', recommended_plan: 'pro', surface: 'dashboard' });
     expect(JSON.stringify(mocks.capture.mock.calls)).not.toContain(account.accountId);
     capacity = 1;
     await setOrganizationAdAccountEnabled(account);
@@ -61,7 +61,7 @@ describe('server-originated paywall events', () => {
 
   it('attributes editing-seat rejections to the requesting actor, not the invited member', async () => {
     await expect(requireEditingSeat(mocks.sql as never, actor.organizationId, 'member', 'recipient', actor.userId)).rejects.toMatchObject({ code: 'PLAN_LIMIT' });
-    expect(mocks.capture).toHaveBeenCalledExactlyOnceWith(actor, { event: 'plan_limit_reached', limit_kind: 'members', recommended_plan: 'operator', surface: 'dashboard' });
+    expect(mocks.capture).toHaveBeenCalledExactlyOnceWith(actor, { event: 'plan_limit_reached', limit_kind: 'members', recommended_plan: 'pro', surface: 'dashboard' });
     await requireEditingSeat(mocks.sql as never, actor.organizationId, 'viewer', 'recipient', actor.userId);
     expect(mocks.capture).toHaveBeenCalledTimes(1);
   });

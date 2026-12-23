@@ -6,6 +6,8 @@ import { googleAssetTools } from './assets.js';
 import { googleAssetLinkTools } from './asset-links.js';
 import { googleLabelTools } from './labels.js';
 import { googleFieldMetadataTools } from './field-metadata.js';
+import { googleHistoryTools } from './history.js';
+import { googleAudienceTools } from './audiences.js';
 import { googleConversionTools } from './conversions.js';
 import { googleConversionGoalTools } from './conversion-goals.js';
 import { googleDataManagerTools } from './data-manager.js';
@@ -27,6 +29,8 @@ export function googleTools(provider: GoogleAdsProvider): AnyToolDefinition[] {
     ...googleAssetLinkTools(provider),
     ...googleLabelTools(provider),
     ...googleFieldMetadataTools(provider),
+    ...googleHistoryTools(provider),
+    ...googleAudienceTools(provider),
     ...googleConversionTools(provider),
     ...googleConversionGoalTools(provider),
     ...googleDataManagerTools(provider),

@@ -23,7 +23,9 @@ Your assistant uses the tool `customer_list_upload` for this. To use the same fi
 
 | Platform | Data | Needed before ads show | Ready after |
 | --- | --- | --- | --- |
+| [Google Ads](providers/google-audiences.md) | Email, phone, or full name with postal code and country | 100 matched people | Up to 24 hours |
 | [Meta](providers/meta-audiences.md) | Email, phone, name, address, your customer ID, advertising ID | Meta decides | Up to 24 hours |
+| [Microsoft](providers/microsoft-audiences.md#upload-a-customer-list) | Email | 300 matched people | Up to 48 hours |
 | [TikTok](providers/tiktok-custom-audiences.md) | Email, phone, advertising ID | 1,000 matched people | Up to 48 hours |
 | [Snapchat](providers/snapchat-campaign-setup.md#customer-lists) | Email, phone, advertising ID | Snapchat decides | Snapchat decides |
 | [Pinterest](providers/pinterest-audiences.md) | Email or advertising ID | 100 matched people | Pinterest decides |
@@ -33,6 +35,8 @@ Your assistant uses the tool `customer_list_upload` for this. To use the same fi
 An advertising ID is the ID a phone uses for ads, called IDFA on iPhones and GAID on Android.
 
 - **Not everyone is matched.** People may use another email address on the platform.
+- **Google needs a permission and two answers from you** before the first upload. See [Google audiences](providers/google-audiences.md#upload-a-customer-list).
+- **Microsoft needs one answer from you** each time you add or replace people: whether you accept its Customer Match terms.
 - **Pinterest takes one kind of data per upload.** Adport uses the one that more people have.
 
 ## Prepare the file
@@ -48,9 +52,9 @@ Any CSV with a header row works, for example an export from your shop or from Ex
 
 | You want to | `action` | Where |
 | --- | --- | --- |
-| Add people | `add` | All six platforms |
-| Remove people, for example after they object | `remove` | All six platforms |
-| Replace the whole list | `replace`. Everyone who is not in the file is removed | Meta and TikTok |
+| Add people | `add` | All eight platforms |
+| Remove people, for example after they object | `remove` | All eight platforms |
+| Replace the whole list | `replace`. Everyone who is not in the file is removed | Google Ads, Meta, Microsoft and TikTok |
 
 You can only change customer lists that your ad account owns. To replace a list on another platform, create a new audience and use it in your ads.
 
@@ -68,7 +72,8 @@ Adport brings each value into the form the platform asks for and hashes it with 
 | Platform | Difference |
 | --- | --- |
 | Meta | Advertising IDs are not hashed, because Meta asks for that |
-| TikTok, X | Phone numbers are hashed with a leading `+` |
+| Google Ads, TikTok, X | Phone numbers are hashed with a leading `+` |
+| Google Ads | Gmail addresses are hashed without dots and everything after `+`. Postal code and country are not hashed, because Google asks for that |
 | Meta, Snapchat | Phone numbers are hashed as digits only |
 | Reddit | Emails are hashed without dots, other special characters and everything after `+` in front of the `@`. Advertising IDs keep their case |
 
@@ -78,18 +83,18 @@ Short lists can be passed as `people` instead of a file. Adport hashes them befo
 
 Large lists are sent in several requests. If a platform stops in the middle, you see how many entries it took and the ID of a new audience. You can send the same list again. Nobody is counted twice.
 
-If this happens while you replace a list on Meta, the audience holds only the people sent so far. Send the whole list again.
+If this happens while you replace a list on Meta or Microsoft, the audience holds only the people sent so far. On Google Ads, it can still hold the people from before. In both cases, send the whole list again.
 
 ### Previews
 
-No platform offers a check for customer lists. Previews are made by Adport and show `serverValidated: false`. The platform can still refuse the list when you approve it, for example because you have not accepted its terms.
+No platform says in advance how many people it will match. Previews are made by Adport and show `serverValidated: false`. The platform can still refuse the list when you approve it, for example because you have not accepted its terms. Google checks your access and the audience during the preview, but not the people.
 
 ### What was tested
 
-Uploads follow the documentation of each platform and are covered by simulated answers, not yet by tests in live accounts. Reddit's own page does not describe how to prepare emails. Adport follows the guides of its partners [Tealium](https://docs.tealium.com/server-side-connectors/reddit-custom-audiences-connector/) and [Fivetran](https://fivetran.com/docs/activations/destinations/available-destinations/reddit) for this.
+Microsoft was tested in a live account with made-up people: creating, filling, replacing and deleting a list. The other platforms follow their documentation and are covered by simulated answers. Reddit's own page does not describe how to prepare emails. Adport follows the guides of its partners [Tealium](https://docs.tealium.com/server-side-connectors/reddit-custom-audiences-connector/) and [Fivetran](https://fivetran.com/docs/activations/destinations/available-destinations/reddit) for this.
 
 ### Platform references
 
-Checked on 23 December 2026: [Meta](https://developers.facebook.com/documentation/ads-commerce/marketing-api/audiences/guides/custom-audiences), [TikTok](https://ads.tiktok.com/help/article/how-to-create-a-custom-audience-with-a-customer-file), [Snapchat](https://developers.snap.com/api/marketing-api/Ads-API/audience-creation/customer-lists), [Pinterest](https://help.pinterest.com/en/business/article/audience-targeting), [Reddit](https://business.reddithelp.com/articles/Knowledge/about-match-keys) and [X](https://docs.x.com/x-ads-api/audiences).
+Checked on 23 December 2026: [Google](https://developers.google.com/data-manager/api/devguides/audiences/google-ads/customer-match), [Microsoft](https://learn.microsoft.com/en-us/advertising/campaign-management-service/applycustomerlistuserdata?view=bingads-13), [Meta](https://developers.facebook.com/documentation/ads-commerce/marketing-api/audiences/guides/custom-audiences), [TikTok](https://ads.tiktok.com/help/article/how-to-create-a-custom-audience-with-a-customer-file), [Snapchat](https://developers.snap.com/api/marketing-api/Ads-API/audience-creation/customer-lists), [Pinterest](https://help.pinterest.com/en/business/article/audience-targeting), [Reddit](https://business.reddithelp.com/articles/Knowledge/about-match-keys) and [X](https://docs.x.com/x-ads-api/audiences).
 
 <!-- /accordion -->

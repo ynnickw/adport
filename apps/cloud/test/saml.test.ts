@@ -12,7 +12,7 @@ const user = { email: 'Alice@Company.test', identities: [{ provider: 'sso:issuer
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.sql.mockResolvedValue([connection]);
-  mocks.entitlement.mockResolvedValue({ plan: catalog.agency, billingOrganizationId: 'company' });
+  mocks.entitlement.mockResolvedValue({ plan: catalog.business, billingOrganizationId: 'company' });
   mocks.getUser.mockResolvedValue({ data: { user }, error: null });
 });
 
@@ -28,7 +28,7 @@ it('looks up only the exact normalized work domain', async () => {
 
 it.each(Object.values(catalog))('checks the active $name entitlement on session use', async plan => {
   mocks.entitlement.mockResolvedValue({ plan, billingOrganizationId: 'company' });
-  const eligible = ['agency', 'enterprise'].includes(plan.id);
+  const eligible = ['business', 'enterprise'].includes(plan.id);
   const result = await verifiedUser(client);
   expect(result.data.user).toEqual(eligible ? user : null);
   expect(result.samlGroup).toBe(eligible ? 'company' : undefined);

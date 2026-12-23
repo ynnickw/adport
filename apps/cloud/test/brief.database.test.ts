@@ -67,7 +67,7 @@ describeDatabase('project brief', () => {
     company = (await resolveMembership(users[0]!)).organizationId;
     project = await createProject(users[0]!, company, 'Client <Schuh & Co>');
     other = await createProject(users[0]!, company, 'Other client');
-    await db()`update public.organization_subscriptions set plan = 'premium', status = 'active' where organization_id = ${company}`;
+    await db()`update public.organization_subscriptions set plan = 'growth', status = 'active' where organization_id = ${company}`;
     await saveOrganizationMember({ actorUserId: users[0]!, organizationId: company, userId: users[1]!, role: 'member', projectIds: [project] });
     await saveOrganizationMember({ actorUserId: users[0]!, organizationId: company, userId: users[2]!, role: 'viewer', projectIds: [project] });
     for (const [provider, accounts] of [['google', [[google, 'EUR'], [second, 'EUR']]], ['meta', [['act_222', 'USD']]]] as const) {

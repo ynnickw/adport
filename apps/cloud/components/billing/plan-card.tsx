@@ -3,13 +3,13 @@ import catalog from '@/lib/billing/plan-catalog.json';
 import type { UpgradePlanId } from '@/lib/billing/plan-limit';
 import { PricingAgentMarks, PricingProviderStack } from './pricing-integrations';
 
-const STACKS = { reader: 1, operator: 2, premium: 3, agency: 4, enterprise: 5 };
+const STACKS = { free: 1, pro: 2, growth: 3, business: 4, enterprise: 5 };
 
 const COPY = {
-  reader: ['For individuals', 'Manage your own campaigns.'],
-  operator: ['For owners and small teams', 'Manage campaigns with a teammate.'],
-  premium: ['For growing teams', 'Run several brands or client accounts.'],
-  agency: ['For larger teams', 'Coordinate a larger team across clients.'],
+  free: ['For individuals', 'Manage your own campaigns.'],
+  pro: ['For owners and small teams', 'Manage campaigns with a teammate.'],
+  growth: ['For growing teams', 'Run several brands or client accounts.'],
+  business: ['For larger teams', 'Coordinate a larger team across clients.'],
   enterprise: ['For your organization', 'More room for your accounts, team, and audit history.'],
 };
 
@@ -20,12 +20,12 @@ function Limit({ children }: { children: React.ReactNode }) {
 }
 
 export function PlanCard({ planId, interval = 'monthly', badge, featured = false, action, note, compact = false, monitoring }: {
-  planId: UpgradePlanId | 'reader'; interval?: 'monthly' | 'annual'; badge?: string; featured?: boolean;
+  planId: UpgradePlanId | 'free'; interval?: 'monthly' | 'annual'; badge?: string; featured?: boolean;
   action?: React.ReactNode; note?: React.ReactNode;
   compact?: boolean; monitoring?: boolean;
 }) {
   const plan = catalog[planId];
-  const free = planId === 'reader';
+  const free = planId === 'free';
   const annualPrice = plan.annualPriceEur !== null ? (plan.annualPriceEur / 12).toFixed(2) : plan.monthlyPriceEur;
   const price = !free && interval === 'annual' ? annualPrice : plan.monthlyPriceEur;
   const features = ['Preview and approve ad changes', 'Budget caps & protected accounts', `${plan.maxRetentionDays}-day audit history`, 'Unlimited isolated projects', 'Free read-only viewers', 'MCP, CLI, REST & dashboard'];

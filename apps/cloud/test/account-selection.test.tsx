@@ -22,7 +22,7 @@ beforeEach(() => {
   mocks.tenant.mockResolvedValue(tenant); mocks.session.mockResolvedValue({ ...tenant, scopes: [] }); mocks.inventory.mockResolvedValue([]);
   mocks.get.mockResolvedValue({ id: selectionId, provider: 'google', returnPath: '/dashboard/accounts?select_provider=google', accounts: [{ provider: 'google', id: 'a', name: 'Candidate account' }] });
   mocks.save.mockResolvedValue({ count: 1, returnPath: '/dashboard/accounts?accounts_saved=google' });
-  mocks.entitlement.mockResolvedValue({ plan: { id: 'reader', name: 'Free', maxActiveAccounts: 3 } });
+  mocks.entitlement.mockResolvedValue({ plan: { id: 'free', name: 'Free', maxActiveAccounts: 3 } });
 });
 
 describe('one-time account picker', () => {
@@ -108,7 +108,7 @@ describe('account selection API', () => {
   it('uses the server entitlement for explicit activation, never a client-provided allowance', async () => {
     expect((await POST(request({ organizationId, selectionId, accountIds: ['a'], enableAccess: true }))).status).toBe(200);
     expect(mocks.entitlement).toHaveBeenCalledWith(organizationId);
-    expect(mocks.save).toHaveBeenCalledWith({ ...tenant, scopes: [] }, selectionId, ['a'], undefined, { maxActiveAccounts: 3, currentPlan: 'Free', currentPlanId: 'reader' });
+    expect(mocks.save).toHaveBeenCalledWith({ ...tenant, scopes: [] }, selectionId, ['a'], undefined, { maxActiveAccounts: 3, currentPlan: 'Free', currentPlanId: 'free' });
     mocks.save.mockClear();
     expect((await POST(request({ organizationId, selectionId, accountIds: ['a'], enableAccess: true, maxActiveAccounts: 10000 }))).status).toBe(403);
     expect(mocks.save).not.toHaveBeenCalled();

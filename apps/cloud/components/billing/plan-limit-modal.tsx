@@ -62,7 +62,7 @@ function UpgradePaywall({ limit, onClose, source }: { limit: PlanLimitDetails; o
     else if (billing?.hasSubscription) actions[plan] = billing.portalAvailable && billing.available[plan][interval] ? <BillingForm key={interval} action={changeProjectSubscriptionForm.bind(null, context.projectId ?? limit.projectId, plan, interval)} label={planChangeLabel(context.planId, plan, interval)} pendingLabel="Opening plan change…" className={className} analytics={isPlanUpgrade(context.planId, plan) ? upgradeInteraction(plan, 'change_plan') : undefined} /> : <span className="pricing-action pricing-action-current">Billing unavailable</span>;
     else if (billing?.available[plan][interval]) {
       checkout = true;
-      actions[plan] = <BillingForm key={interval} action={startProjectSubscriptionForm.bind(null, context.projectId ?? limit.projectId, plan, interval)} label={context.planId !== 'reader' ? planChangeLabel(context.planId, plan, interval) : `Subscribe to ${catalog[plan].name}`} pendingLabel="Opening checkout…" className={className} analytics={isPlanUpgrade(context.planId, plan) ? upgradeInteraction(plan, 'checkout') : undefined} />;
+      actions[plan] = <BillingForm key={interval} action={startProjectSubscriptionForm.bind(null, context.projectId ?? limit.projectId, plan, interval)} label={context.planId !== 'free' ? planChangeLabel(context.planId, plan, interval) : `Subscribe to ${catalog[plan].name}`} pendingLabel="Opening checkout…" className={className} analytics={isPlanUpgrade(context.planId, plan) ? upgradeInteraction(plan, 'checkout') : undefined} />;
     } else actions[plan] = <span className="pricing-action pricing-action-current">Checkout unavailable</span>;
     notes[plan] = coversRequest && canManage && context.planId !== plan && billing?.available[plan][interval] && billing.hasSubscription && billing.portalAvailable
       ? 'Review changes in the billing portal' : null;
@@ -79,7 +79,7 @@ function UpgradePaywall({ limit, onClose, source }: { limit: PlanLimitDetails; o
         </div>} />
     </div>
     <footer className="paywall-footer"><span>Nothing changes until you confirm in billing.</span>
-      <Button className="button secondary" type="button" onClick={onClose}>{context.planId === 'reader' ? 'Continue with Free' : `Keep ${catalog[context.planId].name}`}</Button>
+      <Button className="button secondary" type="button" onClick={onClose}>{context.planId === 'free' ? 'Continue with Free' : `Keep ${catalog[context.planId].name}`}</Button>
     </footer>
   </Dialog>;
 }

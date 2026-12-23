@@ -26,7 +26,7 @@ describeDatabase('editing seats and competitive account allowances', () => {
     company = (await resolveMembership(users[0]!)).organizationId;
     project = await createProject(users[0]!, company, 'Pricing client one');
     otherProject = await createProject(users[0]!, company, 'Pricing client two');
-    await db()`update public.organization_subscriptions set plan = 'operator', status = 'active' where organization_id = ${company}`;
+    await db()`update public.organization_subscriptions set plan = 'pro', status = 'active' where organization_id = ${company}`;
   });
   afterAll(async () => {
     if (users.length) {
@@ -72,7 +72,7 @@ describeDatabase('editing seats and competitive account allowances', () => {
     expect((await editingMemberCapacity(project)).count).toBe(2);
   });
 
-  for (const id of ['reader', 'operator', 'premium', 'agency'] as const) {
+  for (const id of ['free', 'pro', 'growth', 'business'] as const) {
     it(`enforces the ${PLANS[id].maxActiveAccounts}-account ${PLANS[id].name} allowance in the API and database`, async () => {
       const plan = PLANS[id]; const max = plan.maxActiveAccounts!;
       await db()`update public.organization_subscriptions set plan = ${id}, status = 'active' where organization_id = ${company}`;
@@ -82,7 +82,7 @@ describeDatabase('editing seats and competitive account allowances', () => {
         await db()`insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name)
           values (${project}, ${connection}, 'google', ${`pricing-${i}`}, 'Local quota account') on conflict do nothing`;
       }
-      const enable = (i: number) => setOrganizationAdAccountEnabled({ principal: principal(), provider: 'google', accountId: `pricing-${i}`, enabled: true, maxActiveAccounts: max, currentPlan: plan.name, recommendedPlan: id === 'reader' ? 'operator' : id === 'operator' ? 'premium' : id === 'premium' ? 'agency' : 'enterprise' });
+      const enable = (i: number) => setOrganizationAdAccountEnabled({ principal: principal(), provider: 'google', accountId: `pricing-${i}`, enabled: true, maxActiveAccounts: max, currentPlan: plan.name, recommendedPlan: id === 'free' ? 'pro' : id === 'pro' ? 'growth' : id === 'growth' ? 'business' : 'enterprise' });
       for (let i = 0; i < max; i++) await enable(i);
       await expect(enable(max)).rejects.toMatchObject({ code: 'PLAN_LIMIT' });
       await expect(db()`update public.organization_ad_accounts set enabled = true where organization_id = ${project} and account_id = ${`pricing-${max}`}`).rejects.toThrow('Organization active account limit');
@@ -91,11 +91,11 @@ describeDatabase('editing seats and competitive account allowances', () => {
 
   it('keeps extra editors read-only after a paid downgrade while preserving organization roles', async () => {
     for (const user of [1, 2, 3, 4]) await save(user, 'viewer');
-    await db()`update public.organization_subscriptions set plan = 'premium', status = 'active' where organization_id = ${company}`;
+    await db()`update public.organization_subscriptions set plan = 'growth', status = 'active' where organization_id = ${company}`;
     for (const user of [1, 2, 3]) await save(user, 'member');
     const access = (user: number) => applyPlanToPrincipal({ organizationId: project, userId: users[user]!, scopes: ['tools:read', 'tools:write'] });
     expect((await access(3)).scopes).toContain('tools:write');
-    await db()`update public.organization_subscriptions set plan = 'operator' where organization_id = ${company}`;
+    await db()`update public.organization_subscriptions set plan = 'pro' where organization_id = ${company}`;
     expect((await access(0)).scopes).toContain('tools:write');
     expect((await access(1)).scopes).toContain('tools:write');
     expect((await access(3)).scopes).toEqual(['tools:read']);
