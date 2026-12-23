@@ -95,10 +95,12 @@ Archiving hides a file in the library. It does not delete it or pause ads that u
 | Action | LinkedIn permission |
 | --- | --- |
 | Read the full post | `r_organization_social` and a suitable Page role |
-| Change a post | Normally `w_organization_social` |
+| Change a post | `w_organization_social` and a suitable Page role |
 | Upload a video | Page `ADMIN` or `DSC` permission, and ads access |
 
-An ads connection does not include these, and Adport does not add them. Reading the format, text and main image of an ad works with ads access and does not give access to Page content.
+Adport Cloud asks for both when you connect LinkedIn Ads. Older connections do not have them until you connect again. On the command line, your own access token needs them.
+
+The format, text and main image of an ad need only ads access.
 
 ### How sponsored ads are created
 

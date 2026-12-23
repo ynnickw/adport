@@ -2,7 +2,7 @@ import 'server-only';
 import { buildSnapchatAuthUrl, exchangeSnapchatCode, SNAPCHAT_SCOPE } from '@adport/provider-snapchat';
 import { buildSpotifyAuthUrl, exchangeSpotifyCode } from '@adport/provider-spotify';
 import { buildPinterestAuthUrl, exchangePinterestCode, pinterestAuthorizationScopes, type PinterestAuthorizationOptions } from '@adport/provider-pinterest';
-import { buildLinkedInAuthUrl, exchangeLinkedInCode } from '@adport/provider-linkedin';
+import { buildLinkedInAuthUrl, exchangeLinkedInCode, LINKEDIN_SCOPES } from '@adport/provider-linkedin';
 import { env } from '@/lib/env';
 import type { OAuthAdapter } from './provider-oauth';
 
@@ -54,7 +54,7 @@ export const extraOAuthAdapters = {
     async revoke() { return false; },
   },
   linkedin: {
-    provider: 'linkedin', flowLabel: 'LinkedIn Marketing OAuth 2.0', scopes: ['rw_ads', 'r_ads_reporting'],
+    provider: 'linkedin', flowLabel: 'LinkedIn Marketing OAuth 2.0', scopes: LINKEDIN_SCOPES,
     pkce: false, codeParam: 'code', manualRevocationUrl: 'https://www.linkedin.com/psettings/permitted-services',
     configured: () => configured('linkedin'),
     authorizationUrl({ state }) { const app = appForConsent('linkedin'); return buildLinkedInAuthUrl(app.clientId, app.redirectUri, state); },

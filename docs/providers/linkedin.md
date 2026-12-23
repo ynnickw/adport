@@ -12,6 +12,8 @@ Report on LinkedIn Ads, see which professional groups you reach and prepare camp
 2. **Sign in to LinkedIn** with a member who has access to the ad account.
 3. **Choose the accounts** your assistant may use, then save.
 
+LinkedIn also asks for access to your Page posts. Adport uses it only for the posts behind your sponsored ads. An older connection without this access keeps working. Connect LinkedIn again if your assistant cannot read a post.
+
 Which platforms are available depends on each platform's approval of Adport. Your role in LinkedIn still counts: a viewer cannot change anything.
 
 ### Command line
@@ -19,7 +21,7 @@ Which platforms are available depends on each platform's approval of Adport. You
 You need your own [LinkedIn developer app](https://www.linkedin.com/developers/apps) with Advertising API approval, and a member with access to the ad account.
 
 1. **Create the app** and link it to a real LinkedIn Company Page. A member profile is not enough.
-2. **Get approval** for the Advertising API product. Adport uses the permissions `rw_ads` and `r_ads_reporting`.
+2. **Get approval** for the Advertising API product. Adport uses the permissions `rw_ads` and `r_ads_reporting`. To read and change the posts behind sponsored ads, add `r_organization_social` and `w_organization_social`.
 3. **Generate an access token** with the token generator in LinkedIn's Developer Portal.
 4. **Set the token** as `LINKEDIN_ACCESS_TOKEN` in your environment. Do not paste it into chat, issues or shell history.
 5. **Connect:**

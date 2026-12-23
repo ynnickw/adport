@@ -5,6 +5,8 @@ import { linkedinErrorDetails } from './native-errors.js';
 export const LINKEDIN_API_BASE = 'https://api.linkedin.com/rest/';
 export const LINKEDIN_API_VERSION = '202608';
 export const LINKEDIN_CREATIVE_METADATA_VERSION = '202610';
+/** The social scopes read and change the Page posts behind sponsored ads. LinkedIn grants them with the Advertising API product. */
+export const LINKEDIN_SCOPES = ['rw_ads', 'r_ads_reporting', 'r_organization_social', 'w_organization_social'];
 export const LINKEDIN_TOKEN_URL = 'https://www.linkedin.com/oauth/v2/accessToken';
 export interface LinkedInTokens {
   accessToken: string;
@@ -22,7 +24,7 @@ const tokenSchema = z.object({ access_token: z.string().min(1), expires_in: z.nu
 export function buildLinkedInAuthUrl(clientId: string, redirectUri: string, state: string): string {
   const redirect = new URL(redirectUri);
   if (redirect.protocol !== 'https:' || redirect.hash || redirect.username || redirect.password || redirect.search) throw new AdportError('INVALID_INPUT', 'linkedin: register an exact HTTPS callback on your own app');
-  return `https://www.linkedin.com/oauth/v2/authorization?${new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: redirectUri, state, scope: 'rw_ads r_ads_reporting' })}`;
+  return `https://www.linkedin.com/oauth/v2/authorization?${new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: redirectUri, state, scope: LINKEDIN_SCOPES.join(' ') })}`;
 }
 async function tokenRequest(body: URLSearchParams, fetchImpl: typeof fetch): Promise<LinkedInTokens> {
   const response = await fetchImpl(LINKEDIN_TOKEN_URL, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body, redirect: 'error', signal: AbortSignal.timeout(30_000) });

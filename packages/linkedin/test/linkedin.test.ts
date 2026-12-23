@@ -41,10 +41,10 @@ async function temp() { const dir = await mkdtemp(path.join(tmpdir(), 'adport-li
 afterEach(async () => { vi.unstubAllEnvs(); vi.useRealTimers(); for (const dir of dirs.splice(0)) await rm(dir, { recursive: true }); });
 
 describe('LinkedIn OAuth and Rest.li wire contracts', () => {
-  it('uses the Ads-only scopes, state and a user-owned HTTPS callback', () => {
+  it('asks for ads and Page post scopes, with state and a user-owned HTTPS callback', () => {
     const url = new URL(buildLinkedInAuthUrl('client', 'https://example.test/linkedin', 'csrf'));
     expect(url.origin + url.pathname).toBe('https://www.linkedin.com/oauth/v2/authorization');
-    expect(Object.fromEntries(url.searchParams)).toEqual({ response_type: 'code', client_id: 'client', redirect_uri: 'https://example.test/linkedin', state: 'csrf', scope: 'rw_ads r_ads_reporting' });
+    expect(Object.fromEntries(url.searchParams)).toEqual({ response_type: 'code', client_id: 'client', redirect_uri: 'https://example.test/linkedin', state: 'csrf', scope: 'rw_ads r_ads_reporting r_organization_social w_organization_social' });
     expect(() => buildLinkedInAuthUrl('client', 'http://localhost:53687/callback', 'csrf')).toThrow('HTTPS');
   });
   it('exchanges a code using form body credentials and accepts a non-refreshable access token', async () => {
