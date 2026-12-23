@@ -34,6 +34,9 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,6 +50,11 @@ jobs:
           DCO_BASE: ${{ github.event.pull_request.base.sha }}
           DCO_HEAD: ${{ github.event.pull_request.head.sha }}
         run: node scripts/repository/check-dco.mjs
+      - name: Verify contributor agreement
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node scripts/repository/check-cla.mjs
 
   build-test:
     runs-on: ubuntu-latest
