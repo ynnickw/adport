@@ -157,7 +157,7 @@ describeDatabase('project brief', () => {
     expect(await listPendingOperations(project, 1, { policy: await getOrganizationPolicy(project), pendingId: id })).toMatchObject([{ dashboardApproval: 'ready', provider: 'brief' }]);
     session.mockImplementation(async () => as('member'));
     const refused = await approveInDashboard(id);
-    expect([refused.status, await refused.json()]).toEqual([403, { error: 'A project owner or admin approves monthly budgets and rules.' }]);
+    expect([refused.status, await refused.json()]).toEqual([403, { error: 'A project owner or admin can approve this change.' }]);
     session.mockImplementation(async () => as('owner'));
     spends({ [google]: { month: 0, week: 0 }, [second]: { month: 0, week: 0 } });
     expect(await (await approveInDashboard(id)).json()).toEqual({ status: 'applied' });

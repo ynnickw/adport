@@ -1,12 +1,12 @@
 import { PiArrowRight } from 'react-icons/pi';
-import type { PreviewItem, ReviewField } from '@adport/core';
+import { approvesInDashboard, type Policy, type PreviewItem, type ReviewField } from '@adport/core';
 import { Empty, DashboardPageHeader, Provider, formatDate, formatMoney, formatNumber } from '@/components/ui/ui';
 import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
 import { ProviderLogo, providerLabel } from '@/components/connections/logos';
 import { PROVIDER_LABELS } from '@/lib/connections/providers';
 import type { PendingOperationRow } from '@/lib/repository';
 import type { TenantPrincipal } from '@/lib/types';
-import { mayApprove, RULES_TOOL } from '@/lib/brief/access';
+import { ADMIN_APPROVAL_NOTE, mayApprove, RULES_TOOL } from '@/lib/brief/access';
 import { Disclosure } from '@/components/ui/controls';
 import { ApproveButton } from './approve-button';
 
@@ -87,10 +87,11 @@ function ChangeSource({ provider, items }: { provider: string; items?: PreviewIt
 }
 
 // One pending operation, drawn as the same preview ticket the adport.dev write-gate demo uses.
-export function ApprovalTicket({ operation, projectId, canApprove, focused = false }: {
+export function ApprovalTicket({ operation, projectId, canApprove, needsAdmin = false, focused = false }: {
   operation: PendingOperationRow;
   projectId: string;
   canApprove: boolean;
+  needsAdmin?: boolean;
   focused?: boolean;
 }) {
   const preview = operation.preview, items = preview?.items?.length ? preview.items : undefined;
@@ -136,7 +137,7 @@ export function ApprovalTicket({ operation, projectId, canApprove, focused = fal
         {operation.dashboardApproval === 'ready' && canApprove
           ? <ApproveButton key={operation.id} projectId={projectId} pendingId={operation.id} showReceipt={focused} />
           : null}
-        {operation.dashboardApproval === 'ready' && !canApprove && !focused && operation.operation.tool === RULES_TOOL ? <p className="ticket-note">A project owner or admin can approve this change.</p> : null}
+        {operation.dashboardApproval === 'ready' && !canApprove && needsAdmin ? <p className="ticket-note">{ADMIN_APPROVAL_NOTE}</p> : null}
         {operation.dashboardApproval === 'stale' ? <p className="ticket-note">Request a fresh preview to apply this change.</p> : null}
         <Disclosure className="ticket-details" label="Technical details">
           <div className="ticket-token"><span>Operation ID</span><code>{operation.id}</code></div>
@@ -148,15 +149,16 @@ export function ApprovalTicket({ operation, projectId, canApprove, focused = fal
   );
 }
 
-export function ApprovalQueue({ pending, projectId, dashboardRequired, canApprove, role }: {
+export function ApprovalQueue({ pending, projectId, policy, canApprove, role }: {
   pending: PendingOperationRow[];
   projectId: string;
-  dashboardRequired: boolean;
+  policy: Policy;
   canApprove: boolean;
   role?: TenantPrincipal['role'];
 }) {
   const ordered = pending.filter(operation => operation.expiresAt.getTime() > Date.now()).sort((a, b) => a.expiresAt.getTime() - b.expiresAt.getTime());
   // Project rules are always approved here, other changes only when the policy asks for it.
+  const dashboardRequired = approvesInDashboard(policy), adminsOnly = policy.dashboard_approvers === 'admins';
   const here = ordered.filter(operation => operation.dashboardApproval).length;
   return (
     <main className="page">
@@ -169,13 +171,15 @@ export function ApprovalQueue({ pending, projectId, dashboardRequired, canApprov
         <section aria-label={`${ordered.length} pending operations`}>
           <div className="approval-intro"><div>
             <strong>{dashboardRequired || here === ordered.length ? 'Dashboard approval required' : here ? 'Approve here or in your assistant' : 'Approve in your assistant'}</strong>
-            <p>{dashboardRequired || here === ordered.length ? canApprove ? 'Review each proposed change before applying it.' : 'A project member with write access can approve these changes.'
+            <p>{dashboardRequired || here === ordered.length ? canApprove && mayApprove(policy, '', role) ? 'Review each proposed change before applying it.'
+              : adminsOnly ? 'A project owner or admin can approve these changes.' : 'A project member with write access can approve these changes.'
               : here ? 'Project rules are approved here. For the other changes, return to the conversation that created the preview.'
                 : 'Return to the conversation that created the preview to approve or decline.'}</p>
           </div>
             <span className="card-note">{pending.length === 50 ? `${ordered.length} shown · latest 50 loaded` : `${ordered.length} awaiting review`}</span></div>
           <div className="ticket-grid">
-            {ordered.map(operation => <ApprovalTicket key={operation.id} operation={operation} projectId={projectId} canApprove={canApprove && mayApprove(operation.operation.tool, role)} />)}
+            {ordered.map(operation => <ApprovalTicket key={operation.id} operation={operation} projectId={projectId} canApprove={canApprove && mayApprove(policy, operation.operation.tool, role)}
+              needsAdmin={!mayApprove(policy, operation.operation.tool, role) && !adminsOnly} />)}
           </div>
         </section>
       )}

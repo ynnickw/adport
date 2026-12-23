@@ -160,7 +160,8 @@ export async function updateOrganizationSettings(
     }
     await sql`
       update public.organization_settings
-      set policy = jsonb_strip_nulls(jsonb_build_object('require_dashboard_approval', policy->'require_dashboard_approval'))
+      set policy = jsonb_strip_nulls(jsonb_build_object('require_dashboard_approval', policy->'require_dashboard_approval',
+          'dashboard_approvers', policy->'dashboard_approvers'))
         || ${sql.json(policy as never)}, data_retention_days = ${dataRetentionDays}
       where organization_id = ${principal.organizationId}
     `;
@@ -169,7 +170,8 @@ export async function updateOrganizationSettings(
         (organization_id, actor_user_id, event, provider, tool, account_id, summary, details)
       values (${principal.organizationId}, ${principal.userId ?? null}, 'settings_updated', 'cloud',
         'organization_settings_update', '*', 'Updated organization safety policy and retention',
-        ${sql.json({ dataRetentionDays, require_dashboard_approval: policy.require_dashboard_approval } as never)})
+        ${sql.json({ dataRetentionDays, require_dashboard_approval: policy.require_dashboard_approval,
+          dashboard_approvers: policy.dashboard_approvers } as never)})
     `;
   });
 }

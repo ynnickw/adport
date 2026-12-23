@@ -46,7 +46,8 @@ function canonicalize(value: unknown): unknown {
 }
 
 export function hashOperation(op: WriteOperation, policy?: Policy): string {
-  const { require_dashboard_approval: _dashboardApproval, ...basePolicy } = policy ?? {};
+  // Who approves is checked when the approval is used, so changing it alone does not invalidate a preview.
+  const { require_dashboard_approval: _dashboardApproval, dashboard_approvers: _approvers, ...basePolicy } = policy ?? {};
   const canonical = canonicalize({
     approval_protocol: 'single_attempt_v1',
     tool: op.tool,

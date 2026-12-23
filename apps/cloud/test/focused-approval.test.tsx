@@ -76,6 +76,16 @@ it('rejects a link to an inaccessible project before loading its proposal', asyn
   expect(mocks.list).not.toHaveBeenCalled();
 });
 
+it('tells a member that only owners and admins approve', async () => {
+  mocks.policy.mockResolvedValue({ ...policy, dashboard_approvers: 'admins' });
+  const { rerender } = render(await page());
+  expect(screen.getAllByText('A project owner or admin can approve this change.')).toHaveLength(1);
+  expect(screen.queryByRole('button', { name: 'Hold to apply' })).toBeNull();
+  mocks.tenant.mockResolvedValue({ userId: 'signed-in-user', projects: [{ ...project, role: 'admin' }] });
+  rerender(await page());
+  expect(screen.getByRole('button', { name: 'Hold to apply' })).toBeTruthy();
+});
+
 it('shows an unavailable preview or a read-only preview without an approval action', async () => {
   mocks.tenant.mockResolvedValue({ userId: 'signed-in-user', projects: [{ ...project, role: 'viewer' }] });
   const { rerender } = render(await page());

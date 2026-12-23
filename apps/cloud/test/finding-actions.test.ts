@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
+import { DEFAULT_POLICY, type Policy } from '@adport/core';
 import { POST } from '@/app/api/dashboard/findings/route';
 const mocks = vi.hoisted(() => ({ session: vi.fn(), runtime: vi.fn(), call: vi.fn(), finding: vi.fn() }));
 vi.mock('@/lib/env', () => ({ env: () => ({ ADPORT_CLOUD_BASE_URL: 'https://app.adport.test' }) }));
@@ -13,11 +14,12 @@ const pause = { tool: 'google_set_campaign_status', input: { account_id: '1', ca
 const request = (body: object, origin = 'https://app.adport.test') => POST(new Request('https://app.adport.test/api/dashboard/findings?projectId=' + project, {
   method: 'POST', headers: { origin }, body: JSON.stringify(body),
 }));
+const runtime = (policy: Policy = DEFAULT_POLICY) => ({ registry: { call: mocks.call }, ctx: { engine: { policy }, providers: { get: () => ({ standardActions: () => ({ pauseCampaign: () => pause }) }) } } });
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.session.mockResolvedValue(principal);
   mocks.finding.mockResolvedValue({ ...finding, status: 'open', provider: 'google', entity: { level: 'campaign', id: '2' }, accountId: '1', proposedAction: pause });
-  mocks.runtime.mockResolvedValue({ registry: { call: mocks.call }, ctx: { providers: { get: () => ({ standardActions: () => ({ pauseCampaign: () => pause }) }) } } });
+  mocks.runtime.mockResolvedValue(runtime());
 });
 it('rejects foreign origins, cross-project sessions, viewers, stale decisions and arbitrary payloads', async () => {
   const body = { ...finding, action: 'preview' };
@@ -39,4 +41,14 @@ it('requests only a preview until an explicit second call carries the approval I
   expect((await request({ ...finding, action: 'apply', pending })).status).toBe(200);
   expect(mocks.runtime).toHaveBeenLastCalledWith(principal, { surface: 'dashboard', dashboardOperationId: pending });
   expect(mocks.call).toHaveBeenLastCalledWith('recommendation_apply', { finding_id: 'test', pending_operation_id: pending }, expect.anything());
+});
+it('lets a member preview but not apply when only admins approve', async () => {
+  mocks.runtime.mockResolvedValue(runtime({ ...DEFAULT_POLICY, dashboard_approvers: 'admins' }));
+  mocks.call.mockResolvedValue({ result: { status: 'pending_validation', pending_operation_id: pending, preview: { summary: 'Pause', changes: [], coercions: [] } } });
+  expect((await (await request({ ...finding, action: 'preview' })).json()).preview.approvable).toBe(true);
+  mocks.session.mockResolvedValue({ ...principal, role: 'member' });
+  expect((await (await request({ ...finding, action: 'preview' })).json()).preview.approvable).toBe(false);
+  mocks.call.mockClear();
+  expect((await request({ ...finding, action: 'apply', pending })).status).toBe(403);
+  expect(mocks.call).not.toHaveBeenCalled();
 });

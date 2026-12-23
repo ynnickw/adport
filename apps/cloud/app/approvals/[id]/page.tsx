@@ -4,7 +4,7 @@ import { BrandLockup } from '@/components/connections/logos';
 import { Empty, PageHeader } from '@/components/ui/ui';
 import { ApprovalTicket } from '@/app/dashboard/approvals/approval-queue';
 import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
-import { mayApprove, RULES_TOOL } from '@/lib/brief/access';
+import { ADMIN_APPROVAL_NOTE, mayApprove, RULES_TOOL } from '@/lib/brief/access';
 import { applyPlanToPrincipal } from '@/lib/billing/plans';
 import { getOrganizationPolicy, listPendingOperations } from '@/lib/repository';
 
@@ -33,13 +33,13 @@ export default async function ApprovalPage({ params, searchParams }: {
   ]);
   const proposal = pending[0];
   const rules = proposal?.operation.tool === RULES_TOOL;
-  const canApprove = principal?.scopes.includes('tools:write') === true && !!proposal && mayApprove(proposal.operation.tool, project.role);
+  const canApprove = principal?.scopes.includes('tools:write') === true && !!proposal && mayApprove(policy, proposal.operation.tool, project.role);
   return <main className="page approval-review-page">
     <BrandLockup />
     <PageHeader title={rules ? 'Review project rules' : 'Review ad change'} description={`${project.name} · ${project.organizationName}`} showDescription />
     {proposal?.dashboardApproval ? <>
       <ApprovalTicket operation={proposal} projectId={projectId} canApprove={canApprove} focused />
-      {proposal.dashboardApproval === 'ready' && !canApprove ? <p className="inline-note">{rules ? 'A project owner or admin can approve this change.' : 'A project member with write access can approve this change.'}</p> : null}
+      {proposal.dashboardApproval === 'ready' && !canApprove ? <p className="inline-note">{rules || policy.dashboard_approvers === 'admins' ? ADMIN_APPROVAL_NOTE : 'A project member with write access can approve this change.'}</p> : null}
     </> : <section className="card">
       <Empty title="Preview unavailable" copy="The preview may have expired, been used, or no longer match the project policy. Check Adport before requesting a new preview."
         href={`/dashboard/approvals?${new URLSearchParams({ projectId })}`} action="View approvals" />

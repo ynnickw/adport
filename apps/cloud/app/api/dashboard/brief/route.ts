@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { briefNoteAddSchema, briefNoteDeleteSchema, briefRulesSaveSchema, briefSaveSchema } from '@adport/core';
 import { sessionPrincipal } from '@/lib/auth/principal';
-import { mayApprove, RULES_TOOL } from '@/lib/brief/access';
+import { isProjectAdmin, RULES_TOOL } from '@/lib/brief/access';
 import { refreshBudgets } from '@/lib/brief/run';
 import { checkBudgetsSoon } from '@/lib/brief/service';
 import { addNote, deleteNote, leaveBudgetEmails, saveBrief, saveRules, scheduleBudgetCheck } from '@/lib/brief/store';
@@ -46,7 +46,7 @@ export async function POST(request: Request) {
       return noStoreJson({ message: deferred ? 'This project has many accounts, so the check takes longer. Adport continues within the hour.'
         : checked ? 'Budgets checked.' : 'A check is already running. Refresh the page in a minute.' });
     }
-    if (input.action === 'save_rules' && !mayApprove(RULES_TOOL, principal.role)) return fail('Only a project owner or admin can change monthly budgets and rules.', 403);
+    if (input.action === 'save_rules' && !isProjectAdmin(principal.role)) return fail('Only a project owner or admin can change monthly budgets and rules.', 403);
     let summary: string;
     if (input.action === 'save_rules') {
       const saved = await saveRules(principal, input.rules);

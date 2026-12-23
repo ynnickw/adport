@@ -13,7 +13,8 @@ import type {
   PendingOperation,
   Policy,
 } from '@adport/core';
-import { AdportError, hashOperation, policySchema, replacesPreview, requiresDashboardApproval } from '@adport/core';
+import { AdportError, approvesInDashboard, hashOperation, policySchema, replacesPreview, requiresDashboardApproval } from '@adport/core';
+import { ADMIN_APPROVAL_NOTE, mayApprove } from '@/lib/brief/access';
 import { db } from '@/lib/db';
 import { decryptSecret, digestApiKey, digestState, encryptSecret } from '@/lib/crypto';
 import { openPendingOperation, sealPendingOperation } from './runtime/pending-operation';
@@ -535,10 +536,13 @@ export class PostgresPendingStore {
       if (!selected) return false;
       const policy = policySchema.parse(settings?.policy ?? {});
       // Project rules need dashboard approval under every policy.
-      if (policy.require_dashboard_approval || this.dashboardOperationId === id || selected.provider === 'brief') {
+      if (approvesInDashboard(policy) || this.dashboardOperationId === id || selected.provider === 'brief') {
         const operation = openPendingOperation(this.principal.organizationId, id, selected.operation);
         if (requiresDashboardApproval(policy, operation) && this.dashboardOperationId !== id) {
           throw new AdportError('POLICY_VIOLATION', 'Approve this change in the Adport dashboard.');
+        }
+        if (this.dashboardOperationId === id && !mayApprove(policy, operation.tool, this.principal.role)) {
+          throw new AdportError('POLICY_VIOLATION', ADMIN_APPROVAL_NOTE);
         }
         if (this.dashboardOperationId === id && hashOperation(operation, policy) !== expectedHash) {
           throw new AdportError('PENDING_MISMATCH', 'The project policy changed. Request a fresh preview.');

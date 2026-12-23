@@ -27,6 +27,16 @@ If you already asked for a change without a review, the assistant may apply it r
 > [!IMPORTANT]
 > Adport requires the second request, but it cannot see who asked for it. Tell your assistant to wait for your approval, and keep your client's own tool confirmations switched on.
 
+### Approve in Adport instead
+
+In Adport Cloud, a project can require approval by a signed-in person. Assistants and API keys then only prepare changes.
+
+1. **Turn it on.** An owner or admin opens **Settings → Policies → Approvals** and switches on **Require approval in Adport**.
+2. **Choose who can approve.** Members, admins and owners, or only admins and owners.
+3. **Approve the change** under **Approvals**, or through the link in the preview.
+
+Viewers can never approve. Monthly budgets and rules from the project brief always need an owner or admin.
+
 ## Change many campaigns at once
 
 You can pause, activate or set budgets for up to 100 campaigns, ad groups or ads in one request, across accounts and platforms.
