@@ -185,13 +185,13 @@ describeDatabase('Supabase tenant boundary', () => {
     await setOrganizationAdAccountEnabled({
       principal: { organizationId: firstOrgId, userId: firstUserId, role: 'owner', scopes: [] },
       provider: 'google', accountId: inventory[0]!.accountId, enabled: true, maxActiveAccounts: 1,
-      currentPlan: 'Reader', recommendedPlan: 'operator',
+      currentPlan: 'Reader', recommendedPlan: 'pro',
     });
     const inactive = inventory[1]!;
     await expect(setOrganizationAdAccountEnabled({
       principal: { organizationId: firstOrgId, userId: firstUserId, role: 'owner', scopes: [] },
       provider: 'google', accountId: inactive.accountId, enabled: true, maxActiveAccounts: 1,
-      currentPlan: 'Reader', recommendedPlan: 'operator',
+      currentPlan: 'Reader', recommendedPlan: 'pro',
     })).rejects.toThrow(/Disable another account first/);
   });
 
@@ -221,7 +221,7 @@ describeDatabase('Supabase tenant boundary', () => {
   });
 
   it('downscales active account access when Stripe returns a subscription to Free', async () => {
-    await db()`update public.organization_subscriptions set plan = 'operator', status = 'active' where organization_id = ${firstOrgId}`;
+    await db()`update public.organization_subscriptions set plan = 'pro', status = 'active' where organization_id = ${firstOrgId}`;
     process.env.STRIPE_OPERATOR_PRICE_ID = 'price_operator_test';
     process.env.STRIPE_AGENCY_PRICE_ID = 'price_agency_test';
     resetEnvForTests();
@@ -244,7 +244,7 @@ describeDatabase('Supabase tenant boundary', () => {
       await setOrganizationAdAccountEnabled({
         principal: { organizationId: firstOrgId, userId: firstUserId, role: 'owner', scopes: [] },
         provider: 'google', accountId: account.accountId, enabled: true, maxActiveAccounts: 4,
-        currentPlan: 'Pro', recommendedPlan: 'premium',
+        currentPlan: 'Pro', recommendedPlan: 'growth',
       });
     }
     const billingEvent = {
@@ -271,7 +271,7 @@ describeDatabase('Supabase tenant boundary', () => {
     const subscription = await db()<Array<{ plan: string; status: string }>>`
       select plan, status from public.organization_subscriptions where organization_id = ${firstOrgId}
     `;
-    expect(subscription[0]).toEqual({ plan: 'operator', status: 'canceled' });
+    expect(subscription[0]).toEqual({ plan: 'pro', status: 'canceled' });
     const audit = await db()<Array<{ event: string }>>`
       select event from public.audit_events
       where organization_id = ${firstOrgId} and event = 'subscription_updated'
@@ -336,7 +336,7 @@ describeDatabase('Supabase tenant boundary', () => {
   });
 
   it('administers tenant members and settings atomically with audit events', async () => {
-    await db()`update public.organization_subscriptions set plan = 'operator', status = 'active' where organization_id = ${firstOrgId}`;
+    await db()`update public.organization_subscriptions set plan = 'pro', status = 'active' where organization_id = ${firstOrgId}`;
     const owner = { organizationId: firstOrgId, userId: firstUserId, role: 'owner' as const, scopes: [] };
     await sendMemberInvitation({ actorUserId: firstUserId, scope: 'project', targetId: firstOrgId, email: secondEmail, role: 'member' });
     expect((await listOrganizationMembers(firstOrgId)).map(member => member.userId)).not.toContain(secondUserId);

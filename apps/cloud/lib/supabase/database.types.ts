@@ -745,7 +745,7 @@ export type Database = {
       [_ in never]: never
     }
     Enums: {
-      cloud_plan: "reader" | "operator" | "premium" | "agency" | "enterprise"
+      cloud_plan: "free" | "pro" | "growth" | "business" | "enterprise"
       connection_status: "connected" | "error" | "revoked"
       deletion_status: "requested" | "processing" | "completed" | "failed"
       organization_role: "owner" | "admin" | "member" | "viewer"
@@ -879,7 +879,7 @@ export const Constants = {
   },
   public: {
     Enums: {
-      cloud_plan: ["reader", "operator", "premium", "agency", "enterprise"],
+      cloud_plan: ["free", "pro", "growth", "business", "enterprise"],
       connection_status: ["connected", "error", "revoked"],
       deletion_status: ["requested", "processing", "completed", "failed"],
       organization_role: ["owner", "admin", "member", "viewer"],

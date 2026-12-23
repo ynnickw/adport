@@ -14,7 +14,7 @@ describe('optional product analytics', () => {
     vi.stubEnv('POSTHOG_ENABLED', 'true'); vi.stubEnv('POSTHOG_PROJECT_TOKEN', 'phc_test');
     vi.stubEnv('POSTHOG_HOST', 'https://us.i.posthog.com'); vi.stubEnv('POSTHOG_ID_SALT', 'independent-test-salt-with-at-least-32-characters');
     vi.stubEnv('POSTHOG_ENVIRONMENT', 'staging'); vi.stubEnv('VERCEL_ENV', 'preview');
-    mocks.sql.mockResolvedValue([{ organizationId: 'private-company-id', role: 'owner', plan: 'agency' }]);
+    mocks.sql.mockResolvedValue([{ organizationId: 'private-company-id', role: 'owner', plan: 'business' }]);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 200 })));
     vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
@@ -26,7 +26,7 @@ describe('optional product analytics', () => {
     expect(url).toBe('https://us.i.posthog.com/i/v0/e/');
     const body = JSON.parse(String(options?.body));
     expect(body.event).toBe('adport_tool_completed');
-    expect(body.properties).toMatchObject({ category: 'report', surface: 'mcp', role: 'owner', plan: 'agency', environment: 'staging', $process_person_profile: false, $geoip_disable: true });
+    expect(body.properties).toMatchObject({ category: 'report', surface: 'mcp', role: 'owner', plan: 'business', environment: 'staging', $process_person_profile: false, $geoip_disable: true });
     expect(String(options?.body)).not.toMatch(/private-(user|project|company)-id/);
     expect(options?.headers).toEqual({ 'content-type': 'application/json' });
     expect(analyticsId('salt', 'user', 'same')).not.toBe(analyticsId('salt', 'project', 'same'));
@@ -39,9 +39,9 @@ describe('optional product analytics', () => {
 
   it('delivers only enumerated paywall properties and rechecks consent for each event', async () => {
     const events: ProductEvent[] = [
-      { event: 'plan_limit_reached', limit_kind: 'active_accounts', recommended_plan: 'operator', surface: 'mcp' },
-      { event: 'paywall_shown', limit_kind: 'active_accounts', recommended_plan: 'premium', source: 'limit_modal' },
-      { event: 'upgrade_clicked', limit_kind: 'active_accounts', target_plan: 'premium', source: 'limit_modal', interval: 'annual', action: 'checkout' },
+      { event: 'plan_limit_reached', limit_kind: 'active_accounts', recommended_plan: 'pro', surface: 'mcp' },
+      { event: 'paywall_shown', limit_kind: 'active_accounts', recommended_plan: 'growth', source: 'limit_modal' },
+      { event: 'upgrade_clicked', limit_kind: 'active_accounts', target_plan: 'growth', source: 'limit_modal', interval: 'annual', action: 'checkout' },
     ];
     for (const event of events) await deliverProductEvent(principal, event);
     expect(fetch).toHaveBeenCalledTimes(3);
@@ -94,7 +94,7 @@ describe('optional product analytics', () => {
   });
 
   it('deduplicates billing delivery without sending Stripe identifiers', async () => {
-    await deliverProductEvent(principal, { event: 'subscription_status_changed', subscription_status: 'active', target_plan: 'agency' }, undefined, 'evt_private');
+    await deliverProductEvent(principal, { event: 'subscription_status_changed', subscription_status: 'active', target_plan: 'business' }, undefined, 'evt_private');
     const body = JSON.parse(String(vi.mocked(fetch).mock.calls[0]![1]?.body));
     expect(body.properties.$insert_id).toHaveLength(64);
     expect(JSON.stringify(body)).not.toContain('evt_private');

@@ -1,4 +1,6 @@
 import 'server-only';
+import { storedPlanId } from './plan-ids';
+import { databasePlan } from './database-plan';
 import type Stripe from 'stripe';
 import type postgres from 'postgres';
 import { db } from '@/lib/db';
@@ -7,7 +9,7 @@ import { currentStripeSubscription, lockBillingOrganization, stripeClient, strip
 import { getOrganizationEntitlement, subscriptionEnded, type BillingInterval, type PlanId } from './plans';
 import { businessCheckout, VatHold } from './business-checkout';
 
-type PaidPlan = Extract<PlanId, 'operator' | 'premium' | 'agency'>;
+type PaidPlan = Extract<PlanId, 'pro' | 'growth' | 'business'>;
 interface CheckoutAttempt {
   id: string;
   plan: PaidPlan;
@@ -77,7 +79,7 @@ export async function subscriptionCheckoutUrl(organizationId: string, userId: st
           const subscription = subscriptionId ? await stripeClient().subscriptions.retrieve(subscriptionId) : undefined;
           if (!subscription || !subscriptionEnded(subscription.status)) throw new Error('Checkout is already complete. Refresh billing while confirmation finishes.');
         }
-        if (session.status === 'open' && previous.plan === plan && previous.interval === interval
+        if (session.status === 'open' && storedPlanId(previous.plan) === plan && previous.interval === interval
           && currentTerms && session.url) {
           reusable = session;
         } else if (session.status === 'open') {
@@ -129,7 +131,7 @@ export async function subscriptionCheckoutUrl(organizationId: string, userId: st
     };
     const [attempt] = await sql<Array<{ id: string }>>`
       insert into private.billing_checkout_attempts (organization_id, plan, interval, parameters)
-      values (${organizationId}, ${plan}, ${interval}, ${sql.json(parameters as never)}) returning id
+      values (${organizationId}, ${databasePlan(sql, plan)}, ${interval}, ${sql.json(parameters as never)}) returning id
     `;
     if (!attempt) throw new Error('Checkout attempt could not be saved.');
     return { attemptId: attempt.id };

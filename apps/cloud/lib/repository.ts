@@ -788,10 +788,10 @@ export async function listOrganizationAdAccounts(organizationId: string, sql: po
       where current_project.id = ${organizationId} and p.archived_at is null
         and a.enabled and private.provider_uses_ad_account_slot(a.provider)
         and not exists (select 1 from public.organization_subscriptions s
-          where s.organization_id = p.organization_group_id and s.plan <> 'reader'
+          where s.organization_id = p.organization_group_id and s.plan::text not in ('free', 'reader')
             and s.status in ('active', 'trialing', 'past_due'))
       order by a.discovered_at, a.provider, a.account_id, a.organization_id
-      offset ${catalog.reader.maxActiveAccounts}
+      offset ${catalog.free.maxActiveAccounts}
     )
     select a.organization_id, a.connection_id, a.provider, a.account_id, a.name, a.currency, a.status,
       a.enabled, a.discovered_at, a.last_seen_at, r.account_id is not null as reporting_only

@@ -1,4 +1,5 @@
 import 'server-only';
+import { storedPlanId } from '../billing/plan-ids';
 import { providerCategory } from '../connections/providers';
 import { createHmac } from 'node:crypto';
 import { after } from 'next/server';
@@ -43,7 +44,7 @@ export async function deliverProductEvent(principal: Pick<TenantPrincipal, 'user
     if (excluded.includes(principal.organizationId)) return;
     const rows = await db()<Array<{ organizationId: string; plan: string; role: string }>>`
       select project.organization_group_id as organization_id,
-        case when subscription.status in ('active', 'trialing', 'past_due') then subscription.plan::text else 'reader' end as plan,
+        case when subscription.status in ('active', 'trialing', 'past_due') then subscription.plan::text else 'free' end as plan,
         membership.role
       from private.product_analytics_preferences preference
       join private.project_memberships membership on membership.user_id = preference.user_id
@@ -61,7 +62,7 @@ export async function deliverProductEvent(principal: Pick<TenantPrincipal, 'user
         distinct_id: analyticsId(config.salt, 'user', principal.userId),
         properties: { ...properties, organization_key: analyticsId(config.salt, 'organization', context.organizationId),
           project_key: analyticsId(config.salt, 'project', principal.organizationId),
-          plan: context.plan, role: context.role, environment: config.environment, schema_version: 1,
+          plan: storedPlanId(context.plan), role: context.role, environment: config.environment, schema_version: 1,
           $process_person_profile: false, $geoip_disable: true,
           ...(insertId ? { $insert_id: analyticsId(config.salt, 'project', `event:${insertId}`) } : {}),
         },

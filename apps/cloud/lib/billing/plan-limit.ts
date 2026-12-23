@@ -2,9 +2,9 @@ import catalog from './plan-catalog.json';
 
 export const PLAN_LIMIT_KINDS = ['active_accounts', 'members', 'retention', 'alerts', 'scheduled_reports'] as const;
 export type PlanLimitKind = (typeof PLAN_LIMIT_KINDS)[number];
-export const UPGRADE_PLAN_IDS = ['operator', 'premium', 'agency', 'enterprise'] as const;
+export const UPGRADE_PLAN_IDS = ['pro', 'growth', 'business', 'enterprise'] as const;
 export type UpgradePlanId = (typeof UPGRADE_PLAN_IDS)[number];
-const PLAN_ORDER = ['reader', ...UPGRADE_PLAN_IDS] as const;
+const PLAN_ORDER = ['free', ...UPGRADE_PLAN_IDS] as const;
 
 export function isPlanUpgrade(current: keyof typeof catalog, target: UpgradePlanId): boolean {
   return PLAN_ORDER.indexOf(target) > PLAN_ORDER.indexOf(current);

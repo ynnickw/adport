@@ -11,7 +11,7 @@ vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.session }));
 vi.mock('@/lib/connections/account-selection', () => ({ stageAccountSelection: mocks.stage, getConnectionRevision: async () => undefined }));
 vi.mock('@/lib/repository', () => ({ createOAuthTransaction: mocks.create, consumeOAuthTransaction: mocks.consume, recordAudit: mocks.audit }));
 vi.mock('@/lib/runtime/runtime', () => ({ discoverProviderAccounts: async (_principal: unknown, _provider: unknown, credential: unknown) => ({ accounts: await mocks.list(), credential }) }));
-vi.mock('@/lib/billing/plans', () => ({ getOrganizationEntitlement: async () => ({ plan: { id: 'reader', maxActiveAccounts: 3 } }) }));
+vi.mock('@/lib/billing/plans', () => ({ getOrganizationEntitlement: async () => ({ plan: { id: 'free', maxActiveAccounts: 3 } }) }));
 const principal = { userId: 'initiator', organizationId: 'org', role: 'owner', scopes: [] };
 const context = () => ({ params: Promise.resolve({ provider: 'x' }) });
 const returned = () => new Request('https://untrusted-host.test/api/oauth/x/callback?oauth_token=temporary-token&oauth_verifier=provider-verifier');

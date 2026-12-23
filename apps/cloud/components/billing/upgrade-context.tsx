@@ -5,7 +5,7 @@ import type { PlanId } from '@/lib/billing/plans';
 import type { BillingOptions } from '@/lib/billing/billing-options';
 
 interface UpgradeContextValue { planId: PlanId; canManageBilling: boolean; projectId?: string; billingOptions?: BillingOptions; }
-const UpgradeContext = createContext<UpgradeContextValue>({ planId: 'reader', canManageBilling: false });
+const UpgradeContext = createContext<UpgradeContextValue>({ planId: 'free', canManageBilling: false });
 
 export function UpgradeProvider({ value, children }: { value: UpgradeContextValue; children: React.ReactNode }) {
   return <UpgradeContext.Provider value={value}>{children}</UpgradeContext.Provider>;

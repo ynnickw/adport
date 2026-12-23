@@ -34,7 +34,7 @@ describe('analytics preferences endpoint', () => {
   });
 
   const projectId = '11111111-1111-4111-8111-111111111111';
-  const interaction = { event: 'paywall_shown', limit_kind: 'active_accounts', recommended_plan: 'operator', source: 'compare_modal' };
+  const interaction = { event: 'paywall_shown', limit_kind: 'active_accounts', recommended_plan: 'pro', source: 'compare_modal' };
   const billing = { action: 'billing', projectId, interaction };
 
   it('accepts only opted-in, project-authorized billing interactions', async () => {
@@ -56,8 +56,8 @@ describe('analytics preferences endpoint', () => {
     for (const invalid of [
       { ...interaction, message: 'private account information' },
       { ...interaction, recommended_plan: 'unknown' },
-      { event: 'plan_limit_reached', limit_kind: 'active_accounts', recommended_plan: 'operator', surface: 'mcp' },
-      { event: 'upgrade_clicked', target_plan: 'operator', source: 'billing_page', interval: 'monthly', action: 'checkout', url: 'https://private.example' },
+      { event: 'plan_limit_reached', limit_kind: 'active_accounts', recommended_plan: 'pro', surface: 'mcp' },
+      { event: 'upgrade_clicked', target_plan: 'pro', source: 'billing_page', interval: 'monthly', action: 'checkout', url: 'https://private.example' },
     ]) expect((await POST(request({ ...billing, interaction: invalid }))).status).toBe(400);
     expect((await POST(request({ ...billing, userId: 'spoofed' }))).status).toBe(400);
     expect(mocks.capture).not.toHaveBeenCalled();

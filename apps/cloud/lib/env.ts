@@ -27,6 +27,8 @@ const schema = z.object({
   STRIPE_PRO_ANNUAL_PRICE_ID: z.string().startsWith('price_').optional(),
   STRIPE_GROWTH_PRICE_ID: z.string().startsWith('price_').optional(),
   STRIPE_GROWTH_ANNUAL_PRICE_ID: z.string().startsWith('price_').optional(),
+  STRIPE_BUSINESS_PRICE_ID: z.string().startsWith('price_').optional(),
+  STRIPE_BUSINESS_ANNUAL_PRICE_ID: z.string().startsWith('price_').optional(),
   STRIPE_AGENCY_V2_PRICE_ID: z.string().startsWith('price_').optional(),
   STRIPE_AGENCY_V2_ANNUAL_PRICE_ID: z.string().startsWith('price_').optional(),
   // Checkout uses the current prices; webhook mapping also accepts grandfathered ones.
