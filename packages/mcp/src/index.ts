@@ -195,7 +195,10 @@ function registerUiResources(server: McpServer, uiDomain: string | null, uiResou
   // Every old link serves the current HTML. Listing each one separately makes
   // clients that preload resources download the same widget dozens of times.
   // Keep every URI referenced by a live tool discoverable as a static resource.
-  const published = new Set([ADPORT_UI_URI, ADPORT_SUMMARY_UI_URI, ...reviewedPublisherResources.values()]);
+  // Only tools on Adport's own widget domain use the reviewed aliases. Claude
+  // gets no widget domain, and its directory review adds up every listed page.
+  const published = new Set([ADPORT_UI_URI, ADPORT_SUMMARY_UI_URI,
+    ...(uiDomain === ADPORT_UI_DOMAIN ? reviewedPublisherResources.values() : [])]);
   const read = (uri: string) => {
     if (!ADPORT_UI_RESOURCE_URIS.includes(uri)) throw new ResourceNotFoundError(uri);
     return { contents: [{ uri, mimeType: RESOURCE_MIME_TYPE, text: ADPORT_UI_HTML, _meta: metadata(uri) }] };

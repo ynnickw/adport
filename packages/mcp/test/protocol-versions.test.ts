@@ -19,6 +19,7 @@ describe('official MCP HTTP protocol entries', () => {
       const resource = (await client.readResource({ uri: ADPORT_UI_URI })).contents[0]!;
       expect(resource).toMatchObject({ mimeType: 'text/html;profile=mcp-app', _meta: { ui: { domain: 'fixture.claudemcpcontent.com' } } });
       if (!('text' in resource)) throw new Error('The UI resource must contain HTML text.');
+      expect((await client.listResources()).resources.map(value => value.uri).sort()).toEqual([ADPORT_UI_URI, ADPORT_SUMMARY_UI_URI].sort());
       for (const uri of ADPORT_UI_RESOURCE_URIS) {
         expect((await client.readResource({ uri })).contents[0]).toMatchObject({ mimeType: resource.mimeType, text: resource.text });
       }
