@@ -71,8 +71,9 @@ export class TikTokClient {
     return this.send<T>(`${path}${query}`, { method: 'GET', ...options });
   }
 
-  async post<T>(path: string, body: Record<string, unknown>): Promise<T> {
-    return this.send<T>(path, { method: 'POST', body: JSON.stringify(body) });
+  /** `unchanged` tells from an accepted answer that nothing the user would notice was written. */
+  async post<T>(path: string, body: Record<string, unknown>, unchanged?: (data: T) => boolean): Promise<T> {
+    return this.send<T>(path, { method: 'POST', body: JSON.stringify(body) }, unchanged);
   }
 
   async postMultipart<T>(path: string, form: FormData): Promise<T> {
@@ -93,7 +94,7 @@ export class TikTokClient {
   }
   private audienceReceiptMac(payload: string): Buffer { return createHmac('sha256', this.credentials.accessToken).update('adport.tiktok.audience-file.v1.' + this.baseUrl + '.' + payload).digest(); }
 
-  private async send<T>(pathWithQuery: string, init: { method: string; body?: string | FormData; jsonContentType?: boolean }): Promise<T> {
+  private async send<T>(pathWithQuery: string, init: { method: string; body?: string | FormData; jsonContentType?: boolean }, unchanged?: (data: T) => boolean): Promise<T> {
     // Trailing slash is mandatory before the query string.
     const [path, query] = pathWithQuery.split('?');
     const url = `${this.baseUrl}/${path!.replace(/^\/|\/$/g, '')}/${query ? `?${query}` : ''}`;
@@ -124,6 +125,8 @@ export class TikTokClient {
         envelope,
       );
     }
-    return (envelope.data ?? {}) as T;
+    const data = (envelope.data ?? {}) as T;
+    if (unchanged?.(data)) refuse?.([]);
+    return data;
   }
 }

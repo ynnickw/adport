@@ -27,6 +27,7 @@ function fixture(records: Record<string, unknown> = {}) {
 describe('TikTok child authoring and edits', () => {
   const guard = { forcePausedCreation: true };
   const group = { adgroup_id: '2', advertiser_id: '1', campaign_id: '3', adgroup_name: 'Test', operation_status: 'DISABLE', budget: 50, budget_mode: 'BUDGET_MODE_DAY', bid_price: 1 };
+  const campaign = { campaign_id: '3', advertiser_id: '1', campaign_name: 'Parent', objective_type: 'TRAFFIC', campaign_automation_type: 'MANUAL' };
   const ad = { ad_id: '4', advertiser_id: '1', adgroup_id: '2', ad_name: 'Creative', ad_text: 'Actual copy', operation_status: 'DISABLE', ad_format: 'SINGLE_VIDEO' };
   it('creates ad groups with flat native targeting, paused status and policy-reported whole-currency money', async () => {
     const { provider, calls, op } = fixture({ 'campaign/get': { list: [{ campaign_id: '3', advertiser_id: '1' }] }, 'adgroup/create': { adgroup_id: '2', advertiser_id: '1' } });
@@ -40,8 +41,8 @@ describe('TikTok child authoring and edits', () => {
     expect(calls.at(-1)!.body.targeting).toBeUndefined();
   });
   it('creates all ad creatives paused and extracts only created ad IDs', async () => {
-    const { provider, calls, op } = fixture({ 'adgroup/get': { list: [group] }, 'ad/create': { ad_ids: ['4', '5'], advertiser_id: '1', adgroup_id: '2' } });
-    const input = op('tiktok_create_ads', { ad_group_id: '2', creatives: [{ ad_name: 'QA', ad_format: 'SINGLE_VIDEO', ad_text: 'Copy', video_id: 'video1', identity_type: 'TT_USER', identity_id: 'identity1', operation_status: 'ENABLE' }] }, 'create');
+    const { provider, calls, op } = fixture({ 'campaign/get': { list: [campaign] }, 'adgroup/get': { list: [group] }, 'ad/create': { ad_ids: ['4', '5'], advertiser_id: '1', adgroup_id: '2' } });
+    const input = op('tiktok_create_ads', { ad_group_id: '2', creatives: [{ ad_name: 'QA', ad_format: 'SINGLE_VIDEO', ad_text: 'Copy', video_id: 'video1', image_ids: ['cover1'], identity_type: 'TT_USER', identity_id: 'identity1', operation_status: 'ENABLE' }] }, 'create');
     expect((await provider.previewWrite(input, guard)).coercions).toHaveLength(1);
     // adgroup_id is a parent in this response, not a newly created resource.
     const result = await provider.applyWrite(input, guard);
@@ -49,9 +50,20 @@ describe('TikTok child authoring and edits', () => {
     expect(calls.at(-1)!.body).toMatchObject({ advertiser_id: '1', adgroup_id: '2', creatives: [{ operation_status: 'DISABLE', identity_id: 'identity1' }] });
   });
   it('accepts Spark source posts without forcing an ad-text override', async () => {
-    const { provider, calls, op } = fixture({ 'adgroup/get': { list: [group] }, 'ad/create': { ad_ids: ['4'] } });
+    const { provider, calls, op } = fixture({ 'campaign/get': { list: [campaign] }, 'adgroup/get': { list: [group] }, 'ad/create': { ad_ids: ['4'] } });
     await provider.applyWrite(op('tiktok_create_ads', { ad_group_id: '2', creatives: [{ ad_name: 'Authorized post', ad_format: 'SINGLE_VIDEO', identity_type: 'AUTH_CODE', identity_id: 'authorized-identity', tiktok_item_id: '12345' }] }, 'create'), guard);
     expect(calls.at(-1)!.body.creatives).toEqual([{ ad_name: 'Authorized post', ad_format: 'SINGLE_VIDEO', identity_type: 'AUTH_CODE', identity_id: 'authorized-identity', tiktok_item_id: '12345', operation_status: 'DISABLE' }]);
+  });
+  // ad/create: image_ids is the required cover of an uploaded video and music_id is required for carousels, v1.3 reference read 2026-12-23.
+  it('uses the first cover TikTok suggests when a video has none, and requires music for carousels', async () => {
+    const records = { 'campaign/get': { list: [campaign] }, 'adgroup/get': { list: [group] }, 'file/video/suggestcover': { list: [{ id: 'cover/1', url: 'https://p.example/1' }] }, 'ad/create': { ad_ids: ['4'] } };
+    const { provider, calls, op } = fixture(records), base = { ad_name: 'QA', ad_text: 'Copy', identity_type: 'TT_USER', identity_id: 'identity1' };
+    await provider.applyWrite(op('tiktok_create_ads', { ad_group_id: '2', creatives: [{ ...base, ad_format: 'SINGLE_VIDEO', video_id: 'video1' }] }, 'create'), guard);
+    expect(calls.find(call => call.url.pathname.endsWith('/file/video/suggestcover/'))!.url.searchParams.get('video_id')).toBe('video1');
+    expect(calls.at(-1)!.body.creatives).toEqual([{ ...base, ad_format: 'SINGLE_VIDEO', video_id: 'video1', image_ids: ['cover/1'], operation_status: 'DISABLE' }]);
+    expect(() => op('tiktok_create_ads', { ad_group_id: '2', creatives: [{ ...base, ad_format: 'CAROUSEL_ADS', image_ids: ['image1'] }] }, 'create')).toThrow('tiktok_music');
+    const none = fixture({ ...records, 'file/video/suggestcover': { list: [] } });
+    await expect(none.provider.previewWrite(op('tiktok_create_ads', { ad_group_id: '2', creatives: [{ ...base, ad_format: 'SINGLE_VIDEO', video_id: 'video1' }] }, 'create'), guard)).rejects.toThrow('no cover');
   });
   it('patches copy with native creatives and patch_update, preserving omitted serving settings', async () => {
     const { provider, calls, op } = fixture({ 'ad/get': { list: [ad] }, 'adgroup/get': { list: [group] } });
@@ -178,12 +190,11 @@ describe('TikTok deletion', () => {
     expect(calls.at(-1)!.url.pathname).toBe(`/open_api/v1.3/${path}/status/update/`);
     expect(calls.at(-1)!.body).toEqual({ advertiser_id: '1', [key]: [id], operation_status: 'DELETE' });
   });
-  it('refuses missing, foreign, already deleted and Upgraded Smart+ campaigns before writing', async () => {
+  it('refuses missing, foreign and already deleted campaigns before writing', async () => {
     const campaign = rows['campaign/get'].list[0]!;
     for (const [list, message] of [
       [[], 'was not found'], [[{ ...campaign, advertiser_id: '9' }], 'was not found'],
       [[{ ...campaign, secondary_status: 'CAMPAIGN_STATUS_DELETE' }], 'was not found'],
-      [[{ ...campaign, campaign_automation_type: 'UPGRADED_SMART_PLUS' }], 'Upgraded Smart+'],
     ] as const) {
       const { provider, calls, op } = fixture({ 'campaign/get': { list } });
       await expect(provider.applyWrite(op('tiktok_delete_entity', { entity: 'campaign', resource_id: '3' }, 'remove'), guard)).rejects.toThrow(message);

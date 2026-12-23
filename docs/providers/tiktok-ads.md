@@ -63,6 +63,7 @@ Preview pausing the TikTok campaign I name. Do not apply it yet.
 
 - **Previews are local.** TikTok cannot check a change without applying it, so it can still reject one you approved.
 - **Paused is called `DISABLE`.** That is TikTok's name for a paused campaign, ad group or ad.
+- **Sales, app and lead campaigns** use TikTok's newer campaign type, [Upgraded Smart+](tiktok-campaign-setup.md#sales-app-and-lead-campaigns).
 - **Budgets** are in the advertiser's currency. TikTok rejects a new campaign budget below 105% of what is already spent.
 - **Purchase value has a misleading name.** In `tiktok_report`, `total_complete_payment_rate` is the total purchase value. `complete_payment_roas` is the return on ad spend for purchases.
 

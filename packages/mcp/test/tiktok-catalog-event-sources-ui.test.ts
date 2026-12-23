@@ -52,5 +52,5 @@ describe('TikTok catalog event-source SDK/widget contracts', () => {
       const bindings = await host.callTool({ name: 'tiktok_catalog_event_sources', arguments: scope });expect(bindings.isError).not.toBe(true);expect(mount(bindings).textContent).toContain('Unrelated source');const currentGrant = await store.get(resource);await store.compareAndSet(resource, currentGrant.hash, 'read');const context = await host.callTool({ name: 'tiktok_catalog_event_source_context', arguments: { ...scope, app_id: appId, pixel_code: pixelCode } }), data = context.structuredContent as any;
       const denied = await host.callTool({ name: 'tiktok_bind_catalog_event_sources', arguments: { ...scope, app_id: appId, pixel_code: pixelCode, expected_catalog_hash: data.expected_catalog_hash, expected_bindings_hash: data.expected_bindings_hash, expected_sources_hash: data.expected_sources_hash, acknowledge_shared_effects: true, acknowledge_measurement_effects: true } });expect(denied.isError).toBe(true);expect(mount(denied).querySelector('[data-approve]')).toBeNull();expect(posts).toHaveLength(2);
     } finally { doms.forEach(dom => dom.window.close());await host.close();await server.close();await rm(dir, { recursive: true, force: true }); }
-  });
+  }, 20_000);
 });

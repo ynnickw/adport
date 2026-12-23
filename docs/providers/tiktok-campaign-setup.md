@@ -8,13 +8,35 @@ Create TikTok campaigns, ad groups and ads, change budgets and targeting, and up
 2. **Find your locations** with `tiktok_search_targeting`. It needs the objective and placement, and for some objectives the promotion type.
 3. **Create the ad group** with `tiktok_create_ad_group`. Set the placement, promotion, optimization, budget, bidding and schedule. Schedule times are in UTC.
 4. **Choose who posts the ad.** `tiktok_identities` lists the identities you may already use. If TikTok refuses with error `40001`, see [Profile permission recovery](tiktok.md#profile-permission-recovery).
-5. **Add the media.** Upload an image or video, or find an existing video with `tiktok_videos`.
+5. **Add the media.** Upload an image or video, or find an existing video with `tiktok_videos`. A carousel also needs music, which you find with `tiktok_music`.
 6. **Create up to 20 ads** in one call with `tiktok_create_ads`. It supports standard and Spark ads.
 
 New campaigns, ad groups and ads start paused while that [safety rule](../approving-changes.md#the-default-limits) is on.
 
 > [!NOTE]
 > TikTok cannot check a change in advance. The preview compares your request with the current settings, and TikTok can still reject it when you approve.
+
+### Sales, app and lead campaigns
+
+TikTok calls its current campaign type for these goals Upgraded Smart+. From January 1, 2027 it accepts no other type for new sales, app and lead campaigns, except Search campaigns. Adport already creates them this way, with the same tools and steps.
+
+| Goal | `objective_type` | Also needed |
+| --- | --- | --- |
+| Sales on a website | `WEB_CONVERSIONS` | For products from a catalog, `catalog_enabled: true` and a `catalog_id` in the ad group |
+| App installs or returning app users | `APP_PROMOTION` | `app_promotion_type` |
+| Leads | `LEAD_GENERATION` | `promotion_target_type` in the ad group: an instant form or a website form |
+
+These campaigns follow some rules of their own:
+
+- **Budget:** each ad group has its own, as before. With `budget_optimize_on: true`, the ad groups share the campaign budget and have none of their own.
+- **End date:** every ad group needs one, unless it uses a dynamic daily budget (`BUDGET_MODE_DYNAMIC_DAILY_BUDGET`).
+- **Targeting:** `MANUAL` keeps to your settings and is the default. `AUTOMATIC` treats ages, gender, interests and audiences only as suggestions.
+- **Call to action:** ads from a TikTok profile and lead ads show the text that TikTok picks for each viewer. Name one in `call_to_action` to always show that text.
+- **Images:** there are no single-image ads. Use a carousel with one image.
+
+**Older campaigns of these types** keep running, and you can still change, pause and delete them. TikTok accepts no new ad groups or ads in them from January 1, 2027. Until then, the preview reminds you.
+
+Your ad account must have access to Upgraded Smart+. To check, start a new campaign in TikTok Ads Manager and choose Sales, App promotion or Lead generation. If you still have to choose between a manual and a Smart+ campaign, TikTok has not enabled it for you yet.
 
 ## See what is running
 
@@ -34,7 +56,7 @@ New campaigns, ad groups and ads start paused while that [safety rule](../approv
 | `campaign_rename`, `ad_group_rename` | Renames a campaign or an ad group. Set `provider` to `tiktok` |
 | `tiktok_set_ad_group_schedule` | Changes an ad group's start and end time, in UTC |
 | `tiktok_set_ad_group_bidding` | Changes bids or target ROAS. ROAS is a ratio, not an amount |
-| `tiktok_update_targeting` | Changes an ad group's targeting |
+| `tiktok_update_targeting` | Changes an ad group's targeting, and its targeting mode in Upgraded Smart+ |
 | `tiktok_update_ad` | Edits the text or media of an ad. Its status and everything you leave out stay as they are |
 | `tiktok_delete_entity` | Deletes one campaign, ad group or ad, with everything inside it |
 
@@ -46,7 +68,9 @@ If Adport cannot read the current budget or bid, it rejects the preview.
 - **Dates belong to the ad group** at TikTok, not to the campaign.
 - **Start time:** it is fixed once it has passed.
 - **No end date:** send `end_time: null`. An ad group with a total budget always needs an end date.
-- **Deleting is permanent.** TikTok cannot restore it, and reports leave out deleted items unless you filter for them. Delete Upgraded Smart+ campaigns in TikTok Ads Manager.
+- **Deleting is permanent.** TikTok cannot restore it, and reports leave out deleted items unless you filter for them.
+- **Upgraded Smart+ ads** can hold several videos or images. `tiktok_ads` shows each ad once, with the ID that the other tools need. Reports list the IDs of the single creatives instead.
+- **Some items refused:** in Upgraded Smart+, TikTok can change some items and refuse others. The result lists the refused ones with TikTok's reason.
 
 ## Images and videos
 
@@ -56,8 +80,11 @@ If Adport cannot read the current budget or bid, it rejects the preview.
 | `tiktok_upload_video` | Uploads a video | 100 MiB |
 | `tiktok_videos` | Searches the video library | |
 | `tiktok_image_info`, `tiktok_video_info` | Show details of an image or video | |
+| `tiktok_music` | Searches music for carousel ads | |
 
 In Adport Cloud, add the file to the [media library](../creative-media.md) first and use its `media_id`. The library may allow less than the limits above. On the command line, you can use an absolute `file_path`.
+
+A video ad needs a cover image. If you do not choose one in `image_ids`, Adport uses the first cover that TikTok suggests. TikTok may need a few minutes to prepare it after an upload.
 
 TikTok also checks format, dimensions, identity, objective and account limits.
 
@@ -99,16 +126,22 @@ Save locations, interests, audiences, devices and actions as a template to use a
 | --- | --- |
 | `tiktok_ad_groups`, `tiktok_ads`, `tiktok_identities` | `GET adgroup/get`, `GET ad/get`, `GET identity/get` |
 | `tiktok_create_ad_group`, `tiktok_create_ads` | `POST adgroup/create`, `POST ad/create` |
+| `tiktok_create_campaign` for sales, app and lead goals | `POST smart_plus/campaign/create` |
+| All other changes to Upgraded Smart+ | `POST smart_plus/{campaign,adgroup,ad}/{create,update,status/update}` |
+| `tiktok_music`, automatic video cover | `GET file/music/get`, `GET file/video/suggestcover` |
+| Call to action that TikTok picks | `GET creative/cta/recommend`, `POST creative/portfolio/create` |
 | Status tools for ad groups and ads | `adgroup/status/update`, `ad/status/update` |
 | `tiktok_delete_entity` | `{campaign,adgroup,ad}/status/update` with `operation_status:DELETE` |
 | `tiktok_update_ad` | `POST ad/update` with `patch_update:true` and `creatives` |
 | `tiktok_update_targeting`, `tiktok_set_ad_group_schedule` | `POST adgroup/update` |
-| `campaign_rename`, `ad_group_rename` | `POST campaign/update`, `POST adgroup/update`, or their `smart_plus` versions for Upgraded Smart+ |
+| `campaign_rename`, `ad_group_rename` | `POST campaign/update`, `POST adgroup/update` |
 | `tiktok_search_targeting` | `POST tool/targeting/search`, which only reads |
 | Upload tools | `file/{image,video}/ad/upload` with an MD5 signature |
 
 ### What was tested
 
 Requests are tested against the [official SDK](https://github.com/tiktok/tiktok-business-api-sdk/tree/f809c396520df2d7b201a9ccc5378d822b728ed3), its [saved audience model](https://github.com/tiktok/tiktok-business-api-sdk/blob/f809c396520df2d7b201a9ccc5378d822b728ed3/python_sdk/docs/SavedAudienceCreateBody.md) and [Audience API](https://github.com/tiktok/tiktok-business-api-sdk/blob/f809c396520df2d7b201a9ccc5378d822b728ed3/python_sdk/docs/AudienceApi.md). On 2026-12-23, these steps were checked live in Adport Cloud with a paused campaign and ad group: create, rename (also with emoji), change the end time and delete. Uploading a video and an image was checked live on the same day. Creating, editing and deleting ads has not yet been verified live, because TikTok refused access to the test advertiser's profiles.
+
+Upgraded Smart+ requests follow TikTok's API reference as of 2026-12-23. Creating and changing these campaigns has not yet been verified live.
 
 <!-- /accordion -->
