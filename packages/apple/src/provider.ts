@@ -489,7 +489,12 @@ export class AppleAdsProvider implements AdProvider {
     assertEndAfterStart(entity, next.startTime, next.endTime);
     const noEnd = entity === 'campaign' ? '(no end date)' : '(campaign end date)';
     const now = Date.now();
-    const restarts = current.status === 'ENABLED' && current.endTime && utcMs(current.endTime) <= now
+    // Apple answers END_TIME_CANNOT_BE_MODIFIED. Say so before anyone approves it. Ended ad groups can still be extended.
+    if (entity === 'campaign' && body.endTime !== undefined && current.endTime && utcMs(current.endTime) <= now) {
+      throw new AdportError('INVALID_INPUT', `apple: campaign "${current.name ?? id}" ended ${current.endTime}. Apple does not allow changing the end date after a campaign has ended. Create a new campaign to continue.`);
+    }
+    const parent = entity === 'ad group' ? await this.earlierCampaignEnd(adAccountId, next) : undefined;
+    const restarts = !parent?.ended && current.status === 'ENABLED' && current.endTime && utcMs(current.endTime) <= now
       && (!next.endTime || utcMs(next.endTime) > now) && (!next.startTime || utcMs(next.startTime) <= now);
     return {
       summary: `Change schedule of Apple ${entity} "${current.name ?? id}"`,
@@ -497,7 +502,7 @@ export class AppleAdsProvider implements AdProvider {
         ...(body.startTime === undefined ? [] : [`~ ${entity} ${id} startTime ${current.startTime ?? '(unset)'} → ${body.startTime}`]),
         ...(body.endTime === undefined ? [] : [`~ ${entity} ${id} endTime ${current.endTime ?? noEnd} → ${body.endTime ?? noEnd}`]),
         ...(restarts ? [`! This ${entity} has ended but is still ENABLED, so the new end date can restart delivery and spend immediately.`] : []),
-        ...(entity === 'campaign' ? await this.earlierAdGroupEnds(adAccountId, id, next.endTime) : await this.earlierCampaignEnd(adAccountId, next)),
+        ...(parent ? parent.notices : await this.earlierAdGroupEnds(adAccountId, id, next.endTime)),
       ],
       coercions: [],
       budgetDeltas: [],
@@ -520,12 +525,14 @@ export class AppleAdsProvider implements AdProvider {
     return [`! ${earlier.length} ad group(s) end before the campaign and stop then: ${names}${earlier.length > 5 ? ', …' : ''}. Change them with apple_set_ad_group_schedule.`];
   }
 
-  private async earlierCampaignEnd(adAccountId: string, group: AppleScheduled): Promise<string[]> {
-    if (!group.campaignId) return [];
+  private async earlierCampaignEnd(adAccountId: string, group: AppleScheduled): Promise<{ ended: boolean; notices: string[] }> {
+    if (!group.campaignId) return { ended: false, notices: [] };
     const campaign = await this.getCampaign(adAccountId, String(group.campaignId));
-    // Without its own end date the ad group follows the campaign, so an ended campaign still matters.
-    const stopsFirst = campaign.endTime && utcMs(campaign.endTime) < (group.endTime ? utcMs(group.endTime) : Date.now());
-    return stopsFirst ? [`! Campaign "${campaign.name}" (${campaign.id}) ends ${campaign.endTime}, so this ad group stops then. Change it with apple_set_campaign_schedule.`] : [];
+    if (campaign.endTime && utcMs(campaign.endTime) <= Date.now()) {
+      return { ended: true, notices: [`! Campaign "${campaign.name}" (${campaign.id}) ended ${campaign.endTime}, so this ad group will not run. Apple does not allow extending an ended campaign. Create a new campaign instead.`] };
+    }
+    const stopsFirst = campaign.endTime && group.endTime && utcMs(campaign.endTime) < utcMs(group.endTime);
+    return { ended: false, notices: stopsFirst ? [`! Campaign "${campaign.name}" (${campaign.id}) ends ${campaign.endTime}, so this ad group stops then. Change it with apple_set_campaign_schedule.`] : [] };
   }
 
   private async planCreateAdGroup(

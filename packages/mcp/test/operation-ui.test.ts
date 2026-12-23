@@ -227,7 +227,7 @@ describe('minimal guarded operation review', () => {
       ['used', '<b>Approval used</b>', 'Check the result in chat'],
     ])('withdraws the button once the approval is %s', async (state, title, text) => {
       const ui = connect(); send(ui, preview());
-      expect(reads(ui).map(read => read.params.uri)).toEqual(['adport://approvals/pending']);
+      expect(reads(ui).map(read => read.params.uri)).toEqual(['ui://adport/approvals/pending']);
       await answer(ui, 'open'); expect(ui.app.innerHTML).toContain('Hold to apply');
       ui.elapse(3000); await settle(); expect(reads(ui)).toHaveLength(2);
       await answer(ui, state);
@@ -247,10 +247,14 @@ describe('minimal guarded operation review', () => {
       expect(ui.app.innerHTML).toContain('data-dashboard-approval'); await answer(ui, 'applied');
       expect(ui.app.innerHTML).not.toContain('data-dashboard-approval');
     });
-    it('keeps the button when the server cannot answer, and gives up after three failures', async () => {
+    it('keeps the button while an idle host cannot answer, and catches up once it can', async () => {
       const ui = connect(); send(ui, preview());
-      for (let i = 0; i < 6; i++) { ui.elapse(30_000); await settle(); ui.elapse(30_000); await settle(); }
-      expect(reads(ui)).toHaveLength(3); expect(ui.app.innerHTML).toContain('Hold to apply');
+      for (let i = 0; i < 6; i++) {
+        ui.message({ jsonrpc: '2.0', id: reads(ui).at(-1)!.id, error: { code: -32603, message: 'The thread is not running.' } }); await settle();
+        expect(ui.app.innerHTML).toContain('Hold to apply'); ui.elapse(30_000); await settle();
+      }
+      expect(reads(ui)).toHaveLength(7);
+      await answer(ui, 'applied'); expect(ui.app.innerHTML).toContain('<b>Approved</b>');
     });
     it('never overwrites an apply that started from this card', async () => {
       const ui = connect(); send(ui, preview()); ui.approvals[0]!.click(); await answer(ui, 'used');

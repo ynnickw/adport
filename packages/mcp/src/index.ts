@@ -151,7 +151,8 @@ export function createMcpUiServer({ name = 'adport', version = packageJson.versi
   return server;
 }
 
-const APPROVAL_URI = /^adport:\/\/approvals\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+// Claude Code lets a card read only ui:// resources.
+const APPROVAL_URI = /^ui:\/\/adport\/approvals\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 export const isApprovalStateUri = (uri: string): boolean => APPROVAL_URI.test(uri);
 
 /**
@@ -161,7 +162,7 @@ export const isApprovalStateUri = (uri: string): boolean => APPROVAL_URI.test(ur
 function registerApprovalState(server: McpServer, read: (pendingId: string) => Promise<ApprovalState | undefined>): void {
   server.registerResource(
     'Adport approval state',
-    new ResourceTemplate('adport://approvals/{id}', { list: undefined }),
+    new ResourceTemplate('ui://adport/approvals/{id}', { list: undefined }),
     { description: 'Whether a change preview can still be applied.', mimeType: 'application/json' },
     async uri => {
       const id = APPROVAL_URI.exec(uri.href)?.[1], state = id && await read(id);

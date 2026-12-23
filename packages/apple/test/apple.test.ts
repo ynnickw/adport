@@ -2,7 +2,7 @@ import { createHash, generateKeyPairSync } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppleAdsClient, formatAppleError } from '../src/client.js';
 import { createClientSecret } from '../src/jwt.js';
 import { AppleAdsProvider, UNITS_TO_MICROS } from '../src/provider.js';
@@ -101,6 +101,8 @@ describe('Apple campaign setup capabilities', () => {
   // CampaignUpdate and AdGroupUpdate: startTime/endTime mutable, endTime nullable (docs and Node SDK 0ad7f1e8, 2026-12-23).
   // An ad group without endTime inherits the campaign end date.
   describe('schedules', () => {
+    beforeEach(() => { vi.useFakeTimers({ now: Date.parse('2026-10-05T00:00:00.000Z'), toFake: ['Date'] }); });
+    afterEach(() => { vi.useRealTimers(); });
     const campaign = { id: 2, adAccountId: 1, name: 'Couples', status: 'PAUSED', startTime: '2026-10-01T00:00:00.000', endTime: '2026-10-10T00:00:00.000' };
     const group = { id: 5, adAccountId: 1, campaignId: 2, name: 'Exact', status: 'PAUSED', startTime: '2026-10-01T00:00:00.000', endTime: '2026-10-10T00:00:00.000' };
     const setup = (changes: { campaign?: object; group?: object } = {}) => {
@@ -160,6 +162,18 @@ describe('Apple campaign setup capabilities', () => {
       expect((await preview({ start_time: '2998-01-01T00:00:00.000', end_time: '2999-01-01T00:00:00.000' })).changes).not.toContainEqual(restart);
       const paused = setup({ group: { endTime: '2020-01-02T00:00:00.000', startTime: '2020-01-01T00:00:00.000' }, campaign: { endTime: null } });
       expect((await paused.provider.previewWrite(ended.op('apple_set_ad_group_schedule', { ad_group_id: '5', end_time: '2999-01-01T00:00:00.000' }), guard)).changes).not.toContainEqual(restart);
+    });
+    // Live response 2026-12-23: HTTP 400 END_TIME_CANNOT_BE_MODIFIED "Cannot modify end time after campaign's end time has been reached."
+    it.each(['2026-11-01T00:00:00.000', null])('refuses to preview end date %s for a campaign that has ended', async end_time => {
+      const { provider, op, puts } = setup({ campaign: { status: 'ENABLED', endTime: '2026-10-04T00:00:00.000' } });
+      await expect(provider.previewWrite(op('apple_set_campaign_schedule', { campaign_id: '2', end_time }), guard)).rejects.toThrow(/"Couples" ended 2026-10-04.*Create a new campaign/);
+      expect(puts()).toEqual([]);
+    });
+    it('says an ad group cannot run once its campaign has ended, instead of promising a restart', async () => {
+      const over = '2026-10-04T00:00:00.000';
+      const { provider, op } = setup({ campaign: { endTime: over }, group: { status: 'ENABLED', endTime: over } });
+      const { changes } = await provider.previewWrite(op('apple_set_ad_group_schedule', { ad_group_id: '5', end_time: '2026-11-01T00:00:00.000' }), guard);
+      expect(changes.filter(change => change.startsWith('!'))).toEqual([expect.stringMatching(/^! Campaign "Couples" \(2\) ended .*will not run.*Create a new campaign/)]);
     });
     it.each(['apple_set_campaign_schedule', 'apple_set_ad_group_schedule'])('%s refuses another account and empty changes', async (tool) => {
       const { provider, op, puts } = setup({ campaign: { adAccountId: 9 }, group: { adAccountId: 9 } });

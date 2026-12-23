@@ -29,13 +29,15 @@ away. These always keep the full card: warnings, policy adjustments, individual
 outcomes, partial results, pending processing, unconfirmed writes, and a change
 applied from its own review card.
 
-A preview card watches its approval through the `adport://approvals/{id}` resource,
+A preview card watches its approval through the `ui://adport/approvals/{id}` resource,
 first at once, then with pauses growing from 3 to 30 seconds until it expires. It shrinks
 to one line when the assistant applied the change from chat, someone approved it in the
 dashboard, or a newer preview replaced it. This is a resource and not a tool, so hosts
 answer without a confirmation, the model does not see it, and the published tool
-catalogs do not change. Hosts without `serverResources` keep the button until expiry;
-the server still rejects a second use.
+catalogs do not change. It uses the `ui://` scheme because Claude
+Code refuses to read any other for a card. T3 Code cannot answer while a thread is idle,
+so the card keeps asking until the preview expires. Hosts without `serverResources` keep
+the button until expiry; the server still rejects a second use.
 
 ## Tool coverage
 
