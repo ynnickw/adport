@@ -2,11 +2,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { AdportError } from '../errors.js';
 import type { AdProvider, WriteGuard, WriteOperation, WritePreview, WriteResult } from '../provider.js';
 import { AuditLog, type AuditEntryStore } from './audit.js';
-import { PendingStore, type PendingOperationStore } from './pending.js';
+import { PendingStore, type ApprovalState, type PendingOperationStore } from './pending.js';
 import { requiresDashboardApproval, type Policy } from './policy.js';
 import { canonicalAccountId } from '../account-id.js';
 import { dailyBudgetChange } from './brief-rules.js';
 import { failureAuditDetails } from './failure.js';
+import { reviewWrite } from '../tools/review.js';
 import { APPLY_WITHIN_MS, READ_WITHIN_MS, runChangeSet, type ChangeOutcome, type ChangeSet, type ChangeSetItem } from './change-set.js';
 
 export interface ValidationOutcome {
@@ -89,6 +90,14 @@ export class PolicyEngine {
 
   guard(applying = false): WriteGuard {
     return { forcePausedCreation: this.policy.paused_creation, ...(applying ? { applying } : {}) };
+  }
+
+  /** Where a preview stands, without what it changes. */
+  async approvalState(pendingId: string): Promise<ApprovalState | undefined> {
+    const state = await this.pending.state?.(pendingId);
+    if (state !== 'used' || !(this.audit instanceof AuditLog)) return state;
+    // Local approvals leave no row behind. The audit log says how they ended.
+    return (await this.audit.read()).some(entry => entry.event === 'applied' && entry.pendingId === pendingId) ? 'applied' : state;
   }
 
   async validate(provider: AdProvider, op: WriteOperation): Promise<ValidationOutcome> {
@@ -253,12 +262,16 @@ export class PolicyEngine {
     return { pending, expectedHash };
   }
 
-  /** Do not silently approve a new amount resolved from a recommendation or shared resource. */
+  /** Do not silently approve a new amount, or a change from a value the approver never saw. */
   private async assertSameTargets(provider: string, op: WriteOperation, pendingId: string, preview: WritePreview, approved: WritePreview): Promise<void> {
     const targets = (value: WritePreview) => JSON.stringify(canonicalize(value.budgetDeltas.map(({ target, toMicros, currency }) => ({ target, toMicros, ...(currency ? { currency } : {}) }))));
-    if (targets(preview) === targets(approved)) return;
-    await this.audit.append({ event: 'rejected', provider, tool: op.tool, accountId: op.accountId, pendingId, summary: 'The proposed monetary targets changed after preview' });
-    throw new AdportError('PENDING_MISMATCH', 'The proposed monetary targets changed after preview. Request and approve a fresh preview before applying.');
+    const previous = (value: WritePreview) => JSON.stringify(canonicalize([reviewWrite(op, value), ...(value.items ?? [])]
+      .map(({ fields }) => fields.filter(field => field.before !== undefined).map(({ label, before }) => ({ label, before })))));
+    const reason = targets(preview) !== targets(approved) ? 'The proposed monetary targets changed after preview'
+      : previous(preview) !== previous(approved) ? 'The current values changed after preview' : undefined;
+    if (!reason) return;
+    await this.audit.append({ event: 'rejected', provider, tool: op.tool, accountId: op.accountId, pendingId, summary: reason });
+    throw new AdportError('PENDING_MISMATCH', `${reason}. Request and approve a fresh preview before applying.`);
   }
 
   /** Consume the approval once and record that provider execution is about to begin. */

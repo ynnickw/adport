@@ -101,7 +101,7 @@ export function guardedWriteTool<S extends z.ZodObject<z.ZodRawShape>>(def: {
           ...(outcome.dashboardApprovalUrl ? { dashboard_approval_url: outcome.dashboardApprovalUrl } : {}),
           next_step: outcome.dashboardApprovalUrl
             ? 'Ask an authorized user to review and apply this change in the Adport dashboard.'
-            : 'Review the preview. To apply, call this tool again with the same arguments plus pending_operation_id.',
+            : 'Show the user this preview and wait. Apply only after they approve it, or if they already told you to make this change without a review: call this tool again with the same arguments plus pending_operation_id. If the preview shows as a card, the user can also apply it there. Do not apply it a second time.',
         };
       }
       const outcome = set ? await ctx.engine.applySet(op, set, pending_operation_id) : await ctx.engine.apply(provider, op, pending_operation_id);

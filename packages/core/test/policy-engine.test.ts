@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdportError } from '../src/errors.js';
 import { AuditLog } from '../src/policy/audit.js';
 import { PolicyEngine, hashOperation } from '../src/policy/engine.js';
-import { PendingStore } from '../src/policy/pending.js';
+import { PendingStore, replacesPreview } from '../src/policy/pending.js';
 import { policySchema } from '../src/policy/policy.js';
 import type { WriteOperation } from '../src/provider.js';
 import { MockProvider } from './fixtures/mock-provider.js';
@@ -106,7 +106,74 @@ describe('PolicyEngine.validate', () => {
   });
 });
 
+describe('PolicyEngine.approvalState', () => {
+  const later = () => new Promise(resolve => setTimeout(resolve, 5));
+
+  it('follows one approval from open to applied', async () => {
+    const op = budgetOp('c1', 12_000_000), { pendingOperationId } = await engine.validate(provider, op);
+    expect(await engine.approvalState(pendingOperationId)).toBe('open');
+    await engine.apply(provider, op, pendingOperationId);
+    expect(await engine.approvalState(pendingOperationId)).toBe('applied');
+  });
+
+  it('reports an attempt the platform did not confirm as used, never as applied', async () => {
+    const op = budgetOp('c1', 12_000_000), { pendingOperationId } = await engine.validate(provider, op);
+    vi.spyOn(provider, 'applyWrite').mockRejectedValue(new Error('timeout'));
+    await expect(engine.apply(provider, op, pendingOperationId)).rejects.toThrow();
+    expect(await engine.approvalState(pendingOperationId)).toBe('used');
+  });
+
+  it('marks a preview as replaced once the same object has a newer one, and leaves other objects open', async () => {
+    const first = await engine.validate(provider, budgetOp('c1', 12_000_000)), other = await engine.validate(provider, budgetOp('c2', 26_000_000));
+    await later();
+    const second = await engine.validate(provider, budgetOp('c1', 11_000_000));
+    expect(await engine.approvalState(first.pendingOperationId)).toBe('replaced');
+    expect(await engine.approvalState(other.pendingOperationId)).toBe('open');
+    expect(await engine.approvalState(second.pendingOperationId)).toBe('open');
+  });
+
+  it('reports expiry', async () => {
+    engine = makeEngine({ pending_ttl_minutes: 0.0001 });
+    const { pendingOperationId } = await engine.validate(provider, budgetOp('c1', 12_000_000));
+    await later(); await later();
+    expect(await engine.approvalState(pendingOperationId)).toBe('expired');
+  });
+});
+
+describe('replacesPreview', () => {
+  const schedule = (payload: Record<string, unknown>, extra: Partial<WriteOperation> = {}): WriteOperation =>
+    ({ tool: 'apple_set_ad_group_schedule', provider: 'apple', accountId: '21', kind: 'update', payload: { campaign_id: '1', ad_group_id: '2', ...payload }, ...extra });
+  const both = schedule({ start_time: 'a', end_time: 'b' });
+
+  it('replaces a preview that sets the same or fewer fields', () => {
+    expect(replacesPreview(schedule({ end_time: 'c' }), both)).toBe(true);
+    expect(replacesPreview(both, schedule({ end_time: 'c' }))).toBe(true);
+  });
+
+  it.each([
+    ['separate fields', schedule({ start_time: 'a' }), schedule({ end_time: 'b' })],
+    ['another ad group', schedule({ ad_group_id: '3', end_time: 'c' }), both],
+    ['another account', schedule({ end_time: 'c' }, { accountId: '22' }), both],
+    ['another tool', schedule({ end_time: 'c' }, { tool: 'apple_set_campaign_schedule' }), both],
+    ['a creation', schedule({ name: 'A' }, { kind: 'create' }), schedule({ name: 'B' }, { kind: 'create' })],
+    ['lists that can add up', schedule({ keywords: ['a'] }), schedule({ keywords: ['b'] })],
+    ['no named object', { ...both, payload: { end_time: 'c' } }, { ...both, payload: { end_time: 'b' } }],
+  ])('keeps previews apart for %s', (_, newer, older) => {
+    expect(replacesPreview(newer, older)).toBe(false);
+  });
+});
+
 describe('PolicyEngine.apply', () => {
+  it('refuses an approval whose current value changed after the preview', async () => {
+    const older = budgetOp('c1', 12_000_000), newer = budgetOp('c1', 11_000_000);
+    const first = await engine.validate(provider, older), second = await engine.validate(provider, newer);
+    await engine.apply(provider, newer, second.pendingOperationId);
+    const apply = vi.spyOn(provider, 'applyWrite');
+    await expect(engine.apply(provider, older, first.pendingOperationId)).rejects.toMatchObject({ code: 'PENDING_MISMATCH', message: expect.stringContaining('current values changed') });
+    expect(apply).not.toHaveBeenCalled();
+    expect(provider.listCampaigns('mock-1').find(value => value.id === 'c1')?.dailyBudgetMicros).toBe(11_000_000);
+  });
+
   it('lets only one independent engine apply when the same approval is submitted concurrently', async () => {
     const op = budgetOp('c1', 12_000_000), { pendingOperationId } = await engine.validate(provider, op);
     const original = provider.previewWrite.bind(provider); let arrived = 0, release!: () => void;

@@ -1,5 +1,5 @@
 import { clearTimeout, setTimeout } from 'node:timers';
-import { ADPORT_UI_RESOURCE_URIS } from '@adport/mcp';
+import { ADPORT_UI_RESOURCE_URIS, isApprovalStateUri } from '@adport/mcp';
 
 const discoveryMethods = ['server/discover', 'tools/list', 'resources/read', 'resources/list', 'resources/templates/list', 'prompts/list'] as const;
 export type McpDiscoveryMethod = typeof discoveryMethods[number];
@@ -33,7 +33,7 @@ export async function inspectMcpRequest(request: Request): Promise<McpRequestSha
     if (!body || typeof body !== 'object' || Array.isArray(body) || !('jsonrpc' in body) || body.jsonrpc !== '2.0' || !('method' in body) || !isMcpDiscoveryMethod(body.method) || declared && declared !== body.method || !('id' in body) || !['number', 'string'].includes(typeof body.id)) return ordinary;
     const discoveryMethod = body.method;
     if (['resources/list', 'resources/templates/list'].includes(discoveryMethod)) return { uiOnly: true, discoveryMethod };
-    const uiOnly = discoveryMethod === 'resources/read' && 'params' in body && !!body.params && typeof body.params === 'object' && 'uri' in body.params && typeof body.params.uri === 'string' && ADPORT_UI_RESOURCE_URIS.includes(body.params.uri);
+    const uiOnly = discoveryMethod === 'resources/read' && 'params' in body && !!body.params && typeof body.params === 'object' && 'uri' in body.params && typeof body.params.uri === 'string' && (ADPORT_UI_RESOURCE_URIS.includes(body.params.uri) || isApprovalStateUri(body.params.uri));
     return { uiOnly, discoveryMethod };
   } catch { return ordinary; }
   finally {

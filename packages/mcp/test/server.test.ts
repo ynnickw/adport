@@ -59,6 +59,17 @@ afterEach(async () => {
   rmSync(home, { recursive: true, force: true });
 });
 
+it('lets a card read whether its preview is still open, without exposing the change or a tool', async () => {
+  const input = { account_id: 'mock-1', campaign_id: 'c1', status: 'PAUSED' };
+  const preview = (await client.callTool({ name: 'mock_set_campaign_status', arguments: input })).structuredContent as { pending_operation_id: string };
+  const read = async (id: string) => JSON.parse(((await client.readResource({ uri: `adport://approvals/${id}` })).contents[0] as { text: string }).text);
+  expect(await read(preview.pending_operation_id)).toEqual({ state: 'open' });
+  await client.callTool({ name: 'mock_set_campaign_status', arguments: { ...input, pending_operation_id: preview.pending_operation_id } });
+  expect(await read(preview.pending_operation_id)).toEqual({ state: 'applied' });
+  await expect(client.readResource({ uri: 'adport://approvals/..%2Fpolicy' })).rejects.toThrow();
+  expect((await client.listTools()).tools.some(tool => /approval/.test(tool.name))).toBe(false);
+});
+
 describe('adport MCP server', () => {
   it.each(['media_import_file', 'media_upload', 'media_upload_part'] as const)('keeps private %s arguments out of widget approval while preserving guarded apply', async name => {
     const project = '11111111-1111-4111-8111-111111111111', sha256 = 'a'.repeat(64);

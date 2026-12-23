@@ -20,6 +20,7 @@ import {
   type ToolProvider,
   type ToolSelection,
   type AdportRuntime,
+  type ApprovalState,
   type ProviderModule,
 } from '@adport/core';
 import { createGa4Module, createGscModule } from '@adport/provider-analytics';
@@ -128,6 +129,8 @@ export interface CreateServerOptions {
   uiResourceDomains?: readonly string[];
   /** Exact private-storage origins used by in-widget signed uploads. */
   uiConnectDomains?: readonly string[];
+  /** Read where a preview stands, within what this caller may see. Defaults to the runtime's policy engine. */
+  approvalState?: (pendingId: string) => Promise<ApprovalState | undefined>;
 }
 
 export interface ToolScopeDenial {
@@ -138,13 +141,34 @@ export interface ToolScopeDenial {
   onDenied?: () => void;
 }
 
-type UiServerOptions = Pick<CreateServerOptions, 'name' | 'version' | 'icons' | 'uiDomain' | 'uiResourceDomains' | 'uiConnectDomains'>;
+type UiServerOptions = Pick<CreateServerOptions, 'name' | 'version' | 'icons' | 'uiDomain' | 'uiResourceDomains' | 'uiConnectDomains' | 'approvalState'>;
 
-/** Static resources only. Business requests must use the normal registry server. */
-export function createMcpUiServer({ name = 'adport', version = packageJson.version, icons = DEFAULT_MCP_ICONS, uiDomain = ADPORT_UI_DOMAIN, uiResourceDomains = ADPORT_UI_RESOURCE_DOMAINS, uiConnectDomains = [] }: UiServerOptions = {}): McpServer {
+/** Card resources only. Business requests must use the normal registry server. */
+export function createMcpUiServer({ name = 'adport', version = packageJson.version, icons = DEFAULT_MCP_ICONS, uiDomain = ADPORT_UI_DOMAIN, uiResourceDomains = ADPORT_UI_RESOURCE_DOMAINS, uiConnectDomains = [], approvalState }: UiServerOptions = {}): McpServer {
   const server = new McpServer({ name, version, ...(icons ? { icons } : {}) });
   registerUiResources(server, uiDomain, uiResourceDomains, uiConnectDomains);
+  if (approvalState) registerApprovalState(server, approvalState);
   return server;
+}
+
+const APPROVAL_URI = /^adport:\/\/approvals\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+export const isApprovalStateUri = (uri: string): boolean => APPROVAL_URI.test(uri);
+
+/**
+ * A resource, not a tool: hosts read it for a card without asking the user, it
+ * stays out of the model's tool list, and it can never apply anything.
+ */
+function registerApprovalState(server: McpServer, read: (pendingId: string) => Promise<ApprovalState | undefined>): void {
+  server.registerResource(
+    'Adport approval state',
+    new ResourceTemplate('adport://approvals/{id}', { list: undefined }),
+    { description: 'Whether a change preview can still be applied.', mimeType: 'application/json' },
+    async uri => {
+      const id = APPROVAL_URI.exec(uri.href)?.[1], state = id && await read(id);
+      if (!state) throw new ResourceNotFoundError(uri.href);
+      return { contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify({ state }) }] };
+    },
+  );
 }
 
 function registerUiResources(server: McpServer, uiDomain: string | null, uiResourceDomains: readonly string[], uiConnectDomains: readonly string[]): void {
@@ -374,7 +398,7 @@ export function parseStdioCatalogOptions(
  * Thin adapter: every tool in the shared registry becomes an MCP tool.
  * No tool logic lives here. See the "one tool-definition layer" principle.
  */
-export function createMcpServer({ runtime, catalog = { profile: 'full', providers: null }, includeRawTools = false, instructions, name = 'adport', version = packageJson.version, icons = DEFAULT_MCP_ICONS, scopes, scopeDenials, notConnectedMessage, productionOnly = false, compactOutputSchemas = productionOnly, dynamicToolsets = false, uiDomain = ADPORT_UI_DOMAIN, uiResourceDomains = ADPORT_UI_RESOURCE_DOMAINS, uiConnectDomains = [] }: CreateServerOptions): McpServer {
+export function createMcpServer({ runtime, catalog = { profile: 'full', providers: null }, includeRawTools = false, instructions, name = 'adport', version = packageJson.version, icons = DEFAULT_MCP_ICONS, scopes, scopeDenials, notConnectedMessage, productionOnly = false, compactOutputSchemas = productionOnly, dynamicToolsets = false, uiDomain = ADPORT_UI_DOMAIN, uiResourceDomains = ADPORT_UI_RESOURCE_DOMAINS, uiConnectDomains = [], approvalState = id => runtime.ctx.engine.approvalState(id) }: CreateServerOptions): McpServer {
   if (productionOnly && dynamicToolsets) {
     throw new AdportError('POLICY_VIOLATION', 'Dynamic toolsets are only available on stateful local MCP sessions, not on the hosted production connector.');
   }
@@ -399,6 +423,7 @@ export function createMcpServer({ runtime, catalog = { profile: 'full', provider
     { instructions: serverInstructions, ...(dynamicToolsets ? { capabilities: { tools: { listChanged: true } } } : {}) },
   );
   registerUiResources(server, uiDomain, uiResourceDomains, uiConnectDomains);
+  registerApprovalState(server, approvalState);
   const widgetArguments = z.object({ arguments: z.record(z.string(), z.unknown()) }).optional();
   const dynamicEntries: DynamicToolEntry[] = [];
   for (const tool of runtime.registry.list()) {

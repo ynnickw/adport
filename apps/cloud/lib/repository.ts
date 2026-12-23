@@ -5,6 +5,7 @@ import { usesAdAccountSlot } from './connections/providers';
 import { randomBytes } from 'node:crypto';
 import type {
   Account,
+  ApprovalState,
   AuditEntry,
   AuditFinding,
   FindingStatus,
@@ -12,7 +13,7 @@ import type {
   PendingOperation,
   Policy,
 } from '@adport/core';
-import { AdportError, hashOperation, policySchema, requiresDashboardApproval } from '@adport/core';
+import { AdportError, hashOperation, policySchema, replacesPreview, requiresDashboardApproval } from '@adport/core';
 import { db } from '@/lib/db';
 import { decryptSecret, digestApiKey, digestState, encryptSecret } from '@/lib/crypto';
 import { openPendingOperation, sealPendingOperation } from './runtime/pending-operation';
@@ -494,6 +495,32 @@ export class PostgresPendingStore {
         and p.operation_hash = ${expectedHash}
     `;
     return row?.reason ?? undefined;
+  }
+
+  async state(id: string): Promise<ApprovalState | undefined> {
+    const [row] = await db()<Array<{ provider: string; operation: unknown; createdAt: Date; reason: ApprovalState }>>`
+      select provider, operation, created_at, case
+        when exists (
+          select 1 from public.audit_events a
+          where a.pending_id = p.id and a.organization_id = p.organization_id and a.event = 'applied'
+            and not coalesce(a.details ? 'change', false)
+        ) then 'applied'
+        when p.consumed_at < p.expires_at then 'used'
+        when p.expires_at <= clock_timestamp() then 'expired'
+        else 'open'
+      end as reason
+      from public.pending_operations p
+      where p.id = ${id} and p.organization_id = ${this.principal.organizationId}
+    `;
+    if (row?.reason !== 'open') return row?.reason;
+    const newer = await db()<Array<{ id: string; operation: unknown }>>`
+      select id, operation from public.pending_operations
+      where organization_id = ${this.principal.organizationId} and provider = ${row.provider}
+        and created_at > ${row.createdAt} and id <> ${id}
+      order by created_at desc limit 50
+    `;
+    const operation = openPendingOperation(this.principal.organizationId, id, row.operation);
+    return newer.some(item => replacesPreview(openPendingOperation(this.principal.organizationId, item.id, item.operation), operation)) ? 'replaced' : 'open';
   }
 
   async consume(id: string, expectedHash: string): Promise<boolean> {

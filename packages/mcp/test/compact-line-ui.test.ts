@@ -42,7 +42,7 @@ describe('compact results', () => {
     const call = ui.sent.find(value => (value as { method?: string }).method === 'tools/call') as { id: number };
     ui.message({ jsonrpc: '2.0', id: call.id, result: { structuredContent: applied() } });
     await new Promise(resolve => setTimeout(resolve));
-    expect(ui.app.innerHTML).toContain('Change result');
+    expect(ui.app.innerHTML).toContain('Change applied');
     expect(isLine(ui.app.innerHTML)).toBe(false);
   });
 
