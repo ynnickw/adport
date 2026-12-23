@@ -302,7 +302,7 @@ function compactReadOutput(schema: z.ZodObject<z.ZodRawShape>): z.ZodObject<z.Zo
   return compactOutputNode(schema, 0, 1) as z.ZodObject<z.ZodRawShape>;
 }
 
-const DYNAMIC_TOOLSET_NAMESPACES = ['core', 'audit', 'campaigns', 'analytics', ...TOOL_PROVIDERS] as const;
+const DYNAMIC_TOOLSET_NAMESPACES = ['core', 'audit', 'campaigns', 'audiences', 'analytics', ...TOOL_PROVIDERS] as const;
 type DynamicToolsetNamespace = (typeof DYNAMIC_TOOLSET_NAMESPACES)[number];
 
 const DYNAMIC_BOOT_TOOLS = new Set([

@@ -33,6 +33,8 @@ export function guardedWriteTool<S extends z.ZodObject<z.ZodRawShape>>(def: {
   catalog?: AnyToolDefinition['catalog'];
   /** Resolve project resources or an explicitly selected provider before entering the policy gate. */
   contextTarget?: (ctx: ToolContext, input: z.infer<S>) => { provider: AdProvider; accountId: string };
+  /** Replaces personal data with hashes before anything is previewed, stored or audited. Must leave its own result unchanged. */
+  protect?: (ctx: ToolContext, input: z.infer<S>) => Record<string, unknown>;
   /** Resolve the independent native changes covered by one preview and approval. */
   changeSet?: (ctx: ToolContext, input: z.infer<S>) => Promise<ChangeSet>;
   /** Rebuild the payload for a connection limited to some platforms, when provider is not a top-level field. */
@@ -68,11 +70,11 @@ export function guardedWriteTool<S extends z.ZodObject<z.ZodRawShape>>(def: {
     ...(def.additionalAccountInputs ? { additionalAccountInputs: def.additionalAccountInputs } : {}),
     annotations: { readOnly: false, destructive: def.destructive ?? !MEDIA_UPLOAD_TOOLS.has(def.name), ...(def.openWorld === undefined ? {} : { openWorld: def.openWorld }) },
     async handler(raw, ctx) {
-      const { account_id, pending_operation_id, ...payload } = raw as Record<string, unknown> & {
+      const target = def.contextTarget?.(ctx, raw as z.infer<S>);
+      const { account_id, pending_operation_id, ...payload } = (def.protect?.(ctx, raw as z.infer<S>) ?? raw) as Record<string, unknown> & {
         account_id: string;
         pending_operation_id?: string;
       };
-      const target = def.contextTarget?.(ctx, raw as z.infer<S>);
       let provider = target?.provider ?? ctx.providers.get(def.provider);
       const trackUpload = ctx.media?.trackUpload?.bind(ctx.media);
       if (trackUpload && MEDIA_UPLOAD_TOOLS.has(def.name) && typeof payload.media_id === 'string' && typeof payload.expected_sha256 === 'string') {

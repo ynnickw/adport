@@ -169,6 +169,26 @@ export class PinterestAudienceService {
     const context = { snapshot_hash: current.snapshot_hash, references, shared_accounts, scan_complete };
     return { ...current, ...context, context_hash: digest(context), notes: ['Usage covers visible account ad groups, owned derived audiences and both native advertiser/business sharing edges, bounded to5,000 items per inventory.', 'Pinterest has no documented atomic freeze or conditional-write version. Usage is re-read on apply; concurrent native changes remain possible.'] };
   }
+  private async saveRecords(account: string, resource: string | undefined, body: Row): Promise<string> {
+    let result: z.infer<typeof customerList>;
+    try { result = await this.client.mutate(`${this.base(account)}/customer_lists${resource ? `/${resource}` : ''}`, resource ? 'PATCH' : 'POST', body, customerList); }
+    catch (error) {
+      const details = error instanceof AdportError ? object(error.details) : {}, ids = Array.isArray(details.resource_ids) ? details.resource_ids.filter(v => id.safeParse(v).success) : resource ? [resource] : [];
+      throw new AdportError('PROVIDER_ERROR', 'pinterest: customer-list write was not confirmed; reconcile before retrying. Identifiers/native error text are withheld.', { ...(typeof details.http_status === 'number' ? { http_status: details.http_status } : {}), ...(typeof details.api_code === 'number' || typeof details.api_code === 'string' && /^[A-Z0-9_]{1,64}$/.test(details.api_code) ? { api_code: details.api_code } : {}), resource_ids: ids });
+    }
+    if (result.ad_account_id !== account || resource && result.id !== resource || !resource && (result.name !== body.name || result.is_nca !== body.is_nca)) throw new AdportError('PROVIDER_ERROR', 'pinterest: customer-list receipt ownership/name/matching mode mismatch; reconcile before retrying', { resource_ids: [result.id] });
+    return result.id;
+  }
+  createRecords(account: string, name: string, type: 'EMAIL' | 'MAID', hashes: string[]): Promise<string> {
+    return this.saveRecords(account, undefined, { name, list_type: type, is_nca: false, records: hashes.join(',') });
+  }
+  changeRecords(account: string, list: string, operation: 'ADD' | 'REMOVE', hashes: string[]): Promise<string> {
+    return this.saveRecords(account, list, { operation_type: operation, records: hashes.join(',') });
+  }
+  async createFromList(account: string, name: string, list: string): Promise<string> {
+    const body = { ad_account_id: account, name, audience_type: 'CUSTOMER_LIST', rule: { customer_list_id: list } };
+    return (await this.receipt(account, undefined, body, await this.client.mutate(`${this.base(account)}/audiences`, 'POST', body, audience)))[0]!;
+  }
   private planWrite(summary: string, changes: string[], execute: Plan['execute'], fieldChanges?: WritePreview['fieldChanges']): Plan {
     return { summary, changes, coercions: [], budgetDeltas: [], ...(fieldChanges ? { fieldChanges } : {}), notes: ['Local preview only; Pinterest has no server dry-run for these audience writes.', 'Native source eligibility, processing and minimum matching sizes remain authoritative. No ad attachment, budget, delivery, tracking installation or event submission is performed.'], execute };
   }
@@ -181,14 +201,7 @@ export class PinterestAudienceService {
       if ('customer_list_id' in input) { resource = input.customer_list_id; const current = await this.getCustomerList(account, resource); if (current.snapshot_hash !== input.expected_snapshot_hash) throw new AdportError('PENDING_MISMATCH', 'pinterest: customer-list batches or metadata changed; read it again'); }
       const recordsDigest = digest(input.records_sha256), body = create ? { name: createList.parse(input).name, list_type: createList.parse(input).list_type, is_nca: createList.parse(input).is_nca, records: input.records_sha256.join(',') } : { operation_type: updateRecords.parse(input).operation_type, records: input.records_sha256.join(',') };
       return this.planWrite(`${create ? 'Create' : 'Update'} Pinterest customer list`, [`${input.records_sha256.length} unique SHA-256 identifiers; batch digest ${recordsDigest}. Identifiers are not included in this preview.`, create ? `New ${createList.parse(input).list_type} list “${createList.parse(input).name}”; expanded matching is_nca=${createList.parse(input).is_nca}.` : `${updateRecords.parse(input).operation_type} membership records on ${resource}.`, 'Native processing is asynchronous. This does not confirm matched users; read customer-list status.'], async () => {
-        let result: z.infer<typeof customerList>;
-        try { result = await this.client.mutate(`${this.base(account)}/customer_lists${resource ? `/${resource}` : ''}`, create ? 'POST' : 'PATCH', body, customerList); }
-        catch (error) {
-          const details = error instanceof AdportError ? object(error.details) : {}, ids = Array.isArray(details.resource_ids) ? details.resource_ids.filter(v => id.safeParse(v).success) : resource ? [resource] : [];
-          throw new AdportError('PROVIDER_ERROR', 'pinterest: customer-list write was not confirmed; reconcile before retrying. Identifiers/native error text are withheld.', { ...(typeof details.http_status === 'number' ? { http_status: details.http_status } : {}), ...(typeof details.api_code === 'number' || typeof details.api_code === 'string' && /^[A-Z0-9_]{1,64}$/.test(details.api_code) ? { api_code: details.api_code } : {}), resource_ids: ids });
-        }
-        if (result.ad_account_id !== account || resource && result.id !== resource || create && (result.name !== createList.parse(input).name || result.is_nca !== createList.parse(input).is_nca)) throw new AdportError('PROVIDER_ERROR', 'pinterest: customer-list receipt ownership/name/matching mode mismatch; reconcile before retrying', { resource_ids: [result.id] });
-        return [result.id];
+        return [await this.saveRecords(account, resource, body)];
       });
     }
     if (op.tool === 'pinterest_create_audience') {
@@ -239,7 +252,7 @@ export function pinterestAudienceTools(provider: PinterestAdsProvider): AnyToolD
     write('pinterest_update_audience', 'Edit supplied owned-audience name/description after matching its snapshot. Null clears description; omitted copy, rules, source type and membership remain unchanged. Shared audiences are rejected.', updateAudience, 'update'),
     write('pinterest_replace_audience_rule', 'Replace a complete audience rule of the SAME type after matching configuration and complete usage context. Source ownership is reverified; shared rules are blocked. Existing linked ad groups can be affected.', replaceRule, 'update'),
     write('pinterest_remove_audience', 'Request native permanent audience REMOVE only after snapshot-bound complete usage/sharing scans find no references. Requires confirm_permanent_removal; does not delete a customer-list container. No atomic provider usage freeze.', removeAudience, 'remove'),
-    write('pinterest_create_customer_list', 'Upload up to10,000 unique pre-normalized SHA-256 EMAIL/IDFA/MAID identifiers into a named list. Requires data rights confirmation; is_nca defaults false. Preview shows only count/digest. Acceptance is not matching success; native lists have no container-delete endpoint.', createList, 'create'),
-    write('pinterest_update_customer_list_records', 'ADD/REMOVE up to10,000 SHA-256 records on an owned, snapshot-bound customer list. Confirms data rights, preserves list type and matching mode, and previews count/digest only. Native errors cannot expose identifiers. No automatic retry.', updateRecords, 'update'),
+    write('pinterest_create_customer_list', 'For a normal customer file, use customer_list_upload. Upload up to10,000 unique pre-normalized SHA-256 EMAIL/IDFA/MAID identifiers into a named list. Requires data rights confirmation; is_nca defaults false. Preview shows only count/digest. Acceptance is not matching success; native lists have no container-delete endpoint.', createList, 'create'),
+    write('pinterest_update_customer_list_records', 'For a normal customer file, use customer_list_upload. ADD/REMOVE up to10,000 SHA-256 records on an owned, snapshot-bound customer list. Confirms data rights, preserves list type and matching mode, and previews count/digest only. Native errors cannot expose identifiers. No automatic retry.', updateRecords, 'update'),
   ];
 }

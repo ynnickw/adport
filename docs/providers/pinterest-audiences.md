@@ -20,13 +20,24 @@ Do not attach it to an ad group.
 
 ## Upload a customer list
 
+Use a normal CSV with emails or advertising IDs. Adport hashes the data, creates the list and builds the audience from it with one approval. See [Customer lists](../customer-lists.md) for the steps.
+
+```prompt
+Upload the CSV "customers" from my media library to a new Pinterest audience "Customers 2026".
+Show me the preview first.
+```
+
+Pinterest needs at least 100 matched accounts before it shows ads to a list. It takes no phone numbers.
+
+### Send records you hashed yourself
+
 1. **Prepare the records.** Normalize emails or mobile advertising IDs, then hash them with SHA-256. Adport accepts the types `EMAIL`, `IDFA` and `MAID`.
 2. **Create the list** with `pinterest_create_customer_list`. You must confirm that you have the rights to use the data.
 3. **Add or remove people** with `pinterest_update_customer_list_records` (`ADD` or `REMOVE`).
 4. **Check matching** with `pinterest_get_customer_list`. Pinterest processes lists later, and an accepted upload does not prove a match.
 5. **Create the audience** from the list.
 
-Each call takes up to 10,000 different records. Pinterest needs at least 100 matched accounts before it shows ads to a list.
+Each call takes up to 10,000 different records.
 
 ## Read and change audiences
 

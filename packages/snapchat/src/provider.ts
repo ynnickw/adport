@@ -1,11 +1,12 @@
 import {
   renamePreview,
-  AdportError, earlierEnds, resolveDateRange, scheduleChanges, type Account, type AdProvider, type MetricName,
+  AdportError, earlierEnds, resolveDateRange, scheduleChanges, type Account, type AdProvider, type CustomerListTarget, type MetricName,
   type NormalizedQuery, type Report, type ReportRow, type StandardActions,
   type WriteGuard, type WriteOperation, type WritePreview, type WriteResult, type MediaResolver,
 } from '@adport/core';
 import { SnapchatAdsClient } from './client.js';
 import { SnapchatCreativeService, type SnapchatPlan } from './creatives.js';
+import { snapchatCustomerLists } from './customer-lists.js';
 import { SnapchatManagementService } from './management.js';
 import {
   accountSchema, adSquadSchema, campaignSchema, createCampaignSchema, organizationSchema,
@@ -20,7 +21,8 @@ export class SnapchatAdsProvider implements AdProvider {
   readonly id = 'snapchat';
   readonly creatives: SnapchatCreativeService;
   readonly management: SnapchatManagementService;
-  constructor(private readonly client: SnapchatAdsClient, media?: MediaResolver) { this.creatives = new SnapchatCreativeService(client, media); this.management = new SnapchatManagementService(client, this.creatives); }
+  readonly customerLists: (accountId: string) => CustomerListTarget;
+  constructor(private readonly client: SnapchatAdsClient, media?: MediaResolver) { this.creatives = new SnapchatCreativeService(client, media); this.management = new SnapchatManagementService(client, this.creatives); this.customerLists = snapchatCustomerLists(this.management); }
   capabilities() { return { serverDryRun: false }; }
   standardActions(): StandardActions {
     return { pauseCampaign: (accountId, campaignId) => ({
