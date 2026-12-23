@@ -1,3 +1,5 @@
+import type { PlanId } from './billing/plan-ids';
+
 export interface TenantPrincipal {
   organizationId: string;
   userId?: string;
@@ -14,7 +16,7 @@ export interface TenantPrincipal {
   /** Scopes granted to the credential before dynamic plan and role checks. */
   grantedScopes?: string[];
   entitlement?: {
-    planId: 'reader' | 'operator' | 'premium' | 'agency' | 'enterprise';
+    planId: PlanId;
     planName: string;
     writeAccess: boolean;
   };

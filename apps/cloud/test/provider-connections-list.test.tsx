@@ -176,12 +176,12 @@ describe('compact provider connection list', () => {
   });
   it('offers conversion permission separately and retains it on later Google reconnection', () => {
     const basic = renderManaged('Google Ads');
-    expect(basic).toContain('Authorize Google conversion imports with additional Data Manager permission');
+    expect(basic).toContain('Authorize Google conversion imports and customer lists with additional Data Manager permission');
     expect(basic).toContain('/api/oauth/google/start?organization_id=org&amp;data_manager=1');
     const enabled = renderManaged('Google Ads', { connections: [{ ...connection, dataManagerEnabled: true }] });
-    expect(enabled).not.toContain('Enable conversion imports');
+    expect(enabled).not.toContain('Enable conversions and customer lists');
     expect(enabled).toContain('/api/oauth/google/start?organization_id=org&amp;data_manager=1');
-    expect(render({ canManage: false })).not.toContain('Enable conversion imports');
+    expect(render({ canManage: false })).not.toContain('Enable conversions and customer lists');
   });
   it('offers Reddit conversion events separately and keeps the permission on later reconnection', () => {
     const reddit = { ...connection, provider: 'reddit' };

@@ -11,11 +11,11 @@ it('switches prices and the matching plan action in place, preserving the upgrad
   const replace = vi.spyOn(window.history, 'replaceState');
   const monthly = vi.fn().mockResolvedValue({}), annual = vi.fn().mockResolvedValue({});
   const links = {
-    monthly: '/dashboard/billing?billing=monthly&projectId=project&intent=members&plan=operator',
-    annual: '/dashboard/billing?billing=annual&projectId=project&intent=members&plan=operator',
+    monthly: '/dashboard/billing?billing=monthly&projectId=project&intent=members&plan=pro',
+    annual: '/dashboard/billing?billing=annual&projectId=project&intent=members&plan=pro',
   };
-  const { container } = render(<DashboardPricing currentPlanId="premium" initialInterval="monthly" billingLinks={links} canManageBilling
-    actions={{ monthly: { operator: <BillingForm action={monthly} label="Choose Pro" pendingLabel="Opening…" className="pricing-action" /> }, annual: { operator: <BillingForm action={annual} label="Choose Pro" pendingLabel="Opening…" className="pricing-action" /> } }}
+  const { container } = render(<DashboardPricing currentPlanId="growth" initialInterval="monthly" billingLinks={links} canManageBilling
+    actions={{ monthly: { pro: <BillingForm action={monthly} label="Choose Pro" pendingLabel="Opening…" className="pricing-action" /> }, annual: { pro: <BillingForm action={annual} label="Choose Pro" pendingLabel="Opening…" className="pricing-action" /> } }}
     notes={{ monthly: {}, annual: {} }} freeAction={<button>Switch to Free</button>} />);
   const pro = within(screen.getByRole('article', { name: 'Pro plan' }));
   expect(pro.queryByText('SAML single sign-on')).toBeNull();

@@ -56,8 +56,9 @@ Preview pausing the Microsoft campaign I name. Do not apply it.
 | [Keywords](microsoft.md#plan-keywords) | Ideas, search volume, weekly estimates | Keywords, bids, negative keywords |
 | [Shared budgets](microsoft.md#shared-daily-budgets) and [experiments](microsoft.md#experiments) | Members, amounts, status | Create, change, attach, end |
 | [Targeting](microsoft-general-targeting.md) | Location, schedule, device, age, gender | The same |
-| [Audiences](microsoft-audiences.md) | Audiences and where they are used | Remarketing lists, audience targeting |
+| [Audiences](microsoft-audiences.md) | Audiences and where they are used | Customer lists, remarketing lists, audience targeting |
 | [Conversion goals](microsoft-conversions.md) and [offline conversions](microsoft-offline-conversions.md) | Goals, tags, upload results | Goals, tags, imports and corrections |
+| [Change history](microsoft-change-history.md) | Who changed what, when and with which tool | |
 
 ## Reports
 

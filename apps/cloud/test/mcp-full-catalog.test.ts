@@ -129,9 +129,9 @@ it('counts the advertised Standard catalog and keeps the native campaign tools i
   expect(names).toEqual(expect.arrayContaining([
     'campaigns_list', 'campaign_set_status', 'campaign_set_budget', 'campaign_rename', 'campaigns_bulk_update',
     'ad_groups_list', 'ad_group_set_status', 'ad_group_set_budget', 'ad_group_rename', 'ads_list', 'ad_set_status',
-    'google_gaql', 'linkedin_set_campaign_status', 'customer_list_upload',
+    'google_gaql', 'linkedin_set_campaign_status', 'customer_list_upload', 'google_audiences', 'google_set_audience',
   ]));
-  expect(standardResult.tools.find(tool => tool.name === 'customer_list_upload')?.inputSchema.properties?.provider).toEqual({ type: 'string', enum: ['meta'] });
+  expect(standardResult.tools.find(tool => tool.name === 'customer_list_upload')?.inputSchema.properties?.provider).toEqual({ type: 'string', enum: ['google', 'meta'] });
   expect(names).not.toContain('meta_list_campaigns');
   expect(names).not.toContain('meta_set_campaign_status');
   expect(names).not.toContain('meta_list_ad_sets');
@@ -180,7 +180,6 @@ it('counts the advertised Standard catalog and keeps the native campaign tools i
 });
 
 it('keeps the full hosted tools/list response within its wire budget on both transports', async () => {
-  vi.stubEnv('GA4_OAUTH_ENABLED', 'true');
   resetEnvForTests();
   const providerFetch = vi.fn(() => { throw new Error('Catalog discovery must not call providers'); });
   vi.stubGlobal('fetch', providerFetch);
@@ -246,8 +245,6 @@ it('keeps the full hosted tools/list response within its wire budget on both tra
 }, 60_000);
 
 it('keeps the expanded publisher catalog below the metadata limit with GTM and Search Console available', async () => {
-  vi.stubEnv('GA4_OAUTH_ENABLED', 'false');
-  vi.stubEnv('ANALYTICS_TEST_ORGANIZATION_IDS', '');
   resetEnvForTests();
   try {
     const { tools, resourcesByUri } = await listCatalog({ profile: 'full', providers: null }, true, true);

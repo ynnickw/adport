@@ -4,7 +4,7 @@ import { createPolicySettingsDraft, policySettingsInput } from '@/lib/dashboard/
 
 const mocks = vi.hoisted(() => ({ session: vi.fn(), query: vi.fn(), json: vi.fn(), capture: vi.fn() }));
 vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.session }));
-vi.mock('@/lib/billing/plans', () => ({ getOrganizationEntitlement: async () => ({ plan: { name: 'Growth', maxRetentionDays: 90 } }), recommendedUpgradePlan: () => 'premium' }));
+vi.mock('@/lib/billing/plans', () => ({ getOrganizationEntitlement: async () => ({ plan: { name: 'Growth', maxRetentionDays: 90 } }), recommendedUpgradePlan: () => 'growth' }));
 vi.mock('@/lib/product-analytics/product-analytics', () => ({ captureProductEvent: mocks.capture }));
 vi.mock('@/lib/db', () => ({ db: () => Object.assign(mocks.query, { json: mocks.json, begin: async (run: (sql: unknown) => Promise<void>) => run(mocks.query) }) }));
 import { PATCH } from '@/app/api/settings/route';
@@ -42,7 +42,7 @@ describe('policy settings save boundary', () => {
     const response = await PATCH(request({ organizationId, policy: DEFAULT_POLICY, dataRetentionDays: 180 }));
     expect(response.status).toBe(402);
     expect(await response.json()).toMatchObject({ code: 'PLAN_LIMIT', planLimit: { kind: 'retention' } });
-    expect(mocks.capture).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ organizationId, userId: 'owner' }), { event: 'plan_limit_reached', limit_kind: 'retention', recommended_plan: 'premium', surface: 'dashboard' });
+    expect(mocks.capture).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ organizationId, userId: 'owner' }), { event: 'plan_limit_reached', limit_kind: 'retention', recommended_plan: 'growth', surface: 'dashboard' });
     expect(mocks.json).not.toHaveBeenCalled();
   });
 

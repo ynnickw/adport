@@ -37,7 +37,7 @@ suite('self-managed organization operator provisioning', () => {
     };
     expect(run('hosted', ['--apply']).status).not.toBe(0);
     expect(run('self-managed').status).toBe(0);
-    expect((await getOrganizationEntitlement(project)).plan.id).toBe('reader');
+    expect((await getOrganizationEntitlement(project)).plan.id).toBe('free');
     expect(run('self-managed', ['--apply']).status).toBe(0);
     expect((await getOrganizationEntitlement(project)).plan.id).toBe('enterprise');
     const viewer = await applyPlanToPrincipal({ organizationId: project, userId: user, role: 'viewer', scopes: ['tools:read', 'tools:write'] });

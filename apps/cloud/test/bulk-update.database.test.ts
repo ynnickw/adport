@@ -44,7 +44,7 @@ describeDatabase('bulk campaign changes in a hosted project', () => {
     if (created.error || !created.data.user) throw created.error ?? new Error('Local fixture user failed');
     user = created.data.user.id;
     const company = (await resolveMembership(user)).organizationId;
-    await db()`update public.organization_subscriptions set plan = 'premium', status = 'active' where organization_id = ${company}`;
+    await db()`update public.organization_subscriptions set plan = 'growth', status = 'active' where organization_id = ${company}`;
     project = await createProject(user, company, 'Bulk project');
     session.mockImplementation(async () => principal());
     for (const [provider, accounts] of [['google', [['1111111111', true], ['9999999999', false]]], ['meta', [['act_222', true]]]] as const) {

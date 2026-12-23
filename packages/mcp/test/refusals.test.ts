@@ -303,3 +303,18 @@ describe('Microsoft batches', () => {
     expect(await send(body, { NestedPartialErrors: [{ Index: 0, BatchErrors: [error(1)] }] })).toEqual({ state: 'used' });
   });
 });
+
+// These requests go to the Data Manager API, not to the Google Ads API.
+describe('Google customer lists', () => {
+  const refusal = json({ error: { code: 403, status: 'PERMISSION_DENIED', message: 'private value', details: [{ reason: 'SERVICE_DISABLED' }] } }, 403), accepted = json({ requestId: 'r' });
+  const send = (validateOnly: boolean, ...answers: Answer[]) => {
+    const client = google((async (input: string | URL | Request) => isTokenRequest(input)
+      ? Response.json({ access_token: 'token', expires_in: 3600, scope: 'https://www.googleapis.com/auth/datamanager' }) : answers.shift()!()) as typeof fetch);
+    return apply('google', async () => { while (answers.length) await client.audienceMembers('1234567890', '5', 'ingest', { audienceMembers: [] }, validateOnly); });
+  };
+  it('are refused only if Google refused every request that adds people', async () => {
+    expect(await send(false, refusal)).toEqual({ state: 'used', outcome: 'REFUSED', reason: 'Service disabled' });
+    expect(await send(false, accepted, refusal)).toEqual({ state: 'used' });
+    expect(await send(true, refusal)).toEqual({ state: 'used' });
+  });
+});

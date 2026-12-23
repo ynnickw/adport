@@ -12,7 +12,7 @@ vi.mock('@/lib/auth/principal', () => ({
 vi.mock('@/lib/runtime/runtime', () => ({ createTenantRuntime: async () => ({ registry: { get: mocks.get, call: mocks.call }, ctx: {} }) }));
 import { POST } from '@/app/api/v1/tools/[tool]/route';
 
-const principal: TenantPrincipal = { organizationId: 'project', userId: 'user', role: 'owner', scopes: ['tools:read'], grantedScopes: ['tools:read', 'tools:write'], entitlement: { planId: 'reader', planName: 'Free', writeAccess: true } };
+const principal: TenantPrincipal = { organizationId: 'project', userId: 'user', role: 'owner', scopes: ['tools:read'], grantedScopes: ['tools:read', 'tools:write'], entitlement: { planId: 'free', planName: 'Free', writeAccess: true } };
 const invoke = () => POST(new Request('https://app.adport.test/api/v1/tools/campaign_pause', { method: 'POST', body: '{}' }), { params: Promise.resolve({ tool: 'campaign_pause' }) });
 beforeEach(() => {
   vi.clearAllMocks();
@@ -31,7 +31,7 @@ describe('REST write entitlement denial', () => {
     expect(mocks.call).toHaveBeenCalledOnce();
   });
   it.each(['viewer', 'read-only credential', 'paid member without a seat'])('keeps %s as a permission denial without an upsell', async reason => {
-    mocks.principal.mockResolvedValue({ ...principal, ...(reason === 'viewer' ? { role: 'viewer' } : reason === 'read-only credential' ? { grantedScopes: ['tools:read'] } : { entitlement: { planId: 'operator', planName: 'Pro', writeAccess: true } }) });
+    mocks.principal.mockResolvedValue({ ...principal, ...(reason === 'viewer' ? { role: 'viewer' } : reason === 'read-only credential' ? { grantedScopes: ['tools:read'] } : { entitlement: { planId: 'pro', planName: 'Pro', writeAccess: true } }) });
     const response = await invoke();
     expect(response.status).toBe(403);
     expect(await response.json()).not.toHaveProperty('planLimit');
@@ -42,7 +42,7 @@ describe('REST write entitlement denial', () => {
     expect((await invoke()).status).toBe(200);
     expect(mocks.call).toHaveBeenCalledOnce();
     mocks.get.mockReturnValue({ annotations: { readOnly: false } });
-    mocks.principal.mockResolvedValue({ ...principal, scopes: ['tools:read', 'tools:write'], entitlement: { planId: 'operator', planName: 'Pro', writeAccess: true } });
+    mocks.principal.mockResolvedValue({ ...principal, scopes: ['tools:read', 'tools:write'], entitlement: { planId: 'pro', planName: 'Pro', writeAccess: true } });
     expect((await invoke()).status).toBe(200);
     expect(mocks.call).toHaveBeenCalledTimes(2);
   });

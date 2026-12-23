@@ -46,7 +46,7 @@ describe('hosted provider OAuth broker', () => {
     expect(oauthAvailability()).toEqual({ gravity: true, matomo: true, posthog: false, gtm: false, ga4: false, gsc: false, google: false, meta: false, tiktok: false, microsoft: false, reddit: false, apple: false, snapchat: false, spotify: false, pinterest: false, linkedin: false, x: false, ebay: false });
     Object.assign(process.env, APP_ENV);
     resetEnvForTests();
-    expect(oauthAvailability()).toEqual({ gravity: true, matomo: true, posthog: true, ga4: false, gsc: true, gtm: true, google: true, meta: true, tiktok: true, microsoft: true, reddit: true, apple: true, snapchat: false, spotify: false, pinterest: false, linkedin: false, x: false, ebay: false });
+    expect(oauthAvailability()).toEqual({ gravity: true, matomo: true, posthog: true, ga4: true, gsc: true, gtm: true, google: true, meta: true, tiktok: true, microsoft: true, reddit: true, apple: true, snapchat: false, spotify: false, pinterest: false, linkedin: false, x: false, ebay: false });
   });
 
   it('routes every provider callback through the hosted broker path', () => {

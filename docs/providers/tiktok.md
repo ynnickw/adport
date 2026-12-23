@@ -35,7 +35,7 @@ The general tools `tiktok_api_create`, `tiktok_api_update` and `tiktok_api_delet
 | `tiktok_create_pixel` | Creates a Pixel with a name, category and partner |
 | `tiktok_update_pixel` | Changes the name or the email and phone matching |
 
-Creating or changing a Pixel does not install code on your website, send events or change ad delivery. TikTok's API has no way to delete a Pixel.
+Creating or changing a Pixel does not install code on your website, send events or change ad delivery. TikTok's API has no way to delete a Pixel. To send sales or leads to TikTok, see [Conversions from your server](tiktok-events.md).
 
 ### Change a Pixel
 

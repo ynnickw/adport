@@ -6,7 +6,7 @@ export interface BillingOptions {
   managedAnnual?: boolean;
   hasSubscription: boolean;
   portalAvailable: boolean;
-  available: Record<'operator' | 'premium' | 'agency', Record<BillingInterval, boolean>>;
+  available: Record<'pro' | 'growth' | 'business', Record<BillingInterval, boolean>>;
 }
 
 export function upgradeBillingOptions(entitlement: OrganizationEntitlement): BillingOptions {
@@ -16,9 +16,9 @@ export function upgradeBillingOptions(entitlement: OrganizationEntitlement): Bil
     hasSubscription,
     portalAvailable: !entitlement.managedAnnual && hasSubscription && Boolean(entitlement.providerCustomerId) && billingConfigured(),
     available: {
-      operator: { monthly: billingPlanConfigured('operator', 'monthly'), annual: billingPlanConfigured('operator', 'annual') },
-      premium: { monthly: billingPlanConfigured('premium', 'monthly'), annual: billingPlanConfigured('premium', 'annual') },
-      agency: { monthly: billingPlanConfigured('agency', 'monthly'), annual: billingPlanConfigured('agency', 'annual') },
+      pro: { monthly: billingPlanConfigured('pro', 'monthly'), annual: billingPlanConfigured('pro', 'annual') },
+      growth: { monthly: billingPlanConfigured('growth', 'monthly'), annual: billingPlanConfigured('growth', 'annual') },
+      business: { monthly: billingPlanConfigured('business', 'monthly'), annual: billingPlanConfigured('business', 'annual') },
     },
   };
 }

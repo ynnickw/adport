@@ -1,6 +1,6 @@
 # Microsoft Ads audiences
 
-Build remarketing lists from your website visitors, and choose which audiences a campaign or ad group reaches or excludes.
+Upload your customers, build remarketing lists from your website visitors, and choose which audiences a campaign or ad group reaches or excludes.
 
 ## See your audiences
 
@@ -8,10 +8,23 @@ Build remarketing lists from your website visitors, and choose which audiences a
 | --- | --- |
 | `microsoft_audiences` | The audiences your account can use |
 | `microsoft_get_audience` | One audience with its settings and a `snapshot_hash` |
-| `microsoft_audience_usage` | Where a remarketing list, and similar lists made from it, are used |
+| `microsoft_audience_usage` | Where a remarketing or customer list, and similar lists made from it, are used |
 | `microsoft_audience_targets` | The audiences of one type on a campaign or ad group |
 
 If Microsoft gives no size for a list, Adport shows it as unavailable. Microsoft does not return its automatic lists: All Visitors, All Converters and Smart Remarketing Lists.
+
+## Upload a customer list
+
+1. **Ask for the upload.** [Customer lists](../customer-lists.md) explains the file and the preview.
+2. **Answer one question.** Your assistant asks it each time you add or replace people: do you accept Microsoft's [Customer Match terms](https://go.microsoft.com/fwlink/?linkid=2106709) for this ad account?
+3. **Approve the preview.** It shows your answer. Microsoft then needs up to 48 hours.
+
+> [!IMPORTANT]
+> Adport passes your answer on to Microsoft. Read the terms before you say yes.
+
+- **Only emails are matched.** Microsoft takes no phone numbers or other data yet.
+- **People stay** in a list that Adport creates until you remove them. The preview tells you if an existing list only keeps them for some days.
+- **Ads need 300 matched people** before Microsoft uses the list.
 
 ## Create a remarketing list
 
@@ -33,7 +46,7 @@ A new list is not attached to any campaign. Creating it does not install a tag, 
 ## Edit or delete a list
 
 - **Edit:** `microsoft_update_remarketing_list` needs the current `expected_snapshot_hash`. Fields you leave out stay as they are. A new `rule` replaces all conditions of the old one.
-- **Delete:** `microsoft_delete_remarketing_list` only works when the list is not used anywhere.
+- **Delete:** `microsoft_delete_remarketing_list` only works when the list is not used anywhere. For a customer list, it needs `audience_type: CustomerList`.
 
 > [!WARNING]
 > Deleting a list also deletes the similar lists made from it. The preview shows them. Editing a list changes every campaign that uses it.
@@ -103,7 +116,6 @@ Microsoft replaces the whole `TargetSetting.Details` list when the mode changes.
 
 ### Not covered
 
-- Uploading customer lists.
 - Changing shared or customer-level audiences.
 - Audience signals for asset groups, and more audience formats.
 

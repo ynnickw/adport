@@ -32,7 +32,7 @@ export async function connectGoogle({ openBrowser, dataManager = false, io }: Co
   try {
     printLocalConnectionIntro(io, 'Google Ads');
     if (dataManager) {
-      io.out('Data Manager is explicitly requested: OAuth will also request the datamanager scope for conversion ingestion.');
+      io.out('Data Manager is explicitly requested: OAuth will also request the datamanager scope for conversion imports and customer lists.');
       io.out('Enable Data Manager API in the same Google Cloud project first. Existing grants are unchanged until you approve consent.');
     }
     io.out('Google may show "Google has not verified this app" for a private/unverified');
