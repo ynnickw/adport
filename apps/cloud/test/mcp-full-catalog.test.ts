@@ -74,7 +74,8 @@ async function listCatalog(selection: ToolSelection, modern: boolean, inspectRes
     expect(capabilities.inputSchema.properties?.provider).toMatchObject({ enum: [...CLOUD_PROVIDERS] });
     const resources = inspectResources ? (await client.listResources()).resources : [];
     const resourcesByUri = new Map(resources.map(resource => [resource.uri, resource]));
-    return { tools: result.tools, wireBytes: responseSizes[0]!, instructions: client.getInstructions(), resourcesByUri, serverVersion: client.getServerVersion()?.version };
+    const pages = await Promise.all(resources.map(async ({ uri }) => (await client.readResource({ uri })).contents[0]!));
+    return { tools: result.tools, wireBytes: responseSizes[0]!, instructions: client.getInstructions(), resourcesByUri, pages, serverVersion: client.getServerVersion()?.version };
   } finally { await client.close(); }
 }
 
@@ -89,6 +90,25 @@ it('keeps the plain Claude Directory URL scoped to standard Google and Meta tool
     '/mcp/claude?profile=full&providers=apple,meta,google');
   const expected = await listCatalog({ profile: 'reporting', providers: ['meta'] }, false);
   expect(restricted.tools).toEqual(expected.tools);
+});
+
+// Anthropic's directory review reads every listed page. It allows 2 MB for all
+// pages together and refuses scrambled code, payment code and card fields.
+it.each([true, false])('lists only the card pages its tools open on the Claude Directory URL (other callback: %s)', async otherCallback => {
+  const { tools, resourcesByUri, pages } = await listCatalog({ profile: 'full', providers: null }, otherCallback, true, '/mcp/claude');
+  const opened = new Set(tools.flatMap(tool => (tool._meta?.ui as { resourceUri?: string } | undefined)?.resourceUri ?? []));
+  expect([...resourcesByUri.keys()].sort()).toEqual([...opened].sort());
+  expect(pages).toHaveLength(2);
+  let total = 0;
+  for (const page of pages) {
+    if (!('text' in page)) throw new Error('Every card page must contain readable HTML.');
+    expect(page._meta?.ui).not.toHaveProperty('domain');
+    // Two bytes per character is the largest way a reviewer could count it.
+    total += page.text.length * 2;
+    expect(Math.max(...page.text.split('\n').map(line => line.length))).toBeLessThan(5_000);
+    expect(page.text).not.toMatch(/\beval\(|new Function|\batob\(|fromCharCode|card[ _-]?number|\bcvc\b|\bcvv\b|autocomplete="cc-|stripe|paypal|checkout/i);
+  }
+  expect(total).toBeLessThan(1_500_000);
 });
 
 it('returns only platforms supported by the hosted runtime in capability discovery', async () => {

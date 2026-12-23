@@ -1,5 +1,8 @@
 /** Presentation routing only, never an authorization or trust decision. */
-export function mcpUiDomain(redirectUris: readonly string[]): null | undefined {
+export function mcpUiDomain(redirectUris: readonly string[], pathname?: string): null | undefined {
+  // Everything that reads the directory address renders in Claude, including
+  // Claude Code and the directory review, whatever callback they registered.
+  if (pathname === '/mcp/claude') return null;
   const isClaude = redirectUris.some(value => {
     try {
       const url = new URL(value);

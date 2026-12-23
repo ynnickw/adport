@@ -41,7 +41,7 @@ async function handle(request: Request): Promise<Response> {
     discoveryMethod = requestShape.discoveryMethod;
     const uiOptions = {
       name: 'adport-cloud',
-      uiDomain: mcpUiDomain(oauthClient?.redirectUris ?? []),
+      uiDomain: mcpUiDomain(oauthClient?.redirectUris ?? [], new URL(request.url).pathname),
       uiResourceDomains: [...ADPORT_UI_RESOURCE_DOMAINS, new URL(env().NEXT_PUBLIC_SUPABASE_URL).origin],
       uiConnectDomains: [new URL(env().NEXT_PUBLIC_SUPABASE_URL).origin],
       approvalState: (id: string) => readApprovalState(principal, id),

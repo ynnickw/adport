@@ -399,7 +399,7 @@ ${TREND_UI_STYLES}
       return row.entity?.campaignId ? name+' · Campaign '+row.entity.campaignId : name;
     };
     const initials = (id) => ({snapchat:'S',spotify:'S',pinterest:'P',linkedin:'in',x:'X',openai:'AI',gravity:'G',ebay:'eB'}[id] || String(id || '?').slice(0,2).toUpperCase());
-    const providerSvg = ${JSON.stringify(PROVIDER_LOGOS)};
+    const providerSvg = ${JSON.stringify(PROVIDER_LOGOS, null, 1)};
     const logo = (id) => '<span class="logo '+esc(id)+'" aria-hidden="true">'+(providerSvg[id] || esc(initials(id)))+'</span>';
     let syntheticResult = false;
     function chrome(body, context, title, status=false) {
