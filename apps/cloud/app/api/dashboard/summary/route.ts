@@ -29,7 +29,7 @@ async function summary(request: Request) {
       summary: reportResult.data.summary,
       truncated: reportResult.data.truncated,
       warnings: reportResult.warnings,
-      date_range: dateRange,
+      date_range: dateRange, resolved_range: validateOverviewRange(dateRange),
     });
   } catch (error) {
     if (error instanceof Error && error.message === 'Authentication required.') return apiError(error, 401);

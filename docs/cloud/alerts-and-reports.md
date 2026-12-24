@@ -50,7 +50,7 @@ Select **New report** and choose all enabled ad accounts or a single account. Th
 | Weekly | Last 7 complete days | The 7 days before |
 | Monthly | Last calendar month | The month before |
 
-Reports use the same comparison as the [weekly briefing](weekly-review.md): spend, conversions, CPA and clicks per account, plus campaigns with spend and no tracked conversions. Accounts and currencies are never added together. Values a platform does not report are shown as N/A.
+Reports compare spend, conversions, cost per conversion and clicks for each account. Weekly emails start with totals for each known currency and [notable campaign changes](weekly-review.md). Incomplete reports identify the missing accounts. Adport keeps different currencies separate and shows N/A for unavailable metrics.
 
 If a platform is temporarily unavailable, Adport tries again for up to two hours. Then it sends the report marked **incomplete** and names the missing accounts. An account that needs a new sign-in is reported as missing right away. Choose a day from 1 to 28 for monthly reports.
 

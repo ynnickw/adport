@@ -152,7 +152,8 @@ export function ApprovalTicket({ operation, projectId, canApprove, needsAdmin = 
   );
 }
 
-export function ApprovalQueue({ pending, projectId, policy, canApprove, role }: {
+export function ApprovalQueue({ selected, pending, projectId, policy, canApprove, role }: {
+  selected?: string;
   pending: PendingOperationRow[];
   projectId: string;
   policy: Policy;
@@ -160,30 +161,47 @@ export function ApprovalQueue({ pending, projectId, policy, canApprove, role }: 
   role?: TenantPrincipal['role'];
 }) {
   const ordered = pending.filter(operation => operation.expiresAt.getTime() > Date.now()).sort((a, b) => a.expiresAt.getTime() - b.expiresAt.getTime());
+  const index = selected ? ordered.findIndex(row => row.id === selected) : 0;
+  const target = (position: number) => '/dashboard/approvals?review=' + encodeURIComponent(ordered[position]!.id);
   // Project rules are always approved here, other changes only when the policy asks for it.
   const dashboardRequired = approvesInDashboard(policy), adminsOnly = policy.dashboard_approvers === 'admins';
   const here = ordered.filter(operation => operation.dashboardApproval).length;
+  const operation = ordered[index];
+  const standard = dashboardRequired && operation?.dashboardApproval === 'ready' && canApprove
+    && mayApprove(policy, operation.operation.tool, role) && pending.length < 50;
   return (
     <main className="page">
-      <DashboardPageHeader title="Approvals" action={<Link href="/dashboard/audit" className="button secondary">View history</Link>} />
+      <DashboardPageHeader title="Approvals" description={standard ? 'Review and hold to apply each change.' : undefined} />
       {ordered.length === 0 ? (
         <section className="card">
           <Empty title="Nothing waiting for approval" copy="Changes your assistant previews will appear here." href="/dashboard/policies" action="View safeguards" />
         </section>
       ) : (
         <section aria-label={`${ordered.length} pending operations`}>
-          <div className="approval-intro"><div>
+          {!standard && <div className="approval-intro"><div>
             <strong>{dashboardRequired || here === ordered.length ? 'Dashboard approval required' : here ? 'Approve here or in your assistant' : 'Approve in your assistant'}</strong>
             <p>{dashboardRequired || here === ordered.length ? canApprove && mayApprove(policy, '', role) ? 'Review each proposed change before applying it.'
               : adminsOnly ? 'A project owner or admin can approve these changes.' : 'A project member with write access can approve these changes.'
               : here ? 'Project rules are approved here. For the other changes, return to the conversation that created the preview.'
                 : 'Return to the conversation that created the preview to approve or decline.'}</p>
           </div>
-            <span className="card-note">{pending.length === 50 ? `${ordered.length} shown · latest 50 loaded` : `${ordered.length} awaiting review`}</span></div>
-          <div className="ticket-grid">
-            {ordered.map(operation => <ApprovalTicket key={operation.id} operation={operation} projectId={projectId} canApprove={canApprove && mayApprove(policy, operation.operation.tool, role)}
-              needsAdmin={!mayApprove(policy, operation.operation.tool, role) && !adminsOnly} />)}
-          </div>
+            <span className="card-note">{pending.length === 50 ? `${ordered.length} shown · latest 50 loaded` : `${ordered.length} awaiting review`}</span></div>}
+          {!operation ? <Empty title="This preview is no longer pending" href="/dashboard/approvals" action="Review next change" /> : <>
+          {ordered.length > 1 && <nav className="review-pager" aria-label="Review changes">
+            {index > 0 && <Link prefetch={false} href={target(index - 1)}>← Previous</Link>}
+            <span className="review-position">{index + 1} of {ordered.length}</span>
+            <details className="mobile-queue" key={operation.id}>
+              <summary>Review queue · {index + 1} of {ordered.length}</summary>
+              <div>{ordered.map((item, i) => <Link key={item.id} prefetch={false} href={target(i)} aria-current={index === i ? 'true' : undefined}>
+                {item.preview?.summary ?? item.operation.tool}
+              </Link>)}</div>
+            </details>
+            {index + 1 < ordered.length && <Link prefetch={false} href={target(index + 1)}>Next →</Link>}
+          </nav>}
+          <div className="ticket-grid single-review">
+            <ApprovalTicket key={operation.id} operation={operation} projectId={projectId} canApprove={canApprove && mayApprove(policy, operation.operation.tool, role)}
+              needsAdmin={!mayApprove(policy, operation.operation.tool, role) && !adminsOnly} />
+          </div></>}
         </section>
       )}
     </main>

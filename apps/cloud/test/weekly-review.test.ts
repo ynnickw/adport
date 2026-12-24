@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { compareAccounts, comparisonWindows } from '@/lib/dashboard/comparison';
+import { campaignChanges, compareAccounts, compareCurrencies, comparisonWindows, percentChange, precedingRange } from '@/lib/dashboard/comparison';
 
 it('uses seven complete UTC dates on either side and excludes the day of the change', () => {
   const changed = new Date('2026-12-12T23:59Z');
@@ -22,4 +22,34 @@ it('separates accounts and currencies, computes weighted CPA and preserves missi
   expect(result[3]?.current.conversions).toBeNull();
   expect(result[3]?.previous.spend).toBeNull();
   expect(result[3]?.flags).toHaveLength(0);
+});
+
+it('compares the same number of inclusive dates across leap days and year boundaries', () => {
+  expect(precedingRange({ start: '2024-03-01', end: '2024-03-02' })).toEqual({ start: '2024-02-28', end: '2024-02-29' });
+  expect(precedingRange({ start: '2026-01-01', end: '2026-01-01' })).toEqual({ start: '2025-12-31', end: '2025-12-31' });
+  expect(percentChange(15, 0)).toBeNull();
+  expect(percentChange(null, 100)).toBeNull();
+  expect(percentChange(0, 8)).toBe('-100%');
+});
+
+const campaign = (id: string, spend: number, conversions: number, status = 'ENABLED', currency = 'EUR') => ({
+  provider: 'google', accountId: 'shop', currency, entity: { level: 'campaign' as const, id, name: id, status }, metrics: { spend, conversions },
+});
+
+it('uses campaign identity, ranks material shifts and filters tiny and paused campaigns', () => {
+  const before = [campaign('main',840,40),campaign('small',4,10),campaign('paused',100,20),campaign('steady',90,1)];
+  const after = [campaign('main',990,10),campaign('small',5,1),campaign('paused',200,1,'PAUSED'),campaign('steady',100,1)];
+  expect(campaignChanges(before,after)).toMatchObject([{ name:'main', previous:{ cpa:21 }, current:{ cpa:99 }, metric:'cpa' }]);
+  expect(campaignChanges(before,[{...after[0]!,accountId:'other'}])).toEqual([]);
+  expect(campaignChanges(before,[campaign('main',840,0)])).toMatchObject([{ metric:'conversions' }]);
+  expect(campaignChanges(before,[campaign('main',840,5,'ACTIVE','USD')])).toEqual([]);
+});
+
+it('caps changes, separates currencies and calculates blended cost per conversion', () => {
+  const rows = [1,2,3,4].map(i => campaign(String(i), i * 100, 1));
+  const totals = compareCurrencies(rows, [...rows.map(row => ({...row,metrics:{ ...row.metrics, conversions:2 }})),campaign('u',20,1,'ACTIVE','USD')]);
+  expect(totals).toHaveLength(2);
+  expect(totals[0]?.current.cpa).toBe(125);
+  expect(totals[0]?.changes.map(c => c.name)).toEqual(['4','3','2']);
+  expect(totals[1]?.previous.spend).toBeNull();
 });

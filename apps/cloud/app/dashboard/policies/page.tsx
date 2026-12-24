@@ -1,3 +1,4 @@
+import { ReviewActivity } from '../review-activity';
 import { getDashboardEntitlement } from '@/lib/billing/usage';
 import { dashboardPage } from '../load';
 import { policySchema } from '@adport/core';
@@ -30,6 +31,7 @@ async function PoliciesPage({ searchParams }: { searchParams: Promise<{ setup?: 
   const setupHref = '/onboarding?' + new URLSearchParams({ resume: '1', return_to: safeDashboardReturnPath(params.return_to ?? null) });
   return (
     <main className="page settings-page">
+      <ReviewActivity projectId={tenant.organizationId} />
       <DashboardPageHeader title="Policies"
         action={<Link className="button secondary" href={params.setup === '1' ? setupHref : '/dashboard/accounts'}>{params.setup === '1' ? 'Back to setup' : 'Manage accounts'}</Link>} />
       <section className="settings-section policy-settings" aria-labelledby="policy-safeguards">

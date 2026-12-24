@@ -91,7 +91,7 @@ it('keeps active approvals in expiry order and leaves assistant-only previews re
     pending={[operation('Later', 50_000), operation('Expired', -10), operation('Soon', 30_000)]} />);
   expect(screen.queryByRole('heading', { name: 'Expired' })).toBeNull();
   expect(within(screen.getAllByRole('article')[0]!).getByRole('heading', { name: 'Soon' })).toBeTruthy();
-  expect(screen.getByRole('link', { name: 'View history' }).getAttribute('href')).toBe('/dashboard/audit');
+  expect(screen.getByRole('link', { name: /Next/ }).getAttribute('href')).toBe('/dashboard/approvals?review=Later');
   expect(screen.queryByRole('button', { name: 'Hold to apply' })).toBeNull();
 });
 
@@ -127,6 +127,9 @@ it('offers dashboard approval only to editors for a current proposal', async () 
   rerender(<ToastProvider><ApprovalQueue projectId="project" policy={{ ...DEFAULT_POLICY, require_dashboard_approval: true }} canApprove
     pending={[{ ...operation, id: 'stale', dashboardApproval: 'stale' }, operation]} /></ToastProvider>);
   expect(screen.getByText('Request a fresh preview to apply this change.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Hold to apply' })).toBeNull();
+  rerender(<ToastProvider><ApprovalQueue projectId="project" policy={{ ...DEFAULT_POLICY, require_dashboard_approval: true }} canApprove
+    selected="pending" pending={[{ ...operation, id: 'stale', dashboardApproval: 'stale' }, operation]} /></ToastProvider>);
   fireEvent.click(screen.getByRole('button', { name: 'Hold to apply' }), { detail: 0 });
   expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/approvals/pending?projectId=project', { method: 'POST' });
   expect(await screen.findByText('Change applied.')).toBeTruthy();

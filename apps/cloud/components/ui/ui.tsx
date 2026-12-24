@@ -24,11 +24,11 @@ export function Field({ label, help, htmlFor, children }: { label: string; help?
   return <div className="field"><div className="field-label"><label htmlFor={htmlFor}>{label}</label>{help ? <InfoTooltip label={`About ${label}`}>{help}</InfoTooltip> : null}</div>{children}</div>;
 }
 
-export function Metric({ label, value, foot, icon, caption }: { label: string; value: string; foot: string; icon?: ReactNode; caption?: string }) {
+export function Metric({ label, value, foot, icon, caption, delta }: { label: string; value: string; foot: string; icon?: ReactNode; caption?: string; delta?: string }) {
   const help = <InfoTooltip label={`About ${label}`}>{foot}</InfoTooltip>;
   return (
     <div className="metric">
-      {icon ? <div className="metric-top"><span className="metric-icon" aria-hidden="true">{icon}</span>{help}</div> : null}
+      {icon ? <div className="metric-top"><span className="metric-icon" aria-hidden="true">{icon}</span>{delta && <span className="metric-change">{delta}</span>}{help}</div> : null}
       <div className="metric-label">{label}{icon ? null : help}</div>
       <div className="metric-value" style={{ '--metric-value-length': Math.max(1, Array.from(value).length) } as CSSProperties}>
         {value.split(/(?<=,)/).map((part, index) => <Fragment key={index}>{index > 0 ? <wbr /> : null}{part}</Fragment>)}

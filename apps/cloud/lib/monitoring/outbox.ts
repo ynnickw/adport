@@ -77,7 +77,7 @@ export async function sendDueEmails(deadline: number): Promise<OutboxResult> {
     if (!email) break;
     if (!email.message || !email.email) { await finish(email.id, token, 'skipped', 'The recipient no longer has access, or the item was turned off.'); result.skipped++; continue; }
     if (email.expired) { await finish(email.id, token, 'failed', 'Not delivered within 23 hours.'); result.failed++; continue; }
-    const artwork = await withEmailLogos(email.message.html, email.organizationId, email.logoPath);
+    const artwork = await withEmailLogos(email.message.html, email.organizationId, email.logoPath, email.message.projectInitial);
     const outcome = await sendEmail({ to: email.email, ...email.message, ...artwork });
     if (outcome.status === 'sent') { await finish(email.id, token, 'sent', null, outcome.id); result.sent++; }
     else if (outcome.status === 'rejected' || email.attempts >= MAX_ATTEMPTS) { await finish(email.id, token, 'failed', outcome.detail); result.failed++; }

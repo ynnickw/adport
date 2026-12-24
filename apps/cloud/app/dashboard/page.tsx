@@ -37,7 +37,7 @@ async function OverviewPage({ searchParams }: { searchParams?: Promise<Record<st
   const canManage = ['owner', 'admin'].includes(tenant.role);
   return (
     <main className="page overview-page">
-      <DashboardPageHeader title="Overview" action={hasAccounts ? <Link href="/dashboard/briefing" className="button secondary small">Weekly briefing →</Link> : undefined} />
+      <DashboardPageHeader title="Overview" />
       {connections.length === 0 ? (
         <div className="card">
           <Empty

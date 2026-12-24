@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   tenant: vi.fn(), members: vi.fn(), leave: vi.fn(), projects: vi.fn(), auth: vi.fn(),
   redirect: vi.fn((url: string): never => { throw new Error(`redirect:${url}`); }),
 }));
-vi.mock('next/navigation', () => ({ usePathname: () => '/dashboard/organization', useRouter: () => ({ push: vi.fn() }), redirect: mocks.redirect }));
+vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(), usePathname: () => '/dashboard/organization', useRouter: () => ({ push: vi.fn() }), redirect: mocks.redirect }));
 vi.mock('@/lib/auth/dashboard-tenant', () => ({ requireDashboardTenant: mocks.tenant }));
 vi.mock('@/lib/organizations/workspaces', () => ({
   listOrganizationTeam: mocks.members, listOrganizationProjects: async () => [], listProjectAccess: mocks.projects,
