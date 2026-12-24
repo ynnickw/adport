@@ -3,6 +3,7 @@ import { renamePreview, AdportError, creativeStatusAction, scheduleChanges, type
 import type { z } from 'zod';
 import type { groupPayload } from './creative-tools.js';
 import type { TikTokClient } from './client.js';
+import { profileNotices } from './profiles.js';
 import { adBody, chooseCallsToAction, closingCampaignNotice, createCallToActionPortfolio, groupBody, isSmartPlus, needsCallToActionPortfolio, newRequestId, recommendedCallsToAction, smartPlusAds, targetingUpdate, updateStatus, type CallToAction, type CreativePayload } from './smart-plus.js';
 
 type Row = Record<string, unknown>;
@@ -93,7 +94,8 @@ export class TikTokCreativeService {
       case 'tiktok_create_ads': {
         const [group] = await this.owned(op.accountId, 'adgroup', [String(p.ad_group_id)]), [campaign] = await this.owned(op.accountId, 'campaign', [String(group!.campaign_id)]);
         const creatives = await Promise.all((p.creatives as CreativePayload[]).map(async (creative, index) => ({ ...await this.withCover(op.accountId, creative), operation_status: paused(creative.operation_status, `creative[${index}]`) }) as CreativePayload));
-        if (isSmartPlus(campaign!)) return this.createSmartPlusAds(op.accountId, campaign!, group!, creatives, coercions);
+        notes.push(...await profileNotices(this.client, op.accountId, group!, isSmartPlus(campaign!), creatives));
+        if (isSmartPlus(campaign!)) return this.createSmartPlusAds(op.accountId, campaign!, group!, creatives, coercions, notes);
         if (creatives.some(creative => creative.product_set_id)) throw new AdportError('INVALID_INPUT', 'tiktok: product_set_id works only in Upgraded Smart+ campaigns');
         path = 'ad/create'; body = { advertiser_id: op.accountId, adgroup_id: p.ad_group_id, creatives };
         notes.push(...closingCampaignNotice(campaign!));
@@ -194,7 +196,7 @@ export class TikTokCreativeService {
   }
 
   /** Smart+ creates one ad per request, so a refusal can leave the earlier ones in place. */
-  private async createSmartPlusAds(account: string, campaign: Row, group: Row, creatives: CreativePayload[], coercions: string[]): Promise<Plan> {
+  private async createSmartPlusAds(account: string, campaign: Row, group: Row, creatives: CreativePayload[], coercions: string[], notes: string[]): Promise<Plan> {
     const bodies = creatives.map((creative, index): Row => {
       if (creative.display_name) coercions.push(`creative[${index}].display_name left out: Upgraded Smart+ shows the name of the identity`);
       return { advertiser_id: account, ...adBody(creative, group) };
@@ -204,7 +206,7 @@ export class TikTokCreativeService {
     const texts = creatives.map((creative, index): CallToAction[] | undefined => dynamic[index] ? chooseCallsToAction(offered, creative.call_to_action) : undefined);
     creatives.forEach((creative, index) => { if (!dynamic[index]) bodies[index]!.call_to_action_list = [{ call_to_action: creative.call_to_action }]; });
     return { summary: `Create ${bodies.length} TikTok Upgraded Smart+ ad(s)`, budgetDeltas: [], coercions,
-      changes: bodies.flatMap((body, index) => [`+ POST /smart_plus/ad/create ${JSON.stringify(body)}`, ...(texts[index] ? [`+ call to action of "${body.ad_name}": ${texts[index]!.length > 1 ? 'TikTok chooses per viewer from ' : ''}${texts[index]!.map(item => `"${item.asset_content}"`).join(', ')}`] : [])]),
+      changes: [...bodies.flatMap((body, index) => [`+ POST /smart_plus/ad/create ${JSON.stringify(body)}`, ...(texts[index] ? [`+ call to action of "${body.ad_name}": ${texts[index]!.length > 1 ? 'TikTok chooses per viewer from ' : ''}${texts[index]!.map(item => `"${item.asset_content}"`).join(', ')}`] : [])]), ...notes],
       execute: async () => {
         const created: string[] = [], portfolios = new Map<string, string>();
         for (const [index, body] of bodies.entries()) try {

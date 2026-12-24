@@ -7,7 +7,7 @@ Create TikTok campaigns, ad groups and ads, change budgets and targeting, and up
 1. **Create a campaign** with `tiktok_create_campaign`, or choose an existing one.
 2. **Find your locations** with `tiktok_search_targeting`. It needs the objective and placement, and for some objectives the promotion type.
 3. **Create the ad group** with `tiktok_create_ad_group`. Set the placement, promotion, optimization, budget, bidding and schedule. Schedule times are in UTC.
-4. **Choose who posts the ad.** `tiktok_identities` lists the identities you may already use. If TikTok refuses with error `40001`, see [Profile permission recovery](tiktok.md#profile-permission-recovery).
+4. **Choose who posts the ad.** Ads on TikTok need a public TikTok profile that is [linked to your ad account](#tiktok-profiles-and-spark-ads). `tiktok_identities` lists the ones you can use. If TikTok refuses with error `40001`, see [Profile permission recovery](tiktok.md#profile-permission-recovery).
 5. **Add the media.** Upload an image or video, or find an existing video with `tiktok_videos`. A carousel also needs music, which you find with `tiktok_music`.
 6. **Create up to 20 ads** in one call with `tiktok_create_ads`. It supports standard and Spark ads.
 
@@ -88,9 +88,16 @@ A video ad needs a cover image. If you do not choose one in `image_ids`, Adport 
 
 TikTok also checks format, dimensions, identity, objective and account limits.
 
-### Spark ads
+### TikTok profiles and Spark ads
 
-A Spark ad can take its text from the original post, so its card has no text form. Creating a standard ad does not give you Spark permission or create an identity.
+TikTok calls the profile behind an ad its identity, and ads from a profile Spark ads.
+
+- **You need a real profile.** Since 2026, TikTok accepts no invented advertiser name (`CUSTOMIZED_USER`) for new ads that run on TikTok itself. It still works in manual campaigns with a catalog and in ad groups that run only on Pangle or Global App Bundle.
+- **The profile must be public** and linked to the ad account. Adport cannot create or link one, so do that in TikTok Ads Manager.
+- **A new video** runs only as an ad. It does not appear on the profile.
+- **An existing post** is used with `tiktok_item_id`. It can keep its own text, so its card has no text form.
+
+The preview warns you if the profile is private, no longer linked or cannot be used for new videos.
 
 ## Saved targeting templates
 
@@ -125,6 +132,7 @@ Save locations, interests, audiences, devices and actions as a template to use a
 | Tools | Endpoint |
 | --- | --- |
 | `tiktok_ad_groups`, `tiktok_ads`, `tiktok_identities` | `GET adgroup/get`, `GET ad/get`, `GET identity/get` |
+| Profile check in the preview of a new ad | `GET identity/info` |
 | `tiktok_create_ad_group`, `tiktok_create_ads` | `POST adgroup/create`, `POST ad/create` |
 | `tiktok_create_campaign` for sales, app and lead goals | `POST smart_plus/campaign/create` |
 | All other changes to Upgraded Smart+ | `POST smart_plus/{campaign,adgroup,ad}/{create,update,status/update}` |
@@ -142,7 +150,7 @@ Save locations, interests, audiences, devices and actions as a template to use a
 
 Requests are tested against the [official SDK](https://github.com/tiktok/tiktok-business-api-sdk/tree/f809c396520df2d7b201a9ccc5378d822b728ed3), its [saved audience model](https://github.com/tiktok/tiktok-business-api-sdk/blob/f809c396520df2d7b201a9ccc5378d822b728ed3/python_sdk/docs/SavedAudienceCreateBody.md) and [Audience API](https://github.com/tiktok/tiktok-business-api-sdk/blob/f809c396520df2d7b201a9ccc5378d822b728ed3/python_sdk/docs/AudienceApi.md).
 
-On 2026-12-23, these steps were checked live in Adport Cloud with a paused campaign and ad group: create, rename (also with emoji), change the end time and delete. Uploading a video and an image was checked live on the same day. Creating, editing and deleting ads has not yet been verified live, because the test connection does not have [every permission that ads need](tiktok.md#creative-permission-recovery).
+On 2026-12-23, these steps were checked live in Adport Cloud with a paused campaign and ad group: create, rename (also with emoji), change the end time and delete. Uploading a video and an image was checked live on the same day. On 2026-12-24, listing profiles, searching music and the automatic video cover were checked live too, up to the preview of a video ad. Creating, editing and deleting ads has not yet been verified live, because the only profile of the test advertiser is private.
 
 Upgraded Smart+ requests follow TikTok's API reference as of 2026-12-23. On the same day, these steps were checked live in Adport Cloud with paused items:
 

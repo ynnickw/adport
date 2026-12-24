@@ -169,7 +169,7 @@ describe('TikTok Upgraded Smart+ ad groups', () => {
 
 describe('TikTok Upgraded Smart+ ads', () => {
   const cta = { recommend_assets: [{ asset_content: 'Learn more', asset_ids: ['201', '202'] }, { asset_content: 'Shop now', asset_ids: ['203'] }] };
-  const records = { 'campaign/get': { list: [campaign] }, 'adgroup/get': { list: [group] }, 'creative/cta/recommend': cta, 'creative/portfolio/create': { creative_portfolio_id: '88' }, 'smart_plus/ad/create': { smart_plus_ad_id: '4' } };
+  const records = { 'campaign/get': { list: [campaign] }, 'adgroup/get': { list: [group] }, 'creative/cta/recommend': cta, 'creative/portfolio/create': { creative_portfolio_id: '88' }, 'smart_plus/ad/create': { smart_plus_ad_id: '4' }, 'identity/info': { identity_info: { available_status: 'AVAILABLE' } } };
   const video = { ad_name: 'Video', ad_format: 'SINGLE_VIDEO', ad_text: 'Copy', identity_type: 'TT_USER', identity_id: 'profile', video_id: 'video1', image_ids: ['cover1'], landing_page_url: 'https://example.com/' };
   const create = (f: ReturnType<typeof fixture>, ...creatives: Row[]) => f.op('tiktok_create_ads', { ad_group_id: '2', creatives }, 'create');
   it('creates an ad from a profile with a dynamic call to action in the language of the ad group', async () => {
@@ -203,6 +203,13 @@ describe('TikTok Upgraded Smart+ ads', () => {
     const custom = await bodyOf({ ...video, identity_type: 'CUSTOMIZED_USER', call_to_action: 'LEARN_MORE' });
     expect(custom).toMatchObject({ call_to_action_list: [{ call_to_action: 'LEARN_MORE' }], ad_configuration: { identity_type: 'CUSTOMIZED_USER', identity_id: 'profile' } });
     expect(JSON.stringify(custom.creative_list)).not.toContain('identity');
+  });
+  it('warns about a profile that TikTok will refuse', async () => {
+    const warnings = async (creative: Row, changed: Record<string, unknown> = {}) => { const f = fixture({ ...records, ...changed }); return (await f.provider.previewWrite(create(f, creative), guard)).changes.filter(change => change.startsWith('!')); };
+    expect(await warnings(video)).toEqual([]);
+    expect(await warnings(video, { 'identity/info': { identity_info: { display_name: 'Shop', available_status: 'IS_PRIVATE_ACCOUNT' } } })).toEqual([expect.stringContaining('"Shop" is private')]);
+    const custom = { ...video, identity_type: 'CUSTOMIZED_USER', call_to_action: 'LEARN_MORE' }, onTikTok = { 'adgroup/get': { list: [{ ...group, placement_type: 'PLACEMENT_TYPE_AUTOMATIC', catalog_id: '7' }] } };
+    expect(await warnings(custom, onTikTok)).toEqual([expect.stringContaining('no longer accepts a custom name')]);
   });
   it('refuses what Smart+ cannot run before anything is written', async () => {
     const f = fixture(records), preview = (creative: Row) => f.provider.previewWrite(create(f, creative), guard);
