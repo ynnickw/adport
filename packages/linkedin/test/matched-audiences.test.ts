@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WriteOperation } from '@adport/core';
-import { LinkedInAdsClient } from '../src/client.js';
+import { LINKEDIN_INTROSPECTION_URL, LinkedInAdsClient } from '../src/client.js';
 import { LinkedInAdsProvider } from '../src/provider.js';
 import { linkedinTools } from '../src/tools.js';
 
@@ -14,9 +14,10 @@ const segments: Row[] = [
 const list = { id: 11204, name: 'Newsletter', account, type: 'USER', sourcePlatform: 'PARTNER_API', destinations: [{ destination: 'LINKEDIN', status: 'READY', destinationSegmentId: 'urn:li:adSegment:1', audienceSize: 1200 }] };
 const campaign = { id: Number(C), account, name: 'Spring', status: 'PAUSED', campaignGroup: 'urn:li:sponsoredCampaignGroup:7', type: 'SPONSORED_UPDATES', targetingCriteria: { include: { and: [{ or: GEO }] } } };
 
-function setup(options: { segments?: Row[]; campaigns?: Row[]; answer?: (method: string, path: string) => Response | undefined } = {}) {
+function setup(options: { segments?: Row[]; campaigns?: Row[]; scope?: string; answer?: (method: string, path: string) => Response | undefined } = {}) {
   const calls: Array<{ method: string; url: URL; path: string; body?: Row }> = [], own = options.segments ?? segments.filter(value => value.account === account);
-  const provider = new LinkedInAdsProvider(new LinkedInAdsClient({ accessToken: 'token' }, (async (raw: string | URL | Request, init: RequestInit = {}) => {
+  const provider = new LinkedInAdsProvider(new LinkedInAdsClient({ accessToken: 'token', ...(options.scope ? { clientId: 'app', clientSecret: 'secret' } : {}) }, (async (raw: string | URL | Request, init: RequestInit = {}) => {
+    if (String(raw) === LINKEDIN_INTROSPECTION_URL) return Response.json({ active: true, scope: options.scope });
     const url = new URL(String(raw)), path = url.pathname.replace('/rest/', ''), method = init.method!, start = Number(url.searchParams.get('start') ?? 0), count = Number(url.searchParams.get('count') ?? 100);
     calls.push({ method, url, path, ...(init.body ? { body: JSON.parse(String(init.body)) } : {}) });
     const custom = options.answer?.(method, path); if (custom) return custom;
@@ -90,6 +91,7 @@ describe('LinkedIn matched audiences', () => {
     expect(own.writes().map(({ method, path }) => [method, path])).toEqual([['DELETE', 'dmpSegments/11204']]);
     const active = setup({ campaigns: [{ ...used, status: 'ACTIVE' }] });
     await expect(active.provider.previewWrite(op, guard)).rejects.toThrow('Pause these first, or take the audience out of their targeting: "Spring".');
+    await expect(setup({ scope: 'rw_ads' }).provider.previewWrite(op, guard)).rejects.toThrow('no permission for customer lists (rw_dmp_segments)');
     const refused = setup({ answer: method => method === 'DELETE' ? Response.json({ status: 400, message: 'Segment is in use' }, { status: 400 }) : undefined });
     await expect(refused.provider.applyWrite(op, guard)).rejects.toThrow('a predictive audience is built from it');
   });
