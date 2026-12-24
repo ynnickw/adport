@@ -24,6 +24,7 @@ Every campaign belongs to a campaign group. Choose an existing group, or create 
 | `linkedin_delete_campaign`, `linkedin_delete_campaign_group` | Deletes an empty draft, or asks LinkedIn to delete the rest |
 
 - **Activating** a campaign or group, or creating a campaign, needs your explicit confirmation that the advertiser is not political.
+- **Campaign drafts:** while the ad account itself is still a draft in LinkedIn, for example because it isn't fully set up, Adport creates campaigns as drafts and tells you. In all other accounts they are paused.
 - **Group drafts:** LinkedIn creates groups as `ACTIVE` or `DRAFT`, not paused. With the `paused_creation` rule on, Adport turns a requested `ACTIVE` group into a `DRAFT` and tells you.
 - **Group budget:** a total budget needs an end date.
 - **Group names** can use up to 200 bytes, so accents and emoji count for more than one character.
@@ -121,7 +122,7 @@ Your `r_ads` or `rw_ads` permission and your role in LinkedIn decide what you ca
 
 ### What was tested
 
-- **Campaign creation:** on 2026-11-04 a preview for a paused campaign passed, but LinkedIn rejected the change with error 422 and returned no ID. Creating campaigns is therefore not confirmed for that live connection.
+- **Campaign creation:** on 2026-12-24 LinkedIn refused two campaigns in a live draft account. The first had an objective name that LinkedIn doesn't know, and the second was paused. Adport now sends LinkedIn's own objective names and creates drafts in draft accounts. This still needs a live check.
 - **Saved audiences:** checked on 2026-11-04 against LinkedIn's documentation with example data only. Live access and successful changes are not confirmed.
 - **Other changes** to campaigns, groups, targeting and bids still need a live check.
 

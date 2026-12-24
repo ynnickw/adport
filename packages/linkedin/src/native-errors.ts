@@ -1,6 +1,8 @@
 type Row = Record<string, unknown>;
 const row = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 
+const FIELD = /^\/[A-Za-z][A-Za-z0-9_/.:[\]-]{0,255}$/;
+
 /** Preserve the documented machine diagnostics, never free-form messages or input values. */
 export async function linkedinErrorDetails(response: Response, secrets: readonly (string | undefined)[], onBody?: (body: Row) => void): Promise<Row> {
   const details: Row = { http_status: response.status };
@@ -35,13 +37,18 @@ export async function linkedinErrorDetails(response: Response, secrets: readonly
     const values = errors[key]; if (!Array.isArray(values)) continue;
     for (const value of values.slice(0, 20)) {
       const error = row(value), path = row(row(error.input).inputPath), nativeCode = safe(error.code, /^[A-Z][A-Z0-9_]{0,99}$/);
-      const field = safe(path.fieldPath ?? path.parameterPath, /^\/[A-Za-z][A-Za-z0-9_/.:[\]-]{0,255}$/);
+      const field = safe(path.fieldPath ?? path.parameterPath, FIELD);
       if (!nativeCode && !field) continue;
       const item: Row = { conditional, ...(nativeCode ? { code: nativeCode } : {}), ...(field ? { field_path: field } : {}) };
       for (const bound of ['minValue','maxValue']) { const number = error[bound]; if (typeof number === 'string' && /^-?\d{1,50}(?:\.\d{1,50})?$/.test(number)) item[bound === 'minValue' ? 'min_value' : 'max_value'] = number; }
       for (const length of ['minLength','maxLength']) { const number = error[length]; if (typeof number === 'number' && Number.isSafeInteger(number) && number >= 0) item[length === 'minLength' ? 'min_length' : 'max_length'] = number; }
       collected.push(item);
     }
+  }
+  // Schema errors come without a code and name the field only inside the message.
+  if (!collected.length && typeof body.message === 'string') for (const [, path] of body.message.slice(0, 4096).matchAll(/\bERROR :: (\S{1,256}) :: /g)) {
+    const field = safe(path, FIELD);
+    if (field && collected.length < 20) collected.push({ conditional: false, field_path: field });
   }
   if (collected.length) details.input_errors = collected;
   return details;
