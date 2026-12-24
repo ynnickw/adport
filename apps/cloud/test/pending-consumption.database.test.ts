@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createClient } from '@supabase/supabase-js';
-import { AdportError, DEFAULT_POLICY, PolicyEngine, type PendingOperation, type WriteOperation, trackWriteRequest } from '@adport/core';
+import { AdportError, DEFAULT_POLICY, PolicyEngine, hashOperation, type PendingOperation, type WriteOperation, trackWriteRequest } from '@adport/core';
 import { createMockContext, MockProvider } from '../../../packages/core/test/fixtures/mock-provider.js';
 import { createMcpServer } from '@adport/mcp';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
@@ -49,6 +49,19 @@ describeDatabase('atomic project approval consumption', () => {
     expect(await store().consume(expired.id, expired.opHash)).toBe(false);
     await store().sweep();
     expect(await store().unavailableReason(expired.id, expired.opHash)).toBe('expired');
+  });
+
+  it('closes a declined preview once, records who declined it and tells the assistant', async () => {
+    const value = pending(); value.opHash = hashOperation(op, DEFAULT_POLICY); await store().put(value);
+    expect((await listPendingOperations(projects[0]!, 50, { policy: DEFAULT_POLICY })).find(row => row.id === value.id)?.dashboardApproval).toBe('ready');
+    expect(await store(1).decline(value.id)).toBe(false);
+    expect((await Promise.all([store().decline(value.id), store().decline(value.id)])).filter(Boolean)).toHaveLength(1);
+    expect(await store().consume(value.id, value.opHash)).toBe(false);
+    expect(await store().state(value.id)).toEqual({ state: 'used', outcome: 'NOT_STARTED' });
+    expect(await db()`select event, summary, actor_user_id, account_id from public.audit_events where pending_id = ${value.id}`)
+      .toEqual([{ event: 'rejected', summary: 'Declined: Synthetic policy fixture', actorUserId: users[0], accountId: op.accountId }]);
+    const engine = new PolicyEngine(DEFAULT_POLICY, store(), new PostgresAuditStore(principal()));
+    await expect(engine.apply(new MockProvider(), op, value.id)).rejects.toThrow('A person declined this change in Adport.');
   });
 
   it('reports where a preview stands, only to connections that may use its project', async () => {

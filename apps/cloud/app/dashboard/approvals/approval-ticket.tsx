@@ -117,7 +117,7 @@ export function ApprovalTicket({ operation, projectId, canApprove, needsAdmin = 
   const fields = [...review?.fields ?? [], ...missing.map((item): ReviewField => ({ label: item.target, format: 'money', currency: item.currency, before: item.fromMicros, after: item.toMicros }))];
   const currency = delta?.currency ?? accounts?.[accountKey(operation.provider, operation.operation.accountId)]?.currency ?? undefined;
   const view = readableReview({
-    fields, changes: items ? [] : preview?.changes, kind: operation.operation.kind, subject: review?.subject, currency, shown: delta && { after: delta.toMicros },
+    fields, changes: items ? [] : preview?.changes, kind: operation.operation.kind, headline: preview?.summary, subject: review?.subject, currency, shown: delta && { after: delta.toMicros },
     notices: [...new Set([...(preview?.review?.notices ?? []), ...(preview?.notes ?? [])])],
   });
   const platform = Object.hasOwn(PROVIDER_LABELS, operation.provider);
@@ -125,46 +125,50 @@ export function ApprovalTicket({ operation, projectId, canApprove, needsAdmin = 
   const amount = (micros: number) => currency ? formatMoney(micros / 1e6, currency) : new Intl.NumberFormat('en', { maximumFractionDigits: 6 }).format(micros / 1e6);
   const change = delta ? percentChange(delta.fromMicros, delta.toMicros) : null;
   const note = operation.dashboardApproval === 'stale' ? 'Request a fresh preview to apply this change.'
-    : !operation.dashboardApproval ? 'Approve or decline this in the conversation with your assistant.'
+    : !operation.dashboardApproval ? 'Confirm this on the Accounts page, where it was prepared.'
       : canApprove ? undefined : needsAdmin ? ADMIN_APPROVAL_NOTE : 'A project member with write access can approve this change.';
   return (
     <article className={items ? 'ticket ticket-bulk' : 'ticket'} id={`ticket-${operation.id}`} aria-labelledby={`summary-${operation.id}`}>
-      <header className="ticket-head">
-        <ChangeTarget operation={operation} items={items} />
-        <span className="ticket-status"><i aria-hidden="true" />Not applied yet</span>
-      </header>
-      <h2 className="ticket-summary" id={`summary-${operation.id}`}>{preview ? readableSummary(preview.summary) : 'Review change'}</h2>
-      {items ? <ChangeList items={items} accounts={accounts} totals={preview!.review?.fields.filter(field => field.format === 'money') ?? []} /> : null}
-      {delta ? (
-        <p className="ticket-diff">
-          <span className="diff-target">{amountLabel(delta.target)}</span>
-          {delta.fromMicros !== undefined ? <><s>{amount(delta.fromMicros)}</s><span className="diff-arrow" aria-hidden="true" /><span className="sr-only">to</span></> : null}
-          <strong>{amount(delta.toMicros)}</strong>
-          {!currency ? <span className="status warn">Currency unavailable</span> : null}
-          {change ? <span className="diff-delta">{change}</span> : null}
-        </p>
-      ) : null}
-      {view.statements.length ? <ul className="ticket-statements">{view.statements.map(line => <li key={line}>{line}</li>)}</ul> : null}
-      <Rows rows={view.rows} />
-      {view.groups.map((group, index) => <Fragment key={index}>
-        <h3 className="ticket-group">{group.title}</h3>
-        {/* An ID stands here only when nothing else tells the items apart. */}
-        <Rows rows={group.rows} />{group.rows.length ? null : <Rows rows={group.references} className="ticket-references" />}
-      </Fragment>)}
-      <Notes policy={readableCoercions(preview?.coercions ?? [])} warnings={view.warnings} notes={view.notes} validated={validated} />
-      <footer className="ticket-stub">
-        <p className="ticket-ttl">{operation.createdByName ? `Requested by ${operation.createdByName} · ` : null}Expires <time dateTime={operation.expiresAt.toISOString()} title={formatDate(operation.expiresAt)}>{expiryLabel(operation.expiresAt)}</time></p>
-        {operation.dashboardApproval === 'ready' && canApprove
-          ? <ApproveButton key={operation.id} projectId={projectId} pendingId={operation.id} showReceipt={focused} />
-          : null}
-        {note ? <p className="ticket-note">{note}</p> : null}
+      <div className="ticket-body">
+        <header className="ticket-head">
+          <ChangeTarget operation={operation} items={items} />
+          <span className="ticket-status"><i aria-hidden="true" />Not applied yet</span>
+        </header>
+        <h2 className="ticket-summary" id={`summary-${operation.id}`}>{preview ? readableSummary(preview.summary) : 'Review change'}</h2>
+        {items ? <ChangeList items={items} accounts={accounts} totals={preview!.review?.fields.filter(field => field.format === 'money') ?? []} /> : null}
+        {delta ? (
+          <p className="ticket-diff">
+            <span className="diff-target">{amountLabel(delta.target)}</span>
+            {delta.fromMicros !== undefined ? <><s>{amount(delta.fromMicros)}</s><span className="diff-arrow" aria-hidden="true" /><span className="sr-only">to</span></> : null}
+            <strong>{amount(delta.toMicros)}</strong>
+            {!currency ? <span className="status warn">Currency unavailable</span> : null}
+            {change ? <span className="diff-delta">{change}</span> : null}
+          </p>
+        ) : null}
+        {view.statements.length ? <ul className="ticket-statements">{view.statements.map(line => <li key={line}>{line}</li>)}</ul> : null}
+        <Rows rows={view.rows} />
+        {view.groups.map((group, index) => <Fragment key={index}>
+          <h3 className="ticket-group">{group.title}</h3>
+          {/* An ID stands here only when nothing else tells the items apart. */}
+          <Rows rows={group.rows} />{group.rows.length ? null : <Rows rows={group.references} className="ticket-references" />}
+        </Fragment>)}
+        <Notes policy={readableCoercions(preview?.coercions ?? [])} warnings={view.warnings} notes={view.notes} validated={validated} />
         <Disclosure className="ticket-details" label="Technical details">
           <Rows className="ticket-references" rows={[...view.references, ...view.groups.flatMap(group => group.rows.length ? group.references.map(row => ({ ...row, label: `${group.title} · ${row.label}` })) : []), ...(platform ? [{ label: 'Account ID', after: operation.operation.accountId }] : []),
             { label: 'Operation ID', after: operation.id }, { label: 'Tool', after: operation.operation.tool }]} />
           {view.technical.length ? <ul className="ticket-technical">{view.technical.map(note => <li key={note}>{note}</li>)}</ul> : null}
           {preview?.changes.length ? <ul className="ticket-lines">{preview.changes.map((line, index) => <li key={index}>{line}</li>)}</ul> : null}
         </Disclosure>
-      </footer>
+      </div>
+      {/* The inner box stays in view while a long change scrolls beside it. */}
+      <footer className="ticket-stub"><div>
+        <p className="ticket-ttl">Expires <time dateTime={operation.expiresAt.toISOString()} title={formatDate(operation.expiresAt)}>{expiryLabel(operation.expiresAt)}</time></p>
+        {operation.createdByName ? <p className="ticket-author">Requested by {operation.createdByName}</p> : null}
+        {operation.dashboardApproval === 'ready' && canApprove
+          ? <ApproveButton key={operation.id} projectId={projectId} pendingId={operation.id} showReceipt={focused} />
+          : null}
+        {note ? <p className="ticket-note">{note}</p> : null}
+      </div></footer>
     </article>
   );
 }

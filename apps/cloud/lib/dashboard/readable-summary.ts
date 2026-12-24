@@ -73,7 +73,7 @@ export const readableSummary = (summary: string) => plainWords(summary, part => 
 const amount = (micros: string) => new Intl.NumberFormat('en', { maximumFractionDigits: 6 }).format(Number(micros) / 1e6);
 /** The same sentence in the history, where nothing else shows the amounts. */
 export function readableRecord(summary: string): string {
-  const [, outcome = '', change = ''] = /^((?:Not applied|Change \d+ of \d+ was not (?:applied|confirmed)|\d+ of \d+ changes applied): )?(.*)$/s.exec(summary)!;
+  const [, outcome = '', change = ''] = /^((?:Declined|Not applied|Change \d+ of \d+ was not (?:applied|confirmed)|\d+ of \d+ changes applied): )?(.*)$/s.exec(summary)!;
   return outcome + plainWords(change, part => part.replace(/ \(BUDGET_MODE_(DAY|TOTAL)\)/g, (_, period: string) => period === 'DAY' ? ' (daily)' : ' (total)')
     .replace(/(\d+) → (?=\d+ micros\b)/g, (_, before: string) => `${amount(before)} → `).replace(/(\d+) micros\b/g, (_, micros: string) => amount(micros))
     .replace(/ minor units\b/g, ' (in the smallest currency unit)')

@@ -16,6 +16,16 @@ describe('the heading of an approval', () => {
   ])('%s', (summary, heading) => expect(readableSummary(summary)).toBe(heading));
 });
 
+it.each([
+  ['- campaign 1885487871583281 "Winter (DE)" (DISABLE)', 'Permanently delete TikTok campaign "Winter (DE)"', 'The campaign is currently paused.'],
+  ['- ad set 120210 "Women" (ACTIVE)', 'Permanently delete Meta ad set "Women"', 'The ad set is currently active.'],
+  ['- campaign camp_9f2 "Launch" (active → archived)', 'Archive OpenAI campaign "Launch"', 'Campaign "Launch" (active → archived)'],
+  ['- campaign 77 "Other" (ACTIVE)', 'Delete 2 campaigns', 'Campaign "Other" (active)'],
+  ['+ ad set "Women 2027" from 100', 'Copy ad set "Women"', 'Ad set "Women 2027" from 100'],
+  ['- keyword 5 "red "wool" shoes" (status unknown)', 'Delete keyword', 'Keyword "red "wool" shoes" (status unknown)'],
+])('says about %s what the heading leaves out', (change, headline, statement) =>
+  expect(readableReview({ fields: [], changes: [change], headline, kind: 'remove' }).statements).toEqual([statement]));
+
 describe('an entry in the history', () => {
   it.each([
     ['Create SEARCH campaign "BLACK FRIDAY" (PAUSED), daily budget 40000000 micros', 'Create search campaign "BLACK FRIDAY" (paused), daily budget 40'],
@@ -25,6 +35,7 @@ describe('an entry in the history', () => {
     ['Change TikTok campaign "Sales" budget 40 → 60 (BUDGET_MODE_DAY)', 'Change TikTok campaign "Sales" budget 40 → 60 (daily)'],
     ['Change Microsoft campaign "Search" daily budget (unset) → 15', 'Change Microsoft campaign "Search" daily budget none → 15'],
     ['Set Microsoft campaign "Search" status Active → Paused', 'Set Microsoft campaign "Search" to paused'],
+    ['Declined: Create SEARCH campaign "X" (PAUSED), daily budget 5000000 micros', 'Declined: Create search campaign "X" (paused), daily budget 5'],
     ['Not applied: Create SEARCH campaign "X" (PAUSED), daily budget 5000000 micros. Nothing was changed.', 'Not applied: Create search campaign "X" (paused), daily budget 5. Nothing was changed.'],
     ['Edit shared LinkedIn dark post urn:li:ugcPost:10', 'Edit shared LinkedIn dark post urn:li:ugcPost:10'],
     ['Create 1 Google Ads adGroups resource(s)', 'Create 1 Google Ads ad groups resource'],

@@ -98,7 +98,7 @@ it('shows an unavailable preview or a read-only preview without an approval acti
 });
 
 /** What a reviewer reads before opening the technical details. */
-const shown = (container: HTMLElement) => [...container.querySelectorAll('.ticket > .ticket-fields > div')].map(row => row.textContent);
+const shown = (container: HTMLElement) => [...container.querySelectorAll('.ticket-body > .ticket-fields > div')].map(row => row.textContent);
 const single = (preview: Partial<PendingOperationRow['preview']>): PendingOperationRow => ({
   id, provider: 'meta', operationHash: '', operation: { tool: 'meta_duplicate_campaign', accountId: '456', kind: 'create' },
   preview: { summary: 'Copy campaign "Winter" to "Winter 2027" (PAUSED)', changes: ['+ campaign "Winter 2027" from 100, status PAUSED'], coercions: [], budgetDeltas: [], serverValidated: false, ...preview },

@@ -161,7 +161,7 @@ export function PolicyForm({ organizationId, canAdminister, policy, writeAccess,
     <form className="form" onSubmit={(event) => void save(event)}>
       <ul className="settings-list">
         <Setting title="Require approval in Adport" htmlFor="dashboard-approval"
-          note={draft.dashboardApproval ? 'Ad changes wait in Adport until someone approves them.' : 'People approve in their assistant. Everyone except viewers can apply changes.'}
+          note={draft.dashboardApproval ? 'Ad changes wait in Adport until someone approves them.' : 'People approve in their assistant or in Adport. Everyone except viewers can apply changes.'}
           toggle={<Switch id="dashboard-approval" disabled={disabled} checked={draft.dashboardApproval} onClick={() => update('dashboardApproval', !draft.dashboardApproval)} />} />
         {draft.dashboardApproval ? <Setting title="Who can approve" htmlFor="dashboard-approvers" note="Viewers never can. Monthly budgets and rules always need an owner or admin.">
           <Select id="dashboard-approvers" aria-label="Who can approve" disabled={disabled} value={draft.approvers} onValueChange={value => update('approvers', value as PolicySettingsDraft['approvers'])}

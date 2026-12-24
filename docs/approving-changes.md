@@ -13,21 +13,24 @@ This is the same in ChatGPT, Claude, the command line and the API.
 
 If anything in the request differs from the preview, Adport rejects it and you need a new preview. The same happens if the current value was changed in the meantime.
 
-### Two ways to approve
+### Where you can approve
 
-ChatGPT, Claude and other apps that support cards show the preview as a card. You can then approve in either place:
+ChatGPT, Claude and other apps that support cards show the preview as a card. You can then approve in any of these places:
 
 - **On the card:** hold **Hold to apply** for a second.
 - **In the chat:** tell the assistant to go ahead. It applies the change itself.
+- **In Adport Cloud:** open **Changes → Approvals** and hold **Hold to apply**. **Decline** closes the preview without changing anything. Everyone except viewers can do both.
 
-Both use the same approval, and it works only once. In apps that let cards read from Adport, the card shrinks to one line as soon as it is no longer needed. **Approved** means the change was made from the chat or the dashboard. **Replaced by a newer preview** means the assistant prepared the same change again with other values. **Not applied** means the platform refused the change or it was never sent.
+All of them use the same approval, and it works only once. In apps that let cards read from Adport, the card shrinks to one line as soon as it is no longer needed.
+
+**Approved** means the change was made from the chat or the dashboard. **Replaced by a newer preview** means the assistant prepared the same change again with other values. **Not applied** means that the platform refused the change, someone declined it, or it was never sent.
 
 If you already asked for a change without a review, the assistant may apply it right after the preview.
 
 > [!IMPORTANT]
 > Adport requires the second request, but it cannot see who asked for it. Tell your assistant to wait for your approval, and keep your client's own tool confirmations switched on.
 
-### Approve in Adport instead
+### Approve only in Adport
 
 In Adport Cloud, a project can require approval by a signed-in person. Assistants and API keys then only prepare changes.
 

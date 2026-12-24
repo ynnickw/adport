@@ -46,7 +46,7 @@ describe('a person can read the approval of every platform', () => {
       expect(text, 'a checksum').not.toMatch(/\b[a-f0-9]{32,}\b/i);
     }
     // The heading alone is never the whole approval.
-    expect(document.querySelector('.ticket > :is(.ticket-fields, .ticket-diff, .ticket-statements, .ticket-group)')).toBeTruthy();
+    expect(document.querySelector('.ticket-body > :is(.ticket-fields, .ticket-diff, .ticket-statements, .ticket-group)')).toBeTruthy();
     // Nothing of the plan is lost: the technical details keep every line as it is.
     expect([...details.querySelectorAll('.ticket-lines li')].map(line => line.textContent)).toEqual(item.preview.changes);
   });

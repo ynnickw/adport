@@ -15,7 +15,7 @@ import type {
   PendingOperation,
   Policy,
 } from '@adport/core';
-import { AdportError, approvesInDashboard, hashOperation, policySchema, replacesPreview, requiresDashboardApproval, reviewWrite } from '@adport/core';
+import { AdportError, approvableInDashboard, approvesInDashboard, hashOperation, policySchema, replacesPreview, requiresDashboardApproval, reviewWrite } from '@adport/core';
 import { ADMIN_APPROVAL_NOTE, mayApprove } from '@/lib/brief/access';
 import { db } from '@/lib/db';
 import { decryptSecret, digestApiKey, digestState, encryptSecret } from '@/lib/crypto';
@@ -482,14 +482,33 @@ export class PostgresPendingStore {
     `;
   }
 
-  async unavailableReason(id: string, expectedHash: string): Promise<'expired' | 'used' | 'recorded' | undefined> {
-    const [row] = await db()<Array<{ reason: 'expired' | 'used' | 'recorded' | null }>>`
+  /** Close a preview without applying it. The history keeps who declined it. */
+  async decline(id: string): Promise<boolean> {
+    return db().begin(async sql => {
+      const [row] = await sql<Array<{ provider: string; operation: unknown; preview: PendingOperation['preview'] }>>`
+        update public.pending_operations set consumed_at = clock_timestamp()
+        where id = ${id} and organization_id = ${this.principal.organizationId} and consumed_at is null and expires_at > clock_timestamp()
+        returning provider, operation, preview`;
+      if (!row) return false;
+      const { tool, accountId } = openPendingOperation(this.principal.organizationId, id, row.operation);
+      await recordAudit(this.principal, { event: 'rejected', provider: row.provider, tool, accountId, pendingId: id, summary: `Declined: ${row.preview.summary}`,
+        details: { phase: 'apply_failed', outcome: 'NOT_STARTED', declined: true } }, sql);
+      return true;
+    });
+  }
+
+  async unavailableReason(id: string, expectedHash: string): Promise<'expired' | 'used' | 'recorded' | 'declined' | undefined> {
+    const [row] = await db()<Array<{ reason: 'expired' | 'used' | 'recorded' | 'declined' | null }>>`
       select case
         when exists (
           select 1 from public.audit_events a
           where a.pending_id = p.id and a.organization_id = p.organization_id and a.event = 'applied'
             and not coalesce(a.details ? 'change', false)
         ) then 'recorded'
+        when exists (
+          select 1 from public.audit_events a
+          where a.pending_id = p.id and a.organization_id = p.organization_id and a.event = 'rejected' and a.details ? 'declined'
+        ) then 'declined'
         when p.consumed_at < p.expires_at then 'used'
         when p.expires_at <= clock_timestamp() then 'expired'
       end as reason
@@ -934,7 +953,7 @@ export async function listPendingOperations(organizationId: string, limit = 50, 
       // The same fields that the assistant's own approval card shows.
       preview: row.preview.items || !Object.hasOwn(PROVIDER_LABELS, row.provider) ? row.preview : { ...row.preview, review: reviewWrite(operation, row.preview) },
       operation: { tool: operation.tool, accountId: operation.accountId, kind: operation.kind },
-      ...(policy && requiresDashboardApproval(policy, operation)
+      ...(policy && approvableInDashboard(operation)
         ? { dashboardApproval: row.operationHash === hashOperation(operation, policy) ? 'ready' : 'stale' }
         : {}),
     };

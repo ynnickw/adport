@@ -217,9 +217,19 @@ function withoutRepeats(leaves: Leaf[]): Leaf[] {
   });
 }
 
+/** `- campaign 188 "Winter" (DISABLE)` below a heading that names it: only the state is new, and the ID stands in the details. */
+function withoutName(change: string, headline: string): string {
+  const start = change.indexOf(' "'), words = change.slice(0, start).split(' ');
+  if (start < 0 || words.length < 3 || !/\d/.test(words.at(-1)!)) return change;
+  const label = words.slice(1, -1).join(' '), named = change.slice(start), state = / \((\w+)\)$/.exec(named);
+  return state && words[0] === '-' && headline.includes(named.slice(0, state.index)) ? `The ${label} is currently ${statusLabel(state[1]!).toLowerCase()}.` : `${words[0]} ${label}${named}`;
+}
+
 /** One proposed change in the words a person uses, for every platform. */
-export function readableReview({ fields: given, changes = [], notices = [], kind, subject, currency, shown }: {
+export function readableReview({ fields: given, changes = [], notices = [], kind, headline = '', subject, currency, shown }: {
   fields: ReviewField[]; changes?: string[]; notices?: string[]; kind?: string; subject?: string; currency?: string;
+  /** The sentence above the change. What it says is not repeated. */
+  headline?: string;
   /** An amount that is already shown large. */
   shown?: { after: number };
 }): ReadableReview {
@@ -263,5 +273,5 @@ export function readableReview({ fields: given, changes = [], notices = [], kind
   if (empty && !statements.length && !shown) rows.push(...references.splice(0));
   const unique = (texts: string[]) => [...new Set(texts.map(readableText))], warnings = unique(urgent);
   const split = splitNotes([...notices, ...sentences]);
-  return { rows, groups, references, statements: unique(statements), warnings, notes: unique(split.notes).filter(note => !warnings.includes(note)), technical: unique(split.technical) };
+  return { rows, groups, references, statements: unique(statements.map(change => withoutName(change, headline))), warnings, notes: unique(split.notes).filter(note => !warnings.includes(note)), technical: unique(split.technical) };
 }
