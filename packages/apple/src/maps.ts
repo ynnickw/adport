@@ -82,7 +82,7 @@ export class AppleMapsService {
       }
       default: throw new AdportError('PROVIDER_ERROR', `apple: unsupported Maps tool ${op.tool}`);
     }
-    return { summary: `Create Apple Maps ${collection}: ${body.name}`, changes: [`+ POST /${collection} ${JSON.stringify(body)}`], budgetDeltas, coercions, execute: async () => {
+    return { summary: `Create Apple Maps ${collection.replaceAll('-', ' ').replace('adgroup', 'ad group').replace(/s$/, '')} "${body.name}"`, changes: [`+ POST /${collection} ${JSON.stringify(body)}`], budgetDeltas, coercions, execute: async () => {
       const { result } = await this.client.request<{ id?: number | string }>('POST', collection, { adAccountId: op.accountId, body });
       if (result?.id === undefined) throw new AdportError('PROVIDER_ERROR', 'apple: creation returned no resource ID; inspect configuration before retrying');
       return [String(result.id)];

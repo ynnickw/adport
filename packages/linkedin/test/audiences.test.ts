@@ -142,6 +142,7 @@ describe('LinkedIn saved-audience guarded writes', () => {
     const input = { ...await reference(provider), description: 'New description', targeting_criteria: replacement };
     const preview = await provider.previewWrite(op('linkedin_update_saved_audience', input, 'update'), guard);
     expect(preview.review?.fields[0]).toEqual({ label: 'Description', after: 'New description' });
+    expect(JSON.stringify(preview.review?.fields)).not.toContain('urn:li:');
     await provider.applyWrite(op('linkedin_update_saved_audience', input, 'update'), guard);
     expect(body(mutations(calls)[0]!)).toEqual({ patch: { $set: { description: 'New description', targetingCriteria: replacement } } });
   });

@@ -3,31 +3,8 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useContext, useLayoutEffect, useOptimistic, useRef, useTransition, type ComponentProps, type ReactNode } from 'react';
+import { DASHBOARD_ROUTES } from '@/lib/dashboard/pages';
 import { RouteLoading } from '../ui/route-loading';
-
-const ROUTES: Record<string, [string, 'grid' | 'list' | 'overview']> = {
-  '/dashboard': ['Overview', 'overview'],
-  '/dashboard/accounts': ['Ad accounts', 'list'],
-  '/dashboard/alerts': ['Alerts & reports', 'list'],
-  '/dashboard/analytics': ['Analytics & tracking', 'list'],
-  '/dashboard/connections': ['Ad platforms', 'list'],
-  '/dashboard/agents': ['AI assistants', 'list'],
-  '/dashboard/assets': ['Creative library', 'grid'],
-  '/dashboard/approvals': ['Approvals', 'list'],
-  '/dashboard/audit': ['History', 'list'],
-  '/dashboard/brief': ['Project brief', 'list'],
-  '/dashboard/briefing': ['Compare results', 'list'],
-  '/dashboard/reports': ['Campaign report', 'list'],
-  '/dashboard/findings': ['Findings', 'list'],
-  '/dashboard/projects': ['Projects', 'list'],
-  '/dashboard/organization': ['Organization', 'list'],
-  '/dashboard/team': ['Project team', 'list'],
-  '/dashboard/developer': ['Developer settings', 'list'],
-  '/dashboard/policies': ['Policies', 'list'],
-  '/dashboard/preferences': ['Account settings', 'list'],
-  '/dashboard/billing': ['Plan & billing', 'grid'],
-  '/account-selection': ['Choose accounts', 'list'],
-};
 
 const NavigationContext = createContext<{ path: string; destination: string | null; navigate(href: string): boolean } | null>(null);
 
@@ -39,7 +16,7 @@ export function DashboardNavigation({ children }: { children: ReactNode }) {
   function navigate(href: string) {
     const target = href.split('#', 1)[0]!;
     const path = target.split('?', 1)[0]!;
-    if (!Object.hasOwn(ROUTES, path) || target === window.location.pathname + window.location.search) return false;
+    if (!Object.hasOwn(DASHBOARD_ROUTES, path) || target === window.location.pathname + window.location.search) return false;
     startTransition(() => { setDestination(target); router.push(href); });
     return true;
   }
@@ -69,7 +46,7 @@ export function DashboardContent({ children }: { children: ReactNode }) {
       if ((navigation?.destination || !window.location.hash) && scroller.current) scroller.current.scrollTop = 0;
     }
   }, [navigation?.path, navigation?.destination]);
-  const destination = navigation?.destination ? ROUTES[navigation.path] : undefined;
+  const destination = navigation?.destination ? DASHBOARD_ROUTES[navigation.path] : undefined;
   return <div className="dashboard-scroll" id="content" tabIndex={-1} ref={scroller}>
     {destination ? <RouteLoading title={destination[0]} label={`Loading ${destination[0]}`} layout={destination[1]} /> : null}
     <div hidden={Boolean(destination)}>{children}</div>

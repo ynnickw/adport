@@ -5,26 +5,27 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import type { IconType } from 'react-icons';
 import { BrandMark } from '../connections/logos';
+import { DASHBOARD_PAGES, type DashboardPagePath } from '@/lib/dashboard/pages';
 import { DashboardLink, useDashboardPath } from './dashboard-navigation';
 
-type Area = { name: string; icon: IconType; pages: [string, string, IconType][] };
+type Area = { name: string; icon: IconType; pages: [DashboardPagePath, IconType][] };
 const areas: Area[] = [
   { name: 'Results', icon: PiChartBar, pages: [
-    ['', 'Overview', PiSquaresFour], ['/reports', 'Campaign report', PiChartBar],
-    ['/findings', 'Findings', PiLightbulb], ['/alerts', 'Alerts & reports', PiBell],
+    ['', PiSquaresFour], ['/reports', PiChartBar],
+    ['/findings', PiLightbulb], ['/alerts', PiBell],
   ] },
   { name: 'Changes', icon: PiCheckCircle, pages: [
-    ['/approvals', 'Approvals', PiCheckCircle], ['/audit', 'History', PiClockCounterClockwise], ['/policies', 'Policies', PiShieldCheck],
+    ['/approvals', PiCheckCircle], ['/audit', PiClockCounterClockwise], ['/policies', PiShieldCheck],
   ] },
   { name: 'Assistants', icon: PiRobot, pages: [
-    ['/agents', 'AI assistants', PiRobot], ['/brief', 'Project brief', PiClipboardText], ['/assets', 'Creative library', PiImages],
+    ['/agents', PiRobot], ['/brief', PiClipboardText], ['/assets', PiImages],
   ] },
   { name: 'Accounts', icon: PiPlugs, pages: [
-    ['/accounts', 'Ad accounts', PiBriefcase], ['/connections', 'Ad platforms', PiLinkSimple], ['/analytics', 'Analytics & tracking', PiChartLineUp],
+    ['/accounts', PiBriefcase], ['/connections', PiLinkSimple], ['/analytics', PiChartLineUp],
   ] },
   { name: 'Settings', icon: PiGear, pages: [
-    ['/projects', 'Projects', PiFolder], ['/organization', 'Organization', PiBuildings], ['/team', 'Project team', PiUsers],
-    ['/billing', 'Plan & usage', PiCreditCard], ['/developer', 'Developer', PiCode], ['/preferences', 'Account', PiUser],
+    ['/projects', PiFolder], ['/organization', PiBuildings], ['/team', PiUsers],
+    ['/billing', PiCreditCard], ['/developer', PiCode], ['/preferences', PiUser],
   ] },
 ];
 
@@ -39,13 +40,13 @@ function useSection() {
 export function ContextNav({ canManage = false }: { canManage?: boolean }) {
   const { active, area } = useSection();
   return <nav className="nav area-pages" aria-label={area.name}>
-    {area.pages.map(([href, label, Icon]) => href === '/developer' && !canManage ? null :
+    {area.pages.map(([href, Icon]) => href === '/developer' && !canManage ? null :
       <DashboardLink key={href} href={'/dashboard' + href} aria-current={active === href ? 'page' : undefined}
         ref={node => { if (node && active === href && node.parentElement) {
           const parent = node.parentElement;
           if (node.offsetLeft < parent.scrollLeft || node.offsetLeft + node.offsetWidth > parent.scrollLeft + parent.clientWidth) parent.scrollLeft = node.offsetLeft;
         } }}>
-        <Icon aria-hidden="true" />{label}
+        <Icon aria-hidden="true" />{DASHBOARD_PAGES[href]}
       </DashboardLink>)}
   </nav>;
 }

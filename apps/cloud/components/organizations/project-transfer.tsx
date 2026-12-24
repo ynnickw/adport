@@ -20,7 +20,7 @@ export function ProjectTransfer({ project, sourceName, options }: {
   const selectId = useId();
   const destination = options.destinations.find(organization => organization.id === destinationId);
   return <section className="project-settings-section">
-    <h3 className="settings-inline-label">Transfer project <InfoTooltip label="About transferring projects">Connections, settings, and history move with the project. The destination’s plan and retention limits apply, its owners and admins gain access, and pending approvals are canceled.</InfoTooltip></h3>
+    <h3 className="settings-inline-label">Transfer project <InfoTooltip label="About transferring projects">Connections, settings, and history move with the project. The destination’s plan applies, including how long history is kept. Its owners and admins gain access, and pending approvals are canceled.</InfoTooltip></h3>
     {options.destinations.length === 0 ? <p className="settings-note">You need to own another organization to transfer this project.</p>
       : <WorkspaceForm action={transferProjectAction} label="Review transfer" pendingLabel="Transferring…" disabled={!destination}
           confirmation={destination ? {

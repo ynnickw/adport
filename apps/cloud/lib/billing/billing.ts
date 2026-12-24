@@ -196,10 +196,6 @@ async function syncLockedSubscription(sql: BillingSql, organizationId: string, d
 }
 
 export async function applyOrganizationPlanLimits(sql: BillingSql, organizationId: string, effectivePlan: PlanId): Promise<number | null> {
-  await sql`update public.organization_settings setting
-    set data_retention_days = least(setting.data_retention_days, ${PLANS[effectivePlan].maxRetentionDays})
-    from public.organizations project
-    where setting.organization_id = project.id and project.organization_group_id = ${organizationId}`;
   const maxActiveAccounts = effectivePlan === 'free'
     ? (await sql<Array<{ capacity: number }>>`select private.free_account_limit(${organizationId}) as capacity`)[0]!.capacity
     : effectivePlan === 'enterprise'

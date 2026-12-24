@@ -9,12 +9,11 @@ export interface PolicySettingsDraft {
   dailyBudgetEnabled: boolean;
   dailyBudget: string;
   previewLifetime: string;
-  retentionDays: string;
   protectedAccounts: string[];
   otherAccountIds: string;
 }
 
-export function createPolicySettingsDraft(policy: Policy, retentionDays: number, accountIds: string[]): PolicySettingsDraft {
+export function createPolicySettingsDraft(policy: Policy, accountIds: string[]): PolicySettingsDraft {
   const discovered = new Set(accountIds);
   return {
     dashboardApproval: policy.require_dashboard_approval === true || policy.dashboard_approvers === 'admins',
@@ -23,15 +22,14 @@ export function createPolicySettingsDraft(policy: Policy, retentionDays: number,
     budgetChangeEnabled: policy.max_budget_delta_pct !== null,
     budgetChange: String(policy.max_budget_delta_pct ?? 25),
     dailyBudgetEnabled: policy.max_daily_budget_micros !== null,
-    dailyBudget: policy.max_daily_budget_micros === null ? '' : String(policy.max_daily_budget_micros / 1_000_000),
+    dailyBudget: String((policy.max_daily_budget_micros ?? 100_000_000) / 1_000_000),
     previewLifetime: String(policy.pending_ttl_minutes),
-    retentionDays: String(retentionDays),
     protectedAccounts: policy.protected_accounts.filter(id => discovered.has(id)),
     otherAccountIds: policy.protected_accounts.filter(id => !discovered.has(id)).join(', '),
   };
 }
 
-export function policySettingsInput(draft: PolicySettingsDraft): { policy: Policy; dataRetentionDays: number } {
+export function policySettingsInput(draft: PolicySettingsDraft): { policy: Policy } {
   return {
     policy: {
       require_validation: true,
@@ -47,6 +45,5 @@ export function policySettingsInput(draft: PolicySettingsDraft): { policy: Polic
         ...draft.otherAccountIds.split(',').map(id => id.trim()).filter(Boolean),
       ])].sort(),
     },
-    dataRetentionDays: Number(draft.retentionDays),
   };
 }

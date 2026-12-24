@@ -7,7 +7,7 @@ import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
 import { analyticsPreference } from '@/lib/product-analytics/product-analytics';
 import { ProfileEditor } from './profile-editor';
 
-export const metadata = { title: 'Account settings' };
+export const metadata = { title: 'Account' };
 
 export default dashboardPage('/dashboard/preferences', metadata.title, AccountSettingsPage);
 
@@ -15,7 +15,7 @@ async function AccountSettingsPage() {
   const tenant = await requireDashboardTenant();
   const enabled = await analyticsPreference(tenant.userId);
   return <main className="page settings-page">
-    <DashboardPageHeader title="Account settings" />
+    <DashboardPageHeader title="Account" />
     <section className="settings-section" aria-labelledby="account-profile-heading">
       <div className="settings-section-head"><h2 id="account-profile-heading">Profile <InfoTooltip label="About your profile">Your name and photo appear in team lists and member search.</InfoTooltip></h2></div>
       <ProfileEditor key={JSON.stringify([tenant.userId, tenant.userName, tenant.userAvatarUrl])}

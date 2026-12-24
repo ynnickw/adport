@@ -5,6 +5,7 @@ import { type DashboardTenant, requireDashboardTenant } from '@/lib/auth/dashboa
 import { db } from '@/lib/db';
 import { DashboardPageHeader, Empty, formatMoney, formatNumber } from '@/components/ui/ui';
 import { readReport } from '@/lib/runtime/reads';
+import { readableRecord } from '@/lib/dashboard/readable-summary';
 import { comparisonWindows, compareAccounts, compareCurrencies, percentChange } from '@/lib/dashboard/comparison';
 import { DataTable, DataCell } from '@/components/ui/data-table';
 import { Comparison } from './comparison';
@@ -26,7 +27,7 @@ async function Briefing({ searchParams }: { searchParams: Promise<{ change?: str
   if (!event) notFound();
   const windows = comparisonWindows(new Date(), event.createdAt);
   const header = <DashboardPageHeader title="Change impact"
-    description={event.summary}
+    description={readableRecord(event.summary)}
     action={<Link className="button secondary small" href="/dashboard/audit">History</Link>} />;
   if (!windows.ready) return <main className="page">{header}<Empty title="Waiting for a full week" copy={`Available ${windows.available} UTC.`} /></main>;
   const principal = { organizationId: tenant.organizationId, userId: tenant.userId, role: tenant.role, scopes: ['tools:read'] };
@@ -74,7 +75,7 @@ async function Portfolio({ tenant, page }: { tenant: DashboardTenant; page: numb
     </tr>);
   }));
   return <main className="page">
-    <DashboardPageHeader title="Project comparison" description="Last 7 days vs. previous week"
+    <DashboardPageHeader title="Project comparison" note="Last 7 days vs. previous week"
       action={<Link href="/dashboard/projects" className="button secondary small">Projects</Link>} />
     <section className="card"><DataTable label="Project comparison" responsive columns={columns}>{reports}</DataTable></section>
     <nav className="row-actions" aria-label="Project comparison pages">

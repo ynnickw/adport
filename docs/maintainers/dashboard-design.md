@@ -21,15 +21,28 @@ The shared timing tokens live in `apps/cloud/app/globals.css`; anchoring is hand
 
 ## Shared dashboard composition
 
-Use `DashboardPageHeader` for every dashboard route and `dashboardPageDescription` for a concise introduction shared with the loading state. Keep the muted canvas, white raised panels, hairline borders and a distinct active navigation state consistent. Settings group related controls in panels instead of decorating every individual row. Public tools, provider connections and approval tickets retain their own content structure and safety semantics.
+Use `DashboardPageHeader` for every dashboard route. It is one slim row with the page name and the main control of the page, level with the project switcher, and it stays in view while the page scrolls. The sidebar, the header and the loading state share their names from `lib/dashboard/pages.ts`. Do not add a subtitle that says what the page shows. A fact that people cannot see on the page gets an information button beside the heading of the card it belongs to, never beside the page name. On phones the open tab already shows the name. A header without a control disappears there, and a control keeps the name beside it. Keep the muted canvas, white raised panels, hairline borders and a distinct active navigation state consistent. Settings group related controls in panels instead of decorating every individual row. A settings row has its name and one plain sentence about the current effect on the left and the control on the right. Use `NumberStepper` for a number people adjust. Public tools, provider connections and approval tickets retain their own content structure and safety semantics.
 
 Responsive `DataTable` layouts use their actual container width. Use native table rows when there is room, labelled rows at narrower widths, and two-column reporting metrics on phones. Reserve the same geometry in pending and copy feedback, respect focus and keyboard navigation, and keep explicit loading and permission states visible.
 
 ## Overview composition
 
-The Overview should make the report context clear before people read the data. Use a quiet neutral canvas, white metric tiles, a visible page description and a single Performance heading with adjacent date/currency filters. Give each KPI a compact icon, clear label, exact value and useful factual caption; never invent trend deltas or sparklines. Keep the orange accent for actions and attention. Campaign activity follows with its selected period and currency, plus a direct report action.
+The Overview should make the report context clear before people read the data. Use a quiet neutral canvas, white metric tiles, and the period and currency in the page header, because they apply to the whole page. Give each KPI a compact icon, clear label, exact value and useful factual caption; never invent trend deltas or sparklines. Keep the orange accent for actions and attention. Campaign activity follows with its selected period and currency, plus a direct report action.
 
 Use container width rather than the viewport alone for responsive reporting. A desktop sidebar or narrow browser panel can leave tablet-sized content: in that case the metric grid becomes two columns and campaign rows become labelled, readable summaries instead of squeezing or clipping the table. At phone widths, campaign metrics use two columns to leave room for full numbers.
+
+## Approvals
+
+An approval answers four questions in this order: which platform and account, what changes, what to keep in mind, and who asked until when. `ApprovalTicket` shows one change in words that a person uses:
+
+- Platform constants, field names, amounts in micros and requests become plain text in `lib/dashboard/readable-review.ts` and `readable-summary.ts`. Names, ad texts and links stay exactly as people wrote them.
+- One budget is shown large. Several are listed, so that the first never passes for the whole change.
+- Notes that a reviewer decides by stay visible. How a platform checks and applies a change, IDs and the untouched lines of the plan belong in **Technical details**. Nothing of the plan is left out.
+- A platform that gets its own write tools adds previews to `test/fixtures/platform-previews.json`. `platform-approvals.test.tsx` then checks that a person can read them.
+
+The history shows the same sentence through `readableRecord`, which keeps the amounts. The recorded original stays in **Details**.
+
+When a preview reads badly, first improve the summary or the review fields in the platform package, because the assistant's own approval card uses them too. Values in `before` must be the same each time they are read. The policy engine compares them before it applies the change.
 
 ## Real-world data and responsive checks
 

@@ -7,6 +7,7 @@ import type { ReadResult } from '@/lib/runtime/reads';
 import { Empty, DashboardPageHeader } from '@/components/ui/ui';
 import { Button } from '@/components/ui/controls';
 import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
+import { InfoTooltip } from '@/components/ui/info-tooltip';
 import { ListToolbar, SearchField } from '@/components/ui/list-controls';
 import { LoadingStatus, Notice } from '@/components/ui/feedback';
 import { CampaignTable } from '@/components/dashboard/campaign-table';
@@ -42,11 +43,11 @@ export function CampaignReport({ range, rangeWarning, result }: {
   }
 
   return <main className="page">
-    <DashboardPageHeader title="Campaign report" />
-    {rangeWarning ? <Notice>{rangeWarning}</Notice> : null}
-    <div className="performance-toolbar"><DateRangePicker value={range} onChange={changeRange} />
+    <DashboardPageHeader title="Campaign report" action={<div className="performance-toolbar">
       {loading ? <LoadingStatus>Updating report…</LoadingStatus> : null}
-    </div>
+      <DateRangePicker value={range} onChange={changeRange} />
+    </div>} />
+    {rangeWarning ? <Notice>{rangeWarning}</Notice> : null}
     <ReportCoverage warnings={result.warnings} limited={limited} />
     <section className="card" aria-busy={loading}>
       {!result.ok && !rows.length ? <div className="empty">
@@ -60,7 +61,7 @@ export function CampaignReport({ range, rangeWarning, result }: {
         copy={!result.ok || result.warnings.length ? 'Check your platform connections or retry the report.' : result.connected ? 'Try a different date range or check that your ad accounts are enabled.' : 'Connect a platform to see campaign activity.'}
         href={!result.ok || result.warnings.length || !result.connected ? '/dashboard/connections' : undefined}
         action={!result.ok || result.warnings.length ? 'Manage connections' : 'Connect a platform'} /> : <>
-        <div className="card-head"><h2>Campaigns</h2><span className="card-note" role="status">{visible.length === rows.length ? `${rows.length} loaded` : `${visible.length} of ${rows.length} loaded`}</span></div>
+        <div className="card-head"><h2>Campaigns <InfoTooltip label="About these numbers">Spend keeps its account currency. Conversion definitions and attribution can differ by platform.</InfoTooltip></h2><span className="card-note" role="status">{visible.length === rows.length ? `${rows.length} loaded` : `${visible.length} of ${rows.length} loaded`}</span></div>
         <ListToolbar divided>
           <SearchField value={query} onChange={event => setQuery(event.target.value)} aria-label="Search campaigns" placeholder="Find a campaign or account ID" />
           {providers.length > 1 ? <Select aria-label="Platform" options={[{ value: '', label: 'All platforms' }, ...providers.map(id => ({ value: id, label: providerLabel(id) }))]} value={platform} onValueChange={setProvider} /> : null}

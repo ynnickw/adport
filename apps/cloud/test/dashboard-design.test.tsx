@@ -3,24 +3,21 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, expect, it, vi } from 'vitest';
 import { DashboardPageHeader } from '@/components/ui/ui';
 import { RouteLoading } from '@/components/ui/route-loading';
-import { dashboardPageDescription } from '@/lib/dashboard/dashboard-page-copy';
+import { DASHBOARD_PAGES } from '@/lib/dashboard/pages';
 import { CopyButton } from '@/components/ui/copy-button';
 import { ToastProvider } from '@/components/ui/toast';
 
 afterEach(cleanup);
 
-it('uses the same visible page identity in the route skeleton and resolved dashboard', () => {
-  for (const title of ['Overview', 'Ad accounts', 'AI assistants', 'Approvals', 'Creative library', 'Organization', 'Policies', 'Plan & billing']) {
-    const description = dashboardPageDescription(title)!;
-    expect(description).toBeTruthy();
-    const { rerender, unmount } = render(<RouteLoading title={title} label={`Loading ${title}`} />);
-    expect(screen.getByRole('heading', { name: title })).toBeTruthy();
-    expect(screen.getByText(description)).toBeTruthy();
-    rerender(<DashboardPageHeader title={title} />);
-    expect(screen.getByRole('heading', { name: title })).toBeTruthy();
-    expect(screen.getByText(description)).toBeTruthy();
-    unmount();
-  }
+it.each(Object.values(DASHBOARD_PAGES))('shows %s in the same slim header while the page loads and after', title => {
+  const { container, rerender } = render(<RouteLoading title={title} label={`Loading ${title}`} />);
+  const header = () => container.querySelector('.page-title')!.outerHTML.replaceAll(/ id="[^"]*"| aria-[a-z]+="[^"]*"/g, '');
+  expect(screen.getByRole('heading', { level: 1, name: title })).toBeTruthy();
+  const loading = header();
+  rerender(<DashboardPageHeader title={title} />);
+  expect(header()).toBe(loading);
+  // The name and the main control are enough. No introduction pushes the content down.
+  expect(container.querySelector('.page-context, .subhead')).toBeNull();
 });
 
 it('uses four metric-shaped placeholders while the Overview route loads', () => {

@@ -117,7 +117,7 @@ A newly connected platform needs no new authorization if it is already selected 
 Owners and admins can add, replace or remove a project's logo in its Settings on the Projects page. The organization's logo is under Organization details.
 
 - **Files:** PNG, JPG or WebP up to 2 MB. Adport scales them to fit 256 × 256 pixels without cropping.
-- **Where they appear:** in project lists and the project switcher. Without a logo, you see initials.
+- **Where they appear:** in project lists and the project switcher. The switcher shows the project's logo with the organization's logo as a small badge. Without a project logo, you see its initial.
 
 ## Operator setup
 
@@ -130,7 +130,8 @@ Apply these before you deploy the matching application version:
 | `20261031144325_agency_organizations_and_projects.sql` | Organizations and projects. Apply it to staging first |
 | `20261102134510_workspace_logos.sql` | Logos |
 | `20261102134658_mcp_organization_project_access.sql` | Assistant access to all projects. Do not fill the new empty columns for existing grants |
-| `20261224090000_settings_changes_through_adport.sql` | Changing limits and retention only through the application. It can be applied before or after the application |
+| `20261224090000_settings_changes_through_adport.sql` | Changing limits only through the application. It can be applied before or after the application |
+| `20261224110000_plan_sets_history_retention.sql` | Keeping history for as long as the plan includes. It can be applied before or after the application |
 
 > [!WARNING]
 > Release the application and the database schema together. The new application does not work with the old schema. If you roll back the application, keep the new schema and data. Older dashboards do not show additional projects.

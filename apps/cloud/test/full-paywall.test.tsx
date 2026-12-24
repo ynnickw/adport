@@ -54,7 +54,7 @@ describe('contextual upgrade paywall', () => {
   });
 });
 
-it.each(['active_accounts', 'members', 'retention', 'alerts', 'scheduled_reports'] as const)('shows all core limits on the %s paywall, with monitoring first when relevant', kind => {
+it.each(['active_accounts', 'members', 'alerts', 'scheduled_reports'] as const)('shows all core limits on the %s paywall, with monitoring first when relevant', kind => {
   const html = renderToStaticMarkup(<UpgradeProvider value={{ planId: 'free', canManageBilling: true, billingOptions: options }}>
     <PlanLimitModal limit={{ ...limit, kind }} onClose={() => {}} /></UpgradeProvider>);
   const cards = html.split('Compare all features')[0]!;

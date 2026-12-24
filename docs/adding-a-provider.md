@@ -53,6 +53,7 @@ Tool names start with the connection ID, for example `gravity_list_campaigns`.
 
 - **Read tools** use `defineTool()` with an input schema, an output schema, `annotations: { readOnly: true }` and a handler.
 - **Write tools** use `guardedWriteTool()` with a `kind` (`create`, `update` or `remove`) and a payload schema. Never call a mutating endpoint directly from a tool handler. The guarded tool provides the preview, the pending-operation ID, policy checks, budget caps and the audit record. New campaigns must be created paused. See [write safety](write-safety.md).
+- **Previews are for people.** Name the item and the change in `summary`, for example with `operationSummary()`. Report changed values in `review` or as `~ item field old → new`, with names instead of IDs. The same preview appears in the assistant's card and under **Approvals**.
 - Keep descriptions short and specific. Put reference material in the provider guide instead of the tool description.
 
 ## 5. Export a module factory

@@ -22,7 +22,7 @@ async function FindingsPage() {
   const prompt = 'Run an Adport audit of the enabled ad accounts in this project. Report findings only; don’t apply changes.';
   return (
     <main className="page">
-      <DashboardPageHeader title="Findings" showDescription={false} action={projectId && <FindingActions projectId={projectId} />} />
+      <DashboardPageHeader title="Findings" action={projectId && <FindingActions projectId={projectId} />} />
       <section className="card">
         {findings.length === 0 ? (
           projectId ? <Empty title="No findings yet" copy="Run an audit to check your campaigns." /> : assistant?.authorized ? <div className="empty">

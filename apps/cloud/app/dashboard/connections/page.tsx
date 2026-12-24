@@ -20,10 +20,8 @@ async function ConnectionsPage({ searchParams }: { searchParams: Promise<{ conne
   return (
     <main className="page">
       <DashboardPageHeader title="Ad platforms" />
-      <div className="stack" style={{ marginBottom: '0.9rem' }}>
-        <SuccessToast message={params.connected ? `${providerLabel(params.connected)} connected.` : undefined} />
-        {params.error ? <div className="error-callout" role="alert" style={{ marginBottom: 0 }}>{params.error}</div> : null}
-      </div>
+      <SuccessToast message={params.connected ? `${providerLabel(params.connected)} connected.` : undefined} />
+      {params.error ? <div className="error-callout" role="alert">{params.error}</div> : null}
       <ProviderConnections
         organizationId={tenant.organizationId}
         projectName={tenant.organizationName}

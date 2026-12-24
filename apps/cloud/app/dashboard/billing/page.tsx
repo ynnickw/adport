@@ -35,14 +35,14 @@ async function BillingPage({ searchParams }: { searchParams: Promise<{ checkout?
       ...(query.billing === 'annual' ? { billing: 'annual' } : {}),
       ...(query.view === 'plans' ? { view: 'plans' } : {}),
     });
-    return <main className="page plan-page"><DashboardPageHeader title="Open the right organization" showDescription description={target ? `This upgrade is for ${target.organizationName}. Switch to that organization to review its plan.` : 'You do not have access to the organization in this upgrade link. Ask its owner to review the plan.'} />
+    return <main className="page plan-page"><DashboardPageHeader title="Open the right organization" description={target ? `This upgrade is for ${target.organizationName}. Switch to that organization to review its plan.` : 'You do not have access to the organization in this upgrade link. Ask its owner to review the plan.'} />
       {target ? <form action={selectProjectAction}><input type="hidden" name="projectId" value={target.id} /><input type="hidden" name="return_to" value={destination} /><Button type="submit" className="button">View {target.organizationName} plans</Button></form> : <Link className="button secondary" href="/dashboard/billing">View your current plan</Link>}
     </main>;
   }
   const [entitlement, usage] = await Promise.all([getDashboardEntitlement(tenant.organizationId), getOrganizationUsage(tenant.organizationId)]);
   if (isSelfManaged()) {
     return <main className="page plan-page settings-page">
-      <DashboardPageHeader title="Self-managed instance" showDescription description="This installation is operated independently. Adport Cloud subscriptions and hosted billing are not used." />
+      <DashboardPageHeader title="Self-managed instance" description="This installation is operated independently. Adport Cloud subscriptions and hosted billing are not used." />
       <section className="settings-section">
         <h2>Capacity and access</h2>
         <p>Organization capacity is configured by your instance operator. Project roles, provider permissions, approvals and spending policies are unchanged.</p>
@@ -54,7 +54,7 @@ async function BillingPage({ searchParams }: { searchParams: Promise<{ checkout?
   }
   if (entitlement.managedAnnual) {
     return <main className="page plan-page settings-page">
-      <DashboardPageHeader title="Annual billing" showDescription description="Adport manages your annual agreement. Stripe handles payment and invoicing." />
+      <DashboardPageHeader title="Annual billing" description="Adport manages your annual agreement. Stripe handles payment and invoicing." />
       <section className="settings-section">
         <h2>{entitlement.plan.name} access</h2>
         {!entitlement.providerSubscriptionId && <p>Your current access stays in place while we set up your subscription.</p>}

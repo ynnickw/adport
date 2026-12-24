@@ -21,6 +21,9 @@ export function canonicalAccountId(provider: string, accountId: string): string 
   return accountId;
 }
 
+/** One key for an account, however the platform or the assistant writes its ID. */
+export const accountKey = (provider: string, accountId: string) => `${provider}:${canonicalAccountId(provider, accountId)}`;
+
 function assertAllowed(providerId: string, allowed: ReadonlySet<string>, accountId: string): void {
   const normalized = canonicalAccountId(providerId, accountId);
   if (![...allowed].some((value) => canonicalAccountId(providerId, value) === normalized)) {

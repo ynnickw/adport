@@ -80,7 +80,7 @@ export { activeFreeze, dailyBudgetChange, projectRuleReviewer, reviewAgainstRule
 export { hostedFeedUrl } from './tools/feed-source.js';
 export { writeOutput } from './tools/outputs.js';
 export { TOOL_PROVIDERS, ANALYTICS_PROVIDERS, TOOL_CATEGORIES, TOOL_CATEGORY_IDS, isAnalyticsProvider, classifyTool, toolInSelection, type ToolProvider, type ToolProfile, type ToolCategory, type ToolSelection, type ToolCatalogMetadata } from './tools/catalog.js';
-export { fieldLabel, reviewWrite, type ReviewField, type WriteReview } from './tools/review.js';
+export { fieldLabel, operationSummary, reviewWrite, type ReviewField, type WriteReview } from './tools/review.js';
 export { earlierEnds, scheduleChanges, type DeliveryDates } from './schedule.js';
 export { entityName, renameOnly, renamePreview } from './rename.js';
 export { planningViewSchema, type PlanningView } from './planning.js';

@@ -41,7 +41,7 @@ async function AnalyticsPage({ searchParams }: { searchParams: Promise<{
   const selectionInventory = selection?.replacesInventory ? [] : accounts.filter(account => account.provider === selection?.provider);
   if (selection) return <main className="page">
     <Link className="selection-back" href="/dashboard/analytics"><PiArrowLeft aria-hidden="true" />Analytics & tracking</Link>
-    <DashboardPageHeader title={`Add ${providerLabel(selection.provider)} ${providerResourceName(selection.provider)}`} showDescription description={`Project: ${tenant.organizationName}`} />
+    <DashboardPageHeader title={`Add ${providerLabel(selection.provider)} ${providerResourceName(selection.provider)}`} note={`Project: ${tenant.organizationName}`} />
     <ProviderAccountPicker organizationId={tenant.organizationId} selectionId={selection.id} provider={selection.provider}
       accounts={selection.accounts} initialSelectedIds={selectionInventory.map(account => account.accountId)}
       initialEnabledIds={selectionInventory.filter(account => account.enabled).map(account => account.accountId)}

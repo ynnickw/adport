@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { AdportError, type WriteGuard, type WriteOperation, type WriteResult } from '@adport/core';
+import { AdportError, operationSummary, type WriteGuard, type WriteOperation, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import { SnapchatAdsClient } from './client.js';
 import { SnapchatCreativeService, type SnapchatPlan } from './creatives.js';
@@ -75,7 +75,7 @@ export class SnapchatManagementService {
   async plan(op: WriteOperation, _guard: WriteGuard): Promise<SnapchatPlan> {
     const account = id.parse(op.accountId), p = op.payload, expectedKind = op.tool.startsWith('snapchat_create_') ? 'create' : /snapchat_(?:delete|remove|clear)_/.test(op.tool) ? 'remove' : 'update';
     if (op.provider !== 'snapchat' || op.kind !== expectedKind) throw new AdportError('INVALID_INPUT', 'snapchat: provider or write kind mismatch');
-    let body: Row = {}, path = `adaccounts/${account}/segments`, method: 'POST' | 'PUT' | 'PATCH' = 'POST', plural = 'segments', singular = 'segment', expected: Row = {};
+    let body: Row = {}, path = `adaccounts/${account}/segments`, method: 'POST' | 'PUT' | 'PATCH' = 'POST', plural = 'segments', singular = 'segment', expected: Row = {}, name: unknown;
     const notes: string[] = [];
     switch (op.tool) {
       case 'snapchat_create_customer_audience': body = { ...customerAudience.parse(p), source_type: 'FIRST_PARTY' }; break;
@@ -107,6 +107,7 @@ export class SnapchatManagementService {
       }
       case 'snapchat_update_audience': {
         const { segment_id, ...input } = audienceUpdate.parse(p), current = await this.audience(account, segment_id);
+        name = current.name;
         body = { id: segment_id, name: current.name, retention_in_days: current.retention_in_days, ...(current.description !== undefined ? { description: current.description } : {}), ...input };
         const days = Number(body.retention_in_days), maximum = ['LOOKALIKE', 'PROFILE_ENGAGEMENT'].includes(String(current.source_type)) ? 180 : 395;
         if (typeof body.name !== 'string' || !Number.isInteger(days) || days < 1 || (days > maximum && !(current.source_type === 'FIRST_PARTY' && days === 9999)) || (current.source_type === 'ENGAGEMENT' && days !== 395)) throw new AdportError('INVALID_INPUT', 'snapchat: current metadata missing or retention invalid for this audience type');
@@ -159,7 +160,7 @@ export class SnapchatManagementService {
       default: throw new AdportError('INVALID_INPUT', `snapchat: unsupported write ${op.tool}`);
     }
     if (plural === 'segments') { body.ad_account_id = account; expected = { ...expected, ...(body.source_type ? { source_type: body.source_type } : {}), ...(body.name ? { name: body.name } : {}), ...(body.retention_in_days !== undefined ? { retention_in_days: Number(body.retention_in_days) } : {}) }; }
-    return { summary: `Snapchat ${op.tool.replace('snapchat_', '').replaceAll('_', ' ')}`, changes: [...notes, `${method} ${path}: ${JSON.stringify({ [plural]: [body] })}`], coercions: [], budgetDeltas: [], execute: () => this.mutate(account, path, method, { [plural]: [body] }, plural, singular, expected) };
+    return { summary: operationSummary('Snapchat', op, name), changes: [...notes, `${method} ${path}: ${JSON.stringify({ [plural]: [body] })}`], coercions: [], budgetDeltas: [], execute: () => this.mutate(account, path, method, { [plural]: [body] }, plural, singular, expected) };
   }
   private deletion(path: string, plural: string, resourceId: string, description: string): SnapchatPlan {
     return { summary: `Delete Snapchat ${path}`, changes: [description, `DELETE ${path}`], coercions: [], budgetDeltas: [], execute: async () => {

@@ -1,23 +1,24 @@
 import Link from 'next/link';
 import { Fragment, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
-import { dashboardPageDescription } from '@/lib/dashboard/dashboard-page-copy';
+import { isDashboardPage } from '@/lib/dashboard/pages';
 import { ProviderLogo, providerLabel } from '@/components/connections/logos';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
 
-export function PageHeader({ title, description, action, showDescription = false }: { title: string; description?: string; action?: React.ReactNode; showDescription?: boolean }) {
-  return (
-    <div className="page-head">
-      <div>
-        <div className="page-title"><h1>{title}</h1>{description && !showDescription ? <InfoTooltip label={`About ${title}`}>{description}</InfoTooltip> : null}</div>
-        {description && showDescription ? <p className="subhead">{description}</p> : null}
-      </div>
-      {action ? <div className="page-head-actions">{action}</div> : null}
-    </div>
-  );
+/** A page of its own, without the sidebar that already names it. */
+export function PageHeader({ title, description }: { title: string; description?: string }) {
+  return <div className="page-head"><div><h1>{title}</h1>{description ? <p className="subhead">{description}</p> : null}</div></div>;
 }
 
-export function DashboardPageHeader({ title, description, showDescription = true, ...props }: ComponentProps<typeof PageHeader>) {
-  return <PageHeader {...props} title={title} description={description ?? dashboardPageDescription(title)} showDescription={showDescription} />;
+/** One slim row: the name of the page and its main control. `note` qualifies the title, `description` is context the page cannot do without. */
+export function DashboardPageHeader({ title, note, description, action }: { title: string; note?: string; description?: string; action?: ReactNode }) {
+  return <>
+    {/* On phones the open tab above already shows the name of a named page. */}
+    <div className="page-head" data-named={isDashboardPage(title) || undefined}>
+      <div className="page-title"><h1>{title}</h1>{note ? <span className="page-note">{note}</span> : null}</div>
+      {action ? <div className="page-head-actions">{action}</div> : null}
+    </div>
+    {description ? <p className="page-context">{description}</p> : null}
+  </>;
 }
 
 export function Field({ label, help, htmlFor, children }: { label: string; help?: React.ReactNode; htmlFor: string; children: React.ReactNode }) {

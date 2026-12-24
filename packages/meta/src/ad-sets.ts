@@ -207,9 +207,16 @@ export class MetaAdSetService {
 const ATTRIBUTION = { CLICK_THROUGH: 'a click', VIEW_THROUGH: 'a view', ENGAGED_VIDEO_VIEW: 'an engaged view' };
 const BIDDING = { LOWEST_COST_WITHOUT_CAP: 'Highest volume, no cap', LOWEST_COST_WITH_BID_CAP: 'Bid cap', COST_CAP: 'Cost per result goal', LOWEST_COST_WITH_MIN_ROAS: 'Minimum ROAS' };
 
-function bidFields(payload: CreateAdSet, strategy: CreateAdSet['bid_strategy']): ReviewField[] {
+function bidFields(payload: Pick<CreateAdSet, 'bid_amount' | 'bid_constraints'>, strategy: CreateAdSet['bid_strategy']): ReviewField[] {
   return [{ label: 'Bidding', after: strategy ? BIDDING[strategy] : 'Set by the campaign' }, ...(payload.bid_amount ? [{ label: strategy === 'COST_CAP' ? 'Cost per result' : 'Bid', after: payload.bid_amount * CENTS_TO_MICROS, format: 'money' as const }] : []),
     ...(payload.bid_constraints ? [{ label: 'ROAS floor', after: `${payload.bid_constraints.roas_average_floor / 10_000}x` }] : [])];
+}
+
+/** The new bidding of an ad set beside its current one, with caps as money instead of cents. */
+export function compareBidding(current: Record<string, unknown>, next: Pick<CreateAdSet, 'bid_strategy' | 'bid_amount' | 'bid_constraints'>): ReviewField[] {
+  const now = current as Pick<CreateAdSet, 'bid_strategy' | 'bid_amount' | 'bid_constraints'>;
+  const before = new Map(bidFields(now, now.bid_strategy && now.bid_strategy in BIDDING ? now.bid_strategy : undefined).map(field => [field.label, field.after]));
+  return bidFields(next, next.bid_strategy).map(field => before.has(field.label) && before.get(field.label) !== field.after ? { ...field, before: before.get(field.label) } : field);
 }
 
 /** Never override campaign bidding for CBO, or infer a strategy when a caller supplied a cap or ROAS floor for an inherited one. */

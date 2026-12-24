@@ -40,7 +40,7 @@ it('loads only the linked proposal and applies it from the authorized project re
   render(await page());
   expect(mocks.list).toHaveBeenCalledExactlyOnceWith(projectId, 1, { policy, pendingId: id });
   expect(screen.getByText('Test project · Test organization')).toBeTruthy();
-  expect(screen.getByText('Add [synthetic term] to campaign 42')).toBeTruthy();
+  expect(screen.getByText('Add [synthetic term] to campaign 42', { selector: '.ticket-statements li' })).toBeTruthy();
   expect(fetch).not.toHaveBeenCalled();
   const button = screen.getByRole('button', { name: 'Hold to apply' });
   vi.useFakeTimers();
@@ -97,8 +97,10 @@ it('shows an unavailable preview or a read-only preview without an approval acti
   expect(screen.queryByRole('button', { name: 'Hold to apply' })).toBeNull();
 });
 
+/** What a reviewer reads before opening the technical details. */
+const shown = (container: HTMLElement) => [...container.querySelectorAll('.ticket > .ticket-fields > div')].map(row => row.textContent);
 const single = (preview: Partial<PendingOperationRow['preview']>): PendingOperationRow => ({
-  id, provider: 'meta', operationHash: '', operation: { tool: 'meta_duplicate_campaign', accountId: '456' },
+  id, provider: 'meta', operationHash: '', operation: { tool: 'meta_duplicate_campaign', accountId: '456', kind: 'create' },
   preview: { summary: 'Copy campaign "Winter" to "Winter 2027" (PAUSED)', changes: ['+ campaign "Winter 2027" from 100, status PAUSED'], coercions: [], budgetDeltas: [], serverValidated: false, ...preview },
   createdBy: null, createdAt: new Date(), expiresAt: new Date(Date.now() + 60_000), consumedAt: null, dashboardApproval: 'ready',
 });
@@ -109,11 +111,11 @@ it('shows one change in readable words, with every budget and warning it brings'
     notices: ['The new campaign starts paused.', 'Meta does not check copies in advance.'], fields: [{ label: 'Copy of', after: 'Winter' }, { label: 'Women', after: 20_000_000, format: 'money', currency: 'EUR' }, { label: 'Countries', after: ['DE', 'AT'] }] } })]);
   const { container } = render(await page());
   // The review forgot the second budget. It is listed all the same.
-  expect([...container.querySelectorAll('.ticket-fields > div')].map(row => row.textContent)).toEqual(['Copy ofWinter', 'Women€20.00', 'CountriesDE, AT', 'copied ad set "Men" daily budget€30.00']);
+  expect(shown(container)).toEqual(['Copy ofWinter', 'Women€20.00', 'CountriesGermany, Austria', 'Copied ad set "Men" daily budget€30.00', 'StatusPaused']);
   expect(container.querySelector('.ticket-diff')).toBeNull();
-  expect(container.querySelectorAll('.ticket-checks li')).toHaveLength(0);
+  expect(container.querySelector('.ticket-statements')).toBeNull();
   expect(container.querySelector('.ticket-lines')?.textContent).toBe('+ campaign "Winter 2027" from 100, status PAUSED');
-  expect([...container.querySelectorAll('.ticket-coercion')].map(note => note.textContent)).toEqual(['The new campaign starts paused.', 'Meta does not check copies in advance.', 'Project note.']);
+  expect([...container.querySelectorAll('.ticket-notes li')].map(note => note.textContent)).toEqual(['The new campaign starts paused.', 'Meta does not check copies in advance.', 'Project note.']);
 });
 
 it('shows a single budget large and not a second time in the list', async () => {
@@ -121,7 +123,7 @@ it('shows a single budget large and not a second time in the list', async () => 
     fields: [{ label: 'Daily budget', after: 20_000_000, format: 'money', currency: 'EUR' }, { label: 'Locations', after: 'Germany' }] } })]);
   const { container } = render(await page());
   expect(container.querySelector('.ticket-diff strong')?.textContent).toBe('€20.00');
-  expect([...container.querySelectorAll('.ticket-fields > div')].map(row => row.textContent)).toEqual(['LocationsGermany']);
+  expect(shown(container)).toEqual(['LocationsGermany', 'StatusPaused']);
 });
 
 it('lists every change of a set with its own platform, account and amounts', async () => {
@@ -130,7 +132,7 @@ it('lists every change of a set with its own platform, account and amounts', asy
     { provider: 'meta', accountId: '456', subject: 'Retargeting', fields: [{ label: 'Status', before: 'ACTIVE', after: 'PAUSED' }], notices: ['Runs on a shared audience.'] },
   ];
   mocks.list.mockResolvedValue([{
-    id, provider: 'multiple', operationHash: '', operation: { tool: 'campaigns_bulk_update', accountId: 'multiple' },
+    id, provider: 'multiple', operationHash: '', operation: { tool: 'campaigns_bulk_update', accountId: 'multiple' }, accounts: { 'meta:456': { name: 'Kestrel · Social', currency: 'EUR' } },
     preview: {
       summary: 'Pause 1 campaign, set 1 daily budget in 2 accounts', changes: ['~ pause 1 campaign'], coercions: [], serverValidated: true, items,
       budgetDeltas: [{ target: '"Brand" daily budget', currency: 'EUR', fromMicros: 50_000_000, toMicros: 60_000_000 }], notes: ['Project note.'],
@@ -142,7 +144,7 @@ it('lists every change of a set with its own platform, account and amounts', asy
   const { container } = render(await page());
   const list = screen.getByRole('region', { name: 'All 2 changes' });
   expect([...list.querySelectorAll('li')].map(row => row.textContent)).toEqual([
-    'BrandGoogle Ads account 123Daily budget€50.00 to €60.00', 'RetargetingMeta Ads account 456Runs on a shared audience.StatusACTIVE to PAUSED',
+    'BrandGoogle Ads · Account 123Daily budget€50.00 to €60.00', 'RetargetingMeta Ads · Kestrel · SocialRuns on a shared audience.StatusActive to Paused',
   ]);
   expect(screen.getByText('Daily budgets in total · EUR')).toBeTruthy();
   expect(container.querySelector('.ticket-total .ticket-values')?.textContent).toBe('€50.00 to €60.00');
@@ -150,7 +152,7 @@ it('lists every change of a set with its own platform, account and amounts', asy
   expect(container.querySelector('.ticket-diff')).toBeNull();
   expect(container.textContent).toContain('2 platforms');
   expect(container.textContent).not.toMatch(/multiple/i);
-  expect(screen.getByText('All platforms validated these changes in a dry run.')).toBeTruthy();
+  expect(screen.getByText('All platforms checked these changes and accept them.')).toBeTruthy();
   expect(screen.getByText('1 item will be able to spend after this is applied.')).toBeTruthy();
   expect(screen.getByText('Project note.')).toBeTruthy();
 });

@@ -100,7 +100,7 @@ If the start cannot be recorded, the platform is not called. If the platform con
 | --- | --- | --- |
 | Where | `audit/audit-YYYY-MM.jsonl` in the Adport folder | A Postgres table for each organization |
 | Who | Not recorded | The user or API key |
-| Deleted | Never by Adport | After the configured retention, or with the organization |
+| Deleted | Never by Adport | After the history period of your plan, or with the organization |
 
 Each entry contains:
 

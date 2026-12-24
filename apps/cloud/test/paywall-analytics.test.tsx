@@ -92,7 +92,7 @@ describe('consented paywall tracking', () => {
     act(() => window.dispatchEvent(new Event(ANALYTICS_PREFERENCES_EVENT)));
     fireEvent.click(await screen.findByRole('button', { name: 'Decline analytics' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Decline analytics' })).toBeNull());
-    view.rerender(<ProductAnalytics projectId={projectId}><PaywallImpression limit_kind="retention" recommended_plan="growth" source="billing_page" /></ProductAnalytics>);
+    view.rerender(<ProductAnalytics projectId={projectId}><PaywallImpression limit_kind="members" recommended_plan="growth" source="billing_page" /></ProductAnalytics>);
     expect(billingEvents()).toHaveLength(1);
   });
 });

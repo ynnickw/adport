@@ -279,7 +279,7 @@ export class OpenAIAdsProvider implements AdProvider {
     if (current.budget[otherField] !== undefined) throw new AdportError('INVALID_INPUT', 'openai: daily and lifetime campaign budgets are mutually exclusive; update the existing budget type instead of adding or replacing the other limit');
     const budget = { ...pickBudget(current.budget), [input.field]: input.budget_micros };
     return {
-      summary: `Change OpenAI Ads campaign "${current.name}" ${input.field}`,
+      summary: `Change ${input.field === 'daily_spend_limit_micros' ? 'daily' : 'lifetime'} spend limit of OpenAI Ads campaign "${current.name}"`,
       changes: [`~ ${current.id} ${input.field}: ${previous ?? 'unset'} → ${input.budget_micros}`],
       fieldChanges: [{ field: input.field, before: previous === undefined ? 'unset' : String(previous), after: String(input.budget_micros) }],
       coercions: [],

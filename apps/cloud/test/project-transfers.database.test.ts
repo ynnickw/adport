@@ -166,7 +166,6 @@ describeDatabase('project transfers between organizations', () => {
       values (${projectId}, ${pendingConnectionId}, 'meta', 'act_1', 'Previous enabled account', true)`;
     await stageAccountSelection({ principal: { userId: owner, organizationId: projectId, role: 'owner', scopes: [] },
       id: selectionId, connectionId: pendingConnectionId, provider: 'meta', accounts: [], returnPath: '/dashboard/accounts' });
-    await db()`update public.organization_settings set data_retention_days = 400 where organization_id = ${projectId}`;
     await db()`insert into public.organization_memberships (organization_id, user_id, role) values (${projectId}, ${viewer}, 'viewer')`;
     const key = await createApiKey({ organizationId: projectId, userId: sourceOnly, name: 'Source key', scopes: ['tools:read'] });
     const legacy = await exchange(await authorizationCode(projectId));
@@ -194,8 +193,6 @@ describeDatabase('project transfers between organizations', () => {
     expect((await loadGoogleCredential(projectId))?.connectionId).toBe(connectionId);
     expect(await loadEnabledAccountIds(projectId)).toEqual({ google: new Set(['1']) });
     expect(await db()`select id from private.provider_account_selections where id = ${selectionId}`).toHaveLength(0);
-    expect(await db()`select data_retention_days from public.organization_settings where organization_id = ${projectId}`)
-      .toMatchObject([{ dataRetentionDays: 365 }]);
     expect(await authenticateApiKey(key.key)).toBeUndefined();
     await expect(createApiKey({ organizationId: projectId, userId: sourceOnly, name: 'Old access', scopes: ['tools:read'] })).rejects.toThrow('access');
     await expect(upsertGoogleConnection({ organizationId: projectId, userId: sourceOnly,

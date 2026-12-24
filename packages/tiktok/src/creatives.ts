@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { renamePreview, AdportError, creativeStatusAction, scheduleChanges, type Creative, type MediaResolver, type MediaSource, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { renamePreview, AdportError, creativeStatusAction, operationSummary, scheduleChanges, type Creative, type MediaResolver, type MediaSource, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
 import type { z } from 'zod';
 import type { groupPayload } from './creative-tools.js';
 import type { TikTokClient } from './client.js';
@@ -76,7 +76,7 @@ export class TikTokCreativeService {
     const p = op.payload;
     const coercions: string[] = [], budgetDeltas: WritePreview['budgetDeltas'] = [];
     const notes: string[] = [];
-    let path: string, body: Row, ids: string[] = [];
+    let path: string, body: Row, ids: string[] = [], name: unknown, count = 1;
     const paused = (value: unknown, label: string) => { if (guard.forcePausedCreation && value !== 'DISABLE') { coercions.push(`${label}.operation_status coerced to DISABLE by policy (paused_creation)`); return 'DISABLE'; } return value ?? 'DISABLE'; };
     if (op.tool === 'tiktok_upload_image' || op.tool === 'tiktok_upload_video') return this.upload(op, op.tool.endsWith('_image') ? 'image' : 'video');
     switch (op.tool) {
@@ -85,7 +85,7 @@ export class TikTokCreativeService {
         const { targeting, targeting_optimization_mode, ...fields } = value;
         if (!smart && (value.budget === undefined || !value.budget_mode || !value.pacing)) throw new AdportError('INVALID_INPUT', 'tiktok: budget, budget_mode and pacing are required in a manual campaign');
         if (!smart && targeting_optimization_mode) throw new AdportError('INVALID_INPUT', 'tiktok: targeting_optimization_mode works only in Upgraded Smart+ campaigns');
-        path = smart ? 'smart_plus/adgroup/create' : 'adgroup/create';
+        path = smart ? 'smart_plus/adgroup/create' : 'adgroup/create'; name = value.adgroup_name;
         body = { ...(smart ? groupBody(value, campaign!, coercions) : { ...fields, ...targeting }), advertiser_id: op.accountId, operation_status: paused(value.operation_status, 'adgroup') };
         notes.push(...closingCampaignNotice(campaign!));
         for (const field of ['budget', 'bid_price', 'conversion_bid_price'] as const) if (value[field] !== undefined) budgetDeltas.push({ target: `new ad group "${value.adgroup_name}" ${field === 'budget' ? budgetLabel(value.budget_mode) : field}`, toMicros: Math.round(value[field]! * 1_000_000) });
@@ -97,6 +97,7 @@ export class TikTokCreativeService {
         notes.push(...await profileNotices(this.client, op.accountId, group!, isSmartPlus(campaign!), creatives));
         if (isSmartPlus(campaign!)) return this.createSmartPlusAds(op.accountId, campaign!, group!, creatives, coercions, notes);
         if (creatives.some(creative => creative.product_set_id)) throw new AdportError('INVALID_INPUT', 'tiktok: product_set_id works only in Upgraded Smart+ campaigns');
+        count = creatives.length; name = creatives[0]?.ad_name;
         path = 'ad/create'; body = { advertiser_id: op.accountId, adgroup_id: p.ad_group_id, creatives };
         notes.push(...closingCampaignNotice(campaign!));
         break;
@@ -141,7 +142,7 @@ export class TikTokCreativeService {
         if (String(ad!.adgroup_id) !== p.ad_group_id) throw new AdportError('INVALID_INPUT', 'tiktok: ad does not belong to the selected ad group');
         await this.owned(op.accountId, 'adgroup', [String(p.ad_group_id)]);
         const { ad_group_id, ...fields } = p;
-        ids = [String(p.ad_id)];
+        ids = [String(p.ad_id)]; name = ad!.ad_name;
         if (isSmartPlus(ad!)) { path = 'smart_plus/ad/update'; body = { advertiser_id: op.accountId, smart_plus_ad_id: p.ad_id, ...await this.smartPlusAdChange(op.accountId, ad!, p, notes) }; break; }
         path = 'ad/update'; body = { advertiser_id: op.accountId, adgroup_id: ad_group_id, patch_update: true, creatives: [fields] };
         break;
@@ -161,6 +162,7 @@ export class TikTokCreativeService {
           if (current![key] === undefined || !Number.isFinite(Number(current![key]))) throw new AdportError('INVALID_INPUT', `tiktok: current ${key} is unavailable; cannot policy-check the change`);
           budgetDeltas.push({ target: `ad group ${p.ad_group_id} ${key === 'budget' ? budgetLabel(current!.budget_mode) : key}`, fromMicros: Math.round(Number(current![key]) * 1_000_000), toMicros: Math.round(Number(fields[key]) * 1_000_000) });
         }
+        name = current!.adgroup_name;
         if (smart && op.tool === 'tiktok_set_ad_group_bidding') notes.push('! TikTok applies this to every ad group in the campaign.');
         path = smart ? 'smart_plus/adgroup/update' : 'adgroup/update'; body = { advertiser_id: op.accountId, adgroup_id: p.ad_group_id, ...fields }; ids = [group];
         break;
@@ -186,7 +188,7 @@ export class TikTokCreativeService {
       }
       default: throw new AdportError('PROVIDER_ERROR', `tiktok: unsupported creative tool ${op.tool}`);
     }
-    return { summary: `TikTok ${op.tool.replace(/^tiktok_/, '').replaceAll('_', ' ')}`, changes: [`${op.kind === 'create' ? '+' : '~'} POST /${path} ${JSON.stringify(body)}`, ...notes], budgetDeltas, coercions, execute: async () => {
+    return { summary: operationSummary('TikTok', op, name, count), changes: [`${op.kind === 'create' ? '+' : '~'} POST /${path} ${JSON.stringify(body)}`, ...notes], budgetDeltas, coercions, execute: async () => {
       const result = await this.client.post<Row>(path, path === 'smart_plus/adgroup/create' ? { ...body, request_id: newRequestId() } : body);
       if (op.kind !== 'create') return ids;
       const created = resourceIds(result, op.tool === 'tiktok_create_ad_group' ? 'adgroup' : 'ad');

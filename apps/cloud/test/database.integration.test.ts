@@ -24,6 +24,7 @@ import {
 } from '@/lib/repository';
 import { createTenantRuntime } from '@/lib/runtime/runtime';
 import { processStripeEvent, stripeClient } from '@/lib/billing/billing';
+import { PLANS } from '@/lib/billing/plans';
 import { getOnboardingState, updateOnboardingState } from '@/lib/organizations/onboarding';
 import { createFeedbackMessage } from '@/lib/support/support';
 import { resetEnvForTests } from '@/lib/env';
@@ -335,6 +336,30 @@ describeDatabase('Supabase tenant boundary', () => {
     expect(await pending.get(id)).toBeUndefined();
   });
 
+  it('keeps the audit history for as long as the plan says, and previews for 30 days on every plan', async () => {
+    const paid = Object.values(PLANS).map(plan => [plan.id, 'active', plan.maxRetentionDays] as const);
+    try {
+      for (const [plan, status, days] of [...paid, ['business', 'unpaid', PLANS.free.maxRetentionDays], ['growth', 'past_due', PLANS.growth.maxRetentionDays]] as const) {
+        await db()`update public.organization_subscriptions set plan = ${plan}, status = ${status} where organization_id = ${firstOrgId}`;
+        await db()`insert into public.audit_events (organization_id, event, provider, tool, account_id, summary, created_at) values
+          (${firstOrgId}, 'note', 'cloud', 'retention_test', '*', 'past', now() - make_interval(days => ${days + 1})),
+          (${firstOrgId}, 'note', 'cloud', 'retention_test', '*', 'kept', now() - make_interval(days => ${days - 1}))`;
+        await db()`insert into public.pending_operations (id, organization_id, provider, operation_hash, operation, preview, created_at, expires_at, consumed_at)
+          select gen_random_uuid(), ${firstOrgId}, 'google', 'retention_test', '{}', jsonb_build_object('age', age), now() - make_interval(days => age + 1), now() - make_interval(days => age), now() - make_interval(days => age)
+          from unnest(array[29, 31]) age`;
+        await db()`select private.apply_data_retention()`;
+        const previews = await db()<Array<{ age: number }>>`
+          delete from public.pending_operations where organization_id = ${firstOrgId} and operation_hash = 'retention_test' returning (preview->>'age')::int as age`;
+        expect(previews.map(preview => preview.age)).toEqual([29]);
+        const kept = await db()<Array<{ summary: string }>>`
+          delete from public.audit_events where organization_id = ${firstOrgId} and tool = 'retention_test' returning summary`;
+        expect([plan, status, kept.map(event => event.summary)]).toEqual([plan, status, ['kept']]);
+      }
+    } finally {
+      await db()`update public.organization_subscriptions set plan = 'free', status = 'active' where organization_id = ${firstOrgId}`;
+    }
+  });
+
   it('administers tenant members and settings atomically with audit events', async () => {
     await db()`update public.organization_subscriptions set plan = 'pro', status = 'active' where organization_id = ${firstOrgId}`;
     const owner = { organizationId: firstOrgId, userId: firstUserId, role: 'owner' as const, scopes: [] };
@@ -353,25 +378,11 @@ describeDatabase('Supabase tenant boundary', () => {
     await expect(changeOrganizationMemberRole(owner, firstUserId, 'member')).rejects.toThrow('Organization settings');
 
     const updatedPolicy = { ...DEFAULT_POLICY, protected_accounts: ['protected-123'], pending_ttl_minutes: 8 };
-    await updateOrganizationSettings(owner, updatedPolicy, 45);
-    const settings = await db()<Array<{ policy: typeof updatedPolicy; dataRetentionDays: number }>>`
-      select policy, data_retention_days from public.organization_settings where organization_id = ${firstOrgId}
+    await updateOrganizationSettings(owner, updatedPolicy);
+    const settings = await db()<Array<{ policy: typeof updatedPolicy }>>`
+      select policy from public.organization_settings where organization_id = ${firstOrgId}
     `;
-    expect(settings[0]).toMatchObject({ policy: updatedPolicy, dataRetentionDays: 45 });
-
-    await db()`
-      insert into public.audit_events
-        (organization_id, actor_user_id, event, provider, tool, account_id, summary, created_at)
-      values
-        (${firstOrgId}, ${firstUserId}, 'note', 'cloud', 'retention_test', '*', 'expired-retention-event', now() - interval '46 days'),
-        (${firstOrgId}, ${firstUserId}, 'note', 'cloud', 'retention_test', '*', 'current-retention-event', now())
-    `;
-    await db()`select private.apply_data_retention()`;
-    const retentionEvents = await db()<Array<{ summary: string }>>`
-      select summary from public.audit_events
-      where organization_id = ${firstOrgId} and tool = 'retention_test'
-    `;
-    expect(retentionEvents.map((event) => event.summary)).toEqual(['current-retention-event']);
+    expect(settings[0]).toMatchObject({ policy: updatedPolicy });
 
     await removeOrganizationMember(owner, secondUserId);
     expect((await listOrganizationMembers(firstOrgId)).map((member) => member.userId)).not.toContain(secondUserId);
