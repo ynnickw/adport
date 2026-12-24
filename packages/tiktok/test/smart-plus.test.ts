@@ -189,6 +189,13 @@ describe('TikTok Upgraded Smart+ ads', () => {
     expect(f.posts()[0]![1].portfolio_content).toEqual([{ asset_content: 'Shop now', asset_ids: ['203'] }]);
     await expect(f.provider.previewWrite(create(f, { ...video, call_to_action: 'BOOK_NOW' }), guard)).rejects.toThrow('choose one of "Learn more", "Shop now"');
   });
+  // Texts as creative/cta/recommend returned them live on 2026-12-25, with the space after "Learn more".
+  it.each([['LEARN_MORE', 'Learn more '], ['Learn more', 'Learn more '], ['PREORDER_NOW', 'Pre-order now'], ['DOWNLOAD_NOW', 'Download']])('finds the text TikTok uses for %s', async (call_to_action, asset_content) => {
+    const f = fixture({ ...records, 'creative/cta/recommend': { recommend_assets: ['Learn more ', 'Pre-order now', 'Download', 'Read more'].map((asset_content, index) => ({ asset_content, asset_ids: [String(index)] })) } }), write = create(f, { ...video, call_to_action });
+    expect((await f.provider.previewWrite(write, guard)).changes.at(-1)).toBe(`+ call to action of "Video": "${asset_content.trim()}"`);
+    await f.provider.applyWrite(write, guard);
+    expect(f.posts()[0]![1].portfolio_content).toEqual([{ asset_content, asset_ids: [expect.any(String)] }]);
+  });
   it('writes posts, carousels, forms, catalogs and custom identities the way Smart+ expects them', async () => {
     const bodyOf = async (creative: Row, changed: Record<string, unknown> = {}) => { const f = fixture({ ...records, ...changed }); await f.provider.applyWrite(create(f, creative), guard); return f.posts().at(-1)![1]; };
     const post = await bodyOf({ ad_name: 'Post', ad_format: 'SINGLE_VIDEO', identity_type: 'BC_AUTH_TT', identity_id: 'profile', identity_authorized_bc_id: '5', tiktok_item_id: '123' });
@@ -248,7 +255,7 @@ describe('TikTok Upgraded Smart+ ads', () => {
     expect(JSON.parse(f.query('ad/get').filtering!)).toEqual({ ad_ids_v2: ['4'] });
     await f.provider.applyWrite(f.op('tiktok_delete_entity', { entity: 'ad', resource_id: '4' }, 'remove'), guard);
     const edit = f.op('tiktok_update_ad', { ad_group_id: '2', ad_id: '4', ad_name: 'New', ad_text: 'New text', landing_page_url: 'https://example.com/new' });
-    expect((await f.provider.previewWrite(edit, guard)).changes.at(-1)).toBe('! The new text replaces all 2 texts of this ad.');
+    expect((await f.provider.previewWrite(edit, guard)).changes.slice(1)).toEqual([expect.stringContaining('a new ad is safer'), '! The new text replaces all 2 texts of this ad.']);
     expect(await f.provider.applyWrite(edit, guard)).toEqual({ applied: true, resourceIds: ['4'] });
     expect(f.posts()).toEqual([
       ['smart_plus/ad/status/update', { advertiser_id: '1', smart_plus_ad_ids: ['4'], operation_status: 'ENABLE' }],

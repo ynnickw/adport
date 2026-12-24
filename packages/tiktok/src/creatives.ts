@@ -143,6 +143,8 @@ export class TikTokCreativeService {
         await this.owned(op.accountId, 'adgroup', [String(p.ad_group_id)]);
         const { ad_group_id, ...fields } = p;
         ids = [String(p.ad_id)]; name = ad!.ad_name;
+        // Without patch_update TikTok replaces the whole ad and clears what is left out, and patch_update does not take a landing page.
+        if (p.landing_page_url !== undefined && !isSmartPlus(ad!)) throw new AdportError('INVALID_INPUT', 'tiktok: TikTok cannot change only the landing page of an ad in a manual campaign. Create a new ad with tiktok_create_ads and pause this one');
         if (isSmartPlus(ad!)) { path = 'smart_plus/ad/update'; body = { advertiser_id: op.accountId, smart_plus_ad_id: p.ad_id, ...await this.smartPlusAdChange(op.accountId, ad!, p, notes) }; break; }
         path = 'ad/update'; body = { advertiser_id: op.accountId, adgroup_id: ad_group_id, patch_update: true, creatives: [fields] };
         break;
@@ -208,7 +210,7 @@ export class TikTokCreativeService {
     const texts = creatives.map((creative, index): CallToAction[] | undefined => dynamic[index] ? chooseCallsToAction(offered, creative.call_to_action) : undefined);
     creatives.forEach((creative, index) => { if (!dynamic[index]) bodies[index]!.call_to_action_list = [{ call_to_action: creative.call_to_action }]; });
     return { summary: `Create ${bodies.length} TikTok Upgraded Smart+ ad(s)`, budgetDeltas: [], coercions,
-      changes: [...bodies.flatMap((body, index) => [`+ POST /smart_plus/ad/create ${JSON.stringify(body)}`, ...(texts[index] ? [`+ call to action of "${body.ad_name}": ${texts[index]!.length > 1 ? 'TikTok chooses per viewer from ' : ''}${texts[index]!.map(item => `"${item.asset_content}"`).join(', ')}`] : [])]), ...notes],
+      changes: [...bodies.flatMap((body, index) => [`+ POST /smart_plus/ad/create ${JSON.stringify(body)}`, ...(texts[index] ? [`+ call to action of "${body.ad_name}": ${texts[index]!.length > 1 ? 'TikTok chooses per viewer from ' : ''}${texts[index]!.map(item => `"${item.asset_content.trim()}"`).join(', ')}`] : [])]), ...notes],
       execute: async () => {
         const created: string[] = [], portfolios = new Map<string, string>();
         for (const [index, body] of bodies.entries()) try {
@@ -229,6 +231,8 @@ export class TikTokCreativeService {
   private async smartPlusAdChange(account: string, ad: Row, change: Row, notes: string[]): Promise<Row> {
     const infos = creativeInfos(ad), texts = adTexts(ad), fromPost = infos.some(info => info.tiktok_item_id);
     if (change.ad_text !== undefined && fromPost) throw new AdportError('INVALID_INPUT', 'tiktok: this ad uses the text of its TikTok post');
+    // ads.tiktok.com/help/article/account-suspensions, read 2026-12-25.
+    if (change.landing_page_url !== undefined) notes.push('! TikTok names changed landing pages as a common reason for suspending ad accounts. If this ad has already run, a new ad is safer.');
     if (change.ad_text !== undefined && texts.length > 1) notes.push(`! The new text replaces all ${texts.length} texts of this ad.`);
     const body: Row = { ...(change.ad_name === undefined ? {} : { ad_name: change.ad_name }), ...(change.ad_text === undefined ? {} : { ad_text_list: [{ ad_text: change.ad_text }] }), ...(change.landing_page_url === undefined ? {} : { landing_page_url_list: [{ landing_page_url: change.landing_page_url }] }) };
     if (change.video_id === undefined && change.image_ids === undefined) return body;
