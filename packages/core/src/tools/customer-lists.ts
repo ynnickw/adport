@@ -9,10 +9,10 @@ import type { AnyToolDefinition, ToolContext } from './registry.js';
 import { guardedWriteTool } from './write.js';
 
 /** Platforms whose customer lists Adport can fill. */
-export const CUSTOMER_LIST_PROVIDERS = ['google', 'meta', 'microsoft', 'pinterest', 'reddit', 'snapchat', 'tiktok', 'x'] as const satisfies readonly ToolProvider[];
+export const CUSTOMER_LIST_PROVIDERS = ['google', 'linkedin', 'meta', 'microsoft', 'pinterest', 'reddit', 'snapchat', 'tiktok', 'x'] as const satisfies readonly ToolProvider[];
 export type CustomerListProvider = typeof CUSTOMER_LIST_PROVIDERS[number];
 
-const HINTS: Partial<Record<ListKey, string>> = { phone: 'With country code', state: 'Two letters for the US', country: 'Two letters', external_id: 'Your own customer ID', mobile_ad_id: 'ID a phone uses for ads (IDFA or GAID)' };
+const HINTS: Partial<Record<ListKey, string>> = { phone: 'With country code', state: 'Two letters for the US', country: 'Two letters', external_id: 'Your own customer ID', mobile_ad_id: 'ID a phone uses for ads (IDFA or GAID)', company: 'Employer. LinkedIn only', job_title: 'LinkedIn only' };
 const person = z.strictObject(Object.fromEntries(LIST_KEYS.map(key => [key, HINTS[key] ? z.string().min(1).max(320).optional().describe(HINTS[key]) : z.string().min(1).max(320).optional()])) as Record<ListKey, z.ZodOptional<z.ZodString>>);
 
 const googleAnswers = z.strictObject({

@@ -42,7 +42,7 @@ Every campaign belongs to a campaign group. Choose an existing group, or create 
 
 - **Locations** are required. Use exactly one location type with modern IDs that start with `urn:li:geo`. To find a location, you must supply a search text in `query`.
 - **Audience expansion** only changes when you ask for it.
-- **Custom and dynamic audiences** cannot be added yet. Existing exclusions you leave out are kept.
+- **Customer lists and website visitors** can be reached or left out. See [LinkedIn audiences](linkedin-audiences.md#use-an-audience-in-a-campaign).
 - **Unsupported settings** in the current targeting make Adport reject the change.
 
 ## Save an audience to reuse

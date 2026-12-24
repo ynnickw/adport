@@ -27,6 +27,9 @@ export async function linkedinErrorDetails(response: Response, secrets: readonly
   const code = safe(body.code, /^[A-Z][A-Z0-9_]{0,99}$/);
   if (code) details.native_code = code;
   if (typeof body.serviceErrorCode === 'number' && Number.isSafeInteger(body.serviceErrorCode) && body.serviceErrorCode >= 0) details.service_error_code = body.serviceErrorCode;
+  // Batches name the entry and the kind of problem only inside the message.
+  const entry = typeof body.message === 'string' ? /\bbatchIndex=(\d{1,5}), type=([A-Z][A-Z_]{0,99})\b/.exec(body.message) : null;
+  if (entry) { details.batch_index = Number(entry[1]); details.batch_problem = entry[2]; }
   const errors = row(body.errorDetails), collected: Row[] = [];
   for (const [key, conditional] of [['inputErrors', false], ['conditionalInputErrors', true]] as const) {
     const values = errors[key]; if (!Array.isArray(values)) continue;

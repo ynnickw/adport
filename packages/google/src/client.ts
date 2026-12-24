@@ -135,7 +135,7 @@ export class GoogleAdsRestClient {
 
   private async dataManagerCall(path: string, { body: input, query = {}, headers = {}, timeout = 30_000 }: { body?: Record<string, unknown>; query?: Record<string, string>; headers?: Record<string, string>; timeout?: number }): Promise<{ body: Record<string, unknown>; sentAt: Date }> {
     const access = await this.dataManagerAccess();
-    if (access.scope_status === 'MISSING') throw new AdportError('NOT_CONNECTED', 'google: the existing OAuth grant does not include Data Manager. Reauthorize explicitly with the datamanager scope; existing Ads access is unchanged.', access);
+    if (access.scope_status === 'MISSING') throw new AdportError('NOT_CONNECTED', 'google: the existing OAuth grant does not include Data Manager. Reauthorize explicitly with the datamanager scope; existing Ads access is unchanged.', { ...access, missing_permission: 'datamanager' });
     const token = await this.getAccessToken(), url = new URL(`https://datamanager.googleapis.com/v1/${path}`);
     for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
     let response: Response;

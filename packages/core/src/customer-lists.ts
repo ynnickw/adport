@@ -98,7 +98,7 @@ export function protectPeople(target: CustomerListTarget, people: ReadonlyArray<
 interface Prepared { people: ListedPerson[]; keys: ListKey[]; skipped: Map<string, number>; unused: string[] }
 const IDENTIFIERS: readonly ListKey[] = ['email', 'phone', 'external_id', 'mobile_ad_id', 'x_handle'];
 /** A name alone fits too many people. */
-const matchable = (person: ListedPerson) => IDENTIFIERS.some(key => person[key]) || Boolean(person.first_name && person.last_name && (person.zip || person.city));
+const matchable = (person: ListedPerson) => IDENTIFIERS.some(key => person[key]) || Boolean(person.first_name && person.last_name && (person.zip || person.city || person.company));
 
 function prepare(target: CustomerListTarget, allowed: readonly ListKey[], given: ListedPerson[], unused: string[]): Prepared {
   let keys = allowed.filter(key => given.some(person => person[key]));
@@ -112,7 +112,7 @@ function prepare(target: CustomerListTarget, allowed: readonly ListKey[], given:
     unused = [...unused, ...labels(keys.filter(key => key !== best))];
     keys = [best];
   }
-  const skipped = new Map<string, number>(), seen = new Set<string>(), people: ListedPerson[] = [], needed = `without a usable ${either(labels((target.oneKey && keys.length ? keys : allowed).filter(key => IDENTIFIERS.includes(key))))}`;
+  const skipped = new Map<string, number>(), seen = new Set<string>(), people: ListedPerson[] = [], needed = `without a usable ${either([...labels((target.oneKey && keys.length ? keys : allowed).filter(key => IDENTIFIERS.includes(key))), ...(allowed.includes('company') ? ['name with company'] : [])])}`;
   for (const source of given) {
     const person: ListedPerson = Object.fromEntries(keys.flatMap(key => source[key] ? [[key, source[key]]] : []));
     if (!matchable(person)) { count(skipped, needed); continue; }

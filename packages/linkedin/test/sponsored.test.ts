@@ -70,7 +70,7 @@ describe('LinkedIn sponsored content and native creative metadata', () => {
     const tools = linkedinTools(new Proxy({} as LinkedInAdsProvider, { get() { throw new Error('Eager provider read'); } }));
     expect(new Set(tools.map(tool => tool.name)).size).toBe(tools.length);
     for (const name of ['linkedin_creative_preview','linkedin_get_sponsored_post','linkedin_create_sponsored_ad','linkedin_create_reference_ad','linkedin_update_sponsored_post','linkedin_archive_sponsored_post','linkedin_delete_sponsored_post']) expect(tools.some(tool => tool.name === name)).toBe(true);
-    for (const tool of tools) expect(() => z.toJSONSchema(tool.input)).not.toThrow();
+    for (const tool of tools) expect(() => z.toJSONSchema(tool.input, { io: 'input' })).not.toThrow();
   });
 
   it.each([

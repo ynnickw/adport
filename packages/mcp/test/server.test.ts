@@ -331,6 +331,9 @@ describe('adport MCP server', () => {
         expect(result.structuredContent).toBeUndefined();
         expect(JSON.stringify(result)).not.toMatch(/adport connect|--demo/);
       }
+      // Connecting again as before would not help here, so the reason has to stay.
+      runtime.ctx.authorizeToolCall = () => { throw new AdportError('NOT_CONNECTED', 'Google customer lists need one more permission.', { missing_permission: 'datamanager' }); };
+      expect(textOf(await hosted.callTool({ name: 'accounts_list', arguments: {} }) as never)).toMatchObject({ error: 'NOT_CONNECTED', message: 'Google customer lists need one more permission.' });
       runtime.ctx.authorizeToolCall = () => { throw new AdportError('POLICY_VIOLATION', 'Account access denied.'); };
       const denied = await hosted.callTool({ name: 'accounts_list', arguments: {} });
       expect(denied.isError).toBe(true);
