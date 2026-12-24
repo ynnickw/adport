@@ -14,6 +14,8 @@ const pageInfo = z.object({ page: z.number().int().positive().safe(), page_size:
 const canonical = (value: unknown): string => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
 const digest = (value: unknown) => createHash('sha256').update(canonical(value)).digest('hex');
 const invalid = () => new AdportError('PROVIDER_ERROR', 'TikTok audience source scope, identity, response or pagination could not be verified.');
+/** TikTok sends null for a field that does not apply, such as the Business Center of a normal profile. */
+const withoutNulls = (value: unknown): unknown => JSON.parse(JSON.stringify(value ?? {}, (_key, item) => item === null ? undefined : item));
 const cursorSchema = z.object({ selection: z.string(), page: z.number().int().positive().safe().optional(), timestamp: z.string().regex(/^\d+$/).optional(), offset: z.number().int().nonnegative().max(5000).optional(), snapshot: z.string().optional() }).strict();
 const encode = (value: z.infer<typeof cursorSchema>) => Buffer.from(JSON.stringify(value)).toString('base64url');
 const timestamp = z.union([z.string().regex(/^\d+$/), z.number().int().nonnegative().safe()]).transform(String);
@@ -21,18 +23,17 @@ const timestamp = z.union([z.string().regex(/^\d+$/), z.number().int().nonnegati
 /** Native advertiser-scoped reads; no account/BC sharing or grant mutation. */
 export class TikTokAudienceSources {
   constructor(private readonly client: TikTokClient, private readonly requireAdvertiser: (account: string) => Promise<void>) {}
-  private async get(path: string, params: Record<string, unknown>) { try { return await this.client.get<unknown>(path, params); } catch (error) { throw audienceReadFailure(error); } }
+  private async get(path: string, params: Record<string, unknown>) { try { return withoutNulls(await this.client.get<unknown>(path, params)); } catch (error) { throw audienceReadFailure(error); } }
   /** Only names the advertiser, never customers, so TikTok's own reason and the permission hint stay visible. */
-  private profile(path: 'identity/get' | 'identity/info', params: Record<string, unknown>) { return this.client.get<unknown>(path, params); }
+  private async profile(path: 'identity/get' | 'identity/info', params: Record<string, unknown>) { return withoutNulls(await this.client.get<unknown>(path, params)); }
   private async account(account: string) { try { await this.requireAdvertiser(account); } catch (error) { throw audienceReadFailure(error); } }
   async identities(value: unknown) {
     const input = audienceIdentityList.parse(value), { account_id, ...params } = input;
-    try {
-    const data = z.object({ identity_list: z.array(z.object({ identity_id: opaque, identity_type: z.string(), identity_authorized_bc_id: audienceNativeId.optional(), display_name: z.string().optional(), username: z.string().optional(), available_status: z.string().optional() })).max(100), page_info: pageInfo.optional() }).parse(await this.profile('identity/get', { advertiser_id: account_id, ...params }));
-    if (new Set(data.identity_list.map(row => `${row.identity_type}:${row.identity_id}:${row.identity_authorized_bc_id ?? ''}`)).size !== data.identity_list.length || data.identity_list.length > input.page_size || data.page_info && (data.page_info.page !== input.page || data.page_info.page_size !== input.page_size)) throw invalid();
-    const complete = input.identity_type ? nativeListComplete(data.page_info, data.identity_list.length) : null;
+    const parsed = z.object({ identity_list: z.array(z.object({ identity_id: opaque, identity_type: z.string(), identity_authorized_bc_id: audienceNativeId.optional(), display_name: z.string().optional(), username: z.string().optional(), available_status: z.string().optional() })).default([]), page_info: pageInfo.optional().catch(undefined) }).safeParse(await this.profile('identity/get', { advertiser_id: account_id, ...params }));
+    if (!parsed.success) throw new AdportError('PROVIDER_ERROR', `TikTok sent a list of profiles (identities) that Adport cannot read: ${[...new Set(parsed.error.issues.map(issue => issue.path.filter(part => typeof part === 'string').join('.')))].join(', ')}.`);
+    const { page_info, identity_list } = parsed.data, reliable = page_info?.page === input.page && page_info.page_size === input.page_size, data = { identity_list, ...(reliable ? { page_info } : {}) };
+    const complete = nativeListComplete(data.page_info, identity_list.length);
     return { ...data, records: data.identity_list.map(row => ({ id: `${row.identity_type}:${row.identity_id}:${row.identity_authorized_bc_id ?? ''}`, name: row.display_name ?? row.username ?? row.identity_id, identity_id: row.identity_id, identity_type: row.identity_type, business_center: row.identity_authorized_bc_id, availability: row.available_status })), complete, truncated: complete !== true, ...(complete === false ? { next_page: input.page + 1 } : {}), notes: ['Native identity pagination is reliable only when identity_type is specified. A BC query may return all identities linked to the advertiser; returned BC references are preserved. Exact video source selection rechecks identity/info.'] };
-    } catch (error) { if (error instanceof AdportError) throw error;throw invalid(); }
   }
   private async identity(input: Input) {
     const raw = await this.profile('identity/info', { advertiser_id: input.account_id, identity_id: input.identity_id, identity_type: input.identity_type, ...(input.identity_authorized_bc_id ? { identity_authorized_bc_id: input.identity_authorized_bc_id } : {}) });
