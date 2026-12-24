@@ -280,6 +280,38 @@ describe('PolicyEngine.apply', () => {
     expect((await audit.read()).at(-1)).toMatchObject({ event: 'rejected', pendingId: pendingOperationId });
   });
 
+  it('shows the account currency when a platform reports an amount without one', async () => {
+    const op = budgetOp('c1', 12_000_000), { preview } = await engine.validate(provider, op);
+    const { currency: _currency, ...bare } = preview.budgetDeltas[0]!;
+    vi.spyOn(provider, 'previewWrite').mockResolvedValue({ ...preview, budgetDeltas: [bare] });
+    const accounts = vi.spyOn(provider, 'listAccounts').mockResolvedValue([{ provider: 'mock', id: 'mock-1', name: 'Shop', currency: 'CHF' }]);
+    const outcome = await engine.validate(provider, op);
+    expect(outcome.preview.budgetDeltas).toEqual([{ ...bare, currency: 'CHF' }]);
+
+    // The lookup can fail between preview and approval. The amount is still the one that was approved.
+    accounts.mockRejectedValue(new Error('unavailable'));
+    expect((await engine.validate(provider, op)).preview.budgetDeltas).toEqual([bare]);
+    await expect(engine.apply(provider, op, outcome.pendingOperationId)).resolves.toMatchObject({ result: { applied: true } });
+  });
+
+  it('requires a new preview if the currency of an amount changes', async () => {
+    const op = budgetOp('c1', 12_000_000), { preview } = await engine.validate(provider, op);
+    const read = vi.spyOn(provider, 'previewWrite').mockResolvedValue({ ...preview, budgetDeltas: [{ ...preview.budgetDeltas[0]!, currency: 'USD' }] });
+    const { pendingOperationId } = await engine.validate(provider, op);
+    read.mockResolvedValue({ ...preview, budgetDeltas: [{ ...preview.budgetDeltas[0]!, currency: 'EUR' }] });
+    await expect(engine.apply(provider, op, pendingOperationId)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });
+  });
+
+  it('asks only for the selected account if a platform can read one', async () => {
+    const op = budgetOp('c1', 12_000_000), { preview } = await engine.validate(provider, op);
+    const { currency: _currency, ...bare } = preview.budgetDeltas[0]!;
+    const accountMetadata = vi.fn().mockResolvedValue({ currency: 'JPY' }), listAccounts = vi.fn();
+    const native = { id: 'mock', capabilities: () => provider.capabilities(), report: vi.fn(), applyWrite: vi.fn(), previewWrite: async () => ({ ...preview, budgetDeltas: [bare] }), listAccounts, accountMetadata };
+    expect((await engine.validate(native, op)).preview.budgetDeltas[0]?.currency).toBe('JPY');
+    expect(accountMetadata).toHaveBeenCalledExactlyOnceWith(op.accountId);
+    expect(listAccounts).not.toHaveBeenCalled();
+  });
+
   it('applies a validated operation and audits it', async () => {
     const op = budgetOp('c1', 12_000_000);
     const { pendingOperationId } = await engine.validate(provider, op);

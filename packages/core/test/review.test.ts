@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renameOnly, renamePreview } from '../src/rename.js';
-import { parseObservedChange, reviewWrite } from '../src/tools/review.js';
+import { fieldLabel, parseObservedChange, reviewWrite } from '../src/tools/review.js';
 import type { WriteOperation, WritePreview } from '../src/provider.js';
 
 const operation = (payload: Record<string, unknown> = {}): WriteOperation => ({ tool: 'google_api_update', provider: 'google', accountId: '123', kind: 'update', payload });
@@ -18,6 +18,13 @@ describe('shared guarded-write review', () => {
     const unknown = reviewWrite(operation({ status: 'PAUSED' }), plan({ changes: ['~ campaign 456 status → PAUSED'] }));
     expect(unknown.fields[0]).not.toHaveProperty('before');
   });
+  it('turns field names into words and leaves names in quotes alone', () => {
+    expect(fieldLabel('campaign 916866123 dailyBudget')).toBe('Campaign 916866123 daily budget');
+    expect(fieldLabel('campaign 1 lifetime_spend_cap')).toBe('Campaign 1 lifetime spend cap');
+    expect(fieldLabel('new campaign "DE_BrandSearch v1.2" dailyBudget')).toBe('New campaign "DE_BrandSearch v1.2" daily budget');
+    expect(fieldLabel('finalURL')).toBe('Final URL');
+  });
+
   it('uses the exact structured budget delta and avoids duplicate input amounts', () => {
     const review = reviewWrite(operation({ daily_budget_micros: 1000001 }), plan({ budgetDeltas: [{ target: 'Daily budget', currency: 'USD', fromMicros: 1000000, toMicros: 1000001 }] }));
     expect(review.fields).toEqual([{ label: 'Daily budget', format: 'money', currency: 'USD', before: 1000000, after: 1000001 }]);

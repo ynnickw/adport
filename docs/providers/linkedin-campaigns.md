@@ -122,7 +122,7 @@ Your `r_ads` or `rw_ads` permission and your role in LinkedIn decide what you ca
 
 ### What was tested
 
-- **Campaign creation:** on 2026-12-24 LinkedIn refused two campaigns in a live draft account. The first had an objective name that LinkedIn doesn't know, and the second was paused. Adport now sends LinkedIn's own objective names and creates drafts in draft accounts. This still needs a live check.
+- **Campaign creation:** checked live on 2026-12-24. Adport created a text ad campaign as a draft in an ad account that is still a draft, and LinkedIn returned the same objective, bid, budget, location and start date. Paused campaigns in a finished ad account still need a live check.
 - **Saved audiences:** checked on 2026-11-04 against LinkedIn's documentation with example data only. Live access and successful changes are not confirmed.
 - **Other changes** to campaigns, groups, targeting and bids still need a live check.
 

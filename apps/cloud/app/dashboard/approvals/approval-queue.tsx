@@ -1,5 +1,5 @@
 import { PiArrowRight } from 'react-icons/pi';
-import { approvesInDashboard, type Policy, type PreviewItem, type ReviewField } from '@adport/core';
+import { approvesInDashboard, fieldLabel, type Policy, type PreviewItem, type ReviewField } from '@adport/core';
 import { Empty, DashboardPageHeader, Provider, formatDate, formatMoney, formatNumber } from '@/components/ui/ui';
 import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
 import { ProviderLogo, providerLabel } from '@/components/connections/logos';
@@ -102,7 +102,10 @@ export function ApprovalTicket({ operation, projectId, canApprove, needsAdmin = 
   const reviewed = review?.fields.filter(field => !delta || !isDelta(field, delta)) ?? [];
   const fields = [...reviewed, ...(delta ? [] : deltas.filter(item => !reviewed.some(field => isDelta(field, item))).map((item): ReviewField =>
     ({ label: item.target, format: 'money', currency: item.currency, before: item.fromMicros, after: item.toMicros })))];
-  const lines = items || reviewed.length ? [] : preview?.changes ?? [], validated = preview?.serverValidated && (items || Object.hasOwn(PROVIDER_LABELS, operation.provider));
+  // The large amount already says what a line with only this budget says. The line stays under Technical details.
+  const [before = '', ...after] = preview?.changes.length === 1 ? preview.changes[0]!.split('→') : [];
+  const repeated = delta?.fromMicros !== undefined && after.length === 1 && before.startsWith('~') && /budget|\bcap\b/i.test(before);
+  const lines = items || reviewed.length || repeated ? [] : preview?.changes ?? [], validated = preview?.serverValidated && (items || Object.hasOwn(PROVIDER_LABELS, operation.provider));
   const currency = delta?.currency;
   const budgetAmount = (micros: number) => currency ? formatMoney(micros / 1e6, currency) : new Intl.NumberFormat('en', { maximumFractionDigits: 6 }).format(micros / 1e6);
   const change = delta?.fromMicros ? ((delta.toMicros - delta.fromMicros) / delta.fromMicros) * 100 : null;
@@ -122,7 +125,7 @@ export function ApprovalTicket({ operation, projectId, canApprove, needsAdmin = 
           <strong>{budgetAmount(delta.toMicros)}</strong>
           {!currency ? <span className="status warn">Currency unavailable</span> : null}
           {change !== null ? <span className="diff-delta">{change >= 0 ? '+' : ''}{change.toFixed(1)}%</span> : null}
-          <span className="diff-target">{delta.target}</span>
+          <span className="diff-target">{fieldLabel(delta.target)}</span>
         </p>
       ) : null}
       {fields.length ? <ReviewFields fields={fields} /> : null}
@@ -142,7 +145,7 @@ export function ApprovalTicket({ operation, projectId, canApprove, needsAdmin = 
         <Disclosure className="ticket-details" label="Technical details">
           <div className="ticket-token"><span>Operation ID</span><code>{operation.id}</code></div>
           <p className="ticket-note"><code>{operation.operation.tool}</code></p>
-          {reviewed.length ? <ul className="ticket-lines">{preview!.changes.map((line, index) => <li key={index}>{line}</li>)}</ul> : null}
+          {reviewed.length || repeated ? <ul className="ticket-lines">{preview!.changes.map((line, index) => <li key={index}>{line}</li>)}</ul> : null}
         </Disclosure>
       </footer>
     </article>

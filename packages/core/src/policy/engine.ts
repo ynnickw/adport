@@ -68,6 +68,16 @@ export function hashOperation(op: WriteOperation, policy?: Policy): string {
 /** Later checks need the exact amounts, not only the summary. A new campaign starts paused, so its budget adds nothing yet. */
 const budgetDetails = (op: WriteOperation, { budgetDeltas }: WritePreview) => budgetDeltas.length && op.kind !== 'create' ? { budgetDeltas } : {};
 
+/** Many platforms report a budget without its currency. The account has one, so a reviewer sees which money it is. */
+async function withCurrency(provider: AdProvider, op: WriteOperation, preview: WritePreview): Promise<WritePreview> {
+  if (preview.budgetDeltas.every(delta => delta.currency)) return preview;
+  const read = async () => provider.accountMetadata ? provider.accountMetadata(op.accountId)
+    : (await provider.listAccounts()).find(account => canonicalAccountId(op.provider, account.id) === canonicalAccountId(op.provider, op.accountId));
+  // A missing currency never blocks a change. The preview then says that it is unknown.
+  const currency = (await read().catch(() => undefined))?.currency;
+  return currency ? { ...preview, budgetDeltas: preview.budgetDeltas.map(delta => delta.currency ? delta : { ...delta, currency }) } : preview;
+}
+
 const refused = ({ reason }: WriteRefusal) => `The platform refused this change${reason ? `: ${reason}` : ''}. Nothing was changed.`;
 const nextPreview = 'The approval was used. Correct the request, then ask for a new preview.';
 
@@ -292,10 +302,12 @@ export class PolicyEngine {
 
   /** Do not silently approve a new amount, or a change from a value the approver never saw. */
   private async assertSameTargets(provider: string, op: WriteOperation, pendingId: string, preview: WritePreview, approved: WritePreview): Promise<void> {
-    const targets = (value: WritePreview) => JSON.stringify(canonicalize(value.budgetDeltas.map(({ target, toMicros, currency }) => ({ target, toMicros, ...(currency ? { currency } : {}) }))));
+    // A currency that only one of the two reads could find does not change the amount.
+    const targets = (value: WritePreview, other: WritePreview) => JSON.stringify(canonicalize(value.budgetDeltas.map(({ target, toMicros, currency }, index) =>
+      ({ target, toMicros, ...(currency && other.budgetDeltas[index]?.currency ? { currency } : {}) }))));
     const previous = (value: WritePreview) => JSON.stringify(canonicalize([reviewWrite(op, value), ...(value.items ?? [])]
       .map(({ fields }) => fields.filter(field => field.before !== undefined).map(({ label, before }) => ({ label, before })))));
-    const reason = targets(preview) !== targets(approved) ? 'The proposed monetary targets changed after preview'
+    const reason = targets(preview, approved) !== targets(approved, preview) ? 'The proposed monetary targets changed after preview'
       : previous(preview) !== previous(approved) ? 'The current values changed after preview' : undefined;
     if (!reason) return;
     await this.audit.append({ event: 'rejected', provider, tool: op.tool, accountId: op.accountId, pendingId, summary: reason });
@@ -331,7 +343,7 @@ export class PolicyEngine {
   private async preview(provider: AdProvider, op: WriteOperation, applying = false): Promise<WritePreview> {
     const blocked = this.accountProblems(op)[0];
     if (blocked) await this.reject(op, blocked);
-    const preview = await provider.previewWrite(op, this.guard(applying));
+    const preview = await withCurrency(provider, op, await provider.previewWrite(op, this.guard(applying)));
     const exceeded = this.budgetProblems(preview)[0];
     if (exceeded) await this.reject(op, exceeded);
     const review = await this.reviewer?.([{ op, preview }]);
