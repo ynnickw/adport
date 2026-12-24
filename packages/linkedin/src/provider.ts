@@ -20,6 +20,8 @@ import { LinkedInLeadFormService } from './lead-forms.js';
 interface Plan extends Omit<WritePreview, 'serverValidated'> { execute: () => Promise<string[] | WriteResult> }
 const FIELDS = { spend: 'costInLocalCurrency', impressions: 'impressions', clicks: 'clicks', conversions: 'externalWebsiteConversions', conversion_value: 'conversionValueInLocalCurrency' } as const;
 const DERIVED = { ctr: ['clicks', 'impressions', 100], cpc: ['spend', 'clicks', 1], cpm: ['spend', 'impressions', 1000], cpa: ['spend', 'conversions', 1], roas: ['conversion_value', 'spend', 1] } as const;
+/** LinkedIn's field table lists these objectives in the plural, but its API only knows the singular. */
+const OBJECTIVES: Record<string, string> = { JOB_APPLICANTS: 'JOB_APPLICANT', VIDEO_VIEWS: 'VIDEO_VIEW', WEBSITE_CONVERSIONS: 'WEBSITE_CONVERSION', WEBSITE_VISITS: 'WEBSITE_VISIT' };
 const STATUS = ['ACTIVE', 'PAUSED', 'ARCHIVED', 'COMPLETED', 'CANCELED', 'DRAFT', 'PENDING_DELETION', 'REMOVED'];
 const ACCOUNT_URN = (id: string) => `urn:li:sponsoredAccount:${linkedinId.parse(id)}`;
 
@@ -174,11 +176,12 @@ export class LinkedInAdsProvider implements AdProvider {
       const group = await this.client.get(`adAccounts/${accountId}/adCampaignGroups/${input.campaign_group_id}`, groupSchema);
       if (group.account !== ACCOUNT_URN(accountId) || String(group.id) !== input.campaign_group_id) throw new AdportError('PROVIDER_ERROR', 'linkedin: campaign group account/ID mismatch');
       if (group.budgetOptimization?.budgetOptimizationStrategy === 'DYNAMIC') throw new AdportError('INVALID_INPUT', 'linkedin: this group shares a dynamic budget; ordinary campaign budget creation is not supported for it');
-      const status = guard.forcePausedCreation ? 'PAUSED' : input.status;
+      // LinkedIn refuses paused campaigns while the ad account itself is a draft.
+      const draft = account.status === 'DRAFT', status = draft ? 'DRAFT' : guard.forcePausedCreation ? 'PAUSED' : input.status;
       const money = (amount: number) => ({ amount: microsToDecimal(amount), currencyCode: account.currency });
       const body = {
         account: ACCOUNT_URN(accountId), campaignGroup: `urn:li:sponsoredCampaignGroup:${input.campaign_group_id}`, name: input.name,
-        type: input.type, objectiveType: input.objective_type, costType: input.cost_type, unitCost: money(input.unit_cost_micros), locale: input.locale,
+        type: input.type, objectiveType: OBJECTIVES[input.objective_type] ?? input.objective_type, costType: input.cost_type, unitCost: money(input.unit_cost_micros), locale: input.locale,
         targetingCriteria: input.targeting_criteria, status, politicalIntent: 'NOT_POLITICAL', offsiteDeliveryEnabled: false, audienceExpansionEnabled: false,
         ...(input.associated_entity ? { associatedEntity: input.associated_entity } : {}), ...(input.format ? { format: input.format } : {}),
         ...(input.daily_budget_micros ? { dailyBudget: money(input.daily_budget_micros) } : {}),
@@ -187,7 +190,7 @@ export class LinkedInAdsProvider implements AdProvider {
       };
       return {
         summary: `Create LinkedIn campaign "${input.name}"`, changes: [NON_DISCRIMINATION_NOTICE, `Advertiser confirmation: ${NON_POLITICAL_CONSENT}`, `+ ${JSON.stringify(body)}`],
-        coercions: input.status !== status ? ['status coerced to PAUSED by policy (paused_creation)'] : [],
+        coercions: draft ? ['The campaign is created as a draft, because this ad account is still a draft in LinkedIn.'] : input.status !== status ? ['status coerced to PAUSED by policy (paused_creation)'] : [],
         budgetDeltas: [ ...(input.daily_budget_micros ? [{ target: 'new campaign daily budget', toMicros: input.daily_budget_micros }] : []), ...(input.total_budget_micros ? [{ target: 'new campaign total budget', toMicros: input.total_budget_micros }] : []) ],
         ...(audiences.length ? { notes: audiences } : {}),
         execute: async () => [await this.client.create(base, body)],

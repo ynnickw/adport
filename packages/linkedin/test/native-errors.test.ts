@@ -11,6 +11,13 @@ describe('safe LinkedIn validation diagnostics', () => {
     expect(JSON.stringify(result)).not.toContain('private');
   });
 
+  // Message format: LinkedIn's Conversions API and DMP segment user docs, 202608; reviewed 2026-12-24.
+  it('names the fields of a schema error that has no code, without the submitted values', async () => {
+    const message = 'ERROR :: /objectiveType :: "PRIVATE_VALUE" is not an enum symbol\nERROR :: /runSchedule/start :: field is required but not found and has no default value\nERROR :: private words :: unrecognized\n';
+    expect(await linkedinErrorDetails(Response.json({ status: 422, message }, { status: 422 }), [])).toEqual({ http_status: 422, input_errors: [{ conditional: false, field_path: '/objectiveType' }, { conditional: false, field_path: '/runSchedule/start' }] });
+    expect(await linkedinErrorDetails(Response.json({ message: 'ERROR :: /user/SECRET :: Invalid Urn format.' }, { status: 422 }), ['SECRET'])).toEqual({ http_status: 422 });
+  });
+
   it('drops credential echoes even inside otherwise well-shaped machine fields and rejects raw/oversized error bodies', async () => {
     const result = await linkedinErrorDetails(Response.json({ code: 'ACCESS_TOKEN_SECRET', errorDetails: { inputErrors: [{ code: 'ACCESS_TOKEN_SECRET', input: { inputPath: { fieldPath: '/Campaign/ACCESS_TOKEN_SECRET' } } }] } }, { status: 403, headers: { 'x-li-uuid': 'ACCESS_TOKEN_SECRET' } }), ['ACCESS_TOKEN_SECRET']);
     expect(result).toEqual({ http_status: 403 });
