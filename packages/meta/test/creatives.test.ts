@@ -115,6 +115,13 @@ describe('Meta creative lifecycle', () => {
     expect(Object.fromEntries(fields(calls.at(-1)!.init))).toEqual({ targeting: '{"geo_locations":{"countries":["US"]},"age_min":21}', execution_options: '["validate_only"]' });
   });
 
+  it.each([['EUR', 1], ['JPY', 100]])('shows a new bid cap as money in %s beside the current one', async (currency, scale) => {
+    const { provider } = setup((url, init) => init.method !== 'GET' ? { success: true } : url.pathname.endsWith(`act_${account}`) ? { currency } : { id: '30', account_id: account, name: 'Shoes', bid_strategy: 'LOWEST_COST_WITH_BID_CAP', bid_amount: 400 });
+    const preview = await provider.previewWrite(operation('meta_set_ad_set_bidding', { ad_set_id: '30', bid_strategy: 'LOWEST_COST_WITH_BID_CAP', bid_amount: 500 }), guard);
+    expect(preview.summary).toBe('Change bidding of Meta ad set "Shoes"');
+    expect(preview.review!.fields).toEqual([{ label: 'Bidding', after: 'Bid cap' }, { label: 'Bid', before: 4_000_000 * scale, after: 5_000_000 * scale, format: 'money', currency }]);
+  });
+
   it('does not mutate a creative during a rename preview because that API lacks validate_only', async () => {
     const { provider, calls } = setup(() => ({ id: '40', account_id: account }));
     await expect(provider.previewWrite(operation('meta_rename_creative', { creative_id: '40', name: 'Renamed' }), guard)).resolves.toMatchObject({ serverValidated: false });

@@ -1,16 +1,12 @@
 'use client';
 
 import { Button } from '@/components/ui/controls';
+import { DashboardPageHeader } from '@/components/ui/ui';
 
 export default function DashboardError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   return (
     <main className="page">
-      <div className="page-head">
-        <div>
-          <h1>We could not load this view</h1>
-          <p className="subhead">No provider operation was applied. Retry, or check the connections for this organization.</p>
-        </div>
-      </div>
+      <DashboardPageHeader title="We could not load this view" description="No change was sent to an ad platform. Try again, or check the connections of this project." />
       <div className="error-callout" role="alert">{error.message}</div>
       <Button className="button" onClick={reset}>Try again</Button>
     </main>

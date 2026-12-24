@@ -8,7 +8,7 @@ Standard uses `campaigns_list` and `campaign_set_status` with explicit `provider
 
 ## Configure an API client
 
-In Adport Cloud, open **Developer settings → Tool search for OpenAI and Claude APIs** for copyable request fields. New keys default to Standard with the project's connected providers. Choose Full for a key used for specialist workflows.
+In Adport Cloud, open **Settings → Developer → Tool search for OpenAI and Claude APIs** for copyable request fields. New keys default to Standard with the project's connected providers. Choose Full for a key used for specialist workflows.
 
 For the [OpenAI Responses API](https://developers.openai.com/api/docs/guides/tools-connectors-mcp#defer-loading-tools-in-an-mcp-server), use a [model that supports tool search](https://developers.openai.com/api/docs/guides/tools-tool-search). In the request's `tools` array, add `tool_search` and defer the MCP server. Supply the Adport API key or scoped OAuth access token in `authorization`.
 

@@ -74,7 +74,14 @@ describeDatabase('atomic project approval consumption', () => {
     const rows = await db()<Array<{ operation: unknown }>>`select operation from public.pending_operations where id = ${value.id} and organization_id = ${projects[0]!}`;
     expect(JSON.stringify(rows[0]!.operation)).not.toContain('synthetic-private-password');
     expect((await store().get(value.id))?.op).toEqual(value.op);
-    expect((await listPendingOperations(projects[0]!)).find(row => row.id === value.id)?.operation).toEqual({ tool: op.tool, accountId: op.accountId });
+    expect((await listPendingOperations(projects[0]!)).find(row => row.id === value.id)?.operation).toEqual({ tool: op.tool, accountId: op.accountId, kind: op.kind });
+    // The review of an ad platform shows what will change, without credentials or personal data.
+    const upload = { ...pending(), provider: 'google' }; upload.op = { ...op, provider: 'google', payload: { name: 'Buyers', password: 'synthetic-private-password', emails: ['private@example.com'] } };
+    await store().put(upload);
+    const listed = (await listPendingOperations(projects[0]!)).find(row => row.id === upload.id)!;
+    expect(listed.preview.review?.fields).toContainEqual({ label: 'Name', after: 'Buyers' });
+    expect(JSON.stringify(listed)).not.toMatch(/synthetic-private-password|private@example\.com/);
+    await store().delete(upload.id);
     const other = pending(); await store().put(other);
     await db()`update public.pending_operations set operation = ${db().json(rows[0]!.operation as never)} where id = ${other.id} and organization_id = ${projects[0]!}`;
     await expect(store().get(other.id)).rejects.toThrow('could not be verified');
@@ -92,8 +99,8 @@ describeDatabase('atomic project approval consumption', () => {
     const agent = new PolicyEngine(DEFAULT_POLICY, store(), audit);
     const old = await agent.validate(provider, op);
     try {
-      await updateOrganizationSettings(principal(), policy, 7);
-      await updateOrganizationSettings(principal(), DEFAULT_POLICY, 7);
+      await updateOrganizationSettings(principal(), policy);
+      await updateOrganizationSettings(principal(), DEFAULT_POLICY);
       expect((await getOrganizationPolicy(projects[0]!)).require_dashboard_approval).toBe(true);
       await expect(agent.apply(provider, op, old.pendingOperationId)).rejects.toMatchObject({ code: 'POLICY_VIOLATION' });
       expect(await store().get(old.pendingOperationId)).toBeDefined();
@@ -108,7 +115,7 @@ describeDatabase('atomic project approval consumption', () => {
       expect(apply).toHaveBeenCalledOnce();
       expect(await store().get(pendingOperationId)).toBeUndefined();
     } finally {
-      await updateOrganizationSettings(principal(), { ...DEFAULT_POLICY, require_dashboard_approval: false }, 7);
+      await updateOrganizationSettings(principal(), { ...DEFAULT_POLICY, require_dashboard_approval: false });
     }
   });
 
@@ -117,9 +124,9 @@ describeDatabase('atomic project approval consumption', () => {
     const provider = new MockProvider(), audit = new PostgresAuditStore(principal());
     const apply = vi.spyOn(provider, 'applyWrite');
     try {
-      await updateOrganizationSettings(principal(), policy, 7);
+      await updateOrganizationSettings(principal(), policy);
       // A page from before this setting saves a policy without it.
-      await updateOrganizationSettings(principal(), { ...DEFAULT_POLICY, require_dashboard_approval: true }, 7);
+      await updateOrganizationSettings(principal(), { ...DEFAULT_POLICY, require_dashboard_approval: true });
       expect((await getOrganizationPolicy(projects[0]!)).dashboard_approvers).toBe('admins');
       const { pendingOperationId } = await new PolicyEngine(policy, store(), audit).validate(provider, op);
       // The member's runtime may still hold the policy from before the change.
@@ -131,7 +138,7 @@ describeDatabase('atomic project approval consumption', () => {
       await as('admin', policy);
       expect(apply).toHaveBeenCalledOnce();
     } finally {
-      await updateOrganizationSettings(principal(), { ...DEFAULT_POLICY, require_dashboard_approval: false, dashboard_approvers: 'members' }, 7);
+      await updateOrganizationSettings(principal(), { ...DEFAULT_POLICY, require_dashboard_approval: false, dashboard_approvers: 'members' });
     }
   });
 

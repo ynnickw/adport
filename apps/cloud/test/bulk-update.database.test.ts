@@ -120,6 +120,8 @@ describeDatabase('bulk campaign changes in a hosted project', () => {
     await expect(runtime.registry.call(TOOL, { changes, pending_operation_id: id }, runtime.ctx)).rejects.toMatchObject({ code: 'POLICY_VIOLATION' });
     const [listed] = await listPendingOperations(project, 1, { policy: await getOrganizationPolicy(project), pendingId: id });
     expect(listed).toMatchObject({ provider: 'multiple', dashboardApproval: 'ready', operation: { tool: TOOL, accountId: 'multiple' }, preview: { items: [{}, {}, {}] } });
+    // The approval names every account it touches, also when the assistant leaves out Meta's prefix.
+    expect(listed!.accounts).toEqual({ 'google:1111111111': { name: 'google account', currency: 'EUR' }, 'meta:222': { name: 'meta account', currency: 'USD' } });
     const response = await approve(new Request(`${env().ADPORT_CLOUD_BASE_URL}/api/approvals/${id}?projectId=${project}`, { method: 'POST', headers: { origin: new URL(env().ADPORT_CLOUD_BASE_URL).origin } }),
       { params: Promise.resolve({ id }) });
     expect(await response.json()).toEqual({ status: 'applied' });

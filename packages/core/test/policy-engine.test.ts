@@ -46,6 +46,19 @@ afterEach(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
+it.each([
+  ['a value of an item', '~ ad 1 {"status":"ACTIVE","name":"A"} → {"status":"PAUSED"}', '~ ad 1 {"status":"DRAFT","name":"A"} → {"status":"PAUSED"}'],
+  ['a list', '~ ad 1 headlines ["Old"] → ["New"]', '~ ad 1 headlines ["Edited"] → ["New"]'],
+  ['a status', '~ ad 1 status ACTIVE → PAUSED', '~ ad 1 status DRAFT → PAUSED'],
+])('does not apply when %s changed after the preview', async (_, first, second) => {
+  const op = budgetOp('c1', 11_000_000), { preview } = await engine.validate(provider, op), apply = vi.spyOn(provider, 'applyWrite');
+  const read = vi.spyOn(provider, 'previewWrite').mockResolvedValue({ ...preview, budgetDeltas: [], changes: [first] });
+  const { pendingOperationId } = await engine.validate(provider, op);
+  read.mockResolvedValue({ ...preview, budgetDeltas: [], changes: [second] });
+  await expect(engine.apply(provider, op, pendingOperationId)).rejects.toThrow('The current values changed after preview');
+  expect(apply).not.toHaveBeenCalled();
+});
+
 describe('PolicyEngine.validate', () => {
   it('issues a pending operation with a preview', async () => {
     // c1 seed budget is 10_000_000; +20% stays under the default 25% cap.

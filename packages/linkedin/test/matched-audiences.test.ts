@@ -65,12 +65,13 @@ describe('LinkedIn matched audiences', () => {
 
   it('describes audiences in the targeting of a campaign', async () => {
     const own = setup(), preview = await own.target({ ...using(LISTS, 1), exclude: { or: { [VISITORS]: ['urn:li:adSegment:2'] } } });
-    expect(preview.notes).toEqual(['Shows ads to audience "Newsletter" (READY, about 1,200 people).', 'Leaves out audience "Pricing page" (BUILDING).']);
-    expect((await own.target(using(LISTS, 4))).notes).toEqual(['Shows ads to audience "Few" (READY, about 120 people). LinkedIn needs at least 300 matched people to show ads.']);
+    expect(preview.notes).toEqual(['Shows ads to audience "Newsletter" (ready, about 1,200 people).', 'Leaves out audience "Pricing page" (still being built).']);
+    expect(preview.review?.fields).toEqual(expect.arrayContaining([expect.objectContaining({ label: 'Audiences', after: ['Newsletter'] }), expect.objectContaining({ label: 'Excluded retargeting audiences', after: ['Pricing page'] })]));
+    expect((await own.target(using(LISTS, 4))).notes).toEqual(['Shows ads to audience "Few" (ready, about 120 people). LinkedIn needs at least 300 matched people to show ads.']);
     const create = (criteria: Row) => own.provider.previewWrite({ ...own.operation('linkedin_create_campaign', {
       campaign_group_id: '7', name: 'Customers', type: 'TEXT_AD', objective_type: 'WEBSITE_VISITS', cost_type: 'CPC', unit_cost_micros: 2_000_000, daily_budget_micros: 20_000_000, locale: { country: 'DE', language: 'de' }, targeting_criteria: criteria, status: 'PAUSED', non_political_consent: true,
     }), kind: 'create' }, guard);
-    await expect(create(using(LISTS, 1))).resolves.toMatchObject({ notes: ['Shows ads to audience "Newsletter" (READY, about 1,200 people).'] });
+    await expect(create(using(LISTS, 1))).resolves.toMatchObject({ notes: ['Shows ads to audience "Newsletter" (ready, about 1,200 people).'] });
     await expect(create(using(LISTS, 5))).rejects.toThrow('no audience urn:li:adSegment:5');
     expect(own.writes()).toEqual([]);
   });

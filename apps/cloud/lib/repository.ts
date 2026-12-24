@@ -1,7 +1,8 @@
 import 'server-only';
 import catalog from './billing/plan-catalog.json';
 import type postgres from 'postgres';
-import { usesAdAccountSlot } from './connections/providers';
+import { accountKey } from './connections/account-scope';
+import { PROVIDER_LABELS, usesAdAccountSlot } from './connections/providers';
 import { randomBytes } from 'node:crypto';
 import type {
   Account,
@@ -14,7 +15,7 @@ import type {
   PendingOperation,
   Policy,
 } from '@adport/core';
-import { AdportError, approvesInDashboard, hashOperation, policySchema, replacesPreview, requiresDashboardApproval } from '@adport/core';
+import { AdportError, approvesInDashboard, hashOperation, policySchema, replacesPreview, requiresDashboardApproval, reviewWrite } from '@adport/core';
 import { ADMIN_APPROVAL_NOTE, mayApprove } from '@/lib/brief/access';
 import { db } from '@/lib/db';
 import { decryptSecret, digestApiKey, digestState, encryptSecret } from '@/lib/crypto';
@@ -890,7 +891,7 @@ export interface PendingOperationRow {
   id: string;
   provider: string;
   operationHash: string;
-  operation: Pick<PendingOperation['op'], 'tool' | 'accountId'>;
+  operation: Pick<PendingOperation['op'], 'tool' | 'accountId'> & Partial<Pick<PendingOperation['op'], 'kind'>>;
   preview: PendingOperation['preview'];
   createdBy: string | null;
   createdByName?: string | null;
@@ -898,6 +899,19 @@ export interface PendingOperationRow {
   expiresAt: Date;
   consumedAt: Date | null;
   dashboardApproval?: 'ready' | 'stale';
+  /** The accounts this change touches, by `accountKey`. */
+  accounts?: Record<string, { name: string; currency: string | null }>;
+}
+
+/** What people call the accounts of these changes. A change stays readable without it. */
+async function pendingAccounts(organizationId: string, targets: Array<{ provider: string; accountId: string }>): Promise<NonNullable<PendingOperationRow['accounts']>> {
+  const wanted = new Set(targets.map(({ provider, accountId }) => accountKey(provider, accountId)));
+  if (!wanted.size) return {};
+  const rows = await db()<Array<{ provider: string; accountId: string; name: string; currency: string | null }>>`
+    select provider, account_id, name, currency from public.organization_ad_accounts
+    where organization_id = ${organizationId} and provider in ${db()([...new Set(targets.map(target => target.provider))])}
+  `;
+  return Object.fromEntries(rows.map(({ provider, accountId, name, currency }) => [accountKey(provider, accountId), { name, currency }] as const).filter(([key]) => wanted.has(key)));
 }
 
 export async function listPendingOperations(organizationId: string, limit = 50, options?: { policy: Policy; pendingId?: string }): Promise<PendingOperationRow[]> {
@@ -912,11 +926,14 @@ export async function listPendingOperations(organizationId: string, limit = 50, 
     limit ${limit}
   `;
   const policy = options?.policy;
-  return rows.map(row => {
-    const operation = openPendingOperation(organizationId, row.id, row.operation);
+  const opened = rows.map(row => ({ row, operation: openPendingOperation(organizationId, row.id, row.operation) }));
+  const accounts = await pendingAccounts(organizationId, opened.flatMap(({ row, operation }): Array<{ provider: string; accountId: string }> => row.preview.items ?? (Object.hasOwn(PROVIDER_LABELS, row.provider) ? [operation] : [])));
+  return opened.map(({ row, operation }) => {
     return {
-      ...row,
-      operation: { tool: operation.tool, accountId: operation.accountId },
+      ...row, accounts,
+      // The same fields that the assistant's own approval card shows.
+      preview: row.preview.items || !Object.hasOwn(PROVIDER_LABELS, row.provider) ? row.preview : { ...row.preview, review: reviewWrite(operation, row.preview) },
+      operation: { tool: operation.tool, accountId: operation.accountId, kind: operation.kind },
       ...(policy && requiresDashboardApproval(policy, operation)
         ? { dashboardApproval: row.operationHash === hashOperation(operation, policy) ? 'ready' : 'stale' }
         : {}),

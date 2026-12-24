@@ -102,7 +102,7 @@ A self-managed installation has no checkout, billing reconciliation or Stripe we
    node --env-file=.env.self-managed apps/cloud/scripts/provision-self-managed.mjs ORGANIZATION_GROUP_UUID --apply
    ```
 
-The organization now has the Enterprise profile, with unlimited accounts and seats, and the change is in the audit log. Roles, account access, approvals, budget limits and paused creation still apply.
+The organization now has the Enterprise profile, with unlimited accounts and seats, and the change is in the audit log. Its audit history is kept for 3,650 days instead of 30. Roles, account access, approvals, budget limits and paused creation still apply.
 
 The command refuses hosted mode and organizations linked to billing. It cannot be run through HTTP, the CLI tools, MCP or the browser.
 

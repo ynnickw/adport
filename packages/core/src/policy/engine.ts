@@ -8,7 +8,7 @@ import { canonicalAccountId } from '../account-id.js';
 import { dailyBudgetChange } from './brief-rules.js';
 import { failureAuditDetails } from './failure.js';
 import { observeWrite, type WriteRefusal } from './write-outcome.js';
-import { reviewWrite } from '../tools/review.js';
+import { reportedValues, reviewWrite } from '../tools/review.js';
 import { APPLY_WITHIN_MS, READ_WITHIN_MS, runChangeSet, type ChangeOutcome, type ChangeSet, type ChangeSetItem } from './change-set.js';
 
 export interface ValidationOutcome {
@@ -305,8 +305,8 @@ export class PolicyEngine {
     // A currency that only one of the two reads could find does not change the amount.
     const targets = (value: WritePreview, other: WritePreview) => JSON.stringify(canonicalize(value.budgetDeltas.map(({ target, toMicros, currency }, index) =>
       ({ target, toMicros, ...(currency && other.budgetDeltas[index]?.currency ? { currency } : {}) }))));
-    const previous = (value: WritePreview) => JSON.stringify(canonicalize([reviewWrite(op, value), ...(value.items ?? [])]
-      .map(({ fields }) => fields.filter(field => field.before !== undefined).map(({ label, before }) => ({ label, before })))));
+    const previous = (value: WritePreview) => JSON.stringify(canonicalize([[reviewWrite(op, value), ...(value.items ?? [])]
+      .map(({ fields }) => fields.filter(field => field.before !== undefined).map(({ label, before }) => ({ label, before }))), reportedValues(value)]));
     const reason = targets(preview, approved) !== targets(approved, preview) ? 'The proposed monetary targets changed after preview'
       : previous(preview) !== previous(approved) ? 'The current values changed after preview' : undefined;
     if (!reason) return;

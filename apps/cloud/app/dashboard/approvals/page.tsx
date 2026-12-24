@@ -18,7 +18,7 @@ async function ApprovalsPage({ searchParams }: { searchParams: Promise<{ project
   if (query.projectId && query.projectId !== projectId) {
     const target = tenant.projects.find(project => project.id === query.projectId);
     return <main className="page">
-      <DashboardPageHeader title="Approvals" showDescription description={target
+      <DashboardPageHeader title="Approvals" description={target
         ? `Switch to ${target.name} to review this change.` : 'You do not have access to the project for this preview.'} />
       {target ? <form action={selectProjectAction}>
         <input type="hidden" name="projectId" value={target.id} />

@@ -156,7 +156,7 @@ export class AppleNativeService {
     }
     const remove = op.tool === 'apple_delete_resource';
     return {
-      summary: `${remove ? 'Delete' : 'Update'} Apple ${collection}/${id} (${current.name ?? current.text ?? id})`,
+      summary: `${remove ? 'Delete' : 'Update'} Apple ${collection.replaceAll('-', ' ').replace('adgroup', 'ad group').replace(/s$/, '')} "${current.name ?? current.text ?? id}"`,
       changes: remove ? [`- ${collection}/${id} permanently, including any provider-dependent children`] : Object.entries(body).map(([key, value]) => `~ ${key}: ${JSON.stringify(current[key] ?? null)} → ${JSON.stringify(value)}`).concat(collection === 'creatives' && body.creativeSpec !== undefined ? ['Content changes affect ads sharing this creative and may require review.'] : []),
       coercions: [], budgetDeltas: [], execute: async () => {
         await this.client.request(remove ? 'DELETE' : 'PUT', `${collection}/${id}`, { adAccountId: op.accountId, ...(remove ? {} : { body }) });

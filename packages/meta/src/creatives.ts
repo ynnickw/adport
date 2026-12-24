@@ -1,5 +1,6 @@
 import { AdportError, creativeStatusAction, LocalMediaResolver, type Creative, type MediaResolver, type MediaSource, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
 import { audienceNames, compareAudiences, describeAudience, unavailableNotice } from './audience-review.js';
+import { compareBidding } from './ad-sets.js';
 import { MetaGraphClient, normalizeAccountId } from './client.js';
 
 type Row = Record<string, unknown>;
@@ -187,7 +188,7 @@ export class MetaCreativeService {
         }
         const title = text(current.name) || text(p.ad_set_id);
         const plan = post(text(p.ad_set_id), fields, `Update Meta ad set "${current.name ?? p.ad_set_id}"`, [`~ ${JSON.stringify(op.tool === 'meta_update_targeting' ? current.targeting : { bid_strategy: current.bid_strategy, bid_amount: current.bid_amount, bid_constraints: current.bid_constraints })} → ${JSON.stringify(fields)}`]);
-        if (op.tool !== 'meta_update_targeting') return plan;
+        if (op.tool !== 'meta_update_targeting') return { ...plan, summary: `Change bidding of Meta ad set "${title}"`, review: { provider: 'meta', accountId: account, kind: 'update', title: 'Change bidding', subject: title, fields: compareBidding(current, p), notices: [] } };
         const names = await audienceNames(this.client, account, [object(current.targeting), targeting]), notices = unavailableNotice(names);
         const changed = compareAudiences(describeAudience(object(current.targeting), names), describeAudience(targeting, names));
         return { ...plan, notes: notices, review: { provider: 'meta', accountId: account, kind: 'update', title: 'Change audience', subject: title, fields: changed, notices: changed.length ? notices : [...notices, 'The new audience is the same as the current one.'] } };

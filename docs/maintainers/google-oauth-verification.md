@@ -67,7 +67,7 @@ Upload the video as public or unlisted YouTube content and keep the consent-scre
 6. Demonstrate a safe write on the test account: submit the change once, show the preview/pending ID and coercions/budget delta, then submit the identical approved operation.
 7. Open Google Ads and show that exact change reflected in the source account. If demonstrating remove/delete, show the source resource impact too.
 8. Return to Adport and show the audit event.
-9. Show Google disconnect/revocation on the Connections card and the organization deletion control under Team. Explain default 90-day retention and configurable scheduled deletion.
+9. Show Google disconnect/revocation on the Connections card and the organization deletion control under Team. Explain that the plan sets how long the audit history is kept and that older records are deleted every night.
 
 Do not edit the video after submitting unless you also update the review response with the new URL.
 
@@ -77,7 +77,7 @@ Do not edit the video after submitting unless you also update the review respons
 - **Data use:** user-visible connection, reporting, inspection, findings, preview, and exact user-approved create/update/status/remove features.
 - **Data transfer:** Google endpoints, contracted hosting/database/auth providers, and a user-selected MCP/AI client only on the user's request; never tokens.
 - **Protection:** TLS, encrypted tenant vault, PKCE/one-time state, RLS, restricted backend role, RBAC, keyed API-key digests, rate limits, and audit logging.
-- **Retention/deletion:** credentials until disconnect/deletion; OAuth transaction cleanup; one-hour rate buckets; 90-day configurable tenant-event retention; report results not stored by default; cascading organization deletion.
+- **Retention/deletion:** credentials until disconnect/deletion; OAuth transaction cleanup; one-hour rate buckets; audit events for the period of the plan, from 30 days on Free to 3,650 days on Enterprise; previews and findings for 30 days; report results not stored by default; cascading organization deletion.
 - **Limited Use:** no sale, targeted advertising, data brokerage, lending, unrelated profiling, surveillance, or general/shared AI model training.
 
 ## Google Ads reply template

@@ -32,6 +32,12 @@ export function overviewRangeParams(range: OverviewRange): URLSearchParams {
   return new URLSearchParams(typeof range === 'string' ? { range } : { range: 'custom', from: range.start, to: range.end });
 }
 
+/** The days of a period on one short line, with the year only when it is not this one. */
+export function shortRangeLabel({ start, end }: { start: string; end: string }, now = new Date()): string {
+  const [from, to] = [new Date(`${start}T00:00:00Z`), new Date(`${end}T00:00:00Z`)], year = [from, to].some(day => day.getUTCFullYear() !== now.getUTCFullYear());
+  return new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', ...(year ? { year: 'numeric' } : {}), timeZone: 'UTC' }).formatRange(from, to);
+}
+
 export function overviewRangeLabel(range: OverviewRange): string {
   if (typeof range === 'string') return OVERVIEW_RANGE_OPTIONS.find(option => option.value === range)?.label ?? 'Last 7 days';
   const format = (value: string) => new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${value}T00:00:00Z`));

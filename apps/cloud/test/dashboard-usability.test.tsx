@@ -104,14 +104,14 @@ it('says a budget change once, in words and with its currency', () => {
     createdBy: null, createdAt: new Date(), expiresAt: new Date(Date.now() + 60_000), consumedAt: null,
   };
   const { container, rerender } = render(<ApprovalQueue projectId="project" policy={DEFAULT_POLICY} canApprove={false} pending={[operation]} />);
-  expect(screen.getByText('Campaign 9 daily budget')).toBeTruthy();
+  expect(screen.getByText('Daily budget', { selector: '.diff-target' })).toBeTruthy();
   expect(screen.queryByText('Currency unavailable')).toBeNull();
-  expect(container.querySelector('.ticket-checks')).toBeNull();
+  expect(container.querySelector('.ticket-statements')).toBeNull();
   expect(container.querySelector('.ticket-details')?.textContent).toContain(line);
 
   // Another change next to the budget has to stay visible.
   rerender(<ApprovalQueue projectId="project" policy={DEFAULT_POLICY} canApprove={false} pending={[{ ...operation, preview: { ...operation.preview, changes: [line, '~ bid strategy'] } }]} />);
-  expect(container.querySelector('.ticket-checks')?.textContent).toContain('~ bid strategy');
+  expect(container.querySelector('.ticket-statements')?.textContent).toBe('Bid strategy');
 });
 
 it('offers dashboard approval only to editors for a current proposal', async () => {
@@ -138,7 +138,7 @@ it('offers dashboard approval only to editors for a current proposal', async () 
   const adminsOnly = { ...DEFAULT_POLICY, require_dashboard_approval: true, dashboard_approvers: 'admins' as const };
   const queue = (role: 'member' | 'admin') => <ToastProvider><ApprovalQueue projectId="project" policy={adminsOnly} canApprove role={role} pending={[operation]} /></ToastProvider>;
   const second = render(queue('member'));
-  expect(screen.getByText('A project owner or admin can approve these changes.')).toBeTruthy();
+  expect(screen.getByText('A project owner or admin can approve this change.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Hold to apply' })).toBeNull();
   second.rerender(queue('admin'));
   expect(screen.getByRole('button', { name: 'Hold to apply' })).toBeTruthy();

@@ -63,6 +63,17 @@ it('names the teammate behind an entry and its steps', async () => {
   expect(html).not.toContain('Teammate');
 });
 
+it('says a change in plain words and keeps what was recorded in the details', async () => {
+  const recorded = 'Create SEARCH campaign "BLACK FRIDAY" (PAUSED), daily budget 40000000 micros', member = 'Invited jo_ann@example.test';
+  const row = { createdAt: new Date(position.timestamp), cursorTimestamp: position.timestamp, tool: 'tool', accountId: 'test', actorUserId: null, actorName: null, apiKeyId: null };
+  query.mockResolvedValue({ rows: [{ ...row, id: '1', provider: 'google', event: 'applied', summary: recorded }, { ...row, id: '2', provider: 'cloud', event: 'member_invited', summary: member }], newerCursor: undefined, olderCursor: undefined });
+  const html = (await draw({})).replaceAll('&quot;', '"');
+  expect(html).toContain('Create search campaign "BLACK FRIDAY" (paused), daily budget 40<');
+  expect(html).toContain(`<dt>Recorded as</dt><dd>${recorded}</dd>`);
+  expect(html).toContain(`>${member}<`);
+  expect(html.match(/Recorded as/g)).toHaveLength(1);
+});
+
 it('distinguishes provider attempts and invitation acceptance without exposing raw details', async () => {
   const base = { createdAt: new Date(position.timestamp), cursorTimestamp: position.timestamp, provider: 'google', event: 'note', tool: 'google_add_keywords', accountId: 'test', summary: 'Fixture', actorUserId: null, actorName: null, apiKeyId: null };
   query.mockResolvedValue({ rows: [

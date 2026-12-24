@@ -95,7 +95,6 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
       provider_customer_id = ${customer}, provider_subscription_id = ${subscriptionId}, current_period_end = ${new Date(periodEnd * 1000)},
       cancel_at_period_end = false, cancel_at = null, canceled_at = null, cancellation_reason = null, last_synced_at = null where organization_id = ${organization}`;
     await db()`update public.organization_ad_accounts set enabled = true where organization_id = ${organization}`;
-    await db()`update public.organization_settings set data_retention_days = 365 where organization_id = ${organization}`;
     await db()`delete from public.audit_events where organization_id = ${organization} and event = 'subscription_updated'`;
     await db()`delete from private.billing_checkout_attempts where organization_id = ${organization}`;
   });
@@ -229,8 +228,6 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
     expect((await applyPlanToPrincipal({ organizationId: organization, role: 'owner', scopes: ['tools:read', 'tools:write'] })).scopes).toEqual(['tools:read', 'tools:write']);
     const [accounts] = await db()<Array<{ count: number }>>`select count(*)::int as count from public.organization_ad_accounts where organization_id = ${organization} and enabled`;
     expect(accounts?.count).toBe(2);
-    const [settings] = await db()<Array<{ dataRetentionDays: number }>>`select data_retention_days from public.organization_settings where organization_id = ${organization}`;
-    expect(settings?.dataRetentionDays).toBe(30);
   });
   it('routes existing Stripe subscriptions and plan limits to the organization after changing the default', async () => {
     const replacement = await createProject(owner, organization, 'New billing fixture default');
@@ -242,8 +239,6 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
       expect(await getOrganizationEntitlement(replacement)).toMatchObject({
         billingOrganizationId: organization, providerCustomerId: customer, plan: { id: 'free' },
       });
-      const settings = await db()`select data_retention_days from public.organization_settings where organization_id in ${db()([organization, replacement])}`;
-      expect(settings).toEqual([{ dataRetentionDays: 30 }, { dataRetentionDays: 30 }]);
       expect(await db()`select organization_id from public.audit_events where organization_id = ${replacement} and event = 'subscription_updated'`)
         .toEqual([{ organizationId: replacement }]);
     } finally {
@@ -330,14 +325,13 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
     expect(stripe.create.mock.calls[0]![0].subscription_data).not.toHaveProperty('trial_period_days');
     expect((await getOrganizationEntitlement(organization)).plan.id).toBe('growth');
   });
-  it('switches an explicitly ended complimentary grant to Free and applies account and history limits once', async () => {
+  it('switches an explicitly ended complimentary grant to Free and applies account limits once', async () => {
     await freeCustomer();
     await db()`update public.organization_subscriptions set plan = 'growth', billing_provider = null where organization_id = ${organization}`;
     await endComplimentaryPlan(organization, owner);
     expect((await getOrganizationEntitlement(organization)).plan.id).toBe('free');
     const [accounts] = await db()<Array<{ count: number }>>`select count(*)::int as count from public.organization_ad_accounts where organization_id = ${organization} and enabled`;
-    const [settings] = await db()<Array<{ days: number }>>`select data_retention_days as days from public.organization_settings where organization_id = ${organization}`;
-    expect(accounts?.count).toBe(2); expect(settings?.days).toBe(30);
+    expect(accounts?.count).toBe(2);
     await endComplimentaryPlan(organization, owner);
     const [audit] = await db()<Array<{ count: number }>>`select count(*)::int as count from public.audit_events where organization_id = ${organization} and tool = 'end_complimentary_plan' and actor_user_id = ${owner}`;
     expect(audit?.count).toBe(1); expect(stripe.create).not.toHaveBeenCalled();

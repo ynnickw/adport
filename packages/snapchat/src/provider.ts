@@ -182,7 +182,7 @@ export class SnapchatAdsProvider implements AdProvider {
     const previous = current[field];
     const patch = [{ op: previous === undefined ? 'add' : 'replace', path: `/${field}`, value }];
     return {
-      summary: `Change Snapchat campaign "${current.name}" ${field}`,
+      summary: `Change ${field.replace(/_micro$/, '').replaceAll('_', ' ')} of Snapchat campaign "${current.name}"`,
       changes: [`~ ${current.id} ${field}: ${previous ?? 'unset'} → ${value}`], coercions: [],
       budgetDeltas: typeof value === 'number' ? [{ target: `campaign ${current.id} ${field}`, ...(typeof previous === 'number' ? { fromMicros: previous } : {}), toMicros: value }] : [],
       execute: async () => {

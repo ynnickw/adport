@@ -351,6 +351,7 @@ describe('MetaAdsProvider writes', () => {
       : init?.method === 'POST' ? { success: true } : { account_id: '426197654150180', name: 'Tokyo', daily_budget: '5000', id: '120210000000' })) as typeof fetch));
     const preview = await provider.previewWrite({ tool: 'meta_set_budget', provider: 'meta', accountId: '426197654150180', kind: 'update', payload: { object_id: '120210000000', daily_budget_cents: 6000 } }, { forcePausedCreation: true });
     expect(preview.budgetDeltas).toEqual([{ target: '"Tokyo" daily budget', fromMicros: 5000 * CENTS_TO_MICROS * scale, toMicros: 6000 * CENTS_TO_MICROS * scale, currency }]);
+    expect(preview.summary).toBe(`Change "Tokyo" daily budget ${50 * scale} → ${60 * scale} ${currency}`);
   });
 
   it('fails clearly when the object has no daily_budget', async () => {

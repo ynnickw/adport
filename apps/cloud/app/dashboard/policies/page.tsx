@@ -19,15 +19,14 @@ export default dashboardPage('/dashboard/policies', metadata.title, PoliciesPage
 async function PoliciesPage({ searchParams }: { searchParams: Promise<{ setup?: string; return_to?: string }> }) {
   const tenant = await requireDashboardTenant();
   const [settings, accounts, entitlement, params] = await Promise.all([
-    db()<Array<{ policy: unknown; dataRetentionDays: number }>>`
-      select policy, data_retention_days from public.organization_settings where organization_id = ${tenant.organizationId}
+    db()<Array<{ policy: unknown }>>`
+      select policy from public.organization_settings where organization_id = ${tenant.organizationId}
     `,
     listOrganizationAdAccounts(tenant.organizationId),
     getDashboardEntitlement(tenant.organizationId),
     searchParams,
   ]);
   const policy = policySchema.parse(settings[0]?.policy ?? {});
-  const dataRetentionDays = settings[0]?.dataRetentionDays ?? 90;
   const setupHref = '/onboarding?' + new URLSearchParams({ resume: '1', return_to: safeDashboardReturnPath(params.return_to ?? null) });
   return (
     <main className="page settings-page">
@@ -44,9 +43,6 @@ async function PoliciesPage({ searchParams }: { searchParams: Promise<{ setup?: 
           organizationId={tenant.organizationId}
           canAdminister={canAdminister(tenant)}
           policy={policy}
-          dataRetentionDays={dataRetentionDays}
-          planName={entitlement.plan.name}
-          maxRetentionDays={entitlement.plan.maxRetentionDays}
           writeAccess={entitlement.plan.writeAccess}
           accounts={accounts.map(account => ({
             provider: account.provider, accountId: account.accountId, name: account.name,

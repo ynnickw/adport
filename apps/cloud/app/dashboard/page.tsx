@@ -35,55 +35,57 @@ async function OverviewPage({ searchParams }: { searchParams?: Promise<Record<st
   const hasAccounts = accounts.providers.some(usesAdAccountSlot);
   const selectionPending = connections.some(connection => connection.status === 'connected' && usesAdAccountSlot(connection.provider) && connection.accountSelectionId);
   const canManage = ['owner', 'admin'].includes(tenant.role);
-  return (
+  if (connections.length === 0) return (
     <main className="page overview-page">
       <DashboardPageHeader title="Overview" />
-      {connections.length === 0 ? (
-        <div className="card">
-          <Empty
-            title="Connect your first platform"
-            copy={canManage ? 'Bring your ad accounts into this project to see campaign performance and use them with your AI assistant.' : 'A project owner or admin needs to connect the first ad platform.'}
-            href={canManage ? '/dashboard/connections' : undefined}
-            action={canManage ? 'Connect a platform' : undefined}
-          />
-        </div>
-      ) : (
-        <>
-          {pending || broken.length ? (
-            <section className="attention" aria-label="Needs your attention">
-              {pending ? (
-                <div className="attention-item">
-                  <span className="attention-dot" aria-hidden="true" />
-                  <p><strong>{`${pending} ${pending === 1 ? 'change' : 'changes'}`} waiting for approval.</strong></p>
-                  <Link className="button small" href="/dashboard/approvals">Review approvals</Link>
-                </div>
-              ) : null}
-              {broken.map((connection) => (
-                <div className="attention-item critical" key={connection.provider}>
-                  <span className="attention-dot" aria-hidden="true" />
-                  <p><strong><Provider name={connection.provider} /> needs reconnecting.</strong> {connection.lastError ?? 'Verification failed.'}</p>
-                  <Link className="button small secondary" href={providerConnectionsPath(connection.provider)}>Open connections</Link>
-                </div>
-              ))}
-            </section>
-          ) : null}
-          <PendingAccountSelections connections={connections} canManage={canManage} />
-          {!hasAccounts && !selectionPending ? <section className="setup-next-step">
-            <div><strong>{accounts.hasInventory ? 'Enable account access to get started' : 'Choose your ad accounts'}</strong><p>{canManage ? accounts.hasInventory ? 'Your platforms are connected. Choose which accounts Adport can use.' : 'The connection is ready. Add the accounts you want to use in this project.' : 'Ask a project owner or admin to make accounts available.'}</p></div>
-            <Link className="button secondary small" href={accounts.hasInventory ? '/dashboard/accounts' : '/dashboard/connections'}>{accounts.hasInventory ? 'Open accounts' : 'Choose accounts'}</Link>
-          </section> : null}
-          {hasAccounts ? <Suspense fallback={null}><AssistantSummary tenant={tenant} providers={accounts.providers} canManage={canManage} /></Suspense> : null}
-          <Suspense fallback={null}><FindingSummary projectId={tenant.organizationId} /></Suspense>
-          {hasAccounts ? <LiveData key={tenant.organizationId} organizationId={tenant.organizationId} connected initialRange={initialRange} /> : null}
-          {(['advertising', 'analytics'] as const).map(category => {
-            const categoryConnections = connections.filter(connection => usesAdAccountSlot(connection.provider) === (category === 'advertising'));
-            return categoryConnections.length ? <section className="card overview-platforms" key={category}>
-              <div className="card-head"><h2>{category === 'advertising' ? 'Ad platforms' : 'Analytics & tracking'}</h2><Link className="card-note" href={category === 'advertising' ? '/dashboard/connections' : '/dashboard/analytics'}>Manage</Link></div>
-              <div className="card-body stack">{categoryConnections.map(connection => <div key={connection.provider} className="connection-top"><Provider name={connection.provider} /><StatusPill status={connection.status} /></div>)}</div>
-            </section> : null;
-          })}
-        </>
-      )}
+      <div className="card">
+        <Empty
+          title="Connect your first platform"
+          copy={canManage ? 'Bring your ad accounts into this project to see campaign performance and use them with your AI assistant.' : 'A project owner or admin needs to connect the first ad platform.'}
+          href={canManage ? '/dashboard/connections' : undefined}
+          action={canManage ? 'Connect a platform' : undefined}
+        />
+      </div>
+    </main>
+  );
+  const nextSteps = <>
+    {pending || broken.length ? (
+      <section className="attention" aria-label="Needs your attention">
+        {pending ? (
+          <div className="attention-item">
+            <span className="attention-dot" aria-hidden="true" />
+            <p><strong>{`${pending} ${pending === 1 ? 'change' : 'changes'}`} waiting for approval.</strong></p>
+            <Link className="button small" href="/dashboard/approvals">Review approvals</Link>
+          </div>
+        ) : null}
+        {broken.map((connection) => (
+          <div className="attention-item critical" key={connection.provider}>
+            <span className="attention-dot" aria-hidden="true" />
+            <p><strong><Provider name={connection.provider} /> needs reconnecting.</strong> {connection.lastError ?? 'Verification failed.'}</p>
+            <Link className="button small secondary" href={providerConnectionsPath(connection.provider)}>Open connections</Link>
+          </div>
+        ))}
+      </section>
+    ) : null}
+    <PendingAccountSelections connections={connections} canManage={canManage} />
+    {!hasAccounts && !selectionPending ? <section className="setup-next-step">
+      <div><strong>{accounts.hasInventory ? 'Enable account access to get started' : 'Choose your ad accounts'}</strong><p>{canManage ? accounts.hasInventory ? 'Your platforms are connected. Choose which accounts Adport can use.' : 'The connection is ready. Add the accounts you want to use in this project.' : 'Ask a project owner or admin to make accounts available.'}</p></div>
+      <Link className="button secondary small" href={accounts.hasInventory ? '/dashboard/accounts' : '/dashboard/connections'}>{accounts.hasInventory ? 'Open accounts' : 'Choose accounts'}</Link>
+    </section> : null}
+    {hasAccounts ? <Suspense fallback={null}><AssistantSummary tenant={tenant} providers={accounts.providers} canManage={canManage} /></Suspense> : null}
+    <Suspense fallback={null}><FindingSummary projectId={tenant.organizationId} /></Suspense>
+  </>;
+  return (
+    <main className="page overview-page">
+      {hasAccounts ? <LiveData key={tenant.organizationId} organizationId={tenant.organizationId} connected initialRange={initialRange}>{nextSteps}</LiveData>
+        : <><DashboardPageHeader title="Overview" />{nextSteps}</>}
+      {(['advertising', 'analytics'] as const).map(category => {
+        const categoryConnections = connections.filter(connection => usesAdAccountSlot(connection.provider) === (category === 'advertising'));
+        return categoryConnections.length ? <section className="card overview-platforms" key={category}>
+          <div className="card-head"><h2>{category === 'advertising' ? 'Ad platforms' : 'Analytics & tracking'}</h2><Link className="card-note" href={category === 'advertising' ? '/dashboard/connections' : '/dashboard/analytics'}>Manage</Link></div>
+          <div className="card-body stack">{categoryConnections.map(connection => <div key={connection.provider} className="connection-top"><Provider name={connection.provider} /><StatusPill status={connection.status} /></div>)}</div>
+        </section> : null;
+      })}
     </main>
   );
 }

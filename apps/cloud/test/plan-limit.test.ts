@@ -36,9 +36,8 @@ describe('upgrade recommendations', () => {
     expect(recommendUpgradePlan('pro', { activeAccounts: 35 })).toBe('business');
     expect(recommendUpgradePlan('growth', { activeAccounts: 65 })).toBe('enterprise');
   });
-  it('fits seats and retention while keeping the current tier as a floor', () => {
+  it('fits seats while keeping the current tier as a floor', () => {
     expect(recommendUpgradePlan('free', { members: 7 })).toBe('business');
-    expect(recommendUpgradePlan('pro', { retentionDays: 730 })).toBe('business');
     expect(recommendUpgradePlan('growth', { members: 2 })).toBe('business');
   });
   it('keeps organization context in shareable upgrade links', () => {

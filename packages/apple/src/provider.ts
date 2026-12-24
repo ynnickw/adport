@@ -695,7 +695,7 @@ export class AppleAdsProvider implements AdProvider {
     if (guard.forcePausedCreation && !path.startsWith('negative-keywords')) coerceCreatedStatuses(body, coercions);
     const budgetDeltas = collectCreatedMoney(body);
     return {
-      summary: `Create Apple Ads resource via POST /${path}`,
+      summary: `Create Apple Ads ${resourceName(path)}`,
       changes: [`+ POST /${path} ${JSON.stringify(body)}`],
       coercions,
       budgetDeltas,
@@ -726,7 +726,7 @@ export class AppleAdsProvider implements AdProvider {
       );
     }
     return {
-      summary: `Update Apple Ads resource via PUT /${path}`,
+      summary: `Update Apple Ads ${resourceName(path)}`,
       changes: [`~ PUT /${path} ${JSON.stringify(payload.body)}`],
       coercions: [],
       budgetDeltas: [],
@@ -741,7 +741,7 @@ export class AppleAdsProvider implements AdProvider {
   private async planApiDelete(adAccountId: string, payload: { path: string }): Promise<WritePlan> {
     const path = validateMutationPath(payload.path, 'delete');
     return {
-      summary: `Delete Apple Ads resource via DELETE /${path}`,
+      summary: `Delete Apple Ads ${resourceName(path)}`,
       changes: [`- DELETE /${path}`],
       coercions: [],
       budgetDeltas: [],
@@ -1027,6 +1027,12 @@ function collectCreatedMoney(value: unknown, path = 'body'): WritePreview['budge
     deltas.push(...collectCreatedMoney(child, childPath));
   }
   return deltas;
+}
+
+/** `negative-keywords/99` as "negative keyword 99". */
+function resourceName(path: string): string {
+  const [collection = '', id] = path.replace(/\/bulk-[a-z]+$/, '').split('/'), words = collection.replaceAll('-', ' ').replace('adgroup', 'ad group');
+  return id ? `${words.replace(/s$/, '')} ${id}` : words;
 }
 
 function extractResourceIds(value: unknown, fallback?: string): string[] {

@@ -1,4 +1,4 @@
-import { AdportError, creativeStatusAction, renameOnly, scheduleChanges, type Creative, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, creativeStatusAction, operationSummary, renameOnly, scheduleChanges, type Creative, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
 import { formatPartialErrors, MicrosoftAdsClient, type RequestScope } from './client.js';
 
 type Row = Record<string, unknown>;
@@ -92,8 +92,8 @@ export class MicrosoftChildService {
 
   async plan(op: WriteOperation, guard: WriteGuard): Promise<Plan> {
     const p = op.payload as Row, parent: Parent = { account_id: op.accountId, campaign_id: String(p.campaign_id), ad_group_id: String(p.ad_group_id) };
-    const mutate = (collection: string, body: Row, changes: string[], ids: string[] = [], coercions: string[] = []): Plan => ({
-      summary: changes[0]!, changes, coercions, budgetDeltas: [], execute: async () => {
+    const mutate = (collection: string, body: Row, changes: string[], ids: string[] = [], coercions: string[] = [], name?: unknown, count = 1): Plan => ({
+      summary: operationSummary('Microsoft', op, name, count), changes, coercions, budgetDeltas: [], execute: async () => {
         const method = op.kind === 'create' ? 'POST' : op.kind === 'remove' ? 'DELETE' : 'PUT';
         const result = await this.request(op.accountId, collection, body, method);
         if (op.kind !== 'create') return ids;
@@ -137,7 +137,7 @@ export class MicrosoftChildService {
       case 'microsoft_set_ad_group_status':
       case 'microsoft_update_ad_group': {
         const current = await this.group(parent), fields = op.tool === 'microsoft_set_ad_group_status' ? { Status: p.status } : { ...(p.name !== undefined ? { Name: p.name } : {}), ...(p.cpc_bid !== undefined ? { CpcBid: { Amount: p.cpc_bid } } : {}) };
-        return { ...mutate('AdGroups', { CampaignId: p.campaign_id, AdGroups: [{ Id: p.ad_group_id, ...fields }] }, [`~ ad group ${p.ad_group_id}: ${JSON.stringify({ Name: current.Name, Status: current.Status, CpcBid: current.CpcBid })} → ${JSON.stringify(fields)}`], [String(p.ad_group_id)]),
+        return { ...mutate('AdGroups', { CampaignId: p.campaign_id, AdGroups: [{ Id: p.ad_group_id, ...fields }] }, [`~ ad group ${p.ad_group_id}: ${JSON.stringify({ Name: current.Name, Status: current.Status, CpcBid: current.CpcBid })} → ${JSON.stringify(fields)}`], [String(p.ad_group_id)], [], current.Name),
           ...(op.tool === 'microsoft_update_ad_group' ? renameOnly({ name: p.name, cpc_bid: p.cpc_bid }, { provider: 'microsoft', platform: 'Microsoft', label: 'ad group', id: String(p.ad_group_id), before: String(current.Name ?? '') }) : {}) };
       }
       case 'microsoft_create_responsive_search_ad': {
@@ -145,7 +145,7 @@ export class MicrosoftChildService {
         if (group.AdGroupType !== 'SearchStandard') throw new AdportError('INVALID_INPUT', 'Responsive search ads require a SearchStandard ad group.');
         const fields = { Type: 'ResponsiveSearch', Status: creationStatus(p.status), Headlines: assetLinks(p.headlines), Descriptions: assetLinks(p.descriptions), FinalUrls: p.final_urls,
           ...(p.path1 !== undefined ? { Path1: p.path1 } : {}), ...(p.path2 !== undefined ? { Path2: p.path2 } : {}) };
-        return mutate('Ads', { AdGroupId: p.ad_group_id, Ads: [fields] }, [`+ responsive search ad ${JSON.stringify(fields)}`], [], creationCoercion(p.status));
+        return mutate('Ads', { AdGroupId: p.ad_group_id, Ads: [fields] }, [`+ responsive search ad ${JSON.stringify(fields)}`], [], creationCoercion(p.status), (p.headlines as string[])[0]);
       }
       case 'microsoft_update_responsive_search_ad':
       case 'microsoft_set_ad_status': {
@@ -161,7 +161,7 @@ export class MicrosoftChildService {
           if (p.path2 !== undefined) fields.Path2 = p.path2;
         }
         return mutate('Ads', { AdGroupId: p.ad_group_id, Ads: [fields] }, [`~ ad ${p.ad_id}: ${JSON.stringify(current)} → ${JSON.stringify(fields)}`,
-          ...(op.tool === 'microsoft_update_responsive_search_ad' ? [`Serving status remains ${current.Status}. Omitted content fields remain unchanged.`] : [])], [String(p.ad_id)]);
+          ...(op.tool === 'microsoft_update_responsive_search_ad' ? [`Serving status remains ${current.Status}. Omitted content fields remain unchanged.`] : [])], [String(p.ad_id)], [], texts(current.Headlines)[0]);
       }
       case 'microsoft_delete_entity': {
         if (p.entity === 'campaign') {
@@ -176,17 +176,17 @@ export class MicrosoftChildService {
       case 'microsoft_add_keywords': {
         await this.group(parent);
         const keywords = (p.keywords as Array<{ text: string; match_type: string; bid?: number; status: string }>).map(keyword => ({ Text: keyword.text, MatchType: keyword.match_type, Status: creationStatus(keyword.status), ...(keyword.bid !== undefined ? { Bid: { Amount: keyword.bid } } : {}) }));
-        return mutate('Keywords', { AdGroupId: p.ad_group_id, Keywords: keywords }, [`+ keywords ${JSON.stringify(keywords)}`], [], guard.forcePausedCreation && (p.keywords as Array<{ status: string }>).some(keyword => keyword.status === 'Active') ? ['keyword statuses coerced to Paused by policy (paused_creation)'] : []);
+        return mutate('Keywords', { AdGroupId: p.ad_group_id, Keywords: keywords }, [`+ keywords ${JSON.stringify(keywords)}`], [], guard.forcePausedCreation && (p.keywords as Array<{ status: string }>).some(keyword => keyword.status === 'Active') ? ['keyword statuses coerced to Paused by policy (paused_creation)'] : [], keywords[0]?.Text, keywords.length);
       }
       case 'microsoft_set_keyword_status':
       case 'microsoft_set_keyword_bid': {
         const [current] = await this.keywords(parent, [String(p.keyword_id)]);
         const fields = op.tool === 'microsoft_set_keyword_status' ? { Status: p.status } : { Bid: { Amount: p.bid } };
-        return mutate('Keywords', { AdGroupId: p.ad_group_id, Keywords: [{ Id: p.keyword_id, ...fields }] }, [`~ keyword ${p.keyword_id}: ${JSON.stringify(current)} → ${JSON.stringify(fields)}`], [String(p.keyword_id)]);
+        return mutate('Keywords', { AdGroupId: p.ad_group_id, Keywords: [{ Id: p.keyword_id, ...fields }] }, [`~ keyword ${p.keyword_id}: ${JSON.stringify(current)} → ${JSON.stringify(fields)}`], [String(p.keyword_id)], [], current!.Text);
       }
       case 'microsoft_remove_keywords':
         await this.keywords(parent, p.keyword_ids as string[]);
-        return mutate('Keywords', { AdGroupId: p.ad_group_id, KeywordIds: p.keyword_ids }, [`- keywords ${(p.keyword_ids as string[]).join(', ')}; cannot be undone`], p.keyword_ids as string[]);
+        return mutate('Keywords', { AdGroupId: p.ad_group_id, KeywordIds: p.keyword_ids }, [`- keywords ${(p.keyword_ids as string[]).join(', ')}; cannot be undone`], p.keyword_ids as string[], [], undefined, (p.keyword_ids as string[]).length);
       default: throw new AdportError('PROVIDER_ERROR', `microsoft: unsupported write tool ${op.tool}`);
     }
   }

@@ -9,7 +9,7 @@ vi.mock('next/headers', () => ({ headers: async () => ({ get: mocks.path }) }));
 vi.mock('@/lib/auth/dashboard-tenant', () => ({ requireDashboardTenant: mocks.tenant, canAdminister: () => true }));
 vi.mock('@/lib/db', () => ({ db: () => mocks.settings }));
 vi.mock('@/lib/repository', () => ({ listOrganizationAdAccounts: async () => [], countPendingOperations: async () => 0 }));
-vi.mock('@/lib/billing/plans', () => ({ getOrganizationEntitlement: async () => ({ plan: { name: 'Growth', maxRetentionDays: 90, writeAccess: true } }) }));
+vi.mock('@/lib/billing/plans', () => ({ getOrganizationEntitlement: async () => ({ plan: { name: 'Growth', writeAccess: true } }) }));
 vi.mock('@/lib/billing/usage', async original => ({ ...await original<typeof import('@/lib/billing/usage')>(), getOrganizationUsage: async () => ({}) }));
 vi.mock('@/components/dashboard/shell', () => ({ Shell: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
 vi.mock('@/components/organizations/project-switcher', () => ({ ProjectSwitcher: () => null }));
@@ -22,7 +22,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.tenant.mockResolvedValue({ organizationId: 'project', organizationName: 'Client', userId: 'owner', role: 'owner', onboardingCompletedAt: null, projects: [] });
   mocks.path.mockReturnValue('/dashboard/policies?setup=1');
-  mocks.settings.mockResolvedValue([{ policy: DEFAULT_POLICY, dataRetentionDays: 30 }]);
+  mocks.settings.mockResolvedValue([{ policy: DEFAULT_POLICY }]);
   mocks.redirect.mockImplementation(() => { throw new Error('redirect'); });
 });
 

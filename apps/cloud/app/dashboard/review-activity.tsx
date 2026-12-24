@@ -1,5 +1,6 @@
 import { Suspense } from 'react';
 import { db } from '@/lib/db';
+import { readableSummary } from '@/lib/dashboard/readable-summary';
 import { withinReadDeadline } from '@/lib/read-deadline';
 import { ReviewDock, type QueueEntry, type RecentEntry } from '@/components/dashboard/review-dock';
 
@@ -25,5 +26,6 @@ async function Activity({ projectId, pending, selected }: ActivityProps) {
         and created_at >= date_trunc('day', now(), 'UTC')
       order by created_at desc, id desc limit 3`, 3000).catch(() => []),
   ]);
-  return <ReviewDock pending={queue.slice().sort((a,b) => a.expiresAt.getTime() - b.expiresAt.getTime())} recent={recent} selected={selected} />;
+  const readable = <Row extends { summary: string }>(rows: Row[]) => rows.map(row => ({ ...row, summary: readableSummary(row.summary) }));
+  return <ReviewDock pending={readable(queue).sort((a,b) => a.expiresAt.getTime() - b.expiresAt.getTime())} recent={readable(recent)} selected={selected} />;
 }

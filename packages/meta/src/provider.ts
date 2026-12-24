@@ -382,15 +382,18 @@ export class MetaAdsProvider implements AdProvider {
         notes.push('Meta did not check this change in advance, because it was changed or checked less than 30 seconds ago.');
       }
     }
+    const [budget] = plan.budgetDeltas;
     return {
-      summary: plan.summary,
+      // Approvals and the history show this sentence to people, so it uses the money of the account.
+      summary: money?.unit.currency && budget?.fromMicros !== undefined && plan.summary.endsWith(' minor units')
+        ? `Change ${budget.target} ${budget.fromMicros * money.scale / 1e6} → ${budget.toMicros * money.scale / 1e6} ${money.unit.currency}` : plan.summary,
       changes: plan.changes,
       coercions: plan.coercions,
       budgetDeltas: money ? plan.budgetDeltas.map(delta => ({ ...delta, ...(delta.fromMicros === undefined ? {} : { fromMicros: delta.fromMicros * money.scale }), toMicros: delta.toMicros * money.scale, ...money.unit })) : plan.budgetDeltas,
       serverValidated,
       ...(plan.fieldChanges ? { fieldChanges: plan.fieldChanges } : {}),
       ...(notes.length ? { notes } : {}),
-      ...(plan.review ? { review: money ? { ...plan.review, fields: plan.review.fields.map(field => field.format === 'money' && typeof field.after === 'number' ? { ...field, after: field.after * money.scale, ...money.unit } : field) } : plan.review } : {}),
+      ...(plan.review ? { review: money ? { ...plan.review, fields: plan.review.fields.map(field => field.format === 'money' && typeof field.after === 'number' ? { ...field, ...(typeof field.before === 'number' ? { before: field.before * money.scale } : {}), after: field.after * money.scale, ...money.unit } : field) } : plan.review } : {}),
     };
   }
 

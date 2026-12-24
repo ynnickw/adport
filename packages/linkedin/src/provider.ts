@@ -16,8 +16,9 @@ import { LinkedInEventService } from './events.js';
 import { LinkedInMatchedAudienceService } from './matched-audiences.js';
 import { LinkedInLeadCreativeService } from './lead-creatives.js';
 import { LinkedInLeadFormService } from './lead-forms.js';
+import { targetingReview, type Targeting } from './targeting.js';
 
-interface Plan extends Omit<WritePreview, 'serverValidated'> { execute: () => Promise<string[] | WriteResult> }
+interface Plan extends Omit<WritePreview, 'serverValidated'> { execute: () => Promise<string[] | WriteResult>; targeting?: { before?: Targeting; after: Targeting }; audiences?: Record<string, string> }
 const FIELDS = { spend: 'costInLocalCurrency', impressions: 'impressions', clicks: 'clicks', conversions: 'externalWebsiteConversions', conversion_value: 'conversionValueInLocalCurrency' } as const;
 const DERIVED = { ctr: ['clicks', 'impressions', 100], cpc: ['spend', 'clicks', 1], cpm: ['spend', 'impressions', 1000], cpa: ['spend', 'conversions', 1], roas: ['conversion_value', 'spend', 1] } as const;
 /** LinkedIn's field table lists these objectives in the plural, but its API only knows the singular. */
@@ -142,7 +143,8 @@ export class LinkedInAdsProvider implements AdProvider {
     return { rows, ...(capped ? { truncated: true } : {}) };
   }
   async previewWrite(op: WriteOperation, guard: WriteGuard): Promise<WritePreview> {
-    const { execute: _execute, ...preview } = await this.plan(op, guard); return { ...preview, serverValidated: false };
+    const { execute: _execute, targeting, audiences, ...plan } = await this.plan(op, guard), preview = { ...plan, serverValidated: false };
+    return targeting ? { ...preview, review: await targetingReview(this.client, op, preview, targeting, audiences) } : preview;
   }
   async applyWrite(op: WriteOperation, guard: WriteGuard): Promise<WriteResult> { const result = await (await this.plan(op, guard)).execute(); return Array.isArray(result) ? { applied: true, resourceIds: result } : result; }
   private async plan(op: WriteOperation, guard: WriteGuard): Promise<Plan> {
@@ -192,7 +194,7 @@ export class LinkedInAdsProvider implements AdProvider {
         summary: `Create LinkedIn campaign "${input.name}"`, changes: [NON_DISCRIMINATION_NOTICE, `Advertiser confirmation: ${NON_POLITICAL_CONSENT}`, `+ ${JSON.stringify(body)}`],
         coercions: draft ? ['The campaign is created as a draft, because this ad account is still a draft in LinkedIn.'] : input.status !== status ? ['status coerced to PAUSED by policy (paused_creation)'] : [],
         budgetDeltas: [ ...(input.daily_budget_micros ? [{ target: 'new campaign daily budget', toMicros: input.daily_budget_micros }] : []), ...(input.total_budget_micros ? [{ target: 'new campaign total budget', toMicros: input.total_budget_micros }] : []) ],
-        ...(audiences.length ? { notes: audiences } : {}),
+        ...(audiences.notes.length ? { notes: audiences.notes } : {}), targeting: { after: input.targeting_criteria }, audiences: audiences.names,
         execute: async () => [await this.client.create(base, body)],
       };
     }

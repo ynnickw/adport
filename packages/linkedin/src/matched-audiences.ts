@@ -89,18 +89,19 @@ export class LinkedInMatchedAudienceService {
   }
 
   /** Checks the audiences that targeting names, and describes them for the preview. */
-  async describe(account: string, { include, exclude }: Partial<z.infer<typeof targetingSchema>>): Promise<string[]> {
+  async describe(account: string, { include, exclude }: Partial<z.infer<typeof targetingSchema>>): Promise<{ notes: string[]; names: Record<string, string> }> {
     const used = [...(include?.and ?? []).map(({ or }) => ({ or, verb: 'Shows ads to' })), ...(exclude ? [{ or: exclude.or, verb: 'Leaves out' }] : [])]
       .flatMap(({ or, verb }) => [LISTS, VISITORS].flatMap(facet => (or[facet] ?? []).map(value => ({ facet, value, verb }))));
-    return Promise.all(used.map(async ({ facet, value, verb }) => {
+    const described = await Promise.all(used.map(async ({ facet, value, verb }) => {
       const unknown = `This ad account has no audience ${value}. Use targeting_urn from linkedin_matched_audiences.`, key = /^urn:li:adSegment:([1-9]\d*)$/.exec(value)?.[1] ?? invalid(unknown);
       const audience: AdSegment = await permitted(this.client.get(`adSegments/${key}`, adSegment), 'rw_dmp_segments').catch((error: unknown) => { if (statusOf(error) === 404) invalid(unknown); throw error; });
       if (audience.id !== key || audience.account !== urn(account)) invalid(unknown);
       if (['BULK', 'RETARGETING'].includes(audience.type) && facetOf(audience.type) !== facet) invalid(`The audience "${audience.name}" belongs under ${facetOf(audience.type)}.`);
       if (!TARGETABLE.includes(audience.status)) invalid(audience.status === 'EXPIRED' ? `LinkedIn has deleted the people in the audience "${audience.name}", because no campaign used it for 90 days. Upload the list again first.` : `LinkedIn does not take the audience "${audience.name}" in a campaign. Its status is ${audience.status}.`);
       const count = audience.approximateMemberCount;
-      return `${verb} audience "${audience.name}" (${audience.status}${count === undefined ? '' : `, about ${people(count)}`}).${verb === 'Shows ads to' && count !== undefined && count < MINIMUM ? ` LinkedIn needs at least ${MINIMUM} matched people to show ads.` : ''}`;
+      return { name: [value, audience.name] as const, note: `${verb} audience "${audience.name}" (${audience.status === 'BUILDING' ? 'still being built' : audience.status.toLowerCase()}${count === undefined ? '' : `, about ${people(count)}`}).${verb === 'Shows ads to' && count !== undefined && count < MINIMUM ? ` LinkedIn needs at least ${MINIMUM} matched people to show ads.` : ''}` };
     }));
+    return { notes: described.map(({ note }) => note), names: Object.fromEntries(described.map(({ name }) => name)) };
   }
 
   supports(tool: string): boolean { return tool === 'linkedin_delete_matched_audience'; }

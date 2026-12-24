@@ -27,6 +27,7 @@ export function ProjectSwitcher({ projects, currentProjectId }: { projects: Proj
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState('');
   const [creating, setCreating] = useState<'project' | 'organization' | null>(null);
+  const organizationLogoUrl = current ? workspaceLogoUrl('organization', current.organizationId, current.organizationLogoPath) : null;
   const canManage = current && ['owner', 'admin'].includes(current.organizationRole);
   const organizations = [...new Map(projects.map(project => [project.organizationId, project])).values()];
   const organizationProjects = projects.filter(project => project.organizationId === current?.organizationId);
@@ -72,7 +73,10 @@ export function ProjectSwitcher({ projects, currentProjectId }: { projects: Proj
   return <div className="project-switcher">
     <Button ref={trigger} type="button" className="workspace-trigger" popoverTarget={menuId} disabled={pending}
       aria-label={`Switch organization or project. ${current?.organizationName}, ${current?.name}`} aria-haspopup="dialog" aria-expanded={open} aria-controls={menuId}>
-      <WorkspaceLogo name={current?.organizationName ?? ''} logoUrl={current ? workspaceLogoUrl('organization', current.organizationId, current.organizationLogoPath) : null} className="workspace-avatar" />
+      <span className="workspace-trigger-logos">
+        <WorkspaceLogo name={current?.name ?? ''} logoUrl={current ? workspaceLogoUrl('project', current.id, current.logoPath) : null} className="project-monogram" />
+        {organizationLogoUrl ? <WorkspaceLogo name={current?.organizationName ?? ''} logoUrl={organizationLogoUrl} className="workspace-trigger-badge" /> : null}
+      </span>
       <span className="workspace-trigger-copy"><small title={current?.organizationName}>{current?.organizationName}</small><strong title={current?.name}>{pending ? 'Switching…' : current?.name}</strong></span>
       <Chevron />
     </Button>

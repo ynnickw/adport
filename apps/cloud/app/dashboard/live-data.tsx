@@ -1,11 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { PiWallet, PiCursorClick, PiTarget, PiChartBar, PiArrowRight } from 'react-icons/pi';
 import { precedingRange, percentChange } from '@/lib/dashboard/comparison';
 import { Changes } from './changes';
 import type { DateRange, ReportRow } from '@adport/core';
-import { Empty, Metric, formatMoney, formatNumber } from '@/components/ui/ui';
+import { DashboardPageHeader, Empty, Metric, formatMoney, formatNumber } from '@/components/ui/ui';
 import { CampaignTable } from '@/components/dashboard/campaign-table';
 import { LoadingStatus, Notice, SkeletonRows } from '@/components/ui/feedback';
 import { Button } from '@/components/ui/controls';
@@ -14,7 +14,7 @@ import type { DashboardReportSummary } from '@/lib/dashboard/report-summary';
 import { DateRangePicker } from '@/components/ui/date-range-picker';
 import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
 import { ReportCoverage } from '@/components/dashboard/report-coverage';
-import { overviewRangeLabel, overviewRangeParams, type OverviewRange } from '@/lib/dashboard/overview-range';
+import { overviewRangeLabel, overviewRangeParams, shortRangeLabel, type OverviewRange } from '@/lib/dashboard/overview-range';
 
 interface Summary {
   resolved_range?: DateRange;
@@ -28,7 +28,8 @@ function partial(data: Summary) {
   return Boolean(data.warnings?.length || data.truncated || data.summary?.complete === false);
 }
 
-export function LiveData({ organizationId, connected, initialRange = 'last_7_days' }: { organizationId: string; connected: boolean; initialRange?: OverviewRange }) {
+/** The Overview with its report. The period and currency of the whole page stand in its header, above `children`. */
+export function LiveData({ organizationId, connected, initialRange = 'last_7_days', children }: { organizationId: string; connected: boolean; initialRange?: OverviewRange; children?: ReactNode }) {
   const [range, setRange] = useState<OverviewRange>(initialRange);
   const rangeQuery = overviewRangeParams(range).toString();
   const [result, setResult] = useState<{ query: string; data: Summary }>();
@@ -93,16 +94,14 @@ export function LiveData({ organizationId, connected, initialRange = 'last_7_day
   const spend = totals?.spend == null ? 'N/A' : group?.currency ? formatMoney(totals.spend, group.currency) : formatNumber(totals.spend);
 
   return <>
-    {error ? <Notice tone="error">{error}</Notice> : null}
-    <section className="overview-performance" aria-labelledby="overview-performance-title">
-      <div className="overview-performance-head">
-        <div><h2 id="overview-performance-title">Performance</h2><p>{prior && compared && group?.currency ? 'Compared with ' + overviewRangeLabel(compared.range)
-          : compared ? 'Previous period unavailable' : 'Campaign results for the selected period'}</p></div>
-        <div className="performance-toolbar" role="group" aria-label="Report filters">
+    <DashboardPageHeader title="Overview" note={prior && compared && group?.currency ? `vs. ${shortRangeLabel(compared.range)}` : compared ? 'Previous period unavailable' : undefined}
+      action={<div className="performance-toolbar" role="group" aria-label="Report filters">
           <DateRangePicker value={range} onChange={changeRange} />
           {groups.length > 1 ? <Select aria-label="Performance currency or account" value={group?.key} onValueChange={setGroupKey} options={groups.map(item => ({ value: item.key, label: item.currency ?? `Unlabelled · ${item.accounts[0]?.account_id ?? 'account'}` }))} /> : group?.currency ? <span className="overview-currency" aria-label="Reporting currency">{group.currency}</span> : group ? <span className="status warn">Currency unavailable</span> : null}
-        </div>
-      </div>
+        </div>} />
+    {children}
+    {error ? <Notice tone="error">{error}</Notice> : null}
+    <section className="overview-performance" aria-label="Performance">
       <ReportCoverage warnings={summary?.warnings} limited={Boolean(summary?.truncated || (summary?.summary?.complete === false && !summary.warnings?.length))} />
       <section className="metrics overview-metrics" aria-label="Performance summary" aria-busy={loading}>
         <Metric label="Spend" delta={change('spend')} icon={<PiWallet />} value={loading ? '…' : spend} caption={group?.currency ? `In ${group.currency}` : group ? 'Currency unavailable' : 'Account currency'} foot="Spend in the selected currency. Unlabelled currencies stay separate by account; no exchange-rate conversion is applied." />

@@ -265,7 +265,7 @@ export class GravityProvider implements AdProvider {
     if (previous === undefined || input.budget_micros > previous) this.requireScope('spend');
     const amount = dollars(input.budget_micros);
     return {
-      summary: `Change Gravity campaign "${current.name}" ${input.field}`,
+      summary: `Change ${input.field.replaceAll('_', ' ')} of Gravity campaign "${current.name}"`,
       changes: [`~ ${current.campaign_id} ${input.field}: ${previous === undefined ? 'unset' : `$${previous / 1e6}`} → $${amount}`],
       fieldChanges: [{ field: input.field, before: previous === undefined ? 'unset' : String(previous), after: String(input.budget_micros) }],
       coercions: [],

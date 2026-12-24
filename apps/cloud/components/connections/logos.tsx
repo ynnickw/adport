@@ -1,4 +1,5 @@
 import { FaLinkedin } from 'react-icons/fa';
+import { PiStack } from 'react-icons/pi';
 import { SiEbay, SiMatomo, SiPosthog, SiGoogleanalytics, SiGooglesearchconsole, SiGoogletagmanager, SiPinterest, SiSpotify, SiX } from 'react-icons/si';
 import { RiOpenaiFill } from 'react-icons/ri';
 import { SnapchatLogo } from './snapchat-logo';
@@ -36,6 +37,8 @@ export function ProviderLogo({ name }: { name: string }) {
       return <SiGooglesearchconsole color="#4285f4" aria-hidden="true" />;
     case 'gtm':
       return <SiGoogletagmanager color="#4285f4" aria-hidden="true" />;
+    case 'multiple':
+      return <PiStack aria-hidden="true" />;
     case 'snapchat':
       return <SnapchatLogo />;
     case 'spotify':
@@ -90,10 +93,6 @@ export function ProviderLogo({ name }: { name: string }) {
         </svg>
       );
     default:
-      return (
-        <span className="demo-logo" aria-hidden="true">
-          <span /><span /><span />
-        </span>
-      );
+      return <BrandMark />;
   }
 }

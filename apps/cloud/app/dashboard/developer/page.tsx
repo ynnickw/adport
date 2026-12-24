@@ -9,20 +9,20 @@ import { env } from '@/lib/env';
 import { ApiKeyManager } from '../agents/api-key-manager';
 import { DeveloperReference } from './developer-reference';
 
-export const metadata = { title: 'Developer settings' };
+export const metadata = { title: 'Developer' };
 
 export default dashboardPage('/dashboard/developer', metadata.title, DeveloperPage);
 
 async function DeveloperPage() {
   const tenant = await requireDashboardTenant();
   if (!canAdminister(tenant)) return <main className="page">
-    <DashboardPageHeader title="Developer settings" />
+    <DashboardPageHeader title="Developer" />
     <p>Only project owners and admins can manage API keys.</p>
     <Link href="/dashboard/agents">Back to AI assistants</Link>
   </main>;
   const providers = await connectedCatalogProviders([tenant.organizationId]);
   return <main className="page settings-page">
-    <DashboardPageHeader title="Developer settings"
+    <DashboardPageHeader title="Developer"
       action={<Link className="link-button settings-link" href="/dashboard/agents">AI assistants <PiArrowRight aria-hidden="true" /></Link>} />
     <ApiKeyManager key={tenant.organizationId} organizationId={tenant.organizationId} suggestedProviders={providers[tenant.organizationId] ?? []}
       catalogCounts={hostedToolCatalogCounts([tenant.organizationId])} />
