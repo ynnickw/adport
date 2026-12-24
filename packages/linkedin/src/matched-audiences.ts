@@ -1,7 +1,7 @@
 import { AdportError, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import type { LinkedInAdsClient, RestliValue } from './client.js';
-import { permitted, statusOf } from './permissions.js';
+import { permitted, requireScope, statusOf } from './permissions.js';
 import type { LinkedInAdsProvider } from './provider.js';
 import { accountUrn, linkedinId as id, type targetingSchema } from './schemas.js';
 
@@ -83,7 +83,7 @@ export class LinkedInMatchedAudienceService {
     return value;
   }
 
-  /** How many lists the account has. LinkedIn refuses this without the permission to change them. */
+  /** How many lists the account has. */
   async count(account: string): Promise<number | undefined> {
     return (await permitted(this.client.get('dmpSegments', page(dmpSegment), { q: 'account', account: urn(account), start: 0, count: 1 }), 'rw_dmp_segments')).paging?.total;
   }
@@ -105,7 +105,7 @@ export class LinkedInMatchedAudienceService {
 
   supports(tool: string): boolean { return tool === 'linkedin_delete_matched_audience'; }
   async plan(op: WriteOperation): Promise<Plan> {
-    const { audience_id: audienceId } = removal.parse(op.payload), audience = await this.segment(op.accountId, audienceId), targets = (audience.destinations ?? []).flatMap(value => value.destinationSegmentId ?? []);
+    const { audience_id: audienceId } = removal.parse(op.payload), [audience] = await Promise.all([this.segment(op.accountId, audienceId), requireScope(this.client, 'rw_dmp_segments')]), targets = (audience.destinations ?? []).flatMap(value => value.destinationSegmentId ?? []);
     const campaigns = (await this.provider.listCampaigns(op.accountId)).filter(value => !['REMOVED', 'PENDING_DELETION', 'CANCELED'].includes(value.status) && named(value.targetingCriteria, targets)), names = (values: typeof campaigns) => values.map(value => `"${value.name}"`).join(', ');
     const active = campaigns.filter(value => value.status === 'ACTIVE'), count = audience.destinations?.[0]?.audienceSize;
     if (active.length) invalid(`LinkedIn does not delete an audience that active campaigns use. Pause these first, or take the audience out of their targeting: ${names(active)}.`);
