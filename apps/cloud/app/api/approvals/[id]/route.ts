@@ -1,10 +1,14 @@
 import { AdportError, requiresDashboardApproval } from '@adport/core';
 import { z } from 'zod';
 import { sessionPrincipal } from '@/lib/auth/principal';
+import { ADMIN_APPROVAL_NOTE, mayApprove } from '@/lib/brief/access';
 import { enforceRateLimit, PostgresPendingStore } from '@/lib/repository';
 import { createTenantRuntime } from '@/lib/runtime/runtime';
 import { env } from '@/lib/env';
-import { apiError, HttpError, noStoreJson } from '@/lib/http';
+import { apiError, HttpError, noStoreJson, refusedChange } from '@/lib/http';
+
+/** An approved set can contain 100 platform changes. */
+export const maxDuration = 300;
 
 const input = z.object({ projectId: z.string().uuid(), id: z.string().uuid() });
 
@@ -29,6 +33,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       throw new HttpError('This preview has expired or was already attempted. Check the audit history.', 409);
     }
     const runtime = await createTenantRuntime(principal, { surface: 'dashboard', dashboardOperationId: id });
+    // Checked before the approval is used up, so an admin can still approve it.
+    if (!mayApprove(runtime.ctx.engine.policy, pending.op.tool, principal.role)) throw new HttpError(ADMIN_APPROVAL_NOTE, 403);
     if (!requiresDashboardApproval(runtime.ctx.engine.policy, pending.op)) {
       throw new HttpError('This preview is not eligible for dashboard approval. Check the project policy.', 409);
     }
@@ -44,6 +50,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         : result.result?.warnings?.length ? 'applied_with_warnings' : 'applied',
     });
   } catch (error) {
+    const refused = refusedChange(error);
+    if (refused) return noStoreJson({ error: refused }, 409);
     if (error instanceof AdportError && error.details && typeof error.details === 'object'
       && 'approval_consumed' in error.details && error.details.approval_consumed === true) {
       return noStoreJson({ error: 'This approval was used. Check the audit history and provider before requesting another preview.' }, 409);

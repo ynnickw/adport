@@ -1,3 +1,4 @@
+import { entityName } from '@adport/core';
 import { z } from 'zod';
 
 // Official Gravity advertiser Dashboard API contracts, reviewed 2026-11-27.
@@ -116,6 +117,8 @@ export const createCampaignSchema = z.object({
   .refine(input => input.total_budget_micros === undefined || input.end_time !== undefined, 'A total budget requires end_time')
   .refine(input => input.campaign_objective === 'conversions' ? Boolean(input.conversion_type) : true, 'A conversions campaign requires conversion_type')
   .refine(input => !input.start_time || !input.end_time || Date.parse(input.end_time) > Date.parse(input.start_time), 'end_time must be after start_time');
+export const renameCampaignSchema = z.object({ campaign_id: gravityId, name: entityName(255) });
+export const renameAdGroupSchema = z.object({ ad_group_id: gravityId, name: entityName(500) });
 export const setCampaignStatusSchema = z.object({ campaign_id: gravityId, status: gravityStatus });
 export const setAdGroupStatusSchema = z.object({ ad_group_id: gravityId, status: gravityStatus });
 export const setAdStatusSchema = z.object({ ad_id: gravityId, status: gravityStatus });
@@ -130,6 +133,9 @@ export const createAdSchema = z.object({
   cta: z.string().trim().min(1).max(80), landing_page: webUrl, image_url: webUrl.optional(),
   name: z.string().trim().min(1).max(500).optional(), status: gravityStatus.default('paused'),
 }).strict();
+export const setCampaignScheduleSchema = z.object({
+  campaign_id: gravityId, start_time: isoDateTime.optional(), end_time: isoDateTime.optional(),
+}).refine(input => input.start_time !== undefined || input.end_time !== undefined, 'Provide start_time or end_time');
 export const setBudgetSchema = z.object({
   campaign_id: gravityId,
   field: z.enum(['daily_budget', 'total_budget']).default('daily_budget'),

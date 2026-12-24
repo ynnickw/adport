@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { AdportError, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation, type WritePreview } from '@adport/core';
 import { z } from 'zod';
 import { MetaGraphClient, normalizeAccountId } from './client.js';
+import { EXISTING_AD_SETS } from './plan.js';
 import type { MetaAdsProvider } from './provider.js';
 
 type Row = Record<string, unknown>;
@@ -85,8 +86,8 @@ export class MetaAudienceService {
   async usage(accountId: string, audienceId: string) {
     const account = normalizeAccountId(accountId), current = await this.get(account, audienceId);
     const [adsets, saved, audiences, sharing] = await Promise.all([
-      this.inventory(`act_${account}/adsets`, { fields: 'id,account_id,name,status,effective_status,targeting', effective_status: JSON.stringify(['ACTIVE', 'ARCHIVED', 'CAMPAIGN_PAUSED', 'DELETED', 'IN_PROCESS', 'PAUSED', 'WITH_ISSUES']) }),
-      this.inventory(`act_${account}/savedaudiences`, { fields: 'id,account{id,account_id},name,targeting' }),
+      this.inventory(`act_${account}/adsets`, { fields: 'id,account_id,name,status,effective_status,targeting', effective_status: EXISTING_AD_SETS }),
+      this.inventory(`act_${account}/saved_audiences`, { fields: 'id,account{id,account_id},name,targeting' }),
       this.inventory(`act_${account}/customaudiences`, { fields: 'id,account_id,name,subtype,seed_audience,lookalike_spec,rule,rule_v2' }),
       this.inventory(`${audienceId}/adaccounts`, { fields: 'id,account_id' }),
     ]);
@@ -119,7 +120,7 @@ export class MetaAudienceService {
     references.sort((a, b) => `${a.kind}:${a.id}`.localeCompare(`${b.kind}:${b.id}`));
     const complete = [adsets, saved, audiences, sharing].every(value => value.complete);
     const context = { snapshot_hash: current.snapshot_hash, references, shared_accounts: sharedAccounts, derived_audience_ids: derivedIds, scan_complete: complete };
-    return { ...current, ...context, context_hash: digest(context), notes: ['Usage covers the visible selected-account ad sets (including paused, archived and deleted statuses), saved audiences, audience rules/derived sources and native shared-account edge.', 'Meta does not provide an atomic compare-and-set or a global freeze of audience usage. Usage is re-read at apply; concurrent native changes remain possible.', ...(!complete ? ['At least one inventory exceeded 5,000 rows or 50 pages. Deletion is blocked.'] : [])] };
+    return { ...current, ...context, context_hash: digest(context), notes: ['Usage covers the visible selected-account ad sets (including paused and archived ones), saved audiences, audience rules/derived sources and native shared-account edge.', 'Meta does not provide an atomic compare-and-set or a global freeze of audience usage. Usage is re-read at apply; concurrent native changes remain possible.', ...(!complete ? ['At least one inventory exceeded 5,000 rows or 50 pages. Deletion is blocked.'] : [])] };
   }
   private editable(audience: Row) {
     if (object(audience.permission_for_actions).can_edit !== true) throw new AdportError('INVALID_INPUT', 'Meta did not grant edit permission for this audience.');
@@ -203,7 +204,7 @@ export function metaAudienceTools(provider: MetaAdsProvider): AnyToolDefinition[
     defineTool({ name: 'meta_list_custom_audiences', namespace: 'meta', description: 'List owned audience configuration and native readiness/count bounds. Continue next_cursor as cursor; no customer records are returned.', input: z.object({ account_id: accountId, limit: z.number().int().positive().max(200).default(50), cursor: cursor.optional() }), output: z.object({ rows: z.array(row), truncated: z.boolean(), next_cursor: cursor.optional() }), pagination: { cursorInput: 'cursor' }, annotations: { readOnly: true }, handler: input => provider.audiences.list(input) }),
     defineTool({ name: 'meta_get_custom_audience', namespace: 'meta', description: 'Read owned audience configuration and snapshot_hash for edits/lookalike creation. Volatile size/readiness values are excluded from the hash.', input: z.object({ account_id: accountId, audience_id: id }), output: audienceView, annotations: { readOnly: true }, handler: input => provider.audiences.get(input.account_id, input.audience_id) }),
     defineTool({ name: 'meta_custom_audience_usage', namespace: 'meta', description: 'Inspect selected-account ad-set, saved-audience and audience references, derived lookalikes and native sharing before deletion. Returns context_hash and bounded scan completeness; no global or atomic usage guarantee.', input: z.object({ account_id: accountId, audience_id: id }), output: usageView, annotations: { readOnly: true }, handler: input => provider.audiences.usage(input.account_id, input.audience_id) }),
-    write('meta_create_custom_audience', 'Create an empty customer-list audience container. Does not upload customer data or attach the audience to delivery.', createCustomer, 'create'),
+    write('meta_create_custom_audience', 'Create an empty customer list. To create one with people in it, use customer_list_upload. Not attached to delivery.', createCustomer, 'create'),
     write('meta_update_custom_audience', 'Edit audience name/description with expected_snapshot_hash. Omission preserves metadata; an empty description clears it. Membership, targeting and delivery settings are preserved.', update, 'update'),
     write('meta_delete_custom_audience', 'Permanently delete an owned editable audience with expected_context_hash from meta_custom_audience_usage. Refuses visible references, sharing, derived audiences and incomplete scans; rechecks at apply.', z.object({ audience_id: id, expected_context_hash: hash }), 'remove'),
     write('meta_create_website_audience', 'Create a URL-contains website audience from a pixel verified in this account. retention_seconds and explicit historical prefill are required. No events sent or delivery attachment; native eligibility applies.', createWebsite, 'create'),

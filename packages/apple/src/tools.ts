@@ -1,4 +1,4 @@
-import { defineTool, guardedWriteTool, mediaSourceFields, type AnyToolDefinition } from '@adport/core';
+import { entityName, defineTool, guardedWriteTool, mediaSourceFields, type AnyToolDefinition } from '@adport/core';
 import { z } from 'zod';
 import type { AppleAdsProvider } from './provider.js';
 import { appleNativeTools } from './native-tools.js';
@@ -15,6 +15,13 @@ const keywordSchema = z.object({
 }).refine((v) => (v.bid === undefined) === (v.currency === undefined), 'Provide bid and currency together');
 const timestamp = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z?$/)
   .refine((v) => Number.isFinite(Date.parse(v.endsWith('Z') ? v : `${v}Z`)), 'Expected UTC date-time');
+const scheduleFields = { start_time: timestamp.optional(), end_time: timestamp.nullable().optional() };
+const hasSchedule = (value: { start_time?: string; end_time?: string | null }) => value.start_time !== undefined || value.end_time !== undefined;
+const equalsFilter = z.object({ field: z.string().min(1), operator: z.literal('EQUALS').default('EQUALS'), value: z.array(z.string()).min(1) });
+// A negative keyword without an ad group belongs to the campaign. Apple takes the null operators without a value.
+const negativeKeywordFilter = z.object({
+  field: z.string().min(1), operator: z.enum(['EQUALS', 'IS_NULL', 'IS_NOT_NULL']).default('EQUALS'), value: z.array(z.string()).min(1).optional(),
+}).refine((filter) => (filter.operator === 'EQUALS') === (filter.value !== undefined), 'EQUALS needs a value. IS_NULL and IS_NOT_NULL take none');
 
 export function appleTools(provider: AppleAdsProvider): AnyToolDefinition[] {
   return [
@@ -30,14 +37,19 @@ export function appleTools(provider: AppleAdsProvider): AnyToolDefinition[] {
       description: `Enable or pause an existing Apple Ads ${entity.replaceAll('_', ' ')}. Parent campaign and ad-group statuses remain independent.`,
       payload: z.object({ [id]: idSchema, status: statusSchema }),
     })),
-    ...(['adgroups', 'keywords', 'negative-keywords', 'product-pages'] as const).map((resource) => defineTool({
+    ...([
+      ['adgroups', '', equalsFilter],
+      ['keywords', ' Apple requires a campaignId or adGroupId filter unless you pass resource_id.', equalsFilter],
+      ['negative-keywords', ' Apple requires an adGroupId filter unless you pass resource_id. For negatives set on the campaign itself, filter by campaignId and adGroupId IS_NULL. IS_NOT_NULL returns those of all its ad groups.', negativeKeywordFilter],
+      ['product-pages', '', equalsFilter],
+    ] as const).map(([resource, requiredFilter, filterSchema]) => defineTool({
       name: `apple_${resource.replaceAll('-', '_')}`,
       namespace: 'apple',
-      description: `Read Apple ${resource}, including all returned targeting, bids, match types, statuses and creative destinations. Use resource_id for a single record, or filters and offset for paginated queries.`,
+      description: `Read Apple ${resource}, including all returned targeting, bids, match types, statuses and creative destinations. Use resource_id for a single record, or filters and offset for paginated queries.${requiredFilter}`,
       input: z.object({
         account_id: idSchema,
         resource_id: z.string().regex(/^[A-Za-z0-9-]+$/).optional(),
-        filters: z.array(z.object({ field: z.string().min(1), operator: z.literal('EQUALS').default('EQUALS'), value: z.array(z.string()).min(1) })).default([]),
+        filters: z.array(filterSchema).default([]),
         offset: z.number().int().nonnegative().default(0),
         limit: z.number().int().positive().max(1000).default(100),
       }),
@@ -61,10 +73,24 @@ export function appleTools(provider: AppleAdsProvider): AnyToolDefinition[] {
         .refine((v) => Boolean(v.campaign_id) !== Boolean(v.ad_group_id), 'Specify exactly one campaign_id or ad_group_id'),
     }),
     guardedWriteTool({
+      name: 'apple_rename_campaign', namespace: 'apple', provider: 'apple', kind: 'update',
+      description: 'Rename a campaign. Apple requires a different name for every campaign in the account.',
+      payload: z.object({ campaign_id: idSchema, name: entityName(200) }),
+    }),
+    guardedWriteTool({
+      name: 'apple_rename_ad_group', namespace: 'apple', provider: 'apple', kind: 'update',
+      description: 'Rename an ad group. Its name must differ from the other ad groups in the campaign.',
+      payload: z.object({ ad_group_id: idSchema, name: entityName(200) }),
+    }),
+    guardedWriteTool({
       name: 'apple_set_campaign_schedule', namespace: 'apple', provider: 'apple', kind: 'update',
-      description: 'Edit campaign start/end dates in UTC without changing serving status. Omitted fields remain unchanged.',
-      payload: z.object({ campaign_id: idSchema, start_time: timestamp.optional(), end_time: timestamp.optional() })
-        .refine((v) => Boolean(v.start_time || v.end_time), 'Provide start_time or end_time'),
+      description: 'Edit campaign start/end dates in UTC without changing serving status. Omitted fields remain unchanged; end_time null removes the end date. Ad groups keep their own end dates; the preview names those ending earlier.',
+      payload: z.object({ campaign_id: idSchema, ...scheduleFields }).refine(hasSchedule, 'Provide start_time or end_time'),
+    }),
+    guardedWriteTool({
+      name: 'apple_set_ad_group_schedule', namespace: 'apple', provider: 'apple', kind: 'update',
+      description: 'Edit ad-group start/end dates in UTC without changing serving status. Omitted fields remain unchanged; end_time null removes the ad-group end date so it follows the campaign.',
+      payload: z.object({ ad_group_id: idSchema, ...scheduleFields }).refine(hasSchedule, 'Provide start_time or end_time'),
     }),
     guardedWriteTool({
       name: 'apple_create_creative', namespace: 'apple', provider: 'apple', kind: 'create',
@@ -125,6 +151,8 @@ export function appleTools(provider: AppleAdsProvider): AnyToolDefinition[] {
         daily_budget: z.number().positive(),
         currency: z.string().length(3).describe('Org currency, e.g. USD/EUR'),
         status: statusSchema.optional(),
+        start_time: timestamp.optional().describe('UTC start: YYYY-MM-DDTHH:mm:ss.SSS. Omit to start when enabled'),
+        end_time: timestamp.optional().describe('UTC end. Omit to run without an end date'),
       }),
     }),
     guardedWriteTool({

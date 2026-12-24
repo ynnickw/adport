@@ -5,10 +5,15 @@ import { AUDIT_FILTERS, type listAuditEventPage, type AuditFilter } from '@/lib/
 import { Disclosure } from '@/components/ui/controls';
 import { FilterLinks } from '@/components/ui/list-controls';
 import { DataCell, DataTable } from '@/components/ui/data-table';
+import { InfoTooltip } from '@/components/ui/info-tooltip';
+import { isAdPlatform } from '@/lib/connections/providers';
+import { readableRecord } from '@/lib/dashboard/readable-summary';
 
 // Same colours as the adport.dev audit strip: previews orange, applied green, rejections red.
 const TONE: Record<string, string> = { validated: 'pending', rejected: 'critical', revoked: 'warn', deletion_requested: 'critical', note: 'neutral', member_removed: 'warn', api_key_revoked: 'warn' };
 const EVENT_LABEL: Record<string, string> = { validated: 'Previewed', applied: 'Applied', rejected: 'Rejected', connected: 'Connected', revoked: 'Revoked', note: 'Note' };
+// Adport writes the entries about people and access itself. They can hold unquoted names and addresses.
+const plain = (provider: string, summary: string) => provider === 'cloud' ? summary : readableRecord(summary);
 type HistoryRow = Awaited<ReturnType<typeof listAuditEventPage>>['rows'][number];
 
 function EventStatus({ entry }: { entry: Pick<HistoryRow, 'event' | 'phase' | 'outcome'> & { tool?: string } }) {
@@ -48,30 +53,30 @@ export function AuditHistory({ filter, result, paged, currentUserId }: {
         options={AUDIT_FILTERS.map(item => ({ value: item.id, label: item.label, href: historyHref(item.id) }))} />
       <section className="card" aria-label="Audit events">
         {rows.length === 0 && paged ? (
-          <Empty title="No events on this page" copy="Older events may have reached the end of your retention period." href={historyHref(filter.id)} action="Back to latest" />
+          <Empty title="No events on this page" copy="Older events may have passed the history period of your plan." href={historyHref(filter.id)} action="Back to latest" />
         ) : rows.length === 0 && filter.id === 'all' ? (
           <Empty title="No activity yet" copy="Connections and changes will appear here." />
         ) : rows.length === 0 ? (
           <Empty title="No matching activity" copy="No retained events match this filter." href={historyHref('all')} action="Show all events" />
         ) : (
           <>
-            <div className="card-head"><h2>{filter.id === 'all' ? 'Activity' : filter.label}</h2><span className="card-note">{rows.length} {rows.length === 1 ? 'entry' : 'entries'} · {newerCursor ? 'Older activity' : 'Latest activity'}</span></div>
+            <div className="card-head"><h2>{filter.id === 'all' ? 'Activity' : filter.label} <InfoTooltip label="About the history">Shows change previews, results from the ad platforms, connections and access updates. Read-only queries aren’t logged here.</InfoTooltip></h2><span className="card-note">{rows.length} {rows.length === 1 ? 'entry' : 'entries'} · {newerCursor ? 'Older activity' : 'Latest activity'}</span></div>
             <DataTable responsive columns={['Time', 'Event', 'Provider', 'Summary', 'Actor']}>
                 {rows.map((entry) => (
                   <tr key={entry.id}>
                     <DataCell label="Time" className="nowrap"><time dateTime={new Date(entry.createdAt).toISOString()} title={formatDate(entry.createdAt)}>{formatRelative(entry.createdAt, now)}</time></DataCell>
                     <DataCell label="Event"><EventStatus entry={entry} /></DataCell>
-                    <DataCell label="Provider">{entry.provider === 'cloud' ? <span className="history-actor">Adport</span> : <Provider name={entry.provider} />}</DataCell>
-                    <DataCell label="Summary">{entry.summary}{entry.event === 'applied' && entry.provider !== 'cloud' && entry.accountId !== '*' ? <div className="impact-link"><Link prefetch={false} className="review-link" href={`/dashboard/briefing?change=${entry.id}`}>Compare results →</Link></div> : null}<Disclosure className="history-details" label={entry.steps && entry.steps.length > 1 ? `View ${entry.steps.length} steps` : 'Details'}>
+                    <DataCell label="Provider"><Provider name={entry.provider} /></DataCell>
+                    <DataCell label="Summary">{plain(entry.provider, entry.summary)}{entry.event === 'applied' && isAdPlatform(entry.provider) && !['*', 'multiple'].includes(entry.accountId) ? <div className="impact-link"><Link prefetch={false} className="review-link" href={`/dashboard/briefing?change=${entry.id}`}>Compare results →</Link></div> : null}<Disclosure className="history-details" label={entry.steps && entry.steps.length > 1 ? `View ${entry.steps.length} steps` : 'Details'}>
                       {entry.steps && entry.steps.length > 1 ? <ol className="history-steps">
                         {entry.steps.map((step, index) => <li key={index}>
-                          <EventStatus entry={step} /> · {step.key ? 'API key' : step.actor ? step.actor === currentUserId ? 'You' : 'Teammate' : 'Adport'}
+                          <EventStatus entry={step} /> · {step.key ? 'API key' : step.actor ? step.actor === currentUserId ? 'You' : step.name ?? 'Teammate' : 'Adport'}
                           <time dateTime={step.time}>{new Date(step.time).toISOString().replace('T', ' ').replace('Z', ' UTC')}</time>
-                          {step.summary}
+                          {plain(entry.provider, step.summary)}
                         </li>)}
                       </ol> : null}
-                      <dl className="history-meta"><div><dt>Tool</dt><dd><code>{entry.tool}</code></dd></div><div><dt>{entry.provider === 'cloud' ? 'Target' : 'Account'}</dt><dd><code>{entry.accountId}</code></dd></div><div><dt>Time</dt><dd>{formatDate(entry.createdAt)}</dd></div></dl></Disclosure></DataCell>
-                    <DataCell label="Actor"><span className="history-actor">{entry.apiKeyId ? 'API key' : entry.actorUserId ? entry.actorUserId === currentUserId ? 'You' : 'Teammate' : 'Adport'}</span></DataCell>
+                      <dl className="history-meta">{plain(entry.provider, entry.summary) !== entry.summary ? <div><dt>Recorded as</dt><dd>{entry.summary}</dd></div> : null}<div><dt>Tool</dt><dd><code>{entry.tool}</code></dd></div><div><dt>{entry.provider === 'cloud' ? 'Target' : 'Account'}</dt><dd>{entry.accountId === 'multiple' ? 'Several accounts' : <code>{entry.accountId}</code>}</dd></div><div><dt>Time</dt><dd>{formatDate(entry.createdAt)}</dd></div></dl></Disclosure></DataCell>
+                    <DataCell label="Actor"><span className="history-actor">{entry.apiKeyId ? 'API key' : entry.actorUserId ? entry.actorUserId === currentUserId ? 'You' : entry.actorName ?? 'Teammate' : 'Adport'}</span></DataCell>
                   </tr>
                 ))}
             </DataTable>

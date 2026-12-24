@@ -1,3 +1,4 @@
+import { entityName } from '@adport/core';
 import { z } from 'zod';
 
 // Marketing API v1 (OpenAPI contract v1.23.2) and Account API v1 (v1.9.3) shapes, verified 2026-12 against
@@ -100,5 +101,7 @@ export const listAdsSchema = z.object({
 }).strict();
 export const eligibilityInputSchema = z.object({ account_id: ebayMarketplace }).strict();
 export const setCampaignStatusSchema = z.object({ campaign_id: ebayId, status: z.enum(['active', 'paused']) });
+export const campaignIdSchema = z.object({ campaign_id: ebayId });
+export const renameCampaignSchema = z.object({ campaign_id: ebayId, name: entityName(80).refine(value => !/[<>]/.test(value), 'eBay does not allow < or > in a campaign name') });
 export const setBudgetSchema = z.object({ campaign_id: ebayId, budget_micros: budgetMicros.describe('New daily budget in micros of the marketplace currency (whole cents)') });
 export const setAdRateSchema = z.object({ campaign_id: ebayId, bid_percentage: bidPercentage });

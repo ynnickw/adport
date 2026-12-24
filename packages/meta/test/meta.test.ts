@@ -16,6 +16,8 @@ function fakeFetch(
   const impl = vi.fn(async (url: string | URL, init?: RequestInit) => {
     const urlStr = String(url);
     const body = String(init?.body ?? '');
+    // Every preview with money reads the currency of the account. It is not part of what these tests count.
+    if (urlStr.endsWith('?fields=currency')) return Response.json({ currency: 'EUR' });
     calls.push({ url: urlStr, init: init ?? {} });
     const route = routes.find((r) => r.match(urlStr, body));
     if (!route) throw new Error(`Unmatched fetch: ${urlStr}\n${body}`);
@@ -339,7 +341,17 @@ describe('MetaAdsProvider writes', () => {
       target: '"Prospecting DE" daily budget',
       fromMicros: 5000 * CENTS_TO_MICROS,
       toMicros: 6000 * CENTS_TO_MICROS,
+      currency: 'EUR',
     });
+  });
+
+  // Meta counts these currencies in whole units, so 6000 is ¥6,000 and not ¥60.
+  it.each([['JPY', 100], ['HUF', 100], ['USD', 1]])('checks limits against the real amount in %s', async (currency, scale) => {
+    const provider = new MetaAdsProvider(new MetaGraphClient(CREDS, 'v26.0', (async (url: string | URL | Request, init?: RequestInit) => Response.json(String(url).endsWith('?fields=currency') ? { currency }
+      : init?.method === 'POST' ? { success: true } : { account_id: '426197654150180', name: 'Tokyo', daily_budget: '5000', id: '120210000000' })) as typeof fetch));
+    const preview = await provider.previewWrite({ tool: 'meta_set_budget', provider: 'meta', accountId: '426197654150180', kind: 'update', payload: { object_id: '120210000000', daily_budget_cents: 6000 } }, { forcePausedCreation: true });
+    expect(preview.budgetDeltas).toEqual([{ target: '"Tokyo" daily budget', fromMicros: 5000 * CENTS_TO_MICROS * scale, toMicros: 6000 * CENTS_TO_MICROS * scale, currency }]);
+    expect(preview.summary).toBe(`Change "Tokyo" daily budget ${50 * scale} → ${60 * scale} ${currency}`);
   });
 
   it('fails clearly when the object has no daily_budget', async () => {
@@ -473,7 +485,7 @@ describe('MetaAdsProvider writes', () => {
       payload: { edge: 'adsets', fields: { name: 'Native', status: 'ACTIVE', daily_budget: 2500 } },
     }, { forcePausedCreation: true });
     expect(preview.coercions).toHaveLength(1);
-    expect(preview.budgetDeltas).toEqual([{ target: 'fields.daily_budget', toMicros: 25_000_000 }]);
+    expect(preview.budgetDeltas).toEqual([{ target: 'fields.daily_budget', toMicros: 25_000_000, currency: 'EUR' }]);
     expect(preview.serverValidated).toBe(false);
     expect(calls).toHaveLength(0);
     await provider.applyWrite({
@@ -502,7 +514,7 @@ describe('MetaAdsProvider writes', () => {
     expect(calls.some((call) => call.init.method === 'DELETE')).toBe(true);
   });
 
-  it('rejects cross-account generic updates and generic budget updates', async () => {
+  it('rejects cross-account updates, budget updates and deletions through the generic update tool', async () => {
     const { impl } = fakeFetch([
       { match: (url) => url.includes('/123?fields=account_id'), reply: { account_id: '999' } },
     ]);
@@ -515,6 +527,10 @@ describe('MetaAdsProvider writes', () => {
       tool: 'meta_api_update', provider: 'meta', accountId: '426197654150180', kind: 'update',
       payload: { object_id: '123', fields: { lifetime_budget: 1 } },
     }, { forcePausedCreation: true })).rejects.toThrow('budget updates require a typed budget tool');
+    await expect(provider.previewWrite({
+      tool: 'meta_api_update', provider: 'meta', accountId: '426197654150180', kind: 'update',
+      payload: { object_id: '123', fields: { status: 'DELETED' } },
+    }, { forcePausedCreation: true })).rejects.toThrow('use meta_delete_campaign');
   });
 });
 
@@ -579,5 +595,37 @@ describe('end-to-end through the shared tool registry (policy engine + meta tool
     await expect(
       registry.call('meta_set_budget', { ...args, daily_budget_cents: 12_000 }, ctx),
     ).rejects.toMatchObject({ code: 'POLICY_VIOLATION' });
+  });
+});
+
+// Ad set start_time / end_time, checked with validate_only on a live account 2026-12-23:
+// Meta accepts end_time=0 for "no end date" and rejects any past date.
+describe('ad set dates', () => {
+  const adSet = (fields: Record<string, unknown> = {}) => ({ match: (url: string, body: string) => url.includes('/555?') && !body, reply: { account_id: '426197654150180', campaign_id: '777', name: 'Holiday set', status: 'ACTIVE', start_time: '2020-01-01T00:00:00+0100', end_time: '2020-01-31T00:00:00+0100', ...fields, id: '555' } });
+  const update = { match: (url: string, body: string) => url.endsWith('/555') && Boolean(body), reply: { success: true } };
+  const zone = { match: (url: string) => url.includes('fields=timezone_name'), reply: { timezone_name: 'Europe/Berlin' } };
+  const op = (payload: Record<string, unknown>) => ({ tool: 'meta_set_ad_set_schedule', provider: 'meta', accountId: 'act_426197654150180', kind: 'update' as const, payload: { ad_set_id: '555', ...payload } });
+  const guard = { forcePausedCreation: true };
+
+  it('validates new dates on the server and warns about restarted spend', async () => {
+    const { impl, calls } = fakeFetch([adSet(), zone, update]);
+    const preview = await new MetaAdsProvider(new MetaGraphClient(CREDS, 'v25.0', impl)).previewWrite(op({ end_time: '2099-01-31T23:59:00+01:00' }), guard);
+    expect(preview.changes[0]).toBe('~ ad set 555 end_time 2020-01-31T00:00:00+0100 → 2099-01-31T23:59:00+01:00');
+    expect(preview.changes[1]).toMatch(/^! The ad set has ended/);
+    expect(Object.fromEntries(new URLSearchParams(String(calls.at(-1)!.init.body)))).toEqual({ end_time: '2099-01-31T23:59:00+01:00', execution_options: '["validate_only"]' });
+  });
+
+  it('removes the end date with 0, except for a lifetime budget', async () => {
+    const { impl, calls } = fakeFetch([adSet(), zone, update]);
+    await new MetaAdsProvider(new MetaGraphClient(CREDS, 'v25.0', impl)).applyWrite(op({ end_time: null }), guard);
+    expect(Object.fromEntries(new URLSearchParams(String(calls.at(-1)!.init.body)))).toEqual({ end_time: '0' });
+    const lifetime = fakeFetch([adSet({ lifetime_budget: '9000' })]);
+    await expect(new MetaAdsProvider(new MetaGraphClient(CREDS, 'v25.0', lifetime.impl)).previewWrite(op({ end_time: null }), guard)).rejects.toThrow('lifetime budget needs an end date');
+  });
+
+  it('rejects an ad set from another account before writing', async () => {
+    const { impl, calls } = fakeFetch([adSet({ account_id: '999' })]);
+    await expect(new MetaAdsProvider(new MetaGraphClient(CREDS, 'v25.0', impl)).applyWrite(op({ end_time: null }), guard)).rejects.toThrow('does not belong');
+    expect(calls).toHaveLength(1);
   });
 });

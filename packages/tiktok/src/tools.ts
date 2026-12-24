@@ -6,9 +6,11 @@ import { tiktokAudienceTools } from './audiences.js';
 import { tiktokCustomAudienceTools } from './custom-audience-tools.js';
 import { tiktokAudienceAuthoringTools } from './audience-authoring-tools.js';
 import { tiktokAudienceSharingTools } from './audience-sharing-tools.js';
+import { tiktokEventTools } from './events.js';
 import { tiktokMeasurementTools } from './measurement.js';
 import { tiktokAutomatedRuleTools } from './automated-rules.js';
 import { tiktokCatalogTools } from './catalog-tools.js';
+import { usesSmartPlus } from './smart-plus.js';
 
 const OBJECTIVES = [
   'REACH',
@@ -18,7 +20,6 @@ const OBJECTIVES = [
   'ENGAGEMENT',
   'APP_PROMOTION',
   'WEB_CONVERSIONS',
-  'PRODUCT_SALES',
 ] as const;
 
 const operationStatusSchema = z.enum(['ENABLE', 'DISABLE']);
@@ -31,6 +32,7 @@ export function tiktokTools(provider: TikTokAdsProvider, options: { catalogAcces
     ...tiktokAudienceAuthoringTools(provider),
     ...tiktokAudienceSharingTools(provider),
     ...tiktokMeasurementTools(provider),
+    ...tiktokEventTools(provider),
     ...tiktokAutomatedRuleTools(provider),
     ...tiktokCatalogTools(provider, options.catalogAccessManagement),
     defineTool({
@@ -87,16 +89,24 @@ export function tiktokTools(provider: TikTokAdsProvider, options: { catalogAcces
       namespace: 'tiktok',
       description:
         'Create a TikTok campaign. Budget is a float in whole account-currency units (min ~20 USD-equivalent for ' +
-        'DAY/TOTAL modes). TikTok has no server-side dry run. The preview is a client-side diff.',
+        'DAY/TOTAL modes). Sales, app and lead campaigns are created as Upgraded Smart+, the only kind TikTok accepts for them from 2027. ' +
+        'TikTok has no server-side dry run. The preview is a client-side diff.',
       provider: 'tiktok',
       kind: 'create',
       payload: z.object({
         campaign_name: z.string().min(1).max(512),
-        objective_type: z.enum(OBJECTIVES).default('TRAFFIC'),
-        budget_mode: z.enum(['BUDGET_MODE_DAY', 'BUDGET_MODE_TOTAL', 'BUDGET_MODE_INFINITE']).default('BUDGET_MODE_DAY'),
+        objective_type: z.enum(OBJECTIVES).default('TRAFFIC').describe('WEB_CONVERSIONS is sales on a website, with catalog_enabled for product sales'),
+        app_promotion_type: z.enum(['APP_INSTALL', 'APP_RETARGETING']).optional().describe('Required for APP_PROMOTION'),
+        catalog_enabled: z.boolean().optional().describe('WEB_CONVERSIONS with products from an e-commerce catalog'),
+        budget_mode: z.enum(['BUDGET_MODE_DAY', 'BUDGET_MODE_TOTAL', 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET', 'BUDGET_MODE_INFINITE']).default('BUDGET_MODE_DAY'),
         budget: z.number().positive().optional().describe('Whole currency units (float), required unless BUDGET_MODE_INFINITE'),
+        budget_optimize_on: z.boolean().optional().describe('Sales, app and lead campaigns: true shares the campaign budget across ad groups, which then have none of their own. Default false'),
         operation_status: operationStatusSchema.optional(),
-      }),
+      })
+        .refine(value => (value.objective_type === 'APP_PROMOTION') === Boolean(value.app_promotion_type), 'app_promotion_type is required for APP_PROMOTION and only valid there')
+        .refine(value => !value.catalog_enabled || value.objective_type === 'WEB_CONVERSIONS', 'catalog_enabled needs WEB_CONVERSIONS')
+        .refine(value => !value.budget_optimize_on || (usesSmartPlus(value.objective_type) && value.budget_mode !== 'BUDGET_MODE_INFINITE'), 'budget_optimize_on needs a sales, app or lead campaign with a budget')
+        .refine(value => value.budget_mode !== 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET' || value.budget_optimize_on, 'A dynamic daily campaign budget needs budget_optimize_on'),
     }),
     guardedWriteTool({
       name: 'tiktok_set_campaign_status',

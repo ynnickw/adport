@@ -4,8 +4,9 @@ import { captureProductEvent } from '@/lib/product-analytics/product-analytics';
 import { redirect } from 'next/navigation';
 import { sessionPrincipal } from '@/lib/auth/principal';
 import { stripeClient } from '@/lib/billing/billing';
-import { VatHold, vatDetails } from '@/lib/billing/business-checkout';
+import { VatHold } from '@/lib/billing/business-checkout';
 import { subscriptionCheckoutUrl } from '@/lib/billing/billing-checkout';
+import { parsePlanId } from '@/lib/billing/plan-ids';
 import { getOrganizationEntitlement, type BillingInterval, type PlanId } from '@/lib/billing/plans';
 import { env } from '@/lib/env';
 import { isSelfManaged } from '@/lib/deployment';
@@ -30,33 +31,32 @@ async function requireBillingOwner(projectId?: string) {
   return { principal, entitlement, billingOrganizationId };
 }
 
-export interface BillingActionState { error?: string; vatPending?: boolean; }
+export interface BillingActionState { error?: string; }
 
 export async function changeProjectSubscriptionForm(projectId: string | undefined, plan: PlanId, interval: BillingInterval, _state: BillingActionState, _form: FormData): Promise<BillingActionState> {
   let url: string;
   try {
-    if (!['reader', 'operator', 'premium', 'agency'].includes(plan) || !['monthly', 'annual'].includes(interval)) throw new Error('Invalid billing option.');
+    plan = parsePlanId(plan) ?? plan;
+    if (!['free', 'pro', 'growth', 'business'].includes(plan) || !['monthly', 'annual'].includes(interval)) throw new Error('Invalid billing option.');
     const { principal, entitlement, billingOrganizationId } = await requireBillingOwner(projectId);
-    if (plan === 'reader' && !entitlement.providerSubscriptionId && !entitlement.providerCustomerId) {
+    if (plan === 'free' && !entitlement.providerSubscriptionId && !entitlement.providerCustomerId) {
       await endComplimentaryPlan(billingOrganizationId, principal.userId!);
       revalidatePath('/dashboard', 'layout');
       return {};
     }
-    url = await subscriptionPlanChangeUrl(entitlement, billingOrganizationId, plan as 'reader' | 'operator' | 'premium' | 'agency', interval);
+    url = await subscriptionPlanChangeUrl(entitlement, billingOrganizationId, plan as 'free' | 'pro' | 'growth' | 'business', interval);
   } catch {
     return { error: 'Your plan change could not be opened. Refresh billing and try again, or contact support.' };
   }
   redirect(url);
 }
 
-async function checkoutUrl(plan: PlanId, interval: BillingInterval, projectId?: string, form?: FormData): Promise<string> {
-  if (plan !== 'operator' && plan !== 'premium' && plan !== 'agency') throw new Error('Choose Pro, Growth, or Business.');
+async function checkoutUrl(plan: PlanId, interval: BillingInterval, projectId?: string): Promise<string> {
+  plan = parsePlanId(plan) ?? plan;
+  if (plan !== 'pro' && plan !== 'growth' && plan !== 'business') throw new Error('Choose Pro, Growth, or Business.');
   if (interval !== 'monthly' && interval !== 'annual') throw new Error('Choose monthly or annual billing.');
   const { principal, billingOrganizationId } = await requireBillingOwner(projectId);
-  const details = form && vatDetails(form);
-  const url = details
-    ? await subscriptionCheckoutUrl(billingOrganizationId, principal.userId!, plan, interval, details)
-    : await subscriptionCheckoutUrl(billingOrganizationId, principal.userId!, plan, interval);
+  const url = await subscriptionCheckoutUrl(billingOrganizationId, principal.userId!, plan, interval);
   captureProductEvent(principal, { event: 'checkout_started', target_plan: plan, interval });
   return url;
 }
@@ -71,9 +71,8 @@ export async function startSubscriptionForm(plan: PlanId, interval: BillingInter
 
 export async function startProjectSubscriptionForm(projectId: string | undefined, plan: PlanId, interval: BillingInterval, _state: BillingActionState, _form: FormData): Promise<BillingActionState> {
   let url: string;
-  try { url = await checkoutUrl(plan, interval, projectId, _form); }
+  try { url = await checkoutUrl(plan, interval, projectId); }
   catch (error) {
-    if (error instanceof VatHold && error.reason === 'pending') return { vatPending: true };
     return { error: error instanceof VatHold ? error.message : 'Checkout could not be opened. Please try again or contact support.' };
   }
   redirect(url);

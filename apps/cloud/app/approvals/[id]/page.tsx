@@ -2,12 +2,13 @@ import { notFound } from 'next/navigation';
 import { z } from 'zod';
 import { BrandLockup } from '@/components/connections/logos';
 import { Empty, PageHeader } from '@/components/ui/ui';
-import { ApprovalTicket } from '@/app/dashboard/approvals/approval-queue';
+import { ApprovalTicket } from '@/app/dashboard/approvals/approval-ticket';
 import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
+import { mayApprove, RULES_TOOL } from '@/lib/brief/access';
 import { applyPlanToPrincipal } from '@/lib/billing/plans';
 import { getOrganizationPolicy, listPendingOperations } from '@/lib/repository';
 
-export const metadata = { title: 'Review ad change', robots: { index: false } };
+export const metadata = { title: 'Review change', robots: { index: false } };
 const approvalLink = z.object({ id: z.string().uuid(), projectId: z.string().uuid() });
 
 export default async function ApprovalPage({ params, searchParams }: {
@@ -26,19 +27,19 @@ export default async function ApprovalPage({ params, searchParams }: {
   const policy = await getOrganizationPolicy(projectId);
   const [pending, principal] = await Promise.all([
     listPendingOperations(projectId, 1, { policy, pendingId: id }),
-    policy.require_dashboard_approval && project.role !== 'viewer'
+    project.role !== 'viewer'
       ? applyPlanToPrincipal({ organizationId: projectId, userId: tenant.userId, role: project.role, scopes: ['tools:write'] })
       : undefined,
   ]);
   const proposal = pending[0];
-  const canApprove = principal?.scopes.includes('tools:write') === true;
+  const rules = proposal?.operation.tool === RULES_TOOL;
+  const allowed = !!proposal && mayApprove(policy, proposal.operation.tool, project.role);
   return <main className="page approval-review-page">
     <BrandLockup />
-    <PageHeader title="Review ad change" description={`${project.name} · ${project.organizationName}`} showDescription />
-    {proposal?.dashboardApproval ? <>
-      <ApprovalTicket operation={proposal} projectId={projectId} canApprove={canApprove} focused />
-      {proposal.dashboardApproval === 'ready' && !canApprove ? <p className="inline-note">A project member with write access can approve this change.</p> : null}
-    </> : <section className="card">
+    <PageHeader title={rules ? 'Review project rules' : 'Review ad change'} description={`${project.name} · ${project.organizationName}`} />
+    {proposal?.dashboardApproval
+      ? <ApprovalTicket operation={proposal} projectId={projectId} canApprove={principal?.scopes.includes('tools:write') === true && allowed} needsAdmin={!allowed} focused />
+      : <section className="card">
       <Empty title="Preview unavailable" copy="The preview may have expired, been used, or no longer match the project policy. Check Adport before requesting a new preview."
         href={`/dashboard/approvals?${new URLSearchParams({ projectId })}`} action="View approvals" />
     </section>}

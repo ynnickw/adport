@@ -18,8 +18,6 @@ vi.mock('@/lib/repository', () => {
   }) };
 });
 beforeEach(() => {
-  vi.stubEnv('ANALYTICS_TEST_ORGANIZATION_IDS', 'internal');
-  vi.stubEnv('GA4_OAUTH_ENABLED', 'false');
   vi.stubEnv('GOOGLE_ANALYTICS_CLIENT_ID', 'analytics-client.apps.googleusercontent.com');
   vi.stubEnv('GOOGLE_ANALYTICS_CLIENT_SECRET', 'analytics-secret'); resetEnvForTests();
   vi.stubGlobal('fetch', vi.fn(() => { throw new Error('Unexpected provider request'); }));
@@ -40,9 +38,9 @@ describe('selected analytics properties', () => {
     await expect(runtime.registry.call('gsc_get_site', { account_id: 'sc-domain:other.test' }, runtime.ctx)).rejects.toMatchObject({ code: 'POLICY_VIOLATION' });
     expect(fetch).not.toHaveBeenCalled();
   });
-  it('offers Search Console and keeps GA4 restricted in an unrelated customer project', async () => {
+  it('offers GA4 and Search Console in every customer project', async () => {
     const runtime = await createTenantRuntime({ organizationId: 'customer', scopes: ['tools:read'] }, { surface: 'mcp' });
-    expect(runtime.registry.list().filter(tool => tool.namespace === 'ga4')).toHaveLength(0);
+    expect(runtime.registry.list().filter(tool => tool.namespace === 'analytics')).toHaveLength(2);
     expect(runtime.registry.list().filter(tool => tool.namespace === 'gsc')).toHaveLength(4);
     expect(fetch).not.toHaveBeenCalled();
   });

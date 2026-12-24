@@ -1,3 +1,4 @@
+import { entityName } from '@adport/core';
 import { z } from 'zod';
 
 // Spotify Ads v3 reference contracts, reviewed 2026-08-31.
@@ -21,7 +22,8 @@ export const pagingSchema = z.object({
 });
 export const reportRowSchema = z.looseObject({
   entity_type: z.enum(['AD_ACCOUNT', 'CAMPAIGN', 'AD_SET', 'AD']),
-  entity_id: spotifyId, entity_name: z.string(), entity_status: z.string(),
+  // Account rows have no status.
+  entity_id: spotifyId, entity_name: z.string(), entity_status: z.string().nullish(),
   stats: z.array(z.object({ field_type: z.string(), field_value: z.number() })),
 });
 export const reportSchema = z.looseObject({
@@ -34,6 +36,8 @@ export const createDraftSchema = z.object({
   delivery_goal_group: z.enum(['AWARENESS', 'WEBSITE_TRAFFIC', 'APP_PROMOTION', 'ENGAGEMENT_ON_SPOTIFY', 'LEAD_GEN', 'VIDEO_VIEWS']),
   status: z.enum(['PAUSED', 'ACTIVE']).default('PAUSED'),
 });
+export const renameCampaignSchema = z.object({ campaign_id: spotifyId, name: entityName(200, 2) });
+export const renameAdSetSchema = z.object({ ad_set_id: spotifyId, name: entityName(200, 2) });
 export const setStatusSchema = z.object({ campaign_id: spotifyId, status: z.enum(['PAUSED', 'ACTIVE']) });
 export const setBudgetSchema = z.object({ ad_set_id: spotifyId, budget_micros: z.number().int().positive().safe() });
 export const setDeliverySchema = z.object({ ad_set_id: spotifyId, delivery: z.enum(['OFF', 'ON']) });

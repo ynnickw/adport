@@ -26,9 +26,9 @@ function billingEvents() {
 
 function renderPaywall(canManageBilling = true) {
   return render(<StrictMode><ProductAnalytics projectId={projectId}>
-    <UpgradeProvider value={{ planId: 'reader', projectId, canManageBilling, billingOptions: {
+    <UpgradeProvider value={{ planId: 'free', projectId, canManageBilling, billingOptions: {
       hasSubscription: false, portalAvailable: false,
-      available: { operator: { monthly: true, annual: true }, premium: { monthly: true, annual: true }, agency: { monthly: true, annual: true } },
+      available: { pro: { monthly: true, annual: true }, growth: { monthly: true, annual: true }, business: { monthly: true, annual: true } },
     } }}><UpgradeButton kind="active_accounts" required={4} message="Private account details must not be sent" /></UpgradeProvider>
   </ProductAnalytics></StrictMode>);
 }
@@ -54,33 +54,17 @@ describe('consented paywall tracking', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([, options]) => options?.body?.includes('"action":"page"'))).toBe(true));
     expect(billingEvents()).toEqual([]);
     fireEvent.click(screen.getByRole('button', { name: 'Compare plans' }));
-    await waitFor(() => expect(billingEvents()).toEqual([{ action: 'billing', projectId, interaction: { event: 'paywall_shown', limit_kind: 'active_accounts', recommended_plan: 'operator', source: 'compare_modal' } }]));
+    await waitFor(() => expect(billingEvents()).toEqual([{ action: 'billing', projectId, interaction: { event: 'paywall_shown', limit_kind: 'active_accounts', recommended_plan: 'pro', source: 'compare_modal' } }]));
     fireEvent.click(screen.getByRole('button', { name: /Yearly/ }));
     expect(billingEvents()).toHaveLength(1);
+    expect(screen.queryByText(/VAT ID/i)).toBeNull();
     fireEvent.click(screen.getAllByRole('button', { name: 'Subscribe to Pro' })[0]!);
     await waitFor(() => expect(mocks.checkout).toHaveBeenCalledOnce());
-    expect(billingEvents()[1]).toEqual({ action: 'billing', projectId, interaction: { event: 'upgrade_clicked', limit_kind: 'active_accounts', target_plan: 'operator', source: 'compare_modal', interval: 'annual', action: 'checkout' } });
+    expect(billingEvents()[1]).toEqual({ action: 'billing', projectId, interaction: { event: 'upgrade_clicked', limit_kind: 'active_accounts', target_plan: 'pro', source: 'compare_modal', interval: 'annual', action: 'checkout' } });
     expect(JSON.stringify(billingEvents())).not.toContain('Private account details');
     fireEvent.click(screen.getByRole('button', { name: 'Continue with Free' }));
     fireEvent.click(screen.getByRole('button', { name: 'Compare plans' }));
     await waitFor(() => expect(billingEvents().filter(event => event.interaction.event === 'paywall_shown')).toHaveLength(2));
-  });
-
-  it('checks pending VAT automatically without repeating the upgrade interaction', async () => {
-    renderPaywall();
-    await waitFor(() => expect(fetchMock.mock.calls.some(([, options]) => options?.body?.includes('"action":"page"'))).toBe(true));
-    fireEvent.click(screen.getByRole('button', { name: 'Compare plans' }));
-    await waitFor(() => expect(billingEvents().some(event => event.interaction.event === 'paywall_shown')).toBe(true));
-    mocks.checkout.mockResolvedValueOnce({ vatPending: true }).mockResolvedValueOnce({ error: 'Finished checking' });
-    vi.useFakeTimers();
-    try {
-      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Subscribe to Pro' })); });
-      expect(screen.getByText('Checking your VAT ID automatically…')).toBeTruthy();
-      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
-      expect(screen.getByText('Finished checking')).toBeTruthy();
-      expect(mocks.checkout).toHaveBeenCalledTimes(2);
-      expect(billingEvents().filter(event => event.interaction.event === 'upgrade_clicked')).toHaveLength(1);
-    } finally { vi.useRealTimers(); }
   });
 
   it.each([false, null])('makes no billing analytics requests without opt-in (%s)', async enabled => {
@@ -98,17 +82,17 @@ describe('consented paywall tracking', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([, options]) => options?.body?.includes('"action":"page"'))).toBe(true));
     fireEvent.click(screen.getByRole('button', { name: 'Compare plans' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Copy Pro plan link' }));
-    expect(billingEvents()[1]).toEqual({ action: 'billing', projectId, interaction: { event: 'upgrade_clicked', limit_kind: 'active_accounts', target_plan: 'operator', source: 'compare_modal', interval: 'monthly', action: 'share' } });
+    expect(billingEvents()[1]).toEqual({ action: 'billing', projectId, interaction: { event: 'upgrade_clicked', limit_kind: 'active_accounts', target_plan: 'pro', source: 'compare_modal', interval: 'monthly', action: 'share' } });
     expect(mocks.checkout).not.toHaveBeenCalled();
   });
 
   it('tracks contextual billing views but stops sending after withdrawal', async () => {
-    const view = render(<ProductAnalytics projectId={projectId}><PaywallImpression limit_kind="active_accounts" recommended_plan="operator" source="billing_page" /></ProductAnalytics>);
+    const view = render(<ProductAnalytics projectId={projectId}><PaywallImpression limit_kind="active_accounts" recommended_plan="pro" source="billing_page" /></ProductAnalytics>);
     await waitFor(() => expect(billingEvents()).toHaveLength(1));
     act(() => window.dispatchEvent(new Event(ANALYTICS_PREFERENCES_EVENT)));
     fireEvent.click(await screen.findByRole('button', { name: 'Decline analytics' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Decline analytics' })).toBeNull());
-    view.rerender(<ProductAnalytics projectId={projectId}><PaywallImpression limit_kind="retention" recommended_plan="premium" source="billing_page" /></ProductAnalytics>);
+    view.rerender(<ProductAnalytics projectId={projectId}><PaywallImpression limit_kind="members" recommended_plan="growth" source="billing_page" /></ProductAnalytics>);
     expect(billingEvents()).toHaveLength(1);
   });
 });

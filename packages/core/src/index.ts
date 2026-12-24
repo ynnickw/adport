@@ -2,7 +2,7 @@ export { AdportError, type AdportErrorCode } from './errors.js';
 export { creativeSchema, creativesOutput, creativeActionSchema, creativeFieldSchema, creativeStatusAction, type Creative, type CreativeAction } from './creatives.js';
 export { LocalMediaResolver, mediaSourceFields, mediaContentType, mediaAssetSchema, verifyMedia, mediaUploadMetadataSchema, mediaWriteSchemas, mediaListSchema, mediaPlatformSchema, MEDIA_PLATFORMS, hostFileSchema, MAX_PROJECT_MEDIA_BYTES, MAX_INLINE_MEDIA_BYTES, MEDIA_UPLOAD_PART_BYTES, PROJECT_MEDIA_TYPES, type HostFile, type ManagedMediaLibrary, type MediaAsset, type MediaListInput, type MediaLibrary, type MediaSource, type MediaResolver, type VerifiedMedia } from './media.js';
 export { MEDIA_UPLOAD_TOOLS, MEDIA_PREPARATION_TOOLS } from './tools/media-distribution.js';
-export { csvRows } from './csv.js';
+export { csvDelimiter, csvRows } from './csv.js';
 export { adportHome } from './paths.js';
 export {
   METRICS,
@@ -24,6 +24,7 @@ export {
   type Account,
   type AdProvider,
   type BudgetDelta,
+  type PreviewItem,
   type ProviderCapabilities,
   type StandardAction,
   type StandardActions,
@@ -48,10 +49,17 @@ export { AuditRunner, type AuditRunOptions, type AuditRunResult } from './audit/
 export { auditTools } from './audit/tools.js';
 export { CredentialStore, type CredentialRecord, type CredentialSource } from './credentials/store.js';
 export { FileResourceSecretStore, resourceSecretKey, type ResourceSecretScope, type ResourceSecretStore } from './credentials/resources.js';
-export { policySchema, loadPolicy, DEFAULT_POLICY, requiresDashboardApproval, type Policy, type LoadedPolicy } from './policy/policy.js';
-export { PendingStore, type PendingOperation, type PendingOperationStore } from './policy/pending.js';
+export { policySchema, loadPolicy, DEFAULT_POLICY, approvesInDashboard, requiresDashboardApproval, type Policy, type LoadedPolicy } from './policy/policy.js';
+export { PendingStore, replacesPreview, type ApprovalState, type ApprovalStatus, type PendingOperation, type PendingOperationStore } from './policy/pending.js';
+export { errorCode, isRefusedStatus, statusCode, trackWriteRequest } from './policy/write-outcome.js';
 export { AuditLog, type AuditEntry, type AuditEntryStore } from './policy/audit.js';
-export { PolicyEngine, hashOperation, type ApplyOutcome, type ValidationOutcome } from './policy/engine.js';
+export { PolicyEngine, hashOperation, type ApplyOutcome, type ChangeReview, type ChangeReviewer, type ValidationOutcome } from './policy/engine.js';
+export { type ChangeSet, type ChangeSetItem } from './policy/change-set.js';
+export { MAX_BULK_CHANGES } from './tools/bulk.js';
+export { CUSTOMER_LIST_PROVIDERS, type CustomerListProvider } from './tools/customer-lists.js';
+export { NOT_A_CUSTOMER_LIST, batches, listColumn, type CustomerListAction, type CustomerListTarget, type CustomerListTransfer, type ListedPerson, type NewCustomerList } from './customer-lists.js';
+export * from './people.js';
+export * from './conversions.js';
 export {
   ToolRegistry,
   defineTool,
@@ -66,10 +74,15 @@ export { gtmTools, gtmWriteSchemas, GTM_SCOPES, type GtmReader } from './tools/g
 export { guardedWriteTool } from './tools/write.js';
 export * from './monitoring.js';
 export { monitoringTools } from './tools/monitoring.js';
+export * from './brief.js';
+export { briefTools } from './tools/brief.js';
+export { activeFreeze, dailyBudgetChange, projectRuleReviewer, reviewAgainstRules, type PlannedBudget, type ProjectRules } from './policy/brief-rules.js';
 export { hostedFeedUrl } from './tools/feed-source.js';
 export { writeOutput } from './tools/outputs.js';
 export { TOOL_PROVIDERS, ANALYTICS_PROVIDERS, TOOL_CATEGORIES, TOOL_CATEGORY_IDS, isAnalyticsProvider, classifyTool, toolInSelection, type ToolProvider, type ToolProfile, type ToolCategory, type ToolSelection, type ToolCatalogMetadata } from './tools/catalog.js';
-export { reviewWrite, type ReviewField, type WriteReview } from './tools/review.js';
+export { fieldLabel, operationSummary, reviewWrite, type ReviewField, type WriteReview } from './tools/review.js';
+export { earlierEnds, scheduleChanges, type DeliveryDates } from './schedule.js';
+export { entityName, renameOnly, renamePreview } from './rename.js';
 export { planningViewSchema, type PlanningView } from './planning.js';
 export { builtinTools } from './tools/builtin.js';
 export { withProjectRouting, type AgentProject, type ProjectRouter } from './tools/projects.js';

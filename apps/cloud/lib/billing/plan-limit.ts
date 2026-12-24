@@ -1,10 +1,10 @@
 import catalog from './plan-catalog.json';
 
-export const PLAN_LIMIT_KINDS = ['active_accounts', 'members', 'retention', 'alerts', 'scheduled_reports'] as const;
+export const PLAN_LIMIT_KINDS = ['active_accounts', 'members', 'alerts', 'scheduled_reports'] as const;
 export type PlanLimitKind = (typeof PLAN_LIMIT_KINDS)[number];
-export const UPGRADE_PLAN_IDS = ['operator', 'premium', 'agency', 'enterprise'] as const;
+export const UPGRADE_PLAN_IDS = ['pro', 'growth', 'business', 'enterprise'] as const;
 export type UpgradePlanId = (typeof UPGRADE_PLAN_IDS)[number];
-const PLAN_ORDER = ['reader', ...UPGRADE_PLAN_IDS] as const;
+const PLAN_ORDER = ['free', ...UPGRADE_PLAN_IDS] as const;
 
 export function isPlanUpgrade(current: keyof typeof catalog, target: UpgradePlanId): boolean {
   return PLAN_ORDER.indexOf(target) > PLAN_ORDER.indexOf(current);
@@ -13,7 +13,6 @@ export function isPlanUpgrade(current: keyof typeof catalog, target: UpgradePlan
 export const PLAN_LIMIT_TITLES: Record<PlanLimitKind, string> = {
   active_accounts: 'More account slots',
   members: 'More editing seats',
-  retention: 'Longer audit history',
   alerts: 'More alerts',
   scheduled_reports: 'More scheduled reports',
 };
@@ -28,7 +27,7 @@ export interface PlanLimitDetails {
   projectId?: string;
 }
 
-export interface PlanRequirements { activeAccounts?: number; members?: number; retentionDays?: number; alerts?: number; scheduledReports?: number; }
+export interface PlanRequirements { activeAccounts?: number; members?: number; alerts?: number; scheduledReports?: number; }
 
 export function recommendUpgradePlan(current: keyof typeof catalog, required?: PlanRequirements): UpgradePlanId {
   const candidates = PLAN_ORDER.slice(PLAN_ORDER.indexOf(current) + 1) as UpgradePlanId[];
@@ -36,7 +35,6 @@ export function recommendUpgradePlan(current: keyof typeof catalog, required?: P
     const plan = catalog[id];
     return (!required?.activeAccounts || plan.maxActiveAccounts === null || plan.maxActiveAccounts >= required.activeAccounts)
       && (!required?.members || plan.maxMembers === null || plan.maxMembers >= required.members)
-      && (!required?.retentionDays || plan.maxRetentionDays >= required.retentionDays)
       && (!required?.alerts || plan.maxAlerts === null || plan.maxAlerts >= required.alerts)
       && (!required?.scheduledReports || plan.maxScheduledReports === null || plan.maxScheduledReports >= required.scheduledReports);
   }) ?? 'enterprise';

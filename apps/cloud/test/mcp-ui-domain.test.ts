@@ -6,6 +6,12 @@ describe('MCP Apps host domain', () => {
     expect(mcpUiDomain(['https://claude.ai/api/mcp/auth_callback'])).toBeNull();
   });
 
+  it('treats the directory address as Claude whatever callback the client registered', () => {
+    expect(mcpUiDomain([], '/mcp/claude')).toBeNull();
+    expect(mcpUiDomain(['http://localhost/callback'], '/mcp/claude')).toBeNull();
+    expect(mcpUiDomain(['http://localhost/callback'], '/mcp')).toBeUndefined();
+  });
+
   it.each([
     [], ['https://chatgpt.com/connector/oauth/callback'], ['not a URL'],
     ['https://claude.ai.evil.test/api/mcp/auth_callback'],

@@ -59,6 +59,17 @@ afterEach(async () => {
   rmSync(home, { recursive: true, force: true });
 });
 
+it('lets a card read whether its preview is still open, without exposing the change or a tool', async () => {
+  const input = { account_id: 'mock-1', campaign_id: 'c1', status: 'PAUSED' };
+  const preview = (await client.callTool({ name: 'mock_set_campaign_status', arguments: input })).structuredContent as { pending_operation_id: string };
+  const read = async (id: string) => JSON.parse(((await client.readResource({ uri: `ui://adport/approvals/${id}` })).contents[0] as { text: string }).text);
+  expect(await read(preview.pending_operation_id)).toEqual({ state: 'open' });
+  await client.callTool({ name: 'mock_set_campaign_status', arguments: { ...input, pending_operation_id: preview.pending_operation_id } });
+  expect(await read(preview.pending_operation_id)).toEqual({ state: 'applied' });
+  await expect(client.readResource({ uri: 'ui://adport/approvals/..%2Fpolicy' })).rejects.toThrow();
+  expect((await client.listTools()).tools.some(tool => /approval/.test(tool.name))).toBe(false);
+});
+
 describe('adport MCP server', () => {
   it.each(['media_import_file', 'media_upload', 'media_upload_part'] as const)('keeps private %s arguments out of widget approval while preserving guarded apply', async name => {
     const project = '11111111-1111-4111-8111-111111111111', sha256 = 'a'.repeat(64);
@@ -320,6 +331,9 @@ describe('adport MCP server', () => {
         expect(result.structuredContent).toBeUndefined();
         expect(JSON.stringify(result)).not.toMatch(/adport connect|--demo/);
       }
+      // Connecting again as before would not help here, so the reason has to stay.
+      runtime.ctx.authorizeToolCall = () => { throw new AdportError('NOT_CONNECTED', 'Google customer lists need one more permission.', { missing_permission: 'datamanager' }); };
+      expect(textOf(await hosted.callTool({ name: 'accounts_list', arguments: {} }) as never)).toMatchObject({ error: 'NOT_CONNECTED', message: 'Google customer lists need one more permission.' });
       runtime.ctx.authorizeToolCall = () => { throw new AdportError('POLICY_VIOLATION', 'Account access denied.'); };
       const denied = await hosted.callTool({ name: 'accounts_list', arguments: {} });
       expect(denied.isError).toBe(true);

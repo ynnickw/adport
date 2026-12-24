@@ -1,3 +1,4 @@
+import { entityName, mediaSourceFields } from '@adport/core';
 import { z } from 'zod';
 
 // Official OpenAI Ads API v1 contracts (OpenAPI 2.3.0), reviewed 2026-11-17.
@@ -25,11 +26,18 @@ export const budgetSchema = z.looseObject({
 export const campaignSchema = z.looseObject({
   id: openaiId, name: z.string(), status: z.string(), description: z.string().nullable().optional(),
   start_time: unixSeconds.nullable().optional(), end_time: unixSeconds.nullable().optional(),
-  budget: budgetSchema, bidding_type: z.string().optional(), objective: z.string().optional(),
+  budget: budgetSchema, bidding_type: z.string().optional(), objective: z.string().optional(), billing_event_type: z.string().optional(),
 });
 export type OpenAICampaign = z.infer<typeof campaignSchema>;
-export const adGroupSchema = z.looseObject({ id: openaiId, name: z.string(), status: z.string() });
-export const adSchema = z.looseObject({ id: openaiId, name: z.string(), status: z.string(), review_status: z.string().optional() });
+export const adGroupSchema = z.looseObject({
+  id: openaiId, name: z.string(), status: z.string(),
+  // A saved target is returned as target_strategy and target_micros, a maximum bid as strategy and max_bid_micros.
+  bidding_config: z.looseObject({
+    strategy: z.string().optional(), target_strategy: z.string().optional(), max_bid_micros: z.number().optional(), target_micros: z.number().optional(),
+  }).optional(),
+});
+export const adSchema = z.looseObject({ id: openaiId, name: z.string(), status: z.string(), review_status: z.string().optional(), creative: z.looseObject({}).optional() });
+export const uploadSchema = z.looseObject({ file_id: openaiId });
 
 export const listEnvelope = <T extends z.ZodType>(item: T) => z.looseObject({
   data: z.array(item), has_more: z.boolean(), last_id: z.string().nullable().optional(),
@@ -68,9 +76,37 @@ export const createCampaignSchema = z.object({
   .refine(input => input.bidding_type === 'conversions' || input.objective === 'conversions' ? Boolean(input.conversion_event_setting_ids) : !input.conversion_event_setting_ids, {
   message: 'Conversion bidding requires exactly one conversion_event_setting_id; other bidding types must omit it',
 });
+const name = entityName(1000, 3);
+export const renameCampaignSchema = z.object({ campaign_id: openaiId, name });
+export const renameAdGroupSchema = z.object({ ad_group_id: openaiId, name });
+export const createAdGroupSchema = z.object({
+  campaign_id: openaiId, name,
+  description: z.string().max(1000).optional(),
+  status: openaiStatus.default('paused'),
+  bidding_strategy: z.enum(['fixed_bid', 'maximize_clicks', 'maximize_conversions', 'target_cpc', 'target_cpa']),
+  bid_micros: z.number().int().positive().max(30_400_000_000_000).optional()
+    .describe('Maximum bid (fixed_bid) or target cost (target_cpc, target_cpa) in micros. Per single impression when the campaign is billed by impression: a CPM of 60.00 is 60000.'),
+  context_hints: z.array(z.string().trim().min(1)).max(2000).optional()
+    .describe('Descriptions or keywords of situations where the product is useful. They guide when the ads appear.'),
+}).strict().refine(input => input.bidding_strategy.startsWith('maximize_') === (input.bid_micros === undefined),
+  'fixed_bid, target_cpc and target_cpa need bid_micros; maximize_clicks and maximize_conversions must omit it');
+export const uploadImageSchema = z.object({ ...mediaSourceFields })
+  .refine(value => Boolean(value.media_id) !== Boolean(value.file_path), 'Choose media_id or a local file_path');
+export const createAdSchema = z.object({
+  ad_group_id: openaiId, name: name.describe('Internal name; not shown in the ad.'),
+  title: z.string().trim().min(3).max(50).describe('Headline.'),
+  body: z.string().trim().min(1).max(100),
+  target_url: z.url({ protocol: /^https?$/ }).max(2048).describe('Landing page.'),
+  file_id: openaiId.describe('Image from openai_upload_image.'),
+  status: openaiStatus.default('paused'),
+}).strict();
 export const setCampaignStatusSchema = z.object({ campaign_id: openaiId, status: openaiStatus });
 export const setAdGroupStatusSchema = z.object({ ad_group_id: openaiId, status: openaiStatus });
 export const setAdStatusSchema = z.object({ ad_id: openaiId, status: openaiStatus });
+export const archiveEntitySchema = z.object({ entity: z.enum(['campaign', 'ad_group', 'ad']), resource_id: openaiId });
+export const setCampaignScheduleSchema = z.object({
+  campaign_id: openaiId, start_time: schedule.optional(), end_time: schedule.nullable().optional(),
+}).refine(input => input.start_time !== undefined || input.end_time !== undefined, 'Provide start_time or end_time');
 export const setBudgetSchema = z.object({
   campaign_id: openaiId,
   field: z.enum(['daily_spend_limit_micros', 'lifetime_spend_limit_micros']).default('daily_spend_limit_micros'),

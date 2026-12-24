@@ -1,6 +1,7 @@
 import 'server-only';
 import { PROVIDER_LOGOS } from '@adport/mcp';
 import sharp from 'sharp';
+import { escapeEmailHtml } from '../email/layout';
 import type { InlineImage } from '../email/send';
 import { isProjectLogoPath } from '../organizations/project-logo-path';
 import { createAdminClient } from '../supabase/admin';
@@ -35,7 +36,7 @@ async function projectImage(projectId: string, path: string | null) {
 
 // Keep image bytes out of the queue. Only resolve private artwork after the
 // outbox has rechecked access. Missing images must never block delivery.
-export async function withEmailLogos(html: string, projectId: string, logoPath: string | null) {
+export async function withEmailLogos(html: string, projectId: string, logoPath: string | null, projectInitial?: string) {
   const images: InlineImage[] = [];
   const marks = new Set(html.match(/<!--logo:(?:project|provider-[a-z0-9_]+)-->/g));
   for (const mark of marks) {
@@ -44,8 +45,11 @@ export async function withEmailLogos(html: string, projectId: string, logoPath: 
     const data = await (project ? projectImage(projectId, logoPath) : providerImage(name.slice('provider-'.length))).catch(() => undefined);
     const id = name + '@adport', size = project ? 28 : 22;
     if (data) images.push({ id, data });
+    const fallback = project && projectInitial
+      ? `<span aria-hidden="true" style="display:inline-block;vertical-align:middle;margin-right:8px;width:28px;line-height:28px;text-align:center;border-radius:5px;background:#f3f2ee;color:#424245">${escapeEmailHtml(projectInitial)}</span>`
+      : '';
     html = html.replaceAll(mark, data
-      ? `<img src="cid:${id}" alt="" width="${size}" height="${size}" style="vertical-align:middle;margin-right:8px;border-radius:5px;border:0">` : '');
+      ? `<img src="cid:${id}" alt="" width="${size}" height="${size}" style="vertical-align:middle;margin-right:8px;border-radius:5px;border:0">` : fallback);
   }
   return { html, images };
 }

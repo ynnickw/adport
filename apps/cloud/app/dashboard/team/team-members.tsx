@@ -90,10 +90,10 @@ export function TeamMembers({ organizationId, currentUserId, currentRole, member
         id: member.userId, name: member.displayName, email: member.email, avatarUrl: member.avatarUrl, isSelf: member.userId === currentUserId,
         access: member.inheritedFromOrganization ? 'Inherited · All projects' : 'This project',
         role: canAdminister && !member.inheritedFromOrganization && member.role !== 'owner' && (currentRole === 'owner' || member.role !== 'admin')
-                ? <Select aria-label={`Role for ${member.email}`} value={member.role} options={roles} disabled={busy} onValueChange={role => void call('PATCH', { userId: member.userId, role }, 'Member role updated.')} />
+                ? <Select aria-label={`Role for ${member.email}`} value={member.role} options={roles} disabled={busy} onValueChange={role => void call('PATCH', { userId: member.userId, role }, member.role === 'admin' ? 'Member role updated. API keys they created in this project no longer work.' : 'Member role updated.')} />
                 : <span className="status neutral">{TEAM_ROLES[member.role as keyof typeof TEAM_ROLES]?.label ?? member.role}</span>,
         action: canAdminister && !member.inheritedFromOrganization && member.userId !== currentUserId && member.role !== 'owner' && (currentRole === 'owner' || member.role !== 'admin')
-                ? <Button className="button danger small" aria-label={`Remove ${member.email} from this project`} disabled={busy} pending={operation === member.userId} pendingLabel="Removing…" onClick={async () => { if (await confirm({ title: 'Remove project member?', description: `${member.email} will lose access to this project.`, confirmLabel: 'Remove member' })) void call('DELETE', { userId: member.userId }, 'Member removed.'); }}>Remove</Button>
+                ? <Button className="button danger small" aria-label={`Remove ${member.email} from this project`} disabled={busy} pending={operation === member.userId} pendingLabel="Removing…" onClick={async () => { if (await confirm({ title: 'Remove project member?', description: `${member.email} will lose access to this project. API keys they created here will stop working.`, confirmLabel: 'Remove member' })) void call('DELETE', { userId: member.userId }, 'Member removed.'); }}>Remove</Button>
                 : null,
       }))} />
     </section>

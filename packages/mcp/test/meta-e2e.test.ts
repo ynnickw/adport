@@ -10,7 +10,7 @@ import { assembleRuntime, createMcpServer, parseStdioCatalogOptions } from '../s
 /**
  * Full-stack E2E: credential store → assembleRuntime → MCP server → MCP client,
  * with fetch mocked to return doc-faithful Meta Marketing API responses
- * (graph.facebook.com v25.0 shapes, verified against the live reference docs).
+ * (graph.facebook.com v26.0 shapes, verified against the live reference docs).
  */
 
 let home: string;
@@ -125,7 +125,7 @@ describe('Meta E2E over MCP with doc-faithful Graph mocks', () => {
     expect(names.some((n) => n.startsWith('google_'))).toBe(false);
     const meta = tools.filter(tool => tool.name.startsWith('meta_'));
     const definitions = metaTools(new MetaAdsProvider(new MetaGraphClient({ accessToken: 'catalog-only' })))
-      .filter(tool => !['meta_set_campaign_status', 'meta_set_ad_set_status', 'meta_set_ad_status'].includes(tool.name));
+      .filter(tool => !['meta_set_campaign_status', 'meta_set_ad_set_status', 'meta_set_ad_status', 'meta_update_campaign', 'meta_update_ad_set'].includes(tool.name));
     expect(meta.map(tool => tool.name).sort()).toEqual(definitions.map(tool => tool.name).sort());
     for (const tool of meta) {
       expect(tool.outputSchema, tool.name).toMatchObject({ type: 'object' });
@@ -268,7 +268,7 @@ describe('Meta E2E over MCP with doc-faithful Graph mocks', () => {
     expect(first.preview.coercions).toEqual(['status coerced to PAUSED by policy (paused_creation)']);
 
     const validateCall = graphCalls.find((c) => c.url.includes('/campaigns'));
-    expect(validateCall?.url).toContain('/v25.0/act_426197654150180/campaigns');
+    expect(validateCall?.url).toContain('/v26.0/act_426197654150180/campaigns');
     const validateBody = new URLSearchParams(validateCall!.body);
     expect(validateBody.get('execution_options')).toBe('["validate_only"]');
     expect(validateBody.get('special_ad_categories')).toBe('[]');

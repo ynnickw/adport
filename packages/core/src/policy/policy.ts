@@ -9,6 +9,8 @@ export const policySchema = z.object({
   require_validation: z.literal(true).default(true),
   /** Cloud projects can require a signed-in dashboard approval for provider writes. */
   require_dashboard_approval: z.boolean().optional(),
+  /** Who approves ad changes in Cloud. 'admins' always requires dashboard approval, because only a signed-in person has a role. */
+  dashboard_approvers: z.enum(['members', 'admins']).optional(),
   /** Created campaigns/ad groups/ads are coerced to PAUSED. */
   paused_creation: z.boolean().default(true),
   /** Reject budget changes exceeding this percentage of the current value. null = no cap. */
@@ -23,9 +25,14 @@ export const policySchema = z.object({
 
 export type Policy = z.infer<typeof policySchema>;
 
+/** Whether this project's ad changes are approved in the dashboard. */
+export const approvesInDashboard = (policy: Policy): boolean => policy.require_dashboard_approval === true || policy.dashboard_approvers === 'admins';
+
 export function requiresDashboardApproval(policy: Policy, operation: { provider: string; tool: string }): boolean {
-  // Project files, alerts, report schedules and browser-managed catalog permissions are not ad changes.
-  return policy.require_dashboard_approval === true && operation.provider !== 'media' && operation.provider !== 'monitoring'
+  // An assistant must not be able to loosen the rules its own changes are checked against.
+  if (operation.tool === 'brief_rules_save') return true;
+  // Project files, notes, alerts, report schedules and browser-managed catalog permissions are not ad changes.
+  return approvesInDashboard(policy) && !['media', 'monitoring', 'brief'].includes(operation.provider)
     && operation.tool !== 'tiktok_set_catalog_access' && operation.tool !== 'reddit_set_catalog_access';
 }
 

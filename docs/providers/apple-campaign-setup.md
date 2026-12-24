@@ -5,7 +5,7 @@ Create Apple Ads campaigns, choose keywords, show custom product pages and resea
 ## Create a campaign
 
 1. **Find your app** with `apple_search_apps`. Check with `apple_app_eligibility` that Apple allows ads for it.
-2. **Create the campaign** with `apple_create_campaign`. Choose the countries, daily budget and placement.
+2. **Create the campaign** with `apple_create_campaign`. Choose the countries, daily budget and placement, and start and end dates if you want them.
 3. **Create an ad group** with `apple_create_ad_group`. It needs a bid and a start time in UTC.
 4. **Add keywords** with `apple_create_keywords`, for ads in search results.
 5. **Enable it** when you are ready. Campaign, ad group, keyword and ad each have their own status.
@@ -24,11 +24,16 @@ You choose one of these places in the App Store: search results, the Search tab,
 | `apple_campaigns`, `apple_adgroups` | Show campaigns, and ad groups with bids, devices, Search Match and status |
 | `apple_set_budget`, `apple_set_bid` | Change the daily budget of a campaign, or a bid |
 | `apple_set_campaign_status`, `apple_set_ad_group_status` | Enable or pause |
-| `apple_set_campaign_schedule` | Changes start or end dates in UTC, without changing the status |
+| `apple_set_campaign_schedule`, `apple_set_ad_group_schedule` | Change start or end dates in UTC, or remove the end date, without changing the status |
+| `campaign_rename`, `ad_group_rename` | Rename a campaign or an ad group. Set `provider` to `apple` |
 | `apple_update_targeting` | Changes the countries and placement of a campaign, or the audience, devices, locations and schedule of an ad group |
 | `apple_delete_resource` | Deletes a campaign, ad group, keyword, ad or other item permanently |
 
 `apple_update_targeting` replaces the whole list for each setting you supply. Settings you leave out stay as they are.
+
+### Extend a campaign that has ended
+
+An ad group can have its own end date. If it does, a longer campaign does not restart it. Change both with `apple_set_campaign_schedule` and `apple_set_ad_group_schedule`. The preview for the campaign names the ad groups that end earlier. An ad group without an end date follows its campaign. Do this before the campaign ends. Apple does not allow changing the end date of a campaign that has already ended, so you need a new campaign then.
 
 ## Keywords
 
@@ -37,7 +42,7 @@ You choose one of these places in the App Store: search results, the Search tab,
 | `apple_keywords` | Shows keywords with match type, bid and status |
 | `apple_create_keywords` | Adds up to 100 keywords at once, paused by default |
 | `apple_set_keyword_status` | Enables or pauses a keyword |
-| `apple_negative_keywords` | Shows excluded searches |
+| `apple_negative_keywords` | Shows excluded searches of an ad group or a whole campaign |
 | `apple_create_negative_keywords` | Excludes searches for one campaign or one ad group |
 | `apple_set_search_match` | Turns Search Match on or off. You cannot turn it off where Apple requires it |
 
@@ -112,8 +117,10 @@ After that, link the creative with `apple_create_ad`. A change to a creative can
 ### Fields and formats
 
 - **Times** use UTC in the form `YYYY-MM-DDTHH:mm:ss.SSS`, with an optional `Z`. `start_time` is required for an ad group.
-- **Ad groups** are filtered by `campaignId`, keywords by `adGroupId`. Pass `resource_id` for a single record.
-- **Filters:** `apple_adgroups`, `apple_keywords` and `apple_product_pages` accept `EQUALS` with a list. Newer tools accept Apple's other operators and single values.
+- **Ad groups** can be filtered by `campaignId`. Pass `resource_id` for a single record.
+- **Keywords** need a `campaignId` or `adGroupId` filter. Negative keywords always need an `adGroupId` filter.
+- **Negative keywords of a campaign:** filter by `campaignId` and add `adGroupId` with `IS_NULL` for the ones set on the campaign itself, or with `IS_NOT_NULL` for the ones in its ad groups. Leave out the value for both.
+- **Filters:** `apple_adgroups`, `apple_keywords`, `apple_negative_keywords` and `apple_product_pages` accept `EQUALS` with a list that holds one value. Newer tools accept Apple's other operators and single values.
 - **Long lists** use `offset` and `limit`.
 - **The app or Maps setting** of a campaign (supply source) cannot be changed.
 - **Location groups** keep their type, fixed or by rules. An ad group only accepts groups of the same brand that are `VALID`.

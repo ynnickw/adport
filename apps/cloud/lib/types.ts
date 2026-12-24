@@ -1,3 +1,5 @@
+import type { PlanId } from './billing/plan-ids';
+
 export interface TenantPrincipal {
   organizationId: string;
   userId?: string;
@@ -14,7 +16,7 @@ export interface TenantPrincipal {
   /** Scopes granted to the credential before dynamic plan and role checks. */
   grantedScopes?: string[];
   entitlement?: {
-    planId: 'reader' | 'operator' | 'premium' | 'agency' | 'enterprise';
+    planId: PlanId;
     planName: string;
     writeAccess: boolean;
   };
@@ -71,6 +73,8 @@ export interface StoredRedditCredential {
 /** Apple Ads service-provider authorization stores only the tenant grant. */
 export interface StoredAppleCredential {
   refreshToken: string;
+  /** Digest of the Apple Ads user ID. Missing on connections made before it was recorded. */
+  userDigest?: string;
 }
 
 export interface HostedOAuthGrant {
@@ -110,9 +114,9 @@ export interface ProviderCredentialMap {
   ebay: { refreshToken: string; refreshTokenExpiresAt?: number; userDigest?: string };
 }
 
-/** The indexed digest that lets a provider's account deletion notice find a stored grant. */
+/** The indexed digest that finds every stored grant of one platform user. */
 export function credentialSubjectDigest(provider: CloudProvider, credential: StoredProviderCredential): string | null {
-  return provider === 'ebay' && 'userDigest' in credential && credential.userDigest ? credential.userDigest : null;
+  return (provider === 'ebay' || provider === 'apple') && 'userDigest' in credential && credential.userDigest ? credential.userDigest : null;
 }
 
 export type CloudProvider = keyof ProviderCredentialMap;

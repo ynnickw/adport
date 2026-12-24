@@ -1,6 +1,6 @@
 # OpenAI Ads
 
-Report on ads that appear in ChatGPT, check conversion tracking, and prepare campaign, status and budget changes from your assistant. You approve every change first.
+Report on ads that appear in ChatGPT, check conversion tracking, and create and change campaigns, ad groups and ads from your assistant. You approve every change first.
 
 ## Connect
 
@@ -45,16 +45,20 @@ Show the conversion goals and sources connected to my OpenAI Ads campaigns.
 Preview a spend-limit change for the campaign I name. Keep the existing limit type.
 ```
 
+```prompt
+Preview an ad group and one ad for the campaign I name. Use the image I attach and keep both paused.
+```
+
 ## What you can do
 
 | Area | Read | Change after approval |
 | --- | --- | --- |
-| Campaigns | Status, budgets, results | Create paused, pause, activate, change the budget |
-| Ad groups | Status, results | Pause, activate |
-| Ads | Review status, results | Pause, activate |
+| Campaigns | Status, budgets, results | Create paused, pause, activate, rename, change the budget and dates, archive |
+| Ad groups | Status, bidding, results | Create paused, pause, activate, rename, archive |
+| Ads | Review status, results | Upload an image, create paused, pause, activate, archive |
 | Conversion tracking | Sources, goals, recent events, attributed sales | Not available |
 
-You cannot yet create ad groups or ads, upload files, manage custom audiences or product feeds, change pixels or goals, use the Bulk API, or set spend-limit windows.
+You cannot yet edit the bid or context hints of an ad group, edit an ad, manage custom audiences or product feeds, change pixels or goals, use the Bulk API, or set spend-limit windows.
 
 ### Tools that read
 
@@ -73,12 +77,46 @@ You cannot yet create ad groups or ads, upload files, manage custom audiences or
 | Tool | What it does |
 | --- | --- |
 | `openai_create_campaign` | Creates a paused campaign with exactly one spend limit |
+| `openai_create_ad_group` | Creates a paused ad group with its bidding and context hints |
+| `openai_upload_image` | Uploads a JPEG, PNG or WebP image for an ad |
+| `openai_create_ad` | Creates a paused ad with a headline, text, landing page and one uploaded image |
+| `campaign_rename`, `ad_group_rename` | Renames a campaign or an ad group. Set `provider` to `openai` |
 | `openai_set_campaign_status` | Sets a campaign to `active` or `paused` |
+| `openai_set_campaign_schedule` | Changes a campaign's start and end time, or removes the end time |
 | `openai_set_ad_group_status` | Sets an ad group to `active` or `paused` |
 | `openai_set_ad_status` | Sets an ad to `active` or `paused` |
+| `openai_archive_entity` | Archives one campaign, ad group or ad for good. OpenAI has no delete, and archived items can never run again |
 | `openai_set_budget` | Changes the existing daily or lifetime limit. It cannot switch between the two |
 
 A new campaign can also have a schedule, countries or location IDs, and either a bidding type or an objective with a billing event. Conversion bidding needs one event setting.
+
+## Ad groups and ads
+
+Create the campaign first, then the ad group, then upload an image and create the ad.
+
+### Choose the bidding
+
+The strategy has to fit what the campaign optimizes for. Adport checks this in the preview.
+
+| Campaign goal | Strategies | `bid_micros` |
+| --- | --- | --- |
+| Impressions | `fixed_bid` | Maximum bid for one impression. A price of 60.00 per 1,000 impressions is `60000` |
+| Clicks | `target_cpc`, `fixed_bid`, `maximize_clicks` | Target cost or maximum bid for one click |
+| Conversions | `target_cpa`, `fixed_bid`, `maximize_conversions` | Target cost or maximum bid for one conversion |
+
+- **The `maximize_` strategies** take no bid. OpenAI sets every bid itself, so only the campaign budget limits the spend. They need a daily limit.
+- **A maximum bid can become a target.** On some accounts, OpenAI saves `fixed_bid` as `target_cpc` or `target_cpa`. The result tells you when that happens.
+- **Context hints** describe situations in which your product is useful. They guide when the ads appear.
+
+### Prepare the ad
+
+| Part | Limit |
+| --- | --- |
+| Headline (`title`) | 3 to 50 characters |
+| Text (`body`) | Up to 100 characters |
+| Image | At least 640 × 640 pixels, up to 20 MiB |
+
+OpenAI reviews an ad as soon as it is created, even while it is paused. `openai_ads` shows the review status.
 
 ## Budgets
 
@@ -118,7 +156,7 @@ Partner keys and the Ads OAuth flow (`OpenAI-Ad-Account` header) are not support
 - **After each change,** Adport compares OpenAI's answer with every field you submitted, including targeting and schedule. If they differ, it reports an error with the resource ID.
 - **Locations:** OpenAI turns country codes into location records. Adport compares them with the approved countries and location IDs, and rejects missing, changed or extra ones.
 - **Budgets:** Adport rejects an answer that contains a second spend limit.
-- **New campaigns** send an `Idempotency-Key`. An explicit `objective` needs `billing_event_type`. Leave out both to use only `bidding_type`.
+- **New campaigns, ad groups and ads** send an `Idempotency-Key`. An explicit `objective` needs `billing_event_type`. Leave out both to use only `bidding_type`.
 - **No previous limit:** if the limit was not set, the preview has no `fromMicros` and only your fixed budget caps apply.
 
 ### Report requests
@@ -134,6 +172,8 @@ Selected reads and paused changes were checked on a real account on 2026-11-18. 
 
 - **Checked live:** account, campaign, ad group, ad, source and goal lists, conversion insights, and reports at all four levels for `today` and `last_7_days`. The CLI connection and local MCP reports also passed.
 - **Changes checked live:** campaign creation with country targeting and a schedule, all three pause actions, and a budget increase that was then restored.
+- **Dates checked live** on 2026-12-23: setting, removing and restoring the end time of a paused campaign.
+- **Ad groups and ads checked live** on 2026-12-23: ad groups with `target_cpc`, `fixed_bid` and `maximize_clicks`, an image upload, one ad, both renames, and archiving everything again. All of it stayed paused. The account saved `fixed_bid` as `target_cpc`.
 - **Not tested live:** activating anything, and reports with real delivery or conversions. No money was spent. The event check returned an empty list for the real source.
 
 Account-level lists can lag behind recent changes, so the budget check read the campaign directly.

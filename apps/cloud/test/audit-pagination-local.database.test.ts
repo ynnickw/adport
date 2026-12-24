@@ -22,6 +22,7 @@ it.skipIf(!sql)('walks the retained log without gaps, including microsecond ties
     account_id text not null default 'test', summary text not null default 'Fixture',
     pending_id uuid, details jsonb, actor_user_id uuid, api_key_id uuid, created_at timestamptz not null
   )`;
+  await sql!`create table public.profiles (user_id uuid primary key, display_name text not null)`;
   await sql!`create index audit_events_org_created_idx on public.audit_events (organization_id, created_at desc, id desc)`;
   await sql!`insert into public.audit_events (id, organization_id, event, created_at)
     select 9007199254740993::bigint + i, ${project}::uuid,
@@ -64,6 +65,17 @@ it.skipIf(!sql)('walks the retained log without gaps, including microsecond ties
     (9, ${other}, 'applied', ${pending}, '2031-01-01')`;
   const grouped = await listAuditEventPage(project, 'all');
   expect(grouped.rows[0]).toMatchObject({ id: '8', steps: [{ event: 'validated' }, { event: 'applied' }] });
+  // A set of changes is one entry. Its confirmed parts stay out of the list, its unconfirmed ones do not.
+  const set = '44444444-4444-4444-8444-444444444444';
+  await sql!`insert into public.audit_events (id, organization_id, event, pending_id, details, created_at) values
+    (10, ${project}, 'validated', ${set}, null, '2032-01-01'),
+    (11, ${project}, 'applied', ${set}, '{"change":1,"changes":3}', '2032-01-02'),
+    (12, ${project}, 'applied', ${set}, '{"change":2,"changes":3}', '2032-01-03'),
+    (13, ${project}, 'note', ${set}, '{"phase":"apply_failed","outcome":"UNCONFIRMED","change":3,"changes":3}', '2032-01-04'),
+    (14, ${project}, 'applied', ${set}, '{"counts":{"applied":2,"failed":1,"not_attempted":0}}', '2032-01-05')`;
+  expect((await listAuditEventPage(project, 'all')).rows[0]).toMatchObject({ id: '14', steps: [{ event: 'validated' }, { event: 'note', outcome: 'UNCONFIRMED' }, { event: 'applied' }] });
+  expect((await listAuditEventPage(project, 'applied')).rows.slice(0, 2).map(row => row.id)).toEqual(['14', '8']);
+  expect((await listAuditEventPage(project, 'unconfirmed')).rows.map(row => row.id)).toEqual(['13', '4']);
   const boundary = { direction: 'older' as const, position: { timestamp: '2026-01-01T00:00:00.000000Z', id: '1' } };
   expect((await listAuditEventPage(project, 'all', boundary)).rows).toHaveLength(0);
   expect((await listAuditEventPage(project, 'previews', boundary)).rows[0]?.id).toBe('7');

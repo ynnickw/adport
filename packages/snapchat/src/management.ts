@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { AdportError, type WriteGuard, type WriteOperation, type WriteResult } from '@adport/core';
+import { AdportError, operationSummary, type WriteGuard, type WriteOperation, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import { SnapchatAdsClient } from './client.js';
 import { SnapchatCreativeService, type SnapchatPlan } from './creatives.js';
@@ -60,10 +60,22 @@ export class SnapchatManagementService {
     if (['segments', 'pixels'].includes(plural) && row.ad_account_id !== account) throw new AdportError('PROVIDER_ERROR', 'snapchat: management receipt missing account ownership', { resource_ids: ids });
     return { applied: true, resourceIds: ids, ...(data.warnings.length ? { details: { warnings: data.warnings } } : {}) };
   }
+  /** Members stay until they are removed. */
+  async createCustomerList(account: string, name: string): Promise<string> {
+    const expected = { name, source_type: 'FIRST_PARTY', retention_in_days: 9999 };
+    return (await this.mutate(id.parse(account), `adaccounts/${account}/segments`, 'POST', { segments: [{ ...expected, ad_account_id: account }] }, 'segments', 'segment', expected)).resourceIds[0]!;
+  }
+  /** Returns how many entries Snapchat confirmed. */
+  async changeUsers(segment: string, remove: boolean, schema: 'EMAIL_SHA256' | 'PHONE_SHA256' | 'MOBILE_AD_ID_SHA256', hashes: string[]): Promise<number> {
+    return (await this.submitUsers(segment, remove, schema, hashes)).items.reduce((sum, user) => sum + user.number_uploaded_users, 0);
+  }
+  private submitUsers(segment: string, remove: boolean, schema: string, hashes: string[]) {
+    return this.client.mutation(`segments/${segment}/users`, remove ? 'DELETE' : 'POST', { users: [{ ...(remove ? { id: segment } : {}), schema: [schema], data: hashes.map(value => [value]) }] }, 'users', 'user', z.object({ number_uploaded_users: z.number().int().nonnegative() }));
+  }
   async plan(op: WriteOperation, _guard: WriteGuard): Promise<SnapchatPlan> {
     const account = id.parse(op.accountId), p = op.payload, expectedKind = op.tool.startsWith('snapchat_create_') ? 'create' : /snapchat_(?:delete|remove|clear)_/.test(op.tool) ? 'remove' : 'update';
     if (op.provider !== 'snapchat' || op.kind !== expectedKind) throw new AdportError('INVALID_INPUT', 'snapchat: provider or write kind mismatch');
-    let body: Row = {}, path = `adaccounts/${account}/segments`, method: 'POST' | 'PUT' | 'PATCH' = 'POST', plural = 'segments', singular = 'segment', expected: Row = {};
+    let body: Row = {}, path = `adaccounts/${account}/segments`, method: 'POST' | 'PUT' | 'PATCH' = 'POST', plural = 'segments', singular = 'segment', expected: Row = {}, name: unknown;
     const notes: string[] = [];
     switch (op.tool) {
       case 'snapchat_create_customer_audience': body = { ...customerAudience.parse(p), source_type: 'FIRST_PARTY' }; break;
@@ -95,6 +107,7 @@ export class SnapchatManagementService {
       }
       case 'snapchat_update_audience': {
         const { segment_id, ...input } = audienceUpdate.parse(p), current = await this.audience(account, segment_id);
+        name = current.name;
         body = { id: segment_id, name: current.name, retention_in_days: current.retention_in_days, ...(current.description !== undefined ? { description: current.description } : {}), ...input };
         const days = Number(body.retention_in_days), maximum = ['LOOKALIKE', 'PROFILE_ENGAGEMENT'].includes(String(current.source_type)) ? 180 : 395;
         if (typeof body.name !== 'string' || !Number.isInteger(days) || days < 1 || (days > maximum && !(current.source_type === 'FIRST_PARTY' && days === 9999)) || (current.source_type === 'ENGAGEMENT' && days !== 395)) throw new AdportError('INVALID_INPUT', 'snapchat: current metadata missing or retention invalid for this audience type');
@@ -107,7 +120,7 @@ export class SnapchatManagementService {
         if (current.source_type !== 'FIRST_PARTY') throw new AdportError('INVALID_INPUT', 'snapchat: direct membership uploads require an owned FIRST_PARTY audience');
         const remove = op.tool === 'snapchat_remove_audience_users', digest = createHash('sha256').update(JSON.stringify({ schema: input.schema, hashes: input.hashes })).digest('hex');
         return { summary: `${remove ? 'Remove' : 'Add'} ${input.hashes.length} hashed Snapchat audience identifiers`, changes: [`${remove ? 'DELETE' : 'POST'} segments/${input.segment_id}/users; schema ${input.schema}; ${input.hashes.length} identifiers; payload SHA-256 ${digest}. Membership changes affect ads targeting this segment. No identifiers are shown in the preview.`], coercions: [], budgetDeltas: [], execute: async () => {
-          const data = await this.client.mutation(`segments/${input.segment_id}/users`, remove ? 'DELETE' : 'POST', { users: [{ ...(remove ? { id: input.segment_id } : {}), schema: [input.schema], data: input.hashes.map(value => [value]) }] }, 'users', 'user', z.object({ number_uploaded_users: z.number().int().nonnegative() }));
+          const data = await this.submitUsers(input.segment_id, remove, input.schema, input.hashes);
           if (data.items.length !== 1 || data.items[0]!.number_uploaded_users !== input.hashes.length) throw new AdportError('PROVIDER_ERROR', 'snapchat: audience upload receipt count mismatch; reconcile before retrying', { resource_ids: [input.segment_id], received_count: data.items[0]?.number_uploaded_users });
           return { applied: true, resourceIds: [input.segment_id], details: { uploaded_identifiers: data.items[0]!.number_uploaded_users, schema: input.schema, payload_sha256: digest, warnings: data.warnings } };
         } };
@@ -147,7 +160,7 @@ export class SnapchatManagementService {
       default: throw new AdportError('INVALID_INPUT', `snapchat: unsupported write ${op.tool}`);
     }
     if (plural === 'segments') { body.ad_account_id = account; expected = { ...expected, ...(body.source_type ? { source_type: body.source_type } : {}), ...(body.name ? { name: body.name } : {}), ...(body.retention_in_days !== undefined ? { retention_in_days: Number(body.retention_in_days) } : {}) }; }
-    return { summary: `Snapchat ${op.tool.replace('snapchat_', '').replaceAll('_', ' ')}`, changes: [...notes, `${method} ${path}: ${JSON.stringify({ [plural]: [body] })}`], coercions: [], budgetDeltas: [], execute: () => this.mutate(account, path, method, { [plural]: [body] }, plural, singular, expected) };
+    return { summary: operationSummary('Snapchat', op, name), changes: [...notes, `${method} ${path}: ${JSON.stringify({ [plural]: [body] })}`], coercions: [], budgetDeltas: [], execute: () => this.mutate(account, path, method, { [plural]: [body] }, plural, singular, expected) };
   }
   private deletion(path: string, plural: string, resourceId: string, description: string): SnapchatPlan {
     return { summary: `Delete Snapchat ${path}`, changes: [description, `DELETE ${path}`], coercions: [], budgetDeltas: [], execute: async () => {

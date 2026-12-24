@@ -125,3 +125,82 @@ describe('Microsoft child entity lifecycle', () => {
     } finally { if (previous === undefined) delete process.env.ADPORT_HOME; else process.env.ADPORT_HOME = previous; await rm(directory, { recursive: true, force: true }); }
   });
 });
+
+// AdGroup StartDate/EndDate wire shape, applied to a paused live ad group 2026-12-23.
+describe('Microsoft ad group dates', () => {
+  const group = (fields: Record<string, unknown>) => (path: string) => path === 'AdGroups/QueryByIds'
+    ? { AdGroups: [{ Id: '20', Name: 'Group', AdGroupType: 'SearchStandard', Status: 'Paused', StartDate: { Day: 1, Month: 12, Year: 2026 }, EndDate: { Day: 10, Month: 12, Year: 2026 }, ...fields }] } : undefined;
+  it('creates and changes dates as whole days', async () => {
+    const created = setup();
+    await created.provider.applyWrite(op('microsoft_create_ad_group', { name: 'QA', language: 'English', start_date: '2027-01-10', end_date: '2027-01-31' }, 'create'), guard);
+    expect(created.calls.at(-1)!.body).toMatchObject({ AdGroups: [{ StartDate: { Day: 10, Month: 1, Year: 2027 }, EndDate: { Day: 31, Month: 1, Year: 2027 } }] });
+    const { provider, calls } = setup(group({}));
+    const preview = await provider.previewWrite(op('microsoft_set_ad_group_schedule', { end_date: '2099-02-28' }), guard);
+    expect(preview.changes).toEqual(['~ ad group 20 end_time 2026-12-10 → 2099-02-28']);
+    await provider.applyWrite(op('microsoft_set_ad_group_schedule', { end_date: '2099-02-28' }), guard);
+    expect(calls.at(-1)).toMatchObject({ path: 'AdGroups', init: { method: 'PUT' }, body: { CampaignId: '10', AdGroups: [{ Id: '20', EndDate: { Day: 28, Month: 2, Year: 2099 } }] } });
+  });
+  it('removes the end date with the documented far date and reads that date as no end', async () => {
+    const { provider, calls } = setup(group({ EndDate: { Day: 2, Month: 1, Year: 2050 } }));
+    expect((await provider.previewWrite(op('microsoft_set_ad_group_schedule', { end_date: null }), guard)).changes).toEqual(['~ ad group 20 end_time no end date → no end date']);
+    await provider.applyWrite(op('microsoft_set_ad_group_schedule', { end_date: null }), guard);
+    expect(calls.at(-1)!.body).toEqual({ CampaignId: '10', AdGroups: [{ Id: '20', EndDate: { Day: 2, Month: 1, Year: 2050 } }] });
+  });
+  it('warns when an expired group can restart and rejects impossible or campaign-owned dates', async () => {
+    const expired = setup(group({ Status: 'Expired' }));
+    expect((await expired.provider.previewWrite(op('microsoft_set_ad_group_schedule', { end_date: '2099-02-28' }), guard)).changes[1]).toMatch(/^! The ad group has ended/);
+    await expect(expired.provider.previewWrite(op('microsoft_set_ad_group_schedule', { end_date: '2026-11-30' }), guard)).rejects.toThrow('must end after it starts');
+    const owned = setup(path => path === 'Campaigns/QueryByAccountId' ? { Campaigns: [{ Id: '10', Name: 'Parent', Status: 'Paused', UseCampaignLevelDates: true }] } : undefined);
+    await expect(owned.provider.previewWrite(op('microsoft_set_ad_group_schedule', { end_date: '2099-02-28' }), guard)).rejects.toThrow('sets the dates for all its ad groups');
+  });
+});
+
+// DeleteCampaigns, DeleteAdGroups and DeleteAds are HTTP DELETE with a JSON body; REST v13 reference read 2026-12-23.
+describe('Microsoft deletion', () => {
+  const gone = (path: string, _body: Record<string, unknown>, method: string) => method === 'DELETE' ? { PartialErrors: [] } : undefined;
+  it.each([
+    [{ entity: 'campaign' }, 'Campaigns', { AccountId: '777', CampaignIds: ['10'] }, '- campaign 10 "Parent" (Paused)', '10'],
+    [{ entity: 'ad_group' }, 'AdGroups', { CampaignId: '10', AdGroupIds: ['20'] }, '- ad group 20 "Group" (Paused)', '20'],
+    [{ entity: 'ad', ad_id: '30' }, 'Ads', { AdGroupId: '20', AdIds: ['30'] }, '- ad 30 (Paused)', '30'],
+  ])('previews and deletes $entity', async (payload, path, body, change, id) => {
+    const { provider, calls } = setup(gone), input = op('microsoft_delete_entity', payload, 'remove');
+    const preview = await provider.previewWrite(input, guard);
+    expect(preview.summary).toMatch(/^Permanently delete Microsoft/);
+    expect(preview.changes[0]).toBe(change);
+    expect(calls.every(call => call.init.method !== 'DELETE')).toBe(true);
+    expect(await provider.applyWrite(input, guard)).toMatchObject({ applied: true, resourceIds: [id] });
+    expect(calls.at(-1)).toMatchObject({ path, body, init: { method: 'DELETE' } });
+  });
+  it('refuses experiment campaigns and reports partial errors', async () => {
+    const experiment = setup(path => path === 'Campaigns/QueryByAccountId' ? { Campaigns: [{ Id: '10', Name: 'Copy', Status: 'Active', ExperimentId: '5' }] } : undefined);
+    await expect(experiment.provider.previewWrite(op('microsoft_delete_entity', { entity: 'campaign' }, 'remove'), guard)).rejects.toThrow('microsoft_end_experiment');
+    const failed = setup((_path, _body, method) => method === 'DELETE' ? { PartialErrors: [{ Index: 0, Code: 1100, ErrorCode: 'CampaignServiceInvalidCampaignId', Message: 'Invalid' }] } : undefined);
+    await expect(failed.provider.applyWrite(op('microsoft_delete_entity', { entity: 'campaign' }, 'remove'), guard)).rejects.toThrow('CampaignServiceInvalidCampaignId');
+  });
+  it('needs exactly the parents of the chosen level', () => {
+    const { input } = microsoftTools(setup().provider).find(tool => tool.name === 'microsoft_delete_entity')!;
+    const accepts = (value: Record<string, unknown>) => input.safeParse({ account_id: '777', campaign_id: '10', ...value }).success;
+    expect([accepts({ entity: 'campaign' }), accepts({ entity: 'ad_group', ad_group_id: '20' }), accepts({ entity: 'ad', ad_group_id: '20', ad_id: '30' })]).toEqual([true, true, true]);
+    expect([accepts({ entity: 'campaign', ad_group_id: '20' }), accepts({ entity: 'ad_group' }), accepts({ entity: 'ad_group', ad_group_id: '20', ad_id: '30' }), accepts({ entity: 'ad', ad_id: '30' })]).toEqual([false, false, false, false]);
+  });
+});
+
+// PUT Campaigns and PUT AdGroups change only the supplied fields; v13 REST definitions read 2026-12-23.
+describe('Microsoft names', () => {
+  const updated = (path: string, _body: unknown, method: string) => method === 'PUT' && ['Campaigns', 'AdGroups'].includes(path) ? { PartialErrors: [] } : undefined;
+  it('renames a campaign without touching its budget or status', async () => {
+    const { provider, calls } = setup(updated), write = { ...op('microsoft_rename_campaign', {}), payload: { campaign_id: '10', name: 'New' } };
+    expect(await provider.previewWrite(write, guard)).toMatchObject({ summary: 'Rename Microsoft Advertising campaign "Parent"', changes: ['~ campaign 10 name: Parent → New'], budgetDeltas: [] });
+    expect(calls.some(call => call.init.method === 'PUT')).toBe(false);
+    expect(await provider.applyWrite(write, guard)).toMatchObject({ applied: true, resourceIds: ['10'] });
+    expect(calls.at(-1)).toMatchObject({ path: 'Campaigns', body: { AccountId: '777', Campaigns: [{ Name: 'New' }] }, init: { method: 'PUT' } });
+    expect(Object.keys((calls.at(-1)!.body.Campaigns as object[])[0]!).sort()).toEqual(['Id', 'Name']);
+  });
+  it('shows the current ad group name, and the bid too when both change', async () => {
+    const { provider, calls } = setup(updated);
+    expect(await provider.previewWrite(op('microsoft_update_ad_group', { name: 'New' }), guard)).toMatchObject({ changes: ['~ ad group 20 name: Group → New'], fieldChanges: [{ field: 'Name', before: 'Group', after: 'New' }] });
+    expect((await provider.previewWrite(op('microsoft_update_ad_group', { name: 'New', cpc_bid: 1 }), guard)).changes[0]).toContain('"CpcBid":{"Amount":1}');
+    await provider.applyWrite(op('microsoft_update_ad_group', { name: 'New' }), guard);
+    expect(calls.at(-1)).toMatchObject({ path: 'AdGroups', body: { CampaignId: '10', AdGroups: [{ Id: '20', Name: 'New' }] } });
+  });
+});

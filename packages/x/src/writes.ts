@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { AdportError, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
+import { renamePreview, AdportError, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
 import type { XParams } from './client.js';
 import { XAdsEntities } from './entities.js';
-import { campaignSchema, createCampaignSchema, setBudgetSchema, setStatusSchema, xId } from './schemas.js';
+import { campaignSchema, createCampaignSchema, deleteCampaignSchema, renameCampaignSchema, setBudgetSchema, setStatusSchema, xId } from './schemas.js';
 
 export interface XWritePlan extends Omit<WritePreview, 'serverValidated'> { execute: () => Promise<string[]> }
 
@@ -21,7 +21,7 @@ export async function planXWrite(entities: XAdsEntities, op: WriteOperation, gua
     return {
       summary: `Create X campaign "${input.name}"`, changes: [`+ ${JSON.stringify(params)} (${funding.currency})`, 'Campaign only; serving also requires line items, targeting and creatives.'],
       coercions: status !== input.status ? ['status coerced to PAUSED by policy (paused_creation)'] : [],
-      budgetDeltas: [{ target: 'new campaign daily budget', toMicros: input.daily_budget_micros }, ...(input.total_budget_micros !== undefined ? [{ target: 'new campaign total budget', toMicros: input.total_budget_micros }] : [])],
+      budgetDeltas: [{ target: 'new campaign daily budget', currency: funding.currency, toMicros: input.daily_budget_micros }, ...(input.total_budget_micros !== undefined ? [{ target: 'new campaign total budget', currency: funding.currency, toMicros: input.total_budget_micros }] : [])],
       execute: async () => {
         const { data } = await entities.client.request('POST', base, z.object({ data: campaignSchema }), params);
         if (data.name !== input.name || data.funding_instrument_id !== funding.id || data.currency !== funding.currency || data.entity_status !== status || data.deleted || data.budget_optimization !== 'LINE_ITEM' || data.daily_budget_amount_local_micro !== input.daily_budget_micros || data.total_budget_amount_local_micro !== (input.total_budget_micros ?? null)) {
@@ -46,7 +46,7 @@ export async function planXWrite(entities: XAdsEntities, op: WriteOperation, gua
       const total = input.budget_type === 'TOTAL' ? input.budget_micros : current.total_budget_amount_local_micro;
       if (daily !== null && total !== null && daily > total) throw new AdportError('INVALID_INPUT', 'x: daily budget cannot exceed total budget');
       params = { [field]: input.budget_micros };
-      budgetDeltas.push({ target: `campaign ${current.id} ${input.budget_type.toLowerCase()} budget`, fromMicros: from, toMicros: input.budget_micros });
+      budgetDeltas.push({ target: `campaign ${current.id} ${input.budget_type.toLowerCase()} budget`, currency: current.currency, fromMicros: from, toMicros: input.budget_micros });
     } else params = { entity_status: input.status };
     return {
       summary: `Update X campaign "${current.name}"`, changes: Object.entries(params).map(([key, value]) => `~ ${key}: ${current[key as keyof typeof current]} → ${value}`), coercions: [], budgetDeltas,
@@ -57,6 +57,33 @@ export async function planXWrite(entities: XAdsEntities, op: WriteOperation, gua
           if (data[key] !== expected[key]) throw new AdportError('PROVIDER_ERROR', 'x: updated campaign response does not match the approved plan; inspect the account before retrying');
         }
         return [data.id];
+      },
+    };
+  }
+  if (op.kind === 'update' && op.tool === 'x_rename_campaign') {
+    const { campaign_id: id, name } = renameCampaignSchema.parse(op.payload), current = await entities.getCampaign(accountId, id);
+    if (current.deleted) throw new AdportError('INVALID_INPUT', 'x: a deleted campaign cannot be renamed');
+    return {
+      ...renamePreview({ provider: 'x', platform: 'X', label: 'campaign', id, before: current.name, name }),
+      execute: async () => {
+        const { data } = await entities.client.request('PUT', `${base}/${id}`, z.object({ data: campaignSchema }), { name });
+        if (data.id !== id || data.name !== name || data.entity_status !== current.entity_status || data.deleted) throw new AdportError('PROVIDER_ERROR', 'x: renamed campaign response does not match the approved plan; inspect the account before retrying');
+        return [id];
+      },
+    };
+  }
+  if (op.kind === 'remove' && op.tool === 'x_delete_campaign') {
+    const { campaign_id: id } = deleteCampaignSchema.parse(op.payload), current = await entities.getCampaign(accountId, id);
+    if (current.deleted) throw new AdportError('INVALID_INPUT', 'x: campaign is already deleted');
+    // X does not cascade deletes, so children would stay behind without a usable parent.
+    const remaining = (await entities.listLineItems(accountId)).filter(line => line.campaign_id === id && !line.deleted);
+    if (remaining.length) throw new AdportError('INVALID_INPUT', `x: delete the campaign's ${remaining.length} line item(s) first with x_delete_line_item: ${remaining.slice(0, 10).map(line => line.id).join(', ')}`);
+    return {
+      summary: `Permanently delete X campaign "${current.name}"`, changes: [`- campaign ${id} "${current.name}" (${current.entity_status})`, '! X cannot restore it. Past results stay in reports.'], coercions: [], budgetDeltas: [],
+      execute: async () => {
+        const { data } = await entities.client.request('DELETE', `${base}/${id}`, z.object({ data: campaignSchema }));
+        if (data.id !== id || !data.deleted) throw new AdportError('PROVIDER_ERROR', 'x: campaign deletion was not confirmed; inspect the campaign before retrying', { resource_ids: [id] });
+        return [id];
       },
     };
   }

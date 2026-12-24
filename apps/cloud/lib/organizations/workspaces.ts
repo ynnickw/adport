@@ -5,6 +5,7 @@ import { db } from '@/lib/db';
 import { HttpError } from '@/lib/http';
 import { safeProfileAvatarUrl } from '@/lib/organizations/member-profiles';
 import type { TenantPrincipal } from '../types';
+import { revokeKeysWithoutAdmin } from './api-key-access';
 import { lockProjectOrganization, requireEditingSeat } from './member-capacity';
 
 export type OrganizationRole = NonNullable<TenantPrincipal['role']>;
@@ -176,14 +177,14 @@ export async function listOrganizationTeam(userId: string, organizationId: strin
     db()<Array<{ userId: string; email: string; displayName: string; avatarUrl: string | null; role: OrganizationRole }>>`
       select directory.*, private.profile_avatar_url(directory.user_id) as avatar_url
       from private.organization_group_member_directory(${organizationId}) directory`,
-    db()<Array<{ userId: string; projectId: string }>>`
-      select member.user_id, project.id as project_id from public.organization_memberships member
+    db()<Array<{ userId: string; projectId: string; role: OrganizationRole }>>`
+      select member.user_id, project.id as project_id, member.role from public.organization_memberships member
       join public.organizations project on project.id = member.organization_id where project.organization_group_id = ${organizationId}`,
   ]);
   return members.map(member => ({
     ...member,
     avatarUrl: safeProfileAvatarUrl(member.avatarUrl),
-    projectIds: grants.filter(grant => grant.userId === member.userId).map(grant => grant.projectId),
+    projectRoles: Object.fromEntries(grants.filter(grant => grant.userId === member.userId).map(grant => [grant.projectId, grant.role])),
   }));
 }
 
@@ -256,16 +257,31 @@ export async function saveOrganizationMember(input: {
     await requireEditingSeat(sql, organization.defaultProjectId, input.role, target, input.acceptedBy ?? input.actorUserId);
     const projectIds = ['owner', 'admin'].includes(input.role) ? [] : [...new Set(input.projectIds)];
     await validateMemberProjects(sql, input.organizationId, input.role, projectIds);
-    if (input.existingOnly && input.role !== existing[0]?.role) await sql`
+    // A person can have a different role in each project. Changing which projects they see keeps those
+    // roles; only a new organization role replaces them.
+    const keepRoles = input.role === existing[0]?.role;
+    // Archived projects cannot be selected, so their roles also stay until the organization role changes.
+    const replaced = sql`select id from public.organizations
+      where organization_group_id = ${input.organizationId} ${keepRoles ? sql`and archived_at is null` : sql``}`;
+    const current = await sql<Array<{ projectId: string; role: OrganizationRole }>>`
+      select organization_id as project_id, role from public.organization_memberships
+      where user_id = ${target} and organization_id in (${replaced})`;
+    const projects = projectIds.map(projectId => ({
+      projectId, role: (keepRoles ? current.find(access => access.projectId === projectId)?.role : undefined) ?? input.role,
+    }));
+    if (organization.role !== 'owner' && current.some(access => ['owner', 'admin'].includes(access.role)
+      && projects.find(project => project.projectId === access.projectId)?.role !== access.role)) {
+      throw new HttpError('Only an owner can change or remove a project admin.', 403);
+    }
+    if (input.existingOnly && !keepRoles) await sql`
       update private.member_invitations set canceled_at = now() where organization_group_id = ${input.organizationId}
         and recipient_user_id = ${target} and previous_role is not null and canceled_at is null and accepted_at is null`;
     await sql`insert into public.organization_group_memberships (organization_group_id, user_id, role)
       values (${input.organizationId}, ${target}, ${input.role}) on conflict (organization_group_id, user_id) do update set role = excluded.role`;
-    await sql`delete from public.organization_memberships where user_id = ${target}
-      and organization_id in (select id from public.organizations where organization_group_id = ${input.organizationId})`;
+    await sql`delete from public.organization_memberships where user_id = ${target} and organization_id in (${replaced})`;
     if (!['owner', 'admin'].includes(input.role)) {
-      for (const projectId of projectIds) await sql`insert into public.organization_memberships (organization_id, user_id, role)
-        values (${projectId}, ${target}, ${input.role})`;
+      for (const { projectId, role } of projects) await sql`insert into public.organization_memberships (organization_id, user_id, role)
+        values (${projectId}, ${target}, ${role})`;
     }
     await sql`update private.mcp_oauth_access_tokens token set revoked_at = now() where token.user_id = ${target}
       and token.organization_group_id is null
@@ -283,7 +299,8 @@ export async function saveOrganizationMember(input: {
       values (${organization.defaultProjectId}, ${input.acceptedBy ?? input.actorUserId}, 'member_role_updated', 'cloud',
         ${input.acceptedBy ? 'organization_invitation_accept' : 'organization_member_save'}, ${target},
         ${input.acceptedBy ? 'Accepted organization invitation' : 'Updated organization membership and project access'},
-        ${sql.json({ role: input.role, projectIds } as never)})`;
+        ${sql.json({ role: input.role, projectIds, projects } as never)})`;
+    await revokeKeysWithoutAdmin(sql, { organizationId: input.organizationId, userId: target, actorUserId: input.acceptedBy ?? input.actorUserId });
   };
   if (transaction) await write(transaction);
   else await db().begin(write);
@@ -340,6 +357,7 @@ async function removeCompanyMembership(actorUserId: string, organizationId: stri
       values (${organization.defaultProjectId}, ${actorUserId}, 'member_removed', 'cloud',
         ${source === 'self' ? 'organization_leave' : 'organization_member_remove'}, ${targetUserId},
         ${source === 'self' ? 'Left organization and revoked project access' : 'Removed member and revoked project access'})`;
+    await revokeKeysWithoutAdmin(sql, { organizationId, userId: targetUserId, actorUserId });
     return projectIds;
   });
 }

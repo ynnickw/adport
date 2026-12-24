@@ -1,4 +1,4 @@
-import { AdportError, creativeStatusAction, type Creative, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, creativeStatusAction, operationSummary, renameOnly, type Creative, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
 import { z } from 'zod';
 import type { PinterestAdsClient } from './client.js';
 import { createAd, createGroup, updateAd, updateGroup } from './creative-tools.js';
@@ -99,6 +99,7 @@ export class PinterestCreativeService {
   async plan(op: WriteOperation, guard: WriteGuard): Promise<Plan> {
     const p = op.payload, account = op.accountId, coercions: string[] = [], budgetDeltas: WritePreview['budgetDeltas'] = [];
     let collection: 'campaigns' | 'ad_groups' | 'ads', body: Row, method: 'POST' | 'PATCH' = 'PATCH';
+    const notices: string[] = []; let rename: ReturnType<typeof renameOnly> = {}, name: unknown;
     const paused = (status: string) => { if (guard.forcePausedCreation && status !== 'PAUSED') { coercions.push('status coerced to PAUSED by policy (paused_creation)'); return 'PAUSED'; } return status; };
     switch (op.tool) {
       case 'pinterest_create_ad_group': {
@@ -109,6 +110,7 @@ export class PinterestCreativeService {
         if (parent.is_campaign_budget_optimization && input.pacing_delivery_type !== 'STANDARD') throw new AdportError('INVALID_INPUT', 'pinterest: CBO permits only STANDARD pacing');
         if (input.budget_type === 'LIFETIME' && !input.end_time) throw new AdportError('INVALID_INPUT', 'pinterest: lifetime budgets require end_time');
         if (input.lifetime_frequency_cap && !input.end_time) throw new AdportError('INVALID_INPUT', 'pinterest: a frequency cap requires end_time');
+        if (parent.is_campaign_budget_optimization && (input.start_time || input.end_time)) notices.push('! This campaign owns the budget (CBO), so Pinterest uses the campaign dates and can ignore these ad group dates. Set them with pinterest_set_campaign_schedule.');
         checkTargeting(input.targeting_spec);
         await this.verifyOptimization(account, input.optimization_goal_metadata);
         body = { ...input, status: paused(input.status), ...(input.budget_in_micro_currency !== undefined ? { budget_type: input.budget_type ?? 'DAILY' } : {}) };
@@ -120,7 +122,7 @@ export class PinterestCreativeService {
       }
       case 'pinterest_update_ad_group': {
         const input = updateGroup.parse(p), { ad_group_id, ...fields } = input, current = await this.owned(account, 'ad_groups', ad_group_id);
-        body = { id: ad_group_id, ...fields };
+        body = { id: ad_group_id, ...fields }; name = current.name;
         if (fields.targeting_spec) { body.targeting_spec = { ...record(current.targeting_spec), ...fields.targeting_spec }; checkTargeting(body.targeting_spec); }
         if (fields.optimization_goal_metadata) {
           await this.verifyOptimization(account, fields.optimization_goal_metadata);
@@ -130,37 +132,38 @@ export class PinterestCreativeService {
         }
         const effective = { ...current, ...body };
         if (effective.start_time && effective.end_time && Number(effective.end_time) <= Number(effective.start_time)) throw new AdportError('INVALID_INPUT', 'pinterest: end_time must follow start_time');
-        moneyDeltas(body, current, `ad group ${ad_group_id}`, budgetDeltas); collection = 'ad_groups'; break;
+        moneyDeltas(body, current, `ad group ${ad_group_id}`, budgetDeltas); collection = 'ad_groups';
+        rename = renameOnly(fields, { provider: 'pinterest', platform: 'Pinterest', label: 'ad group', id: ad_group_id, before: String(current.name ?? '') }); break;
       }
       case 'pinterest_update_ad': {
         const input = updateAd.parse(p), { ad_id, ...fields } = input, current = await this.owned(account, 'ads', ad_id);
         if (input.pin_id !== undefined && current.status !== 'DRAFT') throw new AdportError('INVALID_INPUT', 'pinterest: pin_id can only be replaced on DRAFT ads. Create a new paused ad for a different Pin.');
-        collection = 'ads'; body = { id: ad_id, ...fields }; break;
+        collection = 'ads'; body = { id: ad_id, ...fields }; name = current.name; break;
       }
       case 'pinterest_set_ad_status':
       case 'pinterest_set_ad_group_status': {
         collection = op.tool === 'pinterest_set_ad_status' ? 'ads' : 'ad_groups';
-        const id = pinterestId.parse(p[collection === 'ads' ? 'ad_id' : 'ad_group_id']); await this.owned(account, collection, id);
+        const id = pinterestId.parse(p[collection === 'ads' ? 'ad_id' : 'ad_group_id']); ({ name } = await this.owned(account, collection, id));
         body = { id, status: z.enum(['ACTIVE', 'PAUSED']).parse(p.status) }; break;
       }
       case 'pinterest_set_ad_group_budget': {
         const id = pinterestId.parse(p.ad_group_id), current = await this.owned(account, 'ad_groups', id), parent = await this.campaign(account, String(current.campaign_id));
         if (parent.is_campaign_budget_optimization) throw new AdportError('INVALID_INPUT', 'pinterest: this ad group uses the campaign’s CBO budget');
         if (!['DAILY', 'LIFETIME'].includes(String(current.budget_type)) || typeof current.budget_in_micro_currency !== 'number') throw new AdportError('INVALID_INPUT', 'pinterest: current ad-group budget/type is unavailable');
-        collection = 'ad_groups'; body = { id, budget_in_micro_currency: z.number().int().positive().safe().parse(p.budget_micros) }; moneyDeltas(body, current, `ad group ${id}`, budgetDeltas); break;
+        collection = 'ad_groups'; body = { id, budget_in_micro_currency: z.number().int().positive().safe().parse(p.budget_micros) }; moneyDeltas(body, current, `ad group ${id}`, budgetDeltas); name = current.name; break;
       }
       case 'pinterest_set_ad_group_bidding': {
         const id = pinterestId.parse(p.ad_group_id), current = await this.owned(account, 'ad_groups', id);
         body = { id, ...(p.bid_strategy_type !== undefined ? { bid_strategy_type: p.bid_strategy_type } : {}), ...(p.bid_micros !== undefined ? { bid_in_micro_currency: p.bid_micros } : {}) };
         if ((body.bid_strategy_type ?? current.bid_strategy_type) === 'MAX_BID' && !(body.bid_in_micro_currency ?? current.bid_in_micro_currency)) throw new AdportError('INVALID_INPUT', 'pinterest: MAX_BID requires a monetary bid');
-        moneyDeltas(body, current, `ad group ${id}`, budgetDeltas); collection = 'ad_groups'; break;
+        moneyDeltas(body, current, `ad group ${id}`, budgetDeltas); collection = 'ad_groups'; name = current.name; break;
       }
       case 'pinterest_archive_entity': {
-        collection = z.enum(['campaigns', 'ad_groups', 'ads']).parse(p.entity); const id = pinterestId.parse(p.resource_id); await this.owned(account, collection, id); body = { id, status: 'ARCHIVED' }; break;
+        collection = z.enum(['campaigns', 'ad_groups', 'ads']).parse(p.entity); const id = pinterestId.parse(p.resource_id); ({ name } = await this.owned(account, collection, id)); body = { id, status: 'ARCHIVED' }; break;
       }
       default: throw new AdportError('INVALID_INPUT', `pinterest: unsupported write ${op.tool}`);
     }
-    return { summary: `Pinterest ${op.tool.replace(/^pinterest_/, '').replaceAll('_', ' ')}`, changes: [`${method} ${collection}: ${JSON.stringify(body)}`], coercions, budgetDeltas, execute: () => this.batch(account, collection, method, body) };
+    return { summary: operationSummary('Pinterest', op, method === 'POST' ? body.name : name), changes: [`${method} ${collection}: ${JSON.stringify(body)}`, ...notices], coercions, budgetDeltas, ...rename, execute: () => this.batch(account, collection, method, body) };
   }
 }
 
@@ -191,7 +194,9 @@ function moneyDeltas(next: Row, current: Row, target: string, deltas: WritePrevi
     if (old !== undefined && old !== null) deltas.push({ target: `${target} ${label}`, fromMicros: parse(old), toMicros: to });
     else deltas.push({ target: `${target} ${label}`, toMicros: to });
   };
-  for (const key of ['budget_in_micro_currency', 'bid_in_micro_currency']) if (next[key] !== undefined) amount(key, next[key], current[key]);
+  const schedule = String(next.budget_type ?? current.budget_type ?? '').toLowerCase();
+  if (next.budget_in_micro_currency !== undefined) amount(`${schedule} budget`.trim(), next.budget_in_micro_currency, current.budget_in_micro_currency);
+  if (next.bid_in_micro_currency !== undefined) amount('bid_in_micro_currency', next.bid_in_micro_currency, current.bid_in_micro_currency);
   const goals = record(next.optimization_goal_metadata), previous = record(current.optimization_goal_metadata);
   for (const [key, field] of [['conversion_tag_v3_goal_metadata', 'cpa_goal_value_in_micro_currency'], ['scrollup_goal_metadata', 'scrollup_goal_value_in_micro_currency']]) if (record(goals[key!])[field!] !== undefined) amount(field!, record(goals[key!])[field!], record(previous[key!])[field!]);
 }

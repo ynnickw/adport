@@ -50,13 +50,35 @@ Preview a 10% lower daily budget for the campaign I name. Do not apply it yet.
 
 | Area | Read | Change after approval |
 | --- | --- | --- |
-| Campaigns and ad groups | Spend, results, status, bidding | Status, budget, bidding, new paused campaigns |
+| Campaigns and ad groups | Spend, results, status, bidding | Status, budget, bidding, name, start and end dates, new paused campaigns, delete |
 | [Keywords](google-keywords.md) | Ideas, search volume, search terms | Keywords, landing pages, negative lists |
 | Ads and [assets](google-assets.md) | Ad copy, images, sitelinks, labels | Responsive search ads, assets, labels |
 | [Targeting](google-targeting.md) | Locations, languages, devices, schedule | The same |
+| [Audiences](google-audiences.md) | Size, match rate, where they are used | Customer lists, use in campaigns |
 | [Conversions](google-conversions.md) and [goals](google-conversion-goals.md) | Conversion actions and tracking | Actions, goals, imported conversions |
 | [Experiments](google-experiments.md) | Status, arms, errors | Setup, start, end |
 | [Performance Max](google-performance-max.md) | Asset groups and assets | Campaigns, asset groups, brand settings |
+| [Change history](google-change-history.md) | Who changed what and when, also outside Adport | Not needed |
+
+## Start and end dates
+
+`google_set_campaign_schedule` changes when a campaign starts and ends. The dates are in the account's time zone, and both days are included.
+
+- **No end date:** send `end_time: null`.
+- **Start date:** Google does not let you change it once the campaign has started.
+- **Time of day:** Google accepts only full days for some campaign types, such as Search.
+
+> [!WARNING]
+> A campaign that has ended but is still enabled can start to spend again as soon as you move its end date. The preview tells you when this applies.
+
+## Delete campaigns, ad groups and ads
+
+`google_remove_entity` deletes one campaign, ad group or ad. Google calls this "remove" and checks the request during the preview.
+
+- **It is permanent.** Google cannot restore it. Pause it instead if you may need it again.
+- **Everything inside stops too.** If a campaign has its own budget, Google removes that as well.
+- **Past results stay** in reports.
+- **Campaigns of an experiment** are refused. Use the [experiment tools](google-experiments.md).
 
 ## Ask for any report field
 

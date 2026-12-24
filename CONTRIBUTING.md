@@ -66,6 +66,12 @@ For workflow changes, also run `actionlint` if installed. See [docs/maintainers/
 
 Contributions follow the license of the destination path: Apache-2.0 for shared packages and repository tooling, AGPL-3.0-only for `apps/cloud/` and `supabase/`. If moving code between those boundaries or incorporating third-party material, preserve existing grants and notices and discuss the change with maintainers first. See [licensing and attribution](docs/licensing.md).
 
+## Sign the contributor agreement
+
+Before your first pull request can be merged, sign the [Contributor License Agreement](CLA.md) by adding yourself to [.github/cla-signatures.json](.github/cla-signatures.json) in that pull request. You sign once.
+
+You keep your copyright. The agreement lets the maintainer also offer your contribution under other licenses, including commercial ones. Your contribution stays available under the open-source license of its path. CI checks the pull request author and every commit author.
+
 ## Sign off your commits
 
 All human-authored commits require a [Developer Certificate of Origin](https://developercertificate.org/) sign-off. Use your own name and email:

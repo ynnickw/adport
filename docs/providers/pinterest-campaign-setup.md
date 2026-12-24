@@ -31,7 +31,9 @@ Pin previews in `pinterest_ads` need the `boards:read` and `pins:read` permissio
 
 | Tool | What it does |
 | --- | --- |
+| `pinterest_set_campaign_schedule` | Changes the start and end time of a campaign |
 | `pinterest_update_ad_group` | Changes name, schedule, targeting and optimization |
+| `campaign_rename`, `ad_group_rename` | Renames a campaign or an ad group. Set `provider` to `pinterest` |
 | `pinterest_set_ad_group_bidding` | Changes the bid |
 | `pinterest_set_ad_group_budget` | Changes an ad group budget when the campaign does not use CBO |
 | `pinterest_set_budget` | Changes the amount of a CBO campaign budget. See [Budgets](pinterest-budgets.md) |
@@ -40,6 +42,8 @@ Pin previews in `pinterest_ads` need the `boards:read` and `pins:read` permissio
 | `pinterest_archive_entity` | Archives a campaign, ad group or ad |
 
 - **Targeting:** what you leave out stays. A list you supply replaces the old list.
+- **Dates:** an end date can be moved but not removed. An ad group with an earlier end date stops first, and the preview names it.
+- **Dates with CBO:** Pinterest uses the campaign's dates and can ignore the dates of its ad groups.
 - **Automatic targeting** is off by default and always shown in the preview.
 - **Bids:** `MAX_BID` needs a bid. CBO supports `STANDARD` pacing only.
 - **Another Pin:** Pinterest only lets you replace `pin_id` on a `DRAFT` ad. For a published ad, create a new paused ad.

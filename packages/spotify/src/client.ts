@@ -1,4 +1,4 @@
-import { AdportError } from '@adport/core';
+import { AdportError, errorCode, isRefusedStatus, statusCode, trackWriteRequest } from '@adport/core';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 
@@ -83,6 +83,9 @@ export class SpotifyAdsClient {
     const url = new URL(path, SPOTIFY_API_BASE);
     url.search = params.toString();
     const token = await this.accessToken();
+    // Estimates and the check of a draft are POST requests that change nothing.
+    const reads = method === 'GET' || path.startsWith('estimates/') || (body as { action?: unknown } | undefined)?.action === 'VALIDATE';
+    const refuse = reads ? undefined : trackWriteRequest();
     const response = await this.fetchImpl(url.href, {
       method, headers: { authorization: `Bearer ${token}`, ...(body !== undefined && !(body instanceof FormData) ? { 'content-type': 'application/json' } : {}) },
       ...(body !== undefined ? { body: body instanceof FormData ? body : JSON.stringify(body) } : {}), redirect: 'error', signal: AbortSignal.timeout(60_000),
@@ -94,9 +97,13 @@ export class SpotifyAdsClient {
     if (!response.ok) {
       const advice = response.status === 403 ? ' Check Ads API terms/allowlisting and ad-account permissions; reauthorization alone may not help.' : '';
       const details: Record<string, unknown> = { http_status: response.status };
+      const errors = z.object({ messages: z.array(z.string().max(2000)).max(30).optional(), sp_trace_id: z.uuid().optional(), error_codes: z.array(z.object({ code: z.string().max(200), definition: z.string().max(2000).optional() })).max(30).optional() });
+      const parsed = errors.safeParse(await response.json().catch(() => undefined));
+      if (parsed.success && (parsed.data.messages || parsed.data.sp_trace_id || parsed.data.error_codes) && isRefusedStatus(response.status)) {
+        const codes = parsed.data.error_codes?.flatMap(error => errorCode(error.code) ?? []) ?? [];
+        refuse?.(codes.length ? codes : [statusCode(response.status)]);
+      }
       if ([400, 404, 409, 422].includes(response.status)) {
-        const errors = z.object({ messages: z.array(z.string().max(2000)).max(30).optional(), sp_trace_id: z.uuid().optional(), error_codes: z.array(z.object({ code: z.string().max(200), definition: z.string().max(2000).optional() })).max(30).optional() });
-        const parsed = errors.safeParse(await response.json().catch(() => undefined));
         if (parsed.success) {
           const redact = (value: string) => [this.credentials.clientId, this.credentials.clientSecret, this.credentials.refreshToken, this.refreshToken, token].reduce((text, secret) => secret ? text.replaceAll(secret, '[redacted]') : text, value);
           if (parsed.data.messages) details.messages = parsed.data.messages.map(redact);

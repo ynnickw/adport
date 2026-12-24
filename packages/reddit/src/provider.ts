@@ -1,8 +1,9 @@
 import {
+  renamePreview,
   AdportError,
   resolveDateRange,
   type Account,
-  type AdProvider,
+  type AdProvider, type CustomerListTarget,
   type MetricName,
   type NormalizedQuery,
   type ProviderCapabilities,
@@ -16,13 +17,14 @@ import {
   type MediaResolver,
 } from '@adport/core';
 import { RedditAdsClient, type RedditEnvelope } from './client.js';
-import { createCampaign, redditId, setCampaignBudget, setCampaignStatus } from './schemas.js';
+import { createCampaign, redditId, renameCampaign, setCampaignBudget, setCampaignStatus } from './schemas.js';
 import { RedditCreativeService } from './creatives.js';
 import { RedditCatalogService } from './catalogs.js';
 import { RedditCatalogContentService } from './catalog-content.js';
 import { RedditCatalogFeeds } from './catalog-feeds.js';
 import { RedditCatalogProducts } from './catalog-products.js';
 import type { RedditCatalogAccessStore } from './catalog-access.js';
+import { redditCustomerLists } from './customer-lists.js';
 import { RedditManagementService } from './management.js';
 import { readAccountContext } from './account-context.js';
 
@@ -60,11 +62,12 @@ export class RedditAdsProvider implements AdProvider {
   readonly id = 'reddit';
   readonly creatives: RedditCreativeService;
   readonly management: RedditManagementService;
+  readonly customerLists: (accountId: string) => CustomerListTarget;
   readonly catalogs: RedditCatalogService;
   readonly catalogContent: RedditCatalogContentService;
   readonly catalogProducts: RedditCatalogProducts;
   readonly catalogFeeds: RedditCatalogFeeds;
-  constructor(private readonly client: RedditAdsClient, media?: MediaResolver, catalogAccess?: RedditCatalogAccessStore) { this.creatives = new RedditCreativeService(client, media); this.management = new RedditManagementService(client, this.creatives);this.catalogs = new RedditCatalogService(client, catalogAccess);this.catalogContent = new RedditCatalogContentService(client, this.catalogs);this.catalogFeeds = new RedditCatalogFeeds(client, this.catalogs);this.catalogProducts = new RedditCatalogProducts(client, this.catalogs); }
+  constructor(private readonly client: RedditAdsClient, media?: MediaResolver, catalogAccess?: RedditCatalogAccessStore) { this.creatives = new RedditCreativeService(client, media); this.management = new RedditManagementService(client, this.creatives);this.customerLists = redditCustomerLists(client, this.management);this.catalogs = new RedditCatalogService(client, catalogAccess);this.catalogContent = new RedditCatalogContentService(client, this.catalogs);this.catalogFeeds = new RedditCatalogFeeds(client, this.catalogs);this.catalogProducts = new RedditCatalogProducts(client, this.catalogs); }
 
   capabilities(): ProviderCapabilities {
     return { serverDryRun: false };
@@ -262,6 +265,7 @@ export class RedditAdsProvider implements AdProvider {
     switch (op.tool) {
       case 'reddit_create_campaign': return this.planCreateCampaign(op.accountId, createCampaign.parse(op.payload), guard);
       case 'reddit_set_campaign_status': return this.planSetStatus(op.accountId, setCampaignStatus.parse(op.payload));
+      case 'reddit_rename_campaign': return this.planRename(op.accountId, renameCampaign.parse(op.payload));
       case 'reddit_set_budget': return this.planSetBudget(op.accountId, setCampaignBudget.parse(op.payload));
       case 'reddit_api_create': return this.planApiCreate(op.accountId, payload, guard);
       case 'reddit_api_update': return this.planApiUpdate(op.accountId, payload);
@@ -306,7 +310,7 @@ export class RedditAdsProvider implements AdProvider {
       ...(payload.spend_cap_micros ? { spend_cap: payload.spend_cap_micros } : {}),
     };
     const budgetDeltas: WritePreview['budgetDeltas'] = [];
-    if (payload.budget_micros) budgetDeltas.push({ target: `new campaign "${payload.name}" budget`, toMicros: payload.budget_micros });
+    if (payload.budget_micros) budgetDeltas.push({ target: `new campaign "${payload.name}" ${payload.budget_type === 'LIFETIME_SPEND' ? 'lifetime' : 'daily'} budget`, toMicros: payload.budget_micros });
     if (payload.spend_cap_micros) budgetDeltas.push({ target: `new campaign "${payload.name}" spend cap`, toMicros: payload.spend_cap_micros });
     return {
       summary: `Create Reddit campaign "${payload.name}" (${payload.objective}, ${status.toLowerCase()})`,
@@ -332,6 +336,14 @@ export class RedditAdsProvider implements AdProvider {
     };
   }
 
+  private async planRename(accountId: string, payload: { campaign_id: string; name: string }): Promise<WritePlan> {
+    const campaign = await this.getOwnedCampaign(accountId, payload.campaign_id);
+    return {
+      ...renamePreview({ provider: 'reddit', platform: 'Reddit', label: 'campaign', id: campaign.id, before: campaign.name, name: payload.name }),
+      execute: async () => verifyReceipt(await this.client.patch<RedditCampaign>(`campaigns/${encodeURIComponent(campaign.id)}`, { data: { name: payload.name } }), accountId, { id: campaign.id, name: payload.name }),
+    };
+  }
+
   private async planSetBudget(
     accountId: string,
     payload: { campaign_id: string; budget_micros: number; budget_type?: 'DAILY_SPEND' | 'LIFETIME_SPEND' },
@@ -346,7 +358,7 @@ export class RedditAdsProvider implements AdProvider {
       summary: `Change Reddit campaign "${campaign.name}" budget ${campaign.goal_value ?? '?'} → ${payload.budget_micros} micros`,
       changes: [`~ campaign ${campaign.id} ${campaign.goal_type ?? 'goal'} ${campaign.goal_value ?? '?'} → ${payload.budget_micros}`],
       coercions: [],
-      budgetDeltas: [{ target: `campaign "${campaign.name}" budget`, fromMicros: campaign.goal_value, toMicros: payload.budget_micros }],
+      budgetDeltas: [{ target: `campaign "${campaign.name}" ${campaign.goal_type === 'LIFETIME_SPEND' ? 'lifetime' : 'daily'} budget`, fromMicros: campaign.goal_value, toMicros: payload.budget_micros }],
       execute: async () => verifyReceipt(await this.client.patch<RedditCampaign>(`campaigns/${encodeURIComponent(campaign.id)}`, {
         data: { goal_value: payload.budget_micros },
       }), accountId, { id: campaign.id, goal_value: payload.budget_micros }),

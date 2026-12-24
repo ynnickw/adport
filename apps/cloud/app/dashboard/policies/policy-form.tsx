@@ -1,16 +1,17 @@
 'use client';
 
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import type { Policy } from '@adport/core';
 import { Button, Checkbox, Input, Switch } from '@/components/ui/controls';
 import { Dialog } from '@/components/ui/dialog';
+import { NumberStepper } from '@/components/ui/number-stepper';
+import { Select } from '@/components/ui/select';
 import { SearchField } from '@/components/ui/list-controls';
-import { PlanLimitModal } from '@/components/billing/plan-limit-modal';
 import { Field, Provider } from '@/components/ui/ui';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
 import { useToast } from '@/components/ui/toast';
-import { planLimitFromResponse, type PlanLimitDetails } from '@/lib/billing/plan-limit';
+import { isAdPlatform } from '@/lib/connections/providers';
 import { createPolicySettingsDraft, policySettingsInput, type PolicySettingsDraft } from '@/lib/dashboard/policy-settings';
 
 interface PolicyAccount {
@@ -67,26 +68,59 @@ function ReadOnlyAccountsDialog({ accounts, selection, editable, writeAccess, on
   </Dialog>;
 }
 
-export function PolicyForm({ organizationId, canAdminister, policy, dataRetentionDays, planName, maxRetentionDays, writeAccess, accounts }: {
+const byFives = (value: number) => value < 5 ? 1 : 5;
+// Half of the leading digit's place: 5 for tens, 50 for hundreds, 500 for thousands.
+const byMagnitude = (value: number) => value < 10 ? 1 : 10 ** Math.floor(Math.log10(value)) / 2;
+
+/** The currency every enabled ad account shares, if there is one. */
+function sharedCurrency(accounts: PolicyAccount[]): string | undefined {
+  const currencies = new Set(accounts.filter(account => account.enabled && isAdPlatform(account.provider)).map(account => account.currency));
+  return currencies.size === 1 ? [...currencies][0] ?? undefined : undefined;
+}
+
+const plain = (value: number) => new Intl.NumberFormat('en', { maximumFractionDigits: 2 }).format(value);
+
+function budgetChangeNote(change: number) {
+  if (!(change > 0)) return 'Enter a percentage above 0.';
+  return `One change can move a budget of 100 to anything from ${plain(Math.max(0, 100 - change))} to ${plain(100 + change)}.`;
+}
+
+function dailyBudgetNote(amount: number, currency?: string) {
+  if (!(amount > 0)) return 'Enter an amount above 0.';
+  return currency ? `No daily budget can go above ${plain(amount)} ${currency}.`
+    : `No daily budget can go above ${plain(amount)} in the currency of its ad account.`;
+}
+
+function Setting({ title, note, info, htmlFor, toggle, children }: {
+  title: string; note: string; info?: ReactNode; htmlFor?: string; toggle?: ReactNode; children?: ReactNode;
+}) {
+  return <li className="settings-row policy-row">
+    <div className="settings-row-copy">
+      <h3>{htmlFor ? <label htmlFor={htmlFor}>{title}</label> : title}{info ? <> <InfoTooltip label={`About ${title}`}>{info}</InfoTooltip></> : null}</h3>
+      <p className="settings-note">{note}</p>
+    </div>
+    {children ? <div className="policy-value">{children}</div> : null}
+    {toggle}
+  </li>;
+}
+
+export function PolicyForm({ organizationId, canAdminister, policy, writeAccess, accounts }: {
   organizationId: string;
   canAdminister: boolean;
   policy: Policy;
-  dataRetentionDays: number;
-  planName: string;
-  maxRetentionDays: number;
   writeAccess: boolean;
   accounts: PolicyAccount[];
 }) {
   const router = useRouter();
-  const [draft, setDraft] = useState(() => createPolicySettingsDraft(policy, dataRetentionDays, accounts.map(account => account.accountId)));
+  const [draft, setDraft] = useState(() => createPolicySettingsDraft(policy, accounts.map(account => account.accountId)));
   const [saved, setSaved] = useState(draft);
   const [message, setMessage] = useState<{ error?: string }>({});
   const toast = useToast();
   const [busy, setBusy] = useState(false);
-  const [planLimit, setPlanLimit] = useState<PlanLimitDetails>();
   const [managingAccounts, setManagingAccounts] = useState(false);
   const input = policySettingsInput(draft);
   const readOnlyCount = input.policy.protected_accounts.length;
+  const currency = sharedCurrency(accounts);
   const dirty = JSON.stringify(input) !== JSON.stringify(policySettingsInput(saved));
   const disabled = !canAdminister || busy;
 
@@ -113,9 +147,7 @@ export function PolicyForm({ organizationId, canAdminister, policy, dataRetentio
         body: JSON.stringify({ organizationId, ...input }),
       });
       const result = await response.json().catch(() => ({})) as { error?: string };
-      const limit = planLimitFromResponse(result);
-      if (limit) setPlanLimit(limit);
-      else if (!response.ok) setMessage({ error: result.error ?? 'Unable to save settings.' });
+      if (!response.ok) setMessage({ error: result.error ?? 'Unable to save settings.' });
       else { toast('Policy saved.'); setSaved(draft); router.refresh(); }
     } catch {
       setMessage({ error: 'Could not save the policy. Check your connection and try again.' });
@@ -127,51 +159,39 @@ export function PolicyForm({ organizationId, canAdminister, policy, dataRetentio
   return (
     <>
     <form className="form" onSubmit={(event) => void save(event)}>
-      <PlanLimitModal limit={planLimit} onClose={() => setPlanLimit(undefined)} />
-      <fieldset className="form">
-        <section className="policy-section">
-          <div className="policy-section-copy"><h3>Approvals</h3><p>Assistants preview ad changes. A signed-in project member with write access applies them from Approvals.</p></div>
-          <div className="policy-controls">
-            <div className="policy-setting-row"><label htmlFor="dashboard-approval">Require approval in Adport</label><Switch id="dashboard-approval" disabled={disabled} checked={draft.dashboardApproval} onClick={() => update('dashboardApproval', !draft.dashboardApproval)} /></div>
-          </div>
-        </section>
-        <section className="policy-section">
-          <div className="policy-section-copy"><h3>Creation <InfoTooltip label="About paused creation">When enabled, supported new campaigns, ad groups, and ads start paused. Turning this off uses the requested status. Existing campaigns are unaffected.</InfoTooltip></h3></div>
-          <div className="policy-controls">
-            <div className="policy-setting-row"><label htmlFor="paused-creation">Start new campaigns and ads paused</label><Switch id="paused-creation" disabled={disabled} checked={draft.pausedCreation} onClick={() => update('pausedCreation', !draft.pausedCreation)} /></div>
-          </div>
-        </section>
-        <section className="policy-section">
-          <div className="policy-section-copy"><h3>Budget limits <InfoTooltip label="About budget limits">Turn either limit off to remove that restriction. The preview step remains required. Limits apply to each operation, not cumulative account spend.</InfoTooltip></h3></div>
-          <div className="field-grid policy-controls">
-            <div className="policy-limit">
-              <div className="policy-setting-row"><div className="field-label"><label htmlFor="budget-change-enabled">Budget change limit</label><InfoTooltip label="About budget change limit">Limits both increases and decreases when the current budget is known. At 25%, a budget of 20 can change to between 15 and 25 in one operation.</InfoTooltip></div><Switch id="budget-change-enabled" aria-controls="budget-change-value" disabled={disabled} checked={draft.budgetChangeEnabled} onClick={() => update('budgetChangeEnabled', !draft.budgetChangeEnabled)} /></div>
-              <div id="budget-change-value">{draft.budgetChangeEnabled ? <Field label="Maximum change (%)" htmlFor="max-budget-change"><Input disabled={disabled} id="max-budget-change" name="maxBudgetDeltaPct" type="number" min="0.01" step="0.01" required value={draft.budgetChange} onChange={event => update('budgetChange', event.target.value)} /></Field> : <p className="field-hint">No percentage limit</p>}</div>
-            </div>
-            <div className="policy-limit">
-              <div className="policy-setting-row"><div className="field-label"><label htmlFor="daily-budget-enabled">Daily budget limit</label><InfoTooltip label="About daily budget limit">Caps each resulting daily budget in the ad account’s currency. A value of 100 means EUR 100 for a euro account and USD 100 for a dollar account. This is not a total spend cap.</InfoTooltip></div><Switch id="daily-budget-enabled" aria-controls="daily-budget-value" disabled={disabled} checked={draft.dailyBudgetEnabled} onClick={() => update('dailyBudgetEnabled', !draft.dailyBudgetEnabled)} /></div>
-              <div id="daily-budget-value">{draft.dailyBudgetEnabled ? <Field label="Maximum daily budget" htmlFor="max-daily-budget"><Input disabled={disabled} id="max-daily-budget" name="maxDailyBudget" type="number" min="0.01" step="0.01" required value={draft.dailyBudget} onChange={event => update('dailyBudget', event.target.value)} /></Field> : <p className="field-hint">No daily budget limit</p>}</div>
-            </div>
-          </div>
-        </section>
-        <section className="policy-section">
-          <div className="policy-section-copy"><h3>Read-only accounts <InfoTooltip label="About read-only accounts">Select accounts to block advertising changes while keeping read access. Account access and plan restrictions still apply.</InfoTooltip></h3></div>
-          <div className="settings-row-actions policy-accounts-action">
-            <p className="settings-note" role="status">{readOnlyCount ? `${readOnlyCount} selected` : 'No accounts selected'}</p>
-            <Button type="button" className="button secondary small" disabled={busy} onClick={event => {
-              event.currentTarget.focus({ preventScroll: true });
-              setManagingAccounts(true);
-            }}>{canAdminister ? 'Choose accounts' : 'View accounts'}</Button>
-          </div>
-        </section>
-        <section className="policy-section">
-          <div className="policy-section-copy"><h3>Review & history <InfoTooltip label="About review and history">Choose how long previews remain valid and how long audit history is kept.</InfoTooltip></h3></div>
-          <div className="field-grid policy-controls">
-            <Field label="Preview lifetime (minutes)" htmlFor="approval-lifetime" help="After this time, a fresh preview is required before applying."><Input disabled={disabled} id="approval-lifetime" name="pendingTtlMinutes" type="number" min="1" step="1" value={draft.previewLifetime} onChange={event => update('previewLifetime', event.target.value)} required /></Field>
-            <Field label="History retention (days)" htmlFor="data-retention" help={`${planName} includes up to ${maxRetentionDays} days. A longer history requires an upgrade.`}><Input disabled={disabled} id="data-retention" name="dataRetentionDays" type="number" min="1" max="3650" step="1" value={draft.retentionDays} onChange={event => update('retentionDays', event.target.value)} required /></Field>
-          </div>
-        </section>
-      </fieldset>
+      <ul className="settings-list">
+        <Setting title="Require approval in Adport" htmlFor="dashboard-approval"
+          note={draft.dashboardApproval ? 'Ad changes wait in Adport until someone approves them.' : 'People approve in their assistant. Everyone except viewers can apply changes.'}
+          toggle={<Switch id="dashboard-approval" disabled={disabled} checked={draft.dashboardApproval} onClick={() => update('dashboardApproval', !draft.dashboardApproval)} />} />
+        {draft.dashboardApproval ? <Setting title="Who can approve" htmlFor="dashboard-approvers" note="Viewers never can. Monthly budgets and rules always need an owner or admin.">
+          <Select id="dashboard-approvers" aria-label="Who can approve" disabled={disabled} value={draft.approvers} onValueChange={value => update('approvers', value as PolicySettingsDraft['approvers'])}
+            options={[{ value: 'members', label: 'Members, admins and owners' }, { value: 'admins', label: 'Only admins and owners' }]} />
+        </Setting> : null}
+        <Setting title="Limit budget changes" htmlFor="budget-change-enabled" info="Counts for each change, up or down, whenever the current budget is known."
+          note={draft.budgetChangeEnabled ? budgetChangeNote(Number(draft.budgetChange)) : 'One change can raise or lower a budget by any amount.'}
+          toggle={<Switch id="budget-change-enabled" disabled={disabled} checked={draft.budgetChangeEnabled} onClick={() => update('budgetChangeEnabled', !draft.budgetChangeEnabled)} />}>
+          {draft.budgetChangeEnabled ? <NumberStepper id="max-budget-change" label="Largest budget change" unit="%" min={0.01} step={byFives} disabled={disabled} value={draft.budgetChange} onValueChange={value => update('budgetChange', value)} /> : null}
+        </Setting>
+        <Setting title="Limit daily budgets" htmlFor="daily-budget-enabled" info="Counts for each daily budget. It does not cap what an account spends in total."
+          note={draft.dailyBudgetEnabled ? dailyBudgetNote(Number(draft.dailyBudget), currency) : 'A daily budget can have any amount.'}
+          toggle={<Switch id="daily-budget-enabled" disabled={disabled} checked={draft.dailyBudgetEnabled} onClick={() => update('dailyBudgetEnabled', !draft.dailyBudgetEnabled)} />}>
+          {draft.dailyBudgetEnabled ? <NumberStepper id="max-daily-budget" label="Highest daily budget" unit={currency} min={0.01} step={byMagnitude} disabled={disabled} value={draft.dailyBudget} onValueChange={value => update('dailyBudget', value)} /> : null}
+        </Setting>
+        <Setting title="Start new campaigns and ads paused" htmlFor="paused-creation" info="Applies wherever the platform supports it. Existing campaigns are not affected."
+          note={draft.pausedCreation ? 'New campaigns, ad groups and ads wait until someone turns them on.' : 'New campaigns and ads start with the status the assistant asked for.'}
+          toggle={<Switch id="paused-creation" disabled={disabled} checked={draft.pausedCreation} onClick={() => update('pausedCreation', !draft.pausedCreation)} />} />
+        <Setting title="Previews expire after" htmlFor="approval-lifetime" note="After that, a change needs a new preview before anyone can apply it.">
+          <NumberStepper id="approval-lifetime" label="Previews expire after" unit="min" integer min={1} step={byFives} disabled={disabled} value={draft.previewLifetime} onValueChange={value => update('previewLifetime', value)} />
+        </Setting>
+        <Setting title="Read-only accounts" note={readOnlyCount
+          ? `Assistants can read ${readOnlyCount === 1 ? '1 account' : `${readOnlyCount} accounts`} but not change ${readOnlyCount === 1 ? 'it' : 'them'}.`
+          : 'None. Choose accounts that assistants can read but not change.'}>
+          <Button type="button" className="button secondary small" disabled={busy} onClick={event => {
+            event.currentTarget.focus({ preventScroll: true });
+            setManagingAccounts(true);
+          }}>{canAdminister ? 'Choose accounts' : 'View accounts'}</Button>
+        </Setting>
+      </ul>
       {canAdminister ? dirty || busy || message.error ? <div className="form-actions save-bar">
         <div className="save-feedback">
           {message.error ? <p className="save-state is-error" role="alert">{message.error}</p> : null}

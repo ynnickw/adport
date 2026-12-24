@@ -22,19 +22,32 @@ A new project does not add another paid allowance.
 | Viewer | Only assigned ones | Nothing. Read-only and free |
 
 - **In a project,** everyone sees the same accounts, reports, approvals and history. The role decides what they can do.
+- **Members can approve ad changes,** unless the project limits this to [owners and admins](../approving-changes.md#approve-in-adport-instead).
 - **Project admins** manage the team and settings of their project.
 - **Roles from the organization** are shown in the project team and changed under Organization settings.
 - **The last owner** cannot be removed or demoted.
 
 The Organization page shows the projects of each person and explains each role when you invite someone or change access.
 
+### Change access from the organization
+
+- **Add or remove projects:** projects the person already has keep their role. New ones get the selected role.
+- **Select another role:** it replaces the role in every project.
+- **Project admins** can only be changed or removed by an owner.
+
 ## Remove someone
 
-| Action | What happens to their assistant access |
-| --- | --- |
-| Remove from a project | Tokens and unused authorization codes for that single project are revoked. Access through **All projects** loses this project at once. Other projects stay |
-| Add to the project again | They must authorize the single project again |
-| Remove from the organization | All project access and MCP tokens are revoked |
+| Action | What happens to their assistant access | What happens to API keys they created |
+| --- | --- | --- |
+| Remove from a project | Tokens and unused authorization codes for that single project are revoked. Access through **All projects** loses this project at once. Other projects stay | Keys for that project are revoked |
+| Add to the project again | They must authorize the single project again | Revoked keys stay revoked |
+| Change from admin to member or viewer | Assistants keep the new role's access | Keys are revoked where the person is no longer an owner or admin |
+| Remove from the organization | All project access and MCP tokens are revoked | All keys are revoked |
+
+An API key works without a person, so it stops when its creator can no longer manage the project. Each revoked key appears in the project's history. Before you remove someone, replace the keys your scripts still use.
+
+> [!NOTE]
+> Keys whose creator lost access before Adport added this rule keep working. The **Developer** page marks them, so an owner or admin can revoke them.
 
 ## Archive or delete a project
 
@@ -47,7 +60,7 @@ The Organization page shows the projects of each person and explains each role w
 
 Open **Settings → Organization → Your membership → Leave organization**. You lose access to its projects, and no data is deleted.
 
-- **Assistant connections** that include the organization are revoked. Reconnect with the organizations you still want. Separate connections and API keys of projects do not change.
+- **Assistant connections** that include the organization are revoked. Reconnect with the organizations you still want. Separate connections to other organizations do not change. API keys you created in this organization are revoked.
 - **The last owner** must add another owner first.
 - **Afterwards,** Adport opens another project you can access, or offers to create an organization.
 
@@ -65,6 +78,19 @@ When you authorize an assistant, **All projects** of the current organization is
 Existing connections never get more access on their own. To move a single-project connection to all projects, authorize it once more.
 
 With several projects, the assistant finds them with `projects_list` and passes `project_id` to other tools. Every call checks membership, role, editing seat, enabled accounts and limits again. Removed or archived projects disappear at once.
+
+### Disconnect an assistant
+
+Open **AI assistants** and select **Disconnect**. The assistant loses access at once and has to be authorized again.
+
+| Connection | Who can disconnect it |
+| --- | --- |
+| Your own | You, in every role |
+| A teammate's, for a single project | Owners and admins of the project |
+| A teammate's, for all projects | Owners and admins of the organization |
+| A teammate's, for several organizations | Only that person |
+
+Members and viewers see only their own connections.
 
 ### Choose the tools
 
@@ -91,7 +117,7 @@ A newly connected platform needs no new authorization if it is already selected 
 Owners and admins can add, replace or remove a project's logo in its Settings on the Projects page. The organization's logo is under Organization details.
 
 - **Files:** PNG, JPG or WebP up to 2 MB. Adport scales them to fit 256 × 256 pixels without cropping.
-- **Where they appear:** in project lists and the project switcher. Without a logo, you see initials.
+- **Where they appear:** in project lists and the project switcher. The switcher shows the project's logo with the organization's logo as a small badge. Without a project logo, you see its initial.
 
 ## Operator setup
 
@@ -104,6 +130,8 @@ Apply these before you deploy the matching application version:
 | `20261031144325_agency_organizations_and_projects.sql` | Organizations and projects. Apply it to staging first |
 | `20261102134510_workspace_logos.sql` | Logos |
 | `20261102134658_mcp_organization_project_access.sql` | Assistant access to all projects. Do not fill the new empty columns for existing grants |
+| `20261224090000_settings_changes_through_adport.sql` | Changing limits only through the application. It can be applied before or after the application |
+| `20261224110000_plan_sets_history_retention.sql` | Keeping history for as long as the plan includes. It can be applied before or after the application |
 
 > [!WARNING]
 > Release the application and the database schema together. The new application does not work with the old schema. If you roll back the application, keep the new schema and data. Older dashboards do not show additional projects.

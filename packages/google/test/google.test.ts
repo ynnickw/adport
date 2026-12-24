@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GoogleAdsRestClient, formatGoogleAdsError, normalizeCustomerId } from '../src/client.js';
+import { googleTools } from '../src/tools.js';
 import { GoogleAdsProvider } from '../src/provider.js';
 
 type FetchCall = { url: string; init: RequestInit };
@@ -600,5 +601,109 @@ describe('GoogleAdsProvider report', () => {
     const body = String(calls.find((c) => c.url.includes('googleAds:search'))?.init.body);
     expect(body).toContain("BETWEEN '2026-07-01' AND '2026-07-31'");
     expect(body).toContain('campaign.name');
+  });
+});
+
+// v25 Campaign.start_date_time / end_date_time, checked with validateOnly on a live account 2026-12-23.
+describe('campaign dates', () => {
+  const campaign = (fields: Record<string, unknown>) => ({ match: (url: string) => url.includes('googleAds:search'), reply: { results: [{ campaign: { name: 'Holiday', status: 'ENABLED', ...fields }, customer: { timeZone: 'Europe/Berlin' } }] } });
+  const mutateRoute = { match: (url: string) => url.includes('/campaigns:mutate'), reply: { results: [{ resourceName: 'customers/1234567890/campaigns/77' }] } };
+  const op = (payload: Record<string, unknown>) => ({ tool: 'google_set_campaign_schedule', provider: 'google', accountId: '1234567890', kind: 'update' as const, payload: { campaign_id: '77', ...payload } });
+
+  it('expands dates to whole days, validates on the server and warns about restarted spend', async () => {
+    const { impl, calls } = fakeFetch([tokenRoute, campaign({ startDateTime: '2020-01-01 00:00:00', endDateTime: '2020-01-31 23:59:59' }), mutateRoute]);
+    const provider = new GoogleAdsProvider(new GoogleAdsRestClient(CREDS, 'v25', impl));
+    const preview = await provider.previewWrite(op({ end_time: '2099-01-31' }), { forcePausedCreation: true });
+    expect(preview.changes[0]).toBe('~ campaign 77 end_time 2020-01-31 23:59:59 → 2099-01-31 23:59:59');
+    expect(preview.changes[1]).toMatch(/^! .*restart delivery and spend/);
+    expect(preview.summary).toContain('Europe/Berlin');
+    const body = JSON.parse(String(calls.at(-1)!.init.body));
+    expect(body).toMatchObject({ validateOnly: true, operations: [{ update: { resourceName: 'customers/1234567890/campaigns/77', endDateTime: '2099-01-31 23:59:59' }, updateMask: 'end_date_time' }] });
+    expect(body.operations[0].update).not.toHaveProperty('status');
+  });
+
+  it('clears the end date through the update mask and rejects an end before the start', async () => {
+    const { impl, calls } = fakeFetch([tokenRoute, campaign({ startDateTime: '2098-01-01 00:00:00', endDateTime: '2098-01-31 23:59:59' }), mutateRoute]);
+    const provider = new GoogleAdsProvider(new GoogleAdsRestClient(CREDS, 'v25', impl));
+    await provider.applyWrite(op({ start_time: '2098-01-02', end_time: null }), { forcePausedCreation: true });
+    expect(JSON.parse(String(calls.at(-1)!.init.body)).operations).toEqual([{ update: { resourceName: 'customers/1234567890/campaigns/77', startDateTime: '2098-01-02 00:00:00' }, updateMask: 'start_date_time,end_date_time' }]);
+    await expect(provider.previewWrite(op({ end_time: '2097-12-31' }), { forcePausedCreation: true })).rejects.toThrow('must end after it starts');
+  });
+
+  it('creates a campaign with dates', async () => {
+    const { impl, calls } = fakeFetch([tokenRoute, { match: url => url.includes('googleAds:mutate'), reply: { mutateOperationResponses: [] } }]);
+    const provider = new GoogleAdsProvider(new GoogleAdsRestClient(CREDS, 'v25', impl));
+    const create = { tool: 'google_create_campaign', provider: 'google', accountId: '1234567890', kind: 'create' as const, payload: { name: 'Holiday', daily_budget_micros: 1_000_000, start_time: '2098-01-01', end_time: '2098-01-31' } };
+    const preview = await provider.previewWrite(create, { forcePausedCreation: true });
+    expect(preview.changes).toContain('+ dates 2098-01-01 00:00:00 to 2098-01-31 23:59:59 (account time zone)');
+    expect(JSON.parse(String(calls.at(-1)!.init.body)).mutateOperations[1].campaignOperation.create).toMatchObject({ startDateTime: '2098-01-01 00:00:00', endDateTime: '2098-01-31 23:59:59' });
+    await expect(provider.previewWrite({ ...create, payload: { ...create.payload, end_time: '2097-01-31' } }, { forcePausedCreation: true })).rejects.toThrow('must end after it starts');
+  });
+});
+
+// campaigns/adGroups/adGroupAds:mutate with a `remove` resource name; googleapis v25 protos read 2026-12-23.
+describe('removing campaigns, ad groups and ads', () => {
+  const guard = { forcePausedCreation: true };
+  const op = (payload: Record<string, unknown>) => ({ tool: 'google_remove_entity', provider: 'google', accountId: '1234567890', kind: 'remove' as const, payload });
+  const search = (row: Record<string, unknown> | undefined) => ({ match: (url: string) => url.includes('googleAds:search'), reply: { results: row ? [row] : [] } });
+  const mutate = (service: string, resourceName: string) => ({ match: (url: string) => url.includes(`/${service}:mutate`), reply: { results: [{ resourceName }] } });
+  const cid = 'customers/1234567890';
+  it.each([
+    [{ entity: 'campaign', resource_id: '77' }, 'campaigns', `${cid}/campaigns/77`, { campaign: { resourceName: `${cid}/campaigns/77`, name: 'Old', status: 'PAUSED', experimentType: 'BASE' }, campaignBudget: { explicitlyShared: false } }, '- campaign 77 "Old" (PAUSED)'],
+    [{ entity: 'ad_group', resource_id: '88' }, 'adGroups', `${cid}/adGroups/88`, { adGroup: { resourceName: `${cid}/adGroups/88`, name: 'Old group', status: 'ENABLED' } }, '- ad group 88 "Old group" (ENABLED)'],
+    [{ entity: 'ad', resource_id: '99', ad_group_id: '88' }, 'adGroupAds', `${cid}/adGroupAds/88~99`, { adGroupAd: { resourceName: `${cid}/adGroupAds/88~99`, status: 'PAUSED' } }, '- ad 99 (PAUSED)'],
+  ])('validates on the server first, then removes $entity', async (payload, service, resourceName, row, change) => {
+    const { impl, calls } = fakeFetch([tokenRoute, search(row), mutate(service, resourceName)]);
+    const provider = new GoogleAdsProvider(new GoogleAdsRestClient(CREDS, 'v25', impl));
+    const preview = await provider.previewWrite(op(payload), guard);
+    expect(preview).toMatchObject({ serverValidated: true, changes: [change] });
+    expect(preview.notes?.some(note => note.includes('budget'))).toBe(payload.entity === 'campaign');
+    expect(JSON.parse(String(calls.at(-1)!.init.body))).toMatchObject({ validateOnly: true, operations: [{ remove: resourceName }] });
+    expect(await provider.applyWrite(op(payload), guard)).toEqual({ applied: true, resourceIds: [resourceName] });
+    expect(JSON.parse(String(calls.at(-1)!.init.body)).validateOnly).not.toBe(true);
+  });
+  it('refuses missing, removed and experiment campaigns before any mutate call', async () => {
+    const campaign = { resourceName: `${cid}/campaigns/77`, name: 'Old', status: 'PAUSED', experimentType: 'BASE' };
+    for (const [row, message] of [
+      [undefined, 'was not found'], [{ campaign: { ...campaign, status: 'REMOVED' } }, 'already been removed'],
+      [{ campaign: { ...campaign, experimentType: 'EXPERIMENT' } }, 'google_end_experiment'],
+    ] as const) {
+      const { impl, calls } = fakeFetch([tokenRoute, search(row)]);
+      await expect(new GoogleAdsProvider(new GoogleAdsRestClient(CREDS, 'v25', impl)).previewWrite(op({ entity: 'campaign', resource_id: '77' }), guard)).rejects.toThrow(message);
+      expect(calls.some(call => call.url.includes(':mutate'))).toBe(false);
+    }
+  });
+  it('needs the ad group for an ad, and only for an ad', () => {
+    const { input } = googleTools({} as GoogleAdsProvider).find(tool => tool.name === 'google_remove_entity')!;
+    expect(input.safeParse({ account_id: '1234567890', entity: 'ad', resource_id: '99' }).success).toBe(false);
+    expect(input.safeParse({ account_id: '1234567890', entity: 'campaign', resource_id: '77', ad_group_id: '88' }).success).toBe(false);
+    expect(input.safeParse({ account_id: '1234567890', entity: 'ad', resource_id: '99', ad_group_id: '88' }).success).toBe(true);
+  });
+});
+
+// campaigns:mutate and adGroups:mutate with updateMask "name"; googleapis v25 protos read 2026-12-23.
+describe('renaming campaigns and ad groups', () => {
+  const guard = { forcePausedCreation: true }, cid = 'customers/1234567890';
+  const op = (tool: string, payload: Record<string, unknown>) => ({ tool, provider: 'google', accountId: '1234567890', kind: 'update' as const, payload });
+  const search = (...results: object[]) => ({ match: (url: string) => url.includes('googleAds:search'), reply: { results } });
+  it.each([
+    ['google_rename_campaign', { campaign_id: '77', name: 'New' }, 'campaigns', { campaign: { id: '77', name: 'Old' } }, '~ campaign 77 name: Old → New'],
+    ['google_rename_ad_group', { ad_group_id: '88', name: 'New' }, 'adGroups', { adGroup: { id: '88', name: 'Old' } }, '~ ad group 88 name: Old → New'],
+  ])('%s validates on the server first and sends only the name', async (tool, payload, service, row, change) => {
+    const resourceName = `${cid}/${service}/${Object.values(payload)[0]}`;
+    const { impl, calls } = fakeFetch([tokenRoute, search(row), { match: url => url.includes(`/${service}:mutate`), reply: { results: [{ resourceName }] } }]);
+    const provider = new GoogleAdsProvider(new GoogleAdsRestClient(CREDS, 'v25', impl)), sent = () => JSON.parse(String(calls.at(-1)!.init.body));
+    expect(await provider.previewWrite(op(tool, payload), guard)).toMatchObject({ serverValidated: true, changes: [change], fieldChanges: [{ field: 'Name', before: 'Old', after: 'New' }] });
+    expect(sent()).toMatchObject({ validateOnly: true, operations: [{ update: { resourceName, name: 'New' }, updateMask: 'name' }] });
+    expect(await provider.applyWrite(op(tool, payload), guard)).toEqual({ applied: true, resourceIds: [resourceName] });
+    expect(sent().operations).toEqual([{ update: { resourceName, name: 'New' }, updateMask: 'name' }]);
+    expect(sent().validateOnly).not.toBe(true);
+  });
+  it('refuses a missing campaign and an unchanged name before any mutate call', async () => {
+    for (const [route, message] of [[search(), 'not found'], [search({ campaign: { id: '77', name: 'New' } }), 'already has this name']] as const) {
+      const { impl, calls } = fakeFetch([tokenRoute, route]);
+      await expect(new GoogleAdsProvider(new GoogleAdsRestClient(CREDS, 'v25', impl)).previewWrite(op('google_rename_campaign', { campaign_id: '77', name: 'New' }), guard)).rejects.toThrow(message);
+      expect(calls.some(call => call.url.includes(':mutate'))).toBe(false);
+    }
   });
 });

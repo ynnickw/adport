@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { AdportError, gtmWriteSchemas, type AdProvider, type Account, type NormalizedQuery, type Report,
+import { AdportError, gtmWriteSchemas, operationSummary, type AdProvider, type Account, type NormalizedQuery, type Report,
   type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
 import { GtmClient, type GtmResource } from './client.js';
 
@@ -58,6 +58,7 @@ export class GtmProvider implements AdProvider {
     let body: unknown;
     const query: Record<string, string> = {};
     const changes: string[] = [];
+    let name = p.name;
     if (op.tool === 'gtm_create_workspace') {
       await this.client.request(container);
       body = { name: p.name, ...(p.description === undefined ? {} : { description: p.description }) };
@@ -65,6 +66,7 @@ export class GtmProvider implements AdProvider {
       path = `${container}/versions/${numeric(p.version_id)}`;
       const version = await this.client.request(path);
       assertFingerprint(version, p.expected_fingerprint);
+      name = version.name ?? p.version_id;
       let liveId = '0';
       try { liveId = String((await this.client.request(`${container}/versions:live`)).containerVersionId); }
       catch (error) { if (!(error instanceof AdportError && error.details && (error.details as { status?: number }).status === 404)) throw error; }
@@ -82,11 +84,12 @@ export class GtmProvider implements AdProvider {
       } else {
         const entity = op.tool.split('_').at(-1)!;
         path += `/${entity === 'variable' ? 'variables' : `${entity}s`}`;
-        body = p[entity];
+        body = p[entity]; name = (body as GtmResource | undefined)?.name;
         if (op.tool.startsWith('gtm_update_')) {
           path += `/${numeric(p[`${entity}_id`])}`; method = 'PUT';
           const current = await this.client.request(path);
           assertFingerprint(current, p.expected_fingerprint);
+          name = current.name;
           query.fingerprint = String(p.expected_fingerprint);
           // Preserve fields outside the supported editable schema, including sequencing and consent.
           body = { ...current, ...(body as GtmResource) };
@@ -95,7 +98,7 @@ export class GtmProvider implements AdProvider {
       }
     }
     if (body) changes.push(`After: ${JSON.stringify(body)}`);
-    const preview: WritePreview = { summary: `${op.tool.replaceAll('_', ' ')} in GTM account ${account}`, changes,
+    const preview: WritePreview = { summary: operationSummary('Google Tag Manager', op, name), changes,
       coercions: [], budgetDeltas: [], serverValidated: false };
     return { path, method, body, query, preview };
   }

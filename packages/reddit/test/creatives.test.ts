@@ -79,7 +79,7 @@ describe('Reddit named children and policy gates', () => {
   it.each(['budget', 'bidding'])('reads current micros for child %s and patches native values only', async kind => {
     const { provider, calls } = fixture(call => call.init.method === 'PATCH' ? { data: { ...group, ...body(call).data } } : undefined);
     const operation = op(`reddit_set_ad_group_${kind}`, kind === 'budget' ? { ad_group_id: G, budget_micros: 11_000_000 } : { ad_group_id: G, bid_micros: 110_000 });
-    expect((await provider.previewWrite(operation, guard)).budgetDeltas[0]).toMatchObject({ fromMicros: kind === 'budget' ? 10_000_000 : 100_000, toMicros: kind === 'budget' ? 11_000_000 : 110_000 }); await provider.applyWrite(operation, guard); expect(body(writes(calls)[0]!).data).toEqual(kind === 'budget' ? { goal_value: 11_000_000 } : { bid_value: 110_000 });
+    expect((await provider.previewWrite(operation, guard)).budgetDeltas[0]).toMatchObject({ target: `ad_groups/${G} ${kind === 'budget' ? 'daily budget' : 'bid_value'}`, fromMicros: kind === 'budget' ? 10_000_000 : 100_000, toMicros: kind === 'budget' ? 11_000_000 : 110_000 }); await provider.applyWrite(operation, guard); expect(body(writes(calls)[0]!).data).toEqual(kind === 'budget' ? { goal_value: 11_000_000 } : { bid_value: 110_000 });
   });
   it('refuses foreign parent accounts, foreign audiences and unsupported current targeting before writes', async () => {
     const foreign = fixture(call => call.url.pathname === `/api/v3/campaigns/${C}` ? { data: { ...campaign, ad_account_id: 'other' } } : undefined);
@@ -182,5 +182,19 @@ describe('Reddit media pulled from approved immutable sources', () => {
     const applied = await provider.applyWrite(op('reddit_create_text_asset', { profile_id: P, type: 'HEADLINE', text: 'New headline' }, 'create'), guard); expect(body(writes(calls)[0]!)).toEqual({ data: [{ type: 'HEADLINE', text: 'New headline' }] });
     const detail = applied.details as { resource_receipt: string }; expect(client.verifyResourceReceipt(detail.resource_receipt, 'asset_upload', A, 'upload-1')).toBeTruthy();
     const status = await provider.creatives.uploadStatus({ account_id: A, upload_id: 'upload-1', resource_receipt: detail.resource_receipt }); expect(status.warning).toContain('not proof'); expect(writes(calls)).toHaveLength(1);
+  });
+});
+
+// PATCH campaigns/{id} and ad_groups/{id} change only the supplied fields; v3 OpenAPI read 2026-12-23.
+describe('Reddit names', () => {
+  it.each([
+    ['reddit_rename_campaign', { campaign_id: C, name: 'New name' }, `/api/v3/campaigns/${C}`, campaign, `~ campaign ${C} name: Campaign → New name`],
+    ['reddit_update_ad_group', { ad_group_id: G, name: 'New name' }, `/api/v3/ad_groups/${G}`, group, `~ ad group ${G} name: Group → New name`],
+  ])('%s shows the current name and sends only the new one', async (tool, payload, target, current, change) => {
+    const { provider, calls } = fixture(call => call.init.method === 'PATCH' ? { data: { ...current, ...body(call).data } } : undefined);
+    expect(await provider.previewWrite(op(tool, payload), guard)).toMatchObject({ changes: [change], budgetDeltas: [] });
+    expect(writes(calls)).toHaveLength(0);
+    expect(await provider.applyWrite(op(tool, payload), guard)).toMatchObject({ applied: true });
+    expect(writes(calls).map(call => [call.url.pathname, body(call)])).toEqual([[target, { data: { name: 'New name' } }]]);
   });
 });

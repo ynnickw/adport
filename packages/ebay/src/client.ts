@@ -1,5 +1,5 @@
 import { gunzipSync } from 'node:zlib';
-import { AdportError } from '@adport/core';
+import { AdportError, isRefusedStatus, statusCode, trackWriteRequest } from '@adport/core';
 import { z } from 'zod';
 
 // OAuth contract verified 2026-12 against
@@ -154,6 +154,7 @@ const apiErrorSchema = z.looseObject({
   errorId: z.number().int().optional(),
   message: z.string().optional(),
   longMessage: z.string().optional(),
+  category: z.string().optional(),
 });
 const apiErrorsSchema = z.looseObject({ errors: z.array(apiErrorSchema).optional() });
 
@@ -167,6 +168,11 @@ const ADVICE: Record<number, string> = {
   36168: 'eBay limits daily budget changes; retry tomorrow.',
   36170: 'eBay allows 15 daily budget changes per campaign per day; retry tomorrow.',
   36408: 'The seller must accept eBay\'s new Promoted Listings pricing policy in Seller Hub before this campaign can be updated.',
+};
+
+const REFUSALS: Record<number, string> = {
+  35077: 'SELLER_NOT_ELIGIBLE', 35078: 'SELLER_NOT_ELIGIBLE', 35089: 'PRIORITY_CAMPAIGNS_ARE_INVITE_ONLY', 35061: 'CAMPAIGN_IS_STILL_SYNCING', 35063: 'CAMPAIGN_IS_ENDING',
+  36168: 'DAILY_BUDGET_CHANGE_LIMIT_REACHED', 36170: 'DAILY_BUDGET_CHANGE_LIMIT_REACHED', 36408: 'NEW_PRICING_POLICY_NOT_ACCEPTED',
 };
 
 export class EbayClient {
@@ -191,6 +197,10 @@ export class EbayClient {
     return this.send(api, 'POST', path, { body }, schema);
   }
 
+  async delete<T>(api: EbayApi, path: string, schema: z.ZodType<T>): Promise<EbayResponse<T>> {
+    return this.send(api, 'DELETE', path, {}, schema);
+  }
+
   /** Report files are gzip-compressed TSV (`.tsv.gz`); decompress when the transport has not already done so. */
   async download(path: string): Promise<string> {
     const response = await this.raw('marketing', 'GET', path, {}, 'text/tab-separated-values, application/octet-stream');
@@ -211,7 +221,7 @@ export class EbayClient {
     return secrets.reduce((text, secret) => text.replaceAll(secret, '[redacted]'), value).slice(0, 1000);
   }
 
-  private async send<T>(api: EbayApi, method: 'GET' | 'POST', path: string, request: EbayRequest, schema: z.ZodType<T>): Promise<EbayResponse<T>> {
+  private async send<T>(api: EbayApi, method: 'GET' | 'POST' | 'DELETE', path: string, request: EbayRequest, schema: z.ZodType<T>): Promise<EbayResponse<T>> {
     const response = await this.raw(api, method, path, request, 'application/json');
     const text = await response.text();
     let raw: unknown;
@@ -226,9 +236,11 @@ export class EbayClient {
     return { status: response.status, data: parsed.data, ...(location ? { location } : {}) };
   }
 
-  private async raw(api: EbayApi, method: 'GET' | 'POST', path: string, request: EbayRequest, accept: string, retry = true): Promise<Response> {
+  private async raw(api: EbayApi, method: 'GET' | 'POST' | 'DELETE', path: string, request: EbayRequest, accept: string, retry = true): Promise<Response> {
     const url = this.url(api, path, request.params);
     const token = await this.accessToken();
+    // Reports are requested with POST and change nothing.
+    const refuse = method === 'GET' || path === 'ad_report_task' ? undefined : trackWriteRequest();
     let response: Response;
     try {
       response = await this.fetchImpl(url.href, {
@@ -243,11 +255,12 @@ export class EbayClient {
         redirect: 'error', signal: AbortSignal.timeout(60_000),
       });
     } catch {
-      throw new AdportError('PROVIDER_ERROR', `ebay: request failed before a response was received. Check connectivity${method === 'POST' ? ' and reconcile the change in Seller Hub before retrying' : ''}.`);
+      throw new AdportError('PROVIDER_ERROR', `ebay: request failed before a response was received. Check connectivity${method !== 'GET' ? ' and reconcile the change in Seller Hub before retrying' : ''}.`);
     }
     // eBay rejects an expired User access token with 401 before acting, so one refresh and retry is safe.
     if (response.status === 401 && retry) {
       if (this.token?.value === token) this.token = undefined;
+      refuse?.([statusCode(401)]);
       return this.raw(api, method, path, request, accept, false);
     }
     if (response.ok) return response;
@@ -255,6 +268,10 @@ export class EbayClient {
     const errors = body.success ? body.data.errors ?? [] : [];
     const first = errors.find(error => error.errorId !== undefined) ?? errors[0];
     const message = first?.longMessage || first?.message;
+    // eBay answers 409 when a business rule rejects a change. The category APPLICATION marks its own faults.
+    if (errors.length && errors.every(error => error.category?.toUpperCase() !== 'APPLICATION') && (isRefusedStatus(response.status) || response.status === 409)) {
+      refuse?.(errors.map(error => error.errorId === undefined ? statusCode(response.status) : REFUSALS[error.errorId] ?? ([400, 409].includes(response.status) ? `ERROR_${error.errorId}` : statusCode(response.status))));
+    }
     const advice = (first?.errorId !== undefined ? ADVICE[first.errorId] : undefined)
       ?? (response.status === 401 ? 'Reconnect eBay; the grant was revoked or lacks the required scopes.'
         : response.status === 403 ? 'The grant lacks permission for this operation; reconnect with the sell.marketing and sell.account.readonly scopes.'

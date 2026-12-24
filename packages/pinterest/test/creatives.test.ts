@@ -94,7 +94,7 @@ describe('Pinterest account-owned child workflows', () => {
   it('retains native DAILY budget type and policy-checks current/proposed micros', async () => {
     const { provider, calls } = fixture(call => call.init.method === 'PATCH' ? successful(call, group) : undefined);
     const operation = op('pinterest_set_ad_group_budget', { ad_group_id: G, budget_micros: 110_000_000 });
-    expect((await provider.previewWrite(operation, guard)).budgetDeltas).toEqual([{ target: `ad group ${G} budget_in_micro_currency`, fromMicros: 100_000_000, toMicros: 110_000_000 }]);
+    expect((await provider.previewWrite(operation, guard)).budgetDeltas).toEqual([{ target: `ad group ${G} daily budget`, fromMicros: 100_000_000, toMicros: 110_000_000 }]);
     await provider.applyWrite(operation, guard); expect(body(writes(calls)[0]!)).toEqual([{ id: G, budget_in_micro_currency: 110_000_000 }]);
   });
   it('returns created IDs when a batch item reports exceptions and refuses silent money/status mismatches', async () => {
@@ -141,5 +141,23 @@ describe('Pinterest account-owned child workflows', () => {
     await expect(runtime.registry.call('pinterest_set_ad_group_budget', { ...args, budget_micros: 111_000_000, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toThrow('differs');
     await runtime.registry.call('pinterest_set_ad_group_budget', { ...args, pending_operation_id: preview.pending_operation_id }, runtime.ctx); expect(writes(calls)).toHaveLength(1);
     await expect(runtime.registry.call('pinterest_set_ad_group_budget', { ...args, budget_micros: 150_000_000 }, runtime.ctx)).rejects.toThrow('cap');
+  });
+});
+
+// PATCH campaigns and ad_groups change only the supplied fields; OpenAPI 5 read 2026-12-23.
+describe('Pinterest names', () => {
+  it.each([
+    ['pinterest_rename_campaign', { campaign_id: C, name: 'New' }, C, campaign, `~ campaign ${C} name: QA campaign → New`],
+    ['pinterest_update_ad_group', { ad_group_id: G, name: 'New' }, G, group, `~ ad group ${G} name: QA group → New`],
+  ])('%s shows the current name and sends only the new one', async (tool, payload, id, current, change) => {
+    const { provider, calls } = fixture(call => call.init.method === 'PATCH' ? successful(call, current) : undefined);
+    expect(await provider.previewWrite(op(tool, payload), guard)).toMatchObject({ changes: [change], budgetDeltas: [] });
+    expect(writes(calls)).toHaveLength(0);
+    expect(await provider.applyWrite(op(tool, payload), guard)).toMatchObject({ applied: true, resourceIds: [id] });
+    expect(body(writes(calls)[0]!)).toEqual([{ id, name: 'New' }]);
+  });
+  it('refuses a receipt that still has the old name', async () => {
+    const { provider } = fixture(call => call.init.method === 'PATCH' ? { items: [{ data: campaign, exceptions: [] }] } : undefined);
+    await expect(provider.applyWrite(op('pinterest_rename_campaign', { campaign_id: C, name: 'New' }), guard)).rejects.toThrow();
   });
 });

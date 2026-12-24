@@ -29,7 +29,7 @@ function OrganizationMembership({ id, name, canLeave }: { id: string; name: stri
     </div>
     {canLeave ? <WorkspaceForm action={leaveOrganizationAction} label="Leave organization" danger pendingLabel="Leaving…" confirmation={{
       title: `Leave ${name}?`,
-      description: 'You’ll lose access to every project in this organization. Personal assistant connections that include it will be disconnected. The organization and its data will stay intact.',
+      description: 'You’ll lose access to every project in this organization. Personal assistant connections that include it will be disconnected, and API keys you created will stop working. The organization and its data will stay intact.',
       confirmLabel: 'Leave organization',
     }}>
       <input type="hidden" name="organizationId" value={id} />
@@ -97,8 +97,12 @@ async function OrganizationPage() {
         const allProjects = member.role === 'owner' || member.role === 'admin';
         const isSelf = member.userId === tenant.userId;
         const access = allProjects ? 'All current and future projects' : projects
-          .filter(project => member.projectIds.includes(project.id))
-          .map(project => project.name + (project.archivedAt ? ' (archived)' : ''))
+          .filter(project => member.projectRoles[project.id])
+          .map(project => {
+            const role = member.projectRoles[project.id];
+            const notes = [...(role !== member.role ? [role] : []), ...(project.archivedAt ? ['archived'] : [])];
+            return project.name + (notes.length ? ` (${notes.join(', ')})` : '');
+          })
           .join(', ') || 'No assigned projects';
         return {
           id: member.userId, name: member.displayName, email: member.email, avatarUrl: member.avatarUrl, isSelf,
@@ -109,12 +113,12 @@ async function OrganizationPage() {
               <WorkspaceForm action={saveMemberAction} label="Save access">
                 <input type="hidden" name="organizationId" value={tenant.organizationGroupId} />
                 <input type="hidden" name="userId" value={member.userId} />
-                <MemberAccessFields roles={roles} projects={activeProjects} initialRole={member.role} initialProjectIds={member.projectIds} editing
+                <MemberAccessFields roles={roles} projects={activeProjects} initialRole={member.role} initialProjectIds={Object.keys(member.projectRoles)} projectRoles={member.projectRoles} editing
                   seatAvailable={seatAvailable || member.role !== 'viewer'} requiredSeats={usage.editingMembers + 1} />
               </WorkspaceForm>
               {!isSelf ? <WorkspaceForm action={removeMemberAction} label="Remove from organization" danger confirmation={{
                 title: 'Remove ' + member.displayName + '?',
-                description: 'They will lose access to every project in this organization. Their connected agents will also lose access.',
+                description: 'They will lose access to every project in this organization. Their connected agents will also lose access, and API keys they created will stop working.',
                 confirmLabel: 'Remove member',
               }}>
                 <input type="hidden" name="organizationId" value={tenant.organizationGroupId} />

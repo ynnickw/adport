@@ -19,8 +19,8 @@ export async function PATCH(request: Request) {
   try {
     const input = inputSchema.parse(await request.json());
     const principal = await sessionPrincipal(input.organization_id);
-    if (!['owner', 'admin'].includes(principal.role ?? '')) throw new HttpError('Owner or admin access is required.', 403);
     if (input.connection.type === 'key') {
+      if (!['owner', 'admin'].includes(principal.role ?? '')) throw new HttpError('Owner or admin access is required.', 403);
       const keys = await db()`select id from public.api_keys where id = ${input.connection.id}
         and organization_id = ${principal.organizationId} and revoked_at is null`;
       if (!keys.length) throw new HttpError('This API key is not available in this project.', 404);

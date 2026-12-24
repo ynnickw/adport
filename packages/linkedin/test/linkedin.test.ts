@@ -41,10 +41,10 @@ async function temp() { const dir = await mkdtemp(path.join(tmpdir(), 'adport-li
 afterEach(async () => { vi.unstubAllEnvs(); vi.useRealTimers(); for (const dir of dirs.splice(0)) await rm(dir, { recursive: true }); });
 
 describe('LinkedIn OAuth and Rest.li wire contracts', () => {
-  it('uses the Ads-only scopes, state and a user-owned HTTPS callback', () => {
+  it('asks for ads and Page post scopes, with state and a user-owned HTTPS callback', () => {
     const url = new URL(buildLinkedInAuthUrl('client', 'https://example.test/linkedin', 'csrf'));
     expect(url.origin + url.pathname).toBe('https://www.linkedin.com/oauth/v2/authorization');
-    expect(Object.fromEntries(url.searchParams)).toEqual({ response_type: 'code', client_id: 'client', redirect_uri: 'https://example.test/linkedin', state: 'csrf', scope: 'rw_ads r_ads_reporting' });
+    expect(Object.fromEntries(url.searchParams)).toEqual({ response_type: 'code', client_id: 'client', redirect_uri: 'https://example.test/linkedin', state: 'csrf', scope: 'rw_ads r_ads_reporting r_organization_social w_organization_social' });
     expect(() => buildLinkedInAuthUrl('client', 'http://localhost:53687/callback', 'csrf')).toThrow('HTTPS');
   });
   it('exchanges a code using form body credentials and accepts a non-refreshable access token', async () => {
@@ -194,6 +194,20 @@ describe('LinkedIn safety, money and credentials', () => {
     expect(post.url.pathname).toBe(`/rest/adAccounts/${ACCOUNT}/adCampaigns`);
     expect(JSON.parse(String(post.init.body))).toMatchObject({ account: campaign.account, campaignGroup: campaign.campaignGroup, dailyBudget: { amount: '20.000001', currencyCode: 'EUR' }, unitCost: { amount: '1.000001', currencyCode: 'EUR' }, status: 'PAUSED', politicalIntent: 'NOT_POLITICAL', offsiteDeliveryEnabled: false });
     expect(JSON.parse(String(post.init.body))).not.toHaveProperty('non_political_consent');
+  });
+  // The API answered 422 to WEBSITE_VISITS on 2026-12-24 and took BRAND_AWARENESS in the same request.
+  it.each([['WEBSITE_VISITS', 'WEBSITE_VISIT'], ['WEBSITE_CONVERSIONS', 'WEBSITE_CONVERSION'], ['VIDEO_VIEWS', 'VIDEO_VIEW'], ['JOB_APPLICANTS', 'JOB_APPLICANT'], ['BRAND_AWARENESS', 'BRAND_AWARENESS'], ['ENGAGEMENT', 'ENGAGEMENT']])('sends the objective %s as %s', async (objective_type, native) => {
+    const { provider, calls } = fixture(({ url, init }) => init.method === 'POST' ? new Response(null, { status: 201, headers: { 'x-restli-id': CAMPAIGN } }) : url.pathname.includes('/adCampaignGroups/') ? group : account);
+    await provider.applyWrite({ ...createOp, payload: { ...createOp.payload, objective_type } }, guard);
+    expect(JSON.parse(String(calls.at(-1)!.init.body)).objectiveType).toBe(native);
+  });
+  // The API refused PAUSED in a draft account on 2026-12-24 (CONDITIONAL_INVALID_VALUE for /Campaign/status).
+  it.each([['PAUSED', true], ['ACTIVE', true], ['ACTIVE', false]])('creates a draft in a draft account when %s is asked for and paused_creation is %s', async (status, forcePausedCreation) => {
+    const { provider, calls } = fixture(({ url, init }) => init.method === 'POST' ? new Response(null, { status: 201, headers: { 'x-restli-id': CAMPAIGN } }) : url.pathname.includes('/adCampaignGroups/') ? group : { ...account, status: 'DRAFT' });
+    const op = { ...createOp, payload: { ...createOp.payload, status } };
+    expect((await provider.previewWrite(op, { forcePausedCreation })).coercions).toEqual([expect.stringContaining('created as a draft')]);
+    await provider.applyWrite(op, { forcePausedCreation });
+    expect(JSON.parse(String(calls.at(-1)!.init.body)).status).toBe('DRAFT');
   });
   it('does not fabricate advertiser consent', async () => {
     const { provider, calls } = fixture(() => ({}));

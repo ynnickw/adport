@@ -289,10 +289,14 @@ describe('Pinterest guarded campaign writes and credentials', () => {
   it('enforces the shared preview/exact-apply policy gate', async () => {
     const dir = await temp();
     const { provider, calls } = fixture(({ init }) => ({ items: [{ data: { ...campaign, ...JSON.parse(String(init.body))[0] } }] }));
+    const accounts = vi.spyOn(provider, 'listAccounts').mockResolvedValue([{ provider: 'pinterest', id: ACCOUNT, name: 'Shop', currency: 'EUR' }]);
     const engine = new PolicyEngine(DEFAULT_POLICY, new PendingStore(path.join(dir, 'pending')), new AuditLog(path.join(dir, 'audit')));
     const runtime = await createContext({ engine, providerModules: [{ provider, tools: pinterestTools(provider) }] });
     const input = { account_id: ACCOUNT, ...createOp.payload };
-    const preview = await runtime.registry.call(createOp.tool, input, runtime.ctx) as { pending_operation_id: string };
+    const preview = await runtime.registry.call(createOp.tool, input, runtime.ctx) as { pending_operation_id: string; preview: { budgetDeltas: unknown[] } };
+    // The new budget has no currency of its own, so the preview names the one of the account.
+    expect(preview.preview.budgetDeltas).toEqual([expect.objectContaining({ currency: 'EUR' })]);
+    expect(accounts).toHaveBeenCalledOnce();
     expect(calls).toHaveLength(0);
     await expect(runtime.registry.call(createOp.tool, { ...input, budget_micros: 99_000_000, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toThrow();
     expect(calls).toHaveLength(0);
@@ -315,5 +319,30 @@ describe('Pinterest guarded campaign writes and credentials', () => {
     expect(await resolvePinterestCredentials(store)).toBeUndefined();
     vi.stubEnv('PINTEREST_CLIENT_ID', 'environment');
     expect(await resolvePinterestCredentials(store)).toMatchObject({ clientId: 'environment', clientSecret: 'secret', refreshToken: 'refresh' });
+  });
+});
+
+// Applied to a paused live campaign 2026-12-23. Pinterest ignores end_time null and rejects 0,
+// so an end date can only be moved.
+describe('Pinterest campaign dates', () => {
+  const op = (payload: Record<string, unknown>): WriteOperation => ({ provider: 'pinterest', accountId: ACCOUNT, tool: 'pinterest_set_campaign_schedule', kind: 'update', payload: { campaign_id: CAMPAIGN, ...payload } });
+  const dated = { ...campaign, start_time: 1577836800, end_time: 1580428800 };
+  const setup = (reply: Record<string, unknown> = {}) => fixture(({ url, init }) => init.method === 'PATCH' ? { items: [{ data: { ...dated, ...reply }, exceptions: [] }] }
+    : url.pathname.endsWith('/ad_groups') ? { items: [{ id: '2680000000001', ad_account_id: ACCOUNT, name: 'Early group', end_time: 1580428800 }], bookmark: null } : dated);
+  it('patches Unix seconds, warns about restarted spend and names ad groups that end first', async () => {
+    const { provider, calls } = setup({ end_time: 4073673600 });
+    const preview = await provider.previewWrite(op({ end_time: 4073673600 }), guard);
+    expect(preview.changes).toEqual([
+      `~ campaign ${CAMPAIGN} end_time 2020-01-31T00:00:00.000Z → 2099-02-02T00:00:00.000Z`,
+      expect.stringMatching(/^! The campaign has ended/),
+      expect.stringContaining('"Early group" (2680000000001, ends 2020-01-31T00:00:00.000Z)'),
+    ]);
+    expect(calls.find(call => call.url.pathname.endsWith('/ad_groups'))!.url.searchParams.get('campaign_ids')).toBe(CAMPAIGN);
+    await provider.applyWrite(op({ end_time: 4073673600 }), guard);
+    expect(JSON.parse(String(calls.at(-1)!.init.body))).toEqual([{ id: CAMPAIGN, end_time: 4073673600 }]);
+  });
+  it('reports a date that Pinterest did not change and refuses to remove one', async () => {
+    await expect(setup().provider.applyWrite(op({ end_time: 4073673600 }), guard)).rejects.toThrow('write response mismatch');
+    await expect(setup().provider.previewWrite(op({ end_time: null }), guard)).rejects.toThrow();
   });
 });

@@ -1,4 +1,4 @@
-import { AdportError } from '@adport/core';
+import { AdportError, trackWriteRequest } from '@adport/core';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 export interface TikTokCredentials {
@@ -21,6 +21,37 @@ const CODE_HINTS: Record<number, string> = {
   40100: 'Rate limited (app level). Back off and retry.',
   40133: 'Rate limited (advertiser level). Back off and retry.',
 };
+
+/** What the refused endpoint is for, and which app permission covers it. Permission names as in TikTok's developer portal. */
+const ACCESS_HINTS: Array<[endpoints: string[], hint: string]> = [
+  [['pixel/list', 'pixel/event/stats'], 'Pixel access was denied. Check the developer app’s Pixel/measurement permission'],
+  [['identity/get', 'identity/info'], 'Access to TikTok profiles (identities) was denied. Ads need one. Check the developer app’s permission to read identities'],
+  [['file/video/suggestcover'], 'Access to suggested video covers was denied. To go on without them, pass your own cover in image_ids. Check the developer app’s permission “Generate thumbnails for videos”'],
+  [['file/music/get'], 'Access to the music library was denied. Carousel ads need a music_id from it. Check the developer app’s permission “Read music library”'],
+  [['creative/cta/recommend', 'creative/portfolio/create'], 'Access to calls to action that TikTok picks was denied. Upgraded Smart+ needs them for lead ads, ads from a TikTok profile and ads without call_to_action. Check the developer app’s permission “CTA recommendation”'],
+  [['event/track', 'offline/get', 'offline/create', 'crm/list', 'crm/create'], 'Access to conversion events was denied. TikTok has to approve the measurement permissions for the developer app, such as “Report Conversion Event”. Check that approval, your TikTok user’s access to this account’s events'],
+];
+
+/** Code 40001 on a feature TikTok approves separately. The sign-in itself is fine. */
+function accessHint(path = '') {
+  const endpoint = path.replace(/^\/|\/$/g, '');
+  const denied = ACCESS_HINTS.find(([endpoints]) => endpoints.includes(endpoint))?.[1] ?? 'Access was denied. Check the developer app’s permission for this feature';
+  return `${denied} and this advertiser’s grant. After the app gains approval, reconnect TikTok in Adport Cloud under Ad platforms. Choose Reconnect on the TikTok Ads row or in its Manage menu, then select the same advertiser. For local Adport, run \`adport connect tiktok\`. Reconnecting alone cannot add an unapproved app permission.`;
+}
+
+/**
+ * Codes from 40000 to 41999 reject a request, https://business-api.tiktok.com/portal/docs?id=1737172488964097.
+ * Undefined for codes that leave the result open: a repeated request (40050), task states (40200, 40201), a write
+ * conflict (40202) and internal validation (40700). 20001 is a partial success, and 5xxxx and 60001 are TikTok's own faults.
+ */
+function refusalCode(code: unknown): string | undefined {
+  if (typeof code !== 'number' || code < 40000 || code > 41999 || [40050, 40200, 40201, 40202, 40700].includes(code)) return undefined;
+  if ([40016, 40100, 40132, 40133].includes(code)) return 'TOO_MANY_REQUESTS';
+  if ([40102, 40104, 40105, 40106].includes(code)) return 'ACCESS_TOKEN_EXPIRED_OR_INVALID';
+  if ([40001, 40118, 40119, 40125].includes(code)) return 'MISSING_PERMISSION';
+  if ([40000, 40002].includes(code)) return 'INVALID_REQUEST';
+  return code === 40007 ? 'NOT_FOUND' : `ERROR_${code}`;
+}
 
 /**
  * TikTok Business API client. Peculiarities handled here:
@@ -48,8 +79,9 @@ export class TikTokClient {
     return this.send<T>(`${path}${query}`, { method: 'GET', ...options });
   }
 
-  async post<T>(path: string, body: Record<string, unknown>): Promise<T> {
-    return this.send<T>(path, { method: 'POST', body: JSON.stringify(body) });
+  /** `unchanged` tells from an accepted answer that nothing the user would notice was written. */
+  async post<T>(path: string, body: Record<string, unknown>, unchanged?: (data: T) => boolean): Promise<T> {
+    return this.send<T>(path, { method: 'POST', body: JSON.stringify(body) }, unchanged);
   }
 
   async postMultipart<T>(path: string, form: FormData): Promise<T> {
@@ -70,10 +102,11 @@ export class TikTokClient {
   }
   private audienceReceiptMac(payload: string): Buffer { return createHmac('sha256', this.credentials.accessToken).update('adport.tiktok.audience-file.v1.' + this.baseUrl + '.' + payload).digest(); }
 
-  private async send<T>(pathWithQuery: string, init: { method: string; body?: string | FormData; jsonContentType?: boolean }): Promise<T> {
+  private async send<T>(pathWithQuery: string, init: { method: string; body?: string | FormData; jsonContentType?: boolean }, unchanged?: (data: T) => boolean): Promise<T> {
     // Trailing slash is mandatory before the query string.
     const [path, query] = pathWithQuery.split('?');
     const url = `${this.baseUrl}/${path!.replace(/^\/|\/$/g, '')}/${query ? `?${query}` : ''}`;
+    const refuse = init.method === 'GET' ? undefined : trackWriteRequest();
     const response = await this.fetchImpl(url, {
       method: init.method,
       headers: {
@@ -90,10 +123,9 @@ export class TikTokClient {
     }
     const envelope = JSON.parse(raw) as { code: number; message: string; request_id?: string; data?: T };
     if (envelope.code !== 0) {
-      const pixelPermission = ['pixel/list', 'pixel/event/stats'].includes(path?.replace(/^\/|\/$/g, '') ?? '') && envelope.code === 40001;
-      const hint = pixelPermission
-        ? 'Pixel access was denied. Check the developer app’s Pixel/measurement permission and this advertiser’s grant. After the app gains approval, reconnect TikTok in Adport Cloud under Ad platforms. Choose Reconnect on the TikTok Ads row or in its Manage menu, then select the same advertiser. For local Adport, run `adport connect tiktok`. Reconnecting alone cannot add an unapproved app permission.'
-        : CODE_HINTS[envelope.code];
+      const refusal = refusalCode(envelope.code);
+      if (refusal) refuse?.([refusal]);
+      const hint = envelope.code === 40001 ? accessHint(path) : CODE_HINTS[envelope.code];
       throw new AdportError(
         'PROVIDER_ERROR',
         `TikTok API error ${envelope.code}: ${envelope.message}${hint ? `\n  ${hint}` : ''}` +
@@ -101,6 +133,8 @@ export class TikTokClient {
         envelope,
       );
     }
-    return (envelope.data ?? {}) as T;
+    const data = (envelope.data ?? {}) as T;
+    if (unchanged?.(data)) refuse?.([]);
+    return data;
   }
 }

@@ -35,7 +35,7 @@ The general tools `tiktok_api_create`, `tiktok_api_update` and `tiktok_api_delet
 | `tiktok_create_pixel` | Creates a Pixel with a name, category and partner |
 | `tiktok_update_pixel` | Changes the name or the email and phone matching |
 
-Creating or changing a Pixel does not install code on your website, send events or change ad delivery. TikTok's API has no way to delete a Pixel.
+Creating or changing a Pixel does not install code on your website, send events or change ad delivery. TikTok's API has no way to delete a Pixel. To send sales or leads to TikTok, see [Conversions from your server](tiktok-events.md).
 
 ### Change a Pixel
 
@@ -57,6 +57,24 @@ Campaigns can work while Pixels fail with error `40001`. The sign-in is valid, b
 
 > [!IMPORTANT]
 > Connecting again cannot add a permission that TikTok has not approved for the app.
+
+### Profile permission recovery
+
+Every ad is posted from a TikTok profile, which TikTok calls an identity. Campaigns, ad groups and uploads can work while `tiktok_identities` fails with error `40001`. TikTok then has not allowed the app to read your profiles, and you cannot look up the profile ID that `tiktok_create_ads` needs.
+
+Follow the steps for [Pixel permission recovery](#pixel-permission-recovery), but ask TikTok to approve the app for reading identities. The error shows TikTok's own reason.
+
+### Creative permission recovery
+
+TikTok approves some features for ads separately. Without them, a request fails with error `40001`:
+
+| What fails | Permission the app needs | Until then |
+| --- | --- | --- |
+| Automatic cover for a video ad | Generate thumbnails for videos | Pass your own cover in `image_ids` |
+| `tiktok_music` | Read music library | No carousel ads without a known `music_id` |
+| Upgraded Smart+ lead ads, ads from a TikTok profile and ads without `call_to_action` | CTA recommendation | Name a `call_to_action`. Lead ads and ads from a profile have to wait |
+
+After TikTok approves the permission, connect again as described in [Pixel permission recovery](#pixel-permission-recovery).
 
 ## Technical details
 

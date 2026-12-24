@@ -21,6 +21,8 @@ import { HttpError } from '@/lib/http';
 import { catalogConnectionKey } from '../assistants/tool-catalog';
 import { mcpProjectLogoUrls } from './project-logos';
 import { resolveMembership } from '../repository';
+import { lockProjectOrganization } from '../organizations/member-capacity';
+import { requireOrganizationAdmin } from '../organizations/workspaces';
 
 const ACCESS_TOKEN_SECONDS = 60 * 60;
 const REFRESH_TOKEN_SECONDS = 30 * 24 * 60 * 60;
@@ -65,6 +67,7 @@ export interface McpOAuthGrantSummary {
   organizationGroupIds?: string[] | null;
   clientId: string;
   userId: string;
+  userName?: string | null;
   clientName: string;
   clientUri: string | null;
   scopes: McpOAuthScope[];
@@ -95,6 +98,7 @@ export async function listMcpOAuthGrants(organizationId: string, viewerUserId?: 
       ) end as grant_selection,
       case when refresh.user_id = ${viewerUserId ?? null} then grant_row.organization_group_ids end as organization_group_ids,
       refresh.user_id,
+      (select profile.display_name from public.profiles profile where profile.user_id = refresh.user_id) as user_name,
       client.client_name,
       client.client_uri,
       refresh.scopes,
@@ -459,6 +463,47 @@ export async function authenticateMcpOAuthAccessToken(token: string): Promise<Te
     clientId: found.clientId,
     scopes: found.scopes,
   };
+}
+
+/**
+ * End one assistant connection from the dashboard. Everyone can end their own. A teammate's
+ * connection can only be ended by someone who manages everything it reaches, so connections
+ * that span several organizations stay with the person who authorized them.
+ */
+export async function disconnectMcpOAuthGrant(principal: TenantPrincipal, connection: {
+  clientId: string; userId: string; resource: string; organizationGroupId: string | null; organizationGrantId: string | null;
+}): Promise<void> {
+  const { organizationGroupId, organizationGrantId } = connection;
+  await db().begin(async sql => {
+    const own = connection.userId === principal.userId;
+    // Token exchanges share these rows, so no new tokens can appear while the connection ends.
+    if (organizationGrantId) {
+      if (!own) throw new HttpError('This connection covers several organizations. Only the person who authorized it can disconnect it.', 403);
+      await sql`select company.id from private.mcp_oauth_organization_grants grant_row
+        join public.organization_groups company on company.id = any(grant_row.organization_group_ids)
+        where grant_row.id = ${organizationGrantId} order by company.id for no key update of company`;
+    } else {
+      const organizationId = await lockProjectOrganization(principal.organizationId, sql);
+      if (organizationGroupId && organizationGroupId !== organizationId) throw new HttpError('This assistant connection is no longer active.', 404);
+      await sql`select id from public.organizations where id = ${principal.organizationId} for no key update`;
+      if (!own && organizationGroupId) await requireOrganizationAdmin(principal.userId!, organizationGroupId, sql);
+      else if (!own && !['owner', 'admin'].includes((await resolveMembership(principal.userId!, principal.organizationId, sql)).role ?? '')) {
+        throw new HttpError('Owner or admin access is required.', 403);
+      }
+    }
+    const scope = sql`client_id = ${connection.clientId} and user_id = ${connection.userId} and resource = ${connection.resource}
+      and organization_group_id is not distinct from ${organizationGroupId}::uuid
+      and organization_grant_id is not distinct from ${organizationGrantId}::uuid
+      ${organizationGroupId || organizationGrantId ? sql`` : sql`and organization_id = ${principal.organizationId}`}`;
+    const refresh = await sql`update private.mcp_oauth_refresh_tokens set revoked_at = now() where ${scope} and revoked_at is null`;
+    const access = await sql`update private.mcp_oauth_access_tokens set revoked_at = now() where ${scope} and revoked_at is null`;
+    await sql`update private.mcp_oauth_authorization_codes set consumed_at = now() where ${scope} and consumed_at is null`;
+    if (!refresh.count && !access.count) throw new HttpError('This assistant connection is no longer active.', 404);
+    const [client] = await sql<Array<{ clientName: string }>>`select client_name from private.mcp_oauth_clients where client_id = ${connection.clientId}`;
+    await sql`insert into public.audit_events (organization_id, actor_user_id, event, provider, tool, account_id, summary)
+      values (${principal.organizationId}, ${principal.userId!}, 'settings_updated', 'cloud', 'assistant_disconnect', ${connection.userId},
+        ${`Disconnected ${client?.clientName ?? 'an assistant'} from ${organizationGrantId ? 'several organizations' : organizationGroupId ? 'all accessible projects' : 'this project'}`})`;
+  });
 }
 
 export async function revokeMcpOAuthToken(clientId: string, token: string): Promise<void> {

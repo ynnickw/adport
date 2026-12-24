@@ -28,7 +28,7 @@ it('applies dates to the report and ignores an older response after changing ran
   await waitFor(() => expect(requests).toHaveLength(1));
   await act(async () => requests[0]!.resolve(report('Initial campaign', 7)));
   expect(await screen.findByText('Initial campaign')).toBeTruthy();
-  expect(screen.getByRole('heading', { name: 'Performance' })).toBeTruthy();
+  expect(screen.getByRole('heading', { level: 1, name: 'Overview' })).toBeTruthy();
   expect(screen.getByRole('group', { name: 'Report filters' })).toBeTruthy();
   const metrics = within(screen.getByRole('region', { name: 'Performance summary' }));
   expect(metrics.getByText('In EUR')).toBeTruthy();
@@ -231,4 +231,22 @@ it('stops a stuck overview request and lets the user retry without displaying la
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('shows the current report before comparing it, and discards a previous period after the range changes', async () => {
+  render(<LiveData organizationId="fixture" connected />);
+  const current = await report('Current', 40).json();
+  const resolved_range = { start: '2026-01-01', end: '2026-01-07' };
+  await act(async () => requests[0]!.resolve(Response.json({ ...current, resolved_range })));
+  expect(await screen.findByText('Current')).toBeTruthy();
+  expect(requests[1]?.url).toContain('range=custom&from=2025-12-25&to=2025-12-31');
+  await act(async () => requests[1]!.resolve(report('Current', 20)));
+  expect(await screen.findByText('What changed')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Date range: Last 7 days' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Yesterday' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Apply range' }));
+  expect(screen.queryByText('What changed')).toBeNull();
+  await act(async () => requests[2]!.resolve(Response.json({ ...current, resolved_range, truncated: true })));
+  expect(screen.getByText('Current')).toBeTruthy();
+  expect(requests).toHaveLength(3);
 });

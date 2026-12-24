@@ -17,7 +17,7 @@ beforeEach(() => {
     const query = strings.join('?');
     if (query.includes('insert into private.billing_events')) { const id = String(values[0]); if (seen.has(id)) return []; seen.add(id); return [{ eventId: id }]; }
     if (query.includes('select default_project_id from public.organization_groups')) return [{ defaultProjectId: 'current-default-project' }];
-    if (query.includes('select billing_provider, plan, status')) return [{ billingProvider: 'stripe', plan: 'operator', status, providerCustomerId: 'cus_test', providerSubscriptionId: 'sub_test' }];
+    if (query.includes('select billing_provider, plan, status')) return [{ billingProvider: 'stripe', plan: 'pro', status, providerCustomerId: 'cus_test', providerSubscriptionId: 'sub_test' }];
     if (query.includes('select status')) return [{ status }];
     if (query.includes('update public.organization_subscriptions')) status = String(values[1]);
     return [];
@@ -35,11 +35,11 @@ const event = (id: string, state: string, actor: string | undefined = 'checkout-
 
 it('tracks committed trial and active transitions for the checkout initiator, with Stripe deduplication', async () => {
   await expect(processStripeEvent(event('evt_trial', 'trialing'))).resolves.toBe('processed');
-  expect(mocks.capture).toHaveBeenLastCalledWith({ organizationId: 'current-default-project', userId: 'checkout-initiator' }, { event: 'subscription_status_changed', subscription_status: 'trialing', target_plan: 'operator' }, 'evt_trial');
+  expect(mocks.capture).toHaveBeenLastCalledWith({ organizationId: 'current-default-project', userId: 'checkout-initiator' }, { event: 'subscription_status_changed', subscription_status: 'trialing', target_plan: 'pro' }, 'evt_trial');
   await expect(processStripeEvent(event('evt_trial', 'trialing'))).resolves.toBe('duplicate');
   expect(mocks.capture).toHaveBeenCalledTimes(1);
   await processStripeEvent(event('evt_active', 'active'));
-  expect(mocks.capture).toHaveBeenLastCalledWith(expect.anything(), { event: 'subscription_status_changed', subscription_status: 'active', target_plan: 'operator' }, 'evt_active');
+  expect(mocks.capture).toHaveBeenLastCalledWith(expect.anything(), { event: 'subscription_status_changed', subscription_status: 'active', target_plan: 'pro' }, 'evt_active');
 });
 
 it('does not turn status refreshes or old subscriptions without actor metadata into conversions', async () => {

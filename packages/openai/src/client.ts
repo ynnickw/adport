@@ -1,4 +1,4 @@
-import { AdportError } from '@adport/core';
+import { AdportError, errorCode, isRefusedStatus, statusCode, trackWriteRequest } from '@adport/core';
 import { z } from 'zod';
 import { listEnvelope } from './schemas.js';
 
@@ -23,6 +23,11 @@ export class OpenAIAdsClient {
 
   async post<T>(path: string, schema: z.ZodType<T>, body?: unknown, idempotencyKey?: string): Promise<T> {
     return this.parse(await this.send(this.url(path), 'POST', body, idempotencyKey), schema);
+  }
+
+  /** The content type, with its boundary, comes from the form itself. */
+  async postForm<T>(path: string, schema: z.ZodType<T>, form: FormData): Promise<T> {
+    return this.parse(await this.send(this.url(path), 'POST', form), schema);
   }
 
   /** Follows `after` cursors until `has_more` is false or `max` rows were read. */
@@ -62,15 +67,17 @@ export class OpenAIAdsClient {
   }
 
   private async send(url: URL, method: 'GET' | 'POST', body?: unknown, idempotencyKey?: string): Promise<unknown> {
+    // Insights are read with POST.
+    const refuse = method === 'GET' || url.pathname.endsWith('/insights') ? undefined : trackWriteRequest();
     const response = await this.fetchImpl(url.href, {
       method,
       headers: {
         authorization: `Bearer ${this.credentials.apiKey}`,
         accept: 'application/json',
-        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+        ...(body !== undefined && !(body instanceof FormData) ? { 'content-type': 'application/json' } : {}),
         ...(idempotencyKey ? { 'idempotency-key': idempotencyKey } : {}),
       },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      ...(body !== undefined ? { body: body instanceof FormData ? body : JSON.stringify(body) } : {}),
       redirect: 'error', signal: AbortSignal.timeout(30_000),
     });
     const raw: unknown = await response.json().catch(() => undefined);
@@ -78,6 +85,10 @@ export class OpenAIAdsClient {
       const advice = response.status === 401 ? ' Use an active Advertiser API key from Ads Manager settings.'
         : response.status === 429 ? ' Rate limited (600 requests/minute per endpoint, 1,200 overall); retry later.' : '';
       const message = errorMessage(raw);
+      if (message !== undefined && isRefusedStatus(response.status)) {
+        const { error } = raw as { error?: { code?: unknown } | string };
+        refuse?.([errorCode(typeof error === 'object' ? error?.code : undefined) ?? statusCode(response.status)]);
+      }
       throw new AdportError('PROVIDER_ERROR', `openai: HTTP ${response.status}.${advice}${message ? ` ${this.redact(message)}` : ''}`, { http_status: response.status });
     }
     return raw;

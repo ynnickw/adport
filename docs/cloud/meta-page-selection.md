@@ -1,6 +1,6 @@
 # Meta Page selection
 
-After signing in to Meta, you choose Facebook Pages separately from ad accounts. A project can use only the Pages you select.
+After signing in to Meta, you choose Facebook Pages separately from ad accounts. A project can read only the Pages you select.
 
 ## Choose Pages
 
@@ -15,12 +15,17 @@ If a Page is missing, choose **Edit settings** on Facebook to check which Pages 
 
 - **It lets** the project's Page tools read the Page.
 - **It does not** link the Page to an ad account, publish anything, start campaigns or enable ad accounts.
-- **Without a selected Page,** the project has no Page access, even if Meta allows more.
+- **Without a selected Page,** the project cannot read any Page, even if Meta allows more.
 
 | Tool | Behavior |
 | --- | --- |
 | `meta_list_pages` | Lists only the selected Pages |
 | `meta_page_engagement` | Refuses all other Pages |
+| Tools that create ads | Refuse a Page that Facebook listed when you did not select it |
+
+## When Facebook lists no Pages
+
+Facebook often lists no Pages after the sign-in. You can still create ads. Give your assistant the ID of the Page, or let it look up which Pages your existing ads run under. Meta checks during the preview whether the ad account may advertise for that Page.
 
 This applies to the hosted dashboard. The local command line has no Page selection.
 

@@ -56,13 +56,15 @@ Preview pausing the Gravity campaign I name. Do not apply it yet.
 
 | Area | Read | Change after approval |
 | --- | --- | --- |
-| Campaigns | Status, delivery, budgets, lifetime totals | Create, pause, activate, change the budget |
+| Campaigns | Status, delivery, budgets, lifetime totals | Create, pause, activate, rename, change the budget |
 | Ad groups | Manual and generated groups | Create, pause, activate |
 | Ads | Text, image, review status | Create in manual groups, pause, activate |
 | Conversions and pixels | Records, daily counts, installation status | Register a pixel |
 | Billing | Spend, billed, unbilled, credits | Not available |
 
-To edit existing ad text or targeting, send server-side conversion events or archive campaigns, use Gravity's dashboard or API.
+To edit existing ad text or targeting, or to send server-side conversion events, use Gravity's dashboard or API.
+
+Campaigns, ad groups and ads cannot be deleted or archived, because Gravity's API does not allow it. Pause them instead.
 
 ### Tools that read
 
@@ -86,7 +88,9 @@ To edit existing ad text or targeting, send server-side conversion events or arc
 | `gravity_create_ad` | Adds a headline, text, call to action and destination to a manual group, paused by default |
 | `gravity_create_pixel` | Registers a site's conversion pixel. Gravity checks the installation in the background |
 | `gravity_set_campaign_status` | Sets a campaign to `active` or `paused` |
+| `gravity_set_campaign_schedule` | Changes a campaign's start and end time. An end time can be moved but not removed |
 | `gravity_set_ad_group_status` | Sets an ad group to `active` or `paused` |
+| `campaign_rename`, `ad_group_rename` | Renames a campaign or an ad group. Set `provider` to `gravity` |
 | `gravity_set_ad_status` | Sets a manual ad to `active` or `paused`. For generated ads, pause their ad group |
 | `gravity_set_budget` | Changes the existing daily or total budget. It cannot switch between the two |
 

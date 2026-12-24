@@ -60,14 +60,16 @@ const STANDARD_TOOLS = new Set([
   'meta_get_campaign', 'meta_insights',
   'meta_list_pages', 'meta_advertisable_applications', 'meta_create_campaign', 'meta_create_ad_set', 'meta_create_ad', 'meta_create_link_creative',
   'meta_list_creatives', 'meta_list_images', 'meta_list_videos', 'meta_upload_image', 'meta_upload_video',
-  'meta_set_ad_set_bidding', 'meta_update_ad', 'meta_update_targeting', 'meta_search_targeting',
+  'meta_set_ad_set_bidding', 'meta_update_ad', 'meta_update_targeting', 'meta_search_targeting', 'meta_list_pixels',
+  'meta_duplicate_campaign', 'meta_duplicate_ad_set', 'meta_duplicate_ad',
+  'meta_delete_campaign', 'meta_delete_ad_set', 'meta_delete_ad',
   'apple_keywords', 'apple_negative_keywords', 'apple_creatives',
   'apple_product_pages', 'apple_create_campaign', 'apple_create_ad_group', 'apple_create_keywords',
   'apple_create_negative_keywords', 'apple_create_creative', 'apple_create_ad',
-  'apple_set_bid', 'apple_set_campaign_schedule',
+  'apple_set_bid', 'apple_set_campaign_schedule', 'apple_set_ad_group_schedule',
 ]);
 
-const COMMON_OPERATIONS = /^(?:list_campaigns|get_campaign|campaigns|report|insights|list_ad_sets|get_ad_set|list_ad_groups|ad_groups|get_ad|list_creatives|get_creative|list_images|list_videos|list_funding_instruments|list_campaign_groups|create_campaign|create_campaign_draft|create_ad_set|create_ad_set_draft|create_ad_group|create_ad|create_ad_draft|create_creative|create_creative_draft|set_campaign_status|set_budget|set_ad_set_delivery|search_targeting|upload_image|upload_video)$/;
+const COMMON_OPERATIONS = /^(?:list_campaigns|get_campaign|campaigns|report|insights|list_ad_sets|get_ad_set|list_ad_groups|ad_groups|get_ad|list_creatives|get_creative|list_images|list_videos|list_funding_instruments|list_campaign_groups|create_campaign|create_campaign_draft|create_ad_set|create_ad_set_draft|create_ad_group|create_ad|create_ad_draft|create_creative|create_creative_draft|set_campaign_status|set_campaign_schedule|set_ad_group_schedule|set_ad_set_schedule|set_budget|set_ad_set_delivery|search_targeting|upload_image|upload_video)$/;
 
 const REPORTING_INVENTORY_TOOLS = new Set(['campaigns_list', 'ad_groups_list', 'ads_list']);
 
@@ -81,7 +83,7 @@ export function classifyTool(name: string, namespace: string): ToolCatalogMetada
     : /audience|targeting|demographic/.test(operation) ? 'audiences'
     : /report|insight|forecast|estimate|keyword_ideas|historical_metrics/.test(operation) ? 'reporting'
     : /creative|image|video|asset|media|product_page|pin|board|lead_form|lead_ad|catalog|feed/.test(operation) || namespace === 'media' ? 'creatives'
-    : /campaign|ad_group|ad_set|adset|keyword|budget|bidding|^ads?$|_ad$/.test(operation) ? 'campaigns'
+    : /campaign|^(?:delete|remove|archive)_entity$|ad_group|ad_set|adset|keyword|budget|bidding|^ads?$|_ad$/.test(operation) ? 'campaigns'
     : ['core', 'audit', 'mock'].includes(namespace) ? 'core' : 'administration';
   return { category, exposure: standard ? 'standard' : 'specialist' };
 }

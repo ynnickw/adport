@@ -1,4 +1,4 @@
-import { AdportError, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, operationSummary, type WriteOperation, type WritePreview } from '@adport/core';
 import { z } from 'zod';
 import type { SpotifyAdsClient } from './client.js';
 import type { SpotifyCreativeService } from './creatives.js';
@@ -33,7 +33,7 @@ export class SpotifyManagementService {
   }
   async plan(op: WriteOperation): Promise<Plan> {
     const base = this.base(op.accountId);
-    let path: string, method: 'POST' | 'PATCH' = 'POST', body: Row, expected: string | undefined;
+    let path: string, method: 'POST' | 'PATCH' = 'POST', body: Row, expected: string | undefined, name: unknown;
     switch (op.tool) {
       case 'spotify_create_report': {
         const input = createReport.parse(op.payload);
@@ -56,7 +56,7 @@ export class SpotifyManagementService {
       }
       case 'spotify_update_audience': {
         const input = updateAudience.parse(op.payload), current = await this.audience(op.accountId, input.audience_id);
-        const { audience_id, ...patch } = input; expected = audience_id; body = { ...patch, audience_type: current.type }; path = `${base}/audiences/${audience_id}`; method = 'PATCH'; break;
+        const { audience_id, ...patch } = input; expected = audience_id; name = current.name; body = { ...patch, audience_type: current.type }; path = `${base}/audiences/${audience_id}`; method = 'PATCH'; break;
       }
       case 'spotify_delete_audience': {
         const input = deleteAudience.parse(op.payload), current = await this.audience(op.accountId, input.audience_id);
@@ -64,7 +64,7 @@ export class SpotifyManagementService {
       }
       default: throw new AdportError('INVALID_INPUT', `spotify: unsupported write ${op.tool}`);
     }
-    return { summary: `Spotify ${op.tool.replace(/^spotify_/, '').replaceAll('_', ' ')}`, changes: [`${method} /${path} ${JSON.stringify(body)}`], coercions: [], budgetDeltas: [], execute: async () => {
+    return { summary: operationSummary('Spotify', op, name), changes: [`${method} /${path} ${JSON.stringify(body)}`], coercions: [], budgetDeltas: [], execute: async () => {
       const result = await this.client.mutate(path, method, body, audienceSchema);
       if ((expected && result.id !== expected) || result.type !== body.audience_type || (result.ad_account_id !== undefined && result.ad_account_id !== op.accountId)) throw new AdportError('PROVIDER_ERROR', 'spotify: audience mutation receipt mismatch; inspect before retrying');
       return [result.id];

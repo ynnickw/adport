@@ -20,6 +20,8 @@ interface KeySummary {
   keyPrefix: string;
   createdAt: string;
   lastUsedAt: string | null;
+  createdByName?: string | null;
+  creatorManages?: boolean;
   toolSelection?: ToolSelection;
   scopes?: string[];
 }
@@ -92,7 +94,8 @@ export function ApiKeyManager({ organizationId, suggestedProviders, catalogCount
     {keys?.length ? <ul className="settings-list">{keys.map(key => <li className="settings-row" key={key.id}>
       <div className="settings-row-copy">
         <strong>{key.name}</strong>
-        <p className="settings-note"><code>{key.keyPrefix}…</code> · Created {formatDate(key.createdAt)} · {key.lastUsedAt ? `Last used ${formatDate(key.lastUsedAt)}` : 'Never used'}</p>
+        <p className="settings-note"><code>{key.keyPrefix}…</code> · Created {formatDate(key.createdAt)}{key.createdByName ? ` by ${key.createdByName}` : ''} · {key.lastUsedAt ? `Last used ${formatDate(key.lastUsedAt)}` : 'Never used'}</p>
+        {key.creatorManages === false ? <p className="settings-note"><span className="status warn">Its creator no longer manages this project</span></p> : null}
       </div>
       <div className="settings-row-actions">
         <ToolCatalogEditor organizationId={organizationId} connection={{ type: 'key', id: key.id }}

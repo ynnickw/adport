@@ -19,6 +19,18 @@ describe('browser-safe provider errors', () => {
     expect(text).toContain('re-authorize');
   });
 
+  it.each([
+    ['Apple Ads OAuth failed (HTTP 400, invalid_client). Check the client identity.', 'Apple Ads'],
+    ['spotify: OAuth refresh_token failed (HTTP 400)', 'Spotify Ads'],
+    ['pinterest: OAuth refresh_token failed (HTTP 400)', 'Pinterest Ads'],
+  ])('asks for a new sign-in when a stored one is refused: %s', (raw, label) => {
+    expect(describeProviderError(new Error(raw))).toBe(`${label} rejected the stored grant (HTTP 400). It is invalid, expired, or revoked. Open Connections and re-authorize ${label}.`);
+  });
+
+  it('keeps a temporary sign-in outage retryable', () => {
+    expect(describeProviderError(new Error('Apple Ads OAuth failed (HTTP 503). Check the client identity.'))).toContain('Retry in a moment');
+  });
+
   it('keeps generic provider failures generic', () => {
     expect(describeProviderError(new AdportError('PROVIDER_ERROR', 'TikTok API error 50000: internal'), 'tiktok')).toMatch(/TikTok Ads request failed/);
     expect(describeProviderError(new Error('No ad providers are connected.'))).toBe('No ad platform is connected yet.');

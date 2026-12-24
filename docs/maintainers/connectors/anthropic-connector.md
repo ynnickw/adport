@@ -2,7 +2,8 @@
 
 This file is the copy-and-checklist source for the Claude Connector Directory submission. Keep reviewer credentials and customer data out of the repository.
 
-**Submission hold (production only):** Follow the [production release gate](production-readiness.md).
+**Submission hold (production only):** Submit only tools that run
+against approved provider apps and were tested with the real API.
 Synthetic tests/media below are historical regression evidence, not final
 native-provider acceptance. Do not list demo tools as the production connector.
 
@@ -34,6 +35,8 @@ Additional reviewer prompt:
 ## Expected Claude experience
 
 Adport implements the open MCP Apps extension. Compatible Claude surfaces render the same inline Adport account, performance, recommendation, and guarded-change cards used in ChatGPT. Hosts without MCP Apps support receive complete JSON text plus structured content; all tools remain independently useful without the view.
+
+The directory address lists two card pages, one for summaries and one for creatives. Anthropic's review reads every listed page: each must stay under 2048 KB, all of them together under 2 MB, with readable code and no payment code or card fields. Older card links still open, but are not listed there.
 
 The view never directly calls an advertising provider. It renders the result of an already-authorized Adport tool, so account scoping and the policy engine remain authoritative.
 
@@ -95,6 +98,7 @@ passwords, tokens or customer data in source, screenshots or public documentatio
 - [x] Account and empty-report MCP Apps cards render in Claude Web (PR #70); other views and fallback coverage remain separate checks.
 - [x] Native paused-campaign preview returns `applied=false` and renders as not applied in Claude Web.
 - [ ] An apply test uses only an isolated paused/non-spending native test resource.
+- [ ] The live directory address lists only the two current card pages, and the listing's tool names were refreshed from the server after the last deploy.
 - [ ] Tool annotations and descriptions match actual behavior.
 - [ ] Support, privacy, terms, and deletion paths are reachable without login.
 - [ ] All required evidence and reviewer access pass before the authorized submission.

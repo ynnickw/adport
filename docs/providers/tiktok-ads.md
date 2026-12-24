@@ -51,6 +51,7 @@ Preview pausing the TikTok campaign I name. Do not apply it yet.
 | --- | --- | --- |
 | [Campaigns, ad groups and ads](tiktok-campaign-setup.md) | Results, budgets, bids, targeting, status | New campaigns and ads, copy, media, budget, bids, status |
 | [Rules and Pixels](tiktok.md) | Automated rules and their history, Pixels, event statistics | Pixel name and matching settings |
+| [Conversions from your server](tiktok-events.md) | Event sets | Send store sales, phone orders and leads, new event sets |
 | [Custom audiences](tiktok-custom-audiences.md) | Status, coverage, expiry | Customer files, members, name, deletion |
 | [Rule and lookalike audiences](tiktok-audience-authoring.md) | Event sources, identities | New audiences, lookalike refresh |
 | [Audience sharing](tiktok-audience-sharing.md) | Who an audience is shared with | Share, stop sharing |
@@ -63,6 +64,7 @@ Preview pausing the TikTok campaign I name. Do not apply it yet.
 
 - **Previews are local.** TikTok cannot check a change without applying it, so it can still reject one you approved.
 - **Paused is called `DISABLE`.** That is TikTok's name for a paused campaign, ad group or ad.
+- **Sales, app and lead campaigns** use TikTok's newer campaign type, [Upgraded Smart+](tiktok-campaign-setup.md#sales-app-and-lead-campaigns).
 - **Budgets** are in the advertiser's currency. TikTok rejects a new campaign budget below 105% of what is already spent.
 - **Purchase value has a misleading name.** In `tiktok_report`, `total_complete_payment_rate` is the total purchase value. `complete_payment_roas` is the return on ad spend for purchases.
 
@@ -71,6 +73,10 @@ Preview pausing the TikTok campaign I name. Do not apply it yet.
 A successful sign-in does not unlock every feature. Your access also depends on what TikTok approved for the developer app and on your role for the advertiser or Business Center.
 
 If campaigns work but Pixels fail with error `40001`, see [Pixel permission recovery](tiktok.md#pixel-permission-recovery).
+
+If `tiktok_identities` fails with error `40001`, see [Profile permission recovery](tiktok.md#profile-permission-recovery). You need a profile ID to create ads.
+
+If an ad, its cover or `tiktok_music` fails with error `40001`, see [Creative permission recovery](tiktok.md#creative-permission-recovery).
 
 ## Technical details
 

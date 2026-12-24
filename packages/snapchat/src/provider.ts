@@ -1,14 +1,16 @@
 import {
-  AdportError, resolveDateRange, type Account, type AdProvider, type MetricName,
+  renamePreview,
+  AdportError, earlierEnds, resolveDateRange, scheduleChanges, type Account, type AdProvider, type CustomerListTarget, type MetricName,
   type NormalizedQuery, type Report, type ReportRow, type StandardActions,
   type WriteGuard, type WriteOperation, type WritePreview, type WriteResult, type MediaResolver,
 } from '@adport/core';
 import { SnapchatAdsClient } from './client.js';
 import { SnapchatCreativeService, type SnapchatPlan } from './creatives.js';
+import { snapchatCustomerLists } from './customer-lists.js';
 import { SnapchatManagementService } from './management.js';
 import {
-  accountSchema, campaignSchema, createCampaignSchema, organizationSchema,
-  setBudgetSchema, setStatusSchema, snapchatId, statSchema,
+  accountSchema, adSquadSchema, campaignSchema, createCampaignSchema, organizationSchema,
+  renameCampaignSchema, setBudgetSchema, setScheduleSchema, setStatusSchema, snapchatId, statSchema,
 } from './schemas.js';
 
 const MICROS = 1_000_000;
@@ -19,7 +21,8 @@ export class SnapchatAdsProvider implements AdProvider {
   readonly id = 'snapchat';
   readonly creatives: SnapchatCreativeService;
   readonly management: SnapchatManagementService;
-  constructor(private readonly client: SnapchatAdsClient, media?: MediaResolver) { this.creatives = new SnapchatCreativeService(client, media); this.management = new SnapchatManagementService(client, this.creatives); }
+  readonly customerLists: (accountId: string) => CustomerListTarget;
+  constructor(private readonly client: SnapchatAdsClient, media?: MediaResolver) { this.creatives = new SnapchatCreativeService(client, media); this.management = new SnapchatManagementService(client, this.creatives); this.customerLists = snapchatCustomerLists(this.management); }
   capabilities() { return { serverDryRun: false }; }
   standardActions(): StandardActions {
     return { pauseCampaign: (accountId, campaignId) => ({
@@ -92,6 +95,54 @@ export class SnapchatAdsProvider implements AdProvider {
     return (await this.plan(op, guard)).execute();
   }
 
+  private async ownedCampaign(accountId: string, campaignId: string) {
+    const campaigns = await this.client.collection(`campaigns/${campaignId}`, 'campaigns', 'campaign', campaignSchema);
+    const current = campaigns.find(c => c.id === campaignId);
+    if (!current || current.ad_account_id !== accountId) {
+      throw new AdportError('INVALID_INPUT', 'snapchat: campaign does not belong to selected account');
+    }
+    return current;
+  }
+
+  private async planRename(accountId: string, op: WriteOperation): Promise<SnapchatPlan> {
+    const { campaign_id: id, name } = renameCampaignSchema.parse(op.payload), current = await this.ownedCampaign(accountId, id);
+    return {
+      ...renamePreview({ provider: 'snapchat', platform: 'Snapchat', label: 'campaign', id, before: current.name, name }),
+      execute: async () => {
+        const data = await this.client.mutation(`adaccounts/${accountId}/campaigns/${id}`, 'PATCH', [{ op: 'replace', path: '/name', value: name }], 'campaigns', 'campaign', campaignSchema), [updated] = data.items;
+        if (data.items.length !== 1 || updated!.id !== id || updated!.ad_account_id !== accountId || updated!.name !== name) throw new AdportError('PROVIDER_ERROR', 'snapchat: campaign name receipt mismatch; reconcile before retrying', { resource_ids: data.items.map(c => c.id), warnings: data.warnings });
+        return { applied: true, resourceIds: [id], ...(data.warnings.length ? { details: { warnings: data.warnings } } : {}) };
+      },
+    };
+  }
+
+  private async planSchedule(accountId: string, op: WriteOperation): Promise<SnapchatPlan> {
+    const { campaign_id: id, ...dates } = setScheduleSchema.parse(op.payload);
+    const current = await this.ownedCampaign(accountId, id);
+    const squads = await this.client.collection(`campaigns/${id}/adsquads`, 'adsquads', 'adsquad', adSquadSchema);
+    const patch = (['start_time', 'end_time'] as const).flatMap(field => {
+      const value = dates[field];
+      if (value === undefined || (value === null && !current[field])) return [];
+      return [value === null ? { op: 'remove', path: `/${field}` } : { op: current[field] ? 'replace' : 'add', path: `/${field}`, value }];
+    });
+    if (!patch.length) throw new AdportError('INVALID_INPUT', 'snapchat: campaign already has no end date');
+    const sameTime = (actual: string | null | undefined, expected: string | null | undefined) => expected === undefined
+      || (expected === null ? !actual : Boolean(actual) && Date.parse(actual!) === Date.parse(expected));
+    return {
+      summary: `Change dates of Snapchat campaign "${current.name}"`,
+      changes: [
+        ...scheduleChanges({ provider: 'snapchat', entity: `campaign ${id}`, active: current.status === 'ACTIVE', current: { start: current.start_time, end: current.end_time }, change: { start: dates.start_time, end: dates.end_time } }),
+        ...earlierEnds(squads.map(squad => ({ id: squad.id, name: squad.name, end: squad.end_time })), dates.end_time === undefined ? current.end_time : dates.end_time, 'ad squad', 'snapchat_update_adsquad'),
+      ],
+      coercions: [], budgetDeltas: [],
+      execute: async () => {
+        const data = await this.client.mutation(`adaccounts/${accountId}/campaigns/${id}`, 'PATCH', patch, 'campaigns', 'campaign', campaignSchema), ids = data.items.map(c => c.id), [updated] = data.items;
+        if (data.items.length !== 1 || updated!.id !== id || updated!.ad_account_id !== accountId || !sameTime(updated!.start_time, dates.start_time) || !sameTime(updated!.end_time, dates.end_time)) throw new AdportError('PROVIDER_ERROR', 'snapchat: campaign schedule receipt mismatch; reconcile before retrying', { resource_ids: ids, warnings: data.warnings });
+        return { applied: true, resourceIds: ids, ...(data.warnings.length ? { details: { warnings: data.warnings } } : {}) };
+      },
+    };
+  }
+
   private async plan(op: WriteOperation, guard: WriteGuard): Promise<SnapchatPlan> {
     const accountId = snapchatId.parse(op.accountId);
     if (op.provider !== this.id) throw new AdportError('INVALID_INPUT', 'snapchat: provider mismatch');
@@ -118,22 +169,20 @@ export class SnapchatAdsProvider implements AdProvider {
         },
       };
     }
+    if (op.tool === 'snapchat_set_campaign_schedule' && op.kind === 'update') return this.planSchedule(accountId, op);
+    if (op.tool === 'snapchat_rename_campaign' && op.kind === 'update') return this.planRename(accountId, op);
     if (op.kind !== 'update' || !['snapchat_set_campaign_status', 'snapchat_set_budget'].includes(op.tool)) {
       if (/^snapchat_(?:create_(?:customer_audience|website_audience|mobile_audience|engagement_audience|profile_audience|lookalike|custom_conversion)|update_audience|add_audience_users|remove_audience_users|clear_audience_users|delete_audience|rename_pixel|set_adsquad_measurement|delete_custom_conversion)$/.test(op.tool)) return this.management.plan(op, guard);
       return this.creatives.plan(op, guard);
     }
     const input = op.tool === 'snapchat_set_budget' ? setBudgetSchema.parse(op.payload) : setStatusSchema.parse(op.payload);
-    const campaigns = await this.client.collection(`campaigns/${input.campaign_id}`, 'campaigns', 'campaign', campaignSchema);
-    const current = campaigns.find(c => c.id === input.campaign_id);
-    if (!current || current.ad_account_id !== accountId) {
-      throw new AdportError('INVALID_INPUT', 'snapchat: campaign does not belong to selected account');
-    }
+    const current = await this.ownedCampaign(accountId, input.campaign_id);
     const field = 'budget_micros' in input ? input.field : 'status';
     const value = 'budget_micros' in input ? input.budget_micros : input.status;
     const previous = current[field];
     const patch = [{ op: previous === undefined ? 'add' : 'replace', path: `/${field}`, value }];
     return {
-      summary: `Change Snapchat campaign "${current.name}" ${field}`,
+      summary: `Change ${field.replace(/_micro$/, '').replaceAll('_', ' ')} of Snapchat campaign "${current.name}"`,
       changes: [`~ ${current.id} ${field}: ${previous ?? 'unset'} → ${value}`], coercions: [],
       budgetDeltas: typeof value === 'number' ? [{ target: `campaign ${current.id} ${field}`, ...(typeof previous === 'number' ? { fromMicros: previous } : {}), toMicros: value }] : [],
       execute: async () => {

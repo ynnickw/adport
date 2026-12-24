@@ -33,6 +33,7 @@ Run `pnpm install` after adding the package so the workspace and lockfile pick i
 - Call the REST API with `fetch`. Avoid large vendor SDKs; the CLI is installed globally and should stay small.
 - Validate every response with a zod schema. Treat an unexpected shape as a `PROVIDER_ERROR`, not as missing data.
 - Map provider failures to `AdportError` codes. Never include tokens, request credentials or raw account data in error messages.
+- Call `trackWriteRequest()` right before each request that can change something, and call the function it returns when the platform clearly refused the whole request. Add the platform's error format to `packages/mcp/test/refusals.test.ts`, which fails if a platform is missing. See [write safety](write-safety.md#when-the-platform-refuses-a-change).
 - Pagination must terminate. Detect repeated cursors and empty intermediate pages, and refuse incomplete results rather than returning a partial list.
 
 ## 3. Implement `AdProvider`
@@ -52,6 +53,7 @@ Tool names start with the connection ID, for example `gravity_list_campaigns`.
 
 - **Read tools** use `defineTool()` with an input schema, an output schema, `annotations: { readOnly: true }` and a handler.
 - **Write tools** use `guardedWriteTool()` with a `kind` (`create`, `update` or `remove`) and a payload schema. Never call a mutating endpoint directly from a tool handler. The guarded tool provides the preview, the pending-operation ID, policy checks, budget caps and the audit record. New campaigns must be created paused. See [write safety](write-safety.md).
+- **Previews are for people.** Name the item and the change in `summary`, for example with `operationSummary()`. Report changed values in `review` or as `~ item field old → new`, with names instead of IDs. The same preview appears in the assistant's card and under **Approvals**.
 - Keep descriptions short and specific. Put reference material in the provider guide instead of the tool description.
 
 ## 5. Export a module factory

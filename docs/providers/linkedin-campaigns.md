@@ -16,6 +16,7 @@ Every campaign belongs to a campaign group. Choose an existing group, or create 
 | `linkedin_create_campaign` | Creates a paused campaign in a group. It creates no ads or lead forms |
 | `linkedin_create_campaign_group` | Creates a group as a draft |
 | `linkedin_update_campaign`, `linkedin_update_campaign_group` | Name, start and end. A date you leave out stays |
+| `campaign_rename` | Only the name of a campaign. Set `provider` to `linkedin` |
 | `linkedin_set_campaign_status`, `linkedin_set_campaign_group_status` | Status. A group's status affects every campaign in it |
 | `linkedin_set_budget` | An existing daily or total campaign budget |
 | `linkedin_set_campaign_group_budget` | An existing total budget of a group |
@@ -23,6 +24,7 @@ Every campaign belongs to a campaign group. Choose an existing group, or create 
 | `linkedin_delete_campaign`, `linkedin_delete_campaign_group` | Deletes an empty draft, or asks LinkedIn to delete the rest |
 
 - **Activating** a campaign or group, or creating a campaign, needs your explicit confirmation that the advertiser is not political.
+- **Campaign drafts:** while the ad account itself is still a draft in LinkedIn, for example because it isn't fully set up, Adport creates campaigns as drafts and tells you. In all other accounts they are paused.
 - **Group drafts:** LinkedIn creates groups as `ACTIVE` or `DRAFT`, not paused. With the `paused_creation` rule on, Adport turns a requested `ACTIVE` group into a `DRAFT` and tells you.
 - **Group budget:** a total budget needs an end date.
 - **Group names** can use up to 200 bytes, so accents and emoji count for more than one character.
@@ -41,7 +43,7 @@ Every campaign belongs to a campaign group. Choose an existing group, or create 
 
 - **Locations** are required. Use exactly one location type with modern IDs that start with `urn:li:geo`. To find a location, you must supply a search text in `query`.
 - **Audience expansion** only changes when you ask for it.
-- **Custom and dynamic audiences** cannot be added yet. Existing exclusions you leave out are kept.
+- **Customer lists and website visitors** can be reached or left out. See [LinkedIn audiences](linkedin-audiences.md#use-an-audience-in-a-campaign).
 - **Unsupported settings** in the current targeting make Adport reject the change.
 
 ## Save an audience to reuse
@@ -120,7 +122,7 @@ Your `r_ads` or `rw_ads` permission and your role in LinkedIn decide what you ca
 
 ### What was tested
 
-- **Campaign creation:** on 2026-11-04 a preview for a paused campaign passed, but LinkedIn rejected the change with error 422 and returned no ID. Creating campaigns is therefore not confirmed for that live connection.
+- **Campaign creation:** checked live on 2026-12-24. Adport created a text ad campaign as a draft in an ad account that is still a draft, and LinkedIn returned the same objective, bid, budget, location and start date. Paused campaigns in a finished ad account still need a live check.
 - **Saved audiences:** checked on 2026-11-04 against LinkedIn's documentation with example data only. Live access and successful changes are not confirmed.
 - **Other changes** to campaigns, groups, targeting and bids still need a live check.
 

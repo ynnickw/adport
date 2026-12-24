@@ -7,8 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdportError } from '../src/errors.js';
 import { AuditLog } from '../src/policy/audit.js';
 import { PolicyEngine, hashOperation } from '../src/policy/engine.js';
-import { PendingStore } from '../src/policy/pending.js';
-import { policySchema } from '../src/policy/policy.js';
+import { PendingStore, replacesPreview } from '../src/policy/pending.js';
+import { approvesInDashboard, policySchema, requiresDashboardApproval } from '../src/policy/policy.js';
 import type { WriteOperation } from '../src/provider.js';
 import { MockProvider } from './fixtures/mock-provider.js';
 
@@ -44,6 +44,19 @@ beforeEach(() => {
 afterEach(() => {
   delete process.env.ADPORT_HOME;
   rmSync(home, { recursive: true, force: true });
+});
+
+it.each([
+  ['a value of an item', '~ ad 1 {"status":"ACTIVE","name":"A"} → {"status":"PAUSED"}', '~ ad 1 {"status":"DRAFT","name":"A"} → {"status":"PAUSED"}'],
+  ['a list', '~ ad 1 headlines ["Old"] → ["New"]', '~ ad 1 headlines ["Edited"] → ["New"]'],
+  ['a status', '~ ad 1 status ACTIVE → PAUSED', '~ ad 1 status DRAFT → PAUSED'],
+])('does not apply when %s changed after the preview', async (_, first, second) => {
+  const op = budgetOp('c1', 11_000_000), { preview } = await engine.validate(provider, op), apply = vi.spyOn(provider, 'applyWrite');
+  const read = vi.spyOn(provider, 'previewWrite').mockResolvedValue({ ...preview, budgetDeltas: [], changes: [first] });
+  const { pendingOperationId } = await engine.validate(provider, op);
+  read.mockResolvedValue({ ...preview, budgetDeltas: [], changes: [second] });
+  await expect(engine.apply(provider, op, pendingOperationId)).rejects.toThrow('The current values changed after preview');
+  expect(apply).not.toHaveBeenCalled();
 });
 
 describe('PolicyEngine.validate', () => {
@@ -106,7 +119,74 @@ describe('PolicyEngine.validate', () => {
   });
 });
 
+describe('PolicyEngine.approvalState', () => {
+  const later = () => new Promise(resolve => setTimeout(resolve, 5));
+
+  it('follows one approval from open to applied', async () => {
+    const op = budgetOp('c1', 12_000_000), { pendingOperationId } = await engine.validate(provider, op);
+    expect(await engine.approvalState(pendingOperationId)).toEqual({ state: 'open' });
+    await engine.apply(provider, op, pendingOperationId);
+    expect(await engine.approvalState(pendingOperationId)).toEqual({ state: 'applied' });
+  });
+
+  it('reports an attempt the platform did not confirm as used, never as applied', async () => {
+    const op = budgetOp('c1', 12_000_000), { pendingOperationId } = await engine.validate(provider, op);
+    vi.spyOn(provider, 'applyWrite').mockRejectedValue(new Error('timeout'));
+    await expect(engine.apply(provider, op, pendingOperationId)).rejects.toThrow();
+    expect(await engine.approvalState(pendingOperationId)).toEqual({ state: 'used' });
+  });
+
+  it('marks a preview as replaced once the same object has a newer one, and leaves other objects open', async () => {
+    const first = await engine.validate(provider, budgetOp('c1', 12_000_000)), other = await engine.validate(provider, budgetOp('c2', 26_000_000));
+    await later();
+    const second = await engine.validate(provider, budgetOp('c1', 11_000_000));
+    expect(await engine.approvalState(first.pendingOperationId)).toEqual({ state: 'replaced' });
+    expect(await engine.approvalState(other.pendingOperationId)).toEqual({ state: 'open' });
+    expect(await engine.approvalState(second.pendingOperationId)).toEqual({ state: 'open' });
+  });
+
+  it('reports expiry', async () => {
+    engine = makeEngine({ pending_ttl_minutes: 0.0001 });
+    const { pendingOperationId } = await engine.validate(provider, budgetOp('c1', 12_000_000));
+    await later(); await later();
+    expect(await engine.approvalState(pendingOperationId)).toEqual({ state: 'expired' });
+  });
+});
+
+describe('replacesPreview', () => {
+  const schedule = (payload: Record<string, unknown>, extra: Partial<WriteOperation> = {}): WriteOperation =>
+    ({ tool: 'apple_set_ad_group_schedule', provider: 'apple', accountId: '21', kind: 'update', payload: { campaign_id: '1', ad_group_id: '2', ...payload }, ...extra });
+  const both = schedule({ start_time: 'a', end_time: 'b' });
+
+  it('replaces a preview that sets the same or fewer fields', () => {
+    expect(replacesPreview(schedule({ end_time: 'c' }), both)).toBe(true);
+    expect(replacesPreview(both, schedule({ end_time: 'c' }))).toBe(true);
+  });
+
+  it.each([
+    ['separate fields', schedule({ start_time: 'a' }), schedule({ end_time: 'b' })],
+    ['another ad group', schedule({ ad_group_id: '3', end_time: 'c' }), both],
+    ['another account', schedule({ end_time: 'c' }, { accountId: '22' }), both],
+    ['another tool', schedule({ end_time: 'c' }, { tool: 'apple_set_campaign_schedule' }), both],
+    ['a creation', schedule({ name: 'A' }, { kind: 'create' }), schedule({ name: 'B' }, { kind: 'create' })],
+    ['lists that can add up', schedule({ keywords: ['a'] }), schedule({ keywords: ['b'] })],
+    ['no named object', { ...both, payload: { end_time: 'c' } }, { ...both, payload: { end_time: 'b' } }],
+  ])('keeps previews apart for %s', (_, newer, older) => {
+    expect(replacesPreview(newer, older)).toBe(false);
+  });
+});
+
 describe('PolicyEngine.apply', () => {
+  it('refuses an approval whose current value changed after the preview', async () => {
+    const older = budgetOp('c1', 12_000_000), newer = budgetOp('c1', 11_000_000);
+    const first = await engine.validate(provider, older), second = await engine.validate(provider, newer);
+    await engine.apply(provider, newer, second.pendingOperationId);
+    const apply = vi.spyOn(provider, 'applyWrite');
+    await expect(engine.apply(provider, older, first.pendingOperationId)).rejects.toMatchObject({ code: 'PENDING_MISMATCH', message: expect.stringContaining('current values changed') });
+    expect(apply).not.toHaveBeenCalled();
+    expect(provider.listCampaigns('mock-1').find(value => value.id === 'c1')?.dailyBudgetMicros).toBe(11_000_000);
+  });
+
   it('lets only one independent engine apply when the same approval is submitted concurrently', async () => {
     const op = budgetOp('c1', 12_000_000), { pendingOperationId } = await engine.validate(provider, op);
     const original = provider.previewWrite.bind(provider); let arrived = 0, release!: () => void;
@@ -211,6 +291,38 @@ describe('PolicyEngine.apply', () => {
     await expect(engine.apply(provider, op, pendingOperationId)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });
     expect(apply).not.toHaveBeenCalled();
     expect((await audit.read()).at(-1)).toMatchObject({ event: 'rejected', pendingId: pendingOperationId });
+  });
+
+  it('shows the account currency when a platform reports an amount without one', async () => {
+    const op = budgetOp('c1', 12_000_000), { preview } = await engine.validate(provider, op);
+    const { currency: _currency, ...bare } = preview.budgetDeltas[0]!;
+    vi.spyOn(provider, 'previewWrite').mockResolvedValue({ ...preview, budgetDeltas: [bare] });
+    const accounts = vi.spyOn(provider, 'listAccounts').mockResolvedValue([{ provider: 'mock', id: 'mock-1', name: 'Shop', currency: 'CHF' }]);
+    const outcome = await engine.validate(provider, op);
+    expect(outcome.preview.budgetDeltas).toEqual([{ ...bare, currency: 'CHF' }]);
+
+    // The lookup can fail between preview and approval. The amount is still the one that was approved.
+    accounts.mockRejectedValue(new Error('unavailable'));
+    expect((await engine.validate(provider, op)).preview.budgetDeltas).toEqual([bare]);
+    await expect(engine.apply(provider, op, outcome.pendingOperationId)).resolves.toMatchObject({ result: { applied: true } });
+  });
+
+  it('requires a new preview if the currency of an amount changes', async () => {
+    const op = budgetOp('c1', 12_000_000), { preview } = await engine.validate(provider, op);
+    const read = vi.spyOn(provider, 'previewWrite').mockResolvedValue({ ...preview, budgetDeltas: [{ ...preview.budgetDeltas[0]!, currency: 'USD' }] });
+    const { pendingOperationId } = await engine.validate(provider, op);
+    read.mockResolvedValue({ ...preview, budgetDeltas: [{ ...preview.budgetDeltas[0]!, currency: 'EUR' }] });
+    await expect(engine.apply(provider, op, pendingOperationId)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });
+  });
+
+  it('asks only for the selected account if a platform can read one', async () => {
+    const op = budgetOp('c1', 12_000_000), { preview } = await engine.validate(provider, op);
+    const { currency: _currency, ...bare } = preview.budgetDeltas[0]!;
+    const accountMetadata = vi.fn().mockResolvedValue({ currency: 'JPY' }), listAccounts = vi.fn();
+    const native = { id: 'mock', capabilities: () => provider.capabilities(), report: vi.fn(), applyWrite: vi.fn(), previewWrite: async () => ({ ...preview, budgetDeltas: [bare] }), listAccounts, accountMetadata };
+    expect((await engine.validate(native, op)).preview.budgetDeltas[0]?.currency).toBe('JPY');
+    expect(accountMetadata).toHaveBeenCalledExactlyOnceWith(op.accountId);
+    expect(listAccounts).not.toHaveBeenCalled();
   });
 
   it('applies a validated operation and audits it', async () => {
@@ -367,5 +479,31 @@ describe('hashOperation', () => {
       payload: { y: { a: 3, b: 2 }, x: 1 },
     });
     expect(a).toBe(b);
+  });
+});
+
+describe('who approves ad changes', () => {
+  it('requires dashboard approval whenever only admins may approve', () => {
+    const op = budgetOp('c1', 12_000_000);
+    expect(requiresDashboardApproval(policySchema.parse({}), op)).toBe(false);
+    expect(requiresDashboardApproval(policySchema.parse({ dashboard_approvers: 'members' }), op)).toBe(false);
+    for (const input of [{ require_dashboard_approval: true }, { dashboard_approvers: 'admins' }, { require_dashboard_approval: false, dashboard_approvers: 'admins' }]) {
+      const policy = policySchema.parse(input);
+      expect(approvesInDashboard(policy)).toBe(true);
+      expect(requiresDashboardApproval(policy, op)).toBe(true);
+      expect(requiresDashboardApproval(policy, { provider: 'media', tool: 'media_rename' })).toBe(false);
+    }
+    expect(policySchema.safeParse({ dashboard_approvers: 'viewers' }).success).toBe(false);
+  });
+
+  it('refuses an assistant confirmation and keeps the preview valid when only the approvers change', async () => {
+    const op = budgetOp('c1', 12_000_000);
+    const hash = (policy: object) => hashOperation(op, policySchema.parse(policy));
+    expect(hash({ require_dashboard_approval: true, dashboard_approvers: 'admins' })).toBe(hash({ require_dashboard_approval: true, dashboard_approvers: 'members' }));
+    expect(hash({ dashboard_approvers: 'admins' })).not.toBe(hash({}));
+    const strict = makeEngine({ dashboard_approvers: 'admins' });
+    const { pendingOperationId } = await strict.validate(provider, op);
+    await expect(strict.apply(provider, op, pendingOperationId)).rejects.toMatchObject({ code: 'POLICY_VIOLATION' });
+    expect(await pending.get(pendingOperationId)).toBeDefined();
   });
 });

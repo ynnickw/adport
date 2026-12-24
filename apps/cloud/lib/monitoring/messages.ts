@@ -1,11 +1,12 @@
-import type { DateRange, ReportFrequency } from '@adport/core';
-import type { compareAccounts } from '../dashboard/comparison';
+import type { DateRange, MonthProgress, ReportFrequency } from '@adport/core';
+import type { compareAccounts, compareCurrencies } from '../dashboard/comparison';
 import { escapeEmailHtml as escape, renderEmail } from '../email/layout';
+import { dailyTarget, longDate, money, monthName, type Pace } from '../brief/options';
 import { providerLabel } from '../connections/providers';
 import { describeCondition, formatMetric, metricShortName, METRIC_LABELS } from './options';
 import type { AlertRule } from './store';
 
-export interface MonitoringMessage { subject: string; html: string; text: string; unsubscribeUrl?: string }
+export interface MonitoringMessage { projectInitial?: string; subject: string; html: string; text: string; unsubscribeUrl?: string }
 export interface MessageLinks { manage: string; unsubscribe?: string }
 
 const oneLine = (value: string) => value.replace(/\s+/g, ' ').trim();
@@ -15,9 +16,13 @@ export const formatRange = (range: DateRange) => range.start === range.end ? dat
 type Block = string[] | { html: string; lines: string[] };
 const providerMark = (provider: string) => /^[a-z0-9_]+$/.test(provider) ? `<!--logo:provider-${provider}-->` : '';
 const note = (text: string) => `<div class="email-detail" style="font-size:14px;line-height:21px;color:#5e5e63">${escape(text)}</div>`;
-const highlight = (heading: string, lines: string[]) => ({
-  lines: [heading, ...lines],
-  html: `<div style="border-left:3px solid #ff6b00;padding-left:13px"><strong>${escape(heading)}</strong>${lines.map(note).join('')}</div>`,
+// Keep wrapped lines aligned with the name beside the 22px icon and its 8px gap.
+const providerIndent = 'padding-left:30px;text-indent:-30px';
+type Detail = string | { provider: string; text: string };
+const highlight = (heading: string, lines: Detail[]) => ({
+  lines: [heading, ...lines.map(line => typeof line === 'string' ? line : line.text)],
+  html: `<div style="border-left:3px solid #ff6b00;padding-left:13px"><strong>${escape(heading)}</strong>${lines.map(line =>
+    typeof line === 'string' ? note(line) : `<div style="margin-top:6px;${providerIndent}">${providerMark(line.provider)}${escape(line.text)}</div>`).join('')}</div>`,
 });
 
 function compose(input: { projectName: string; provider?: string; subject: string; heading: string; preheader: string; blocks: Block[]; links: MessageLinks; action: string; about: string; off: string }): MonitoringMessage {
@@ -106,16 +111,86 @@ export function failingMessage(input: { projectName: string; provider: string; r
   });
 }
 
+const BUDGET_NOTICE = {
+  over_pace: ['Heading over budget', '#ff6b00'], under_pace: ['Behind budget', '#ff6b00'], exceeded: ['Over budget', '#c02a1d'],
+} as const satisfies Partial<Record<Pace, readonly [string, string]>>;
+
+export function budgetMessage(pace: keyof typeof BUDGET_NOTICE, input: {
+  projectName: string; provider: string | null; target: string; amount: number; currency: string; spent: number; projected: number; dailyAverage: number;
+  detail: string | null; progress: MonthProgress; timeZone: string; links: MessageLinks;
+}): MonitoringMessage {
+  const { amount, currency, spent, projected, progress } = input, [status, color] = BUDGET_NOTICE[pace];
+  const cash = (value: number) => money(value, currency), end = longDate(`${progress.month}-${String(progress.days).padStart(2, '0')}`);
+  const actual = pace === 'exceeded';
+  const difference = (actual ? spent : projected) - amount;
+  const label = actual ? 'Spent so far' : `Forecast for ${end}`;
+  const headline = `${cash(Math.abs(difference))} ${difference < 0 ? 'under' : 'over'} budget`;
+  const details = [`${cash(spent)} of ${cash(amount)} spent`,
+    `Projected by ${end}: ${cash(projected)} (${Math.round(projected / amount * 100)}% of the budget)`,
+    `Daily average over seven full days: ${cash(input.dailyAverage)}`];
+  const next = actual ? 'The budget for this month is used up. You can pause campaigns or lower daily budgets to limit further spend.'
+    : `To land on the budget, spend about ${cash(dailyTarget(amount, spent, progress))} per day until ${end}.`;
+  const context = [`Includes today’s spend so far in ${input.timeZone}. This may still rise.`, ...(input.detail ? [input.detail] : []), 'Adport did not change any campaign.'];
+  return compose({
+    projectName: input.projectName, ...(input.provider ? { provider: input.provider } : {}),
+    subject: `${status}: ${input.target}, ${monthName(progress.month)}`, heading: input.target, preheader: `${label} · ${headline}. ${details[0]}.`,
+    blocks: [
+      { lines: [label, headline, ...details], html: `<div style="border-left:3px solid ${color};padding-left:14px">
+          <strong style="font-size:14px">${escape(label)}</strong>
+          <div style="margin:3px 0 8px;font-size:24px;line-height:30px;font-weight:bold;overflow-wrap:anywhere">${escape(headline)}</div>
+          ${details.map(note).join('')}</div>` },
+      [next],
+      { lines: context, html: context.map(note).join('') },
+    ],
+    links: input.links, action: 'Open project brief', about: `You receive budget emails as a member of ${input.projectName}, at most one of each kind per budget and month.`, off: 'Stop budget emails',
+  });
+}
+
+export function budgetFailingMessage(input: { projectName: string; reason: string; budgets: string[]; links: MessageLinks }): MonitoringMessage {
+  const names = input.budgets.slice(0, 10), rest = input.budgets.length - names.length;
+  return compose({
+    projectName: input.projectName, subject: 'Monthly budgets cannot be checked', heading: 'Budget checks failed', preheader: `No spend data for over 24 hours in ${input.projectName}.`,
+    blocks: [highlight('Checks unavailable for over 24 hours', [input.reason]), ['Alerts for these budgets will resume when spend data is available.'],
+      [...names, ...(rest > 0 ? [`and ${rest} more`] : [])]],
+    links: input.links, action: 'Open project brief', about: `You receive budget emails as a member of ${input.projectName}. We’ll only send this notice once per interruption.`, off: 'Stop budget emails',
+  });
+}
+
 export interface ReportAccountResult { provider: string; accountId: string; name: string; error?: string }
 
 const number = (value: number) => new Intl.NumberFormat('en', { maximumFractionDigits: 1 }).format(value);
 
 export function reportMessage(input: {
   name: string; projectName: string; frequency: ReportFrequency; timeZone: string; periods: { before: DateRange; after: DateRange };
-  groups: ReturnType<typeof compareAccounts>; accounts: ReportAccountResult[]; ongoing: string[]; links: MessageLinks;
+  totals?: ReturnType<typeof compareCurrencies>; groups: ReturnType<typeof compareAccounts>; accounts: ReportAccountResult[]; ongoing: Array<{ provider: string; name: string }>; links: MessageLinks;
 }): MonitoringMessage {
   const { periods, groups, accounts } = input;
   const failed = accounts.filter(account => account.error);
+  const overview = (input.totals ?? []).flatMap(({ currency, current, previous, changes }) => {
+    if (!currency) return [];
+    const lines = (['spend', 'conversions', 'cpa', 'clicks'] as const).map(metric =>
+      METRIC_LABELS[metric] + ': ' + formatMetric(metric, previous[metric], currency) + ' → ' + formatMetric(metric, current[metric], currency));
+    const moves = changes.map(change => {
+      const { metric, previous, current } = change;
+      const detail = metric === 'conversions' ? '' : 'Conversions ' + formatMetric('conversions', previous.conversions) + ' → ' + formatMetric('conversions', current.conversions);
+      const title = providerLabel(change.provider) + ' · ' + change.name;
+      const values = METRIC_LABELS[metric] + ' ' + formatMetric(metric, previous[metric], currency)
+        + ' → ' + formatMetric(metric, current[metric], currency);
+      return {
+        text: [title, values, detail].filter(Boolean).join(' · '),
+        html: `<div style="margin-top:8px;font-size:14px;line-height:22px;font-weight:bold;${providerIndent}">${providerMark(change.provider)}${escape(title)}</div>
+          <div style="padding-left:30px">${note(values)}${detail ? note(detail) : ''}</div>`,
+      };
+    });
+    const heading = (failed.length ? 'Available accounts' : 'Total') + ' · ' + currency;
+    return [
+      { lines: [heading, ...lines], html: '<strong>' + escape(heading) + '</strong>' + lines.map(note).join('') },
+      ...(moves.length ? [{
+        lines: ['What changed', ...moves.map(move => move.text)],
+        html: '<strong>What changed</strong>' + moves.map(move => move.html).join(''),
+      }] : []),
+    ];
+  });
   const shown = groups.slice(0, 40);
   const blocks = shown.map(({ provider, account, currency, previous, current, flags }) => {
     const name = accounts.find(item => item.provider === provider && item.accountId === account)?.name ?? account;
@@ -131,11 +206,11 @@ export function reportMessage(input: {
       };
     });
     const title = `${providerLabel(provider)} · ${name}${currency ? ` (${currency})` : ''}`;
-    const warnings = flags.slice(0, 3).map(flag => `${flag.name}: ${formatMetric('spend', flag.spend, currency)} spent, 0 tracked conversions`);
+    const warnings = input.totals ? [] : flags.slice(0, 3).map(flag => `${flag.name}: ${formatMetric('spend', flag.spend, currency)} spent, 0 tracked conversions`);
     return {
       lines: [title, ...rows.map(row => row.text), ...warnings],
       html: `<table class="report-metrics" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed;text-align:right;font-size:14px;line-height:24px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere">
-        <caption style="text-align:left;font-size:16px;font-weight:bold;padding-bottom:8px">${providerMark(provider)}${escape(title)}</caption>
+        <caption style="text-align:left;font-size:16px;font-weight:bold;padding-bottom:8px;${providerIndent}">${providerMark(provider)}${escape(title)}</caption>
         <thead style="font-size:12px"><tr><th width="29%" align="left" scope="col">Metric</th><th width="25%" scope="col" align="right">Current</th><th width="26%" scope="col" align="right">Previous</th><th width="20%" scope="col" align="right">Change</th></tr></thead>
         <tbody>${rows.map(row => row.html).join('')}</tbody></table>${warnings.map(note).join('')}`,
     };
@@ -143,20 +218,27 @@ export function reportMessage(input: {
   const complete = accounts.length - failed.length;
   const comparison = `Compared with: ${formatRange(periods.before)}`;
   const caveat = 'Only complete days in each account’s time zone are included. Recent conversions may arrive later. N/A means no value was reported.';
-  return compose({
+  const message = compose({
     projectName: input.projectName,
     subject: `${input.name}: ${formatRange(periods.after)}${failed.length ? ' (incomplete)' : ''}`,
     heading: input.name, preheader: `${input.projectName}, ${formatRange(periods.after)}.`,
     blocks: [
       { lines: [`Period: ${formatRange(periods.after)}`, comparison], html: `<strong>${escape(formatRange(periods.after))}</strong>${note(comparison)}` },
       ...(failed.length ? [highlight(`Incomplete: ${complete} of ${accounts.length} accounts could be read`, [
-        ...failed.slice(0, 10).map(account => `${providerLabel(account.provider)}, ${account.name}: ${account.error}`),
+        ...failed.slice(0, 10).map(account => ({
+          provider: account.provider, text: `${providerLabel(account.provider)}, ${account.name}: ${account.error}`,
+        })),
         ...(failed.length > 10 ? [`and ${failed.length - 10} more`] : [])])] : []),
+      ...overview,
       ...(blocks.length ? blocks : complete ? [['No campaign activity was reported for this period.']] : []),
       ...(groups.length > shown.length ? [[`${groups.length - shown.length} more accounts are in the dashboard.`]] : []),
-      ...(input.ongoing.length ? [highlight('Ongoing alerts', [...input.ongoing.slice(0, 5), ...(input.ongoing.length > 5 ? [`and ${input.ongoing.length - 5} more`] : [])])] : []),
+      ...(input.ongoing.length ? [highlight('Ongoing alerts', [
+        ...input.ongoing.slice(0, 5).map(rule => ({ provider: rule.provider, text: providerLabel(rule.provider) + ' · ' + rule.name })),
+        ...(input.ongoing.length > 5 ? [`and ${input.ongoing.length - 5} more`] : []),
+      ])] : []),
       { lines: [caveat], html: note(caveat) },
     ],
     links: input.links, action: 'Manage report', about: `You receive this ${input.frequency} report as a member of ${input.projectName}. Scheduled in ${input.timeZone}.`, off: 'Stop emails for this report',
   });
+  return { ...message, projectInitial: Array.from(input.projectName.trim())[0]?.toUpperCase() };
 }

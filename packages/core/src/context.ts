@@ -12,7 +12,9 @@ import {
   type AdGroupProvider,
   type CampaignProvider,
 } from './tools/campaign-mappings.js';
+import { bulkTools } from './tools/bulk.js';
 import { adGroupTools, adTools, campaignTools } from './tools/campaigns.js';
+import { CUSTOMER_LIST_PROVIDERS, customerListTools, type CustomerListProvider } from './tools/customer-lists.js';
 import { auditTools } from './audit/tools.js';
 import { CredentialStore } from './credentials/store.js';
 import { PolicyEngine } from './policy/engine.js';
@@ -22,6 +24,8 @@ import { builtinTools } from './tools/builtin.js';
 import { ToolRegistry, type AnyToolDefinition, type ToolContext } from './tools/registry.js';
 import type { FindingsRepository } from './audit/store.js';
 import { mediaTools } from './tools/media.js';
+import { briefTools } from './tools/brief.js';
+import type { BriefService } from './brief.js';
 import { monitoringTools } from './tools/monitoring.js';
 import type { MonitoringService } from './monitoring.js';
 import type { MediaLibrary } from './media.js';
@@ -48,6 +52,8 @@ export interface CreateContextOptions {
   adGroupProviders?: readonly AdGroupProvider[];
   /** Hosted catalogs can advertise ad providers before a specific project connects them. */
   adProviders?: readonly AdEntityProvider[];
+  /** Hosted catalogs can advertise customer lists before a specific project connects their platform. */
+  customerListProviders?: readonly CustomerListProvider[];
   /** Hosted runtimes inject a tenant-scoped engine with durable database stores. */
   engine?: PolicyEngine;
   /** Optional hosted authorization boundary executed before every tool handler. */
@@ -60,6 +66,9 @@ export interface CreateContextOptions {
   /** Advertise alert and schedule tools. Only hosts with a scheduler set this. */
   monitoringTools?: boolean;
   monitoring?: MonitoringService;
+  /** Advertise the project brief. Only hosts that store projects set this. */
+  briefTools?: boolean;
+  brief?: BriefService;
 }
 
 export interface AdportRuntime {
@@ -76,7 +85,7 @@ function toolForSelection(tool: AnyToolDefinition, selection: ToolSelection): An
   }
   if (!tool.sourceProviders || !selection.providers) return tool;
   const sources = tool.sourceProviders.filter(id => selection.providers!.includes(id));
-  return { ...tool, sourceProviders: sources, input: tool.input.safeExtend({ provider: z.enum(sources) }) };
+  return { ...tool, sourceProviders: sources, input: tool.inputForProviders?.(sources) ?? tool.input.safeExtend({ provider: z.enum(sources) }) };
 }
 
 /** Filter execution as well as discovery; shared reads also see only selected providers. */
@@ -110,7 +119,7 @@ export function selectRuntimeCatalog(runtime: AdportRuntime, selection: ToolSele
   } };
 }
 
-export function createToolRegistry(options: Pick<CreateContextOptions, 'providerModules' | 'analyticsProviders' | 'campaignProviders' | 'adGroupProviders' | 'adProviders' | 'capabilityProviders' | 'mediaTools' | 'media' | 'monitoringTools'> = {}): ToolRegistry {
+export function createToolRegistry(options: Pick<CreateContextOptions, 'providerModules' | 'analyticsProviders' | 'campaignProviders' | 'adGroupProviders' | 'adProviders' | 'customerListProviders' | 'capabilityProviders' | 'mediaTools' | 'media' | 'monitoringTools' | 'briefTools'> = {}): ToolRegistry {
   const modules = options.providerModules ?? [];
   const registry = new ToolRegistry();
   registry.register(builtinTools());
@@ -118,6 +127,7 @@ export function createToolRegistry(options: Pick<CreateContextOptions, 'provider
   if (options.mediaTools ?? Boolean(options.media)) registry.register(mediaTools());
   registry.register(auditTools());
   if (options.monitoringTools) registry.register(monitoringTools());
+  if (options.briefTools) registry.register(briefTools());
 
   for (const module of modules) {
     registry.register(module.tools);
@@ -135,7 +145,12 @@ export function createToolRegistry(options: Pick<CreateContextOptions, 'provider
     const module = modules.find(entry => entry.provider.id === id);
     return !module || module.tools.some(tool => tool.name === id + '_set_budget' && tool.annotations.readOnly === false);
   });
-  registry.register(campaignTools(registry, campaignSources, writableCampaignSources, budgetCampaignSources));
+  const renamed = <T extends string>(ids: readonly T[], tool: (id: T) => string) => ids.filter(id => {
+    const module = modules.find(entry => entry.provider.id === id);
+    return !module || module.tools.some(entry => entry.name === tool(id) && entry.annotations.readOnly === false);
+  });
+  registry.register(campaignTools(registry, campaignSources, writableCampaignSources, budgetCampaignSources,
+    renamed(campaignSources, id => campaignMapping(id).rename.tool)));
   const adGroupSources = options.adGroupProviders ?? AD_GROUP_PROVIDERS.filter(id => modules.some(module =>
     module.provider.id === id && module.tools.some(tool => tool.name === adGroupMapping(id).list)));
   const writableAdGroupSources = adGroupSources.filter(id => {
@@ -150,7 +165,8 @@ export function createToolRegistry(options: Pick<CreateContextOptions, 'provider
     const module = modules.find(entry => entry.provider.id === id);
     return !module || module.tools.some(tool => tool.name === budget.tool && tool.annotations.readOnly === false);
   });
-  registry.register(adGroupTools(registry, adGroupSources, writableAdGroupSources, budgetAdGroupSources));
+  registry.register(adGroupTools(registry, adGroupSources, writableAdGroupSources, budgetAdGroupSources,
+    renamed(adGroupSources, id => adGroupMapping(id).rename.tool)));
   const adSources = options.adProviders ?? AD_PROVIDERS.filter(id => modules.some(module =>
     module.provider.id === id && module.tools.some(tool => tool.name === adMapping(id).list)));
   const writableAdSources = adSources.filter(id => {
@@ -160,6 +176,8 @@ export function createToolRegistry(options: Pick<CreateContextOptions, 'provider
     return !module || module.tools.some(tool => tool.name === statusTool && tool.annotations.readOnly === false);
   });
   registry.register(adTools(registry, adSources, writableAdSources));
+  registry.register(bulkTools(registry, { campaignStatus: writableCampaignSources, campaignBudget: budgetCampaignSources, adGroupStatus: writableAdGroupSources, adGroupBudget: budgetAdGroupSources, adStatus: writableAdSources }));
+  registry.register(customerListTools(options.customerListProviders ?? CUSTOMER_LIST_PROVIDERS.filter(id => modules.some(module => module.provider.id === id && module.provider.customerLists))));
   return registry;
 }
 
@@ -178,6 +196,7 @@ export async function createContext(options: CreateContextOptions = {}): Promise
     findings: options.findings,
     media: options.media,
     monitoring: options.monitoring,
+    brief: options.brief,
   };
   ctx.registry = registry;
   return { ctx, registry, policySource: source };

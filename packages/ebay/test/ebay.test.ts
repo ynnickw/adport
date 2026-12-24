@@ -423,7 +423,7 @@ describe('eBay module wiring', () => {
     const module = await createEbayModule(store);
     expect(module?.provider.id).toBe('ebay');
     const names = module!.tools.map(tool => tool.name);
-    expect(names).toEqual(['ebay_advertising_eligibility', 'ebay_list_campaigns', 'ebay_ads', 'ebay_set_campaign_status', 'ebay_set_budget', 'ebay_set_ad_rate']);
+    expect(names).toEqual(['ebay_advertising_eligibility', 'ebay_list_campaigns', 'ebay_ads', 'ebay_set_campaign_status', 'ebay_rename_campaign', 'ebay_end_campaign', 'ebay_delete_campaign', 'ebay_set_budget', 'ebay_set_ad_rate']);
     expect(module!.tools.filter(tool => tool.annotations.readOnly).map(tool => tool.name)).toEqual(names.slice(0, 3));
     for (const tool of module!.tools.filter(t => !t.annotations.readOnly)) expect(tool.input.shape.pending_operation_id).toBeDefined();
     expect(names.some(name => /create/.test(name))).toBe(false);
@@ -431,5 +431,46 @@ describe('eBay module wiring', () => {
     await expect(createEbayModule(store)).rejects.toThrow(/production or sandbox/);
     await store.set({ provider: 'ebay', source: 'byo', data: { client_id: 'a', client_secret: 'b', refresh_token: 'c', environment: 'production', marketplaces: 'EBAY_GB' } });
     expect((await createEbayModule(store))?.provider.id).toBe('ebay');
+  });
+});
+
+// Sell Marketing v1.23.2 read 2026-12-23: end returns 204 for RUNNING or PAUSED campaigns; only ended campaigns can be deleted.
+describe('ending and deleting eBay campaigns', () => {
+  const op = (tool: string) => ({ provider: 'ebay', accountId: 'EBAY_US', tool, kind: 'remove' as const, payload: { campaign_id: '10001' } });
+  it('ends a campaign and says when eBay is still ending it', async () => {
+    const { provider, api } = fixture([campaignRoute(general, { campaignStatus: 'ENDING_SOON' }), { method: 'POST', path: '/sell/marketing/v1/ad_campaign/10001/end', reply: { status: 204 } }]);
+    expect(await provider.previewWrite(op('ebay_end_campaign'), guard)).toMatchObject({ fieldChanges: [{ field: 'status', before: 'RUNNING', after: 'ENDED' }] });
+    expect(api('POST')).toHaveLength(0);
+    expect(await provider.applyWrite(op('ebay_end_campaign'), guard)).toMatchObject({ applied: true, resourceIds: ['10001'], warnings: [expect.stringContaining('ENDING_SOON')] });
+    expect(api('POST').map(call => call.url.pathname)).toEqual(['/sell/marketing/v1/ad_campaign/10001/end']);
+  });
+  it('deletes only ended campaigns', async () => {
+    const path = '/sell/marketing/v1/ad_campaign/10001', ended = { ...general, campaignStatus: 'ENDED' };
+    const { provider, api } = fixture([campaignRoute(ended), { method: 'DELETE', path, reply: { status: 204 } }]);
+    expect((await provider.previewWrite(op('ebay_delete_campaign'), guard)).changes[0]).toContain('- campaign 10001');
+    expect(api('DELETE')).toHaveLength(0);
+    expect(await provider.applyWrite(op('ebay_delete_campaign'), guard)).toEqual({ applied: true, resourceIds: ['10001'] });
+    expect(api('DELETE').map(call => [call.url.pathname, call.init.body])).toEqual([[path, undefined]]);
+    await expect(provider.previewWrite(op('ebay_end_campaign'), guard)).rejects.toThrow('only RUNNING or PAUSED');
+    await expect(fixture([campaignRoute(general)]).provider.previewWrite(op('ebay_delete_campaign'), guard)).rejects.toThrow('End it first');
+  });
+});
+
+// updateCampaignIdentification replaces name, start and end together and returns 204; Sell Marketing v1.23.2 read 2026-12-23.
+describe('renaming eBay campaigns', () => {
+  const op = (name: string) => ({ provider: 'ebay', accountId: 'EBAY_US', tool: 'ebay_rename_campaign', kind: 'update' as const, payload: { campaign_id: '10001', name } });
+  const update: Route = { method: 'POST', path: '/sell/marketing/v1/ad_campaign/10001/update_campaign_identification', reply: { status: 204 } };
+  it('sends the current dates again, so the end date stays', async () => {
+    const { provider, api } = fixture([campaignRoute({ ...general, endDate: '2027-01-01T00:00:00Z' }, { campaignName: 'New' }), update]);
+    expect((await provider.previewWrite(op('New'), guard)).changes).toEqual(['~ campaign 10001 name: General rules → New']);
+    expect(api('POST')).toHaveLength(0);
+    expect(await provider.applyWrite(op('New'), guard)).toEqual({ applied: true, resourceIds: ['10001'] });
+    expect(JSON.parse(String(api('POST')[0]!.init.body))).toEqual({ campaignName: 'New', startDate: '2026-01-01T00:00:00Z', endDate: '2027-01-01T00:00:00Z' });
+  });
+  it('leaves out an end date that does not exist and says when eBay still lists the old name', async () => {
+    const { provider, api } = fixture([campaignRoute(general), update]);
+    expect(await provider.applyWrite(op('New'), guard)).toMatchObject({ applied: true, warnings: [expect.stringContaining('"General rules"')] });
+    expect(JSON.parse(String(api('POST')[0]!.init.body))).toEqual({ campaignName: 'New', startDate: '2026-01-01T00:00:00Z' });
+    await expect(provider.previewWrite(op('a <b>'), guard)).rejects.toThrow('does not allow < or >');
   });
 });

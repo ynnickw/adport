@@ -216,3 +216,22 @@ describe('Snapchat checksum-bound multipart uploads', () => {
     await expect(provider.applyWrite(op('snapchat_upload_media', { snapchat_media_id: M, file_path: '/qa.mp4', expected_sha256: src.sha }), guard)).rejects.toThrow('changed media/action scope'); expect(writes(calls)).toHaveLength(1);
   });
 });
+
+// JSON Patch on campaigns and ad squads; Ads API reference read 2026-12-23.
+describe('Snapchat names', () => {
+  const op = (tool: string, payload: Record<string, unknown>): WriteOperation => ({ provider: 'snapchat', accountId: A, tool, kind: 'update', payload });
+  it.each([
+    ['snapchat_rename_campaign', { campaign_id: C, name: 'New' }, `/v1/adaccounts/${A}/campaigns/${C}`, () => envelope('campaigns', 'campaign', [{ ...campaign, name: 'New' }]), `~ campaign ${C} name: QA parent → New`],
+    ['snapchat_update_adsquad', { ad_squad_id: G, name: 'New' }, `/v1/campaigns/${C}/adsquads/${G}`, () => envelope('adsquads', 'adsquad', [{ ...group, name: 'New' }]), `~ ad squad ${G} name: QA squad → New`],
+  ])('%s shows the current name and patches only /name', async (tool, payload, target, reply, change) => {
+    const { provider, calls } = fixture(call => call.init.method === 'PATCH' ? reply() : undefined), patches = () => calls.filter(call => call.init.method === 'PATCH');
+    expect((await provider.previewWrite(op(tool, payload), guard)).changes).toEqual([change]);
+    expect(patches()).toHaveLength(0);
+    expect(await provider.applyWrite(op(tool, payload), guard)).toMatchObject({ applied: true });
+    expect(patches().map(call => [call.url.pathname, body(call)])).toEqual([[target, [{ op: 'replace', path: '/name', value: 'New' }]]]);
+  });
+  it('refuses a campaign receipt with another name', async () => {
+    const { provider } = fixture(call => call.init.method === 'PATCH' ? envelope('campaigns', 'campaign', [campaign]) : undefined);
+    await expect(provider.applyWrite(op('snapchat_rename_campaign', { campaign_id: C, name: 'New' }), guard)).rejects.toThrow('name receipt mismatch');
+  });
+});

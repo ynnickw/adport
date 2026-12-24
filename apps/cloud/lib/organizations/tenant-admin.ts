@@ -4,9 +4,7 @@ import type postgres from 'postgres';
 import { db } from '@/lib/db';
 import { safeProfileAvatarUrl } from '@/lib/organizations/member-profiles';
 import type { TenantPrincipal } from '../types';
-import { getOrganizationEntitlement, recommendedUpgradePlan } from '../billing/plans';
-import { PlanLimitError } from '../billing/plan-limit';
-import { capturePlanLimitReached } from '../product-analytics/plan-limit-analytics';
+import { revokeKeysWithoutAdmin } from './api-key-access';
 import { lockProjectOrganization } from './member-capacity';
 import { requireProjectAdminAccess, resolveMembership } from '../repository';
 
@@ -47,7 +45,7 @@ export async function changeOrganizationMemberRole(
 ): Promise<void> {
   requireAssignableRole(principal, role);
   await db().begin(async (sql) => {
-    await lockProjectOrganization(principal.organizationId, sql);
+    const organizationId = await lockProjectOrganization(principal.organizationId, sql);
     const { role: actorRole } = await resolveMembership(principal.userId!, principal.organizationId, sql);
     requireAssignableRole({ ...principal, role: actorRole }, role);
     await requireProjectManagedMember(sql, principal.organizationId, targetUserId);
@@ -76,13 +74,14 @@ export async function changeOrganizationMemberRole(
       values (${principal.organizationId}, ${principal.userId ?? null}, 'member_role_updated', 'cloud',
         'member_role_update', ${targetUserId}, ${`Changed member role to ${role}`})
     `;
+    await revokeKeysWithoutAdmin(sql, { organizationId, userId: targetUserId, actorUserId: principal.userId ?? null });
   });
 }
 
 export async function removeOrganizationMember(principal: TenantPrincipal, targetUserId: string): Promise<void> {
   requireMemberAdmin(principal);
   await db().begin(async (sql) => {
-    await lockProjectOrganization(principal.organizationId, sql);
+    const organizationId = await lockProjectOrganization(principal.organizationId, sql);
     const { role: actorRole } = await resolveMembership(principal.userId!, principal.organizationId, sql);
     requireMemberAdmin({ ...principal, role: actorRole });
     await requireProjectManagedMember(sql, principal.organizationId, targetUserId);
@@ -117,6 +116,7 @@ export async function removeOrganizationMember(principal: TenantPrincipal, targe
       values (${principal.organizationId}, ${principal.userId ?? null}, 'member_removed', 'cloud',
         'member_remove', ${targetUserId}, 'Removed organization member')
     `;
+    await revokeKeysWithoutAdmin(sql, { organizationId, userId: targetUserId, actorUserId: principal.userId ?? null });
   });
 }
 
@@ -139,37 +139,25 @@ export async function renameOrganization(principal: TenantPrincipal, name: strin
   });
 }
 
-export async function updateOrganizationSettings(
-  principal: TenantPrincipal,
-  policy: Policy,
-  dataRetentionDays: number,
-): Promise<void> {
+export async function updateOrganizationSettings(principal: TenantPrincipal, policy: Policy): Promise<void> {
   requireMemberAdmin(principal);
   await db().begin(async (sql) => {
     await lockProjectOrganization(principal.organizationId, sql);
     await requireProjectAdminAccess(principal.userId, principal.organizationId, sql);
-    const entitlement = await getOrganizationEntitlement(principal.organizationId, sql);
-    if (dataRetentionDays > entitlement.plan.maxRetentionDays) {
-      const error = new PlanLimitError({
-        kind: 'retention', currentPlan: entitlement.plan.name,
-        recommendedPlan: recommendedUpgradePlan(entitlement.plan.id, { retentionDays: dataRetentionDays }),
-        message: `${entitlement.plan.name} supports up to ${entitlement.plan.maxRetentionDays} days of retention. Upgrade for a longer audit history.`,
-      });
-      capturePlanLimitReached(principal, error.details, 'dashboard');
-      throw error;
-    }
     await sql`
       update public.organization_settings
-      set policy = jsonb_strip_nulls(jsonb_build_object('require_dashboard_approval', policy->'require_dashboard_approval'))
-        || ${sql.json(policy as never)}, data_retention_days = ${dataRetentionDays}
+      set policy = jsonb_strip_nulls(jsonb_build_object('require_dashboard_approval', policy->'require_dashboard_approval',
+          'dashboard_approvers', policy->'dashboard_approvers'))
+        || ${sql.json(policy as never)}
       where organization_id = ${principal.organizationId}
     `;
     await sql`
       insert into public.audit_events
         (organization_id, actor_user_id, event, provider, tool, account_id, summary, details)
       values (${principal.organizationId}, ${principal.userId ?? null}, 'settings_updated', 'cloud',
-        'organization_settings_update', '*', 'Updated organization safety policy and retention',
-        ${sql.json({ dataRetentionDays, require_dashboard_approval: policy.require_dashboard_approval } as never)})
+        'organization_settings_update', '*', 'Updated project safety policy',
+        ${sql.json({ require_dashboard_approval: policy.require_dashboard_approval,
+          dashboard_approvers: policy.dashboard_approvers } as never)})
     `;
   });
 }

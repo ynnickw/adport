@@ -65,8 +65,8 @@ describeDatabase('project transfers between organizations', () => {
     source = await createOrganization(owner, 'Source team');
     destination = await createOrganization(owner, 'Destination team');
     freeDestination = await createOrganization(owner, 'Free team');
-    await db()`update public.organization_subscriptions set plan = 'agency' where organization_id = ${source}`;
-    await db()`update public.organization_subscriptions set plan = 'premium' where organization_id = ${destination}`;
+    await db()`update public.organization_subscriptions set plan = 'business' where organization_id = ${source}`;
+    await db()`update public.organization_subscriptions set plan = 'growth' where organization_id = ${destination}`;
     await saveOrganizationMember({ actorUserId: owner, organizationId: source, userId: sourceOwner, role: 'owner', projectIds: [] });
     await saveOrganizationMember({ actorUserId: owner, organizationId: destination, userId: sourceOwner, role: 'admin', projectIds: [] });
     await saveOrganizationMember({ actorUserId: owner, organizationId: source, userId: destinationOwner, role: 'admin', projectIds: [] });
@@ -105,10 +105,10 @@ describeDatabase('project transfers between organizations', () => {
     const archived = await createProject(owner, original, 'Archived replacement');
     const customerId = `cus_default_${randomUUID()}`;
     const checkoutId = `cs_default_${randomUUID()}`;
-    await db()`update public.organization_subscriptions set plan = 'agency', billing_provider = 'stripe',
+    await db()`update public.organization_subscriptions set plan = 'business', billing_provider = 'stripe',
       provider_customer_id = ${customerId} where organization_id = ${original}`;
     await db()`insert into private.billing_checkout_attempts (organization_id, plan, interval, parameters, session_id)
-      values (${original}, 'agency', 'monthly', '{}', ${checkoutId})`;
+      values (${original}, 'business', 'monthly', '{}', ${checkoutId})`;
     await updateProject(owner, archived, { archived: true });
     await saveOrganizationMember({ actorUserId: owner, organizationId: original, userId: sourceOnly, role: 'owner', projectIds: [] });
     await saveOrganizationMember({ actorUserId: owner, organizationId: original, userId: sourceOwner, role: 'admin', projectIds: [] });
@@ -135,9 +135,9 @@ describeDatabase('project transfers between organizations', () => {
 
     await expect(transferProject({ ...request(original), sourceOrganizationId: original }))
       .resolves.toEqual({ archived: false, destinationProjectId: destination });
-    expect(await getOrganizationEntitlement(original)).toMatchObject({ billingOrganizationId: destination, plan: { id: 'premium' } });
+    expect(await getOrganizationEntitlement(original)).toMatchObject({ billingOrganizationId: destination, plan: { id: 'growth' } });
     expect(await billingRowsFor(destinationOwner, original)).toEqual([]);
-    expect(await billingRowsFor(sourceOnly, original)).toEqual([{ plan: 'agency' }]);
+    expect(await billingRowsFor(sourceOnly, original)).toEqual([{ plan: 'business' }]);
     expect(await authenticateMcpOAuthAccessToken(projectGrant.accessToken)).toBeUndefined();
     expect(await db()`select tool from public.audit_events where organization_id = ${original} order by id`)
       .toEqual([{ tool: 'project_update' }, { tool: 'project_transfer' }]);
@@ -145,7 +145,7 @@ describeDatabase('project transfers between organizations', () => {
       .toEqual([{ tool: 'organization_member_save' }, { tool: 'organization_member_save' }, { tool: 'stripe_reconcile' }]);
 
     await db()`delete from public.organizations where id = ${original}`;
-    expect(await getOrganizationEntitlement(replacement)).toMatchObject({ billingOrganizationId: original, plan: { id: 'agency' }, providerCustomerId: customerId });
+    expect(await getOrganizationEntitlement(replacement)).toMatchObject({ billingOrganizationId: original, plan: { id: 'business' }, providerCustomerId: customerId });
     expect(await db()`select session_id from private.billing_checkout_attempts where organization_id = ${original}`).toEqual([{ sessionId: checkoutId }]);
     const principal = await authenticateMcpOAuthAccessToken(organizationGrant.accessToken);
     expect(principal).toMatchObject({ organizationId: replacement, oauthOrganizationGroupId: original });
@@ -166,7 +166,6 @@ describeDatabase('project transfers between organizations', () => {
       values (${projectId}, ${pendingConnectionId}, 'meta', 'act_1', 'Previous enabled account', true)`;
     await stageAccountSelection({ principal: { userId: owner, organizationId: projectId, role: 'owner', scopes: [] },
       id: selectionId, connectionId: pendingConnectionId, provider: 'meta', accounts: [], returnPath: '/dashboard/accounts' });
-    await db()`update public.organization_settings set data_retention_days = 400 where organization_id = ${projectId}`;
     await db()`insert into public.organization_memberships (organization_id, user_id, role) values (${projectId}, ${viewer}, 'viewer')`;
     const key = await createApiKey({ organizationId: projectId, userId: sourceOnly, name: 'Source key', scopes: ['tools:read'] });
     const legacy = await exchange(await authorizationCode(projectId));
@@ -194,8 +193,6 @@ describeDatabase('project transfers between organizations', () => {
     expect((await loadGoogleCredential(projectId))?.connectionId).toBe(connectionId);
     expect(await loadEnabledAccountIds(projectId)).toEqual({ google: new Set(['1']) });
     expect(await db()`select id from private.provider_account_selections where id = ${selectionId}`).toHaveLength(0);
-    expect(await db()`select data_retention_days from public.organization_settings where organization_id = ${projectId}`)
-      .toMatchObject([{ dataRetentionDays: 365 }]);
     expect(await authenticateApiKey(key.key)).toBeUndefined();
     await expect(createApiKey({ organizationId: projectId, userId: sourceOnly, name: 'Old access', scopes: ['tools:read'] })).rejects.toThrow('access');
     await expect(upsertGoogleConnection({ organizationId: projectId, userId: sourceOnly,

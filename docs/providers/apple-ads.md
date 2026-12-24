@@ -14,6 +14,8 @@ See what Apple Ads costs per download, find new keywords and prepare changes fro
 
 You never give Adport Cloud a private key.
 
+You can use the same Apple login in several projects. Apple keeps only the newest sign-in, so Adport passes it on to the other projects you manage.
+
 ### Command line
 
 You need an API user in Apple Ads and your own key pair.
@@ -56,7 +58,7 @@ Preview a 10% lower daily budget for the Apple Ads campaign I name. Do not apply
 
 | Area | Read | Change after approval |
 | --- | --- | --- |
-| [Campaigns and ad groups](apple-campaign-setup.md) | Status, bids, budgets, targeting | New campaigns and ad groups, status, bids, budgets, dates, targeting |
+| [Campaigns and ad groups](apple-campaign-setup.md) | Status, bids, budgets, targeting | New campaigns and ad groups, status, bids, budgets, names, dates, targeting |
 | [Keywords](apple-campaign-setup.md#keywords) | Keywords, search terms, suggestions, popularity | Keywords, negative keywords, bids, Search Match |
 | [Ads](apple-campaign-setup.md#ads-and-product-pages) | Ads, creatives, custom product pages | New ads, names, status |
 | [Reports](apple-campaign-setup.md#reports-and-research) | Results, impression share, change history | Not needed |

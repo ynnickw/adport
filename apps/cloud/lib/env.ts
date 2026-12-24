@@ -27,6 +27,8 @@ const schema = z.object({
   STRIPE_PRO_ANNUAL_PRICE_ID: z.string().startsWith('price_').optional(),
   STRIPE_GROWTH_PRICE_ID: z.string().startsWith('price_').optional(),
   STRIPE_GROWTH_ANNUAL_PRICE_ID: z.string().startsWith('price_').optional(),
+  STRIPE_BUSINESS_PRICE_ID: z.string().startsWith('price_').optional(),
+  STRIPE_BUSINESS_ANNUAL_PRICE_ID: z.string().startsWith('price_').optional(),
   STRIPE_AGENCY_V2_PRICE_ID: z.string().startsWith('price_').optional(),
   STRIPE_AGENCY_V2_ANNUAL_PRICE_ID: z.string().startsWith('price_').optional(),
   // Checkout uses the current prices; webhook mapping also accepts grandfathered ones.
@@ -51,8 +53,6 @@ const schema = z.object({
   GOOGLE_ANALYTICS_CLIENT_SECRET: z.string().min(8).optional(),
   MATOMO_OAUTH_APPLICATIONS: z.string().optional(),
   POSTHOG_OAUTH_ENABLED: z.enum(['true', 'false']).default('false'),
-  GA4_OAUTH_ENABLED: z.enum(['true', 'false']).default('false'),
-  ANALYTICS_TEST_ORGANIZATION_IDS: z.string().optional(),
   GOOGLE_ADS_LOGIN_CUSTOMER_ID: z.string().regex(/^\d{10}$/).optional(),
   GOOGLE_OAUTH_TOKEN_URL: z.string().url().default('https://oauth2.googleapis.com/token'),
   GOOGLE_OAUTH_REVOKE_URL: z.string().url().default('https://oauth2.googleapis.com/revoke'),

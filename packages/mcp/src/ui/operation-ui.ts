@@ -3,12 +3,12 @@ import { OPERATION_RECONCILIATION_UI } from './operation-reconciliation-ui.js';
 
 /** Runs inside the shared, offline iframe closure. */
 export const OPERATION_UI_SCRIPT = String.raw`
-    const bulkNegativeKeywordTools = new Set(['google_create_negative_keyword_list','google_update_negative_keyword_list','google_link_negative_keyword_list','google_add_campaign_negative_keywords']);
+    const slowTools = new Map([...['google_create_negative_keyword_list','google_update_negative_keyword_list','google_link_negative_keyword_list','google_add_campaign_negative_keywords'].map(tool=>[tool,180000]),['campaigns_bulk_update',300000]]);
     function callOperationTool(tool,args) {
-      return callTool(tool,args,bulkNegativeKeywordTools.has(tool) ? 180000 : undefined);
+      return callTool(tool,args,slowTools.get(tool));
     }
     const attempts = new Map(), pendingRequests = new Map();
-    let cancelHold = () => {}, expiryTimer;
+    let cancelHold = () => {}, expiryTimer, approvalWatch = 0;
     const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
     ${OPERATION_RECONCILIATION_UI}
     const human = value => String(value).replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[_.]/g,' ').replace(/^./,c=>c.toUpperCase());
@@ -26,20 +26,35 @@ export const OPERATION_UI_SCRIPT = String.raw`
       const text=typeof value==='boolean'?(value?'Yes':'No'):String(value);
       return esc(compact && text.length>400?text.slice(0,400)+'… (full value in Details)':text);
     }
+    function fieldValueHTML(field,compact=false) {
+      const currency=currencyOf(field), isMoney=field.format==='money';
+      const format=value=>isMoney && available(value)?esc(money(value/1e6,currency,6)):valueHTML(value,compact);
+      const hasBefore=Object.hasOwn(field,'before') && field.before!==undefined;
+      const changed=hasBefore && JSON.stringify(field.before)!==JSON.stringify(field.after);
+      if (changed && Array.isArray(field.before) && Array.isArray(field.after)) {
+        const key=value=>JSON.stringify(value), before=new Set(field.before.map(key)),after=new Set(field.after.map(key));
+        return field.after.filter(v=>!before.has(key(v))).map(v=>'<span class="review-added">+ '+valueHTML(v)+'</span>').concat(field.before.filter(v=>!after.has(key(v))).map(v=>'<span class="review-removed">− '+valueHTML(v)+'</span>')).join(' ') || valueHTML(field.after);
+      }
+      return (changed?'<span class="review-before">'+format(field.before)+'</span><span class="review-arrow" role="img" aria-label="to">${phosphor('arrow-right')}</span>':'')+'<span class="review-after">'+format(field.after)+'</span>';
+    }
     function fieldsHTML(fields,compact=false) {
       return '<dl class="review-fields">'+fields.map(field=>{
-        const currency=currencyOf(field), isMoney=field.format==='money';
-        const format=value=>isMoney && available(value)?esc(money(value/1e6,currency,6)):valueHTML(value,compact);
-        const hasBefore=Object.hasOwn(field,'before') && field.before!==undefined;
-        const changed=hasBefore && JSON.stringify(field.before)!==JSON.stringify(field.after);
-        let value;
-        if (changed && Array.isArray(field.before) && Array.isArray(field.after)) {
-          const key=value=>JSON.stringify(value), before=new Set(field.before.map(key)),after=new Set(field.after.map(key));
-          value=field.after.filter(v=>!before.has(key(v))).map(v=>'<span class="review-added">+ '+valueHTML(v)+'</span>').concat(field.before.filter(v=>!after.has(key(v))).map(v=>'<span class="review-removed">− '+valueHTML(v)+'</span>')).join(' ');
-          if (!value) value=valueHTML(field.after);
-        } else value=(changed?'<span class="review-before">'+format(field.before)+'</span><span class="review-arrow" role="img" aria-label="to">${phosphor('arrow-right')}</span>':'')+'<span class="review-after">'+format(field.after)+'</span>';
-        return '<div class="review-field"><dt>'+esc(field.label)+(isMoney?' · '+esc(currency || 'account units'):'')+'</dt><dd'+(field.format==='text'?' class="review-copy"':isMoney?' class="review-money"':'')+'>'+value+'</dd></div>';
+        const isMoney=field.format==='money';
+        return '<div class="review-field"><dt>'+esc(field.label)+(isMoney?' · '+esc(currencyOf(field) || 'account units'):'')+'</dt><dd'+(field.format==='text'?' class="review-copy"':isMoney?' class="review-money"':'')+'>'+fieldValueHTML(field,compact)+'</dd></div>';
       }).join('')+'</dl>';
+    }
+    /** Every change one approval covers, never a sample: the list scrolls instead. */
+    const outcomeLabels={applied:'Applied',failed:'Not confirmed',refused:'Not applied',not_attempted:'Skipped'};
+    function changeListHTML(items,result) {
+      const outcomes=new Map(arr(result?.details?.changes).filter(object).map(item=>[item.change,item]));
+      const several=key=>new Set(items.map(item=>item[key])).size>1, platforms=several('provider'), accounts=platforms || several('accountId');
+      return '<ol class="change-list" tabindex="0" aria-label="'+items.length+' changes">'+items.map((item,index)=>{
+        const outcome=outcomes.get(index+1);
+        return '<li><div class="change-target">'+(platforms?logo(item.provider):'')+'<span><b>'+esc(item.subject)+'</b>'+(accounts?'<small>Account '+esc(item.accountId)+'</small>':'')+'</span></div>'
+          +'<div class="change-values">'+item.fields.map(field=>'<span><small>'+esc(field.label)+'</small> '+fieldValueHTML(field,true)+'</span>').join('')
+          +(outcome?'<span class="change-outcome" data-outcome="'+esc(outcome.status)+'">'+esc(outcomeLabels[outcome.status] || 'Not confirmed')+'</span>':'')+'</div>'
+          +[...arr(item.notices),...(outcome?.message?[outcome.message]:[])].map(note=>'<p>'+esc(note)+'</p>').join('')+'</li>';
+      }).join('')+'</ol>';
     }
     function legacyFields(preview) {
       const fields=arr(preview.budgetDeltas).map(v=>({label:v.target || 'Budget',format:'money',currency:v.currency,...(available(v.fromMicros)?{before:v.fromMicros}:{}),after:v.toMicros}));
@@ -103,8 +118,8 @@ export const OPERATION_UI_SCRIPT = String.raw`
         if(pendingOf(state.result)===pending) render(state.result);
       }
     }
-    function operationTicketHeading(title,subject,provider,name,isPreview) {
-      const label=isPreview?'Change preview':'Change result';
+    function operationTicketHeading(title,subject,provider,name,isPreview,outcome='Change result') {
+      const label=isPreview?'Change preview':outcome;
       const platform=provider?'<span class="operation-ticket-provider">'+logo(provider)+esc(name)+'</span>':'';
       return '<header class="operation-ticket-head"><span class="operation-ticket-label"><i aria-hidden="true"></i>'+label+'</span>'+platform+'</header>'
         +'<h2 class="operation-ticket-title">'+esc(title)+'</h2>'
@@ -124,8 +139,43 @@ export const OPERATION_UI_SCRIPT = String.raw`
       unavailable:'Approval unavailable',
       stale:'Preview changed',
       blocked:'Blocked',
+      not_applied:'Not applied',
       unconfirmed:'Unconfirmed',
     };
+    const closedPreviews={
+      applied:{title:'Approved',tone:'done'},
+      used:{title:'Approval used',note:'Check the result in chat'},
+      replaced:{title:'Replaced by a newer preview'},
+      expired:{title:'Expired'},
+      not_applied:{title:'Not applied',tone:'failed'},
+    };
+    async function readApproval(pending) {
+      const result=await readResource('ui://adport/approvals/'+encodeURIComponent(pending));
+      const status=JSON.parse(result?.contents?.[0]?.text);
+      return {...status,state:status.state==='used' && ['REFUSED','NOT_STARTED'].includes(status.outcome)?'not_applied':status.state};
+    }
+    const unchangedNote=status=>(status.outcome==='REFUSED'?'The platform refused this change'+(typeof status.reason==='string'?': '+status.reason:'')+'.':'The change was not sent.')+' Nothing was changed.';
+    /**
+     * The assistant can use this approval from chat, or show a newer preview,
+     * while the card stays on screen. Ask the server, so an old card never
+     * offers a change that is already made or no longer meant. A host can stop
+     * answering while its chat is idle, so a failed read is asked again later.
+     */
+    async function watchApproval(pending,source,expires) {
+      if(!state.hostCapabilities?.serverResources) return;
+      const watch=++approvalWatch;
+      const current=()=>watch===approvalWatch && state.result===source && Date.now()<expires && (!attempts.has(pending) || attempts.get(pending).closed==='used');
+      for(let wait=3000;current();wait=Math.min(wait*1.5,30000)) {
+        if(!document.hidden) try {
+          const status=await readApproval(pending),next=status.state;
+          if(!current()) return;
+          if(Object.hasOwn(closedPreviews,next) && attempts.get(pending)?.closed!==next) {
+            attempts.set(pending,{closed:next,...(next==='not_applied'?{note:unchangedNote(status)}:{})});render(source);return;
+          }
+        } catch {}
+        await new Promise(resolve=>setTimeout(resolve,wait));
+      }
+    }
     function renderOperation(raw,meta) {
       clearTimeout(expiryTimer);
       let data=operationOf(raw,meta), pending=data.pending_operation_id;
@@ -136,7 +186,8 @@ export const OPERATION_UI_SCRIPT = String.raw`
       const provider=providerSvg[review.provider]?review.provider:meta.provider || (providerSvg[String(meta.tool).split('_')[0]]?String(meta.tool).split('_')[0]:null);
       let title=review.title || human(String(meta.tool || 'Review change').replace(/^[a-z]+_/,'').replaceAll('_',' '));
       if (review.kind==='remove' && /permanent/i.test(preview.summary || '') && !/permanent/i.test(title)) title+=' permanently';
-      const accountId=review.accountId || meta.accountId;
+      const accountId=review.accountId==='multiple'?null:review.accountId || meta.accountId;
+      const items=arr(preview.items).filter(item=>object(item) && Array.isArray(item.fields));
       const target=review.subject || String(preview.summary || '').match(/"([^"]+)"/)?.[1];
       const subject=[accountId?'Account '+accountId:'',target].filter(Boolean).join(' · ');
       const applied=data.applied===true && data.status==='applied';
@@ -167,24 +218,32 @@ export const OPERATION_UI_SCRIPT = String.raw`
       const linkFeedback=canOpenApproval?'<p class="operation-note" data-approval-link-message role="status" hidden></p>':'';
       const name=providerName(provider,meta.providerNames);
       const checked=isPreview && preview.serverValidated===true
-        ?'<p class="operation-ticket-check">'+esc(name)+' validated the request in dry run</p>':'';
+        ?'<p class="operation-ticket-check">'+esc(items.length && !provider?'Every platform':name)+' validated the request in dry run</p>':'';
       const visibleFields=fields.length?fieldsHTML(fields.slice(0,6),true):'<p class="operation-note">No change details were returned.</p>';
+      const changeList=items.length?changeListHTML(items,data.result):'';
       const extraFields=fields.length>6?'<p class="operation-note">'+(fields.length-6)+' more changes in Technical details</p>':'';
       const notices=[...new Set(notes)].map(v=>'<p class="operation-ticket-notice"'+(warnings.includes(v)?' role="alert"':'')+'>'+esc(v)+'</p>').join('');
       const feedback=message?'<p class="operation-note" role="status">'+esc(message)+'</p>':'';
       const expiresLabel=isPreview && Number.isFinite(expires)?operationExpiry(data.expires_at,expires):'';
       // A chat approval mounts a second card below the preview it repeats. Results
       // applied from this card stay in place, as the record of what was reviewed.
-      if (applied && !accepted && !notices && !recovery && !receiptMarkup(data,false) && !state.hasLocalResult) {
+      if (applied && !accepted && !notices && !recovery && (items.length || !receiptMarkup(data,false)) && !state.hasLocalResult) {
         const field=fields.length===1?fields[0]:null,plain=value=>value===undefined || object(value) || Array.isArray(value)?null
           :field.format==='money' && available(value)?money(value/1e6,currencyOf(field),6):String(value);
         const before=field && plain(field.before),after=field && plain(field.after);
-        const change=after===null?(fields.length>1?fields.length+' changes':''):field.label+' '+(before===null || before===after?'':before+' → ')+after;
+        const change=items.length?'':after===null?(fields.length>1?fields.length+' changes':''):field.label+' '+(before===null || before===after?'':before+' → ')+after;
         return renderLine({title:'Applied',text:[title,target,change].filter(Boolean).join(' · '),provider,tone:'done',
-          details:'<div class="operation-details">'+(accountId?'<p>Account '+esc(accountId)+'</p>':'')+detailRows+'</div>'});
+          details:'<div class="operation-details">'+(accountId?'<p>Account '+esc(accountId)+'</p>':'')+changeList+detailRows+'</div>'});
       }
-      const body=operationTicketHeading(title,subject,provider,name,isPreview)
-        +'<div class="operation-ticket-body">'+visibleFields+extraFields+checked+notices+receiptMarkup(data,false)+feedback+linkFeedback+recovery+'</div>'
+      if (attempt?.closed) {
+        const closed=closedPreviews[attempt.closed];
+        renderLine({title:closed.title,text:[title,target,attempt.note || closed.note].filter(Boolean).join(' · '),provider,tone:closed.tone,
+          details:'<div class="operation-details">'+(accountId?'<p>Account '+esc(accountId)+'</p>':'')+changeList+detailRows+'</div>'});
+        if(attempt.closed==='used') watchApproval(pending,state.result,expires);
+        return;
+      }
+      const body=operationTicketHeading(title,subject,provider,name,isPreview,applied && !accepted?'Change applied':undefined)
+        +'<div class="operation-ticket-body">'+visibleFields+extraFields+changeList+checked+notices+(items.length?'':receiptMarkup(data,false))+feedback+linkFeedback+recovery+'</div>'
         +'<footer class="operation-footer">'+expiresLabel+'<div class="operation-ticket-controls">'
         +'<button type="button" class="operation-details-toggle" aria-expanded="false" aria-controls="operation-details">Technical details${phosphor('caret-down')}</button>'
         +'<div class="operation-action">'+action+'</div></div>'+details+'</footer>';
@@ -207,6 +266,7 @@ export const OPERATION_UI_SCRIPT = String.raw`
         if(canApprove) app.querySelectorAll('[data-approve]').forEach(button=>{cancelHold=bindHold(button,()=>{if(state.result===source) approve(meta.tool,approval.arguments,pending,expires);});});
         const updateExpiry=()=>{if(state.result===source && !attempts.has(pending)) {if(Date.now()>=expires) render(state.result);else expiryTimer=setTimeout(updateExpiry,Math.min(expires-Date.now()+5,2147483647));}};
         expiryTimer=setTimeout(updateExpiry,Math.min(expires-Date.now()+5,2147483647));
+        watchApproval(pending,source,expires);
       }
     }
     function openApprovalLink(event,link,url) {
@@ -259,6 +319,7 @@ export const OPERATION_UI_SCRIPT = String.raw`
       }
       if (code==='PENDING_MISMATCH') return 'stale';
       if (['POLICY_VIOLATION','PLAN_LIMIT','NOT_CONNECTED','INVALID_INPUT'].includes(code)) return 'blocked';
+      if (['REFUSED','NOT_STARTED'].includes(data.details?.apply_state)) return 'not_applied';
       return 'unconfirmed';
     }
     function callHostTool(tool,args) {
@@ -284,6 +345,12 @@ export const OPERATION_UI_SCRIPT = String.raw`
         else if(['partial','partially_applied'].includes(outcome.status)) attempts.set(pending,{phase:'partial',data:value});
         else attempts.set(pending,{phase:'unconfirmed',message:'The change was not confirmed as applied. Check its status before retrying.'});
       } catch(error) {attempts.set(pending,{phase:'unconfirmed',message:error?.message || 'The change could not be confirmed. Check its status before retrying.'});}
+      // Some hosts replace a failed result with a general message. Adport still knows how the change ended.
+      if(attempts.get(pending).phase==='unconfirmed' && state.hostCapabilities?.serverResources) try {
+        const status=await readApproval(pending);
+        if(status.state==='not_applied') attempts.set(pending,{phase:'not_applied',message:unchangedNote(status)+' Ask for a new preview to try again.'});
+        else if(status.state==='applied') attempts.set(pending,{phase:'recorded',message:'Adport recorded this change as applied.'});
+      } catch {}
       // A late response belongs to its original review, never a newer preview.
       const attempt=attempts.get(pending),outcome=attempt.data?operationOf(attempt.data,{tool}):null;
       if(pendingOf(state.result)===pending) {
@@ -293,7 +360,7 @@ export const OPERATION_UI_SCRIPT = String.raw`
       const details=outcome?.result?.details,resources=arr(outcome?.result?.resourceIds).filter(value=>typeof value==='string'),warnings=arr(outcome?.result?.warnings).filter(value=>typeof value==='string');
       const reportedCounts=receiptInfo(outcome||{}).counts;
       const reconciliation=attempt.reconciliation || (tool==='x_create_repost_promotions' && outcome?.applied===true && outcome.status==='applied'?reconciliationOf(outcome.result,tool,args,true):null);
-      const facts={tool,status:attempt.phase,...(reportedCounts.length?{counts:Object.fromEntries(reportedCounts.map(item=>[item.label.toLowerCase(),item.value]))}:{}),...(typeof args.project_id==='string'?{project_id:args.project_id}:{}),...(typeof args.account_id==='string'?{account_id:args.account_id}:{}),...(outcome?{resource_ids:resources.slice(0,100),...(resources.length>100?{resource_ids_truncated:true,total_resource_ids:resources.length}:{}),...(details?.status==='ACCEPTED_FOR_PROCESSING' && details?.processed===false?{processing_status:'ACCEPTED_FOR_PROCESSING',processed:false}:{}),...(warnings.length?{warnings:warnings.slice(0,20)}:{}),...(typeof details?.next_tool==='string'?{next_tool:details.next_tool}:{}),...(typeof details?.resource_receipt==='string'?{resource_receipt:details.resource_receipt}:{})}:{message:attempt.message}),...(reconciliation?{reconciliation,...(reconciliation.resource_ids?{resource_ids:reconciliation.resource_ids}:{}),...(reconciliation.resource_ids_truncated?{resource_ids_truncated:true,total_resource_ids:reconciliation.total_resource_ids}:{})}:{})};
+      const facts={tool,status:attempt.phase,...(reportedCounts.length?{counts:Object.fromEntries(reportedCounts.map(item=>[item.label.toLowerCase(),item.value]))}:{}),...(arr(details?.changes).length?{counts:details.counts,unfinished_changes:details.changes.filter(item=>item?.status!=='applied').slice(0,100)}:{}),...(typeof args.project_id==='string'?{project_id:args.project_id}:{}),...(typeof args.account_id==='string'?{account_id:args.account_id}:{}),...(outcome?{resource_ids:resources.slice(0,100),...(resources.length>100?{resource_ids_truncated:true,total_resource_ids:resources.length}:{}),...(details?.status==='ACCEPTED_FOR_PROCESSING' && details?.processed===false?{processing_status:'ACCEPTED_FOR_PROCESSING',processed:false}:{}),...(warnings.length?{warnings:warnings.slice(0,20)}:{}),...(typeof details?.next_tool==='string'?{next_tool:details.next_tool}:{}),...(typeof details?.resource_receipt==='string'?{resource_receipt:details.resource_receipt}:{})}:{message:attempt.message}),...(reconciliation?{reconciliation,...(reconciliation.resource_ids?{resource_ids:reconciliation.resource_ids}:{}),...(reconciliation.resource_ids_truncated?{resource_ids_truncated:true,total_resource_ids:reconciliation.total_resource_ids}:{})}:{})};
       if(typeof window.openai?.setWidgetState==='function') Promise.resolve().then(()=>window.openai.setWidgetState({lastOperation:facts})).catch(()=>{});
       else send({jsonrpc:'2.0',id:id++,method:'ui/update-model-context',params:{structuredContent:{adport_operation:facts}}});
     }

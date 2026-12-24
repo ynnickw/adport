@@ -74,7 +74,8 @@ async function listCatalog(selection: ToolSelection, modern: boolean, inspectRes
     expect(capabilities.inputSchema.properties?.provider).toMatchObject({ enum: [...CLOUD_PROVIDERS] });
     const resources = inspectResources ? (await client.listResources()).resources : [];
     const resourcesByUri = new Map(resources.map(resource => [resource.uri, resource]));
-    return { tools: result.tools, wireBytes: responseSizes[0]!, instructions: client.getInstructions(), resourcesByUri, serverVersion: client.getServerVersion()?.version };
+    const pages = await Promise.all(resources.map(async ({ uri }) => (await client.readResource({ uri })).contents[0]!));
+    return { tools: result.tools, wireBytes: responseSizes[0]!, instructions: client.getInstructions(), resourcesByUri, pages, serverVersion: client.getServerVersion()?.version };
   } finally { await client.close(); }
 }
 
@@ -89,6 +90,25 @@ it('keeps the plain Claude Directory URL scoped to standard Google and Meta tool
     '/mcp/claude?profile=full&providers=apple,meta,google');
   const expected = await listCatalog({ profile: 'reporting', providers: ['meta'] }, false);
   expect(restricted.tools).toEqual(expected.tools);
+});
+
+// Anthropic's directory review reads every listed page. It allows 2 MB for all
+// pages together and refuses scrambled code, payment code and card fields.
+it.each([true, false])('lists only the card pages its tools open on the Claude Directory URL (other callback: %s)', async otherCallback => {
+  const { tools, resourcesByUri, pages } = await listCatalog({ profile: 'full', providers: null }, otherCallback, true, '/mcp/claude');
+  const opened = new Set(tools.flatMap(tool => (tool._meta?.ui as { resourceUri?: string } | undefined)?.resourceUri ?? []));
+  expect([...resourcesByUri.keys()].sort()).toEqual([...opened].sort());
+  expect(pages).toHaveLength(2);
+  let total = 0;
+  for (const page of pages) {
+    if (!('text' in page)) throw new Error('Every card page must contain readable HTML.');
+    expect(page._meta?.ui).not.toHaveProperty('domain');
+    // Two bytes per character is the largest way a reviewer could count it.
+    total += page.text.length * 2;
+    expect(Math.max(...page.text.split('\n').map(line => line.length))).toBeLessThan(5_000);
+    expect(page.text).not.toMatch(/\beval\(|new Function|\batob\(|fromCharCode|card[ _-]?number|\bcvc\b|\bcvv\b|autocomplete="cc-|stripe|paypal|checkout/i);
+  }
+  expect(total).toBeLessThan(1_500_000);
 });
 
 it('returns only platforms supported by the hosted runtime in capability discovery', async () => {
@@ -107,10 +127,11 @@ it('counts the advertised Standard catalog and keeps the native campaign tools i
   const fullResult = await listCatalog(full, false);
   const names = standardResult.tools.map(tool => tool.name);
   expect(names).toEqual(expect.arrayContaining([
-    'campaigns_list', 'campaign_set_status', 'campaign_set_budget',
-    'ad_groups_list', 'ad_group_set_status', 'ad_group_set_budget', 'ads_list', 'ad_set_status',
-    'google_gaql', 'linkedin_set_campaign_status',
+    'campaigns_list', 'campaign_set_status', 'campaign_set_budget', 'campaign_rename', 'campaigns_bulk_update',
+    'ad_groups_list', 'ad_group_set_status', 'ad_group_set_budget', 'ad_group_rename', 'ads_list', 'ad_set_status',
+    'google_gaql', 'linkedin_set_campaign_status', 'linkedin_matched_audiences', 'linkedin_send_conversion_events', 'customer_list_upload', 'google_audiences', 'google_set_audience',
   ]));
+  expect(standardResult.tools.find(tool => tool.name === 'customer_list_upload')?.inputSchema.properties?.provider).toEqual({ type: 'string', enum: ['google', 'linkedin', 'meta'] });
   expect(names).not.toContain('meta_list_campaigns');
   expect(names).not.toContain('meta_set_campaign_status');
   expect(names).not.toContain('meta_list_ad_sets');
@@ -132,12 +153,18 @@ it('counts the advertised Standard catalog and keeps the native campaign tools i
     .toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: true });
   expect(fullResult.tools.map(tool => tool.name)).toEqual(expect.arrayContaining([
     'meta_list_campaigns', 'meta_list_ad_sets', 'meta_list_ads', 'meta_set_budget', 'meta_set_lifetime_budget', 'linkedin_set_campaign_status',
-    'campaign_set_status', 'campaign_set_budget', 'ad_groups_list', 'ad_group_set_status', 'ad_group_set_budget', 'ads_list', 'ad_set_status',
+    'campaign_set_status', 'campaign_set_budget', 'campaign_rename', 'campaigns_bulk_update', 'ad_groups_list', 'ad_group_set_status', 'ad_group_set_budget', 'ad_group_rename', 'ads_list', 'ad_set_status',
+    'linkedin_update_campaign',
   ]));
+  // Ad level changes are not offered for a platform outside the connection.
+  expect(standardResult.tools.find(tool => tool.name === 'campaigns_bulk_update')?.inputSchema.properties?.changes)
+    .toMatchObject({ maxItems: 100, items: { properties: { provider: { enum: [...providers].sort() } } } });
   expect(fullResult.tools.map(tool => tool.name)).not.toContain('meta_set_campaign_status');
   expect(fullResult.tools.map(tool => tool.name)).not.toContain('meta_set_ad_set_status');
   expect(fullResult.tools.map(tool => tool.name)).not.toContain('meta_set_ad_status');
   expect(fullResult.tools.map(tool => tool.name)).not.toContain('google_set_budget');
+  expect(fullResult.tools.map(tool => tool.name)).not.toContain('meta_update_campaign');
+  expect(fullResult.tools.map(tool => tool.name)).not.toContain('google_rename_campaign');
   expect(catalogToolCount(catalog, standard, scopes, true)).toBe(standardResult.tools.length);
   expect(catalogToolCount(catalog, full, scopes, true)).toBe(fullResult.tools.length);
 
@@ -153,7 +180,6 @@ it('counts the advertised Standard catalog and keeps the native campaign tools i
 });
 
 it('keeps the full hosted tools/list response within its wire budget on both transports', async () => {
-  vi.stubEnv('GA4_OAUTH_ENABLED', 'true');
   resetEnvForTests();
   const providerFetch = vi.fn(() => { throw new Error('Catalog discovery must not call providers'); });
   vi.stubGlobal('fetch', providerFetch);
@@ -167,7 +193,7 @@ it('keeps the full hosted tools/list response within its wire budget on both tra
       const names = result.tools.map(tool => tool.name);
       for (const tool of result.tools) expect(tool.annotations?.title).toEqual(expect.any(String));
       expect(new Set(names).size).toBe(names.length);
-      for (const [prefix, count] of [['analytics', 2], ['ga4', 0], ['gsc', 4], ['gtm', 24], ['matomo', 0], ['posthog', 0], ['gravity', 12]] as const) {
+      for (const [prefix, count] of [['analytics', 2], ['ga4', 0], ['gsc', 4], ['gtm', 24], ['matomo', 0], ['posthog', 0], ['gravity', 13]] as const) {
         expect(names.filter(name => name.startsWith(prefix + '_'))).toHaveLength(count);
       }
       expect(names).toContain('projects_list');
@@ -219,8 +245,6 @@ it('keeps the full hosted tools/list response within its wire budget on both tra
 }, 60_000);
 
 it('keeps the expanded publisher catalog below the metadata limit with GTM and Search Console available', async () => {
-  vi.stubEnv('GA4_OAUTH_ENABLED', 'false');
-  vi.stubEnv('ANALYTICS_TEST_ORGANIZATION_IDS', '');
   resetEnvForTests();
   try {
     const { tools, resourcesByUri } = await listCatalog({ profile: 'full', providers: null }, true, true);
@@ -232,7 +256,7 @@ it('keeps the expanded publisher catalog below the metadata limit with GTM and S
     expect(names.some(name => name.startsWith('ga4_'))).toBe(false);
     expect(names.filter(name => name.startsWith('matomo_') || name.startsWith('posthog_'))).toHaveLength(0);
     expect(names.filter(name => name.startsWith('analytics_')).sort()).toEqual(['analytics_acquisition_report', 'analytics_goals']);
-    expect(names.filter(name => name.startsWith('gravity_'))).toHaveLength(12);
+    expect(names.filter(name => name.startsWith('gravity_'))).toHaveLength(13);
     for (const name of ['spotify_update_pixel', 'spotify_update_capi_integration', 'spotify_update_dataset', 'spotify_update_mobile_app']) {
       expect(toolsByName.get(name)?.annotations, name).toMatchObject({ readOnlyHint: false, destructiveHint: true });
     }

@@ -47,7 +47,7 @@ afterEach(async () => { for (const dir of dirs.splice(0)) await rm(dir, { recurs
 describe('LinkedIn creative wire contracts and review forms', () => {
   it('builds one serializable catalog without eagerly touching the provider', () => {
     const provider = new Proxy({} as LinkedInAdsProvider, { get() { throw new Error('Eager provider access'); } }), tools = linkedinTools(provider);
-    expect(new Set(tools.map(tool => tool.name)).size).toBe(tools.length); for (const tool of tools) expect(() => z.toJSONSchema(tool.input)).not.toThrow();
+    expect(new Set(tools.map(tool => tool.name)).size).toBe(tools.length); for (const tool of tools) expect(() => z.toJSONSchema(tool.input, { io: 'input' })).not.toThrow();
   });
   it('uses the account-scoped criteria finder and properly encodes URNs and page tokens', async () => {
     const { provider, calls } = fixture(call => call.url.pathname.endsWith('/creatives') ? { elements: [creative], metadata: { nextPageToken: 'next-page' } } : undefined);

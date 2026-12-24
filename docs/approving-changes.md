@@ -11,10 +11,43 @@ This is the same in ChatGPT, Claude, the command line and the API.
 3. **You review it.** Check the account, the campaign and the currency.
 4. **You approve.** The assistant repeats the request with the approval ID from the preview. Adport checks the limits again, applies the change once and records it.
 
-If anything in the request differs from the preview, Adport rejects it and you need a new preview.
+If anything in the request differs from the preview, Adport rejects it and you need a new preview. The same happens if the current value was changed in the meantime.
+
+### Two ways to approve
+
+ChatGPT, Claude and other apps that support cards show the preview as a card. You can then approve in either place:
+
+- **On the card:** hold **Hold to apply** for a second.
+- **In the chat:** tell the assistant to go ahead. It applies the change itself.
+
+Both use the same approval, and it works only once. In apps that let cards read from Adport, the card shrinks to one line as soon as it is no longer needed. **Approved** means the change was made from the chat or the dashboard. **Replaced by a newer preview** means the assistant prepared the same change again with other values. **Not applied** means the platform refused the change or it was never sent.
+
+If you already asked for a change without a review, the assistant may apply it right after the preview.
 
 > [!IMPORTANT]
 > Adport requires the second request, but it cannot see who asked for it. Tell your assistant to wait for your approval, and keep your client's own tool confirmations switched on.
+
+### Approve in Adport instead
+
+In Adport Cloud, a project can require approval by a signed-in person. Assistants and API keys then only prepare changes.
+
+1. **Turn it on.** An owner or admin opens **Settings → Policies → Approvals** and switches on **Require approval in Adport**.
+2. **Choose who can approve.** Members, admins and owners, or only admins and owners.
+3. **Approve the change** under **Approvals**, or through the link in the preview.
+
+Viewers can never approve. Monthly budgets and rules from the project brief always need an owner or admin.
+
+## Change many campaigns at once
+
+You can pause, activate or set budgets for up to 100 campaigns, ad groups or ads in one request, across accounts and platforms.
+
+> Lower the daily budget of every campaign with a CPA above €60 by 10%, in all client accounts.
+
+- **One preview:** it lists every item with its account, old value and new value, and the budget total per currency.
+- **All or nothing before approval:** if one item is invalid or breaks a limit, nothing can be applied. Adport returns every problem at once.
+- **Separate results:** the platforms apply each item on their own. If one fails, the others still apply. The result and the history show which ones did not go through.
+
+Items for one account run a few at a time. Adport stops that account after three failures in a row, for example when the platform limits requests, and reports the rest as not started.
 
 ## The default limits
 
@@ -26,6 +59,10 @@ If anything in the request differs from the preview, Adport rejects it and you n
 | Fixed cap on a daily budget | Off |
 | Protected accounts that reject all changes | None |
 | Time to approve a preview | 15 minutes |
+
+### Add rules for a client
+
+In Adport Cloud, the [project brief](cloud/project-brief.md) adds monthly budgets, words that ads must not contain, a pattern for campaign names, and dates without changes. A change that breaks one of these rules is rejected, just like one over your limits.
 
 ### Change the limits
 
@@ -65,6 +102,10 @@ In Adport Cloud, open **Approvals → History**. On the command line, use:
 ```sh
 adport audit show --limit 50
 ```
+
+## If a change was not applied
+
+The platform can refuse a change after you approve it, for example because the campaign has already ended. Adport then shows **Not applied** with the reason, and nothing was changed. Ask for a new preview once the reason is fixed.
 
 ## If the result is unclear
 

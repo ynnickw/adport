@@ -12,6 +12,8 @@ Report on LinkedIn Ads, see which professional groups you reach and prepare camp
 2. **Sign in to LinkedIn** with a member who has access to the ad account.
 3. **Choose the accounts** your assistant may use, then save.
 
+LinkedIn also asks for access to your Page posts. Adport uses it only for the posts behind your sponsored ads. An older connection without this access keeps working. Connect LinkedIn again if your assistant cannot read a post.
+
 Which platforms are available depends on each platform's approval of Adport. Your role in LinkedIn still counts: a viewer cannot change anything.
 
 ### Command line
@@ -19,7 +21,7 @@ Which platforms are available depends on each platform's approval of Adport. You
 You need your own [LinkedIn developer app](https://www.linkedin.com/developers/apps) with Advertising API approval, and a member with access to the ad account.
 
 1. **Create the app** and link it to a real LinkedIn Company Page. A member profile is not enough.
-2. **Get approval** for the Advertising API product. Adport uses the permissions `rw_ads` and `r_ads_reporting`.
+2. **Get approval** for the Advertising API product. Adport uses the permissions `rw_ads` and `r_ads_reporting`. To read and change the posts behind sponsored ads, add `r_organization_social` and `w_organization_social`. [Customer lists](linkedin-audiences.md#the-permission) and [sending conversions](linkedin-conversions.md#the-permission-to-send) need two more products.
 3. **Generate an access token** with the token generator in LinkedIn's Developer Portal.
 4. **Set the token** as `LINKEDIN_ACCESS_TOKEN` in your environment. Do not paste it into chat, issues or shell history.
 5. **Connect:**
@@ -58,7 +60,8 @@ Preview a new daily budget of 80 for the LinkedIn campaign I name. Do not apply 
 | [Planning](linkedin-campaigns.md#plan-bids-and-budgets) | Bid ranges, budget limits, forecasts | Nothing, these are estimates |
 | [Ads and media](linkedin-creatives.md) | Ad copy, previews, media library | Text ads, sponsored content, images, video, PDFs |
 | [Lead forms](linkedin-lead-forms.md) | Form settings, not the leads | Draft forms, edits, forms on ads |
-| [Conversions](linkedin-conversions.md) | Rules, Insight Tags, campaign links | Rules, Insight Tag, campaign links |
+| [Audiences](linkedin-audiences.md) | Customer lists, website visitors, their size | Customer lists |
+| [Conversions](linkedin-conversions.md) | Rules, Insight Tags, campaign links | Rules, Insight Tag, campaign links, leads and sales |
 | [Demographic reports](linkedin-demographics.md) | Results by job, industry, company and place | Nothing, read only |
 
 ## How reports work
@@ -117,7 +120,7 @@ A rejected request shows LinkedIn's status and error codes, the fields that fail
 
 ### API version and references
 
-Requests use `Linkedin-Version: 202608` and `X-Restli-Protocol-Version: 2.0.0`. Reading the details of a single ad uses `202610`. The core API was reviewed on 2026-08-31, sponsored content and ad details on 2026-11-04.
+Requests use `Linkedin-Version: 202608` and `X-Restli-Protocol-Version: 2.0.0`. Reading the details of a single ad uses `202610`, and sending conversions uses `202611`. The core API was reviewed on 2026-08-31, sponsored content and ad details on 2026-11-04.
 
 - [Accounts](https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/account-structure/create-and-manage-accounts?view=li-lms-2026-08)
 - [Reporting](https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads-reporting/ads-reporting?view=li-lms-2026-08) and [metrics](https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads-reporting/ads-reporting-schema?view=li-lms-2026-08)

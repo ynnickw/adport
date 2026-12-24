@@ -1,4 +1,4 @@
-import { AdportError, type Creative, type MediaResolver, type MediaSource, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, operationSummary, type Creative, type MediaResolver, type MediaSource, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
 import { z } from 'zod';
 import type { SpotifyAdsClient } from './client.js';
 import { assetResponse, createAd, createAsset, createGroup, draftMutation, draftResponse, publishDraft, updateAd, updateCampaign, updateGroup, uploadAsset } from './creative-schemas.js';
@@ -134,7 +134,7 @@ export class SpotifyCreativeService {
 
   async plan(op: WriteOperation, guard: WriteGuard): Promise<Plan> {
     const base = this.base(op.accountId), coercions: string[] = [], budgetDeltas: WritePreview['budgetDeltas'] = [];
-    let path: string, body: Row, method: 'POST' | 'PATCH' = 'PATCH', expectedId: string | undefined;
+    let path: string, body: Row, method: 'POST' | 'PATCH' = 'PATCH', expectedId: string | undefined, name: unknown;
     const payload = op.payload;
     switch (op.tool) {
       case 'spotify_create_draft_ad_set': {
@@ -158,7 +158,7 @@ export class SpotifyCreativeService {
         const input = (entity === 'campaigns' ? updateCampaign : entity === 'ad_sets' ? updateGroup : updateAd).parse(payload);
         const { draft_id, ...fields } = input;
         const current = await this.get(op.accountId, entity, draft_id);
-        body = { ...fields }; expectedId = draft_id;
+        body = { ...fields }; expectedId = draft_id; name = current.name;
         if (body.targets !== undefined) body.targets = { ...record(current.targets), ...record(body.targets) };
         for (const key of ['assets', 'call_to_action']) if (body[key] !== undefined) {
           const writable = key === 'assets' ? ['asset_id', 'logo_asset_id', 'companion_asset_id', 'canvas_asset_id'] : ['key', 'language', 'clickthrough_url'];
@@ -209,7 +209,7 @@ export class SpotifyCreativeService {
       default: throw new AdportError('INVALID_INPUT', `spotify: unsupported write ${op.tool}`);
     }
     const parent = body.campaign_id ?? body.ad_set_id;
-    return { summary: `Spotify ${op.tool.replace(/^spotify_/, '').replaceAll('_', ' ')}`, changes: [`${method} /${path} ${JSON.stringify(body)}`], coercions, budgetDeltas, execute: async () => {
+    return { summary: operationSummary('Spotify', op, name), changes: [`${method} /${path} ${JSON.stringify(body)}`], coercions, budgetDeltas, execute: async () => {
       const result = await this.client.mutate(path, method, op.tool === 'spotify_create_draft_from_published' ? undefined : body, draftResponse);
       this.checkAccount(op.accountId, result);
       if ((expectedId && result.id !== expectedId) || (parent && parent !== (result.campaign_id ?? result.ad_set_id))) throw new AdportError('PROVIDER_ERROR', 'spotify: draft mutation response mismatch; inspect before retrying');

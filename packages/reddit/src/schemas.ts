@@ -1,3 +1,4 @@
+import { entityName } from '@adport/core';
 import { z } from 'zod';
 
 // Reddit-owned v3 OpenAPI, reviewed2026-11-03 (post-Sep2026 objective migration).
@@ -10,5 +11,6 @@ export const createCampaign = z.object({
   configured_status: status.default('PAUSED'), budget_micros: micros.positive().optional(), budget_type: z.enum(['DAILY_SPEND', 'LIFETIME_SPEND']).default('DAILY_SPEND'),
   conversion_pixel_id: redditId.optional(), spend_cap_micros: micros.positive().optional(),
 }).refine(v => !v.budget_micros || Boolean(v.conversion_pixel_id), 'conversion_pixel_id is required for CBO campaigns');
+export const renameCampaign = z.object({ campaign_id: redditId, name: entityName(500, 3) });
 export const setCampaignStatus = z.object({ campaign_id: redditId, configured_status: status });
 export const setCampaignBudget = z.object({ campaign_id: redditId, budget_micros: micros.positive(), budget_type: z.enum(['DAILY_SPEND', 'LIFETIME_SPEND']).optional() });

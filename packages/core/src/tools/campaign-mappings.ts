@@ -6,6 +6,8 @@ export interface CampaignBudgetMapping {
   totalTool?: string;
   totalAmountField?: string;
   totalExtra?: Readonly<Record<string, string>>;
+  /** Provider updates the campaign's existing daily or lifetime budget using one amount field. */
+  preservesType?: boolean;
 }
 
 export interface AdGroupBudgetMapping {
@@ -21,12 +23,21 @@ export interface AdGroupBudgetMapping {
   preservesType?: boolean;
 }
 
+export interface RenameMapping {
+  tool: string;
+  idField: string;
+  requiresCampaignId?: boolean;
+  /** The native tool also edits other settings, so the shared rename does not replace it in tool lists. */
+  editsMore?: boolean;
+}
+
 interface CampaignMapping {
   list: string;
   collection?: 'campaigns' | 'items' | 'rows';
   fields?: readonly [id: string, name: string, status: string];
   activation?: readonly [field: string, value: string];
   budget?: CampaignBudgetMapping;
+  rename: RenameMapping;
 }
 
 export interface EntityStatusMapping {
@@ -47,6 +58,7 @@ export interface AdGroupMapping {
   statusTool?: string;
   statusInput?: EntityStatusMapping;
   budget?: AdGroupBudgetMapping;
+  rename: RenameMapping;
 }
 
 export interface AdMapping {
@@ -62,35 +74,35 @@ export interface AdMapping {
 }
 
 export const CAMPAIGN_MAPPINGS = {
-  apple: { list: 'apple_campaigns', collection: 'campaigns', activation: ['status', 'ENABLED'], budget: { idField: 'campaign_id', amountField: 'daily_budget', unit: 'whole' } },
-  ebay: { list: 'ebay_list_campaigns', collection: 'items', fields: ['campaignId', 'campaignName', 'campaignStatus'], activation: ['status', 'active'], budget: { idField: 'campaign_id', amountField: 'budget_micros', unit: 'micros' } },
-  google: { list: 'google_gaql', collection: 'rows', activation: ['status', 'ENABLED'], budget: { idField: 'campaign_id', amountField: 'daily_budget_micros', unit: 'micros' } },
-  gravity: { list: 'gravity_list_campaigns', collection: 'items', fields: ['campaign_id', 'name', 'status'], activation: ['status', 'active'], budget: { idField: 'campaign_id', amountField: 'budget_micros', unit: 'micros', extra: { field: 'daily_budget' }, totalExtra: { field: 'total_budget' } } },
-  linkedin: { list: 'linkedin_list_campaigns', budget: { idField: 'campaign_id', amountField: 'budget_micros', unit: 'micros', extra: { budget_type: 'DAILY' }, totalExtra: { budget_type: 'TOTAL' } } },
-  meta: { list: 'meta_list_campaigns', collection: 'campaigns', budget: { idField: 'object_id', amountField: 'daily_budget_cents', unit: 'cents', totalTool: 'meta_set_lifetime_budget', totalAmountField: 'lifetime_budget_cents' } },
-  microsoft: { list: 'microsoft_campaigns', collection: 'campaigns', fields: ['Id', 'Name', 'Status'], activation: ['status', 'Active'], budget: { idField: 'campaign_id', amountField: 'daily_budget', unit: 'whole' } },
-  openai: { list: 'openai_list_campaigns', activation: ['status', 'active'], budget: { idField: 'campaign_id', amountField: 'budget_micros', unit: 'micros', extra: { field: 'daily_spend_limit_micros' }, totalExtra: { field: 'lifetime_spend_limit_micros' } } },
-  pinterest: { list: 'pinterest_list_campaigns', budget: { idField: 'campaign_id', amountField: 'budget_micros', unit: 'micros' } },
-  reddit: { list: 'reddit_campaigns', collection: 'campaigns', fields: ['id', 'name', 'configured_status'], activation: ['configured_status', 'ACTIVE'], budget: { idField: 'campaign_id', amountField: 'budget_micros', unit: 'micros', extra: { budget_type: 'DAILY_SPEND' }, totalExtra: { budget_type: 'LIFETIME_SPEND' } } },
-  snapchat: { list: 'snapchat_list_campaigns', budget: { idField: 'campaign_id', amountField: 'budget_micros', unit: 'micros', extra: { field: 'daily_budget_micro' }, totalExtra: { field: 'lifetime_spend_cap_micro' } } },
-  spotify: { list: 'spotify_list_campaigns' },
-  tiktok: { list: 'tiktok_campaigns', collection: 'campaigns', fields: ['campaign_id', 'campaign_name', 'operation_status'], activation: ['operation_status', 'ENABLE'], budget: { idField: 'campaign_id', amountField: 'budget', unit: 'whole' } },
-  x: { list: 'x_list_campaigns', fields: ['id', 'name', 'entity_status'], budget: { idField: 'campaign_id', amountField: 'budget_micros', unit: 'micros', extra: { budget_type: 'DAILY' }, totalExtra: { budget_type: 'TOTAL' } } },
+  apple: { list: 'apple_campaigns', collection: 'campaigns', activation: ['status', 'ENABLED'], budget: { idField: 'campaign_id', amountField: 'daily_budget', unit: 'whole' }, rename: { tool: 'apple_rename_campaign', idField: 'campaign_id' } },
+  ebay: { list: 'ebay_list_campaigns', collection: 'items', fields: ['campaignId', 'campaignName', 'campaignStatus'], activation: ['status', 'active'], budget: { idField: 'campaign_id', amountField: 'budget_micros', unit: 'micros' }, rename: { tool: 'ebay_rename_campaign', idField: 'campaign_id' } },
+  google: { list: 'google_gaql', collection: 'rows', activation: ['status', 'ENABLED'], budget: { idField: 'campaign_id', amountField: 'daily_budget_micros', unit: 'micros' }, rename: { tool: 'google_rename_campaign', idField: 'campaign_id' } },
+  gravity: { list: 'gravity_list_campaigns', collection: 'items', fields: ['campaign_id', 'name', 'status'], activation: ['status', 'active'], budget: { idField: 'campaign_id', amountField: 'budget_micros', unit: 'micros', extra: { field: 'daily_budget' }, totalExtra: { field: 'total_budget' } }, rename: { tool: 'gravity_rename_campaign', idField: 'campaign_id' } },
+  linkedin: { list: 'linkedin_list_campaigns', budget: { idField: 'campaign_id', amountField: 'budget_micros', unit: 'micros', extra: { budget_type: 'DAILY' }, totalExtra: { budget_type: 'TOTAL' } }, rename: { tool: 'linkedin_update_campaign', idField: 'campaign_id', editsMore: true } },
+  meta: { list: 'meta_list_campaigns', collection: 'campaigns', budget: { idField: 'object_id', amountField: 'daily_budget_cents', unit: 'cents', totalTool: 'meta_set_lifetime_budget', totalAmountField: 'lifetime_budget_cents' }, rename: { tool: 'meta_update_campaign', idField: 'campaign_id' } },
+  microsoft: { list: 'microsoft_campaigns', collection: 'campaigns', fields: ['Id', 'Name', 'Status'], activation: ['status', 'Active'], budget: { idField: 'campaign_id', amountField: 'daily_budget', unit: 'whole' }, rename: { tool: 'microsoft_rename_campaign', idField: 'campaign_id' } },
+  openai: { list: 'openai_list_campaigns', activation: ['status', 'active'], budget: { idField: 'campaign_id', amountField: 'budget_micros', unit: 'micros', extra: { field: 'daily_spend_limit_micros' }, totalExtra: { field: 'lifetime_spend_limit_micros' } }, rename: { tool: 'openai_rename_campaign', idField: 'campaign_id' } },
+  pinterest: { list: 'pinterest_list_campaigns', budget: { idField: 'campaign_id', amountField: 'budget_micros', unit: 'micros', preservesType: true }, rename: { tool: 'pinterest_rename_campaign', idField: 'campaign_id' } },
+  reddit: { list: 'reddit_campaigns', collection: 'campaigns', fields: ['id', 'name', 'configured_status'], activation: ['configured_status', 'ACTIVE'], budget: { idField: 'campaign_id', amountField: 'budget_micros', unit: 'micros', extra: { budget_type: 'DAILY_SPEND' }, totalExtra: { budget_type: 'LIFETIME_SPEND' } }, rename: { tool: 'reddit_rename_campaign', idField: 'campaign_id' } },
+  snapchat: { list: 'snapchat_list_campaigns', budget: { idField: 'campaign_id', amountField: 'budget_micros', unit: 'micros', extra: { field: 'daily_budget_micro' }, totalExtra: { field: 'lifetime_spend_cap_micro' } }, rename: { tool: 'snapchat_rename_campaign', idField: 'campaign_id' } },
+  spotify: { list: 'spotify_list_campaigns', rename: { tool: 'spotify_rename_campaign', idField: 'campaign_id' } },
+  tiktok: { list: 'tiktok_campaigns', collection: 'campaigns', fields: ['campaign_id', 'campaign_name', 'operation_status'], activation: ['operation_status', 'ENABLE'], budget: { idField: 'campaign_id', amountField: 'budget', unit: 'whole', preservesType: true }, rename: { tool: 'tiktok_rename_campaign', idField: 'campaign_id' } },
+  x: { list: 'x_list_campaigns', fields: ['id', 'name', 'entity_status'], budget: { idField: 'campaign_id', amountField: 'budget_micros', unit: 'micros', extra: { budget_type: 'DAILY' }, totalExtra: { budget_type: 'TOTAL' } }, rename: { tool: 'x_rename_campaign', idField: 'campaign_id' } },
 } satisfies Record<string, CampaignMapping>;
 
 export const AD_GROUP_MAPPINGS = {
-  apple: { list: 'apple_adgroups', collection: 'result', fields: ['id', 'name', 'status', 'campaignId'], statusTool: 'apple_set_ad_group_status', statusInput: { idField: 'ad_group_id', field: 'status', active: 'ENABLED', paused: 'PAUSED' } },
-  google: { list: 'google_gaql', collection: 'rows', statusTool: 'google_set_ad_group_status', statusInput: { idField: 'ad_group_id', field: 'status', active: 'ENABLED', paused: 'PAUSED' } },
-  gravity: { list: 'gravity_ad_groups', collection: 'items', fields: ['id', 'name', 'status', 'campaign_id'], statusTool: 'gravity_set_ad_group_status', statusInput: { idField: 'ad_group_id', field: 'status', active: 'active', paused: 'paused' } },
-  meta: { list: 'meta_list_ad_sets', collection: 'rows', fields: ['id', 'name', 'status', 'campaign_id'], statusTool: 'meta_set_ad_set_status', statusInput: { idField: 'ad_set_id', field: 'status', active: 'ACTIVE', paused: 'PAUSED' }, budget: { tool: 'meta_set_budget', idField: 'object_id', amountField: 'daily_budget_cents', unit: 'cents', totalTool: 'meta_set_lifetime_budget', totalAmountField: 'lifetime_budget_cents' } },
-  microsoft: { list: 'microsoft_ad_groups', collection: 'rows', fields: ['Id', 'Name', 'Status', 'CampaignId'], requiresCampaignId: true, statusTool: 'microsoft_set_ad_group_status', statusInput: { idField: 'ad_group_id', field: 'status', active: 'Active', paused: 'Paused', requiresCampaignId: true } },
-  openai: { list: 'openai_ad_groups', fields: ['id', 'name', 'status', 'campaign_id'], statusTool: 'openai_set_ad_group_status', statusInput: { idField: 'ad_group_id', field: 'status', active: 'active', paused: 'paused' } },
-  pinterest: { list: 'pinterest_ad_groups', collection: 'items', fields: ['id', 'name', 'status', 'campaign_id'], statusTool: 'pinterest_set_ad_group_status', statusInput: { idField: 'ad_group_id', field: 'status', active: 'ACTIVE', paused: 'PAUSED' }, budget: { tool: 'pinterest_set_ad_group_budget', idField: 'ad_group_id', amountField: 'budget_micros', unit: 'micros', preservesType: true } },
-  reddit: { list: 'reddit_ad_groups', collection: 'items', fields: ['id', 'name', 'configured_status', 'campaign_id'], statusTool: 'reddit_set_ad_group_status', statusInput: { idField: 'ad_group_id', field: 'configured_status', active: 'ACTIVE', paused: 'PAUSED' }, budget: { tool: 'reddit_set_ad_group_budget', idField: 'ad_group_id', amountField: 'budget_micros', unit: 'micros', preservesType: true } },
-  snapchat: { list: 'snapchat_adsquads', collection: 'items', fields: ['id', 'name', 'status', 'campaign_id'], statusTool: 'snapchat_set_adsquad_status', statusInput: { idField: 'ad_squad_id', field: 'status', active: 'ACTIVE', paused: 'PAUSED' }, budget: { tool: 'snapchat_set_adsquad_budget', idField: 'ad_squad_id', amountField: 'budget_micros', unit: 'micros', preservesType: true } },
-  spotify: { list: 'spotify_ad_sets', collection: 'ad_sets', fields: ['id', 'name', 'status', 'campaign_id'], budget: { tool: 'spotify_set_budget', idField: 'ad_set_id', amountField: 'budget_micros', unit: 'micros', preservesType: true } },
-  tiktok: { list: 'tiktok_ad_groups', collection: 'ad_groups', fields: ['adgroup_id', 'adgroup_name', 'operation_status', 'campaign_id'], statusTool: 'tiktok_set_ad_group_status', statusInput: { idField: 'ad_group_ids', arrayId: true, field: 'operation_status', active: 'ENABLE', paused: 'DISABLE' }, budget: { tool: 'tiktok_set_ad_group_budget', idField: 'ad_group_id', amountField: 'budget', unit: 'whole', preservesType: true } },
-  x: { list: 'x_list_line_items', fields: ['id', 'name', 'entity_status', 'campaign_id'], statusTool: 'x_set_line_item_status', statusInput: { idField: 'line_item_id', field: 'status', active: 'ACTIVE', paused: 'PAUSED' }, budget: { tool: 'x_set_line_item_budget', idField: 'line_item_id', amountField: 'budget_micros', unit: 'micros', extra: { budget_type: 'DAILY' }, totalExtra: { budget_type: 'TOTAL' } } },
+  apple: { list: 'apple_adgroups', collection: 'result', fields: ['id', 'name', 'status', 'campaignId'], statusTool: 'apple_set_ad_group_status', statusInput: { idField: 'ad_group_id', field: 'status', active: 'ENABLED', paused: 'PAUSED' }, rename: { tool: 'apple_rename_ad_group', idField: 'ad_group_id' } },
+  google: { list: 'google_gaql', collection: 'rows', statusTool: 'google_set_ad_group_status', statusInput: { idField: 'ad_group_id', field: 'status', active: 'ENABLED', paused: 'PAUSED' }, rename: { tool: 'google_rename_ad_group', idField: 'ad_group_id' } },
+  gravity: { list: 'gravity_ad_groups', collection: 'items', fields: ['id', 'name', 'status', 'campaign_id'], statusTool: 'gravity_set_ad_group_status', statusInput: { idField: 'ad_group_id', field: 'status', active: 'active', paused: 'paused' }, rename: { tool: 'gravity_rename_ad_group', idField: 'ad_group_id' } },
+  meta: { list: 'meta_list_ad_sets', collection: 'rows', fields: ['id', 'name', 'status', 'campaign_id'], statusTool: 'meta_set_ad_set_status', statusInput: { idField: 'ad_set_id', field: 'status', active: 'ACTIVE', paused: 'PAUSED' }, budget: { tool: 'meta_set_budget', idField: 'object_id', amountField: 'daily_budget_cents', unit: 'cents', totalTool: 'meta_set_lifetime_budget', totalAmountField: 'lifetime_budget_cents' }, rename: { tool: 'meta_update_ad_set', idField: 'ad_set_id' } },
+  microsoft: { list: 'microsoft_ad_groups', collection: 'rows', fields: ['Id', 'Name', 'Status', 'CampaignId'], requiresCampaignId: true, statusTool: 'microsoft_set_ad_group_status', statusInput: { idField: 'ad_group_id', field: 'status', active: 'Active', paused: 'Paused', requiresCampaignId: true }, rename: { tool: 'microsoft_update_ad_group', idField: 'ad_group_id', requiresCampaignId: true, editsMore: true } },
+  openai: { list: 'openai_ad_groups', fields: ['id', 'name', 'status', 'campaign_id'], statusTool: 'openai_set_ad_group_status', statusInput: { idField: 'ad_group_id', field: 'status', active: 'active', paused: 'paused' }, rename: { tool: 'openai_rename_ad_group', idField: 'ad_group_id' } },
+  pinterest: { list: 'pinterest_ad_groups', collection: 'items', fields: ['id', 'name', 'status', 'campaign_id'], statusTool: 'pinterest_set_ad_group_status', statusInput: { idField: 'ad_group_id', field: 'status', active: 'ACTIVE', paused: 'PAUSED' }, budget: { tool: 'pinterest_set_ad_group_budget', idField: 'ad_group_id', amountField: 'budget_micros', unit: 'micros', preservesType: true }, rename: { tool: 'pinterest_update_ad_group', idField: 'ad_group_id', editsMore: true } },
+  reddit: { list: 'reddit_ad_groups', collection: 'items', fields: ['id', 'name', 'configured_status', 'campaign_id'], statusTool: 'reddit_set_ad_group_status', statusInput: { idField: 'ad_group_id', field: 'configured_status', active: 'ACTIVE', paused: 'PAUSED' }, budget: { tool: 'reddit_set_ad_group_budget', idField: 'ad_group_id', amountField: 'budget_micros', unit: 'micros', preservesType: true }, rename: { tool: 'reddit_update_ad_group', idField: 'ad_group_id', editsMore: true } },
+  snapchat: { list: 'snapchat_adsquads', collection: 'items', fields: ['id', 'name', 'status', 'campaign_id'], statusTool: 'snapchat_set_adsquad_status', statusInput: { idField: 'ad_squad_id', field: 'status', active: 'ACTIVE', paused: 'PAUSED' }, budget: { tool: 'snapchat_set_adsquad_budget', idField: 'ad_squad_id', amountField: 'budget_micros', unit: 'micros', preservesType: true }, rename: { tool: 'snapchat_update_adsquad', idField: 'ad_squad_id', editsMore: true } },
+  spotify: { list: 'spotify_ad_sets', collection: 'ad_sets', fields: ['id', 'name', 'status', 'campaign_id'], budget: { tool: 'spotify_set_budget', idField: 'ad_set_id', amountField: 'budget_micros', unit: 'micros', preservesType: true }, rename: { tool: 'spotify_rename_ad_set', idField: 'ad_set_id' } },
+  tiktok: { list: 'tiktok_ad_groups', collection: 'ad_groups', fields: ['adgroup_id', 'adgroup_name', 'operation_status', 'campaign_id'], statusTool: 'tiktok_set_ad_group_status', statusInput: { idField: 'ad_group_ids', arrayId: true, field: 'operation_status', active: 'ENABLE', paused: 'DISABLE' }, budget: { tool: 'tiktok_set_ad_group_budget', idField: 'ad_group_id', amountField: 'budget', unit: 'whole', preservesType: true }, rename: { tool: 'tiktok_rename_ad_group', idField: 'ad_group_id' } },
+  x: { list: 'x_list_line_items', fields: ['id', 'name', 'entity_status', 'campaign_id'], statusTool: 'x_set_line_item_status', statusInput: { idField: 'line_item_id', field: 'status', active: 'ACTIVE', paused: 'PAUSED' }, budget: { tool: 'x_set_line_item_budget', idField: 'line_item_id', amountField: 'budget_micros', unit: 'micros', extra: { budget_type: 'DAILY' }, totalExtra: { budget_type: 'TOTAL' } }, rename: { tool: 'x_update_line_item', idField: 'line_item_id', editsMore: true } },
 } satisfies Record<string, AdGroupMapping>;
 
 export const AD_MAPPINGS = {
@@ -131,7 +143,11 @@ export function adMapping(provider: AdEntityProvider): AdMapping {
 
 const fullReplacements = new Map<string, string>();
 const standardReplacements = new Map<string, string>();
+const replaceRename = ({ tool, editsMore }: RenameMapping, shared: string) => {
+  if (!editsMore) for (const map of [standardReplacements, fullReplacements]) map.set(tool, shared);
+};
 for (const provider of CAMPAIGN_PROVIDERS) {
+  replaceRename(campaignMapping(provider).rename, 'campaign_rename');
   if (provider !== 'google') standardReplacements.set(campaignMapping(provider).list, 'campaigns_list');
   if (provider !== 'linkedin') {
     standardReplacements.set(provider + '_set_campaign_status', 'campaign_set_status');
@@ -150,6 +166,7 @@ for (const provider of CAMPAIGN_PROVIDERS) {
 }
 for (const provider of AD_GROUP_PROVIDERS) {
   const mapping = adGroupMapping(provider);
+  replaceRename(mapping.rename, 'ad_group_rename');
   if (provider !== 'google') standardReplacements.set(mapping.list, 'ad_groups_list');
   if (mapping.statusTool) {
     standardReplacements.set(mapping.statusTool, 'ad_group_set_status');

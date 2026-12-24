@@ -18,10 +18,11 @@ const retryKeys: Record<string, string[]> = {
   '/dashboard/analytics': selection,
   '/dashboard/alerts': ['projectId', 'alert', 'report'],
   '/dashboard/agents': ['projectId', 'connection', 'kind', 'scope'],
-  '/dashboard/approvals': ['projectId'],
+  '/dashboard/approvals': ['projectId', 'review'],
   '/dashboard/assets': ['project_id'],
   '/dashboard/audit': ['show', 'older', 'newer'],
   '/dashboard/billing': ['projectId', 'plan', 'intent', 'billing', 'view', 'checkout'],
+  '/dashboard/brief': ['projectId'],
   '/dashboard/briefing': ['change', 'agency'],
   '/dashboard/policies': ['setup', 'return_to'],
 };
@@ -46,7 +47,7 @@ export async function withDashboardDeadline(render: Promise<ReactElement>, path:
   }
   const keys = retryKeys[path] ?? [];
   return <main className="page">
-    <DashboardPageHeader title={title ?? 'Dashboard'} showDescription={false} />
+    <DashboardPageHeader title={title ?? 'Dashboard'} />
     <Notice tone="error" className="monitoring-notice">This is taking longer than expected. Try loading the page again.</Notice>
     <form action={path} method="get">
       {Object.entries(await query ?? {}).map(([key, value]) => keys.includes(key) && typeof value === 'string' && value

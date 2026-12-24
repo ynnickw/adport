@@ -12,14 +12,18 @@ import { routeMcpProjects } from '@/lib/mcp/projects';
 import { principalToolSelection } from '@/lib/assistants/tool-catalog';
 import { narrowToolSelectionFromUrl } from '@/lib/mcp/tool-url-filter';
 import { diagnoseMcpRejection, recordMcpUiResponse } from '@/lib/mcp/transport-diagnostics';
+import { readApprovalState } from '@/lib/mcp/approval-state';
 import { inspectMcpRequest, type McpDiscoveryMethod } from '@/lib/mcp/ui-request';
 import { mcpPostOnlyResponse, serveMcpHttp } from '@/lib/mcp/http';
+import { timeToolList } from '@/lib/mcp/tool-list-timing';
 
 async function handle(request: Request): Promise<Response> {
+  const startedAt = Date.now();
   let discoveryMethod: McpDiscoveryMethod | undefined;
+  let timing: ReturnType<typeof timeToolList> | undefined;
   // Only race setup reads. A late resolution must never reach tool dispatch,
   // and already submitted writes must return their actual outcome.
-  const deadline = Date.now() + 12_000;
+  const deadline = startedAt + 12_000;
   let stage = 'authentication';
   function setup<T>(read: Promise<T>, step: string) {
     stage = step;
@@ -38,11 +42,13 @@ async function handle(request: Request): Promise<Response> {
     ]), 'client');
     const uiOnly = requestShape.uiOnly;
     discoveryMethod = requestShape.discoveryMethod;
+    if (discoveryMethod === 'tools/list') timing = timeToolList(request, startedAt);
     const uiOptions = {
       name: 'adport-cloud',
-      uiDomain: mcpUiDomain(oauthClient?.redirectUris ?? []),
+      uiDomain: mcpUiDomain(oauthClient?.redirectUris ?? [], new URL(request.url).pathname),
       uiResourceDomains: [...ADPORT_UI_RESOURCE_DOMAINS, new URL(env().NEXT_PUBLIC_SUPABASE_URL).origin],
       uiConnectDomains: [new URL(env().NEXT_PUBLIC_SUPABASE_URL).origin],
+      approvalState: (id: string) => readApprovalState(principal, id),
       icons: [{
         src: `${oauthIssuerUrl()}/icon.svg?brand=orange-dot-v2`,
         mimeType: 'image/svg+xml',
@@ -58,9 +64,10 @@ async function handle(request: Request): Promise<Response> {
       server = createMcpServer({
         ...uiOptions,
         runtime,
-        instructions: principal.oauthTokenId
+        instructions: (principal.oauthTokenId
           ? 'Call projects_list to discover the projects and platforms authorized for this connection. Use project_id on operations to choose the intended project; it is required when multiple projects are available. Each project has its own accounts and policies. New connected platforms are available after their accounts are enabled, without reconnecting the assistant.'
-          : 'This connection is scoped to one Adport project. Use accounts_list to find authorized accounts and capabilities_list to check tool availability.',
+          : 'This connection is scoped to one Adport project. Use accounts_list to find authorized accounts and capabilities_list to check tool availability.')
+          + ' Call brief_get once per project before you judge results or propose changes. It holds the goals, monthly budgets, rules and notes the team agreed on. Follow its guidance, and offer to save new decisions with brief_note_add.',
         productionOnly: true,
         scopes: toolScopes,
         notConnectedMessage: 'This provider is not connected or available in the selected Adport project. Open Connections in the Adport dashboard to connect a supported provider, then Accounts to enable agent access.'
@@ -77,11 +84,13 @@ async function handle(request: Request): Promise<Response> {
     };
     if (Date.now() >= deadline) throw new ReadTimeout();
     stage = 'transport';
+    timing?.build();
     const response = await serveMcpHttp(server, request, requestOptions);
     await diagnoseMcpRejection(request, response, 'transport', discoveryMethod);
     if (uiOnly) recordMcpUiResponse(discoveryMethod, response.status);
-    return response;
+    return timing?.send(response) ?? response;
   } catch (error) {
+    timing?.failed();
     const timedOut = error instanceof ReadTimeout && stage !== 'transport';
     const code = timedOut ? 'setup_timeout' : transientDatabaseCode(error);
     const status = error instanceof HttpError ? error.status : code ? 503 : 500;

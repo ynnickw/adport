@@ -187,3 +187,35 @@ describe('LinkedIn campaign-group lifecycle', () => {
     const { provider } = fixture(call => call.url.pathname.endsWith(`/adCampaignGroups/${G}`) && call.init.method === 'GET' ? { ...group, status: 'ACTIVE' } : undefined); await expect(provider.applyWrite(op('linkedin_update_campaign_group', { campaign_group_id: G, name: 'Edited' }), guard)).rejects.toMatchObject({ details: { resource_ids: [G] } });
   });
 });
+
+describe('LinkedIn names', () => {
+  it('shows the current name when nothing else changes', async () => {
+    const { provider, calls } = fixture(), rename = op('linkedin_update_campaign', { campaign_id: C, name: 'New' });
+    expect(await provider.previewWrite(rename, guard)).toMatchObject({ summary: 'Rename LinkedIn campaign "Campaign"', changes: [`~ campaign ${C} name: Campaign → New`] });
+    await provider.applyWrite(rename, guard);
+    expect(body(writes(calls)[0]!)).toEqual({ patch: { $set: { name: 'New' } } });
+    expect((await provider.previewWrite(op('linkedin_update_campaign', { campaign_id: C, name: 'New', start_time: 1_800_000_000_001 }), guard)).summary).toBe('Update LinkedIn campaign "New"');
+  });
+  // The URN finder of Marketing202608 is the one that linkedin_resolve_targeting_entities uses.
+  it('shows targeting with the names of LinkedIn instead of its URNs', async () => {
+    const names = [['urn:li:geo:101282230', 'Germany'], ['urn:li:geo:103883259', 'Austria'], ['urn:li:title:9', 'Software Engineer'], ['urn:li:staffCountRange:(11,50)', '11-50 employees'], ['urn:li:industry:4', 'Software Development']];
+    const { provider, calls } = fixture(call => call.url.searchParams.get('q') === 'urns' ? { elements: names.map(([urn, name]) => ({ urn, name })) } : undefined);
+    const include = { and: [{ or: { 'urn:li:adTargetingFacet:locations': ['urn:li:geo:101282230', 'urn:li:geo:103883259'] } }, { or: { 'urn:li:adTargetingFacet:titles': ['urn:li:title:9'], 'urn:li:adTargetingFacet:staffCountRanges': ['urn:li:staffCountRange:(11,50)'] } }, { or: { 'urn:li:adTargetingFacet:interfaceLocales': ['urn:li:interfaceLocale:de_DE'] } }] };
+    const change = op('linkedin_update_targeting', { campaign_id: C, targeting_criteria: { include, exclude: { or: { 'urn:li:adTargetingFacet:genders': ['urn:li:gender:MALE'] } } } }), preview = await provider.previewWrite(change, guard);
+    expect(preview.summary).toBe('Change targeting of LinkedIn campaign "Campaign"');
+    expect(preview.review?.fields).toEqual([
+      { label: 'Locations', before: ['Germany'], after: ['Austria', 'Germany'] },
+      { label: 'Excluded industries', before: ['Software Development'], after: 'None' },
+      { label: 'Job titles or company sizes', before: 'None', after: ['11-50 employees', 'Software Engineer'] },
+      { label: 'Languages', before: 'None', after: ['German (Germany)'] },
+      { label: 'Excluded genders', before: 'None', after: ['Male'] },
+    ]);
+    expect(calls.filter(call => call.url.searchParams.get('q') === 'urns')).toHaveLength(1);
+    expect(writes(calls)).toEqual([]);
+  });
+  it('still previews targeting when LinkedIn returns no names', async () => {
+    const { provider } = fixture(call => call.url.searchParams.get('q') === 'urns' ? Response.json({ message: 'denied' }, { status: 403 }) : undefined);
+    const preview = await provider.previewWrite(op('linkedin_update_targeting', { campaign_id: C, targeting_criteria: { include: { and: [{ or: { 'urn:li:adTargetingFacet:locations': ['urn:li:geo:103883259'] } }] } } }), guard);
+    expect(preview.review?.fields).toEqual([{ label: 'Locations', before: ['ID 101282230'], after: ['ID 103883259'] }]);
+  });
+});

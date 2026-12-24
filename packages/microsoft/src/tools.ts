@@ -1,4 +1,4 @@
-import { DATE_PRESETS, defineTool, guardedWriteTool, type AnyToolDefinition } from '@adport/core';
+import { entityName, DATE_PRESETS, defineTool, guardedWriteTool, type AnyToolDefinition } from '@adport/core';
 import { z } from 'zod';
 import type { MicrosoftAdsProvider } from './provider.js';
 import { microsoftChildTools } from './child-tools.js';
@@ -11,6 +11,7 @@ import { microsoftBudgetTools } from './budgets.js';
 import { microsoftPlanningTools } from './planning.js';
 import { microsoftConversionTools } from './conversions.js';
 import { microsoftAudienceTools } from './audiences.js';
+import { microsoftHistoryTools } from './history.js';
 import { microsoftAudienceTargetingTools } from './audience-targeting.js';
 import { microsoftOfflineReportTools } from './offline-reports.js';
 import { microsoftOfflineConversionTools } from './offline-conversions.js';
@@ -30,6 +31,7 @@ export function microsoftTools(provider: MicrosoftAdsProvider): AnyToolDefinitio
     ...microsoftPlanningTools(provider),
     ...microsoftConversionTools(provider),
     ...microsoftAudienceTools(provider),
+    ...microsoftHistoryTools(provider),
     ...microsoftAudienceTargetingTools(provider),
     ...microsoftOfflineReportTools(provider),
     ...microsoftOfflineConversionTools(provider),
@@ -91,6 +93,14 @@ export function microsoftTools(provider: MicrosoftAdsProvider): AnyToolDefinitio
       provider: 'microsoft',
       kind: 'update',
       payload: z.object({ campaign_id: z.string(), status: statusSchema }),
+    }),
+    guardedWriteTool({
+      name: 'microsoft_rename_campaign',
+      namespace: 'microsoft',
+      description: 'Rename a Microsoft Advertising campaign. The name must differ from the other campaigns in the account; case does not count as a difference.',
+      provider: 'microsoft',
+      kind: 'update',
+      payload: z.object({ campaign_id: z.string(), name: entityName(128) }),
     }),
     guardedWriteTool({
       name: 'microsoft_set_budget',

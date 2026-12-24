@@ -7,6 +7,7 @@ import type { AlertView, ScheduledReportView } from '@adport/core';
 import { PlanLimitModal } from '@/components/billing/plan-limit-modal';
 import { UpgradeButton } from '@/components/billing/upgrade-button';
 import { ProviderLogo, providerLabel } from '@/components/connections/logos';
+import type { Mutate, ProjectAccount } from '@/components/dashboard/project-form';
 import { ActionPopover } from '@/components/ui/action-popover';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
 import { Button, Spinner } from '@/components/ui/controls';
@@ -21,8 +22,7 @@ import { AlertDialog, ReportDialog } from './monitoring-dialogs';
 
 export type AlertItem = AlertView & { recipientIds: string[] };
 export type ScheduleItem = ScheduledReportView & { recipientIds: string[] };
-export interface MonitoringAccount { provider: string; accountId: string; name: string; currency: string | null }
-export type Mutate = (body: Record<string, unknown>) => Promise<string | undefined>;
+export type MonitoringAccount = ProjectAccount;
 
 const ALERT_STATUS: Record<AlertView['status'], [string, string]> = {
   pending: ['Awaiting check', 'neutral'], ok: ['In range', ''], triggered: ['Triggered', 'critical'], no_data: ['No data', 'neutral'], error: ['Check failed', 'warn'],
@@ -42,7 +42,8 @@ function when(value: string, timeZone: string) {
 }
 const day = (value: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(value + 'T00:00:00Z'));
 
-export function MonitoringManager({ projectId, userId, userEmail, canEdit, alerts, alertLimit, schedules, scheduleLimit, planName, accounts, members, linked }: {
+export function MonitoringManager({ projectId, userId, userEmail, canEdit, alerts, alertLimit, schedules, scheduleLimit, planName, accounts, members, linked, newReport }: {
+  newReport?: boolean;
   projectId: string; userId: string; userEmail: string; canEdit: boolean; alerts: AlertItem[]; alertLimit: { used: number; max: number | null; everyHours: number };
   schedules: ScheduleItem[]; scheduleLimit: { used: number; max: number | null }; planName: string; accounts: MonitoringAccount[]; members: string[];
   linked?: { kind: 'alert' | 'report'; id: string };
@@ -52,14 +53,14 @@ export function MonitoringManager({ projectId, userId, userEmail, canEdit, alert
   const linkedAlert = linked?.kind === 'alert' ? alerts.find(item => item.id === linked.id) : undefined;
   const linkedReport = linked?.kind === 'report' ? schedules.find(item => item.id === linked.id) : undefined;
   const [alertForm, setAlertForm] = useState<AlertItem | 'new' | 'cpa' | 'roas' | 'spend' | undefined>(canEdit ? linkedAlert : undefined);
-  const [reportForm, setReportForm] = useState<ScheduleItem | 'new' | undefined>(canEdit ? linkedReport : undefined);
+  const [reportForm, setReportForm] = useState<ScheduleItem | 'new' | undefined>(canEdit ?
+    newReport && accounts.length && (scheduleLimit.max === null || scheduleLimit.used < scheduleLimit.max) ? 'new' : linkedReport : undefined);
   const [planLimit, setPlanLimit] = useState<PlanLimitDetails>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState<string>();
   const linkedRow = useRef<HTMLTableRowElement>(null);
   useEffect(() => { linkedRow.current?.scrollIntoView?.({ block: 'center' }); }, []);
 
-  /** Returns an error to show next to the action, or nothing after success. */
   const mutate: Mutate = async body => {
     try {
       const response = await fetch('/api/dashboard/monitoring?' + new URLSearchParams({ projectId }), {

@@ -41,7 +41,7 @@ export function linkedinManagementTools(provider: LinkedInAdsProvider): AnyToolD
     write('linkedin_set_campaign_group_budget', 'Change an existing ordinary group lifetime cap in micros, preserving currency and end time. Dynamic group-budget mode is rejected.', z.object({ campaign_group_id: id, budget_micros: micros })),
     write('linkedin_delete_campaign_group', 'Delete an empty draft group or request PENDING_DELETION for other states. Rejects groups containing non-removed campaigns; clean children first.', z.object({ campaign_group_id: id }), 'remove'),
     write('linkedin_update_campaign', 'Edit supplied campaign name/start/end fields, preserving omitted settings and status.', updateCampaign),
-    write('linkedin_update_targeting', `Replace supplied include clauses while preserving an omitted exclusion clause. Expansion changes must be explicit. ${NON_DISCRIMINATION_NOTICE}`, targetingUpdate),
+    write('linkedin_update_targeting', `Replace supplied include clauses while preserving an omitted exclusion clause. Expansion changes must be explicit. To target or leave out customer lists and website visitors, use targeting_facet and targeting_urn from linkedin_matched_audiences. ${NON_DISCRIMINATION_NOTICE}`, targetingUpdate),
     write('linkedin_set_bid', 'Change an existing campaign unitCost in integer micros, preserving its currency, pricing model and bidding strategy. Current value is required for policy checks.', z.object({ campaign_id: id, bid_micros: micros })),
     write('linkedin_delete_campaign', 'Delete a draft campaign or request PENDING_DELETION for a non-draft. Rejects campaigns with non-removed creatives; clean children first.', z.object({ campaign_id: id }), 'remove'),
   ];

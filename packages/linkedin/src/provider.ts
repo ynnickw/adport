@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AdportError, resolveDateRange, type Account, type AdProvider, type MediaResolver, type MetricName, type NormalizedQuery, type Report, type ReportRow, type StandardActions, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, LocalMediaResolver, resolveDateRange, type Account, type AdProvider, type CustomerListTarget, type MediaResolver, type MetricName, type NormalizedQuery, type Report, type ReportRow, type StandardActions, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
 import { LinkedInAdsClient, type RestliValue } from './client.js';
 import { accountSchema, campaignSchema, createCampaignSchema, groupSchema, linkedinId, NON_DISCRIMINATION_NOTICE, NON_POLITICAL_CONSENT, reportRowSchema, setBudgetSchema, setStatusSchema } from './schemas.js';
 import { LinkedInCreativeService } from './creatives.js';
@@ -11,12 +11,18 @@ import { LinkedInPlanningService } from './planning.js';
 import { LinkedInAudienceService } from './audiences.js';
 import { LinkedInReportingService } from './reporting.js';
 import { LinkedInMeasurementService } from './measurement.js';
+import { linkedinCustomerLists } from './customer-lists.js';
+import { LinkedInEventService } from './events.js';
+import { LinkedInMatchedAudienceService } from './matched-audiences.js';
 import { LinkedInLeadCreativeService } from './lead-creatives.js';
 import { LinkedInLeadFormService } from './lead-forms.js';
+import { targetingReview, type Targeting } from './targeting.js';
 
-interface Plan extends Omit<WritePreview, 'serverValidated'> { execute: () => Promise<string[] | WriteResult> }
+interface Plan extends Omit<WritePreview, 'serverValidated'> { execute: () => Promise<string[] | WriteResult>; targeting?: { before?: Targeting; after: Targeting }; audiences?: Record<string, string> }
 const FIELDS = { spend: 'costInLocalCurrency', impressions: 'impressions', clicks: 'clicks', conversions: 'externalWebsiteConversions', conversion_value: 'conversionValueInLocalCurrency' } as const;
 const DERIVED = { ctr: ['clicks', 'impressions', 100], cpc: ['spend', 'clicks', 1], cpm: ['spend', 'impressions', 1000], cpa: ['spend', 'conversions', 1], roas: ['conversion_value', 'spend', 1] } as const;
+/** LinkedIn's field table lists these objectives in the plural, but its API only knows the singular. */
+const OBJECTIVES: Record<string, string> = { JOB_APPLICANTS: 'JOB_APPLICANT', VIDEO_VIEWS: 'VIDEO_VIEW', WEBSITE_CONVERSIONS: 'WEBSITE_CONVERSION', WEBSITE_VISITS: 'WEBSITE_VISIT' };
 const STATUS = ['ACTIVE', 'PAUSED', 'ARCHIVED', 'COMPLETED', 'CANCELED', 'DRAFT', 'PENDING_DELETION', 'REMOVED'];
 const ACCOUNT_URN = (id: string) => `urn:li:sponsoredAccount:${linkedinId.parse(id)}`;
 
@@ -46,7 +52,11 @@ export class LinkedInAdsProvider implements AdProvider {
   readonly measurement: LinkedInMeasurementService;
   readonly leadCreatives: LinkedInLeadCreativeService;
   readonly leadForms: LinkedInLeadFormService;
-  constructor(private readonly client: LinkedInAdsClient, media?: MediaResolver) { this.creatives = new LinkedInCreativeService(client, this, media); this.management = new LinkedInManagementService(client, this); this.media = new LinkedInMediaService(client, this, media); this.sponsored = new LinkedInSponsoredService(client, this); this.planning = new LinkedInPlanningService(client, this); this.audiences = new LinkedInAudienceService(client, this); this.reporting = new LinkedInReportingService(client, this); this.measurement = new LinkedInMeasurementService(client, this); this.leadForms = new LinkedInLeadFormService(client, this); this.leadCreatives = new LinkedInLeadCreativeService(client, this); }
+  readonly matchedAudiences: LinkedInMatchedAudienceService;
+  readonly events: LinkedInEventService;
+  readonly customerLists: (accountId: string) => CustomerListTarget;
+  /** LinkedIn wants to know who sends customer lists: an advertiser for its own accounts, or a platform for many advertisers. */
+  constructor(private readonly client: LinkedInAdsClient, media?: MediaResolver, listSource: 'DIRECT_API' | 'PARTNER_API' = 'DIRECT_API') { this.creatives = new LinkedInCreativeService(client, this, media); this.management = new LinkedInManagementService(client, this); this.media = new LinkedInMediaService(client, this, media); this.sponsored = new LinkedInSponsoredService(client, this); this.planning = new LinkedInPlanningService(client, this); this.audiences = new LinkedInAudienceService(client, this); this.reporting = new LinkedInReportingService(client, this); this.measurement = new LinkedInMeasurementService(client, this); this.leadForms = new LinkedInLeadFormService(client, this); this.leadCreatives = new LinkedInLeadCreativeService(client, this); this.matchedAudiences = new LinkedInMatchedAudienceService(client, this); this.events = new LinkedInEventService(client, this.measurement, media ?? new LocalMediaResolver()); this.customerLists = linkedinCustomerLists(client, this.matchedAudiences, listSource); }
   capabilities() { return { serverDryRun: false }; }
   standardActions(): StandardActions { return { pauseCampaign: (accountId, campaignId) => ({ tool: 'linkedin_set_campaign_status', input: { account_id: accountId, campaign_id: campaignId, status: 'PAUSED' } }) }; }
   private async search<T extends { id: number }>(path: string, schema: z.ZodType<T>, search?: RestliValue): Promise<T[]> {
@@ -133,7 +143,8 @@ export class LinkedInAdsProvider implements AdProvider {
     return { rows, ...(capped ? { truncated: true } : {}) };
   }
   async previewWrite(op: WriteOperation, guard: WriteGuard): Promise<WritePreview> {
-    const { execute: _execute, ...preview } = await this.plan(op, guard); return { ...preview, serverValidated: false };
+    const { execute: _execute, targeting, audiences, ...plan } = await this.plan(op, guard), preview = { ...plan, serverValidated: false };
+    return targeting ? { ...preview, review: await targetingReview(this.client, op, preview, targeting, audiences) } : preview;
   }
   async applyWrite(op: WriteOperation, guard: WriteGuard): Promise<WriteResult> { const result = await (await this.plan(op, guard)).execute(); return Array.isArray(result) ? { applied: true, resourceIds: result } : result; }
   private async plan(op: WriteOperation, guard: WriteGuard): Promise<Plan> {
@@ -141,6 +152,8 @@ export class LinkedInAdsProvider implements AdProvider {
     if (this.leadForms.supports(op.tool)) return this.leadForms.plan(op);
     if (this.measurement.supports(op.tool)) return this.measurement.plan(op);
     if (this.audiences.supports(op.tool)) return this.audiences.plan(op);
+    if (this.matchedAudiences.supports(op.tool)) return this.matchedAudiences.plan(op);
+    if (this.events.supports(op.tool)) return this.events.plan(op);
     if (LINKEDIN_SPONSORED_WRITES.has(op.tool)) return this.sponsored.plan(op, guard);
     if (LINKEDIN_MEDIA_WRITES.has(op.tool)) return this.media.plan(op);
     if (/^linkedin_(?:create_campaign_group|update_(?:campaign_group|campaign|targeting)|set_(?:campaign_group_status|campaign_group_budget|bid)|delete_(?:campaign_group|campaign))$/.test(op.tool)) return this.management.plan(op, guard);
@@ -155,23 +168,22 @@ export class LinkedInAdsProvider implements AdProvider {
       if (input.total_budget_micros && !input.end_time) throw new AdportError('INVALID_INPUT', 'linkedin: lifetime campaign budgets require an end time');
       if (input.end_time && (!input.start_time || input.end_time <= input.start_time)) throw new AdportError('INVALID_INPUT', 'linkedin: scheduled end requires an earlier start time');
       const keys = input.targeting_criteria.include.and.flatMap(clause => Object.keys(clause.or));
-      const customFacets = ['urn:li:adTargetingFacet:audienceMatchingSegments', 'urn:li:adTargetingFacet:dynamicSegments'];
-      if ([...keys, ...Object.keys(input.targeting_criteria.exclude?.or ?? {})].some(key => customFacets.includes(key))) throw new AdportError('INVALID_INPUT', 'linkedin: custom audience references require a dedicated account-availability workflow');
       if (input.targeting_criteria.include.and.some(clause => !Object.keys(clause.or).length)) throw new AdportError('INVALID_INPUT', 'linkedin: targeting include clauses cannot be empty');
       if (!keys.includes('urn:li:adTargetingFacet:locations') && !keys.includes('urn:li:adTargetingFacet:profileLocations')) throw new AdportError('INVALID_INPUT', 'linkedin: targeting must include modern geo locations');
       if (keys.includes('urn:li:adTargetingFacet:locations') && keys.includes('urn:li:adTargetingFacet:profileLocations')) throw new AdportError('INVALID_INPUT', 'linkedin: choose locations or profileLocations, not both');
       for (const clause of input.targeting_criteria.include.and) for (const [facet, values] of Object.entries(clause.or)) {
         if (['urn:li:adTargetingFacet:locations', 'urn:li:adTargetingFacet:profileLocations'].includes(facet) && values.some(value => !/^urn:li:geo:[1-9]\d*$/.test(value))) throw new AdportError('INVALID_INPUT', 'linkedin: use modern urn:li:geo location identifiers; legacy geo is no longer supported');
       }
-      const account = await this.getAccount(accountId);
+      const account = await this.getAccount(accountId), audiences = await this.matchedAudiences.describe(accountId, input.targeting_criteria);
       const group = await this.client.get(`adAccounts/${accountId}/adCampaignGroups/${input.campaign_group_id}`, groupSchema);
       if (group.account !== ACCOUNT_URN(accountId) || String(group.id) !== input.campaign_group_id) throw new AdportError('PROVIDER_ERROR', 'linkedin: campaign group account/ID mismatch');
       if (group.budgetOptimization?.budgetOptimizationStrategy === 'DYNAMIC') throw new AdportError('INVALID_INPUT', 'linkedin: this group shares a dynamic budget; ordinary campaign budget creation is not supported for it');
-      const status = guard.forcePausedCreation ? 'PAUSED' : input.status;
+      // LinkedIn refuses paused campaigns while the ad account itself is a draft.
+      const draft = account.status === 'DRAFT', status = draft ? 'DRAFT' : guard.forcePausedCreation ? 'PAUSED' : input.status;
       const money = (amount: number) => ({ amount: microsToDecimal(amount), currencyCode: account.currency });
       const body = {
         account: ACCOUNT_URN(accountId), campaignGroup: `urn:li:sponsoredCampaignGroup:${input.campaign_group_id}`, name: input.name,
-        type: input.type, objectiveType: input.objective_type, costType: input.cost_type, unitCost: money(input.unit_cost_micros), locale: input.locale,
+        type: input.type, objectiveType: OBJECTIVES[input.objective_type] ?? input.objective_type, costType: input.cost_type, unitCost: money(input.unit_cost_micros), locale: input.locale,
         targetingCriteria: input.targeting_criteria, status, politicalIntent: 'NOT_POLITICAL', offsiteDeliveryEnabled: false, audienceExpansionEnabled: false,
         ...(input.associated_entity ? { associatedEntity: input.associated_entity } : {}), ...(input.format ? { format: input.format } : {}),
         ...(input.daily_budget_micros ? { dailyBudget: money(input.daily_budget_micros) } : {}),
@@ -180,8 +192,9 @@ export class LinkedInAdsProvider implements AdProvider {
       };
       return {
         summary: `Create LinkedIn campaign "${input.name}"`, changes: [NON_DISCRIMINATION_NOTICE, `Advertiser confirmation: ${NON_POLITICAL_CONSENT}`, `+ ${JSON.stringify(body)}`],
-        coercions: input.status !== status ? ['status coerced to PAUSED by policy (paused_creation)'] : [],
+        coercions: draft ? ['The campaign is created as a draft, because this ad account is still a draft in LinkedIn.'] : input.status !== status ? ['status coerced to PAUSED by policy (paused_creation)'] : [],
         budgetDeltas: [ ...(input.daily_budget_micros ? [{ target: 'new campaign daily budget', toMicros: input.daily_budget_micros }] : []), ...(input.total_budget_micros ? [{ target: 'new campaign total budget', toMicros: input.total_budget_micros }] : []) ],
+        ...(audiences.notes.length ? { notes: audiences.notes } : {}), targeting: { after: input.targeting_criteria }, audiences: audiences.names,
         execute: async () => [await this.client.create(base, body)],
       };
     }

@@ -9,15 +9,22 @@ const adPlatforms = [
     provider('google-keywords', 'Keywords', 'Research keywords, set keyword landing pages and manage negative keyword lists in Google Ads.'),
     provider('google-assets', 'Assets and labels', 'Manage images, sitelinks, callouts and labels in a Google Ads account.'),
     provider('google-targeting', 'Targeting', 'Read and change the locations, languages, devices and ad schedule of a Google Ads campaign.'),
+    provider('google-audiences', 'Audiences', 'Upload customer lists to Google Ads and observe, target or exclude audiences in your campaigns.'),
     provider('google-conversions', 'Conversions', 'Create and manage Google Ads conversion actions and check who owns the tracking.'),
     provider('google-conversion-goals', 'Conversion goals', 'Choose which conversion goals a Google Ads campaign optimizes for.'),
     provider('google-experiments', 'Experiments', 'Create, start and review Google Ads campaign experiments with an approval for every step.'),
     provider('google-performance-max', 'Performance Max', 'Create Performance Max campaigns and manage their asset groups, assets and brand settings.'),
+    provider('google-change-history', 'Change history', 'See who changed what in a Google Ads account and when, including changes made outside Adport.'),
   ] },
   { title: 'Meta Ads', logo: 'meta', pages: [
     provider('meta-ads', 'Overview', 'Connect Facebook and Instagram ad accounts through Adport Cloud or your own Meta Business app.'),
-    provider('meta-audiences', 'Audiences', 'Create Meta custom and lookalike audiences and see where they are used.'),
+    provider('meta-campaigns', 'Campaigns and ad sets', 'Set up Meta sales and lead campaigns, choose audience and dates, and copy, rename or delete campaigns and ad sets.'),
+    provider('meta-ad-creation', 'Ads and previews', 'Create many Meta ads with one approval, let Meta pick the best mix, and see how an ad looks in the feed, in stories and in reels.'),
+    provider('meta-audiences', 'Audiences', 'Create Meta website and lookalike audiences, upload customer lists and see where an audience is used.'),
     provider('meta-conversions', 'Custom conversions', 'Create and maintain Meta custom conversions and inspect their sources.'),
+    provider('meta-server-events', 'Conversions from your server', 'Send store sales, phone orders and leads to Meta, and check how well Meta can use your events.'),
+    provider('meta-ab-tests', 'A/B tests', 'Compare Meta campaigns, ad sets or ads in a test that shows each person only one version.'),
+    provider('meta-change-history', 'Change history', 'See who changed what in a Meta ad account and when, including changes made outside Adport.'),
     provider('meta-app-campaigns', 'App campaigns', 'Set up Meta app promotion campaigns, including SKAdNetwork attribution.'),
   ] },
   { title: 'Microsoft Ads', logo: 'microsoft', pages: [
@@ -27,11 +34,13 @@ const adPlatforms = [
     provider('microsoft-audiences', 'Audiences', 'Remarketing lists, customer lists and audience associations in Microsoft Advertising.'),
     provider('microsoft-conversions', 'Conversion goals', 'Create and manage conversion goals and UET tags in Microsoft Advertising.'),
     provider('microsoft-offline-conversions', 'Offline conversions', 'Import, restate and retract offline conversions in Microsoft Advertising.'),
+    provider('microsoft-change-history', 'Change history', 'See who changed what in a Microsoft Advertising account and when, including changes made outside Adport.'),
   ] },
   { title: 'TikTok Ads', logo: 'tiktok', pages: [
     provider('tiktok-ads', 'Overview', 'Connect TikTok Ads through Adport Cloud or your own developer app and check the permissions it needs.'),
     provider('tiktok-campaign-setup', 'Campaigns and creative', 'Create TikTok campaigns, ad groups and ads, and manage their creative.'),
     provider('tiktok', 'Rules and Pixels', 'Manage TikTok automated rules and recover missing Pixel permissions.'),
+    provider('tiktok-events', 'Conversions from your server', 'Send store sales, phone orders and leads to TikTok, and create the event sets they go to.'),
     provider('tiktok-custom-audiences', 'Custom audiences', 'Create TikTok custom audiences from customer files.'),
     provider('tiktok-audience-authoring', 'Rule and lookalike audiences', 'Build TikTok rule-based and lookalike audiences.'),
     provider('tiktok-audience-sharing', 'Audience sharing', 'Share a TikTok audience with another advertiser, or stop sharing it.'),
@@ -46,7 +55,8 @@ const adPlatforms = [
     provider('linkedin-campaigns', 'Campaigns and targeting', 'Campaign groups, targeting, bids, budgets and saved audiences in LinkedIn Ads.'),
     provider('linkedin-creatives', 'Ads and media', 'Text ads, sponsored content, images, video and documents in LinkedIn Ads.'),
     provider('linkedin-lead-forms', 'Lead forms', 'Create LinkedIn lead forms and connect them to ads.'),
-    provider('linkedin-conversions', 'Conversions', 'Set up LinkedIn conversion rules and inspect Insight Tags.'),
+    provider('linkedin-audiences', 'Audiences', 'Upload customer lists to LinkedIn and use them in campaigns.'),
+    provider('linkedin-conversions', 'Conversions', 'Set up LinkedIn conversion rules, inspect Insight Tags and send leads and sales.'),
     provider('linkedin-demographics', 'Demographic reports', 'Report on LinkedIn Ads by job title, industry, company size and other professional groups.'),
   ] },
   { title: 'Pinterest Ads', logo: 'pinterest', pages: [
@@ -130,8 +140,10 @@ export const areas = [
     ] },
     { title: 'Use Adport', pages: [
       page('approving-changes', 'docs/approving-changes.md', 'Approve changes', 'How an ad change is previewed, checked against your limits, approved and recorded, and which limits apply by default.'),
-      page('weekly-briefing', 'docs/cloud/weekly-review.md', 'Weekly briefing', 'Compare the last seven days with the seven before, review findings and check results after a change.'),
+      page('weekly-briefing', 'docs/cloud/weekly-review.md', 'Performance comparison', 'Compare a date range with the previous period, review findings and check results after a change.'),
+      page('project-brief', 'docs/cloud/project-brief.md', 'Project brief', 'Record goals, monthly budgets, rules and decisions for a client, follow the budget pace and let every assistant read them.'),
       page('alerts-and-reports', 'docs/cloud/alerts-and-reports.md', 'Alerts & reports', 'Set email alerts for spend, CPA and ROAS and schedule daily, weekly or monthly performance reports.'),
+      page('customer-lists', 'docs/customer-lists.md', 'Customer lists', 'Upload your customers from one CSV to Google, Meta, Microsoft, TikTok and other ad platforms, and add, remove or replace people.'),
       page('projects-and-roles', 'docs/projects-and-roles.md', 'Projects and roles', 'Separate clients or brands into projects, and choose who can view reports or change ads.'),
       page('creative-media', 'docs/creative-media.md', 'Media library', 'Upload images and videos to a private project library and use them in ads on several platforms.'),
     ] },
@@ -192,4 +204,4 @@ export const areas = [
 export const navigation = areas.flatMap(area => area.groups.flatMap(group => group.platforms ?? [group]).map(group => ({ ...group, area: area.title })));
 
 // Operator notes that the first docs site published. They stay on GitHub, so their old links go there.
-export const movedToGitHub = ['docs/cloud/annual-billing.md', 'docs/cloud/business-checkout.md', 'docs/cloud/pricing.md', 'docs/cloud/product-analytics.md', 'docs/cloud/waitlist.md'];
+export const movedToGitHub = ['docs/cloud/business-checkout.md', 'docs/cloud/pricing.md', 'docs/cloud/product-analytics.md', 'docs/cloud/waitlist.md'];

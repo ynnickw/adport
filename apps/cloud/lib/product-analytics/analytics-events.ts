@@ -1,12 +1,13 @@
+import { parsePlanId, PLAN_IDS } from '../billing/plan-ids';
 import { z } from 'zod';
 import { ANALYTICS_PAGES } from './analytics-pages';
 import { CLOUD_PROVIDERS } from '../types';
 import { PLAN_LIMIT_KINDS, UPGRADE_PLAN_IDS } from '../billing/plan-limit';
 
 const provider = z.enum(CLOUD_PROVIDERS);
-const plan = z.enum(['reader', 'operator', 'premium', 'agency', 'enterprise']);
+const plan = z.preprocess(parsePlanId, z.enum(PLAN_IDS));
 const limitKind = z.enum(PLAN_LIMIT_KINDS);
-const upgradePlan = z.enum(UPGRADE_PLAN_IDS);
+const upgradePlan = z.preprocess(parsePlanId, z.enum(UPGRADE_PLAN_IDS));
 const paywallSource = z.enum(['limit_modal', 'compare_modal', 'billing_page']);
 export const paywallShownSchema = z.object({ event: z.literal('paywall_shown'), limit_kind: limitKind, recommended_plan: upgradePlan, source: paywallSource }).strict();
 export const upgradeClickedSchema = z.object({ event: z.literal('upgrade_clicked'), limit_kind: limitKind.optional(), target_plan: upgradePlan,

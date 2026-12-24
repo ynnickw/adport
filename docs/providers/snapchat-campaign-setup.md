@@ -27,10 +27,14 @@ Amounts are whole micros. A daily ad squad budget is at least 5,000,000 micros, 
 | Tool | What it changes |
 | --- | --- |
 | `snapchat_set_campaign_status`, `snapchat_set_adsquad_status`, `snapchat_set_ad_status` | Pauses or activates one level |
+| `snapchat_set_campaign_schedule` | A campaign's start and end time. `end_time: null` removes the end |
+| `campaign_rename`, `ad_group_rename` | Renames a campaign or an ad squad. Set `provider` to `snapchat` |
 | `snapchat_set_budget` | Campaign daily budget or lifetime cap |
 | `snapchat_set_adsquad_budget`, `snapchat_set_adsquad_bidding` | Ad squad budget or bid |
 | `snapchat_update_adsquad`, `snapchat_update_ad` | Other settings of an ad squad or ad |
 | `snapchat_delete_entity` | Permanently deletes a campaign, ad squad or ad |
+
+An ad squad can have its own end time and then stops before its campaign. The preview of a new campaign end names those ad squads.
 
 > [!WARNING]
 > Deleting cannot be undone. Look at what is inside a campaign or ad squad first. To stop delivery, pause it instead.
@@ -76,6 +80,7 @@ You can only replace the image or video while no ad uses the creative. Otherwise
 | Tool | What it does |
 | --- | --- |
 | `snapchat_audiences`, `snapchat_get_audience` | Shows audiences and whether they are ready. Members are never shown |
+| `customer_list_upload` | Uploads a normal CSV to a new or existing customer list |
 | `snapchat_create_customer_audience` | Creates an empty customer list |
 | `snapchat_create_website_audience`, `snapchat_create_mobile_audience` | Uses events from your website or app |
 | `snapchat_create_engagement_audience` | Uses people who engaged with your ads |
@@ -88,9 +93,14 @@ Retention is how long people stay in the audience. It is 395 days for ad engagem
 
 ### Customer lists
 
-`snapchat_add_audience_users` and `snapchat_remove_audience_users` take up to 10,000 different people per call. `snapchat_clear_audience_users` empties the list.
+Use a normal CSV with emails, phone numbers or advertising IDs. Adport hashes the data and creates the audience with one approval. See [Customer lists](../customer-lists.md) for the steps.
 
-Normalize the data by Snapchat's rules, then hash it as lowercase SHA-256. Adport rejects data that is not hashed. Changing, clearing or deleting an audience can affect ads that use it.
+```prompt
+Upload the CSV "customers" from my media library to a new Snapchat audience "Customers 2026".
+Show me the preview first.
+```
+
+If you already hashed the data by Snapchat's rules, use `snapchat_add_audience_users` and `snapchat_remove_audience_users` with up to 10,000 different people per call. They reject data that is not hashed. `snapchat_clear_audience_users` empties the list. Changing, clearing or deleting an audience can affect ads that use it.
 
 ## Measurement
 

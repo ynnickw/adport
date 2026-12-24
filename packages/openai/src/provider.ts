@@ -1,14 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
-  AdportError, resolveDateRange, type Account, type AdProvider, type EntityLevel, type MetricName,
+  AdportError, LocalMediaResolver, renamePreview, resolveDateRange, scheduleChanges, type Account, type AdProvider, type EntityLevel, type MediaResolver, type MetricName,
   type NormalizedQuery, type Report, type ReportRow, type StandardActions,
   type WriteGuard, type WriteOperation, type WritePreview, type WriteResult,
 } from '@adport/core';
 import type { OpenAIAdsClient } from './client.js';
 import {
-  accountSchema, adGroupSchema, adSchema, campaignSchema, createCampaignSchema, insightRowSchema,
-  openaiId, setAdGroupStatusSchema, setAdStatusSchema, setBudgetSchema, setCampaignStatusSchema,
+  accountSchema, adGroupSchema, adSchema, archiveEntitySchema, campaignSchema, createAdGroupSchema, createAdSchema, createCampaignSchema, insightRowSchema,
+  openaiId, renameAdGroupSchema, renameCampaignSchema, setAdGroupStatusSchema, setAdStatusSchema, setBudgetSchema, setCampaignScheduleSchema, setCampaignStatusSchema,
+  uploadImageSchema, uploadSchema,
   type OpenAIAccount, type OpenAICampaign, type OpenAIInsightRow,
 } from './schemas.js';
 
@@ -16,10 +17,17 @@ const LEVEL = { account: 'ad_account', campaign: 'campaign', ad_group: 'ad_group
 // Canonical request names; responses use flat keys (campaign.id → campaign_id, campaign.spend → spend).
 const LEVEL_METRICS = ['impressions', 'clicks', 'spend'] as const;
 const ACCOUNT_METRICS = ['conversions', 'order_created_attributed_sales'] as const;
+type Entity = { id: string; name: string; status: string };
+/** Strategies OpenAI refuses, by what the campaign optimizes for. */
+const UNSUITABLE_BIDDING: Record<string, readonly string[]> = {
+  impressions: ['target_cpc', 'target_cpa', 'maximize_clicks', 'maximize_conversions'],
+  clicks: ['target_cpa', 'maximize_conversions'],
+  conversions: ['target_cpc', 'maximize_clicks'],
+};
 const STATUS_TOOLS = {
-  openai_set_campaign_status: { path: 'campaigns', label: 'campaign', schema: setCampaignStatusSchema, key: 'campaign_id', entity: campaignSchema },
-  openai_set_ad_group_status: { path: 'ad_groups', label: 'ad group', schema: setAdGroupStatusSchema, key: 'ad_group_id', entity: adGroupSchema },
-  openai_set_ad_status: { path: 'ads', label: 'ad', schema: setAdStatusSchema, key: 'ad_id', entity: adSchema },
+  openai_set_campaign_status: { path: 'campaigns', label: 'campaign', schema: setCampaignStatusSchema, key: 'campaign_id', entity: campaignSchema as z.ZodType<Entity> },
+  openai_set_ad_group_status: { path: 'ad_groups', label: 'ad group', schema: setAdGroupStatusSchema, key: 'ad_group_id', entity: adGroupSchema as z.ZodType<Entity> },
+  openai_set_ad_status: { path: 'ads', label: 'ad', schema: setAdStatusSchema, key: 'ad_id', entity: adSchema as z.ZodType<Entity> },
 } as const;
 
 type Plan = Omit<WritePreview, 'serverValidated'> & { execute: () => Promise<WriteResult> };
@@ -27,7 +35,7 @@ type Plan = Omit<WritePreview, 'serverValidated'> & { execute: () => Promise<Wri
 export class OpenAIAdsProvider implements AdProvider {
   readonly id = 'openai';
   private account?: Promise<OpenAIAccount>;
-  constructor(private readonly client: OpenAIAdsClient) {}
+  constructor(private readonly client: OpenAIAdsClient, private readonly media: MediaResolver = new LocalMediaResolver()) {}
   /** API access for read tools (conversion insights is a read-only POST); callers check the account first. */
   get api(): OpenAIAdsClient { return this.client; }
 
@@ -122,8 +130,15 @@ export class OpenAIAdsProvider implements AdProvider {
     if (op.provider !== this.id) throw new AdportError('INVALID_INPUT', 'openai: provider mismatch');
     await this.assertAccount(op.accountId);
     if (op.tool === 'openai_create_campaign' && op.kind === 'create') return this.planCreate(op, guard);
+    if (op.tool === 'openai_create_ad_group' && op.kind === 'create') return this.planAdGroup(op, guard);
+    if (op.tool === 'openai_create_ad' && op.kind === 'create') return this.planAd(op, guard);
+    if (op.tool === 'openai_upload_image' && op.kind === 'create') return this.planUpload(op);
+    if (op.tool === 'openai_rename_campaign' && op.kind === 'update') { const input = renameCampaignSchema.parse(op.payload); return this.planRename('openai_set_campaign_status', input.campaign_id, input.name); }
+    if (op.tool === 'openai_rename_ad_group' && op.kind === 'update') { const input = renameAdGroupSchema.parse(op.payload); return this.planRename('openai_set_ad_group_status', input.ad_group_id, input.name); }
     if (op.tool === 'openai_set_budget' && op.kind === 'update') return this.planBudget(op);
+    if (op.tool === 'openai_set_campaign_schedule' && op.kind === 'update') return this.planSchedule(op);
     if (op.kind === 'update' && Object.hasOwn(STATUS_TOOLS, op.tool)) return this.planStatus(op);
+    if (op.tool === 'openai_archive_entity' && op.kind === 'remove') return this.planArchive(op);
     throw new AdportError('INVALID_INPUT', `openai: unsupported write ${op.tool}`);
   }
 
@@ -165,6 +180,96 @@ export class OpenAIAdsProvider implements AdProvider {
     };
   }
 
+  private async planAdGroup(op: WriteOperation, guard: WriteGuard): Promise<Plan> {
+    const input = createAdGroupSchema.parse(op.payload), { currency_code: currency } = await this.assertAccount(op.accountId);
+    const campaign = await this.usable('openai_set_campaign_status', input.campaign_id, campaignSchema), strategy = input.bidding_strategy, bid = input.bid_micros;
+    if (UNSUITABLE_BIDDING[campaign.bidding_type ?? '']?.includes(strategy)) throw new AdportError('INVALID_INPUT', `openai: ${strategy} does not fit campaign ${campaign.id}, which optimizes for ${campaign.bidding_type}`);
+    if (bid === undefined && campaign.budget?.daily_spend_limit_micros == null) throw new AdportError('INVALID_INPUT', `openai: ${strategy} needs a campaign with a daily spend limit`);
+    // OpenAI refuses an ad group that is billed differently from its campaign.
+    const billing = campaign.billing_event_type ?? (campaign.bidding_type === 'impressions' ? 'impression' : 'click');
+    const status = guard.forcePausedCreation ? 'paused' : input.status;
+    const body = {
+      campaign_id: campaign.id, name: input.name, status,
+      ...(input.description !== undefined ? { description: input.description } : {}),
+      ...(input.context_hints ? { context_hints: input.context_hints } : {}),
+      bidding_config: { billing_event_type: billing, strategy, ...(bid === undefined ? {} : strategy === 'fixed_bid' ? { max_bid_micros: bid } : { target_micros: bid }) },
+    };
+    return {
+      summary: `Create OpenAI Ads ad group "${input.name}" in campaign "${campaign.name}"`,
+      changes: [`+ ${JSON.stringify(body)}`],
+      notes: [
+        ...(bid === undefined ? ['OpenAI sets every bid itself. Only the campaign budget limits the spend.'] : []),
+        ...(bid !== undefined && billing === 'impression' ? [`This bid equals ${Number((bid / 1000).toFixed(4))} ${currency} per 1,000 impressions.`] : []),
+        ...(strategy === 'fixed_bid' ? ['OpenAI may save a maximum bid as a target cost instead. The result says so if it does.'] : []),
+      ],
+      coercions: status !== input.status ? ['status coerced to paused by policy (paused_creation)'] : [],
+      budgetDeltas: bid === undefined ? [] : [{ target: 'new ad group bid', currency, toMicros: bid }],
+      execute: async () => {
+        const created = await this.client.post('ad_groups', adGroupSchema, body, randomUUID()), saved = created.bidding_config;
+        const amount = saved?.target_micros ?? saved?.max_bid_micros, savedStrategy = saved?.target_strategy ?? saved?.strategy;
+        if (created.name !== input.name || created.status !== status || (bid !== undefined && amount !== bid)) {
+          throw new AdportError('PROVIDER_ERROR', 'openai: ad group creation receipt mismatch; reconcile before retrying', { resource_ids: [created.id] });
+        }
+        return { applied: true, resourceIds: [created.id],
+          ...(savedStrategy && savedStrategy !== strategy ? { warnings: [`OpenAI saved the bidding strategy as ${savedStrategy} instead of ${strategy}. Check it before you activate the ad group.`] } : {}) };
+      },
+    };
+  }
+
+  private async planUpload(op: WriteOperation): Promise<Plan> {
+    // OpenAI accepts JPEG, PNG and WebP and documents no size limit; 20 MiB keeps a hosted upload within its time limit.
+    const file = await this.media.read(uploadImageSchema.parse(op.payload), { maxBytes: 20 * 1024 * 1024, contentTypes: ['image/jpeg', 'image/png', 'image/webp'] });
+    return {
+      summary: `Upload image "${file.name}" to OpenAI Ads`,
+      changes: [`+ ${file.name} (${file.contentType}, ${file.bytes.byteLength} bytes, SHA-256 ${file.sha256})`],
+      coercions: [], budgetDeltas: [],
+      execute: async () => {
+        const form = new FormData();
+        form.append('file', new Blob([file.bytes], { type: file.contentType }), file.name);
+        return { applied: true, resourceIds: [(await this.client.postForm('upload', uploadSchema, form)).file_id] };
+      },
+    };
+  }
+
+  private async planAd(op: WriteOperation, guard: WriteGuard): Promise<Plan> {
+    const { ad_group_id, name, status: requested, ...copy } = createAdSchema.parse(op.payload);
+    const group = await this.usable('openai_set_ad_group_status', ad_group_id, adGroupSchema), status = guard.forcePausedCreation ? 'paused' : requested;
+    const body = { ad_group_id, name, status, creative: { type: 'chat_card', ...copy } };
+    return {
+      summary: `Create OpenAI Ads ad "${name}" in ad group "${group.name}"`,
+      changes: [`+ ${JSON.stringify(body)}`],
+      notes: ['OpenAI reviews the ad as soon as it is created, even when it is paused.'],
+      coercions: status !== requested ? ['status coerced to paused by policy (paused_creation)'] : [], budgetDeltas: [],
+      execute: async () => {
+        const created = await this.client.post('ads', adSchema, body, randomUUID()), { target_url, ...text } = copy;
+        if (created.name !== name || created.status !== status || !matchesRequested(created.creative, text) || !sameUrl(created.creative?.target_url, target_url)) {
+          throw new AdportError('PROVIDER_ERROR', 'openai: ad creation receipt mismatch; reconcile before retrying', { resource_ids: [created.id] });
+        }
+        return { applied: true, resourceIds: [created.id], ...(created.review_status ? { details: { review_status: created.review_status } } : {}) };
+      },
+    };
+  }
+
+  /** Read an item that gets a new name or new items inside it. Archived items accept neither. */
+  private async usable<T extends Entity>(tool: 'openai_set_campaign_status' | 'openai_set_ad_group_status', id: string, schema: z.ZodType<T>): Promise<T> {
+    const { path, label } = STATUS_TOOLS[tool], current = await this.client.get(`${path}/${id}`, schema);
+    if (current.id !== id) throw new AdportError('PROVIDER_ERROR', `openai: ${label} response does not match the requested ${label}`);
+    if (current.status === 'archived') throw new AdportError('INVALID_INPUT', `openai: ${label} ${id} is archived and can no longer be used`);
+    return current;
+  }
+
+  private async planRename(tool: 'openai_set_campaign_status' | 'openai_set_ad_group_status', id: string, name: string): Promise<Plan> {
+    const spec = STATUS_TOOLS[tool], current = await this.usable(tool, id, spec.entity);
+    return {
+      ...renamePreview({ provider: 'openai', platform: 'OpenAI Ads', label: spec.label, id, before: current.name, name }),
+      execute: async () => {
+        const updated = await this.client.post(`${spec.path}/${id}`, spec.entity, { name });
+        if (updated.id !== id || updated.name !== name || updated.status !== current.status) throw new AdportError('PROVIDER_ERROR', `openai: ${spec.label} name receipt mismatch; reconcile before retrying`, { resource_ids: [id] });
+        return { applied: true, resourceIds: [id] };
+      },
+    };
+  }
+
   private async planBudget(op: WriteOperation): Promise<Plan> {
     const input = setBudgetSchema.parse(op.payload);
     const current = await this.client.get(`campaigns/${input.campaign_id}`, campaignSchema);
@@ -174,7 +279,7 @@ export class OpenAIAdsProvider implements AdProvider {
     if (current.budget[otherField] !== undefined) throw new AdportError('INVALID_INPUT', 'openai: daily and lifetime campaign budgets are mutually exclusive; update the existing budget type instead of adding or replacing the other limit');
     const budget = { ...pickBudget(current.budget), [input.field]: input.budget_micros };
     return {
-      summary: `Change OpenAI Ads campaign "${current.name}" ${input.field}`,
+      summary: `Change ${input.field === 'daily_spend_limit_micros' ? 'daily' : 'lifetime'} spend limit of OpenAI Ads campaign "${current.name}"`,
       changes: [`~ ${current.id} ${input.field}: ${previous ?? 'unset'} → ${input.budget_micros}`],
       fieldChanges: [{ field: input.field, before: previous === undefined ? 'unset' : String(previous), after: String(input.budget_micros) }],
       coercions: [],
@@ -183,6 +288,49 @@ export class OpenAIAdsProvider implements AdProvider {
         const updated = await this.client.post(`campaigns/${current.id}`, campaignSchema, { budget });
         if (updated.id !== current.id || updated.budget[otherField] !== undefined || !matchesRequested(updated.budget, budget)) throw new AdportError('PROVIDER_ERROR', 'openai: campaign budget receipt mismatch; reconcile before retrying', { resource_ids: [current.id] });
         return { applied: true, resourceIds: [current.id] };
+      },
+    };
+  }
+
+  private async planSchedule(op: WriteOperation): Promise<Plan> {
+    const input = setCampaignScheduleSchema.parse(op.payload);
+    const current = await this.client.get(`campaigns/${input.campaign_id}`, campaignSchema);
+    if (current.id !== input.campaign_id) throw new AdportError('PROVIDER_ERROR', 'openai: campaign response does not match the requested campaign');
+    const iso = (seconds: number | null | undefined) => seconds ? new Date(seconds * 1000).toISOString() : undefined;
+    const body = {
+      ...(input.start_time ? { start_time: Math.floor(Date.parse(input.start_time) / 1000) } : {}),
+      ...(input.end_time === undefined ? {} : { end_time: input.end_time === null ? null : Math.floor(Date.parse(input.end_time) / 1000) }),
+    };
+    return {
+      summary: `Change dates of OpenAI Ads campaign "${current.name}"`,
+      changes: scheduleChanges({
+        provider: 'openai', entity: `campaign ${current.id}`, active: current.status === 'active',
+        current: { start: iso(current.start_time), end: iso(current.end_time) }, change: { start: input.start_time, end: input.end_time },
+      }),
+      coercions: [], budgetDeltas: [],
+      execute: async () => {
+        const updated = await this.client.post(`campaigns/${current.id}`, campaignSchema, body);
+        if (updated.id !== current.id || Object.entries(body).some(([key, value]) => (updated[key] ?? null) !== value)) throw new AdportError('PROVIDER_ERROR', 'openai: campaign schedule receipt mismatch; reconcile before retrying', { resource_ids: [current.id] });
+        return { applied: true, resourceIds: [current.id] };
+      },
+    };
+  }
+
+  private async planArchive(op: WriteOperation): Promise<Plan> {
+    const input = archiveEntitySchema.parse(op.payload), id = input.resource_id;
+    const spec = STATUS_TOOLS[`openai_set_${input.entity}_status`];
+    const current = await this.client.get(`${spec.path}/${id}`, spec.entity);
+    if (current.id !== id) throw new AdportError('PROVIDER_ERROR', `openai: ${spec.label} response does not match the requested ${spec.label}`);
+    if (current.status === 'archived') throw new AdportError('INVALID_INPUT', `openai: ${spec.label} ${id} is already archived`);
+    return {
+      summary: `Permanently archive OpenAI Ads ${spec.label} "${current.name}"`,
+      changes: [`- ${spec.label} ${id} "${current.name}" (${current.status} → archived)`],
+      notes: ['Archiving cannot be undone. Pause it instead if it may run again.'],
+      coercions: [], budgetDeltas: [],
+      execute: async () => {
+        const updated = await this.client.post(`${spec.path}/${id}/archive`, spec.entity);
+        if (updated.id !== id || updated.status !== 'archived') throw new AdportError('PROVIDER_ERROR', `openai: archiving ${spec.label} ${id} was not confirmed; check it before retrying`, { resource_ids: [id] });
+        return { applied: true, resourceIds: [id] };
       },
     };
   }
@@ -238,6 +386,10 @@ function matchesRequested(actual: unknown, expected: unknown): boolean {
   if (expected && typeof expected === 'object') return Boolean(actual && typeof actual === 'object'
     && Object.entries(expected).every(([key, value]) => matchesRequested((actual as Record<string, unknown>)[key], value)));
   return actual === expected;
+}
+
+function sameUrl(actual: unknown, expected: string): boolean {
+  return typeof actual === 'string' && URL.canParse(actual) && new URL(actual).href === new URL(expected).href;
 }
 
 function pickBudget(budget: { lifetime_spend_limit_micros?: number; daily_spend_limit_micros?: number }) {

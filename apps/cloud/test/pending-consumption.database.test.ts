@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createClient } from '@supabase/supabase-js';
-import { AdportError, DEFAULT_POLICY, PolicyEngine, type PendingOperation, type WriteOperation } from '@adport/core';
+import { AdportError, DEFAULT_POLICY, PolicyEngine, type PendingOperation, type WriteOperation, trackWriteRequest } from '@adport/core';
 import { createMockContext, MockProvider } from '../../../packages/core/test/fixtures/mock-provider.js';
 import { createMcpServer } from '@adport/mcp';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { db, closeDbForTests } from '@/lib/db';
 import { PostgresPendingStore, PostgresAuditStore, getOrganizationPolicy, resolveMembership, listPendingOperations } from '@/lib/repository';
+import { readApprovalState } from '@/lib/mcp/approval-state';
 import { updateOrganizationSettings } from '@/lib/organizations/tenant-admin';
 
 const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
@@ -50,13 +51,37 @@ describeDatabase('atomic project approval consumption', () => {
     expect(await store().unavailableReason(expired.id, expired.opHash)).toBe('expired');
   });
 
+  it('reports where a preview stands, only to connections that may use its project', async () => {
+    const at = (seconds: number, payload: Record<string, unknown> = {}) => ({ ...pending(), op: { ...op, payload: { ...op.payload, ...payload } }, createdAt: new Date(Date.now() - seconds * 1000).toISOString() });
+    const first = at(30), elsewhere = at(20, { campaign_id: 'c2' }), second = at(10, { daily_budget_micros: 11_000_000 });
+    for (const value of [first, elsewhere]) await store().put(value);
+    expect(await store().state(first.id)).toEqual({ state: 'open' });
+    await store().put(second);
+    expect([await store().state(first.id), await store().state(elsewhere.id), await store().state(second.id)]).toEqual([{ state: 'replaced' }, { state: 'open' }, { state: 'open' }]);
+    expect(await store(1).state(first.id)).toBeUndefined();
+    expect(await readApprovalState(principal(1), second.id)).toBeUndefined();
+    expect(await readApprovalState({ ...principal(1), oauthProjectIds: [projects[1]!, projects[0]!] }, second.id)).toEqual({ state: 'open' });
+    expect(await store().consume(second.id, second.opHash)).toBe(true);
+    expect([await store().state(second.id), await store().state(first.id)]).toEqual([{ state: 'used' }, { state: 'replaced' }]);
+    await new PostgresAuditStore(principal()).append({ event: 'applied', provider: 'mock', tool: op.tool, accountId: op.accountId, pendingId: second.id, summary: 'Synthetic result' });
+    expect(await store().state(second.id)).toEqual({ state: 'applied' });
+    for (const value of [first, elsewhere]) await store().delete(value.id);
+  });
+
   it('seals stored payloads, keeps dashboard summaries free of arguments, and reads legacy rows', async () => {
     const value = pending(); value.op = { ...op, payload: { ...op.payload, password: 'synthetic-private-password' } };
     await store().put(value);
     const rows = await db()<Array<{ operation: unknown }>>`select operation from public.pending_operations where id = ${value.id} and organization_id = ${projects[0]!}`;
     expect(JSON.stringify(rows[0]!.operation)).not.toContain('synthetic-private-password');
     expect((await store().get(value.id))?.op).toEqual(value.op);
-    expect((await listPendingOperations(projects[0]!)).find(row => row.id === value.id)?.operation).toEqual({ tool: op.tool, accountId: op.accountId });
+    expect((await listPendingOperations(projects[0]!)).find(row => row.id === value.id)?.operation).toEqual({ tool: op.tool, accountId: op.accountId, kind: op.kind });
+    // The review of an ad platform shows what will change, without credentials or personal data.
+    const upload = { ...pending(), provider: 'google' }; upload.op = { ...op, provider: 'google', payload: { name: 'Buyers', password: 'synthetic-private-password', emails: ['private@example.com'] } };
+    await store().put(upload);
+    const listed = (await listPendingOperations(projects[0]!)).find(row => row.id === upload.id)!;
+    expect(listed.preview.review?.fields).toContainEqual({ label: 'Name', after: 'Buyers' });
+    expect(JSON.stringify(listed)).not.toMatch(/synthetic-private-password|private@example\.com/);
+    await store().delete(upload.id);
     const other = pending(); await store().put(other);
     await db()`update public.pending_operations set operation = ${db().json(rows[0]!.operation as never)} where id = ${other.id} and organization_id = ${projects[0]!}`;
     await expect(store().get(other.id)).rejects.toThrow('could not be verified');
@@ -74,8 +99,8 @@ describeDatabase('atomic project approval consumption', () => {
     const agent = new PolicyEngine(DEFAULT_POLICY, store(), audit);
     const old = await agent.validate(provider, op);
     try {
-      await updateOrganizationSettings(principal(), policy, 7);
-      await updateOrganizationSettings(principal(), DEFAULT_POLICY, 7);
+      await updateOrganizationSettings(principal(), policy);
+      await updateOrganizationSettings(principal(), DEFAULT_POLICY);
       expect((await getOrganizationPolicy(projects[0]!)).require_dashboard_approval).toBe(true);
       await expect(agent.apply(provider, op, old.pendingOperationId)).rejects.toMatchObject({ code: 'POLICY_VIOLATION' });
       expect(await store().get(old.pendingOperationId)).toBeDefined();
@@ -90,7 +115,30 @@ describeDatabase('atomic project approval consumption', () => {
       expect(apply).toHaveBeenCalledOnce();
       expect(await store().get(pendingOperationId)).toBeUndefined();
     } finally {
-      await updateOrganizationSettings(principal(), { ...DEFAULT_POLICY, require_dashboard_approval: false }, 7);
+      await updateOrganizationSettings(principal(), { ...DEFAULT_POLICY, require_dashboard_approval: false });
+    }
+  });
+
+  it('lets only owners and admins use an approval when the project says so', async () => {
+    const policy = { ...DEFAULT_POLICY, require_dashboard_approval: true, dashboard_approvers: 'admins' as const };
+    const provider = new MockProvider(), audit = new PostgresAuditStore(principal());
+    const apply = vi.spyOn(provider, 'applyWrite');
+    try {
+      await updateOrganizationSettings(principal(), policy);
+      // A page from before this setting saves a policy without it.
+      await updateOrganizationSettings(principal(), { ...DEFAULT_POLICY, require_dashboard_approval: true });
+      expect((await getOrganizationPolicy(projects[0]!)).dashboard_approvers).toBe('admins');
+      const { pendingOperationId } = await new PolicyEngine(policy, store(), audit).validate(provider, op);
+      // The member's runtime may still hold the policy from before the change.
+      const as = (role: 'member' | 'admin', current: typeof DEFAULT_POLICY) =>
+        new PolicyEngine(current, new PostgresPendingStore({ ...principal(), role }, pendingOperationId), audit, { dashboardOperationId: pendingOperationId }).apply(provider, op, pendingOperationId);
+      await expect(as('member', { ...DEFAULT_POLICY, require_dashboard_approval: true })).rejects.toMatchObject({ code: 'POLICY_VIOLATION' });
+      expect(apply).not.toHaveBeenCalled();
+      expect(await store().get(pendingOperationId)).toBeDefined();
+      await as('admin', policy);
+      expect(apply).toHaveBeenCalledOnce();
+    } finally {
+      await updateOrganizationSettings(principal(), { ...DEFAULT_POLICY, require_dashboard_approval: false, dashboard_approvers: 'members' });
     }
   });
 
@@ -126,6 +174,23 @@ describeDatabase('atomic project approval consumption', () => {
       expect(replay.content).toEqual([expect.objectContaining({ text: expect.stringContaining('"apply_result_recorded": true') })]);
       expect(apply).toHaveBeenCalledOnce();
     } finally { await Promise.allSettled([client.close(), server.close()]); }
+  });
+
+  it('tells a card why the platform refused its change, and lists the refusal as rejected', async () => {
+    const provider = new MockProvider(), engine = new PolicyEngine(DEFAULT_POLICY, store(), new PostgresAuditStore(principal()));
+    const { pendingOperationId } = await engine.validate(provider, op);
+    vi.spyOn(provider, 'applyWrite').mockImplementation(async () => { trackWriteRequest()(['END_TIME_CANNOT_BE_MODIFIED']); throw new AdportError('PROVIDER_ERROR', 'Private native message'); });
+    await expect(engine.apply(provider, op, pendingOperationId)).rejects.toMatchObject({ details: { apply_state: 'REFUSED' } });
+    expect(await readApprovalState(principal(), pendingOperationId)).toEqual({ state: 'used', outcome: 'REFUSED', reason: 'End time cannot be modified' });
+    const [row] = await db()<Array<{ event: string; summary: string }>>`select event, summary from public.audit_events where organization_id = ${projects[0]!} and pending_id = ${pendingOperationId} order by id desc limit 1`;
+    expect(row).toMatchObject({ event: 'rejected', summary: expect.stringContaining('The platform refused this change: End time cannot be modified. Nothing was changed.') });
+    expect(JSON.stringify(row)).not.toContain('Private native message');
+  });
+
+  it('does not take one refused change for the result of its whole set', async () => {
+    const value = pending(); await store().put(value); await store().consume(value.id, value.opHash);
+    await new PostgresAuditStore(principal()).append({ event: 'rejected', provider: 'mock', tool: op.tool, accountId: op.accountId, pendingId: value.id, summary: 'Change 1 of 2', details: { phase: 'apply_failed', outcome: 'REFUSED', reason: 'Too low', change: 1, changes: 2 } });
+    expect(await store().state(value.id)).toEqual({ state: 'used' });
   });
 
   it('keeps failed native readback approvals consumed across new runtimes and audits safe diagnostics', async () => {

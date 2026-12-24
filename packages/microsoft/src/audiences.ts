@@ -22,6 +22,9 @@ const rule = z.discriminatedUnion('type', [
 ]);
 const create = z.object({ name, description: description.optional(), membership_duration_days: z.number().int().min(1).max(180).default(30), tag_id: id, rule });
 const reference = z.object({ audience_id: id, expected_snapshot_hash: hash });
+/** Lists that a single account owns and can delete here. */
+const ownType = z.enum(['RemarketingList', 'CustomerList']);
+const removal = reference.extend({ audience_type: ownType.default('RemarketingList') });
 const update = reference.extend({ name: name.optional(), description: description.optional(), membership_duration_days: z.number().int().min(1).max(180).optional(), tag_id: id.optional(), rule: rule.optional() }).refine(value => Object.entries(value).some(([key, value]) => !['audience_id', 'expected_snapshot_hash'].includes(key) && value !== undefined), 'Supply an editable field');
 const view = z.object({ account_id: id, audience: z.record(z.string(), z.unknown()), shared: z.boolean(), snapshot_hash: hash });
 const notes = ['Remarketing lists have no independent pause state. Creation is account-scoped and unattached; it does not install UET, send events or upload customer records.', 'Omitted rules and tag settings are preserved. Supplying a rule replaces its entire condition set. Conjunctive means OR within each group, AND across groups; Disjunctive means AND within each group, OR across groups.', 'Audience changes can affect existing targeting and exclusions in the selected account. Configuration hashes detect drift before submission; Microsoft has no atomic compare-and-set. Customer scope and sharing changes are not exposed.'];
@@ -87,10 +90,10 @@ export class MicrosoftAudienceService extends MicrosoftNativeService {
 
   async get(account: string, audience: string, type: z.infer<typeof audienceType>) { id.parse(audience); return this.snapshot(account, await this.find(account, audience, type)); }
 
-  private async owned(account: string, audience: string): Promise<Row> {
+  private async owned(account: string, audience: string, type: z.infer<typeof ownType> = 'RemarketingList'): Promise<Row> {
     await this.accountScope(account, true);
-    const current = await this.find(account, audience, 'RemarketingList');
-    if (current.Scope !== 'Account' || nativeId(current.ParentId) !== account || this.shared(current)) throw new AdportError('INVALID_INPUT', 'microsoft: remarketing mutations require an unshared Account-scoped list owned by the selected account');
+    const current = await this.find(account, audience, type);
+    if (current.Scope !== 'Account' || nativeId(current.ParentId) !== account || this.shared(current)) throw new AdportError('INVALID_INPUT', 'microsoft: this change requires an unshared Account-scoped list owned by the selected account');
     return current;
   }
 
@@ -99,8 +102,8 @@ export class MicrosoftAudienceService extends MicrosoftNativeService {
     if (values.length !== 1 || nativeId(values[0]!.Id) !== tag) throw new AdportError('INVALID_INPUT', 'microsoft: UET tag is unavailable in the selected customer/account context');
   }
 
-  async usage(account: string, audience: string) {
-    await this.owned(account, audience);
+  async usage(account: string, audience: string, type: z.infer<typeof ownType> = 'RemarketingList') {
+    await this.owned(account, audience, type);
     const lists = await this.query(account, ['SimilarRemarketingList', 'CombinedList']), derivedLists = lists.filter(value => value.Type === 'SimilarRemarketingList' && String(value.SourceId) === audience);
     if (derivedLists.some(value => value.Scope !== 'Account' || nativeId(value.ParentId) !== account || this.shared(value))) throw new AdportError('INVALID_INPUT', 'microsoft: a derived similar audience has wider or unverifiable ownership/sharing; single-account deletion use check is incomplete');
     const derived = derivedLists.map(value => nativeId(value.Id)), ids = [audience, ...derived];
@@ -125,14 +128,14 @@ export class MicrosoftAudienceService extends MicrosoftNativeService {
       }
       groupCount += groups.length;
       if (groupCount > 2000) throw new AdportError('INVALID_INPUT', 'microsoft: audience use check exceeds 2000 ad groups; no deletion was submitted');
-      for (const type of ['RemarketingList', ...(derived.length ? ['SimilarRemarketingList'] : [])]) {
+      for (const used of [type, ...(derived.length ? ['SimilarRemarketingList'] : [])]) {
         for (const group of [undefined, ...groups]) {
           const prefix = group ? 'AdGroup' : 'Campaign', parentId = group ? nativeId(group.Id) : campaignId;
-          const result = await this.request(account, `${prefix}Criterions/QueryByIds`, { [`${prefix}Id`]: parentId, [`${prefix}CriterionIds`]: null, CriterionType: type });
+          const result = await this.request(account, `${prefix}Criterions/QueryByIds`, { [`${prefix}Id`]: parentId, [`${prefix}CriterionIds`]: null, CriterionType: used });
           if (!Object.hasOwn(result, `${prefix}Criterions`)) throw new AdportError('PROVIDER_ERROR', 'microsoft: audience association response is unavailable; use check is incomplete');
           for (const criterion of rows(result[`${prefix}Criterions`])) {
             // The REST JSON contract says AudienceCriterion; the inherited Type table says Audience.
-            if (nativeId(criterion[`${prefix}Id`]) !== parentId || !['AudienceCriterion', 'Audience'].includes(String(row(criterion.Criterion).Type)) || row(criterion.Criterion).AudienceType !== type) throw new AdportError('PROVIDER_ERROR', 'microsoft: audience association ownership/type mismatch');
+            if (nativeId(criterion[`${prefix}Id`]) !== parentId || !['AudienceCriterion', 'Audience'].includes(String(row(criterion.Criterion).Type)) || row(criterion.Criterion).AudienceType !== used) throw new AdportError('PROVIDER_ERROR', 'microsoft: audience association ownership/type mismatch');
             if (ids.includes(nativeId(row(criterion.Criterion).AudienceId)) && criterion.Status !== 'Deleted') associations.push({ campaign_id: campaignId, ...(group ? { ad_group_id: parentId } : {}), criterion });
           }
         }
@@ -161,14 +164,14 @@ export class MicrosoftAudienceService extends MicrosoftNativeService {
         return this.confirm(account, ids[0]!, fields);
       } };
     }
-    const input = (op.kind === 'remove' ? reference : update).parse(op.payload), current = await this.owned(account, input.audience_id);
+    const input = (op.kind === 'remove' ? removal : update).parse(op.payload), type = 'audience_type' in input ? input.audience_type : undefined, current = await this.owned(account, input.audience_id, type);
     if (this.snapshot(account, current).snapshot_hash !== input.expected_snapshot_hash) throw new AdportError('PENDING_MISMATCH', 'microsoft: audience configuration snapshot changed; request a fresh preview');
     if (op.kind === 'remove') {
-      const usage = await this.usage(account, input.audience_id);
+      const usage = await this.usage(account, input.audience_id, type);
       if (usage.associations.length || usage.combined_list_ids.length || usage.audience_signal_ids.length) throw new AdportError('INVALID_INPUT', 'microsoft: audience or derived similar audience is referenced; remove its targeting, combined-list and signal references before deleting');
-      return { summary: `Delete Microsoft remarketing list ${input.audience_id}`, changes: [`- ${JSON.stringify(this.snapshot(account, current).audience)}`, `Also deletes derived similar lists: ${JSON.stringify(usage.derived_audience_ids)}. No campaign/ad-group, combined-list or audience-signal references were found in the bounded account scan.`], notes: ['Deletion is permanent. Use checks are repeated before submission; native concurrent association changes cannot be locked.'], coercions: [], budgetDeltas: [], execute: async () => {
+      return { summary: `Delete Microsoft ${type === 'CustomerList' ? 'customer' : 'remarketing'} list ${type === 'CustomerList' ? `"${String(current.Name)}"` : input.audience_id}`, changes: [`- ${JSON.stringify(this.snapshot(account, current).audience)}`, `Also deletes derived similar lists: ${JSON.stringify(usage.derived_audience_ids)}. No campaign/ad-group, combined-list or audience-signal references were found in the bounded account scan.`], notes: ['Deletion is permanent. Use checks are repeated before submission; native concurrent association changes cannot be locked.'], coercions: [], budgetDeltas: [], execute: async () => {
         await this.request(account, 'Audiences', { AudienceIds: [input.audience_id] }, 'DELETE');
-        try { const remaining = await this.query(account, ['RemarketingList', 'SimilarRemarketingList']); if (remaining.some(value => [input.audience_id, ...usage.derived_audience_ids].includes(nativeId(value.Id)))) throw new Error('Audience still present'); }
+        try { const remaining = await this.query(account, [type ?? 'RemarketingList', 'SimilarRemarketingList']); if (remaining.some(value => [input.audience_id, ...usage.derived_audience_ids].includes(nativeId(value.Id)))) throw new Error('Audience still present'); }
         catch { throw new AdportError('PROVIDER_ERROR', 'microsoft: audience deletion readback was not confirmed; reconcile before retrying', { resourceIds: [input.audience_id, ...usage.derived_audience_ids] }); }
         return [input.audience_id, ...usage.derived_audience_ids];
       } };
@@ -186,9 +189,9 @@ export function microsoftAudienceTools(provider: MicrosoftAdsProvider): AnyToolD
   return [
     defineTool({ name: 'microsoft_audiences', namespace: 'microsoft', description: 'Read account-associated native audiences with configuration hashes. Preserves unavailable sizes. Sharing graphs are omitted; shared is reported. System-generated visitor/converter/Smart lists are not supported by this API. CustomSegment is opt-in; reserved AIPrompt is excluded. Continue next_cursor as after_audience_id.', input: z.object({ account_id: id, audience_types: z.array(audienceType).min(1).refine(value => new Set(value).size === value.length, 'Audience types must be unique').default(standardTypes), after_audience_id: id.optional(), limit: z.number().int().positive().max(1000).default(100) }), output: z.object({ rows: z.array(view), truncated: z.boolean(), next_cursor: id.optional() }), pagination: { cursorInput: 'after_audience_id' }, annotations: { readOnly: true }, handler: input => provider.audiences.list(input) }),
     defineTool({ name: 'microsoft_get_audience', namespace: 'microsoft', description: 'Read one account-associated native audience and snapshot_hash. Customer-scoped or shared lists are readable but cannot be changed by single-account remarketing tools. System-owned sizes are excluded from the hash.', input: z.object({ account_id: id, audience_id: id, audience_type: audienceType }), output: view, annotations: { readOnly: true }, handler: input => provider.audiences.get(input.account_id, input.audience_id, input.audience_type) }),
-    defineTool({ name: 'microsoft_audience_usage', namespace: 'microsoft', description: 'Check an owned unshared Account remarketing list and its derived similar lists for campaign/ad-group criteria, combined-list and audience-signal references. Bounded to 200 campaigns, 2000 ad groups and fewer than 100 signals; incomplete/unsupported scans fail closed.', input: z.object({ account_id: id, audience_id: id }), annotations: { readOnly: true }, handler: input => provider.audiences.usage(input.account_id, input.audience_id) }),
+    defineTool({ name: 'microsoft_audience_usage', namespace: 'microsoft', description: 'Check an owned unshared Account remarketing or customer list and its derived similar lists for campaign/ad-group criteria, combined-list and audience-signal references. Bounded to 200 campaigns, 2000 ad groups and fewer than 100 signals; incomplete/unsupported scans fail closed.', input: z.object({ account_id: id, audience_id: id, audience_type: ownType.default('RemarketingList') }), annotations: { readOnly: true }, handler: input => provider.audiences.usage(input.account_id, input.audience_id, input.audience_type) }),
     guardedWriteTool({ name: 'microsoft_create_remarketing_list', namespace: 'microsoft', provider: 'microsoft', kind: 'create', description: 'Create one unattached Account-scoped remarketing list using an available UET tag and PageVisitors, visited-another-page, excluded-page or CustomEvents rule. No pause state, installation, event sending or customer-record upload. Membership is 1..180 days.', payload: create }),
     guardedWriteTool({ name: 'microsoft_update_remarketing_list', namespace: 'microsoft', provider: 'microsoft', kind: 'update', description: 'Edit an owned unshared Account remarketing list with expected_snapshot_hash. Preserves omitted rule/tag/settings; supplying rule replaces its entire condition set. Scope/parent/sharing are immutable here. Existing audience targeting and exclusions can be affected.', payload: update }),
-    guardedWriteTool({ name: 'microsoft_delete_remarketing_list', namespace: 'microsoft', provider: 'microsoft', kind: 'remove', destructive: true, description: 'Permanently delete an owned unshared Account remarketing list and its derived similar lists. Requires expected_snapshot_hash and a complete bounded scan with no targeting, combined-list or signal references. Confirms disappearance; never retries an uncertain deletion.', payload: reference }),
+    guardedWriteTool({ name: 'microsoft_delete_remarketing_list', namespace: 'microsoft', provider: 'microsoft', kind: 'remove', destructive: true, description: 'Permanently delete an owned unshared Account remarketing or customer list and its derived similar lists. Requires expected_snapshot_hash and a complete bounded scan with no targeting, combined-list or signal references. Confirms disappearance; never retries an uncertain deletion.', payload: removal }),
   ];
 }

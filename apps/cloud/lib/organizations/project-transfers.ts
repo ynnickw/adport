@@ -55,8 +55,6 @@ export async function transferProject({ actorUserId, projectId, sourceOrganizati
     // recalculate seats in the source organization.
     await clearProjectAccess(sql, projectId, source.id);
     await sql`update public.organizations set organization_group_id = ${destination.id} where id = ${projectId}`;
-    await sql`update public.organization_settings set data_retention_days = ${plan.maxRetentionDays}
-      where organization_id = ${projectId} and data_retention_days > ${plan.maxRetentionDays}`;
 
     const details = sql.json({ sourceOrganizationId: source.id, destinationOrganizationId: destination.id });
     await sql`insert into public.audit_events (organization_id, actor_user_id, event, provider, tool, account_id, summary, details) values

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { defineTool, guardedWriteTool, type AnyToolDefinition } from '@adport/core';
-import { createDraftSchema, setBudgetSchema, setDeliverySchema, setStatusSchema, spotifyId } from './schemas.js';
+import { createDraftSchema, renameAdSetSchema, renameCampaignSchema, setBudgetSchema, setDeliverySchema, setStatusSchema, spotifyId } from './schemas.js';
 import type { SpotifyAdsProvider } from './provider.js';
 import { spotifyCreativeTools } from './creative-tools.js';
 import { spotifyManagementTools } from './management-tools.js';
@@ -19,6 +19,10 @@ export function spotifyTools(provider: SpotifyAdsProvider): AnyToolDefinition[] 
       description: 'Create an unpublished Spotify campaign draft, paused by policy. Does not publish or launch ads. Preview is local.', payload: createDraftSchema }),
     guardedWriteTool({ name: 'spotify_set_campaign_status', namespace: 'spotify', provider: 'spotify', kind: 'update',
       description: 'Pause or activate an existing Spotify Ads campaign.', payload: setStatusSchema }),
+    guardedWriteTool({ name: 'spotify_rename_campaign', namespace: 'spotify', provider: 'spotify', kind: 'update',
+      description: 'Rename a published Spotify campaign. Use spotify_update_draft_campaign for a draft.', payload: renameCampaignSchema }),
+    guardedWriteTool({ name: 'spotify_rename_ad_set', namespace: 'spotify', provider: 'spotify', kind: 'update',
+      description: 'Rename a published Spotify ad set. Use spotify_update_draft_ad_set for a draft.', payload: renameAdSetSchema }),
     guardedWriteTool({ name: 'spotify_set_budget', namespace: 'spotify', provider: 'spotify', kind: 'update',
       description: 'Change a Spotify ad-set budget in integer micros, preserving its current DAILY or LIFETIME type.', payload: setBudgetSchema }),
     guardedWriteTool({ name: 'spotify_set_ad_set_delivery', namespace: 'spotify', provider: 'spotify', kind: 'update',

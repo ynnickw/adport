@@ -5,7 +5,13 @@ import { metaCreativeTools } from './creative-tools.js';
 import { metaAudienceTools } from './audiences.js';
 import { metaConversionTools } from './conversions.js';
 import { apiReadOutput, campaignOutput, campaignsOutput, insightsOutput, pageEngagementOutput, pagesOutput } from './outputs.js';
-import { adSetAppPromotedObject, appPromotedObject, advertisableApplicationsOutput } from './app-schemas.js';
+import { createAdSetInput } from './ad-sets.js';
+import { appPromotedObject, advertisableApplicationsOutput } from './app-schemas.js';
+import { metaManagementTools } from './manage.js';
+import { metaAbTestTools } from './ab-tests.js';
+import { metaAdTools } from './ads.js';
+import { metaEventTools } from './events.js';
+import { metaHistoryTools } from './history.js';
 
 const statusSchema = z.enum(['ACTIVE', 'PAUSED']);
 
@@ -32,8 +38,13 @@ const specialAdCategorySchema = z.enum([
 export function metaTools(provider: MetaAdsProvider): AnyToolDefinition[] {
   return [
     ...metaCreativeTools(provider),
+    ...metaAdTools(provider),
+    ...metaHistoryTools(provider),
+    ...metaAbTestTools(provider),
     ...metaAudienceTools(provider),
+    ...metaEventTools(provider),
     ...metaConversionTools(provider),
+    ...metaManagementTools(),
     defineTool({
       name: 'meta_advertisable_applications',
       namespace: 'meta',
@@ -71,13 +82,13 @@ export function metaTools(provider: MetaAdsProvider): AnyToolDefinition[] {
       name: 'meta_list_pages',
       namespace: 'meta',
       description:
-        'List the Facebook Pages the connected user can access, including their Page roles/tasks. Uses pages_show_list and never returns Page access tokens.',
-      input: z.object({}),
+        'List the Facebook Pages of this connection with their roles, and with account_id also the Pages that the ads of an ad account already run under. Often only the second list is filled, because Page rights are optional.',
+      input: z.object({ account_id: z.string().regex(/^(act_)?\d+$/).optional() }),
       output: pagesOutput,
       annotations: { readOnly: true, openWorld: false },
-      async handler() {
-        const pages = await provider.listPages();
-        return { pages, page_count: pages.length };
+      async handler(input) {
+        const [pages, used] = await Promise.all([provider.listPages(), input.account_id ? provider.pagesInAds(input.account_id) : undefined]);
+        return { pages, page_count: pages.length, ...(used ? { pages_in_ads: used } : {}) };
       },
     }),
     defineTool({
@@ -100,7 +111,7 @@ export function metaTools(provider: MetaAdsProvider): AnyToolDefinition[] {
       output: apiReadOutput,
       namespace: 'meta',
       description:
-        'Read any Meta Marketing API v25 ad-account edge with fields and string query parameters, following pagination.',
+        'Read any Meta Marketing API v26 ad-account edge with fields and string query parameters, following pagination.',
       input: z.object({
         account_id: z.string(),
         edge: z.string().min(2).describe('Ad-account edge such as campaigns, adsets, ads, adcreatives, customaudiences, or pixels'),
@@ -204,29 +215,13 @@ export function metaTools(provider: MetaAdsProvider): AnyToolDefinition[] {
       name: 'meta_create_ad_set',
       namespace: 'meta',
       description:
-        'Create an ad set after verifying parent account and app binding. For app promotion pass promoted_object and optional user_os. Omit daily_budget_cents when the campaign ' +
-        'uses CBO. Defaults: APP_INSTALLS for explicit app binding, otherwise LINK_CLICKS; IMPRESSIONS billing. With an ad-set budget and no bidding inputs, ' +
-        'uses LOWEST_COST_WITHOUT_CAP; otherwise omitted strategy inherits campaign bidding. Bid/cost caps require ' +
-        'bid_amount; minimum ROAS requires bid_constraints and VALUE optimization. For EU targeting supply dsa_beneficiary ' +
-        'and dsa_payor with the actual advertiser and payer names. Meta validates compatibility before apply.',
+        'Create an ad set in a verified campaign: what to optimize for, audience, budget and dates. For website sales or leads pass promoted_object with pixel_id and custom_event_type; ' +
+        'for app promotion pass the app. Omit the budget when the campaign has one. Defaults: OFFSITE_CONVERSIONS with a conversion event, APP_INSTALLS with an app, otherwise LINK_CLICKS; IMPRESSIONS billing; ' +
+        'LOWEST_COST_WITHOUT_CAP with an ad-set budget and no bidding inputs, otherwise campaign bidding. Bid/cost caps require bid_amount; minimum ROAS requires bid_constraints and VALUE optimization. ' +
+        'For EU targeting supply dsa_beneficiary and dsa_payor with the actual advertiser and payer names. Meta validates compatibility before apply.',
       provider: 'meta',
       kind: 'create',
-      payload: z.object({
-        campaign_id: z.string(),
-        name: z.string().min(1),
-        countries: z.array(z.string().length(2)).min(1).describe('ISO country codes for geo targeting'),
-        promoted_object: adSetAppPromotedObject.optional().describe('Required for an app-promotion parent; the app must match its campaign binding'),
-        user_os: z.array(z.string().trim().min(1).max(100)).min(1).max(10).optional().describe('Meta targeting OS strings, for example iOS_ver_14.0_and_above; compatibility is validated by Meta'),
-        daily_budget_cents: z.number().int().positive().optional(),
-        optimization_goal: z.string().optional(),
-        billing_event: z.string().optional(),
-        bid_strategy: z.enum(['LOWEST_COST_WITHOUT_CAP', 'LOWEST_COST_WITH_BID_CAP', 'COST_CAP', 'LOWEST_COST_WITH_MIN_ROAS']).optional(),
-        bid_amount: z.number().int().positive().optional().describe('Bid or cost cap in account minor currency units, not whole currency units'),
-        bid_constraints: z.object({ roas_average_floor: z.number().int().positive().describe('Meta API ROAS floor, scaled by 10000: 15000 means 1.5x') }).optional(),
-        dsa_beneficiary: z.string().trim().min(1).optional().describe('Actual person or organization benefiting from the ads; required by Meta for EU targeting'),
-        dsa_payor: z.string().trim().min(1).optional().describe('Actual person or organization paying for the ads; may be the same as the beneficiary'),
-        status: statusSchema.optional(),
-      }),
+      payload: createAdSetInput,
     }),
     guardedWriteTool({
       name: 'meta_set_ad_set_status',
@@ -251,7 +246,7 @@ export function metaTools(provider: MetaAdsProvider): AnyToolDefinition[] {
       name: 'meta_api_create',
       namespace: 'meta',
       description:
-        'Create an object on any Meta Marketing API v25 ad-account edge using API-shaped fields. Campaign, ad set, and ad status is forced to PAUSED; budget fields are policy-checked.',
+        'Create an object on any Meta Marketing API v26 ad-account edge using API-shaped fields. Campaign, ad set, and ad status is forced to PAUSED; budget fields are policy-checked.',
       provider: 'meta',
       kind: 'create',
       payload: z.object({
@@ -262,7 +257,7 @@ export function metaTools(provider: MetaAdsProvider): AnyToolDefinition[] {
     guardedWriteTool({
       name: 'meta_api_update',
       namespace: 'meta',
-      description: 'Update a non-budget Meta Marketing API v25 object after verifying it belongs to the selected ad account.',
+      description: 'Update a non-budget Meta Marketing API v26 object after verifying it belongs to the selected ad account.',
       provider: 'meta',
       kind: 'update',
       payload: z.object({
@@ -273,7 +268,7 @@ export function metaTools(provider: MetaAdsProvider): AnyToolDefinition[] {
     guardedWriteTool({
       name: 'meta_api_delete',
       namespace: 'meta',
-      description: 'Permanently delete a Meta Marketing API v25 object after verifying ad-account ownership.',
+      description: 'Permanently delete a Meta Marketing API v26 object after verifying ad-account ownership.',
       provider: 'meta',
       kind: 'remove',
       destructive: true,

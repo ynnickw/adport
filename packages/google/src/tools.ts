@@ -1,4 +1,4 @@
-import { creativesOutput, defineTool, guardedWriteTool, type AnyToolDefinition } from '@adport/core';
+import { entityName, creativesOutput, defineTool, guardedWriteTool, type AnyToolDefinition } from '@adport/core';
 import { z } from 'zod';
 import type { GoogleAdsProvider } from './provider.js';
 import { googlePlanningTools } from './planning.js';
@@ -6,6 +6,8 @@ import { googleAssetTools } from './assets.js';
 import { googleAssetLinkTools } from './asset-links.js';
 import { googleLabelTools } from './labels.js';
 import { googleFieldMetadataTools } from './field-metadata.js';
+import { googleHistoryTools } from './history.js';
+import { googleAudienceTools } from './audiences.js';
 import { googleConversionTools } from './conversions.js';
 import { googleConversionGoalTools } from './conversion-goals.js';
 import { googleDataManagerTools } from './data-manager.js';
@@ -17,6 +19,8 @@ import { fieldMissingFinalUrls, googleKeywordTools, keywordUrlFields } from './k
 
 const statusSchema = z.enum(['ENABLED', 'PAUSED']);
 const matchTypeSchema = z.enum(['EXACT', 'PHRASE', 'BROAD']);
+const campaignTime = z.union([z.iso.date(), z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)])
+  .refine((value) => Number.isFinite(Date.parse(value.replace(' ', 'T'))), 'Expected YYYY-MM-DD or YYYY-MM-DD HH:mm:ss');
 
 export function googleTools(provider: GoogleAdsProvider): AnyToolDefinition[] {
   return [
@@ -25,6 +29,8 @@ export function googleTools(provider: GoogleAdsProvider): AnyToolDefinition[] {
     ...googleAssetLinkTools(provider),
     ...googleLabelTools(provider),
     ...googleFieldMetadataTools(provider),
+    ...googleHistoryTools(provider),
+    ...googleAudienceTools(provider),
     ...googleConversionTools(provider),
     ...googleConversionGoalTools(provider),
     ...googleDataManagerTools(provider),
@@ -90,7 +96,37 @@ export function googleTools(provider: GoogleAdsProvider): AnyToolDefinition[] {
         location_ids: z.array(z.string().regex(/^\d+$/)).min(1).max(100).optional().describe('Google geo target constant IDs; omitted means unrestricted locations'),
         language_ids: z.array(z.string().regex(/^\d+$/)).min(1).max(100).optional().describe('Eligible non-Search campaigns only. Search language matching is automatic; omit this field for Search.'),
         location_presence_only: z.boolean().optional().describe('Target people in locations rather than people interested in them; defaults true when locations are specified'),
+        start_time: campaignTime.optional().describe('First day in the account time zone, YYYY-MM-DD'),
+        end_time: campaignTime.optional().describe('Last day in the account time zone, YYYY-MM-DD. Omit to run without an end date'),
       }),
+    }),
+    guardedWriteTool({
+      name: 'google_set_campaign_schedule',
+      namespace: 'google',
+      description:
+        'Change campaign start/end dates in the account time zone without changing its status. A date covers the whole day; ' +
+        'only some campaign types accept a time of day. Omitted fields stay unchanged; end_time null removes the end date. ' +
+        'Google refuses a new start date once the campaign has started.',
+      provider: 'google',
+      kind: 'update',
+      payload: z.object({ campaign_id: z.string().regex(/^\d+$/), start_time: campaignTime.optional(), end_time: campaignTime.nullable().optional() })
+        .refine((value) => value.start_time !== undefined || value.end_time !== undefined, 'Provide start_time or end_time'),
+    }),
+    guardedWriteTool({
+      name: 'google_rename_campaign',
+      namespace: 'google',
+      description: 'Rename a campaign. Google requires a different name for every campaign that is not removed.',
+      provider: 'google',
+      kind: 'update',
+      payload: z.object({ campaign_id: z.string().regex(/^\d+$/), name: entityName(1000) }),
+    }),
+    guardedWriteTool({
+      name: 'google_rename_ad_group',
+      namespace: 'google',
+      description: 'Rename an ad group. Its name must differ from the other ad groups in the campaign.',
+      provider: 'google',
+      kind: 'update',
+      payload: z.object({ ad_group_id: z.string().regex(/^\d+$/), name: entityName(255) }),
     }),
     guardedWriteTool({
       name: 'google_set_campaign_status',
@@ -99,6 +135,18 @@ export function googleTools(provider: GoogleAdsProvider): AnyToolDefinition[] {
       provider: 'google',
       kind: 'update',
       payload: z.object({ campaign_id: z.string(), status: statusSchema }),
+    }),
+    guardedWriteTool({
+      name: 'google_remove_entity',
+      namespace: 'google',
+      description:
+        'Permanently delete one campaign, ad group or ad (native remove, status REMOVED). Google cannot restore it; past results stay in reports. ' +
+        'Prefer pausing. Experiment campaigns are refused. An ad also needs ad_group_id.',
+      provider: 'google',
+      kind: 'remove',
+      destructive: true,
+      payload: z.object({ entity: z.enum(['campaign', 'ad_group', 'ad']), resource_id: z.string().regex(/^\d+$/), ad_group_id: z.string().regex(/^\d+$/).optional() })
+        .refine((value) => (value.entity === 'ad') === (value.ad_group_id !== undefined), 'Provide ad_group_id for an ad, and only for an ad'),
     }),
     guardedWriteTool({
       name: 'google_set_budget',

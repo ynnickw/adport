@@ -66,8 +66,8 @@ export function ProjectManager({ projects, accessibleIds = [], currentProjectId,
         <div className="row-actions">
           {!project.archivedAt && accessibleIds.includes(project.id) && <form action={selectProjectAction}>
             <input type="hidden" name="projectId" value={project.id} />
-            <input type="hidden" name="return_to" value={project.waiting ? '/dashboard/approvals' : project.broken ? '/dashboard/connections' : project.openFindings ? '/dashboard/findings' : '/dashboard/briefing'} />
-            <button className="button secondary small" type="submit">{project.waiting ? 'Review approvals' : project.broken ? 'Connections' : project.openFindings ? 'Findings' : 'Briefing'}</button>
+            <input type="hidden" name="return_to" value={project.waiting ? '/dashboard/approvals' : project.broken ? '/dashboard/connections' : project.openFindings ? '/dashboard/findings' : '/dashboard'} />
+            <button className="button secondary small" type="submit">{project.waiting ? 'Review approvals' : project.broken ? 'Connections' : project.openFindings ? 'Findings' : 'Overview'}</button>
           </form>}
           {canManage || project.id === currentProjectId && dangerZone ? <Button type="button" className="button secondary small" aria-label={`Settings for ${project.name}`} onClick={event => { event.currentTarget.focus({ preventScroll: true }); setEditingId(project.id); }}>Settings</Button> : null}
         </div>

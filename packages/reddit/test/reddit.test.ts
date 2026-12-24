@@ -135,7 +135,7 @@ describe('RedditAdsProvider guarded writes', () => {
     const preview = await provider.previewWrite(op, { forcePausedCreation: true });
     expect(preview.serverValidated).toBe(false);
     expect(preview.coercions).toEqual(['configured_status coerced to PAUSED by policy (paused_creation)']);
-    expect(preview.budgetDeltas).toEqual([{ target: 'new campaign "New campaign" budget', toMicros: 50_000_000 }]);
+    expect(preview.budgetDeltas).toEqual([{ target: 'new campaign "New campaign" daily budget', toMicros: 50_000_000 }]);
     expect(calls).toHaveLength(0);
 
     const result = await provider.applyWrite(op, { forcePausedCreation: true });
@@ -155,7 +155,7 @@ describe('RedditAdsProvider guarded writes', () => {
       payload: { campaign_id: CAMPAIGN.id, budget_micros: 120_000_000 },
     }, { forcePausedCreation: true });
     expect(preview.budgetDeltas[0]).toEqual({
-      target: 'campaign "Prospecting" budget', fromMicros: 100 * REDDIT_MICROS, toMicros: 120 * REDDIT_MICROS,
+      target: 'campaign "Prospecting" daily budget', fromMicros: 100 * REDDIT_MICROS, toMicros: 120 * REDDIT_MICROS,
     });
   });
 

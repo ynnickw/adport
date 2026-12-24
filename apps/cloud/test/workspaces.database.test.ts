@@ -4,11 +4,11 @@ import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { db, closeDbForTests } from '@/lib/db';
 import { createOrganization, createProject, leaveCompany, listOrganizationTeam, listProjectAccess, saveOrganizationMember, removeCompanyMember, updateProject, renameCompany, saveSetupWorkspaceNames } from '@/lib/organizations/workspaces';
-import { listOrganizationMembers, removeOrganizationMember } from '@/lib/organizations/tenant-admin';
+import { changeOrganizationMemberRole, listOrganizationMembers, removeOrganizationMember } from '@/lib/organizations/tenant-admin';
 import { resolveMembership, createApiKey, authenticateApiKey, upsertGoogleConnection, setOrganizationAdAccountEnabled, PostgresPendingStore, listConnections } from '@/lib/repository';
 import { stageAccountSelection } from '@/lib/connections/account-selection';
 import { getOrganizationEntitlement, applyPlanToPrincipal } from '@/lib/billing/plans';
-import { registerMcpOAuthClient, createMcpAuthorizationCode, exchangeMcpAuthorizationCode, exchangeMcpRefreshToken, authenticateMcpOAuthAccessToken } from '@/lib/mcp/oauth-repository';
+import { registerMcpOAuthClient, createMcpAuthorizationCode, exchangeMcpAuthorizationCode, exchangeMcpRefreshToken, authenticateMcpOAuthAccessToken, disconnectMcpOAuthGrant, listMcpOAuthGrants } from '@/lib/mcp/oauth-repository';
 import { mcpResourceUrl, pkceChallenge } from '@/lib/mcp/oauth';
 import { processStripeEvent, stripeClient } from '@/lib/billing/billing';
 import { resetEnvForTests } from '@/lib/env';
@@ -59,7 +59,7 @@ describeDatabase('company organizations and isolated projects', () => {
     }
     owner = users[0]!; client = users[1]!; outsider = users[2]!;
     company = (await resolveMembership(owner)).organizationId;
-    await db()`update public.organization_subscriptions set plan = 'agency', status = 'active' where organization_id = ${company}`;
+    await db()`update public.organization_subscriptions set plan = 'business', status = 'active' where organization_id = ${company}`;
     firstProject = await createProject(owner, company, 'Client Alpha');
     secondProject = await createProject(owner, company, 'Client Beta');
   });
@@ -78,10 +78,10 @@ describeDatabase('company organizations and isolated projects', () => {
     const roots = await db()<Array<{ defaultProjectId: string }>>`select default_project_id from public.organization_groups where id = ${company}`;
     expect(roots[0]?.defaultProjectId).toBe(company);
     expect((await resolveMembership(owner, firstProject)).role).toBe('owner');
-    expect((await getOrganizationEntitlement(secondProject)).plan.id).toBe('agency');
+    expect((await getOrganizationEntitlement(secondProject)).plan.id).toBe('business');
     expect((await getOrganizationEntitlement(secondProject)).billingOrganizationId).toBe(company);
     const separate = await createOrganization(owner, 'Independent company');
-    expect((await getOrganizationEntitlement(separate)).plan.id).toBe('reader');
+    expect((await getOrganizationEntitlement(separate)).plan.id).toBe('free');
     await expect(createProject(outsider, company, 'Unauthorized project')).rejects.toThrow('owner or admin');
   });
 
@@ -260,7 +260,7 @@ describeDatabase('company organizations and isolated projects', () => {
   });
 
   it('serializes account activation across projects and enforces organization-wide seats', async () => {
-    await db()`update public.organization_subscriptions set plan = 'operator' where organization_id = ${company}`;
+    await db()`update public.organization_subscriptions set plan = 'pro' where organization_id = ${company}`;
     await saveOrganizationMember({ actorUserId: owner, organizationId: company, userId: client, role: 'member', projectIds: [firstProject] });
     await expect(saveOrganizationMember({ actorUserId: owner, organizationId: company, userId: outsider, role: 'member', projectIds: [firstProject] })).rejects.toThrow('editing-member limit');
     await saveOrganizationMember({ actorUserId: owner, organizationId: company, userId: outsider, role: 'viewer', projectIds: [firstProject] });
@@ -269,7 +269,7 @@ describeDatabase('company organizations and isolated projects', () => {
       for (let i = 0; i < 3; i++) await db()`insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name)
         values (${projectId}, ${connections[0]!.id}, 'google', ${`account-${i}`}, ${`Account ${i}`})`;
     }
-    const enable = (projectId: string, i: number) => setOrganizationAdAccountEnabled({ principal: { organizationId: projectId, userId: owner, role: 'owner', scopes: [] }, provider: 'google', accountId: `account-${i}`, enabled: true, maxActiveAccounts: 5, currentPlan: 'Operator', recommendedPlan: 'premium' });
+    const enable = (projectId: string, i: number) => setOrganizationAdAccountEnabled({ principal: { organizationId: projectId, userId: owner, role: 'owner', scopes: [] }, provider: 'google', accountId: `account-${i}`, enabled: true, maxActiveAccounts: 5, currentPlan: 'Operator', recommendedPlan: 'growth' });
     await enable(firstProject, 0); await enable(firstProject, 1); await enable(firstProject, 2); await enable(secondProject, 0);
     const concurrent = await Promise.allSettled([enable(secondProject, 1), enable(secondProject, 2)]);
     expect(concurrent.filter(result => result.status === 'fulfilled')).toHaveLength(1);
@@ -307,7 +307,7 @@ describeDatabase('company organizations and isolated projects', () => {
     canonical.mockRestore();
     const enabled = await db()<Array<{ count: number }>>`select count(*)::int as count from public.organization_ad_accounts where organization_id in ${db()([firstProject, secondProject])} and enabled`;
     expect(enabled[0]?.count).toBe(2);
-    expect((await getOrganizationEntitlement(secondProject)).plan.id).toBe('reader');
+    expect((await getOrganizationEntitlement(secondProject)).plan.id).toBe('free');
     delete process.env.STRIPE_OPERATOR_PRICE_ID;
     resetEnvForTests();
   });
@@ -356,13 +356,13 @@ describeDatabase('company organizations and isolated projects', () => {
   });
 
   it('handles more simultaneous team edits than the database pool without waiting for a second connection', async () => {
-    await db()`update public.organization_subscriptions set plan = 'operator', status = 'active' where organization_id = ${company}`;
+    await db()`update public.organization_subscriptions set plan = 'pro', status = 'active' where organization_id = ${company}`;
     await Promise.all(Array.from({ length: 12 }, () => saveOrganizationMember({ actorUserId: owner, organizationId: company, userId: client, role: 'viewer', projectIds: [secondProject] })));
     expect((await resolveMembership(client, secondProject)).role).toBe('viewer');
   });
 
   it('serializes concurrent owner demotions so an organization always retains an owner', async () => {
-    await db()`update public.organization_subscriptions set plan = 'operator', status = 'active' where organization_id = ${company}`;
+    await db()`update public.organization_subscriptions set plan = 'pro', status = 'active' where organization_id = ${company}`;
     await saveOrganizationMember({ actorUserId: owner, organizationId: company, userId: client, role: 'owner', projectIds: [] });
     const results = await Promise.allSettled([
       saveOrganizationMember({ actorUserId: owner, organizationId: company, userId: owner, role: 'member', projectIds: [firstProject] }),
@@ -412,12 +412,153 @@ describeDatabase('company organizations and isolated projects', () => {
 
   it('allows one of two owners to leave, even when both try at the same time', async () => {
     const organization = await createOrganization(owner, 'Concurrent departures fixture');
-    await db()`update public.organization_subscriptions set plan = 'operator', status = 'active' where organization_id = ${organization}`;
+    await db()`update public.organization_subscriptions set plan = 'pro', status = 'active' where organization_id = ${organization}`;
     await saveOrganizationMember({ actorUserId: owner, organizationId: organization, userId: client, role: 'owner', projectIds: [] });
     const results = await Promise.allSettled([leaveCompany(owner, organization), leaveCompany(client, organization)]);
     expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
     expect(results.find(result => result.status === 'rejected')).toMatchObject({ reason: { message: expect.stringContaining('last organization owner') } });
     const owners = await db()`select user_id from public.organization_group_memberships where organization_group_id = ${organization} and role = 'owner'`;
     expect(owners).toHaveLength(1);
+  });
+
+  describe('people with different access in each project', () => {
+    let organization: string;
+    let alpha: string;
+    let beta: string;
+    let gamma: string;
+    const save = (actorUserId: string, userId: string, role: 'admin' | 'member' | 'viewer', projectIds: string[]) =>
+      saveOrganizationMember({ actorUserId, organizationId: organization, userId, role, projectIds, existingOnly: true });
+    const setRole = (project: string, userId: string, role: 'admin' | 'member' | 'viewer') =>
+      changeOrganizationMemberRole({ organizationId: project, userId: owner, role: 'owner', scopes: [] }, userId, role);
+    const projectRoles = async (userId: string) => (await listOrganizationTeam(owner, organization)).find(member => member.userId === userId)!.projectRoles;
+    const revokedKeys = async (project: string) => (await db()<Array<{ actorUserId: string }>>`select actor_user_id from public.audit_events
+      where organization_id = ${project} and event = 'api_key_revoked'`).map(row => row.actorUserId);
+
+    beforeAll(async () => {
+      organization = await createOrganization(owner, 'Mixed access fixture');
+      await db()`update public.organization_subscriptions set plan = 'business', status = 'active' where organization_id = ${organization}`;
+      alpha = await createProject(owner, organization, 'Mixed Alpha');
+      beta = await createProject(owner, organization, 'Mixed Beta');
+      gamma = await createProject(owner, organization, 'Mixed Gamma');
+      await saveOrganizationMember({ actorUserId: owner, organizationId: organization, userId: client, role: 'member', projectIds: [alpha, beta] });
+      await saveOrganizationMember({ actorUserId: owner, organizationId: organization, userId: outsider, role: 'admin', projectIds: [] });
+    });
+
+    it('keeps each project role when only the project list changes', async () => {
+      await setRole(beta, client, 'viewer');
+      await save(owner, client, 'member', [alpha, beta, gamma]);
+      expect(await projectRoles(client)).toEqual({ [alpha]: 'member', [beta]: 'viewer', [gamma]: 'member' });
+      await save(owner, client, 'viewer', [alpha, beta]);
+      expect(await projectRoles(client)).toEqual({ [alpha]: 'viewer', [beta]: 'viewer' });
+      await save(owner, client, 'member', [alpha, beta]);
+      expect(await projectRoles(client)).toEqual({ [alpha]: 'member', [beta]: 'member' });
+    });
+
+    it('keeps the role in an archived project until the organization role changes', async () => {
+      await save(owner, client, 'member', [alpha, beta, gamma]);
+      await updateProject(owner, gamma, { archived: true });
+      await save(owner, client, 'member', [alpha, beta]);
+      await updateProject(owner, gamma, { archived: false });
+      expect(await projectRoles(client)).toEqual({ [alpha]: 'member', [beta]: 'member', [gamma]: 'member' });
+    });
+
+    it('lets only owners change or remove a project admin', async () => {
+      await setRole(alpha, client, 'admin');
+      await save(outsider, client, 'member', [alpha, beta]);
+      expect(await projectRoles(client)).toEqual({ [alpha]: 'admin', [beta]: 'member' });
+      await expect(save(outsider, client, 'member', [beta])).rejects.toThrow('Only an owner');
+      await expect(save(outsider, client, 'viewer', [alpha, beta])).rejects.toThrow('Only an owner');
+      expect(await projectRoles(client)).toEqual({ [alpha]: 'admin', [beta]: 'member' });
+    });
+
+    it('revokes API keys once their creator no longer manages the project', async () => {
+      const create = (project: string, userId: string) => createApiKey({ organizationId: project, userId, name: 'Creator access test', scopes: ['tools:read'] });
+      const demoted = await create(alpha, client);
+      const kept = await create(alpha, owner);
+      await setRole(alpha, client, 'member');
+      expect(await authenticateApiKey(demoted.key)).toBeUndefined();
+      expect(await authenticateApiKey(kept.key)).toBeDefined();
+      expect(await revokedKeys(alpha)).toEqual([owner]);
+
+      await setRole(alpha, client, 'admin');
+      const removed = await create(alpha, client);
+      await removeOrganizationMember({ organizationId: alpha, userId: owner, role: 'owner', scopes: [] }, client);
+      expect(await authenticateApiKey(removed.key)).toBeUndefined();
+
+      // Demoting an organization admin ends their keys in every project.
+      const alphaKey = await create(alpha, outsider);
+      const betaKey = await create(beta, outsider);
+      await save(owner, outsider, 'member', [alpha, beta]);
+      expect(await authenticateApiKey(alphaKey.key)).toBeUndefined();
+      expect(await authenticateApiKey(betaKey.key)).toBeUndefined();
+      await save(owner, outsider, 'admin', []);
+      const leaving = await create(gamma, outsider);
+      const archivedKey = await create(beta, outsider);
+      await updateProject(owner, beta, { archived: true });
+      await save(owner, outsider, 'admin', []);
+      await updateProject(owner, beta, { archived: false });
+      expect(await authenticateApiKey(archivedKey.key)).toBeDefined();
+      await leaveCompany(outsider, organization);
+      expect(await authenticateApiKey(leaving.key)).toBeUndefined();
+      expect(await authenticateApiKey(archivedKey.key)).toBeUndefined();
+      expect(await authenticateApiKey(kept.key)).toBeDefined();
+    });
+
+    it('does not let a signed-in project admin change settings around the application', async () => {
+      await save(owner, client, 'member', [alpha]);
+      await setRole(alpha, client, 'admin');
+      const browser = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
+        global: { headers: { authorization: `Bearer ${clientToken}` } }, auth: { persistSession: false },
+      });
+      const before = await db()`select policy, data_retention_days from public.organization_settings where organization_id = ${alpha}`;
+      const changed = await browser.from('organization_settings').update({ data_retention_days: 3650, policy: {} }).eq('organization_id', alpha);
+      expect(changed.error?.code).toBe('42501');
+      expect((await browser.from('organization_settings').select('organization_id').eq('organization_id', alpha)).data).toHaveLength(1);
+      expect(await db()`select policy, data_retention_days from public.organization_settings where organization_id = ${alpha}`).toEqual(before);
+    });
+
+    it('ends only the chosen assistant connection, within what the person manages', async () => {
+      await saveOrganizationMember({ actorUserId: owner, organizationId: organization, userId: outsider, role: 'viewer', projectIds: [alpha, beta] });
+      await saveOrganizationMember({ actorUserId: owner, organizationId: organization, userId: client, role: 'member', projectIds: [alpha, beta] });
+      await setRole(alpha, client, 'admin');
+      const personal = await createOrganization(outsider, 'Disconnect fixture');
+      const authorization = {
+        clientId: oauthClientId, clientName: 'Disconnect test', redirectUri, scopes: ['tools:read' as const],
+        codeChallenge: pkceChallenge(verifier), resource: mcpResourceUrl(), state: 'disconnect-test',
+      };
+      const viewer = { organizationId: alpha, userId: outsider, role: 'viewer' as const, scopes: ['tools:read'] };
+      const exchange = (code: string) => exchangeMcpAuthorizationCode({ clientId: oauthClientId, code, codeVerifier: verifier, redirectUri, resource: mcpResourceUrl() });
+      const authorize = async (project: string, target?: Parameters<typeof createMcpAuthorizationCode>[2]) =>
+        exchange(await createMcpAuthorizationCode({ ...viewer, organizationId: project }, authorization, target));
+      const single = await authorize(alpha);
+      const sibling = await authorize(beta);
+      const wide = await authorize(alpha, organization);
+      const bundled = await authorize(alpha, { organizationIds: [personal, organization], selection: { profile: 'reporting', providers: null } });
+      const pendingCode = await createMcpAuthorizationCode(viewer, authorization);
+      const bundledGrant = (await listMcpOAuthGrants(alpha, outsider)).find(grant => grant.organizationGrantId && grant.userId === outsider && grant.status === 'active')!;
+      expect(bundledGrant.userName).toBe('Agency fixture outsider');
+      const connection = { clientId: oauthClientId, userId: outsider, resource: mcpResourceUrl(), organizationGroupId: null as string | null, organizationGrantId: null as string | null };
+      const admin = { organizationId: alpha, userId: client, role: 'admin' as const, scopes: [] };
+      const works = async (grant: { accessToken: string }) => Boolean(await authenticateMcpOAuthAccessToken(grant.accessToken));
+
+      await expect(disconnectMcpOAuthGrant({ ...admin, organizationId: beta }, connection)).rejects.toMatchObject({ status: 403 });
+      await expect(disconnectMcpOAuthGrant(admin, { ...connection, organizationGroupId: organization })).rejects.toMatchObject({ status: 403 });
+      await expect(disconnectMcpOAuthGrant(admin, { ...connection, organizationGrantId: bundledGrant.organizationGrantId! })).rejects.toMatchObject({ status: 403 });
+      await expect(disconnectMcpOAuthGrant({ ...admin, userId: owner, role: 'owner' }, { ...connection, organizationGrantId: bundledGrant.organizationGrantId! })).rejects.toMatchObject({ status: 403 });
+      await expect(disconnectMcpOAuthGrant({ ...admin, userId: owner, role: 'owner' }, { ...connection, organizationGroupId: company })).rejects.toMatchObject({ status: 404 });
+      expect(await Promise.all([single, sibling, wide, bundled].map(works))).toEqual([true, true, true, true]);
+
+      await disconnectMcpOAuthGrant(admin, connection);
+      expect(await Promise.all([single, sibling, wide, bundled].map(works))).toEqual([false, true, true, true]);
+      await expect(exchangeMcpRefreshToken({ clientId: oauthClientId, refreshToken: single.refreshToken, resource: mcpResourceUrl() })).rejects.toThrow('revoked');
+      await expect(exchange(pendingCode)).rejects.toThrow('already used');
+      await expect(disconnectMcpOAuthGrant(admin, connection)).rejects.toMatchObject({ status: 404 });
+      expect(await db()`select 1 from public.audit_events where organization_id = ${alpha} and actor_user_id = ${client}
+        and tool = 'assistant_disconnect' and account_id = ${outsider}`).toHaveLength(1);
+
+      await disconnectMcpOAuthGrant({ ...admin, userId: owner, role: 'owner' }, { ...connection, organizationGroupId: organization });
+      await disconnectMcpOAuthGrant(viewer, { ...connection, organizationGrantId: bundledGrant.organizationGrantId! });
+      expect(await Promise.all([single, sibling, wide, bundled].map(works))).toEqual([false, true, false, false]);
+    });
   });
 });

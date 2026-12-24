@@ -1,4 +1,6 @@
 import 'server-only';
+import { parsePlanId, storedPlanId } from './plan-ids';
+import { databasePlan } from './database-plan';
 import Stripe from 'stripe';
 import type postgres from 'postgres';
 import { alertVatReview } from './alerts';
@@ -17,7 +19,7 @@ export function billingConfigured(): boolean {
   return Boolean(value.STRIPE_SECRET_KEY && value.STRIPE_WEBHOOK_SECRET);
 }
 
-export function billingPlanConfigured(plan: Extract<PlanId, 'operator' | 'premium' | 'agency'>, interval: BillingInterval): boolean {
+export function billingPlanConfigured(plan: Extract<PlanId, 'pro' | 'growth' | 'business'>, interval: BillingInterval): boolean {
   if (!billingConfigured()) return false;
   return Boolean(stripePriceIdOrUndefined(plan, interval));
 }
@@ -30,14 +32,16 @@ export function stripeClient(): Stripe {
   return client;
 }
 
-function stripePriceIdOrUndefined(plan: Extract<PlanId, 'operator' | 'premium' | 'agency'>, interval: BillingInterval): string | undefined {
+function stripePriceIdOrUndefined(plan: Extract<PlanId, 'pro' | 'growth' | 'business'>, interval: BillingInterval): string | undefined {
   const value = env();
-  if (plan === 'operator') return interval === 'annual' ? value.STRIPE_PRO_ANNUAL_PRICE_ID : value.STRIPE_PRO_PRICE_ID;
-  if (plan === 'premium') return interval === 'annual' ? value.STRIPE_GROWTH_ANNUAL_PRICE_ID : value.STRIPE_GROWTH_PRICE_ID;
-  return interval === 'annual' ? value.STRIPE_AGENCY_V2_ANNUAL_PRICE_ID : value.STRIPE_AGENCY_V2_PRICE_ID;
+  if (plan === 'pro') return interval === 'annual' ? value.STRIPE_PRO_ANNUAL_PRICE_ID : value.STRIPE_PRO_PRICE_ID;
+  if (plan === 'growth') return interval === 'annual' ? value.STRIPE_GROWTH_ANNUAL_PRICE_ID : value.STRIPE_GROWTH_PRICE_ID;
+  return interval === 'annual'
+    ? value.STRIPE_BUSINESS_ANNUAL_PRICE_ID ?? value.STRIPE_AGENCY_V2_ANNUAL_PRICE_ID
+    : value.STRIPE_BUSINESS_PRICE_ID ?? value.STRIPE_AGENCY_V2_PRICE_ID;
 }
 
-export function stripePriceId(plan: Extract<PlanId, 'operator' | 'premium' | 'agency'>, interval: BillingInterval): string {
+export function stripePriceId(plan: Extract<PlanId, 'pro' | 'growth' | 'business'>, interval: BillingInterval): string {
   const priceId = stripePriceIdOrUndefined(plan, interval);
   if (!priceId) throw new Error(`${plan} ${interval} Stripe price is not configured.`);
   return priceId;
@@ -46,18 +50,19 @@ export function stripePriceId(plan: Extract<PlanId, 'operator' | 'premium' | 'ag
 export function planForPrice(priceId: string | undefined): PlanId | undefined {
   if (!priceId) return undefined;
   const value = env();
-  if (priceId === value.STRIPE_PRO_PRICE_ID || priceId === value.STRIPE_PRO_ANNUAL_PRICE_ID) return 'operator';
-  if (priceId === value.STRIPE_GROWTH_PRICE_ID || priceId === value.STRIPE_GROWTH_ANNUAL_PRICE_ID) return 'premium';
-  if (priceId === value.STRIPE_AGENCY_V2_PRICE_ID || priceId === value.STRIPE_AGENCY_V2_ANNUAL_PRICE_ID) return 'agency';
-  if (priceId === value.STRIPE_OPERATOR_PRICE_ID || priceId === value.STRIPE_OPERATOR_ANNUAL_PRICE_ID) return 'operator';
-  if (priceId === value.STRIPE_PREMIUM_PRICE_ID || priceId === value.STRIPE_PREMIUM_ANNUAL_PRICE_ID) return 'premium';
-  if (priceId === value.STRIPE_AGENCY_PRICE_ID || priceId === value.STRIPE_AGENCY_ANNUAL_PRICE_ID) return 'agency';
+  if (priceId === value.STRIPE_PRO_PRICE_ID || priceId === value.STRIPE_PRO_ANNUAL_PRICE_ID) return 'pro';
+  if (priceId === value.STRIPE_GROWTH_PRICE_ID || priceId === value.STRIPE_GROWTH_ANNUAL_PRICE_ID) return 'growth';
+  if (priceId === value.STRIPE_BUSINESS_PRICE_ID || priceId === value.STRIPE_BUSINESS_ANNUAL_PRICE_ID) return 'business';
+  if (priceId === value.STRIPE_AGENCY_V2_PRICE_ID || priceId === value.STRIPE_AGENCY_V2_ANNUAL_PRICE_ID) return 'business';
+  if (priceId === value.STRIPE_OPERATOR_PRICE_ID || priceId === value.STRIPE_OPERATOR_ANNUAL_PRICE_ID) return 'pro';
+  if (priceId === value.STRIPE_PREMIUM_PRICE_ID || priceId === value.STRIPE_PREMIUM_ANNUAL_PRICE_ID) return 'growth';
+  if (priceId === value.STRIPE_AGENCY_PRICE_ID || priceId === value.STRIPE_AGENCY_ANNUAL_PRICE_ID) return 'business';
   const legacy = value.STRIPE_LEGACY_PRICE_PLAN_MAP;
   if (legacy) {
     const mapping: unknown = JSON.parse(legacy);
     if (mapping && typeof mapping === 'object' && !Array.isArray(mapping) && Object.hasOwn(mapping, priceId)) {
-      const plan = (mapping as Record<string, unknown>)[priceId];
-      if (plan === 'operator' || plan === 'premium' || plan === 'agency') return plan;
+      const plan = parsePlanId((mapping as Record<string, unknown>)[priceId]);
+      if (plan === 'pro' || plan === 'growth' || plan === 'business') return plan;
     }
   }
   return undefined;
@@ -118,8 +123,9 @@ async function syncLockedSubscription(sql: BillingSql, organizationId: string, d
     from public.organization_subscriptions where organization_id = ${organizationId} for update
   `;
   if (!previous) throw new Error('Billing subscription record not found.');
+  previous.plan = storedPlanId(previous.plan);
   const manualGrant = previous.billingProvider !== 'stripe' && !previous.providerSubscriptionId
-    && previous.plan !== 'reader' && subscriptionHasAccess(previous.status);
+    && previous.plan !== 'free' && subscriptionHasAccess(previous.status);
   // Administrators can detach a canceled Stripe customer to grant beta access.
   // A new checkout reserves its customer explicitly before Stripe can notify us.
   if (manualGrant && !previous.providerCustomerId) return { updated: false };
@@ -169,31 +175,28 @@ async function syncLockedSubscription(sql: BillingSql, organizationId: string, d
     || time(previous.cancelAt) !== time(cancelAt) || time(previous.canceledAt) !== time(canceledAt)
     || previous.cancellationReason !== cancellationReason;
   await sql`
-    update public.organization_subscriptions set plan = ${plan}, status = ${status}, billing_provider = 'stripe',
+    update public.organization_subscriptions set plan = ${databasePlan(sql, plan)}, status = ${status}, billing_provider = 'stripe',
       provider_customer_id = ${customerId}, provider_subscription_id = ${subscription.id}, current_period_end = ${currentPeriodEnd},
       cancel_at_period_end = ${subscription.cancel_at_period_end}, cancel_at = ${cancelAt}, canceled_at = ${canceledAt},
       cancellation_reason = ${cancellationReason}, last_synced_at = now()
     where organization_id = ${organizationId}
   `;
-  if (!changed) return { updated: false };
+  const automaticTax = subscription.automatic_tax?.enabled === true;
+  if (!changed) return { updated: false, automaticTax };
 
-  const effectivePlan = subscriptionHasAccess(status) ? plan : 'reader';
+  const effectivePlan = subscriptionHasAccess(status) ? plan : 'free';
   const maxActiveAccounts = await applyOrganizationPlanLimits(sql, organizationId, effectivePlan);
   await sql`
     insert into public.audit_events (organization_id, event, provider, tool, account_id, summary, details)
     values (${defaultProjectId}, 'subscription_updated', 'cloud', ${eventId ? 'stripe_webhook' : 'stripe_reconcile'}, '*',
       ${`Subscription changed to ${effectivePlan} (${status})`}, ${sql.json({ plan: effectivePlan, status, maxActiveAccounts, cancellationReason } as never)})
   `;
-  return { updated: true, analytics: previous.status !== status && subscription.metadata.analyticsActorUserId
+  return { updated: true, automaticTax, analytics: previous.status !== status && subscription.metadata.analyticsActorUserId
     ? { userId: subscription.metadata.analyticsActorUserId, status, plan } : undefined };
 }
 
 export async function applyOrganizationPlanLimits(sql: BillingSql, organizationId: string, effectivePlan: PlanId): Promise<number | null> {
-  await sql`update public.organization_settings setting
-    set data_retention_days = least(setting.data_retention_days, ${PLANS[effectivePlan].maxRetentionDays})
-    from public.organizations project
-    where setting.organization_id = project.id and project.organization_group_id = ${organizationId}`;
-  const maxActiveAccounts = effectivePlan === 'reader'
+  const maxActiveAccounts = effectivePlan === 'free'
     ? (await sql<Array<{ capacity: number }>>`select private.free_account_limit(${organizationId}) as capacity`)[0]!.capacity
     : effectivePlan === 'enterprise'
       ? (await sql<Array<{ capacity: number }>>`select max_accounts as capacity from private.annual_contracts where organization_id = ${organizationId}`)[0]?.capacity ?? null
@@ -215,9 +218,13 @@ export async function applyOrganizationPlanLimits(sql: BillingSql, organizationI
 }
 
 export async function reconcileOrganizationSubscription(organizationId: string, customerId: string): Promise<boolean> {
+  return (await reconcileSubscription(organizationId, customerId)).updated;
+}
+
+async function reconcileSubscription(organizationId: string, customerId: string) {
   return db().begin(async sql => {
     const defaultProjectId = await lockBillingOrganization(sql, organizationId);
-    return (await syncLockedSubscription(sql, organizationId, defaultProjectId, customerId)).updated;
+    return syncLockedSubscription(sql, organizationId, defaultProjectId, customerId);
   });
 }
 
@@ -265,13 +272,14 @@ export async function reconcileBillingSubscriptions() {
     if (Date.now() >= deadline) break;
     checked++;
     try {
-      if (await reconcileOrganizationSubscription(organization.organizationId, organization.providerCustomerId)) updated++;
+      const result = await reconcileSubscription(organization.organizationId, organization.providerCustomerId);
+      if (result.updated) updated++;
       // EU VAT validation is asynchronous. Re-read after Checkout, including
       // later corrections in the portal, without changing access or tax status.
       if (organization.status === 'active' || organization.status === 'trialing') {
         const customer = await stripeClient().customers.retrieve(organization.providerCustomerId, { expand: ['tax_ids'] });
         if (!customer.deleted) {
-          const reason = vatReview(customer);
+          const reason = vatReview(customer, result.automaticTax);
           if (reason) {
             console.warn('Stripe VAT review needed', organization.organizationId, reason);
             await alertVatReview(organization.providerCustomerId, reason);

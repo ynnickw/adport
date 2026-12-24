@@ -424,7 +424,7 @@ describe('Gravity module wiring', () => {
     expect(module?.provider.id).toBe('gravity');
     const names = module!.tools.map(tool => tool.name);
     expect(names).toEqual(['gravity_list_campaigns', 'gravity_ad_groups', 'gravity_ads', 'gravity_get_ad', 'gravity_pixels', 'gravity_conversion_stats', 'gravity_conversions', 'gravity_billing',
-      'gravity_create_campaign', 'gravity_set_campaign_status', 'gravity_set_ad_group_status', 'gravity_set_ad_status', 'gravity_set_budget', 'gravity_create_ad_group', 'gravity_create_ad', 'gravity_create_pixel']);
+      'gravity_create_campaign', 'gravity_set_campaign_status', 'gravity_rename_campaign', 'gravity_rename_ad_group', 'gravity_set_campaign_schedule', 'gravity_set_ad_group_status', 'gravity_set_ad_status', 'gravity_set_budget', 'gravity_create_ad_group', 'gravity_create_ad', 'gravity_create_pixel']);
     expect(module!.tools.filter(tool => tool.annotations.readOnly).map(tool => tool.name)).toEqual(names.slice(0, 8));
     for (const tool of module!.tools.filter(t => !t.annotations?.readOnly)) expect(tool.input.shape.pending_operation_id).toBeDefined();
     vi.stubEnv('GRAVITY_API_KEY', '');
@@ -445,4 +445,42 @@ it('requires Gravity write permission to preview an edit and spend permission to
   await expect(edit.applyWrite(budget, guard)).rejects.toMatchObject({ code: 'POLICY_VIOLATION' });
   await expect(edit.previewWrite({ ...budget, payload: { ...budget.payload, budget_micros: 50_000_000 } }, guard)).resolves.toMatchObject({ serverValidated: false });
   expect(calls.every(request => request.init.method === 'GET')).toBe(true);
+});
+
+// PATCH /campaigns/{id} start_time and end_time, reference read 2026-12-23.
+describe('Gravity campaign dates', () => {
+  const op = (payload: Record<string, unknown>) => ({ provider: 'gravity', accountId: 'abc-123', tool: 'gravity_set_campaign_schedule', kind: 'update' as const, payload: { campaign_id: 'camp-456', ...payload } });
+  const dated = { ...campaign, end_time: '2025-06-01T00:00:00' };
+  it('patches only the supplied dates and warns about restarted spend', async () => {
+    const { provider, calls } = fixture([infoRoute, { path: 'campaigns/camp-456', reply: dated }, { method: 'PATCH', path: 'campaigns/camp-456', reply: { ...dated, end_time: '2099-01-31T00:00:00' } }]);
+    const preview = await provider.previewWrite(op({ end_time: '2099-01-31T00:00:00Z' }), guard);
+    expect(preview.changes[0]).toBe('~ campaign camp-456 end_time 2025-06-01T00:00:00 → 2099-01-31T00:00:00Z');
+    expect(preview.changes[1]).toMatch(/^! The campaign has ended/);
+    await provider.applyWrite(op({ end_time: '2099-01-31T00:00:00Z' }), guard);
+    expect(body(calls.at(-1)!)).toEqual({ end_time: '2099-01-31T00:00:00Z' });
+  });
+  it('refuses to remove an end date and rejects an end before the start', async () => {
+    const { provider, calls } = fixture([infoRoute, { path: 'campaigns/camp-456', reply: dated }]);
+    await expect(provider.previewWrite(op({ end_time: null }), guard)).rejects.toThrow();
+    await expect(provider.previewWrite(op({ end_time: '2025-04-01T00:00:00Z' }), guard)).rejects.toThrow('must end after it starts');
+    expect(calls.every(call => call.init.method === 'GET')).toBe(true);
+  });
+});
+
+// PATCH campaigns/{id} and ad-groups/{id} with a partial body; Dashboard API reference read 2026-12-23.
+describe('Gravity names', () => {
+  const group = { id: 'ag-1', campaign_id: 'camp-456', name: 'Group', status: 'active' };
+  it.each([
+    ['gravity_rename_campaign', { campaign_id: 'camp-456', name: 'New' }, 'campaigns/camp-456', campaign, '~ campaign camp-456 name: Summer Sale → New'],
+    ['gravity_rename_ad_group', { ad_group_id: 'ag-1', name: 'New' }, 'ad-groups/ag-1', group, '~ ad group ag-1 name: Group → New'],
+  ])('%s previews and sends only the name', async (tool, payload, target, current, change) => {
+    const op = { provider: 'gravity', accountId: 'abc-123', tool, kind: 'update' as const, payload };
+    const routes = (updated: object): Route[] => [infoRoute, { path: target, reply: current }, { method: 'PATCH', path: target, reply: updated }];
+    const { provider, calls } = fixture(routes({ ...current, name: 'New' }));
+    expect((await provider.previewWrite(op, guard)).changes).toEqual([change]);
+    expect(calls.every(call => call.init.method === 'GET')).toBe(true);
+    expect(await provider.applyWrite(op, guard)).toEqual({ applied: true, resourceIds: [Object.values(payload)[0]] });
+    expect(body(calls.at(-1)!)).toEqual({ name: 'New' });
+    await expect(fixture(routes(current)).provider.applyWrite(op, guard)).rejects.toThrow('name receipt mismatch');
+  });
 });

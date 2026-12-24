@@ -1,4 +1,4 @@
-import { AdportError } from '@adport/core';
+import { AdportError, isRefusedStatus, statusCode, trackWriteRequest } from '@adport/core';
 import { z } from 'zod';
 
 export const SNAPCHAT_API_BASE = 'https://adsapi.snapchat.com/v1/';
@@ -36,6 +36,26 @@ const envelopeSchema = z.looseObject({
   paging: z.object({ next_link: z.string().optional() }).optional(),
 });
 const success = (status: string) => status.toUpperCase() === 'SUCCESS';
+const failed = (status: unknown) => typeof status === 'string' && status.toUpperCase() === 'ERROR';
+
+const ERROR_NAMES: Record<string, string> = { E1165: 'INVALID_PATCH_FORMAT', E1166: 'PATCH_COULD_NOT_BE_APPLIED', E2023: 'FIELD_CANNOT_BE_CHANGED' };
+/**
+ * The error codes if the request and each of its items failed. An item gives its code as
+ * "Error code: E1165, message: …", https://developers.snap.com/api/marketing-api/Ads-API/api-patterns.
+ */
+function snapchatRefusal(status: number, raw: unknown): unknown[] | undefined {
+  if (status !== 200 && !isRefusedStatus(status) || !raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const answer = raw as Record<string, unknown>;
+  const items = Object.values(answer).filter(Array.isArray).flat().filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && 'sub_request_status' in item);
+  const rejected = failed(answer.request_status) || status !== 200 && answer.request_status === undefined && ['error_code', 'display_message', 'debug_message'].some(key => typeof answer[key] === 'string');
+  if (!rejected || items.some(item => !failed(item.sub_request_status))) return undefined;
+  if (![200, 400, 422].includes(status)) return [statusCode(status)];
+  const codes = [...items, answer].flatMap(item => {
+    const code = [item.error_code, item.sub_request_error_reason].flatMap(value => typeof value === 'string' ? /^(?:Error code: )?(E\d{3,6})\b/.exec(value)?.[1] ?? [] : [])[0];
+    return code ? [ERROR_NAMES[code] ?? `ERROR_${code}`] : [];
+  });
+  return codes.length ? codes : [statusCode(status)];
+}
 const tokenSchema = z.object({
   access_token: z.string().min(1), expires_in: z.number().positive(), refresh_token: z.string().min(1).optional(),
 });
@@ -172,6 +192,7 @@ export class SnapchatAdsClient {
   private async send(url: URL, method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', body?: unknown, retry = true, acceptBatchFailure = false): Promise<z.infer<typeof envelopeSchema>> {
     const token = await this.accessToken();
     const multipart = body instanceof FormData;
+    const refuse = method === 'GET' ? undefined : trackWriteRequest();
     const response = await this.fetchImpl(url.href, {
       method,
       headers: {
@@ -188,11 +209,15 @@ export class SnapchatAdsClient {
     if (!response.ok) {
       const advice = response.status === 403 ? ' Check app approval and the user’s ad-account permissions; reconnecting alone may not resolve this.' : '';
       const raw = await response.json().catch(() => undefined);
+      const refusal = snapchatRefusal(response.status, raw);
+      if (refusal) refuse?.(refusal);
       const details = raw && typeof raw === 'object' && !Array.isArray(raw) ? this.errorDetails(raw as Record<string, unknown>) : {};
       throw new AdportError('PROVIDER_ERROR', `snapchat: HTTP ${response.status}.${advice}${details.display_message || details.debug_message ? ` ${details.display_message ?? details.debug_message}` : ''}`, { http_status: response.status, ...details });
     }
     const parsed = envelopeSchema.safeParse(await response.json().catch(() => undefined));
     if (!parsed.success) throw new AdportError('PROVIDER_ERROR', 'snapchat: malformed API envelope');
+    const refusal = snapchatRefusal(response.status, parsed.data);
+    if (refusal) refuse?.(refusal);
     if (!success(parsed.data.request_status) && !acceptBatchFailure) {
       throw new AdportError('PROVIDER_ERROR', 'snapchat: API request failed', { requestId: parsed.data.request_id, ...this.errorDetails(parsed.data) });
     }

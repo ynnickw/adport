@@ -4,8 +4,9 @@ import { z } from 'zod';
 import type { LinkedInAdsClient } from './client.js';
 import type { LinkedInAdsProvider } from './provider.js';
 import { accountUrn, linkedinId as id, NON_DISCRIMINATION_NOTICE, targetingSchema } from './schemas.js';
+import type { Targeting } from './targeting.js';
 
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<WriteResult> };
+type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<WriteResult>; targeting?: { before?: Targeting; after: Targeting } };
 const hash = z.string().regex(/^[a-f0-9]{64}$/), name = z.string().trim().min(1).max(100), description = z.string().max(500);
 const nativeId = z.union([id, z.number().int().positive().safe()]).transform(String);
 const stamp = z.looseObject({ time: z.number().int().nonnegative().safe(), actor: z.string().optional() });
@@ -55,7 +56,7 @@ export class LinkedInAudienceService {
       const input = createInput.parse(op.payload), context = await this.account(op.accountId);
       if (input.expected_account_hash !== context.account_snapshot_hash) throw new AdportError('INVALID_INPUT', 'linkedin: advertiser settings changed; read saved audiences again before a new preview');
       const fields = { account: `urn:li:sponsoredAccount:${op.accountId}`, name: input.name, ...(input.description !== undefined ? { description: input.description } : {}), targetingCriteria: input.targeting_criteria };
-      return { summary: `Create LinkedIn saved audience "${input.name}"`, changes: [`+ ${JSON.stringify(fields)}`], notes, coercions: [], budgetDeltas: [], execute: async () => {
+      return { summary: `Create LinkedIn saved audience "${input.name}"`, changes: [`+ ${JSON.stringify(fields)}`], notes, coercions: [], budgetDeltas: [], targeting: { after: input.targeting_criteria }, execute: async () => {
         const resource = await this.client.create('adTargetTemplates', fields);
         try { const current = await this.get(op.accountId, resource); if (!this.matches(current.template, fields)) throw new Error('settings mismatch'); }
         catch { throw new AdportError('PROVIDER_ERROR', 'linkedin: saved-audience creation readback unconfirmed; inspect the returned ID before any new create', { resource_ids: [resource] }); }
@@ -69,7 +70,7 @@ export class LinkedInAudienceService {
     if (this.matches(current.template, fields)) throw new AdportError('INVALID_INPUT', 'linkedin: saved-audience fields already match; no change to apply');
     const labels: Record<string, string> = { name: 'Name', description: 'Description', targetingCriteria: 'Targeting criteria' };
     const observed: Record<string, unknown> = current.template;
-    return { summary: `Update LinkedIn saved audience "${current.template.name}"`, changes: [`~ Saved template fields ${JSON.stringify(fields)}. Supplied targeting criteria replaces the full definition; omitted fields are preserved.`], review: { provider: 'linkedin', accountId: op.accountId, kind: 'update', title: 'Update saved audience', subject: current.template.name, fields: Object.entries(fields).map(([field, after]) => ({ label: labels[field]!, ...(Object.hasOwn(observed, field) ? { before: observed[field] } : {}), after })), notices: notes }, notes, coercions: [], budgetDeltas: [], execute: async () => {
+    return { ...(update.targeting_criteria ? { targeting: { before: current.template.targetingCriteria, after: update.targeting_criteria } } : {}), summary: `Update LinkedIn saved audience "${current.template.name}"`, changes: [`~ Saved template fields ${JSON.stringify(fields)}. Supplied targeting criteria replaces the full definition; omitted fields are preserved.`], review: { provider: 'linkedin', accountId: op.accountId, kind: 'update', title: 'Update saved audience', subject: current.template.name, fields: Object.entries(fields).map(([field, after]) => ({ label: labels[field]!, ...(Object.hasOwn(observed, field) ? { before: observed[field] } : {}), after })), notices: notes }, notes, coercions: [], budgetDeltas: [], execute: async () => {
       await this.client.update(`adTargetTemplates/${input.template_id}`, fields);
       try { if (!this.matches((await this.get(op.accountId, input.template_id)).template, fields)) throw new Error('settings mismatch'); }
       catch { throw new AdportError('PROVIDER_ERROR', 'linkedin: saved-audience update readback unconfirmed; reconcile before a new preview', { resource_ids: [input.template_id] }); }

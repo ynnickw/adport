@@ -221,6 +221,53 @@ it('rejects sub-cent precision on cent/whole-cent providers and binds budget app
   expect(spotifyStandard.registry.list().map(t => t.name)).not.toContain('campaign_set_budget');
 });
 
+const renameCases = [
+  ['campaign', 'apple', 'apple_rename_campaign', 'campaign_id'], ['campaign', 'ebay', 'ebay_rename_campaign', 'campaign_id'],
+  ['campaign', 'google', 'google_rename_campaign', 'campaign_id'], ['campaign', 'gravity', 'gravity_rename_campaign', 'campaign_id'],
+  ['campaign', 'linkedin', 'linkedin_update_campaign', 'campaign_id'], ['campaign', 'meta', 'meta_update_campaign', 'campaign_id'],
+  ['campaign', 'microsoft', 'microsoft_rename_campaign', 'campaign_id'], ['campaign', 'openai', 'openai_rename_campaign', 'campaign_id'],
+  ['campaign', 'pinterest', 'pinterest_rename_campaign', 'campaign_id'], ['campaign', 'reddit', 'reddit_rename_campaign', 'campaign_id'],
+  ['campaign', 'snapchat', 'snapchat_rename_campaign', 'campaign_id'], ['campaign', 'spotify', 'spotify_rename_campaign', 'campaign_id'],
+  ['campaign', 'tiktok', 'tiktok_rename_campaign', 'campaign_id'], ['campaign', 'x', 'x_rename_campaign', 'campaign_id'],
+  ['ad_group', 'apple', 'apple_rename_ad_group', 'ad_group_id'], ['ad_group', 'google', 'google_rename_ad_group', 'ad_group_id'],
+  ['ad_group', 'gravity', 'gravity_rename_ad_group', 'ad_group_id'], ['ad_group', 'meta', 'meta_update_ad_set', 'ad_set_id'],
+  ['ad_group', 'microsoft', 'microsoft_update_ad_group', 'ad_group_id'], ['ad_group', 'openai', 'openai_rename_ad_group', 'ad_group_id'],
+  ['ad_group', 'pinterest', 'pinterest_update_ad_group', 'ad_group_id'], ['ad_group', 'reddit', 'reddit_update_ad_group', 'ad_group_id'],
+  ['ad_group', 'snapchat', 'snapchat_update_adsquad', 'ad_squad_id'], ['ad_group', 'spotify', 'spotify_rename_ad_set', 'ad_set_id'],
+  ['ad_group', 'tiktok', 'tiktok_rename_ad_group', 'ad_group_id'], ['ad_group', 'x', 'x_update_line_item', 'line_item_id'],
+] as const;
+
+it.each(renameCases)('sends a shared %s rename on %s through %s', async (level, provider, tool, idField) => {
+  const context = await runtime(), selected = selectRuntimeCatalog(context, { profile: 'standard', providers: [provider] });
+  const adapter = context.ctx.providers.get(provider), id = provider === 'spotify' ? '9a7b6c5d-4e3f-4b21-8c99-bf1c2a3d4e5f' : '1234567890';
+  const call = vi.spyOn(adapter, 'previewWrite').mockResolvedValue(preview), apply = vi.spyOn(adapter, 'applyWrite').mockResolvedValue({ applied: true, resourceIds: [id] });
+  const parent = level === 'ad_group' && provider === 'microsoft' ? { campaign_id: '55' } : {};
+  const args = { provider, account_id: id, [`${level}_id`]: id, ...parent, name: '  New name ' };
+  const pending = await selected.registry.call(`${level}_rename`, args, selected.ctx) as { pending_operation_id: string };
+  const native = { tool, accountId: id, kind: 'update', payload: { [idField]: id, ...parent, name: 'New name' } };
+  expect(call).toHaveBeenLastCalledWith(expect.objectContaining(native), expect.any(Object));
+  expect(apply).not.toHaveBeenCalled();
+  const approved = { ...args, pending_operation_id: pending.pending_operation_id };
+  await expect(selected.registry.call(`${level}_rename`, { ...approved, name: 'Another name' }, selected.ctx)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });
+  await expect(selected.registry.call(`${level}_rename`, approved, selected.ctx)).resolves.toMatchObject({ status: 'applied' });
+  expect(apply).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(native), expect.any(Object));
+
+  // A pure rename tool is replaced by the shared one; tools that also edit other settings stay listed.
+  const listed = selectRuntimeCatalog(context, { profile: 'full', providers: [provider] }).registry.list().map(entry => entry.name);
+  expect(listed.includes(tool)).toBe(/_update_/.test(tool) && provider !== 'meta');
+});
+
+it('applies the rules of each platform to shared renames', async () => {
+  const context = await runtime(), rename = (input: Record<string, unknown>, tool = 'campaign_rename') => context.registry.call(tool, { account_id: '1234567890', campaign_id: '1234567890', ...input }, context.ctx);
+  const calls = ['microsoft', 'reddit', 'ebay'].map(id => vi.spyOn(context.ctx.providers.get(id), 'previewWrite'));
+  await expect(rename({ provider: 'microsoft', name: 'x'.repeat(129) })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  await expect(rename({ provider: 'reddit', name: 'ab' })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  await expect(rename({ provider: 'ebay', name: 'a <b>' })).rejects.toThrow('eBay does not allow < or >');
+  await expect(rename({ provider: 'ebay', name: 'two\nlines' })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  await expect(context.registry.call('ad_group_rename', { provider: 'microsoft', account_id: '1234567890', ad_group_id: '1', name: 'New' }, context.ctx)).rejects.toThrow('requires campaign_id');
+  for (const call of calls) expect(call).not.toHaveBeenCalled();
+});
+
 const totalBudgetCases = [
   ['gravity', 'campaign_id', 'budget_micros', 75_000_000, { field: 'total_budget' }],
   ['linkedin', 'campaign_id', 'budget_micros', 75_000_000, { budget_type: 'TOTAL' }],
@@ -261,7 +308,7 @@ it('validates daily_budget vs total_budget exclusivity, rejects unsupported tota
   await expect(context.registry.call('campaign_set_budget', {
     provider: 'reddit', account_id: '1234567890', campaign_id: '1234', daily_budget: 10, total_budget: 50,
   }, context.ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
-  for (const provider of ['apple', 'google', 'microsoft', 'pinterest', 'tiktok'] as const) {
+  for (const provider of ['apple', 'google', 'microsoft'] as const) {
     await expect(context.registry.call('campaign_set_budget', {
       provider, account_id: '1234567890', campaign_id: '1234', total_budget: 50,
     }, context.ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT', message: expect.stringContaining('daily_budget') });

@@ -1,103 +1,56 @@
-import { Empty, DashboardPageHeader, Provider, formatDate, formatMoney } from '@/components/ui/ui';
+import { PiCaretDown, PiCaretLeft, PiCaretRight } from 'react-icons/pi';
+import type { Policy } from '@adport/core';
+import { Empty, DashboardPageHeader } from '@/components/ui/ui';
 import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
-import { providerLabel } from '@/components/connections/logos';
+import { readableSummary } from '@/lib/dashboard/readable-summary';
 import type { PendingOperationRow } from '@/lib/repository';
-import { Disclosure } from '@/components/ui/controls';
-import { ApproveButton } from './approve-button';
+import type { TenantPrincipal } from '@/lib/types';
+import { mayApprove } from '@/lib/brief/access';
+import { ApprovalTicket } from './approval-ticket';
 
-// Previews live for minutes, so the remaining time is what a reviewer needs; the exact time sits in the tooltip.
-function expiryLabel(expiresAt: Date, now = Date.now()): string {
-  const minutes = Math.max(1, Math.round((expiresAt.getTime() - now) / 60_000));
-  if (minutes < 120) return `in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
-  return new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'UTC', timeZoneName: 'short' }).format(expiresAt);
+/** Both arrows always keep their place, so the next one stays under the pointer. */
+function Step({ href, label, children }: { href?: string; label: string; children: React.ReactNode }) {
+  return href ? <Link prefetch={false} className="pager-step" href={href} aria-label={label} title={label}>{children}</Link>
+    : <span className="pager-step" aria-hidden="true">{children}</span>;
 }
 
-// Provider summaries count money in micros; show amounts the way people read them.
-function readableSummary(summary: string, currency?: string): string {
-  const money = (micros: string) => currency ? formatMoney(Number(micros) / 1e6, currency) : `${new Intl.NumberFormat('en', { maximumFractionDigits: 6 }).format(Number(micros) / 1e6)} (currency unavailable)`;
-  // Only numbers the summary labels as micros; IDs and counts stay untouched.
-  return summary
-    .replace(/(\d+) → (\d+) micros\b/g, (_, from: string, to: string) => `${money(from)} → ${money(to)}`)
-    .replace(/(\d+) micros\b/g, (_, value: string) => money(value));
+function ReviewPager({ ordered, index }: { ordered: PendingOperationRow[]; index: number }) {
+  const target = (position: number) => ordered[position] && '/dashboard/approvals?review=' + encodeURIComponent(ordered[position].id);
+  // The server loads the latest 50.
+  const position = `${index + 1} of ${ordered.length}${ordered.length >= 50 ? '+' : ''}`;
+  return <nav className="review-pager" aria-label="Review changes">
+    <span className="review-position">{position}</span>
+    <details className="mobile-queue" key={ordered[index]!.id}>
+      <summary>Review queue · {position}<PiCaretDown aria-hidden="true" /></summary>
+      <div>{ordered.map((item, i) => <Link key={item.id} prefetch={false} href={target(i)!} aria-current={index === i ? 'true' : undefined}>
+        {item.preview ? readableSummary(item.preview.summary) : 'Review change'}
+      </Link>)}</div>
+    </details>
+    <Step href={target(index - 1)} label="Previous change"><PiCaretLeft aria-hidden="true" /></Step>
+    <Step href={target(index + 1)} label="Next change"><PiCaretRight aria-hidden="true" /></Step>
+  </nav>;
 }
 
-// One pending operation, drawn as the same preview ticket the adport.dev write-gate demo uses.
-export function ApprovalTicket({ operation, projectId, canApprove, focused = false }: {
-  operation: PendingOperationRow;
-  projectId: string;
-  canApprove: boolean;
-  focused?: boolean;
-}) {
-  const preview = operation.preview;
-  const delta = preview?.budgetDeltas?.[0];
-  const currency = delta?.currency;
-  const budgetAmount = (micros: number) => currency ? formatMoney(micros / 1e6, currency) : new Intl.NumberFormat('en', { maximumFractionDigits: 6 }).format(micros / 1e6);
-  const change = delta?.fromMicros ? ((delta.toMicros - delta.fromMicros) / delta.fromMicros) * 100 : null;
-  return (
-    <article className="ticket" id={`ticket-${operation.id}`} aria-labelledby={`summary-${operation.id}`}>
-      <header className="ticket-head">
-        <span className="ticket-status"><i aria-hidden="true" />{focused ? 'Change preview' : 'Preview, not applied'}</span>
-        <Provider name={operation.provider} />
-      </header>
-      <h2 className="ticket-summary" id={`summary-${operation.id}`} title={preview?.summary}>{preview ? readableSummary(preview.summary, currency) : operation.operation.tool}</h2>
-      <p className="ticket-account">Account <span>{operation.operation.accountId}</span></p>
-      {delta ? (
-        <p className="ticket-diff">
-          {delta.fromMicros !== undefined ? <><s>{budgetAmount(delta.fromMicros)}</s><span className="diff-arrow" aria-hidden="true" /><span className="sr-only">to</span></> : null}
-          <strong>{budgetAmount(delta.toMicros)}</strong>
-          {!currency ? <span className="status warn">Currency unavailable</span> : null}
-          {change !== null ? <span className="diff-delta">{change >= 0 ? '+' : ''}{change.toFixed(1)}%</span> : null}
-          <span className="diff-target">{delta.target}</span>
-        </p>
-      ) : null}
-      <ul className="ticket-checks">
-        {preview?.changes.map((line) => <li key={line}>{line}</li>)}
-        {preview?.serverValidated ? <li>{providerLabel(operation.provider)} validated the request in dry run</li> : null}
-      </ul>
-      {preview?.coercions.length ? <p className="ticket-coercion"><strong>Changed by policy</strong>{preview.coercions.join('; ')}</p> : null}
-      {preview?.notes?.map(note => <p className="ticket-coercion" key={note}>{note}</p>)}
-      <footer className="ticket-stub">
-        <p className="ticket-ttl">Expires <time dateTime={operation.expiresAt.toISOString()} title={formatDate(operation.expiresAt)}>{expiryLabel(operation.expiresAt)}</time></p>
-        {operation.dashboardApproval === 'ready' && canApprove
-          ? <ApproveButton key={operation.id} projectId={projectId} pendingId={operation.id} showReceipt={focused} />
-          : null}
-        {operation.dashboardApproval === 'stale' ? <p className="ticket-note">Request a fresh preview to apply this change.</p> : null}
-        <Disclosure className="ticket-details" label="Technical details">
-          <div className="ticket-token"><span>Operation ID</span><code>{operation.id}</code></div>
-          <p className="ticket-note"><code>{operation.operation.tool}</code></p>
-        </Disclosure>
-      </footer>
-    </article>
-  );
-}
-
-export function ApprovalQueue({ pending, projectId, dashboardRequired, canApprove }: {
+export function ApprovalQueue({ selected, pending, projectId, policy, canApprove, role }: {
+  selected?: string;
   pending: PendingOperationRow[];
   projectId: string;
-  dashboardRequired: boolean;
+  policy: Policy;
   canApprove: boolean;
+  role?: TenantPrincipal['role'];
 }) {
   const ordered = pending.filter(operation => operation.expiresAt.getTime() > Date.now()).sort((a, b) => a.expiresAt.getTime() - b.expiresAt.getTime());
+  const index = selected ? ordered.findIndex(row => row.id === selected) : 0, operation = ordered[index];
+  const allowed = !!operation && mayApprove(policy, operation.operation.tool, role);
   return (
     <main className="page">
-      <DashboardPageHeader title="Approvals" action={<Link href="/dashboard/audit" className="button secondary">View history</Link>} />
-      {ordered.length === 0 ? (
-        <section className="card">
-          <Empty title="Nothing waiting for approval" copy="Changes your assistant previews will appear here." href="/dashboard/policies" action="View safeguards" />
-        </section>
-      ) : (
-        <section aria-label={`${ordered.length} pending operations`}>
-          <div className="approval-intro"><div>
-            <strong>{dashboardRequired ? 'Dashboard approval required' : 'Approve in your assistant'}</strong>
-            <p>{dashboardRequired ? canApprove ? 'Review each proposed ad change before applying it.' : 'A project member with write access can approve these changes.'
-              : 'Return to the conversation that created the preview to approve or decline.'}</p>
-          </div>
-            <span className="card-note">{pending.length === 50 ? `${ordered.length} shown · latest 50 loaded` : `${ordered.length} awaiting review`}</span></div>
-          <div className="ticket-grid">
-            {ordered.map(operation => <ApprovalTicket key={operation.id} operation={operation} projectId={projectId} canApprove={canApprove} />)}
-          </div>
-        </section>
-      )}
+      <DashboardPageHeader title="Approvals" action={operation && ordered.length > 1 ? <ReviewPager ordered={ordered} index={index} /> : undefined} />
+      {operation ? <section className="ticket-grid single-review" aria-label={`${ordered.length} pending ${ordered.length === 1 ? 'change' : 'changes'}`}>
+        <ApprovalTicket key={operation.id} operation={operation} projectId={projectId} canApprove={canApprove && allowed} needsAdmin={!allowed} />
+      </section> : <section className="card">
+        {ordered.length ? <Empty title="This preview is no longer pending" href="/dashboard/approvals" action="Review next change" />
+          : <Empty title="Nothing waiting for approval" copy="Changes your assistant previews will appear here." href="/dashboard/policies" action="View safeguards" />}
+      </section>}
     </main>
   );
 }

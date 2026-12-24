@@ -12,7 +12,7 @@ Define which website events count as a conversion in Meta Ads, check how a defin
 Preview a Meta custom conversion for visits to the page "/thank-you". Use my website pixel and the lead category.
 ```
 
-These tools only support website pixels, not app, offline or messaging events. Creating a definition installs no tracking, sends no events and adds nothing to an ad set.
+These tools only support website pixels, not app, offline or messaging events. Creating a definition installs no tracking, sends no events and adds nothing to an ad set. To send sales or leads yourself, see [Conversions from your server](meta-server-events.md).
 
 ## Tools
 
@@ -71,7 +71,7 @@ If a result is unclear, Adport does not try again. If Meta already returned an I
 
 ### What the usage check covers
 
-It reads up to 5,000 ad sets or 50 pages of the selected account, in every state, and looks at `promoted_object.custom_conversion_id`. `scan_complete` shows whether everything was read. It does not cover past use.
+It reads up to 5,000 active, paused and archived ad sets or 50 pages of the selected account, and looks at `promoted_object.custom_conversion_id`. `scan_complete` shows whether everything was read. It does not cover past use.
 
 After a deletion (`DELETE`), Adport confirms that the conversion is archived or missing from the full list. An error 400 or 403 does not count as proof.
 

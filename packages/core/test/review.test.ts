@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { parseObservedChange, reviewWrite } from '../src/tools/review.js';
+import { renameOnly, renamePreview } from '../src/rename.js';
+import { fieldLabel, operationSummary, parseObservedChange, reportedValues, reviewWrite } from '../src/tools/review.js';
 import type { WriteOperation, WritePreview } from '../src/provider.js';
 
 const operation = (payload: Record<string, unknown> = {}): WriteOperation => ({ tool: 'google_api_update', provider: 'google', accountId: '123', kind: 'update', payload });
@@ -17,6 +18,13 @@ describe('shared guarded-write review', () => {
     const unknown = reviewWrite(operation({ status: 'PAUSED' }), plan({ changes: ['~ campaign 456 status → PAUSED'] }));
     expect(unknown.fields[0]).not.toHaveProperty('before');
   });
+  it('turns field names into words and leaves names in quotes alone', () => {
+    expect(fieldLabel('campaign 916866123 dailyBudget')).toBe('Campaign 916866123 daily budget');
+    expect(fieldLabel('campaign 1 lifetime_spend_cap')).toBe('Campaign 1 lifetime spend cap');
+    expect(fieldLabel('new campaign "DE_BrandSearch v1.2" dailyBudget')).toBe('New campaign "DE_BrandSearch v1.2" daily budget');
+    expect(fieldLabel('finalURL')).toBe('Final URL');
+  });
+
   it('uses the exact structured budget delta and avoids duplicate input amounts', () => {
     const review = reviewWrite(operation({ daily_budget_micros: 1000001 }), plan({ budgetDeltas: [{ target: 'Daily budget', currency: 'USD', fromMicros: 1000000, toMicros: 1000001 }] }));
     expect(review.fields).toEqual([{ label: 'Daily budget', format: 'money', currency: 'USD', before: 1000000, after: 1000001 }]);
@@ -31,6 +39,40 @@ describe('shared guarded-write review', () => {
     expect(review.fields).toEqual([{ label: 'Object id', after: '456' }]); expect(review.notices).toHaveLength(1);
     expect(reviewWrite(operation(), plan({ review }))).toBe(review);
   });
+  it('names the level and the deleted item, not its parent, for tools that cover several levels', () => {
+    const remove = (tool: string, payload: Record<string, unknown>, extra: Partial<WritePreview>) => reviewWrite({ ...operation(payload), tool, provider: tool.split('_')[0]!, kind: 'remove' }, plan(extra));
+    expect(remove('google_remove_entity', { entity: 'ad', resource_id: '9', ad_group_id: '8' }, { summary: 'Permanently delete Google Ads ad 9' }))
+      .toMatchObject({ title: 'Remove ad', subject: 'Ad 9', fields: [{ label: 'Resource id', after: '9' }, { label: 'Ad group id', after: '8' }] });
+    expect(remove('microsoft_delete_entity', { entity: 'ad_group', campaign_id: '7', ad_group_id: '8' }, { summary: 'Permanently delete Microsoft ad group 8 "Old"', changes: ['- ad group 8 "Old" (Paused)', '! All its ads and keywords are deleted too.'] }))
+      .toMatchObject({ title: 'Delete ad group', subject: 'Old', notices: ['All its ads and keywords are deleted too.'] });
+    expect(remove('snapchat_delete_entity', { entity: 'adsquads', resource_id: '9' }, { summary: 'Delete' })).toMatchObject({ title: 'Delete ad squad', subject: 'Ad squad 9' });
+  });
+  it('shows a rename as one field with the current name', () => {
+    const rename = renamePreview({ provider: 'google', platform: 'Google Ads', label: 'campaign', id: '7', before: 'Old', name: 'New' });
+    expect(reviewWrite({ ...operation({ campaign_id: '7', name: 'New' }), tool: 'campaign_rename' }, plan(rename)))
+      .toMatchObject({ title: 'Rename campaign', subject: 'Old', fields: [{ label: 'Name', before: 'Old', after: 'New' }], notices: [] });
+    expect(() => renamePreview({ provider: 'google', platform: 'Google Ads', label: 'campaign', id: '7', before: 'New', name: 'New' })).toThrow('already has this name');
+    const names = { provider: 'x', platform: 'X', label: 'line item', id: '7', before: 'Old' };
+    expect(renameOnly({ name: 'New', cpc_bid: undefined }, names).summary).toBe('Rename X line item "Old"');
+    expect(renameOnly({ name: 'New', cpc_bid: 1 }, names)).toEqual({});
+  });
+  it('names a change in one sentence when its tool has no wording of its own', () => {
+    const summary = (platform: string, tool: string, payload: Record<string, unknown> = {}, name?: unknown, count?: number) => operationSummary(platform, { tool, provider: tool.split('_')[0]!, accountId: '1', kind: /_create_/.test(tool) ? 'create' : 'update', payload }, name, count);
+    expect(summary('TikTok', 'tiktok_create_ads', { name: 'Spring' })).toBe('Create TikTok ad "Spring"');
+    expect(summary('TikTok', 'tiktok_create_ads', {}, 'Spring', 3)).toBe('Create 3 TikTok ads');
+    expect(summary('Snapchat', 'snapchat_set_adsquad_bidding', {}, 'Winter')).toBe('Change bidding of Snapchat ad squad "Winter"');
+    expect(summary('Reddit', 'reddit_archive_entity', { entity: 'ad_groups' }, 'Winter')).toBe('Archive Reddit ad group "Winter"');
+    // An unknown name is left out, never replaced with the requested one.
+    expect(summary('Pinterest', 'pinterest_update_ad', { name: 'New name' })).toBe('Update Pinterest ad');
+  });
+  it('compares reported JSON field by field and shows only what changes', () => {
+    const fields = (change: string, payload = {}) => reviewWrite(operation(payload), plan({ changes: [change] })).fields;
+    expect(fields('~ ad 1 {"name":"A → B","status":"ACTIVE","budget":{"mode":"DAY"}} → {"name":"A → B","status":"PAUSED","budget":{"mode":"TOTAL"}}'))
+      .toEqual([{ label: 'Status', before: 'ACTIVE', after: 'PAUSED' }, { label: 'Budget mode', before: 'DAY', after: 'TOTAL' }]);
+    expect(fields('~ ad 33 headlines ["Old"] → ["New","Newer"]', { headlines: ['New', 'Newer'] })).toEqual([{ label: 'Headlines', before: ['Old'], after: ['New', 'Newer'] }]);
+    // JSON that cannot be compared never passes for a value. The request is shown instead.
+    expect(fields('~ PATCH /ads/1 {"status":"PAUSED"}', { status: 'PAUSED' })).toEqual([{ label: 'Status', after: 'PAUSED' }]);
+  });
   it('omits credentials in nested inputs and uses metadata for binary uploads', () => {
     const review = reviewWrite(operation({ access_token: 'do-not-show', expected_parent_hash: 'f'.repeat(64), body: { objects: [{ client_secret: 'secret', expected_snapshot_hash: '0'.repeat(64), name: 'A' }], content_base64: 'AAAA' } }), plan());
     expect(JSON.stringify(review)).not.toContain('do-not-show'); expect(JSON.stringify(review)).not.toContain('secret');
@@ -43,6 +85,11 @@ describe('shared guarded-write review', () => {
     expect(review.fields).toContainEqual({ label: 'Records sha256', after: expect.stringMatching(/^Protected data \(2 records; SHA-256 [a-f0-9]{64}\)$/) });
     expect(JSON.stringify(review)).toContain('purchase');
   });
+});
+
+it('collects the current values that a plan reports, for the comparison before it applies', () => {
+  expect(reportedValues(plan({ changes: ['~ campaign 1 status ACTIVE → PAUSED', '~ campaign 1 status ? → PAUSED', '+ ad "New"'] }))).toEqual(['ACTIVE']);
+  expect(reportedValues(plan({ changes: ['~ campaign 1 status ACTIVE → PAUSED'], review: reviewWrite(operation(), plan()) }))).toEqual([]);
 });
 
 // The pre-hardening pattern, kept only as an oracle on short inputs: it is

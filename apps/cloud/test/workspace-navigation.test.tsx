@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { changeDefaultProjectAction } from '@/app/dashboard/projects/actions';
@@ -42,6 +42,28 @@ describe('workspace navigation permissions', () => {
   });
 });
 
+describe('project switcher logos', () => {
+  const logos = (changes: Partial<ProjectAccess>) => {
+    render(<ProjectSwitcher projects={[{ ...project('owner'), ...changes }]} currentProjectId="project" />);
+    const trigger = screen.getByRole('button', { name: 'Switch organization or project. Acme, Product marketing' });
+    return [...trigger.querySelectorAll('.workspace-logo')].map(logo => logo.querySelector('img')?.getAttribute('src') ?? logo.textContent);
+  };
+  afterEach(cleanup);
+
+  it('shows the project logo with the organization logo as its badge', () => {
+    expect(logos({ logoPath: 'project/project/a.png', organizationLogoPath: 'organization/company/b.png' }))
+      .toEqual(['/api/workspace-logos/project/project?v=a.png', '/api/workspace-logos/organization/company?v=b.png']);
+  });
+
+  it('falls back to the project initial, and leaves the badge out without an organization logo', () => {
+    expect(logos({ organizationLogoPath: 'organization/company/b.png' })).toEqual(['P', '/api/workspace-logos/organization/company?v=b.png']);
+    cleanup();
+    expect(logos({ logoPath: 'project/project/a.png' })).toEqual(['/api/workspace-logos/project/project?v=a.png']);
+    cleanup();
+    expect(logos({})).toEqual(['P']);
+  });
+});
+
 describe('default project settings', () => {
   const original = project('owner');
   const projects = [
@@ -80,8 +102,9 @@ describe('default project settings', () => {
     expect(dialog.getAllByRole('option').map(option => option.textContent)).toEqual(['Replacement']);
     fireEvent.keyDown(select, { key: 'Enter' });
     expect(submit.disabled).toBe(false);
-    fireEvent.click(submit);
-    await waitFor(() => expect(changeDefaultProjectAction).toHaveBeenCalledTimes(1));
+    // Waits for the whole action, so its last render cannot collide with the new props below.
+    await act(async () => { fireEvent.click(submit); });
+    expect(changeDefaultProjectAction).toHaveBeenCalledTimes(1);
     expect(Object.fromEntries(vi.mocked(changeDefaultProjectAction).mock.calls[0]![1])).toEqual({
       organizationId: 'company',
       currentDefaultProjectId: original.id,

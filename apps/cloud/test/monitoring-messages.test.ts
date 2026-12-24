@@ -1,3 +1,4 @@
+import { compareAccounts, compareCurrencies } from '@/lib/dashboard/comparison';
 import { expect, it } from 'vitest';
 import { alertMessage, reportMessage } from '@/lib/monitoring/messages';
 
@@ -27,7 +28,7 @@ it('keeps the trigger and recovery distinct and escapes names in every alert blo
 
 it('labels incomplete reports and preserves missing metrics in the table and text', () => {
   const message = reportMessage({
-    name: 'Weekly', timeZone: 'UTC', projectName: 'Example', frequency: 'weekly', links, ongoing: ['<b>Spend</b>'],
+    name: 'Weekly', timeZone: 'UTC', projectName: 'Example', frequency: 'weekly', links, ongoing: [{ provider: 'tiktok', name: '<b>Spend</b>' }],
     periods: { before: { start: '2026-12-07', end: '2026-12-13' }, after: range },
     accounts: [{ provider: 'meta', accountId: '1', name: 'Shop <US>' }, { provider: 'google', accountId: '2', name: 'DE', error: 'Reconnect' }],
     groups: [{ provider: 'meta', account: '1', currency: 'USD', flags: [],
@@ -36,10 +37,28 @@ it('labels incomplete reports and preserves missing metrics in the table and tex
   expect(message.html).toContain('<caption');
   expect(message.html).toContain('<!--logo:provider-meta-->');
   expect(message.html).toContain('<!--logo:project-->');
+  expect(message.html).toContain('<!--logo:provider-google-->Google Ads, DE');
+  expect(message.html).toContain('<!--logo:provider-tiktok-->TikTok Ads · &lt;b&gt;Spend&lt;/b&gt;');
   expect(message.html).toContain('Shop &lt;US&gt;');
   expect(message.html).toContain('&lt;b&gt;Spend&lt;/b&gt;');
   for (const content of [message.html, message.text]) {
     for (const value of ['Incomplete', 'Reconnect', '$500.00', '$400.00', '+25%', 'N/A', links.unsubscribe]) expect(content).toContain(value);
     expect(content).not.toContain('Infinity');
   }
+});
+
+it('puts currency totals and escaped campaign changes ahead of individual accounts', () => {
+  const row = { provider: 'meta', accountId: '1', currency: 'EUR', entity: { level:'campaign' as const, name:'<Promo>', id:'p' }, metrics:{ spend:100, conversions:4 } };
+  const before = [row], after = [{ ...row, metrics:{ spend:200, conversions:2 } }];
+  const message = reportMessage({
+    name: 'Weekly', timeZone:'UTC', projectName:'Example', frequency:'weekly', links, ongoing:[],
+    periods:{ before:{ start:'2026-12-07',end:'2026-12-13' }, after:range },
+    accounts:[{ provider:'meta',accountId:'1',name:'Example shop' }],
+    groups:compareAccounts(before, after), totals:compareCurrencies(before, after),
+  });
+  expect(message.html).toContain('&lt;Promo&gt;');
+  expect(message.html).not.toContain('<Promo>');
+  expect(message.text.indexOf('Total · EUR')).toBeGreaterThan(0);
+  expect(message.text.indexOf('What changed')).toBeLessThan(message.text.indexOf('Example shop'));
+  expect(message.text).toContain('Conversions 4 → 2');
 });

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { defineTool, guardedWriteTool, type AnyToolDefinition } from '@adport/core';
 import type { XAdsProvider } from './provider.js';
-import { createCampaignSchema, setBudgetSchema, setStatusSchema, xId } from './schemas.js';
+import { createCampaignSchema, deleteCampaignSchema, renameCampaignSchema, setBudgetSchema, setStatusSchema, xId } from './schemas.js';
 import { xManagementTools } from './management-tools.js';
 import { xTargetingTools } from './targeting-tools.js';
 import { xCreativeTools } from './creative-tools.js';
@@ -38,6 +38,8 @@ export function xTools(provider: XAdsProvider): AnyToolDefinition[] {
     defineTool({ name: 'x_list_line_items', namespace: 'x', description: 'List X Ads line items (ad groups).', input: z.object({ account_id: xId }), annotations: { readOnly: true }, handler: input => provider.listLineItems(input.account_id) }),
     guardedWriteTool({ name: 'x_create_campaign', namespace: 'x', provider: 'x', kind: 'create', description: 'Create a paused X Ads campaign with an existing funding instrument and account-currency budgets in integer micros. Preview is local.', payload: createCampaignSchema }),
     guardedWriteTool({ name: 'x_set_campaign_status', namespace: 'x', provider: 'x', kind: 'update', description: 'Pause or activate an existing X Ads campaign.', payload: setStatusSchema }),
+    guardedWriteTool({ name: 'x_rename_campaign', namespace: 'x', provider: 'x', kind: 'update', description: 'Rename an X Ads campaign.', payload: renameCampaignSchema }),
+    guardedWriteTool({ name: 'x_delete_campaign', namespace: 'x', provider: 'x', kind: 'remove', description: 'Permanently delete an X Ads campaign after its line items are deleted. X cannot restore it. Prefer pausing. Native receipt must confirm deletion.', payload: deleteCampaignSchema }),
     guardedWriteTool({ name: 'x_set_budget', namespace: 'x', provider: 'x', kind: 'update', description: 'Change an existing X Ads daily or total campaign budget in integer micros, preserving the other cap.', payload: setBudgetSchema }),
   ];
 }

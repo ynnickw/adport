@@ -1,10 +1,13 @@
 import 'server-only';
 import catalog from './billing/plan-catalog.json';
 import type postgres from 'postgres';
-import { usesAdAccountSlot } from './connections/providers';
+import { accountKey } from './connections/account-scope';
+import { PROVIDER_LABELS, usesAdAccountSlot } from './connections/providers';
 import { randomBytes } from 'node:crypto';
 import type {
   Account,
+  ApprovalState,
+  ApprovalStatus,
   AuditEntry,
   AuditFinding,
   FindingStatus,
@@ -12,7 +15,8 @@ import type {
   PendingOperation,
   Policy,
 } from '@adport/core';
-import { AdportError, hashOperation, policySchema, requiresDashboardApproval } from '@adport/core';
+import { AdportError, approvesInDashboard, hashOperation, policySchema, replacesPreview, requiresDashboardApproval, reviewWrite } from '@adport/core';
+import { ADMIN_APPROVAL_NOTE, mayApprove } from '@/lib/brief/access';
 import { db } from '@/lib/db';
 import { decryptSecret, digestApiKey, digestState, encryptSecret } from '@/lib/crypto';
 import { openPendingOperation, sealPendingOperation } from './runtime/pending-operation';
@@ -335,8 +339,9 @@ export async function recordAudit(
     summary: string;
     details?: unknown;
   },
+  sql: postgres.Sql | postgres.TransactionSql = db(),
 ): Promise<void> {
-  await db()`
+  await sql`
     insert into public.audit_events
       (organization_id, actor_user_id, api_key_id, event, provider, tool, account_id, pending_id, summary, details)
     values
@@ -483,6 +488,7 @@ export class PostgresPendingStore {
         when exists (
           select 1 from public.audit_events a
           where a.pending_id = p.id and a.organization_id = p.organization_id and a.event = 'applied'
+            and not coalesce(a.details ? 'change', false)
         ) then 'recorded'
         when p.consumed_at < p.expires_at then 'used'
         when p.expires_at <= clock_timestamp() then 'expired'
@@ -494,21 +500,57 @@ export class PostgresPendingStore {
     return row?.reason ?? undefined;
   }
 
+  async state(id: string): Promise<ApprovalStatus | undefined> {
+    const [row] = await db()<Array<{ provider: string; operation: unknown; createdAt: Date; state: ApprovalState; unchanged: Pick<ApprovalStatus, 'outcome' | 'reason'> | null }>>`
+      select provider, operation, created_at, (
+        select jsonb_strip_nulls(jsonb_build_object('outcome', a.details->>'outcome', 'reason', a.details->>'reason')) from public.audit_events a
+        where a.pending_id = p.id and a.organization_id = p.organization_id and a.details->>'phase' = 'apply_failed'
+          and a.details->>'outcome' in ('REFUSED', 'NOT_STARTED') and not a.details ? 'change'
+        order by a.id desc limit 1
+      ) as unchanged, case
+        when exists (
+          select 1 from public.audit_events a
+          where a.pending_id = p.id and a.organization_id = p.organization_id and a.event = 'applied'
+            and not coalesce(a.details ? 'change', false)
+        ) then 'applied'
+        when p.consumed_at < p.expires_at then 'used'
+        when p.expires_at <= clock_timestamp() then 'expired'
+        else 'open'
+      end as state
+      from public.pending_operations p
+      where p.id = ${id} and p.organization_id = ${this.principal.organizationId}
+    `;
+    if (!row) return undefined;
+    if (row.state !== 'open') return { state: row.state, ...(row.state === 'used' ? row.unchanged : {}) };
+    const newer = await db()<Array<{ id: string; operation: unknown }>>`
+      select id, operation from public.pending_operations
+      where organization_id = ${this.principal.organizationId} and provider = ${row.provider}
+        and created_at > ${row.createdAt} and id <> ${id}
+      order by created_at desc limit 50
+    `;
+    const operation = openPendingOperation(this.principal.organizationId, id, row.operation);
+    return newer.some(item => replacesPreview(openPendingOperation(this.principal.organizationId, item.id, item.operation), operation)) ? { state: 'replaced' } : { state: 'open' };
+  }
+
   async consume(id: string, expectedHash: string): Promise<boolean> {
     return db().begin(async sql => {
       // Serialize claims with changes to the project policy. A request already
       // revalidating at the provider must still honor a newly enabled rule.
       const [settings] = await sql<Array<{ policy: unknown }>>`
         select policy from public.organization_settings where organization_id = ${this.principal.organizationId} for share`;
-      const [selected] = await sql<Array<{ operation: unknown }>>`select operation from public.pending_operations
+      const [selected] = await sql<Array<{ operation: unknown; provider: string }>>`select operation, provider from public.pending_operations
         where id = ${id} and organization_id = ${this.principal.organizationId}
           and operation_hash = ${expectedHash} and consumed_at is null for update`;
       if (!selected) return false;
       const policy = policySchema.parse(settings?.policy ?? {});
-      if (policy.require_dashboard_approval || this.dashboardOperationId === id) {
+      // Project rules need dashboard approval under every policy.
+      if (approvesInDashboard(policy) || this.dashboardOperationId === id || selected.provider === 'brief') {
         const operation = openPendingOperation(this.principal.organizationId, id, selected.operation);
         if (requiresDashboardApproval(policy, operation) && this.dashboardOperationId !== id) {
           throw new AdportError('POLICY_VIOLATION', 'Approve this change in the Adport dashboard.');
+        }
+        if (this.dashboardOperationId === id && !mayApprove(policy, operation.tool, this.principal.role)) {
+          throw new AdportError('POLICY_VIOLATION', ADMIN_APPROVAL_NOTE);
         }
         if (this.dashboardOperationId === id && hashOperation(operation, policy) !== expectedHash) {
           throw new AdportError('PENDING_MISMATCH', 'The project policy changed. Request a fresh preview.');
@@ -535,7 +577,14 @@ export class PostgresAuditStore {
   constructor(private readonly principal: TenantPrincipal) {}
 
   async append(entry: Omit<AuditEntry, 'ts'>): Promise<void> {
-    await recordAudit(this.principal, entry);
+    const starts = entry.details !== null && typeof entry.details === 'object' && 'budgets' in entry.details;
+    if (!starts) return recordAudit(this.principal, entry);
+    // Applies that raise a budget look for others that started before them. One
+    // at a time, so an entry with a lower number is always visible by then.
+    await db().begin(async sql => {
+      await sql`select pg_advisory_xact_lock(hashtextextended(${`adport:budget-start:${this.principal.organizationId}`}, 0))`;
+      await recordAudit(this.principal, entry, sql);
+    });
   }
 }
 
@@ -740,10 +789,10 @@ export async function listOrganizationAdAccounts(organizationId: string, sql: po
       where current_project.id = ${organizationId} and p.archived_at is null
         and a.enabled and private.provider_uses_ad_account_slot(a.provider)
         and not exists (select 1 from public.organization_subscriptions s
-          where s.organization_id = p.organization_group_id and s.plan <> 'reader'
+          where s.organization_id = p.organization_group_id and s.plan::text not in ('free', 'reader')
             and s.status in ('active', 'trialing', 'past_due'))
       order by a.discovered_at, a.provider, a.account_id, a.organization_id
-      offset ${catalog.reader.maxActiveAccounts}
+      offset ${catalog.free.maxActiveAccounts}
     )
     select a.organization_id, a.connection_id, a.provider, a.account_id, a.name, a.currency, a.status,
       a.enabled, a.discovered_at, a.last_seen_at, r.account_id is not null as reporting_only
@@ -842,19 +891,34 @@ export interface PendingOperationRow {
   id: string;
   provider: string;
   operationHash: string;
-  operation: Pick<PendingOperation['op'], 'tool' | 'accountId'>;
+  operation: Pick<PendingOperation['op'], 'tool' | 'accountId'> & Partial<Pick<PendingOperation['op'], 'kind'>>;
   preview: PendingOperation['preview'];
   createdBy: string | null;
+  createdByName?: string | null;
   createdAt: Date;
   expiresAt: Date;
   consumedAt: Date | null;
   dashboardApproval?: 'ready' | 'stale';
+  /** The accounts this change touches, by `accountKey`. */
+  accounts?: Record<string, { name: string; currency: string | null }>;
+}
+
+/** What people call the accounts of these changes. A change stays readable without it. */
+async function pendingAccounts(organizationId: string, targets: Array<{ provider: string; accountId: string }>): Promise<NonNullable<PendingOperationRow['accounts']>> {
+  const wanted = new Set(targets.map(({ provider, accountId }) => accountKey(provider, accountId)));
+  if (!wanted.size) return {};
+  const rows = await db()<Array<{ provider: string; accountId: string; name: string; currency: string | null }>>`
+    select provider, account_id, name, currency from public.organization_ad_accounts
+    where organization_id = ${organizationId} and provider in ${db()([...new Set(targets.map(target => target.provider))])}
+  `;
+  return Object.fromEntries(rows.map(({ provider, accountId, name, currency }) => [accountKey(provider, accountId), { name, currency }] as const).filter(([key]) => wanted.has(key)));
 }
 
 export async function listPendingOperations(organizationId: string, limit = 50, options?: { policy: Policy; pendingId?: string }): Promise<PendingOperationRow[]> {
   const sql = db();
   const rows = await sql<Array<Omit<PendingOperationRow, 'operation'> & { operation: unknown }>>`
-    select id, provider, operation_hash, operation, preview, created_by, created_at, expires_at, consumed_at
+    select id, provider, operation_hash, operation, preview, created_by, created_at, expires_at, consumed_at,
+      (select profile.display_name from public.profiles profile where profile.user_id = created_by) as created_by_name
     from public.pending_operations
     where organization_id = ${organizationId} and consumed_at is null and expires_at > now()
       ${options?.pendingId ? sql`and id = ${options.pendingId}` : sql``}
@@ -862,11 +926,14 @@ export async function listPendingOperations(organizationId: string, limit = 50, 
     limit ${limit}
   `;
   const policy = options?.policy;
-  return rows.map(row => {
-    const operation = openPendingOperation(organizationId, row.id, row.operation);
+  const opened = rows.map(row => ({ row, operation: openPendingOperation(organizationId, row.id, row.operation) }));
+  const accounts = await pendingAccounts(organizationId, opened.flatMap(({ row, operation }): Array<{ provider: string; accountId: string }> => row.preview.items ?? (Object.hasOwn(PROVIDER_LABELS, row.provider) ? [operation] : [])));
+  return opened.map(({ row, operation }) => {
     return {
-      ...row,
-      operation: { tool: operation.tool, accountId: operation.accountId },
+      ...row, accounts,
+      // The same fields that the assistant's own approval card shows.
+      preview: row.preview.items || !Object.hasOwn(PROVIDER_LABELS, row.provider) ? row.preview : { ...row.preview, review: reviewWrite(operation, row.preview) },
+      operation: { tool: operation.tool, accountId: operation.accountId, kind: operation.kind },
       ...(policy && requiresDashboardApproval(policy, operation)
         ? { dashboardApproval: row.operationHash === hashOperation(operation, policy) ? 'ready' : 'stale' }
         : {}),

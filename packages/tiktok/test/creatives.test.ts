@@ -16,7 +16,7 @@ function fixture(records: Record<string, unknown> = {}) {
     return Response.json({ code: 0, message: 'OK', data: result });
   }) as typeof fetch), { appId: 'test', secret: 'test' });
   const tools = tiktokTools(provider);
-  const op = (tool: string, input: Record<string, unknown>, kind: 'create' | 'update' = 'update') => {
+  const op = (tool: string, input: Record<string, unknown>, kind: 'create' | 'update' | 'remove' = 'update') => {
     const { account_id, ...payload } = tools.find(definition => definition.name === tool)!.input.parse({ account_id: '1', ...input }) as Record<string, unknown>;
     return { tool, provider: 'tiktok', accountId: String(account_id), kind, payload };
   };
@@ -26,7 +26,8 @@ function fixture(records: Record<string, unknown> = {}) {
 // Wire contracts: official tiktok-business-api-sdk f809c396, including multipart file_api.py and OpenAPI targeting specs.
 describe('TikTok child authoring and edits', () => {
   const guard = { forcePausedCreation: true };
-  const group = { adgroup_id: '2', advertiser_id: '1', campaign_id: '3', adgroup_name: 'Test', operation_status: 'DISABLE', budget: 50, bid_price: 1 };
+  const group = { adgroup_id: '2', advertiser_id: '1', campaign_id: '3', adgroup_name: 'Test', operation_status: 'DISABLE', budget: 50, budget_mode: 'BUDGET_MODE_DAY', bid_price: 1 };
+  const campaign = { campaign_id: '3', advertiser_id: '1', campaign_name: 'Parent', objective_type: 'TRAFFIC', campaign_automation_type: 'MANUAL' };
   const ad = { ad_id: '4', advertiser_id: '1', adgroup_id: '2', ad_name: 'Creative', ad_text: 'Actual copy', operation_status: 'DISABLE', ad_format: 'SINGLE_VIDEO' };
   it('creates ad groups with flat native targeting, paused status and policy-reported whole-currency money', async () => {
     const { provider, calls, op } = fixture({ 'campaign/get': { list: [{ campaign_id: '3', advertiser_id: '1' }] }, 'adgroup/create': { adgroup_id: '2', advertiser_id: '1' } });
@@ -40,8 +41,8 @@ describe('TikTok child authoring and edits', () => {
     expect(calls.at(-1)!.body.targeting).toBeUndefined();
   });
   it('creates all ad creatives paused and extracts only created ad IDs', async () => {
-    const { provider, calls, op } = fixture({ 'adgroup/get': { list: [group] }, 'ad/create': { ad_ids: ['4', '5'], advertiser_id: '1', adgroup_id: '2' } });
-    const input = op('tiktok_create_ads', { ad_group_id: '2', creatives: [{ ad_name: 'QA', ad_format: 'SINGLE_VIDEO', ad_text: 'Copy', video_id: 'video1', identity_type: 'TT_USER', identity_id: 'identity1', operation_status: 'ENABLE' }] }, 'create');
+    const { provider, calls, op } = fixture({ 'campaign/get': { list: [campaign] }, 'adgroup/get': { list: [group] }, 'ad/create': { ad_ids: ['4', '5'], advertiser_id: '1', adgroup_id: '2' } });
+    const input = op('tiktok_create_ads', { ad_group_id: '2', creatives: [{ ad_name: 'QA', ad_format: 'SINGLE_VIDEO', ad_text: 'Copy', video_id: 'video1', image_ids: ['cover1'], identity_type: 'TT_USER', identity_id: 'identity1', operation_status: 'ENABLE' }] }, 'create');
     expect((await provider.previewWrite(input, guard)).coercions).toHaveLength(1);
     // adgroup_id is a parent in this response, not a newly created resource.
     const result = await provider.applyWrite(input, guard);
@@ -49,9 +50,42 @@ describe('TikTok child authoring and edits', () => {
     expect(calls.at(-1)!.body).toMatchObject({ advertiser_id: '1', adgroup_id: '2', creatives: [{ operation_status: 'DISABLE', identity_id: 'identity1' }] });
   });
   it('accepts Spark source posts without forcing an ad-text override', async () => {
-    const { provider, calls, op } = fixture({ 'adgroup/get': { list: [group] }, 'ad/create': { ad_ids: ['4'] } });
+    const { provider, calls, op } = fixture({ 'campaign/get': { list: [campaign] }, 'adgroup/get': { list: [group] }, 'ad/create': { ad_ids: ['4'] } });
     await provider.applyWrite(op('tiktok_create_ads', { ad_group_id: '2', creatives: [{ ad_name: 'Authorized post', ad_format: 'SINGLE_VIDEO', identity_type: 'AUTH_CODE', identity_id: 'authorized-identity', tiktok_item_id: '12345' }] }, 'create'), guard);
     expect(calls.at(-1)!.body.creatives).toEqual([{ ad_name: 'Authorized post', ad_format: 'SINGLE_VIDEO', identity_type: 'AUTH_CODE', identity_id: 'authorized-identity', tiktok_item_id: '12345', operation_status: 'DISABLE' }]);
+  });
+  // identity/info: available_status and can_push_video, and the end of custom identities on TikTok, v1.3 reference read 2026-12-24.
+  it('names a profile that TikTok will probably refuse in the preview, and asks TikTok once per profile', async () => {
+    const base = { ad_name: 'QA', ad_format: 'SINGLE_VIDEO', ad_text: 'Copy', video_id: 'video1', image_ids: ['cover1'], identity_type: 'TT_USER', identity_id: 'identity1' };
+    const preview = async (profile: unknown, creative: Record<string, unknown> = {}, placement: Record<string, unknown> = {}) => {
+      const { provider, calls, op } = fixture({ 'campaign/get': { list: [campaign] }, 'adgroup/get': { list: [{ ...group, ...placement }] }, 'identity/info': { identity_info: profile } });
+      const result = await provider.previewWrite(op('tiktok_create_ads', { ad_group_id: '2', creatives: [{ ...base, ...creative }, { ...base, ...creative, ad_name: 'Second' }] }, 'create'), guard);
+      return { warnings: result.changes.filter(change => change.startsWith('!')), reads: calls.filter(call => call.url.pathname.endsWith('/identity/info/')) };
+    };
+    const ready = { display_name: 'QA profile', available_status: 'AVAILABLE', can_push_video: true, can_pull_video: true };
+    const ok = await preview(ready);
+    expect(ok.warnings).toEqual([]); expect(ok.reads).toHaveLength(1);
+    expect(Object.fromEntries(ok.reads[0]!.url.searchParams)).toEqual({ advertiser_id: '1', identity_type: 'TT_USER', identity_id: 'identity1' });
+    expect((await preview({ ...ready, available_status: 'IS_PRIVATE_ACCOUNT' })).warnings).toEqual([expect.stringMatching(/"QA profile" is private.*public/)]);
+    expect((await preview({ ...ready, available_status: 'NEW_STATUS' })).warnings).toEqual([expect.stringContaining('NEW_STATUS')]);
+    expect((await preview({ ...ready, can_push_video: false })).warnings).toEqual([expect.stringContaining('only ads from its existing posts')]);
+    expect((await preview({ ...ready, can_push_video: false }, { video_id: undefined, image_ids: undefined, ad_text: undefined, tiktok_item_id: '9' })).warnings).toEqual([]);
+    expect((await preview(null)).warnings).toEqual([expect.stringContaining('could not check')]);
+    const custom = { identity_type: 'CUSTOMIZED_USER' }, tiktok = { placement_type: 'PLACEMENT_TYPE_NORMAL', placements: ['PLACEMENT_TIKTOK'] };
+    expect(await preview(ready, custom, tiktok)).toEqual({ warnings: [expect.stringContaining('no longer accepts a custom name')], reads: [] });
+    expect((await preview(ready, custom, { ...tiktok, placements: ['PLACEMENT_PANGLE'] })).warnings).toEqual([]);
+    expect((await preview(ready, custom, { ...tiktok, catalog_id: '7' })).warnings).toEqual([]);
+  });
+  // ad/create: image_ids is the required cover of an uploaded video and music_id is required for carousels, v1.3 reference read 2026-12-23.
+  it('uses the first cover TikTok suggests when a video has none, and requires music for carousels', async () => {
+    const records = { 'campaign/get': { list: [campaign] }, 'adgroup/get': { list: [group] }, 'file/video/suggestcover': { list: [{ id: 'cover/1', url: 'https://p.example/1' }] }, 'ad/create': { ad_ids: ['4'] } };
+    const { provider, calls, op } = fixture(records), base = { ad_name: 'QA', ad_text: 'Copy', identity_type: 'TT_USER', identity_id: 'identity1' };
+    await provider.applyWrite(op('tiktok_create_ads', { ad_group_id: '2', creatives: [{ ...base, ad_format: 'SINGLE_VIDEO', video_id: 'video1' }] }, 'create'), guard);
+    expect(calls.find(call => call.url.pathname.endsWith('/file/video/suggestcover/'))!.url.searchParams.get('video_id')).toBe('video1');
+    expect(calls.at(-1)!.body.creatives).toEqual([{ ...base, ad_format: 'SINGLE_VIDEO', video_id: 'video1', image_ids: ['cover/1'], operation_status: 'DISABLE' }]);
+    expect(() => op('tiktok_create_ads', { ad_group_id: '2', creatives: [{ ...base, ad_format: 'CAROUSEL_ADS', image_ids: ['image1'] }] }, 'create')).toThrow('tiktok_music');
+    const none = fixture({ ...records, 'file/video/suggestcover': { list: [] } });
+    await expect(none.provider.previewWrite(op('tiktok_create_ads', { ad_group_id: '2', creatives: [{ ...base, ad_format: 'SINGLE_VIDEO', video_id: 'video1' }] }, 'create'), guard)).rejects.toThrow('no cover');
   });
   it('patches copy with native creatives and patch_update, preserving omitted serving settings', async () => {
     const { provider, calls, op } = fixture({ 'ad/get': { list: [ad] }, 'adgroup/get': { list: [group] } });
@@ -60,6 +94,12 @@ describe('TikTok child authoring and edits', () => {
     expect(calls.at(-1)!.url.pathname).toBe('/open_api/v1.3/ad/update/');
     expect(calls.at(-1)!.body.operation_status).toBeUndefined();
     await expect(provider.previewWrite(op('tiktok_update_ad', { ad_group_id: '9', ad_id: '4', ad_text: 'Wrong parent' }), guard)).rejects.toThrow('selected ad group');
+  });
+  // Live on 2026-12-25: 40002 "only these fields are currently supported in Patch Update mode", without landing_page_url.
+  it('refuses a landing page change of a manual ad before anything is sent', async () => {
+    const { provider, calls, op } = fixture({ 'ad/get': { list: [ad] }, 'adgroup/get': { list: [group] } });
+    await expect(provider.previewWrite(op('tiktok_update_ad', { ad_group_id: '2', ad_id: '4', ad_text: 'Edited copy', landing_page_url: 'https://example.com/new' }), guard)).rejects.toThrow('Create a new ad');
+    expect(calls.every(call => call.init.method === 'GET')).toBe(true);
   });
   it('uses separate child-status endpoints and rejects every missing or foreign-account target', async () => {
     const { provider, calls, op } = fixture({ 'ad/get': { list: [ad] }, 'adgroup/get': { list: [group] } });
@@ -74,7 +114,7 @@ describe('TikTok child authoring and edits', () => {
   });
   it('checks current budgets/bids in micros and sends only supplied targeting arrays', async () => {
     const { provider, calls, op } = fixture({ 'adgroup/get': { list: [group] } });
-    expect((await provider.previewWrite(op('tiktok_set_ad_group_budget', { ad_group_id: '2', budget: 60 }), guard)).budgetDeltas).toEqual([{ target: 'ad group 2 budget', fromMicros: 50_000_000, toMicros: 60_000_000 }]);
+    expect((await provider.previewWrite(op('tiktok_set_ad_group_budget', { ad_group_id: '2', budget: 60 }), guard)).budgetDeltas).toEqual([{ target: 'ad group 2 daily budget', fromMicros: 50_000_000, toMicros: 60_000_000 }]);
     expect((await provider.previewWrite(op('tiktok_set_ad_group_bidding', { ad_group_id: '2', bid_price: 1.2 }), guard)).budgetDeltas[0]).toMatchObject({ fromMicros: 1_000_000, toMicros: 1_200_000 });
     await provider.applyWrite(op('tiktok_update_targeting', { ad_group_id: '2', targeting: { age_groups: ['AGE_35_44'], audience_ids: [] } }), guard);
     expect(calls.at(-1)!.body).toEqual({ advertiser_id: '1', adgroup_id: '2', age_groups: ['AGE_35_44'], audience_ids: [] });
@@ -116,5 +156,117 @@ describe('TikTok child authoring and edits', () => {
       expect(form.get('image_signature')).toBe(createHash('md5').update(bytes).digest('hex'));
       expect(Buffer.from(await (form.get('image_file') as Blob).arrayBuffer())).toEqual(bytes);
     } finally { await rm(dir, { recursive: true, force: true }); }
+  });
+});
+
+// adgroup/update schedule rules from TikTok's v1.3 reference, read 2026-12-23: UTC+0 times;
+// schedule_start_time is required with schedule_type and fixed once it has passed.
+describe('TikTok ad group dates', () => {
+  const guard = { forcePausedCreation: true };
+  const row = { adgroup_id: '2', advertiser_id: '1', campaign_id: '3', adgroup_name: 'Holiday', operation_status: 'ENABLE', budget_mode: 'BUDGET_MODE_DAY', schedule_type: 'SCHEDULE_START_END', schedule_start_time: '2020-01-01 00:00:00', schedule_end_time: '2020-01-31 00:00:00' };
+  const setup = (fields: Record<string, unknown> = {}) => fixture({ 'adgroup/get': { list: [{ ...row, ...fields }] } });
+  it('sends only the new end for a started group and warns about restarted spend', async () => {
+    const { provider, calls, op } = setup(), input = op('tiktok_set_ad_group_schedule', { ad_group_id: '2', end_time: '2099-01-31 23:00:00' });
+    const preview = await provider.previewWrite(input, guard);
+    expect(preview.changes[0]).toBe('~ ad group 2 end_time 2020-01-31 00:00:00 → 2099-01-31 23:00:00');
+    expect(preview.changes[1]).toMatch(/^! The ad group has ended/);
+    await provider.applyWrite(input, guard);
+    expect(calls.at(-1)!.url.pathname).toBe('/open_api/v1.3/adgroup/update/');
+    expect(calls.at(-1)!.body).toEqual({ advertiser_id: '1', adgroup_id: '2', schedule_end_time: '2099-01-31 23:00:00' });
+  });
+  it('switches the schedule type when an end date is added or removed', async () => {
+    const open = setup({ schedule_type: 'SCHEDULE_FROM_NOW', schedule_end_time: '2030-01-01 00:00:00' });
+    const added = open.op('tiktok_set_ad_group_schedule', { ad_group_id: '2', end_time: '2099-01-31 23:00:00' });
+    expect((await open.provider.previewWrite(added, guard)).changes).toEqual(['~ ad group 2 end_time no end date → 2099-01-31 23:00:00']);
+    await open.provider.applyWrite(added, guard);
+    expect(open.calls.at(-1)!.body).toEqual({ advertiser_id: '1', adgroup_id: '2', schedule_type: 'SCHEDULE_START_END', schedule_start_time: '2020-01-01 00:00:00', schedule_end_time: '2099-01-31 23:00:00' });
+    const bounded = setup();
+    await bounded.provider.applyWrite(bounded.op('tiktok_set_ad_group_schedule', { ad_group_id: '2', end_time: null }), guard);
+    expect(bounded.calls.at(-1)!.body).toEqual({ advertiser_id: '1', adgroup_id: '2', schedule_type: 'SCHEDULE_FROM_NOW', schedule_start_time: '2020-01-01 00:00:00' });
+  });
+  it('keeps an end date for total budgets and rejects invalid times', async () => {
+    const { provider, op, calls } = setup({ budget_mode: 'BUDGET_MODE_TOTAL' });
+    await expect(provider.previewWrite(op('tiktok_set_ad_group_schedule', { ad_group_id: '2', end_time: null }), guard)).rejects.toThrow('total budget needs an end date');
+    await expect(provider.previewWrite(op('tiktok_set_ad_group_schedule', { ad_group_id: '2', end_time: '2019-01-01 00:00:00' }), guard)).rejects.toThrow('must end after it starts');
+    expect(() => op('tiktok_set_ad_group_schedule', { ad_group_id: '2', end_time: '2099-13-01 00:00:00' })).toThrow('UTC time');
+    expect(() => op('tiktok_set_ad_group_schedule', { ad_group_id: '2' })).toThrow('Provide start_time or end_time');
+    expect(calls.every(call => call.init.method === 'GET')).toBe(true);
+  });
+});
+
+// /{campaign,adgroup,ad}/status/update/ with operation_status DELETE, v1.3 reference read 2026-12-23.
+// Deletion is permanent; deleted rows read back with a secondary_status ending in _DELETE.
+describe('TikTok deletion', () => {
+  const guard = { forcePausedCreation: true };
+  const rows = {
+    'campaign/get': { list: [{ campaign_id: '3', advertiser_id: '1', campaign_name: 'Old', operation_status: 'DISABLE', campaign_automation_type: 'MANUAL' }] },
+    'adgroup/get': { list: [{ adgroup_id: '2', advertiser_id: '1', adgroup_name: 'Old group', operation_status: 'ENABLE' }] },
+    'ad/get': { list: [{ ad_id: '4', advertiser_id: '1', ad_name: 'Old ad', operation_status: 'DISABLE' }] },
+  };
+  it.each([
+    ['campaign', '3', 'campaign', 'campaign_ids', '- campaign 3 "Old" (DISABLE)'],
+    ['ad_group', '2', 'adgroup', 'adgroup_ids', '- ad group 2 "Old group" (ENABLE)'],
+    ['ad', '4', 'ad', 'ad_ids', '- ad 4 "Old ad" (DISABLE)'],
+  ])('previews and deletes one %s', async (entity, id, path, key, change) => {
+    const { provider, calls, op } = fixture(rows), input = op('tiktok_delete_entity', { entity, resource_id: id }, 'remove');
+    const preview = await provider.previewWrite(input, guard);
+    expect(preview.summary).toMatch(/^Permanently delete TikTok/);
+    expect(preview.changes[0]).toBe(change);
+    expect(preview.changes.some(line => /deleted too/.test(line))).toBe(entity !== 'ad');
+    expect(calls.every(call => call.init.method === 'GET')).toBe(true);
+    expect(await provider.applyWrite(input, guard)).toEqual({ applied: true, resourceIds: [id] });
+    expect(calls.at(-1)!.url.pathname).toBe(`/open_api/v1.3/${path}/status/update/`);
+    expect(calls.at(-1)!.body).toEqual({ advertiser_id: '1', [key]: [id], operation_status: 'DELETE' });
+  });
+  it('refuses missing, foreign and already deleted campaigns before writing', async () => {
+    const campaign = rows['campaign/get'].list[0]!;
+    for (const [list, message] of [
+      [[], 'was not found'], [[{ ...campaign, advertiser_id: '9' }], 'was not found'],
+      [[{ ...campaign, secondary_status: 'CAMPAIGN_STATUS_DELETE' }], 'was not found'],
+    ] as const) {
+      const { provider, calls, op } = fixture({ 'campaign/get': { list } });
+      await expect(provider.applyWrite(op('tiktok_delete_entity', { entity: 'campaign', resource_id: '3' }, 'remove'), guard)).rejects.toThrow(message);
+      expect(calls.every(call => call.init.method === 'GET')).toBe(true);
+    }
+  });
+  it('does not let the general update tool delete', async () => {
+    const { provider, calls } = fixture(rows);
+    await expect(provider.previewWrite({ tool: 'tiktok_api_update', provider: 'tiktok', accountId: '1', kind: 'update', payload: { path: 'campaign/status/update', body: { campaign_ids: ['3'], operation_status: 'DELETE' } } }, guard)).rejects.toThrow('use tiktok_delete_entity');
+    expect(calls).toHaveLength(0);
+  });
+});
+
+// /campaign/update/, /adgroup/update/ and their /smart_plus/ counterparts; v1.3 reference read 2026-12-23.
+// adgroup/update replaces the whole ad group: hours and languages that are left out are reset.
+describe('TikTok names', () => {
+  const guard = { forcePausedCreation: true };
+  const campaign = { campaign_id: '3', advertiser_id: '1', campaign_name: 'Old', operation_status: 'DISABLE' };
+  const group = { adgroup_id: '2', advertiser_id: '1', adgroup_name: 'Old group', operation_status: 'ENABLE', dayparting: '1'.repeat(336), languages: ['de'], age_groups: ['AGE_25_34'], modify_time: '1' };
+  const posts = (calls: ReturnType<typeof fixture>['calls']) => calls.filter(call => call.init.method === 'POST').map(call => [call.url.pathname.replace('/open_api/v1.3/', ''), call.body]);
+  it.each([['MANUAL', 'campaign/update/'], ['UPGRADED_SMART_PLUS', 'smart_plus/campaign/update/']])('renames a %s campaign through %s', async (campaign_automation_type, path) => {
+    const { provider, calls, op } = fixture({ 'campaign/get': { list: [{ ...campaign, campaign_automation_type }] } }), input = op('tiktok_rename_campaign', { campaign_id: '3', name: 'New' });
+    expect((await provider.previewWrite(input, guard)).changes).toEqual(['~ campaign 3 name: Old → New']);
+    expect(posts(calls)).toEqual([]);
+    expect(await provider.applyWrite(input, guard)).toEqual({ applied: true, resourceIds: ['3'] });
+    expect(posts(calls)).toEqual([[path, { advertiser_id: '1', campaign_id: '3', campaign_name: 'New' }]]);
+  });
+  it('sends hours and languages again and reports settings that changed anyway', async () => {
+    const records = { 'adgroup/get': { list: [group] } }, { provider, calls, op } = fixture(records), input = op('tiktok_rename_ad_group', { ad_group_id: '2', name: 'New' });
+    expect((await provider.previewWrite(input, guard)).changes).toEqual(['~ ad group 2 name: Old group → New']);
+    expect(posts(calls)).toEqual([]);
+    expect(await provider.applyWrite(input, guard)).toEqual({ applied: true, resourceIds: ['2'] });
+    expect(posts(calls)).toEqual([['adgroup/update/', { advertiser_id: '1', adgroup_id: '2', adgroup_name: 'New', dayparting: group.dayparting, languages: ['de'] }]]);
+
+    let reads = 0;
+    const reset = fixture({ 'adgroup/get': { get list() { return [reads++ ? { ...group, adgroup_name: 'New', modify_time: '2', age_groups: null } : group]; } } });
+    expect(await reset.provider.applyWrite(input, guard)).toMatchObject({ applied: true, warnings: [expect.stringContaining('age_groups')] });
+  });
+  it('uses the Smart+ endpoint for Upgraded Smart+ ad groups and refuses foreign ones', async () => {
+    const smart = fixture({ 'adgroup/get': { list: [{ ...group, campaign_automation_type: 'UPGRADED_SMART_PLUS' }] } }), input = smart.op('tiktok_rename_ad_group', { ad_group_id: '2', name: 'New' });
+    await smart.provider.applyWrite(input, guard);
+    expect(posts(smart.calls)).toEqual([['smart_plus/adgroup/update/', { advertiser_id: '1', adgroup_id: '2', adgroup_name: 'New' }]]);
+    const foreign = fixture({ 'adgroup/get': { list: [{ ...group, advertiser_id: '9' }] } });
+    await expect(foreign.provider.applyWrite(input, guard)).rejects.toThrow();
+    expect(posts(foreign.calls)).toEqual([]);
   });
 });

@@ -3,6 +3,7 @@ import { providerLabel } from './providers';
 
 const PROVIDER_PATTERN = /\b(google|meta|facebook|tiktok|apple|microsoft|reddit|snapchat|spotify|pinterest|linkedin|x)\b/i;
 const AUTH_PATTERN = /\b(401|invalid_grant|expired|revoked|malformed access token|code 190|40105|40102)\b/i;
+const SIGN_IN_PATTERN = /\bOAuth\b.*\bfailed\b/i;
 const GOOGLE_ACCOUNT_ACCESS_PATTERN = /\b(user_permission_denied|caller does not have permission|user doesn't have permission|login-customer-id)\b/i;
 const HTTP_PATTERN = /HTTP\s+(\d{3})|\((\d{3})\)/;
 
@@ -24,7 +25,7 @@ export function describeProviderError(error: unknown, fallbackProvider?: string)
   if (code === '403') {
     return `${label} denied this request (HTTP 403). Check API application approval, advertising permissions, and account access. Reauthorization alone may not resolve it.`;
   }
-  if (AUTH_PATTERN.test(raw)) {
+  if (AUTH_PATTERN.test(raw) || (code === '400' && SIGN_IN_PATTERN.test(raw))) {
     return `${label} rejected the stored grant${code ? ` (HTTP ${code})` : ''}. It is invalid, expired, or revoked. Open Connections and re-authorize ${label}.`;
   }
   if (error instanceof AdportError && error.code === 'PROVIDER_ERROR') {

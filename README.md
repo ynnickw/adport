@@ -15,7 +15,7 @@
 
 | I want to… | Start here |
 | --- | --- |
-| Compare my campaigns | [Weekly briefing](docs/cloud/weekly-review.md) · [Reporting guide](docs/reporting-semantics.md) |
+| Compare my campaigns | [Performance comparison](docs/cloud/weekly-review.md) · [Reporting guide](docs/reporting-semantics.md) |
 | Give an assistant read-only access | [Connect an AI agent](#connect-an-ai-agent) |
 | Review an ad change safely | [Preview and approval](#how-write-approval-works) |
 | Add support for a platform | [Provider development](docs/adding-a-provider.md) |
@@ -68,6 +68,8 @@ Use the appropriate connection ID from [supported providers](#providers). With n
 ## Connect an AI agent
 
 For managed connections, use the [ChatGPT app](https://chatgpt.com/plugins/plugin_asdk_app_6ac8e34c80f88191ab5020c82b00e652), [Claude plugin](https://claude.ai/plugins/id/99f7efba-b360-4b90-828f-f66eea23771b%40anthropic-plugin-directory), [Antigravity plugin](plugins/antigravity/README.md), [Cursor configuration](mcp.json), or [hosted MCP setup](plugins/adport/README.md) for compatible clients. Hosted MCP uses Cloud OAuth; its availability and permissions are separate from local stdio.
+
+For guided audits and recurring reviews, try [Ads Autopilot](https://github.com/ynnickw/ads-autopilot). This optional skill works with Adport or CSV exports. You approve each proposed change by default.
 
 ### Local MCP
 
@@ -213,7 +215,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow and the [repository
 
 New here? Browse [good first issues](https://github.com/ynnickw/adport/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) or [learn how to add a provider](docs/adding-a-provider.md). You can run the default tests without an ad account.
 
-Bug fixes, documentation, provider tests, and practical feedback from advertisers are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), the [roadmap](ROADMAP.md) and [governance](GOVERNANCE.md); commits require a DCO sign-off (`git commit -s`). The [release guide](docs/maintainers/releasing.md) explains versioning, verification, and publishing.
+Bug fixes, documentation, provider tests, and practical feedback from advertisers are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), the [roadmap](ROADMAP.md) and [governance](GOVERNANCE.md); commits require a DCO sign-off (`git commit -s`), and first-time contributors sign the [contributor agreement](CLA.md). The [release guide](docs/maintainers/releasing.md) explains versioning, verification, and publishing.
 
 Use [GitHub Discussions](https://github.com/ynnickw/adport/discussions) for questions and ideas, and [GitHub issues](https://github.com/ynnickw/adport/issues/new/choose) for reproducible bugs and feature proposals. See [SUPPORT.md](SUPPORT.md) for help, [SECURITY.md](SECURITY.md) for private vulnerability reports, and the [Code of Conduct](CODE_OF_CONDUCT.md) for community expectations.
 

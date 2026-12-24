@@ -101,7 +101,7 @@ describe('X line-item lifecycle and wire format', () => {
   it('changes child status through native PUT after proving the account/campaign hierarchy', async () => { const { provider, calls } = fixture(); await provider.applyWrite(op('x_set_line_item_status', { line_item_id: L, status: 'PAUSED' }), guard); expect(writes(calls)[0]!.init.method).toBe('PUT'); expect(Object.fromEntries(writes(calls)[0]!.url.searchParams)).toEqual({ entity_status: 'PAUSED' }); });
   it.each(['budget', 'bidding'])('reads current integer micros for %s and preserves the other monetary settings', async kind => {
     const { provider, calls } = fixture(), operation = kind === 'budget' ? op('x_set_line_item_budget', { line_item_id: L, budget_type: 'DAILY', budget_micros: 11_000_001 }) : op('x_set_line_item_bidding', { line_item_id: L, bid_micros: 1_100_001 });
-    expect((await provider.previewWrite(operation, guard)).budgetDeltas[0]).toMatchObject({ fromMicros: kind === 'budget' ? 10_000_001 : 1_000_001, toMicros: kind === 'budget' ? 11_000_001 : 1_100_001 }); await provider.applyWrite(operation, guard); expect(Object.fromEntries(writes(calls)[0]!.url.searchParams)).toEqual(kind === 'budget' ? { daily_budget_amount_local_micro: '11000001' } : { bid_amount_local_micro: '1100001' });
+    expect((await provider.previewWrite(operation, guard)).budgetDeltas[0]).toMatchObject({ currency: 'EUR', fromMicros: kind === 'budget' ? 10_000_001 : 1_000_001, toMicros: kind === 'budget' ? 11_000_001 : 1_100_001 }); await provider.applyWrite(operation, guard); expect(Object.fromEntries(writes(calls)[0]!.url.searchParams)).toEqual(kind === 'budget' ? { daily_budget_amount_local_micro: '11000001' } : { bid_amount_local_micro: '1100001' });
   });
   it('refuses removal of a monetary bid cap via AUTO and an inverted daily/total cap', async () => {
     const { provider, calls } = fixture(); await expect(provider.previewWrite(op('x_set_line_item_bidding', { line_item_id: L, bid_strategy: 'AUTO' }), guard)).rejects.toThrow('removing a monetary bid cap'); await expect(provider.previewWrite(op('x_set_line_item_budget', { line_item_id: L, budget_type: 'DAILY', budget_micros: 50_000_000 }), guard)).rejects.toThrow('daily budget'); expect(writes(calls)).toEqual([]);
@@ -118,5 +118,24 @@ describe('X line-item lifecycle and wire format', () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'x-management-')); dirs.push(directory); const { provider, calls } = fixture(), audit = new AuditLog(path.join(directory, 'audit')), engine = new PolicyEngine(DEFAULT_POLICY, new PendingStore(path.join(directory, 'pending')), audit), runtime = await createContext({ engine, providerModules: [{ provider, tools: xTools(provider) }] });
     const args = { account_id: A, line_item_id: L, budget_type: 'DAILY', budget_micros: 11_000_001 }, pending = await runtime.registry.call('x_set_line_item_budget', args, runtime.ctx) as { pending_operation_id: string }; expect(writes(calls)).toEqual([]); await expect(runtime.registry.call('x_set_line_item_budget', { ...args, budget_micros: 11_000_002, pending_operation_id: pending.pending_operation_id }, runtime.ctx)).rejects.toThrow('differs'); await runtime.registry.call('x_set_line_item_budget', { ...args, pending_operation_id: pending.pending_operation_id }, runtime.ctx); expect(writes(calls)).toHaveLength(1);
     await expect(runtime.registry.call('x_set_line_item_budget', { ...args, budget_micros: 25_000_000 }, runtime.ctx)).rejects.toThrow('budget-delta cap'); const blocked = new PolicyEngine({ ...DEFAULT_POLICY, protected_accounts: [A] }, new PendingStore(path.join(directory, 'blocked')), audit); await expect(blocked.validate(provider, op('x_set_line_item_status', { line_item_id: L, status: 'PAUSED' }))).rejects.toThrow('protected');
+  });
+});
+
+// PUT accounts/:account_id/campaigns/:id and line_items/:id take the name as a query parameter; v12 reference read 2026-12-23.
+describe('X names', () => {
+  it.each([
+    ['x_rename_campaign', { campaign_id: C, name: 'New + Ü' }, `/12/accounts/${A}/campaigns/${C}`, `~ campaign ${C} name: Campaign → New + Ü`],
+    ['x_update_line_item', { line_item_id: L, name: 'New + Ü' }, `/12/accounts/${A}/line_items/${L}`, `~ line item ${L} name:  → New + Ü`],
+  ])('%s shows the current name and sends only the new one', async (tool, payload, target, change) => {
+    const { provider, calls } = fixture(call => call.init.method === 'PUT' && call.url.pathname.includes('/campaigns/') ? { data: { ...campaign, name: call.url.searchParams.get('name') } } : undefined);
+    expect(await provider.previewWrite(op(tool, payload), guard)).toMatchObject({ changes: [change], budgetDeltas: [] });
+    expect(writes(calls)).toHaveLength(0);
+    expect(await provider.applyWrite(op(tool, payload), guard)).toMatchObject({ applied: true });
+    expect(writes(calls).map(call => [call.init.method, call.url.pathname, Object.fromEntries(call.url.searchParams)])).toEqual([['PUT', target, { name: 'New + Ü' }]]);
+  });
+  it('refuses deleted campaigns and a receipt with another status', async () => {
+    const write = op('x_rename_campaign', { campaign_id: C, name: 'New' });
+    await expect(fixture(call => call.url.pathname.includes('/campaigns/') ? { data: { ...campaign, deleted: true } } : undefined).provider.previewWrite(write, guard)).rejects.toThrow('deleted campaign');
+    await expect(fixture(call => call.init.method === 'PUT' ? { data: { ...campaign, name: 'New', entity_status: 'ACTIVE' } } : undefined).provider.applyWrite(write, guard)).rejects.toThrow('does not match the approved plan');
   });
 });

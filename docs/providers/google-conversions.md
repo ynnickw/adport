@@ -50,14 +50,14 @@ There are two ways to import. New integrations for click conversions must use Da
 
 ### Turn on Data Manager
 
-Data Manager needs a permission that a normal Google Ads connection does not include.
+Data Manager needs a permission that a normal Google Ads connection does not include. [Customer lists](google-audiences.md) use the same one.
 
 <!-- tabs -->
 
 ### Adport Cloud
 
-1. **Open your Google connection.** You need to be an owner or admin.
-2. **Choose Enable conversion imports** and approve the extra permission at Google.
+1. **Open Connections** and choose **Manage** next to Google. You need to be an owner or admin.
+2. **Choose Enable conversions and customer lists** and approve the extra permission at Google.
 3. **Check the selected accounts** and save. This is a separate step after the sign-in.
 
 ### Command line

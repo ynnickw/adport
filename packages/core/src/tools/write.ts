@@ -1,9 +1,11 @@
 import { z } from 'zod';
+import type { ChangeSet } from '../policy/change-set.js';
 import type { AdProvider, WriteKind, WriteOperation } from '../provider.js';
 import { additionalAccountIds, defineTool, type AnyToolDefinition, type ToolContext } from './registry.js';
 import { writeOutput } from './outputs.js';
 import { reviewWrite } from './review.js';
 import { MEDIA_UPLOAD_TOOLS } from './media-distribution.js';
+import type { ToolProvider } from './catalog.js';
 
 const TWO_STEP_NOTE =
   'Apply with IDENTICAL arguments and the ID from preview.';
@@ -31,6 +33,12 @@ export function guardedWriteTool<S extends z.ZodObject<z.ZodRawShape>>(def: {
   catalog?: AnyToolDefinition['catalog'];
   /** Resolve project resources or an explicitly selected provider before entering the policy gate. */
   contextTarget?: (ctx: ToolContext, input: z.infer<S>) => { provider: AdProvider; accountId: string };
+  /** Replaces personal data with hashes before anything is previewed, stored or audited. Must leave its own result unchanged. */
+  protect?: (ctx: ToolContext, input: z.infer<S>) => Record<string, unknown>;
+  /** Resolve the independent native changes covered by one preview and approval. */
+  changeSet?: (ctx: ToolContext, input: z.infer<S>) => Promise<ChangeSet>;
+  /** Rebuild the payload for a connection limited to some platforms, when provider is not a top-level field. */
+  payloadForProviders?: (providers: readonly ToolProvider[]) => z.ZodObject<z.ZodRawShape>;
 }): AnyToolDefinition {
   const approvalFields = {
     ...(def.contextTarget ? {} : { account_id: z.string().min(1) }),
@@ -46,6 +54,7 @@ export function guardedWriteTool<S extends z.ZodObject<z.ZodRawShape>>(def: {
     ...(def.sourceProviders ? { sourceProviders: def.sourceProviders } : {}),
     description: `${def.description}\n\n${TWO_STEP_NOTE}`,
     input: def.payload.safeExtend(approvalFields),
+    ...(def.payloadForProviders ? { inputForProviders: providers => def.payloadForProviders!(providers).safeExtend(approvalFields) } : {}),
     ...(def.hosted ? { hosted: {
       description: `${def.hosted.description}\n\n${TWO_STEP_NOTE}`,
       input: def.hosted.payload.safeExtend(approvalFields),
@@ -61,11 +70,11 @@ export function guardedWriteTool<S extends z.ZodObject<z.ZodRawShape>>(def: {
     ...(def.additionalAccountInputs ? { additionalAccountInputs: def.additionalAccountInputs } : {}),
     annotations: { readOnly: false, destructive: def.destructive ?? !MEDIA_UPLOAD_TOOLS.has(def.name), ...(def.openWorld === undefined ? {} : { openWorld: def.openWorld }) },
     async handler(raw, ctx) {
-      const { account_id, pending_operation_id, ...payload } = raw as Record<string, unknown> & {
+      const target = def.contextTarget?.(ctx, raw as z.infer<S>);
+      const { account_id, pending_operation_id, ...payload } = (def.protect?.(ctx, raw as z.infer<S>) ?? raw) as Record<string, unknown> & {
         account_id: string;
         pending_operation_id?: string;
       };
-      const target = def.contextTarget?.(ctx, raw as z.infer<S>);
       let provider = target?.provider ?? ctx.providers.get(def.provider);
       const trackUpload = ctx.media?.trackUpload?.bind(ctx.media);
       if (trackUpload && MEDIA_UPLOAD_TOOLS.has(def.name) && typeof payload.media_id === 'string' && typeof payload.expected_sha256 === 'string') {
@@ -82,8 +91,9 @@ export function guardedWriteTool<S extends z.ZodObject<z.ZodRawShape>>(def: {
         kind: def.kind,
         payload,
       };
+      const set = await def.changeSet?.(ctx, raw as z.infer<S>);
       if (!pending_operation_id) {
-        const outcome = await ctx.engine.validate(provider, op);
+        const outcome = set ? await ctx.engine.validateSet(op, set) : await ctx.engine.validate(provider, op);
         return {
           status: 'pending_validation',
           applied: false,
@@ -93,10 +103,10 @@ export function guardedWriteTool<S extends z.ZodObject<z.ZodRawShape>>(def: {
           ...(outcome.dashboardApprovalUrl ? { dashboard_approval_url: outcome.dashboardApprovalUrl } : {}),
           next_step: outcome.dashboardApprovalUrl
             ? 'Ask an authorized user to review and apply this change in the Adport dashboard.'
-            : 'Review the preview. To apply, call this tool again with the same arguments plus pending_operation_id.',
+            : 'Show the user this preview and wait. Apply only after they approve it, or if they already told you to make this change without a review: call this tool again with the same arguments plus pending_operation_id. If the preview shows as a card, the user can also apply it there. Do not apply it a second time.',
         };
       }
-      const outcome = await ctx.engine.apply(provider, op, pending_operation_id);
+      const outcome = set ? await ctx.engine.applySet(op, set, pending_operation_id) : await ctx.engine.apply(provider, op, pending_operation_id);
       return { status: 'applied', applied: true, result: outcome.result, preview: { ...outcome.preview, review: reviewWrite(op, outcome.preview) } };
     },
   });

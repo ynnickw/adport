@@ -11,7 +11,20 @@ Create customer lists for X Ads, add or remove people and check where an audienc
 | `x_custom_audience_usage` | Shows the campaigns and line items that use it, and who it is shared with |
 | `x_custom_audience_permissions` | Shows who it is shared with |
 
-## Create an audience and add people
+## Upload customers
+
+Use a normal CSV with emails, phone numbers, advertising IDs or X usernames. Adport hashes the data and creates the audience with one approval. See [Customer lists](../customer-lists.md) for the steps and the columns.
+
+```prompt
+Upload the CSV "customers" from my media library to a new X audience "Customers 2026".
+Show me the preview first.
+```
+
+X needs at least 100 matched people, and 6 to 8 hours to process the list.
+
+## Add people you hashed yourself
+
+These tools also take `partner_user_id` and dates for each entry.
 
 1. **Create the audience** with `x_create_custom_audience`. It starts empty.
 2. **Prepare the list.** Normalize and hash all identifiers with SHA-256 before you send them. Only `partner_user_id` stays unhashed.

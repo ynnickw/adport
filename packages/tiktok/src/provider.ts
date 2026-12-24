@@ -4,7 +4,7 @@ import {
   type MediaResolver,
   resolveDateRange,
   type Account,
-  type AdProvider,
+  type AdProvider, type CustomerListTarget,
   type MetricName,
   type NormalizedQuery,
   type ProviderCapabilities,
@@ -17,15 +17,18 @@ import {
   type WriteResult,
 } from '@adport/core';
 import { TikTokClient } from './client.js';
-import { TikTokCreativeService } from './creatives.js';
+import { budgetLabel, TikTokCreativeService } from './creatives.js';
 import { TikTokAudienceService } from './audiences.js';
 import { TikTokCustomAudiences } from './custom-audiences.js';
+import { tiktokCustomerLists } from './customer-lists.js';
 import { TikTokAudienceSources } from './audience-sources.js';
 import { TikTokAudienceAuthoring } from './audience-authoring.js';
+import { TikTokEventService } from './events.js';
 import { TikTokMeasurementService } from './measurement.js';
 import { TikTokAutomatedRulesService } from './automated-rules.js';
 import { TikTokCatalogService } from './catalogs.js';
 import { TikTokAudienceSharing } from './audience-sharing.js';
+import { isSmartPlus, newRequestId, updateStatus, usesSmartPlus } from './smart-plus.js';
 import { audienceSharingWrites } from './audience-sharing-schemas.js';
 import type { TikTokCatalogAccessStore } from './catalog-access.js';
 
@@ -55,7 +58,11 @@ interface TikTokCampaign {
   budget: number;
   budget_mode: string;
   objective_type: string;
+  campaign_automation_type?: string;
 }
+
+/** Create a whole campaign but accept no status, so it would start running at once. */
+const ALWAYS_ACTIVE = ['campaign/gmv_max/create', 'business/spark_ad/create'];
 
 type WritePlan = Omit<WritePreview, 'serverValidated'> & { execute: () => Promise<string[] | WriteResult> };
 
@@ -64,10 +71,12 @@ export class TikTokAdsProvider implements AdProvider {
   readonly creatives: TikTokCreativeService;
   readonly audiences: TikTokAudienceService;
   readonly customAudiences: TikTokCustomAudiences;
+  readonly customerLists: (accountId: string) => CustomerListTarget;
   readonly audienceSources: TikTokAudienceSources;
   readonly audienceAuthoring: TikTokAudienceAuthoring;
   readonly audienceSharing: TikTokAudienceSharing;
   readonly measurement: TikTokMeasurementService;
+  readonly events: TikTokEventService;
   readonly automatedRules: TikTokAutomatedRulesService;
   readonly catalogs: TikTokCatalogService;
 
@@ -84,10 +93,12 @@ export class TikTokAdsProvider implements AdProvider {
     this.creatives = new TikTokCreativeService(client, media);
     this.audiences = new TikTokAudienceService(client);
     this.customAudiences = new TikTokCustomAudiences(client, media);
+    this.customerLists = tiktokCustomerLists(client, this.customAudiences);
     this.audienceSources = new TikTokAudienceSources(client, account => authorizeAccounts([account]));
     this.audienceAuthoring = new TikTokAudienceAuthoring(client, this.customAudiences, this.audienceSources);
     this.audienceSharing = new TikTokAudienceSharing(client, this.customAudiences, authorizeAccounts);
     this.measurement = new TikTokMeasurementService(client);
+    this.events = new TikTokEventService(client, this.measurement, media);
     this.automatedRules = new TikTokAutomatedRulesService(client);
     this.catalogs = new TikTokCatalogService(client, catalogAccess, media);
   }
@@ -312,6 +323,9 @@ export class TikTokAdsProvider implements AdProvider {
       case 'tiktok_create_pixel':
       case 'tiktok_update_pixel':
         return this.measurement.plan(op);
+      case 'tiktok_send_conversion_events':
+      case 'tiktok_create_event_set':
+        return this.events.plan(op);
       case 'tiktok_create_saved_audience':
       case 'tiktok_delete_saved_audiences':
         return this.audiences.plan(op);
@@ -319,9 +333,13 @@ export class TikTokAdsProvider implements AdProvider {
       case 'tiktok_create_ads':
       case 'tiktok_set_ad_group_status':
       case 'tiktok_set_ad_status':
+      case 'tiktok_rename_campaign':
+      case 'tiktok_rename_ad_group':
+      case 'tiktok_delete_entity':
       case 'tiktok_update_ad':
       case 'tiktok_update_targeting':
       case 'tiktok_set_ad_group_budget':
+      case 'tiktok_set_ad_group_schedule':
       case 'tiktok_set_ad_group_bidding':
       case 'tiktok_upload_image':
       case 'tiktok_upload_video':
@@ -354,7 +372,10 @@ export class TikTokAdsProvider implements AdProvider {
     const coercions: string[] = [];
     if (guard.forcePausedCreation) {
       coerceTikTokCreatedStatuses(body, coercions);
-      if (['campaign/create', 'adgroup/create'].includes(path) && body.operation_status !== 'DISABLE') {
+      if (ALWAYS_ACTIVE.includes(path)) {
+        throw new AdportError('POLICY_VIOLATION', `tiktok: /${path} cannot create anything paused, which your policy (paused_creation) requires`);
+      }
+      if (['campaign/create', 'adgroup/create', 'smart_plus/campaign/create', 'smart_plus/adgroup/create', 'smart_plus/ad/create'].includes(path) && body.operation_status !== 'DISABLE') {
         body.operation_status = 'DISABLE';
         coercions.push('operation_status set to DISABLE by policy (paused_creation)');
       }
@@ -378,6 +399,9 @@ export class TikTokAdsProvider implements AdProvider {
     payload: { path: string; body: Record<string, unknown> },
   ): Promise<WritePlan> {
     const path = validateTikTokMutationPath(payload.path, 'update');
+    if (payload.body.operation_status === 'DELETE') {
+      throw new AdportError('INVALID_INPUT', 'tiktok: deleting is not an update; use tiktok_delete_entity');
+    }
     if (containsTikTokBudget(payload.body)) {
       throw new AdportError('INVALID_INPUT', 'tiktok: budget updates require a typed budget tool for policy checks');
     }
@@ -408,7 +432,7 @@ export class TikTokAdsProvider implements AdProvider {
 
   private async planCreateCampaign(
     accountId: string,
-    payload: { campaign_name: string; objective_type: string; budget_mode: string; budget?: number; operation_status?: string },
+    payload: { campaign_name: string; objective_type: string; app_promotion_type?: string; catalog_enabled?: boolean; budget_mode: string; budget?: number; budget_optimize_on?: boolean; operation_status?: string },
     guard: WriteGuard,
   ): Promise<WritePlan> {
     const coercions: string[] = [];
@@ -424,24 +448,35 @@ export class TikTokAdsProvider implements AdProvider {
     const budgetDeltas: WritePreview['budgetDeltas'] = [];
     if (payload.budget) {
       budgetDeltas.push({
-        target: `new campaign "${payload.campaign_name}" ${payload.budget_mode === 'BUDGET_MODE_DAY' ? 'daily' : 'total'} budget`,
+        target: `new campaign "${payload.campaign_name}" ${budgetLabel(payload.budget_mode)}`,
         toMicros: payload.budget * UNITS_TO_MICROS,
       });
     }
+    const smart = usesSmartPlus(payload.objective_type);
+    const fields = {
+      ...(payload.app_promotion_type ? { app_promotion_type: payload.app_promotion_type } : {}),
+      ...(payload.objective_type === 'WEB_CONVERSIONS' ? { sales_destination: 'WEBSITE' } : {}),
+      ...(payload.catalog_enabled ? { catalog_enabled: true, catalog_type: 'ECOMMERCE' } : {}),
+      // Smart+ shares the campaign budget across ad groups unless this is false.
+      ...(smart ? { budget_optimize_on: payload.budget_optimize_on ?? false } : {}),
+    };
     return {
-      summary: `Create TikTok campaign "${payload.campaign_name}" (${payload.objective_type}, ${operationStatus === 'DISABLE' ? 'paused' : 'active'})`,
+      summary: `Create TikTok ${smart ? 'Upgraded Smart+ ' : ''}campaign "${payload.campaign_name}" (${payload.objective_type}, ${operationStatus === 'DISABLE' ? 'paused' : 'active'})`,
       changes: [
         `+ campaign "${payload.campaign_name}" objective=${payload.objective_type} ${payload.budget_mode}` +
           (payload.budget ? ` budget=${payload.budget}` : '') +
+          Object.entries(fields).map(([key, value]) => ` ${key}=${value}`).join('') +
           ` operation_status=${operationStatus}`,
       ],
       coercions,
       budgetDeltas,
       execute: async () => {
-        const data = await this.client.post<{ campaign_id?: string }>('campaign/create', {
+        const data = await this.client.post<{ campaign_id?: string }>(smart ? 'smart_plus/campaign/create' : 'campaign/create', {
           advertiser_id: accountId,
+          ...(smart ? { request_id: newRequestId() } : {}),
           campaign_name: payload.campaign_name,
           objective_type: payload.objective_type,
+          ...fields,
           budget_mode: payload.budget_mode,
           ...(payload.budget ? { budget: payload.budget } : {}),
           operation_status: operationStatus,
@@ -466,14 +501,7 @@ export class TikTokAdsProvider implements AdProvider {
       changes,
       coercions: [],
       budgetDeltas: [],
-      execute: async () => {
-        await this.client.post('campaign/status/update', {
-          advertiser_id: accountId,
-          campaign_ids: payload.campaign_ids,
-          operation_status: payload.operation_status,
-        });
-        return payload.campaign_ids;
-      },
+      execute: () => updateStatus(this.client, accountId, 'campaign', payload.campaign_ids.map(id => ({ ...campaigns.find(campaign => campaign.campaign_id === id)! })), payload.operation_status),
     };
   }
 
@@ -498,13 +526,13 @@ export class TikTokAdsProvider implements AdProvider {
       coercions: [],
       budgetDeltas: [
         {
-          target: `campaign "${campaign.campaign_name}" ${campaign.budget_mode === 'BUDGET_MODE_DAY' ? 'daily' : 'total'} budget`,
+          target: `campaign "${campaign.campaign_name}" ${budgetLabel(campaign.budget_mode)}`,
           fromMicros: campaign.budget * UNITS_TO_MICROS,
           toMicros: payload.budget * UNITS_TO_MICROS,
         },
       ],
       execute: async () => {
-        await this.client.post('campaign/update', {
+        await this.client.post(isSmartPlus({ ...campaign }) ? 'smart_plus/campaign/update' : 'campaign/update', {
           advertiser_id: accountId,
           campaign_id: payload.campaign_id,
           budget: payload.budget,

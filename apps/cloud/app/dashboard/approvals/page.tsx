@@ -1,3 +1,4 @@
+import { ReviewActivity } from '../review-activity';
 import { dashboardPage } from '../load';
 import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
 import { getOrganizationPolicy, listPendingOperations } from '@/lib/repository';
@@ -11,13 +12,13 @@ export const metadata = { title: 'Approvals' };
 
 export default dashboardPage('/dashboard/approvals', metadata.title, ApprovalsPage);
 
-async function ApprovalsPage({ searchParams }: { searchParams: Promise<{ projectId?: string }> }) {
+async function ApprovalsPage({ searchParams }: { searchParams: Promise<{ projectId?: string; review?: string }> }) {
   const [tenant, query] = await Promise.all([requireDashboardTenant(), searchParams]);
   const projectId = tenant.organizationId;
   if (query.projectId && query.projectId !== projectId) {
     const target = tenant.projects.find(project => project.id === query.projectId);
     return <main className="page">
-      <DashboardPageHeader title="Approvals" showDescription description={target
+      <DashboardPageHeader title="Approvals" description={target
         ? `Switch to ${target.name} to review this change.` : 'You do not have access to the project for this preview.'} />
       {target ? <form action={selectProjectAction}>
         <input type="hidden" name="projectId" value={target.id} />
@@ -27,10 +28,11 @@ async function ApprovalsPage({ searchParams }: { searchParams: Promise<{ project
     </main>;
   }
   const policy = await getOrganizationPolicy(projectId);
-  const dashboardRequired = policy.require_dashboard_approval === true;
-  const [pending, principal] = await Promise.all([
-    listPendingOperations(projectId, 50, { policy }),
-    dashboardRequired ? applyPlanToPrincipal({ ...tenant, scopes: ['tools:write'] }) : undefined,
-  ]);
-  return <ApprovalQueue pending={pending} projectId={projectId} dashboardRequired={dashboardRequired} canApprove={principal?.scopes.includes('tools:write') === true} />;
+  const pending = await listPendingOperations(projectId, 50, { policy });
+  const principal = pending.some(operation => operation.dashboardApproval) ? await applyPlanToPrincipal({ ...tenant, scopes: ['tools:write'] }) : undefined;
+  const queue = pending.map(({ id, provider, preview, expiresAt }) => ({ id, provider, summary: preview?.summary ?? 'Review change', expiresAt }))
+    .sort((a,b) => a.expiresAt.getTime() - b.expiresAt.getTime());
+  const selected = typeof query.review === 'string' ? query.review : queue[0]?.id;
+  return <><ReviewActivity projectId={projectId} pending={queue} selected={selected} />
+    <ApprovalQueue selected={selected} pending={pending} projectId={projectId} policy={policy} role={tenant.role} canApprove={principal?.scopes.includes('tools:write') === true} /></>;
 }
