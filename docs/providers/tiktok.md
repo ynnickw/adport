@@ -72,7 +72,7 @@ TikTok approves some features for ads separately. Without them, a request fails 
 | --- | --- | --- |
 | Automatic cover for a video ad | Generate thumbnails for videos | Pass your own cover in `image_ids` |
 | `tiktok_music` | Read music library | No carousel ads without a known `music_id` |
-| Upgraded Smart+ lead ads, ads from a TikTok profile and ads without `call_to_action` | CTA recommendation | Use a custom identity and name a `call_to_action`. Lead ads have to wait |
+| Upgraded Smart+ lead ads, ads from a TikTok profile and ads without `call_to_action` | CTA recommendation | Name a `call_to_action`. Lead ads and ads from a profile have to wait |
 
 After TikTok approves the permission, connect again as described in [Pixel permission recovery](#pixel-permission-recovery).
 

@@ -73,13 +73,13 @@ describe('TikTok audience event-source proofs', () => {
   const profiles = { account_id: CUSTOM_ACCOUNT, identity_type: 'TT_USER' as const, page_size: 20 };
   it('lists a normal TikTok profile, whose Business Center is null', async () => {
     const f = identityReply({ identity_list: [nativeProfile], page_info: { page: 1, page_size: 20, total_number: 1, total_page: 1 } }), result = await f.provider.audienceSources.identities(profiles);
-    expect(result).toMatchObject({ complete: true, truncated: false, records: [{ id: 'TT_USER:profile-uuid:', name: 'QA profile', identity_id: 'profile-uuid', identity_type: 'TT_USER', availability: 'AVAILABLE' }] });expect(result.identity_list[0]).not.toHaveProperty('identity_authorized_bc_id');
+    expect(result).toMatchObject({ complete: true, truncated: false, records: [{ id: 'TT_USER:profile-uuid:', name: 'QA profile', identity_id: 'profile-uuid', identity_type: 'TT_USER', availability: 'AVAILABLE', new_videos: true, existing_posts: true }] });expect(result.identity_list[0]).not.toHaveProperty('identity_authorized_bc_id');
   });
   it('lists a custom identity, which has no availability or username', async () => {
     const f = identityReply({ identity_list: [{ ...nativeProfile, identity_type: 'CUSTOMIZED_USER', username: null, available_status: null }], page_info: { page: 1, page_size: 20, total_number: 1, total_page: 1 } });
     expect((await f.provider.audienceSources.identities({ ...profiles, identity_type: 'CUSTOMIZED_USER' })).records).toMatchObject([{ identity_type: 'CUSTOMIZED_USER', name: 'QA profile' }]);
   });
-  it.each([['no identities', { identity_list: null, page_info: { page: 1, page_size: 20, total_number: 0, total_page: 0 } }, 0, true], ['no page details', { identity_list: [nativeProfile], page_info: null }, 1, null], ['another page size', { identity_list: [nativeProfile], page_info: { page: 1, page_size: 10, total_number: 1, total_page: 1 } }, 1, null]] as const)('keeps the profiles when TikTok sends %s', async (_name, data, count, complete) => {
+  it.each([['no identities', { identity_list: null, page_info: { page: 1, page_size: 20, total_number: 0, total_page: 0 } }, 0, true], ['no identities and no page details', { identity_list: [] }, 0, true], ['no identities but a total', { identity_list: [], page_info: { page: 1, page_size: 20, total_number: 3, total_page: 1 } }, 0, null], ['no page details', { identity_list: [nativeProfile], page_info: null }, 1, null], ['another page size', { identity_list: [nativeProfile], page_info: { page: 1, page_size: 10, total_number: 1, total_page: 1 } }, 1, null]] as const)('keeps the profiles when TikTok sends %s', async (_name, data, count, complete) => {
     const result = await identityReply(data).provider.audienceSources.identities(profiles);expect(result.records).toHaveLength(count);expect(result.complete).toBe(complete);
   });
   it('names the field it cannot read, never its value', async () => {

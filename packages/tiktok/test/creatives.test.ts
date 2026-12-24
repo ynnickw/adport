@@ -54,6 +54,28 @@ describe('TikTok child authoring and edits', () => {
     await provider.applyWrite(op('tiktok_create_ads', { ad_group_id: '2', creatives: [{ ad_name: 'Authorized post', ad_format: 'SINGLE_VIDEO', identity_type: 'AUTH_CODE', identity_id: 'authorized-identity', tiktok_item_id: '12345' }] }, 'create'), guard);
     expect(calls.at(-1)!.body.creatives).toEqual([{ ad_name: 'Authorized post', ad_format: 'SINGLE_VIDEO', identity_type: 'AUTH_CODE', identity_id: 'authorized-identity', tiktok_item_id: '12345', operation_status: 'DISABLE' }]);
   });
+  // identity/info: available_status and can_push_video, and the end of custom identities on TikTok, v1.3 reference read 2026-12-24.
+  it('names a profile that TikTok will probably refuse in the preview, and asks TikTok once per profile', async () => {
+    const base = { ad_name: 'QA', ad_format: 'SINGLE_VIDEO', ad_text: 'Copy', video_id: 'video1', image_ids: ['cover1'], identity_type: 'TT_USER', identity_id: 'identity1' };
+    const preview = async (profile: unknown, creative: Record<string, unknown> = {}, placement: Record<string, unknown> = {}) => {
+      const { provider, calls, op } = fixture({ 'campaign/get': { list: [campaign] }, 'adgroup/get': { list: [{ ...group, ...placement }] }, 'identity/info': { identity_info: profile } });
+      const result = await provider.previewWrite(op('tiktok_create_ads', { ad_group_id: '2', creatives: [{ ...base, ...creative }, { ...base, ...creative, ad_name: 'Second' }] }, 'create'), guard);
+      return { warnings: result.changes.filter(change => change.startsWith('!')), reads: calls.filter(call => call.url.pathname.endsWith('/identity/info/')) };
+    };
+    const ready = { display_name: 'QA profile', available_status: 'AVAILABLE', can_push_video: true, can_pull_video: true };
+    const ok = await preview(ready);
+    expect(ok.warnings).toEqual([]); expect(ok.reads).toHaveLength(1);
+    expect(Object.fromEntries(ok.reads[0]!.url.searchParams)).toEqual({ advertiser_id: '1', identity_type: 'TT_USER', identity_id: 'identity1' });
+    expect((await preview({ ...ready, available_status: 'IS_PRIVATE_ACCOUNT' })).warnings).toEqual([expect.stringMatching(/"QA profile" is private.*public/)]);
+    expect((await preview({ ...ready, available_status: 'NEW_STATUS' })).warnings).toEqual([expect.stringContaining('NEW_STATUS')]);
+    expect((await preview({ ...ready, can_push_video: false })).warnings).toEqual([expect.stringContaining('only ads from its existing posts')]);
+    expect((await preview({ ...ready, can_push_video: false }, { video_id: undefined, image_ids: undefined, ad_text: undefined, tiktok_item_id: '9' })).warnings).toEqual([]);
+    expect((await preview(null)).warnings).toEqual([expect.stringContaining('could not check')]);
+    const custom = { identity_type: 'CUSTOMIZED_USER' }, tiktok = { placement_type: 'PLACEMENT_TYPE_NORMAL', placements: ['PLACEMENT_TIKTOK'] };
+    expect(await preview(ready, custom, tiktok)).toEqual({ warnings: [expect.stringContaining('no longer accepts a custom name')], reads: [] });
+    expect((await preview(ready, custom, { ...tiktok, placements: ['PLACEMENT_PANGLE'] })).warnings).toEqual([]);
+    expect((await preview(ready, custom, { ...tiktok, catalog_id: '7' })).warnings).toEqual([]);
+  });
   // ad/create: image_ids is the required cover of an uploaded video and music_id is required for carousels, v1.3 reference read 2026-12-23.
   it('uses the first cover TikTok suggests when a video has none, and requires music for carousels', async () => {
     const records = { 'campaign/get': { list: [campaign] }, 'adgroup/get': { list: [group] }, 'file/video/suggestcover': { list: [{ id: 'cover/1', url: 'https://p.example/1' }] }, 'ad/create': { ad_ids: ['4'] } };
