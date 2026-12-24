@@ -97,11 +97,14 @@ export async function recommendedCallsToAction(client: TikTokClient, account: st
   return data.recommend_assets;
 }
 
+/** TikTok's texts differ slightly from its documented names: "Learn more " ends in a space, PREORDER_NOW is "Pre-order now" and DOWNLOAD_NOW is "Download". */
+const callToActionKey = (text: string) => text.toLowerCase().replace(/[\s_-]/g, '').replace(/^downloadnow$/, 'download');
+
 /** The recommended texts for one ad, or only the requested one. */
 export function chooseCallsToAction(offered: CallToAction[], requested?: string): CallToAction[] {
   if (!requested) return offered;
-  const text = requested.replaceAll('_', ' ').toLowerCase(), chosen = offered.filter(item => item.asset_content.toLowerCase() === text);
-  if (!chosen.length) throw invalid(`TikTok does not offer the call to action ${requested} for this ad; choose one of ${offered.map(item => `"${item.asset_content}"`).join(', ')}, or leave it out so that TikTok chooses per viewer`);
+  const chosen = offered.filter(item => callToActionKey(item.asset_content) === callToActionKey(requested));
+  if (!chosen.length) throw invalid(`TikTok does not offer the call to action ${requested} for this ad; choose one of ${offered.map(item => `"${item.asset_content.trim()}"`).join(', ')}, or leave it out so that TikTok chooses per viewer`);
   return chosen;
 }
 

@@ -69,6 +69,7 @@ If Adport cannot read the current budget or bid, it rejects the preview.
 - **Start time:** it is fixed once it has passed.
 - **No end date:** send `end_time: null`. An ad group with a total budget always needs an end date.
 - **Deleting is permanent.** TikTok cannot restore it, and reports leave out deleted items unless you filter for them.
+- **Landing pages:** in a manual campaign, TikTok cannot change only the landing page of an ad. Create a new ad and pause the old one. In Upgraded Smart+ you can change it, but TikTok names changed landing pages as a common reason for suspending ad accounts.
 - **Upgraded Smart+ ads** can hold several videos or images. `tiktok_ads` shows each ad once, with the ID that the other tools need. Reports list the IDs of the single creatives instead.
 - **Some items refused:** in Upgraded Smart+, TikTok can change some items and refuse others. The result lists the refused ones with TikTok's reason.
 
@@ -98,6 +99,9 @@ TikTok calls the profile behind an ad its identity, and ads from a profile Spark
 - **An existing post** is used with `tiktok_item_id`. It can keep its own text, so its card has no text form.
 
 The preview warns you if the profile is private, no longer linked or cannot be used for new videos.
+
+> [!NOTE]
+> TikTok can ask a new ad account to verify its owner as soon as it has its first ads, even if they are paused. No ads run until that is done.
 
 ## Saved targeting templates
 
@@ -152,7 +156,15 @@ Requests are tested against the [official SDK](https://github.com/tiktok/tiktok-
 
 On 2026-12-23, these steps were checked live in Adport Cloud with a paused campaign and ad group: create, rename (also with emoji), change the end time and delete. Uploading a video and an image was checked live on the same day.
 
-On 2026-12-24, listing profiles, searching music and the automatic video cover were checked live too, up to the preview of a video ad. Creating, editing and deleting ads has not yet been verified live, because the only profile of the test advertiser is private.
+On 2026-12-24, listing profiles, searching music and the automatic video cover were checked live too.
+
+On 2026-12-25, paused ads from a public TikTok profile were checked live, in a manual and an Upgraded Smart+ campaign:
+
+- **Create:** a video ad with the automatic cover, and a carousel with music.
+- **Edit:** name, text and the images of a carousel. In Upgraded Smart+ also the landing page.
+- **Delete:** the carousels.
+
+Ads from an existing post have not been verified live.
 
 Upgraded Smart+ requests follow TikTok's API reference as of 2026-12-23. On the same day, these steps were checked live in Adport Cloud with paused items:
 

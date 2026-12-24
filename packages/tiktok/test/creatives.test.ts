@@ -95,6 +95,12 @@ describe('TikTok child authoring and edits', () => {
     expect(calls.at(-1)!.body.operation_status).toBeUndefined();
     await expect(provider.previewWrite(op('tiktok_update_ad', { ad_group_id: '9', ad_id: '4', ad_text: 'Wrong parent' }), guard)).rejects.toThrow('selected ad group');
   });
+  // Live on 2026-12-25: 40002 "only these fields are currently supported in Patch Update mode", without landing_page_url.
+  it('refuses a landing page change of a manual ad before anything is sent', async () => {
+    const { provider, calls, op } = fixture({ 'ad/get': { list: [ad] }, 'adgroup/get': { list: [group] } });
+    await expect(provider.previewWrite(op('tiktok_update_ad', { ad_group_id: '2', ad_id: '4', ad_text: 'Edited copy', landing_page_url: 'https://example.com/new' }), guard)).rejects.toThrow('Create a new ad');
+    expect(calls.every(call => call.init.method === 'GET')).toBe(true);
+  });
   it('uses separate child-status endpoints and rejects every missing or foreign-account target', async () => {
     const { provider, calls, op } = fixture({ 'ad/get': { list: [ad] }, 'adgroup/get': { list: [group] } });
     await provider.applyWrite(op('tiktok_set_ad_group_status', { ad_group_ids: ['2'], operation_status: 'DISABLE' }), guard);
