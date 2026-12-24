@@ -13,6 +13,7 @@ vi.mock('@/app/dashboard/live-data', () => ({ LiveData: () => null }));
 vi.mock('@/lib/assistants/assistant-connection', () => ({
   getAssistantConnectionStatus: async () => ({ authorized: true, verified: true, clientName: 'Claude', providers: ['google'], lastReadAt: new Date(Date.now() - 300000).toISOString() }),
 }));
+vi.mock('@/components/assistants/ask-assistant', () => ({ AskAssistant: (props: { clientName: string; lastRead: string }) => <p>{props.clientName} read {props.lastRead}</p> }));
 vi.mock('@/lib/repository', () => ({
   listConnections: async () => [{ provider: 'google', status: 'connected' }],
 }));
@@ -28,9 +29,8 @@ it('shows the last confirmed connection read and a recommendation from open find
   const html = (await new Response(stream).text()).replaceAll('<!-- -->', '');
   expect(html).toContain('8 changes waiting for approval');
   expect(html).toContain('Review findings (2)');
-  expect(html).toContain('Last read on this connection 5 minutes ago');
+  expect(html).toContain('Claude read 5 minutes ago');
   expect(html).toContain('Spend without conversions');
   expect(html).toContain('Review search terms');
   expect(html).toContain('href="/dashboard/findings"');
-  expect(html).toContain('What changed this week?');
 });

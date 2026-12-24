@@ -1,8 +1,8 @@
 import { dashboardPage } from './load';
 import { usesAdAccountSlot, providerConnectionsPath } from '@/lib/connections/providers';
 import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
-import { AssistantPrompt } from '@/components/assistants/assistant-prompt';
-import { Empty, formatRelative, formatDate, DashboardPageHeader, Provider, StatusPill } from '@/components/ui/ui';
+import { AskAssistant } from '@/components/assistants/ask-assistant';
+import { Empty, formatRelative, DashboardPageHeader, Provider, StatusPill } from '@/components/ui/ui';
 import { type DashboardTenant, requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
 import { Suspense } from 'react';
 import { listConnections } from '@/lib/repository';
@@ -93,14 +93,9 @@ async function AssistantSummary({ tenant, providers, canManage }: { tenant: Dash
     .catch(() => undefined);
   return <>
     {canManage && tenant.onboardingStep !== 'complete' && assistantStatus && !assistantStatus.authorized ? <SetupChecklist key={`${tenant.userId}:${tenant.organizationId}`} userId={tenant.userId} projectId={tenant.organizationId} projectName={tenant.organizationName} connected accountsEnabled assistantAuthorized={assistantStatus.authorized} assistantVerified={assistantStatus.verified} /> : null}
-    {assistantStatus?.authorized ? <section className="card assistant-overview">
-      <div className="card-head"><h2>{assistantStatus.clientName || 'Assistant'}</h2>
-        <Link href="/dashboard/agents">{assistantStatus.lastReadAt
-          ? <time title={formatDate(assistantStatus.lastReadAt)} dateTime={assistantStatus.lastReadAt}>Last read on this connection {formatRelative(assistantStatus.lastReadAt)}</time>
-          : assistantStatus.verified ? 'Read verified' : 'Connected · Awaiting first read'}</Link>
-      </div>
-      <div className="card-body"><AssistantPrompt projectName={tenant.organizationName} providers={assistantStatus.providers} verified={assistantStatus.verified} /></div>
-    </section> : (!canManage || tenant.onboardingStep === 'complete' || !assistantStatus) ? <section className="setup-next-step">
+    {assistantStatus?.authorized ? <AskAssistant userId={tenant.userId} projectName={tenant.organizationName} clientName={assistantStatus.clientName}
+      providers={assistantStatus.providers} verified={assistantStatus.verified} lastRead={assistantStatus.lastReadAt && formatRelative(assistantStatus.lastReadAt)} />
+    : (!canManage || tenant.onboardingStep === 'complete' || !assistantStatus) ? <section className="setup-next-step">
       <strong>{assistantStatus ? 'Ask your assistant about campaign performance' : 'Assistant status unavailable'}</strong>
       <Link className="button secondary small" href="/dashboard/agents">{assistantStatus ? 'Connect assistant' : 'Check connection'}</Link>
     </section> : null}

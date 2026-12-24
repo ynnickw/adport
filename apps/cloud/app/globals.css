@@ -1997,9 +1997,28 @@ input.control-checkbox:disabled { cursor: not-allowed; opacity: .45; }
 .first-answer summary { cursor: pointer; width: fit-content; }
 .first-answer textarea { width: 100%; margin-top: .5rem; }
 .project-attention { color: var(--signal-ink); }
-.assistant-overview { margin-bottom: 1.25rem; }
-.assistant-overview .card-head { flex-wrap: wrap; gap: .5rem; }
-.assistant-overview .card-head a { color: var(--muted); font-size: .8125rem; }
+.ask-assistant { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .5rem .85rem; margin-bottom: 1.35rem; }
+.ask-assistant-name { display: inline-flex; align-items: center; gap: .4rem; min-width: 0; color: var(--muted); font-size: .8125rem; font-weight: 600; }
+.ask-assistant-name:hover { color: var(--ink); }
+.ask-assistant-name .agent-logo { width: 1.1rem; height: 1.1rem; border: 0; background: none; color: inherit; }
+/* The block padding keeps focus rings inside the scroll area. */
+.ask-assistant-questions { display: flex; gap: .35rem; min-width: 0; padding: .25rem; margin: -.25rem; overflow-x: auto; scrollbar-width: none; }
+.app-shell .ask-assistant-questions .button { flex: none; min-height: 2rem; padding: .25rem .6rem; border-color: var(--line); background: transparent; box-shadow: none; color: var(--ink-soft); font-weight: 550; }
+.app-shell .ask-assistant-questions .button:hover { background: var(--paper); color: var(--ink); }
+.ask-assistant-questions .button > span:first-child { display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap; }
+.ask-assistant-questions svg { width: .85rem; height: .85rem; color: var(--faint); }
+.ask-assistant > .icon-button { margin-right: -.35rem; }
+.ask-assistant > .setup-prompt-fallback { grid-column: 1 / -1; width: 100%; }
+@container dashboard-page (max-width: 760px) {
+  .ask-assistant { grid-template-columns: minmax(0, 1fr) auto; }
+  .ask-assistant-questions { grid-area: 2 / 1 / auto / -1; gap: .25rem; }
+  .app-shell .ask-assistant-questions .button { padding-inline: .5rem; }
+}
+/* Stacked on small screens: let the questions scroll to the screen edge. */
+@media (max-width: 800px) {
+  .ask-assistant-questions { margin-inline: -1.25rem; padding-inline: 1.25rem; }
+}
+@media (pointer: coarse) { .app-shell .ask-assistant-questions .button { min-height: 2.75rem; } }
 .history-steps { margin: .5rem 0; padding-left: 1.2rem; font-size: .8125rem; }
 .history-steps li { margin-bottom: .45rem; }
 .history-steps time { display: block; color: var(--muted); }
@@ -2403,6 +2422,7 @@ input.control-checkbox:disabled { cursor: not-allowed; opacity: .45; }
 .review-pager a { font-weight: 650; color: var(--ink); padding: .7rem .3rem; }
 .review-pager a:hover { text-decoration: underline; }
 .metric-change { margin-left: auto; color: var(--ink-soft); font-size: .8125rem; font-weight: 620; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.movers { margin-bottom: 1rem; }
 .mover { display: grid; grid-template-columns: 1.125rem minmax(0,1fr) auto; gap: .75rem; padding: .9rem 1.25rem; font-size: .875rem; overflow-wrap: anywhere; }
 .mover .provider-logo, #review-dock .provider-logo { background: transparent; border: none; height: 1.1rem; width: 1.1rem; }
 .mover svg { width: 1.125rem; height: 1.125rem; }

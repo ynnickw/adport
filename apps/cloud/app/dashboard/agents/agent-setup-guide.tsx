@@ -31,9 +31,12 @@ export function AgentLogo({ provider }: { provider: AgentSetup['provider'] }) {
   return <SiModelcontextprotocol aria-hidden="true" />;
 }
 
+export function assistantSetup(name: string, clientUri?: string | null) {
+  return AGENT_SETUPS.find(item => item.id !== 'mcp' && matchesAssistant(item.id, { clientName: name, clientUri: clientUri ?? null, kind: 'oauth' }));
+}
+
 export function AgentIdentityLogo({ name, clientUri }: { name: string; clientUri?: string | null }) {
-  const setup = AGENT_SETUPS.find(item => item.id !== 'mcp' && matchesAssistant(item.id, { clientName: name, clientUri: clientUri ?? null, kind: 'oauth' }));
-  const provider = setup?.provider ?? 'mcp';
+  const provider = assistantSetup(name, clientUri)?.provider ?? 'mcp';
   return <span className={`agent-logo ${provider}`} aria-hidden="true"><AgentLogo provider={provider} /></span>;
 }
 
