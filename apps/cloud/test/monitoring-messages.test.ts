@@ -28,7 +28,7 @@ it('keeps the trigger and recovery distinct and escapes names in every alert blo
 
 it('labels incomplete reports and preserves missing metrics in the table and text', () => {
   const message = reportMessage({
-    name: 'Weekly', timeZone: 'UTC', projectName: 'Example', frequency: 'weekly', links, ongoing: ['<b>Spend</b>'],
+    name: 'Weekly', timeZone: 'UTC', projectName: 'Example', frequency: 'weekly', links, ongoing: [{ provider: 'tiktok', name: '<b>Spend</b>' }],
     periods: { before: { start: '2026-12-07', end: '2026-12-13' }, after: range },
     accounts: [{ provider: 'meta', accountId: '1', name: 'Shop <US>' }, { provider: 'google', accountId: '2', name: 'DE', error: 'Reconnect' }],
     groups: [{ provider: 'meta', account: '1', currency: 'USD', flags: [],
@@ -37,6 +37,8 @@ it('labels incomplete reports and preserves missing metrics in the table and tex
   expect(message.html).toContain('<caption');
   expect(message.html).toContain('<!--logo:provider-meta-->');
   expect(message.html).toContain('<!--logo:project-->');
+  expect(message.html).toContain('<!--logo:provider-google-->Google Ads, DE');
+  expect(message.html).toContain('<!--logo:provider-tiktok-->TikTok Ads · &lt;b&gt;Spend&lt;/b&gt;');
   expect(message.html).toContain('Shop &lt;US&gt;');
   expect(message.html).toContain('&lt;b&gt;Spend&lt;/b&gt;');
   for (const content of [message.html, message.text]) {

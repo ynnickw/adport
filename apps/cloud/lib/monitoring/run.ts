@@ -268,7 +268,7 @@ async function produceReport(schedule: ClaimedSchedule, token: string, runDeadli
   await db().begin(async sql => {
     const [current] = await sql`select 1 from private.report_schedules where id = ${schedule.id} and claim_token = ${token} and enabled for update`;
     if (!current) return;
-    const ongoing = await sql<Array<{ name: string }>>`select rule.name from private.alert_rules rule
+    const ongoing = await sql<Array<{ name: string; provider: string }>>`select rule.name, rule.provider from private.alert_rules rule
       join private.alert_incidents incident on incident.alert_rule_id = rule.id and incident.resolved_at is null
       where rule.organization_id = ${projectId} and rule.enabled
         and (${schedule.provider}::text is null or rule.provider = ${schedule.provider} and rule.account_id = ${schedule.accountId}) order by incident.opened_at`;
@@ -276,7 +276,7 @@ async function produceReport(schedule: ClaimedSchedule, token: string, runDeadli
       organizationId: projectId, userId, reportScheduleId: schedule.id, kind: 'report', dedupeKey: `report:${schedule.id}:${schedule.nextRunAt.toISOString()}:${userId}`,
       accounts: accounts.map(({ provider, accountId }) => ({ provider, accountId })),
       message: reportMessage({ totals: schedule.frequency === 'weekly' ? compareCurrencies(before, after) : undefined, name: schedule.name, projectName: project.name, frequency: schedule.frequency, timeZone: schedule.timeZone, periods, groups, accounts: outcomes,
-        ongoing: ongoing.map(rule => rule.name), links: { manage: manageUrl(projectId, 'report', schedule.id), unsubscribe: unsubscribeUrl('report', schedule.id, userId) } }),
+        ongoing, links: { manage: manageUrl(projectId, 'report', schedule.id), unsubscribe: unsubscribeUrl('report', schedule.id, userId) } }),
     });
     await sql`update private.report_schedules set status = ${failures.length ? 'partial' : 'sent'},
       status_detail = ${failures.length ? `${failures.length} of ${outcomes.length} accounts could not be read.` : null}, last_run_at = now(),
