@@ -1,11 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Button } from './controls';
 import { useToast } from './toast';
 
-export function CopyButton({ value, label, caption = label, className = '', inline = false, primary = false, onCopyFailure }: {
-  value: string; label: string; caption?: string; className?: string; inline?: boolean; primary?: boolean; onCopyFailure?: () => void;
+export function CopyButton({ value, label, caption = label, copiedMessage = 'Copied to clipboard.', className = '', inline = false, primary = false, onCopyFailure }: {
+  value: string; label: string; caption?: ReactNode; copiedMessage?: string; className?: string; inline?: boolean; primary?: boolean; onCopyFailure?: () => void;
 }) {
   const [result, setResult] = useState<'failed' | 'copied'>();
   const failed = result === 'failed';
@@ -14,7 +14,7 @@ export function CopyButton({ value, label, caption = label, className = '', inli
     try {
       await navigator.clipboard.writeText(value);
       setResult('copied');
-      if (!inline) toast('Copied to clipboard.');
+      if (!inline) toast(copiedMessage);
     } catch {
       setResult('failed');
       if (!inline) toast('Could not copy. Select the text and copy it manually.', 'info');

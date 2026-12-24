@@ -5,19 +5,24 @@ import { Provider } from '../ui/ui';
 import { CopyButton } from '../ui/copy-button';
 import { providerLabel } from '../connections/logos';
 
+/** Read-only questions that work as a first message in any connected assistant. */
+export function assistantQuestions(projectName: string, providers: string[] = []) {
+  const platforms = providers.map(providerLabel).join(', ');
+  return [
+    { id: 'performance', label: 'Performance', title: 'What changed this week?', ask: 'Compare the last 7 complete days with the previous 7. Show spend, clicks and conversions where available, then explain the biggest campaign change and one thing to investigate.' },
+    { id: 'audit', label: 'Account audit', title: 'What needs my attention?', ask: 'Run an Adport audit. Rank the top three findings by severity, show evidence and suggest a next step for each. Flag any accounts you could not check.' },
+    { id: 'access', label: 'Access', title: 'Which accounts can I use?', ask: 'List the available accounts by platform and flag missing access.' },
+  ].map(({ ask, ...question }) => ({ ...question, prompt: `Use Adport for project ${JSON.stringify(projectName)}. Check access to its enabled ${platforms || 'ad'} accounts first. ${ask} Keep currencies separate. If access is missing, explain how to connect. Do not make any ad changes.` }));
+}
+
 export function AssistantPrompt({ projectName, verified, providers = [] }: {
   projectName: string; verified: boolean; providers?: string[];
 }) {
   const [failedPrompt, setFailedPrompt] = useState<string>();
   const [topic, setTopic] = useState('performance');
-  const platforms = providers.map(providerLabel).join(', ');
-  const questions = [
-    { id: 'performance', label: 'Performance', title: 'What changed this week?', ask: 'Compare the last 7 complete days with the previous 7. Show spend, clicks and conversions where available, then explain the biggest campaign change and one thing to investigate.' },
-    { id: 'audit', label: 'Account audit', title: 'What needs my attention?', ask: 'Run an Adport audit. Rank the top three findings by severity, show evidence and suggest a next step for each. Flag any accounts you could not check.' },
-    { id: 'access', label: 'Access', title: 'Which accounts can I use?', ask: 'List the available accounts by platform and flag missing access.' },
-  ];
+  const questions = assistantQuestions(projectName, providers);
   const question = questions.find(item => item.id === topic)!;
-  const prompt = `Use Adport for project ${JSON.stringify(projectName)}. Check access to its enabled ${platforms || 'ad'} accounts first. ${question.ask} Keep currencies separate. If access is missing, explain how to connect. Do not make any ad changes.`;
+  const { prompt } = question;
   return <div className="first-answer">
     <div className="first-answer-topics" role="group" aria-label="Suggested questions">
       {questions.map(item => <button key={item.id} type="button" aria-pressed={topic === item.id} onClick={() => setTopic(item.id)}>{item.label}</button>)}
