@@ -56,7 +56,7 @@ Customer lists need `rw_dmp_segments`. LinkedIn gives it with the product **Matc
 
 ### Two IDs for one audience
 
-LinkedIn gives a customer list one ID for uploading and another for targeting. `linkedin_matched_audiences` returns both: `audience_id` is for `customer_list_upload` and `linkedin_delete_matched_audience`, and `targeting_urn` goes into the targeting of a campaign, under the name in `targeting_facet`. Without the permission, `audience_id` is missing.
+LinkedIn gives a customer list one ID for uploading and another for targeting. `linkedin_matched_audiences` returns both: `audience_id` is for `customer_list_upload` and `linkedin_delete_matched_audience`, and `targeting_urn` goes into the targeting of a campaign, under the name in `targeting_facet`. If LinkedIn does not let your connection read customer lists, `audience_id` is missing.
 
 ### Limits
 
@@ -66,7 +66,7 @@ Files that were uploaded in Campaign Manager cannot be changed here. Create a ne
 
 ### What was tested
 
-Everything follows LinkedIn's documentation and is covered by simulated answers. A test in a live account has to wait for the permission.
+Reading customer lists worked in a live account on 2026-12-24, even without the permission. Uploading and deleting lists follows LinkedIn's documentation and is covered by simulated answers. A live test of both has to wait for the permission.
 
 ### LinkedIn references
 

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, type MediaLibrary } from '@adport/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LinkedInAdsClient } from '../src/client.js';
+import { LINKEDIN_INTROSPECTION_URL, LinkedInAdsClient } from '../src/client.js';
 import { LinkedInAdsProvider } from '../src/provider.js';
 import { linkedinTools } from '../src/tools.js';
 
@@ -21,9 +21,10 @@ const denied = Response.json({ status: 403, code: 'ACCESS_DENIED', message: 'Not
 afterEach(async () => { await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))); });
 const shown = (result: Row) => Object.fromEntries(result.preview.review.fields.map((field: Row) => [field.label, field.after]));
 
-async function setup(options: { csv?: string; list?: Row; total?: number; answer?: (path: string, uploads: number, method: string) => Response | undefined } = {}) {
+async function setup(options: { csv?: string; list?: Row; total?: number; scope?: string; answer?: (path: string, uploads: number, method: string) => Response | undefined } = {}) {
   const calls: Array<{ method: string; path: string; body?: Row; headers: Headers }> = [], dir = await mkdtemp(join(tmpdir(), 'adport-lists-')); dirs.push(dir);
-  const client = new LinkedInAdsClient({ accessToken: 'token' }, (async (raw: string | URL | Request, init: RequestInit = {}) => {
+  const client = new LinkedInAdsClient({ accessToken: 'token', ...(options.scope ? { clientId: 'app', clientSecret: 'secret' } : {}) }, (async (raw: string | URL | Request, init: RequestInit = {}) => {
+    if (String(raw) === LINKEDIN_INTROSPECTION_URL) return Response.json({ active: true, scope: options.scope });
     const path = new URL(String(raw)).pathname.replace('/rest/', ''), method = init.method!;
     calls.push({ method, path, ...(init.body ? { body: JSON.parse(String(init.body)) } : {}), headers: new Headers(init.headers) });
     const custom = options.answer?.(path, calls.filter(call => call.path.endsWith('/users')).length, method); if (custom) return custom;
@@ -91,9 +92,13 @@ describe('LinkedIn customer lists', () => {
   });
 
   it('says before the approval that a permission is missing', async () => {
-    const own = await setup({ answer: () => denied.clone() });
-    await expect(own.preview({ new_audience: { name: 'Customers' }, people })).rejects.toMatchObject({ code: 'NOT_CONNECTED', message: expect.stringContaining('no permission for customer lists (rw_dmp_segments)'), details: { missing_permission: 'rw_dmp_segments' } });
-    expect(own.writes()).toEqual([]);
+    // Seen in a live account on 2026-12-24: LinkedIn lets a connection with rw_ads alone read dmpSegments.
+    for (const options of [{ scope: 'rw_ads,r_ads_reporting' }, { answer: () => denied.clone() }]) {
+      const own = await setup(options);
+      for (const target of [{ new_audience: { name: 'Customers' } }, { audience_id: LIST }, { audience_id: LIST, action: 'remove' }]) await expect(own.preview({ ...target, people })).rejects.toMatchObject({ code: 'NOT_CONNECTED', message: expect.stringContaining('no permission for customer lists (rw_dmp_segments)'), details: { missing_permission: 'rw_dmp_segments' } });
+      expect(own.writes()).toEqual([]);
+    }
+    await expect((await setup({ scope: 'rw_ads,rw_dmp_segments' })).preview({ audience_id: LIST, people })).resolves.toMatchObject({ applied: false });
   });
 
   it('explains a full account before and after the approval', async () => {

@@ -2,7 +2,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { AdportError, NOT_A_CUSTOMER_LIST, batches, type CustomerListTarget, type ListKey, type ListedPerson } from '@adport/core';
 import type { LinkedInAdsClient } from './client.js';
 import { MINIMUM, people, type LinkedInMatchedAudienceService } from './matched-audiences.js';
-import { permitted, statusOf } from './permissions.js';
+import { permitted, requireScope, statusOf } from './permissions.js';
 
 const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
 /** LinkedIn takes this many people in one request, and this many lists in one ad account. */
@@ -31,8 +31,8 @@ export function linkedinCustomerLists(client: LinkedInAdsClient, audiences: Link
     platform: 'LinkedIn', keys: ['email', 'first_name', 'last_name', 'company', 'job_title', 'country'], plain: ['first_name', 'last_name', 'company', 'job_title', 'country'],
     actions: ['add', 'remove'], minimum: MINIMUM, processing: 'up to 48 hours', spell, usable,
     async check({ new_audience: created }) {
-      // Asked for every action, so a missing permission shows before anyone approves.
-      const lists = await audiences.count(account);
+      // LinkedIn shows lists to connections that may not change them, so reading them does not prove the permission.
+      const [lists] = await Promise.all([audiences.count(account), requireScope(client, 'rw_dmp_segments')]);
       if (created && lists !== undefined && lists >= MAX_LISTS) invalid(FULL);
       return created ? { fields: [{ label: 'People stay in the audience', after: 'Until no campaign has used it for 90 days' }] } : undefined;
     },
