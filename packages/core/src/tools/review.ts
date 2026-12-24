@@ -19,8 +19,15 @@ export interface WriteReview {
   notices: string[];
 }
 
-const words = (value: string) => value.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_.]/g, ' ').replace(/\s+/g, ' ').trim();
-const label = (value: string) => { const text = words(value); return text.charAt(0).toUpperCase() + text.slice(1); };
+const spaced = (value: string) => value.replace(/([a-z])([A-Z])(?=[a-z])/g, (_, before: string, after: string) => `${before} ${after.toLowerCase()}`)
+  .replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_.]/g, ' ').replace(/\s+/g, ' ');
+/** Names in quotes stay as people wrote them. Only the platform's field names around them become words. */
+function words(value: string): string {
+  const start = value.search(/["“]/), end = Math.max(value.lastIndexOf('"'), value.lastIndexOf('”'));
+  return (start >= 0 && end > start ? spaced(value.slice(0, start)) + value.slice(start, end + 1) + spaced(value.slice(end + 1)) : spaced(value)).trim();
+}
+/** A platform's field name in words, such as `dailyBudget` as "Daily budget". */
+export const fieldLabel = (value: string) => { const text = words(value); return text.charAt(0).toUpperCase() + text.slice(1); };
 const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 const routing = /^(provider|account_id|pending_operation_id|project_id|campaign_id|ad_group_id|ad_set_id|object_id|advertiser_id|organization_id|service|resource|method|path|endpoint|update_mask)$/i;
 const budget = /^(?:(?:daily|total|lifetime|shared)[_ ]?)?(?:budget|budget_amount|amount_micros|dailyBudget\.value)(?:[_ ]?(?:micros|cents|amount|value))?$/i;
@@ -47,7 +54,7 @@ function flatten(value: Record<string, unknown>, prefix = ''): ReviewField[] {
     if (item === undefined || secret.test(key)) return [];
     const path = prefix ? `${prefix}.${key}` : key;
     if (isObject(item)) return flatten(item, /^(fields|body|payload|update|create)$/.test(key) ? prefix : path);
-    return [{ label: label(path), after: item, ...(/(?:text|headline|description|message)$/i.test(key) ? { format: 'text' as const } : {}) }];
+    return [{ label: fieldLabel(path), after: item, ...(/(?:text|headline|description|message)$/i.test(key) ? { format: 'text' as const } : {}) }];
   });
 }
 
@@ -78,7 +85,7 @@ function observedFields(changes: string[]): ReviewField[] {
   return changes.flatMap(change => {
     const observed = parseObservedChange(change);
     if (!observed) return [];
-    return [{ label: label(observed.key), ...(observed.before && !/^(?:\?|unknown|unavailable)$/i.test(observed.before) ? { before: observed.before } : {}), after: observed.after }];
+    return [{ label: fieldLabel(observed.key), ...(observed.before && !/^(?:\?|unknown|unavailable)$/i.test(observed.before) ? { before: observed.before } : {}), after: observed.after }];
   });
 }
 
@@ -86,7 +93,7 @@ function observedFields(changes: string[]): ReviewField[] {
  * provider writes. Providers can supply richer, observed fields in review. */
 export function reviewWrite(op: WriteOperation, preview: WritePreview): WriteReview {
   if (preview.review) return preview.review;
-  let title = label(op.tool.replace(new RegExp(`^${op.provider}_`), '').replace(/^api_/, '').replace(/^(.+)_rename$/, 'rename_$1'));
+  let title = fieldLabel(op.tool.replace(new RegExp(`^${op.provider}_`), '').replace(/^api_/, '').replace(/^(.+)_rename$/, 'rename_$1'));
   if (/_api_/.test(op.tool)) {
     const resource = op.payload.service ?? op.payload.resource ?? op.payload.edge ?? op.payload.path;
     if (typeof resource === 'string') title += ` ${resource}`;
@@ -98,9 +105,9 @@ export function reviewWrite(op: WriteOperation, preview: WritePreview): WriteRev
     .find(key => typeof op.payload[key] === 'string');
   const subject = preview.summary.match(/"([^"]+)"/)?.[1]
     ?? (op.kind === 'create' && typeof op.payload.name === 'string' ? op.payload.name : undefined)
-    ?? (target ? `${label(entity ?? target.replace(/_id$/, ''))} ${op.payload[target]}` : undefined);
+    ?? (target ? `${fieldLabel(entity ?? target.replace(/_id$/, ''))} ${op.payload[target]}` : undefined);
   const money: ReviewField[] = preview.budgetDeltas.map(delta => ({
-    label: label(delta.target), format: 'money',
+    label: fieldLabel(delta.target), format: 'money',
     ...(delta.fromMicros === undefined ? {} : { before: delta.fromMicros }), after: delta.toMicros,
     ...(delta.currency ? { currency: delta.currency } : {}),
   }));

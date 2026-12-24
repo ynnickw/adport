@@ -289,10 +289,14 @@ describe('Pinterest guarded campaign writes and credentials', () => {
   it('enforces the shared preview/exact-apply policy gate', async () => {
     const dir = await temp();
     const { provider, calls } = fixture(({ init }) => ({ items: [{ data: { ...campaign, ...JSON.parse(String(init.body))[0] } }] }));
+    const accounts = vi.spyOn(provider, 'listAccounts').mockResolvedValue([{ provider: 'pinterest', id: ACCOUNT, name: 'Shop', currency: 'EUR' }]);
     const engine = new PolicyEngine(DEFAULT_POLICY, new PendingStore(path.join(dir, 'pending')), new AuditLog(path.join(dir, 'audit')));
     const runtime = await createContext({ engine, providerModules: [{ provider, tools: pinterestTools(provider) }] });
     const input = { account_id: ACCOUNT, ...createOp.payload };
-    const preview = await runtime.registry.call(createOp.tool, input, runtime.ctx) as { pending_operation_id: string };
+    const preview = await runtime.registry.call(createOp.tool, input, runtime.ctx) as { pending_operation_id: string; preview: { budgetDeltas: unknown[] } };
+    // The new budget has no currency of its own, so the preview names the one of the account.
+    expect(preview.preview.budgetDeltas).toEqual([expect.objectContaining({ currency: 'EUR' })]);
+    expect(accounts).toHaveBeenCalledOnce();
     expect(calls).toHaveLength(0);
     await expect(runtime.registry.call(createOp.tool, { ...input, budget_micros: 99_000_000, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toThrow();
     expect(calls).toHaveLength(0);

@@ -95,6 +95,25 @@ it('keeps active approvals in expiry order and leaves assistant-only previews re
   expect(screen.queryByRole('button', { name: 'Hold to apply' })).toBeNull();
 });
 
+it('says a budget change once, in words and with its currency', () => {
+  const line = '~ dailyBudget: 10 → 12.000000 USD';
+  const operation: PendingOperationRow = {
+    id: 'budget', provider: 'linkedin', operationHash: '', operation: { tool: 'campaign_set_budget', accountId: '123' },
+    preview: { summary: 'Change LinkedIn campaign "Spring" budget', changes: [line], coercions: [], serverValidated: false,
+      budgetDeltas: [{ target: 'campaign 9 dailyBudget', currency: 'USD', fromMicros: 10_000_000, toMicros: 12_000_000 }] },
+    createdBy: null, createdAt: new Date(), expiresAt: new Date(Date.now() + 60_000), consumedAt: null,
+  };
+  const { container, rerender } = render(<ApprovalQueue projectId="project" policy={DEFAULT_POLICY} canApprove={false} pending={[operation]} />);
+  expect(screen.getByText('Campaign 9 daily budget')).toBeTruthy();
+  expect(screen.queryByText('Currency unavailable')).toBeNull();
+  expect(container.querySelector('.ticket-checks')).toBeNull();
+  expect(container.querySelector('.ticket-details')?.textContent).toContain(line);
+
+  // Another change next to the budget has to stay visible.
+  rerender(<ApprovalQueue projectId="project" policy={DEFAULT_POLICY} canApprove={false} pending={[{ ...operation, preview: { ...operation.preview, changes: [line, '~ bid strategy'] } }]} />);
+  expect(container.querySelector('.ticket-checks')?.textContent).toContain('~ bid strategy');
+});
+
 it('offers dashboard approval only to editors for a current proposal', async () => {
   const fetch = vi.fn().mockResolvedValue(Response.json({ status: 'applied' }));
   vi.stubGlobal('fetch', fetch);
