@@ -1,14 +1,14 @@
 # Review your advertising week
 
-The weekly briefing compares the last seven days with the seven days before. Use it to see what changed, review findings and check results after a change.
+Use **Results → Overview** to compare campaign performance. The default shows the last seven complete days against the seven before them.
 
-## Open the briefing
+## Compare performance
 
-1. **Open Overview → Weekly briefing.** Each account shows its own spend, conversions, cost per conversion and clicks.
-2. **Open Details** to see the exact dates.
-3. **Select Pending approval** to find projects with changes that wait for you.
+1. Choose a date range. The numbers load first. Each percentage compares the selected range with the same number of days immediately before it. Today can still be incomplete.
+2. Choose a currency if your projects use more than one. Adport does not convert currencies. Partial reports keep their available results and omit the comparison.
+3. Check **What changed** for up to three campaigns with at least 5% of spend in that currency. A campaign appears when spend or cost per conversion moves by at least 15%, or tracked conversions fall to zero. Paused campaigns are excluded. If no campaigns qualify, the section stays hidden.
 
-The briefing uses complete calendar days and does not convert currencies. To compare all projects you can access, use **Projects → Compare projects**.
+Use **Settings → Projects → Compare projects** for weekly totals by project and currency. Use **Changes → Approvals** for pending requests.
 
 To get this comparison by email, add a [scheduled report](alerts-and-reports.md#scheduled-reports).
 

@@ -45,3 +45,58 @@ export function compareAccounts(before: ReportRow[], after: ReportRow[]) {
     return { provider: group.provider, account: group.account, currency: group.currency, previous, current, flags };
   });
 }
+
+export function precedingRange(range: { start: string; end: string }) {
+  const start = Date.parse(range.start);
+  return { start: iso(start - (Date.parse(range.end) - start + day)), end: iso(start - day) };
+}
+
+export function percentChange(current: number | null | undefined, previous: number | null | undefined) {
+  if (current == null || previous == null || previous <= 0) return null;
+  const delta = Math.round((current / previous - 1) * 1000) / 10;
+  return Number.isFinite(delta) ? (delta > 0 ? '+' : '') + delta + '%' : null;
+}
+
+// Account identifiers are only unique within a provider. Exclude ambiguous matches.
+const campaignKey = (row: ReportRow) => JSON.stringify([row.currency, row.provider, row.accountId, row.entity.id]);
+export function campaignChanges(before: ReportRow[], after: ReportRow[]) {
+  const index = new Map<string, ReportRow | null>();
+  for (const row of before) {
+    const key = campaignKey(row);
+    index.set(key, index.has(key) ? null : row);
+  }
+  const total = totals(after).spend;
+  if (!total || total < 0) return [];
+  return after.flatMap(row => {
+    const key = campaignKey(row), old = index.get(key);
+    if (!old || !row.currency || old.currency !== row.currency || !/^[A-Z]{3}$/.test(row.currency)
+      || /paus|disable|delet|remov|clos|archiv|inactive|ended|suspend/i.test(row.entity.status ?? '')) return [];
+    const previous = totals([old]), current = totals([row]);
+    if (current.spend === null || current.spend < total * .05 || !previous.spend || previous.spend < 0) return [];
+    const moved = (a: number, b: number) => Math.abs(b - a) >= a * .15;
+    const cost = previous.cpa !== null && current.cpa !== null && moved(previous.cpa, current.cpa);
+    const lost = previous.conversions !== null && previous.conversions > 0 && current.conversions === 0;
+    if (!cost && !lost && !moved(previous.spend, current.spend)) return [];
+    const metric: 'cpa' | 'conversions' | 'spend' = cost ? 'cpa' : lost ? 'conversions' : 'spend';
+    const impact = cost || lost ? Math.abs(current.spend - previous.cpa! * current.conversions!) : Math.abs(current.spend - previous.spend);
+    return [{ key, provider: row.provider, name: row.entity.name || row.entity.id, previous, current, metric, impact }];
+  }).sort((a, b) => b.impact - a.impact).slice(0, 3);
+}
+
+// Keep unlabelled amounts separate even when a project has only one currency.
+export function compareCurrencies(before: ReportRow[], after: ReportRow[]) {
+  const groups = new Map<string, { currency?: string; before: ReportRow[]; after: ReportRow[] }>();
+  for (const period of ['before', 'after'] as const) {
+    for (const row of period === 'before' ? before : after) {
+      const currency = row.currency && /^[A-Z]{3}$/.test(row.currency) ? row.currency : undefined;
+      const key = currency ?? JSON.stringify([row.provider, row.accountId]);
+      const group = groups.get(key) ?? { currency, before: [], after: [] };
+      group[period].push(row);
+      groups.set(key, group);
+    }
+  }
+  return [...groups].map(([key, group]) => ({
+    key, currency: group.currency, previous: totals(group.before), current: totals(group.after),
+    changes: campaignChanges(group.before, group.after),
+  }));
+}

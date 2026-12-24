@@ -8,7 +8,7 @@ Read these guides with search at [docs.adport.dev](https://docs.adport.dev/). Th
 - [Connect an AI assistant](connect-an-assistant.md): ChatGPT, Claude, Codex, Cursor and other clients
 - [Preview and approve changes](approving-changes.md): what is checked, and the limits that apply by default
 - [Projects and roles](projects-and-roles.md): separate clients and limit who can change ads
-- [Weekly briefing and change impact](cloud/weekly-review.md): compare results, review findings and approve a pause
+- [Performance comparison and change impact](cloud/weekly-review.md): compare results, review findings and approve a pause
 - [CLI reference](cli.md): commands and options
 - [Self-host Adport](self-hosting.md): local CLI and MCP, credentials and data ownership
 - [Connect an ad platform](providers.md): required application credentials and permissions

@@ -1,3 +1,7 @@
+import { Suspense } from 'react';
+import { BudgetSummary } from '@/components/dashboard/budget-summary';
+import { projectBudgetSummary } from '@/lib/brief/store';
+import { withinReadDeadline } from '@/lib/read-deadline';
 import { withDashboardDeadline } from './load';
 import { Shell } from '@/components/dashboard/shell';
 import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
@@ -40,9 +44,15 @@ async function renderLayout(children: React.ReactNode, destination: string, path
     <Shell tenant={{ organizationName: tenant.organizationName, userName: tenant.userName, avatarUrl: tenant.userAvatarUrl,
       role: tenant.role, organizationRole: tenant.organizationRole,
       projectSwitcher: <ProjectSwitcher projects={tenant.projects} currentProjectId={tenant.organizationId} />,
+      budget: <Suspense fallback={null}><ProjectBudget projectId={tenant.organizationId} /></Suspense>,
       planUsage: <SidebarPlanUsage plan={entitlement.plan} usage={usage} /> }} pendingApprovals={pendingApprovals}>
       {isSelfManaged() ? children : <ProductAnalytics key={tenant.userId} projectId={tenant.organizationId}>{children}</ProductAnalytics>}
     </Shell>
     </UpgradeProvider>
   );
+}
+
+async function ProjectBudget({ projectId }: { projectId: string }) {
+  const budgets = await withinReadDeadline(projectBudgetSummary(projectId), 3000).catch(() => []);
+  return <BudgetSummary budgets={budgets} />;
 }

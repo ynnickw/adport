@@ -5,7 +5,7 @@ import { db } from '@/lib/db';
 import { getOrganizationEntitlement } from '../billing/plans';
 import { checkNextBudgets, type BudgetResult } from '../brief/run';
 import { canonicalAccountId } from '../connections/account-scope';
-import { compareAccounts } from '../dashboard/comparison';
+import { compareCurrencies, compareAccounts } from '../dashboard/comparison';
 import { manageUrl, unsubscribeUrl } from './links';
 import { alertMessage, failingMessage, reportMessage, type ReportAccountResult } from './messages';
 import { isMoney } from './options';
@@ -275,7 +275,7 @@ async function produceReport(schedule: ClaimedSchedule, token: string, runDeadli
     for (const userId of recipients) await enqueueEmail(sql, {
       organizationId: projectId, userId, reportScheduleId: schedule.id, kind: 'report', dedupeKey: `report:${schedule.id}:${schedule.nextRunAt.toISOString()}:${userId}`,
       accounts: accounts.map(({ provider, accountId }) => ({ provider, accountId })),
-      message: reportMessage({ name: schedule.name, projectName: project.name, frequency: schedule.frequency, timeZone: schedule.timeZone, periods, groups, accounts: outcomes,
+      message: reportMessage({ totals: schedule.frequency === 'weekly' ? compareCurrencies(before, after) : undefined, name: schedule.name, projectName: project.name, frequency: schedule.frequency, timeZone: schedule.timeZone, periods, groups, accounts: outcomes,
         ongoing: ongoing.map(rule => rule.name), links: { manage: manageUrl(projectId, 'report', schedule.id), unsubscribe: unsubscribeUrl('report', schedule.id, userId) } }),
     });
     await sql`update private.report_schedules set status = ${failures.length ? 'partial' : 'sent'},

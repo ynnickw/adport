@@ -42,7 +42,8 @@ function when(value: string, timeZone: string) {
 }
 const day = (value: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(value + 'T00:00:00Z'));
 
-export function MonitoringManager({ projectId, userId, userEmail, canEdit, alerts, alertLimit, schedules, scheduleLimit, planName, accounts, members, linked }: {
+export function MonitoringManager({ projectId, userId, userEmail, canEdit, alerts, alertLimit, schedules, scheduleLimit, planName, accounts, members, linked, newReport }: {
+  newReport?: boolean;
   projectId: string; userId: string; userEmail: string; canEdit: boolean; alerts: AlertItem[]; alertLimit: { used: number; max: number | null; everyHours: number };
   schedules: ScheduleItem[]; scheduleLimit: { used: number; max: number | null }; planName: string; accounts: MonitoringAccount[]; members: string[];
   linked?: { kind: 'alert' | 'report'; id: string };
@@ -52,7 +53,8 @@ export function MonitoringManager({ projectId, userId, userEmail, canEdit, alert
   const linkedAlert = linked?.kind === 'alert' ? alerts.find(item => item.id === linked.id) : undefined;
   const linkedReport = linked?.kind === 'report' ? schedules.find(item => item.id === linked.id) : undefined;
   const [alertForm, setAlertForm] = useState<AlertItem | 'new' | 'cpa' | 'roas' | 'spend' | undefined>(canEdit ? linkedAlert : undefined);
-  const [reportForm, setReportForm] = useState<ScheduleItem | 'new' | undefined>(canEdit ? linkedReport : undefined);
+  const [reportForm, setReportForm] = useState<ScheduleItem | 'new' | undefined>(canEdit ?
+    newReport && accounts.length && (scheduleLimit.max === null || scheduleLimit.used < scheduleLimit.max) ? 'new' : linkedReport : undefined);
   const [planLimit, setPlanLimit] = useState<PlanLimitDetails>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState<string>();

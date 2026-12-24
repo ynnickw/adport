@@ -1,5 +1,5 @@
 import type { DateRange, MonthProgress, ReportFrequency } from '@adport/core';
-import type { compareAccounts } from '../dashboard/comparison';
+import type { compareAccounts, compareCurrencies } from '../dashboard/comparison';
 import { escapeEmailHtml as escape, renderEmail } from '../email/layout';
 import { dailyTarget, longDate, money, monthName, type Pace } from '../brief/options';
 import { providerLabel } from '../connections/providers';
@@ -158,10 +158,27 @@ const number = (value: number) => new Intl.NumberFormat('en', { maximumFractionD
 
 export function reportMessage(input: {
   name: string; projectName: string; frequency: ReportFrequency; timeZone: string; periods: { before: DateRange; after: DateRange };
-  groups: ReturnType<typeof compareAccounts>; accounts: ReportAccountResult[]; ongoing: string[]; links: MessageLinks;
+  totals?: ReturnType<typeof compareCurrencies>; groups: ReturnType<typeof compareAccounts>; accounts: ReportAccountResult[]; ongoing: string[]; links: MessageLinks;
 }): MonitoringMessage {
   const { periods, groups, accounts } = input;
   const failed = accounts.filter(account => account.error);
+  const overview = (input.totals ?? []).flatMap(({ currency, current, previous, changes }) => {
+    if (!currency) return [];
+    const lines = (['spend', 'conversions', 'cpa', 'clicks'] as const).map(metric =>
+      METRIC_LABELS[metric] + ': ' + formatMetric(metric, previous[metric], currency) + ' → ' + formatMetric(metric, current[metric], currency));
+    const moves = changes.map(change => {
+      const { metric, previous, current } = change;
+      const detail = metric === 'conversions' ? '' : ' · Conversions ' + formatMetric('conversions', previous.conversions) + ' → ' + formatMetric('conversions', current.conversions);
+      return providerLabel(change.provider) + ' · ' + change.name + ' · ' + METRIC_LABELS[metric] + ' '
+        + formatMetric(metric, previous[metric], currency) + ' → ' + formatMetric(metric, current[metric], currency) + detail;
+    });
+    const summary = (heading: string, values: string[]) => ({
+      lines: [heading, ...values],
+      html: '<strong>' + escape(heading) + '</strong>' + values.map(note).join(''),
+    });
+    return [summary((failed.length ? 'Available accounts' : 'Total') + ' · ' + currency, lines),
+      ...(moves.length ? [summary('What changed', moves)] : [])];
+  });
   const shown = groups.slice(0, 40);
   const blocks = shown.map(({ provider, account, currency, previous, current, flags }) => {
     const name = accounts.find(item => item.provider === provider && item.accountId === account)?.name ?? account;
@@ -177,7 +194,7 @@ export function reportMessage(input: {
       };
     });
     const title = `${providerLabel(provider)} · ${name}${currency ? ` (${currency})` : ''}`;
-    const warnings = flags.slice(0, 3).map(flag => `${flag.name}: ${formatMetric('spend', flag.spend, currency)} spent, 0 tracked conversions`);
+    const warnings = input.totals ? [] : flags.slice(0, 3).map(flag => `${flag.name}: ${formatMetric('spend', flag.spend, currency)} spent, 0 tracked conversions`);
     return {
       lines: [title, ...rows.map(row => row.text), ...warnings],
       html: `<table class="report-metrics" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed;text-align:right;font-size:14px;line-height:24px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere">
@@ -198,6 +215,7 @@ export function reportMessage(input: {
       ...(failed.length ? [highlight(`Incomplete: ${complete} of ${accounts.length} accounts could be read`, [
         ...failed.slice(0, 10).map(account => `${providerLabel(account.provider)}, ${account.name}: ${account.error}`),
         ...(failed.length > 10 ? [`and ${failed.length - 10} more`] : [])])] : []),
+      ...overview,
       ...(blocks.length ? blocks : complete ? [['No campaign activity was reported for this period.']] : []),
       ...(groups.length > shown.length ? [[`${groups.length - shown.length} more accounts are in the dashboard.`]] : []),
       ...(input.ongoing.length ? [highlight('Ongoing alerts', [...input.ongoing.slice(0, 5), ...(input.ongoing.length > 5 ? [`and ${input.ongoing.length - 5} more`] : [])])] : []),

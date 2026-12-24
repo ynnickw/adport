@@ -1,3 +1,4 @@
+import { compareAccounts, compareCurrencies } from '@/lib/dashboard/comparison';
 import { expect, it } from 'vitest';
 import { alertMessage, reportMessage } from '@/lib/monitoring/messages';
 
@@ -42,4 +43,20 @@ it('labels incomplete reports and preserves missing metrics in the table and tex
     for (const value of ['Incomplete', 'Reconnect', '$500.00', '$400.00', '+25%', 'N/A', links.unsubscribe]) expect(content).toContain(value);
     expect(content).not.toContain('Infinity');
   }
+});
+
+it('puts currency totals and escaped campaign changes ahead of individual accounts', () => {
+  const row = { provider: 'meta', accountId: '1', currency: 'EUR', entity: { level:'campaign' as const, name:'<Promo>', id:'p' }, metrics:{ spend:100, conversions:4 } };
+  const before = [row], after = [{ ...row, metrics:{ spend:200, conversions:2 } }];
+  const message = reportMessage({
+    name: 'Weekly', timeZone:'UTC', projectName:'Example', frequency:'weekly', links, ongoing:[],
+    periods:{ before:{ start:'2026-12-07',end:'2026-12-13' }, after:range },
+    accounts:[{ provider:'meta',accountId:'1',name:'Example shop' }],
+    groups:compareAccounts(before, after), totals:compareCurrencies(before, after),
+  });
+  expect(message.html).toContain('&lt;Promo&gt;');
+  expect(message.html).not.toContain('<Promo>');
+  expect(message.text.indexOf('Total · EUR')).toBeGreaterThan(0);
+  expect(message.text.indexOf('What changed')).toBeLessThan(message.text.indexOf('Example shop'));
+  expect(message.text).toContain('Conversions 4 → 2');
 });

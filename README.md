@@ -15,7 +15,7 @@
 
 | I want to… | Start here |
 | --- | --- |
-| Compare my campaigns | [Weekly briefing](docs/cloud/weekly-review.md) · [Reporting guide](docs/reporting-semantics.md) |
+| Compare my campaigns | [Performance comparison](docs/cloud/weekly-review.md) · [Reporting guide](docs/reporting-semantics.md) |
 | Give an assistant read-only access | [Connect an AI agent](#connect-an-ai-agent) |
 | Review an ad change safely | [Preview and approval](#how-write-approval-works) |
 | Add support for a platform | [Provider development](docs/adding-a-provider.md) |

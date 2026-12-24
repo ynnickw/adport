@@ -1,3 +1,4 @@
+import { ReviewActivity } from '../review-activity';
 import { dashboardPage } from '../load';
 import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
 import { AUDIT_FILTERS, decodeAuditCursor, listAuditEventPage } from '@/lib/runtime/audit-history';
@@ -14,5 +15,5 @@ async function AuditPage({ searchParams }: { searchParams: Promise<Record<string
   const position = direction && decodeAuditCursor(params[direction], tenant.organizationId, filter.id);
   const boundary = direction && position ? { direction, position } as const : undefined;
   const result = await listAuditEventPage(tenant.organizationId, filter.id, boundary);
-  return <AuditHistory filter={filter} result={result} paged={Boolean(boundary)} currentUserId={tenant.userId} />;
+  return <><ReviewActivity projectId={tenant.organizationId} /><AuditHistory filter={filter} result={result} paged={Boolean(boundary)} currentUserId={tenant.userId} /></>;
 }

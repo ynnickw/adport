@@ -376,3 +376,16 @@ export async function projectRules(projectId: string, { visible = null, startedB
     }),
   };
 }
+
+// Use the latest scheduled reading. Never add project and account targets together.
+export async function projectBudgetSummary(projectId: string) {
+  const rows = await db()<Array<BudgetRow & { timeZone: string }>>`
+    select b.id, b.provider, b.account_id, b.currency, b.amount, b.month, b.spent, b.daily_average,
+      b.projected, b.checked_at, b.state, b.detail, p.time_zone
+    from private.project_budgets b join private.project_briefs p using (organization_id)
+    where b.organization_id = ${projectId} and b.provider is null and b.account_id is null
+    order by b.position, b.currency`;
+  const now = new Date();
+  return rows.map(row => budgetView(row, row.timeZone, now, null))
+    .filter(row => row.spent !== null && row.status !== 'error' && row.amount > 0);
+}
