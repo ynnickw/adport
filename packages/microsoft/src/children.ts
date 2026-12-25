@@ -1,4 +1,5 @@
 import { AdportError, creativeStatusAction, operationSummary, renameOnly, scheduleChanges, type Creative, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
+import { microsoftAdTypes } from './child-tools.js';
 import { formatPartialErrors, MicrosoftAdsClient, type RequestScope } from './client.js';
 
 type Row = Record<string, unknown>;
@@ -74,10 +75,10 @@ export class MicrosoftChildService {
       headlines, descriptions, landing_urls: destinations, media: [], actions };
   }
 
-  private async ad(input: Parent, id: string, type: string): Promise<Row> {
+  private async ad(input: Parent, id: string, type?: string): Promise<Row> {
     await this.group(input);
-    const result = await this.request(input.account_id, 'Ads/QueryByIds', { AdGroupId: input.ad_group_id, AdIds: [id], AdTypes: [type], ReturnAdditionalFields: null });
-    const ad = objects(result.Ads).find(row => String(row.Id) === id && row.Type === type);
+    const result = await this.request(input.account_id, 'Ads/QueryByIds', { AdGroupId: input.ad_group_id, AdIds: [id], AdTypes: type ? [type] : microsoftAdTypes, ReturnAdditionalFields: null });
+    const ad = objects(result.Ads).find(row => String(row.Id) === id && (type === undefined || row.Type === type));
     if (!ad) throw new AdportError('INVALID_INPUT', 'Microsoft ad was not found with this type in the selected ad group/account.');
     return ad;
   }
@@ -149,8 +150,9 @@ export class MicrosoftChildService {
       }
       case 'microsoft_update_responsive_search_ad':
       case 'microsoft_set_ad_status': {
-        const type = op.tool === 'microsoft_set_ad_status' ? String(p.ad_type) : 'ResponsiveSearch';
-        const current = await this.ad(parent, String(p.ad_id), type);
+        const wanted = op.tool === 'microsoft_set_ad_status' ? p.ad_type as string | undefined : 'ResponsiveSearch';
+        const current = await this.ad(parent, String(p.ad_id), wanted);
+        const type = String(current.Type);
         const fields: Row = { Id: p.ad_id, Type: type };
         if (op.tool === 'microsoft_set_ad_status') fields.Status = p.status;
         else {
@@ -171,7 +173,7 @@ export class MicrosoftChildService {
         }
         if (p.entity === 'ad_group') return remove('AdGroups', { CampaignId: parent.campaign_id, AdGroupIds: [parent.ad_group_id] }, `ad group ${parent.ad_group_id}`, await this.group(parent), 'All its ads and keywords are deleted too.');
         const ad = String(p.ad_id);
-        return remove('Ads', { AdGroupId: parent.ad_group_id, AdIds: [ad] }, `ad ${ad}`, await this.ad(parent, ad, String(p.ad_type ?? 'ResponsiveSearch')));
+        return remove('Ads', { AdGroupId: parent.ad_group_id, AdIds: [ad] }, `ad ${ad}`, await this.ad(parent, ad, p.ad_type as string | undefined));
       }
       case 'microsoft_add_keywords': {
         await this.group(parent);

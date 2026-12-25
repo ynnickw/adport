@@ -6,8 +6,8 @@ import {
 import { z } from 'zod';
 import type { EbayClient } from './client.js';
 import {
-  EBAY_MARKETPLACES, PROGRAMS, adPageSchema, campaignIdSchema, campaignPageSchema, campaignSchema, ebayMarketplace, eligibilitySchema,
-  setAdRateSchema, renameCampaignSchema, setBudgetSchema, setCampaignStatusSchema, type EbayCampaign, type EbayMarketplace,
+  EBAY_MARKETPLACES, PROGRAMS, adPageSchema, adSchema, adStatusResponseSchema, campaignIdSchema, campaignPageSchema, campaignSchema, ebayMarketplace, eligibilitySchema,
+  setAdRateSchema, setAdStatusSchema, renameCampaignSchema, setBudgetSchema, setCampaignStatusSchema, type EbayCampaign, type EbayMarketplace,
 } from './schemas.js';
 import { campaignReportTask, parseCampaignReport, reportWindow, runReportTask, type CampaignTotals, type FundingModel } from './report.js';
 
@@ -225,6 +225,7 @@ export class EbayProvider implements AdProvider {
     if (op.kind === 'remove' && op.tool === 'ebay_delete_campaign') return this.planDelete(op);
     if (op.kind !== 'update') throw new AdportError('INVALID_INPUT', `ebay: unsupported write ${op.tool}`);
     if (op.tool === 'ebay_set_campaign_status') return this.planStatus(op);
+    if (op.tool === 'ebay_set_ad_status') return this.planAdStatus(op);
     if (op.tool === 'ebay_rename_campaign') return this.planRename(op);
     if (op.tool === 'ebay_set_budget') return this.planBudget(op);
     if (op.tool === 'ebay_set_ad_rate') return this.planAdRate(op);
@@ -252,6 +253,40 @@ export class EbayProvider implements AdProvider {
         const after = await this.client.get('marketing', `ad_campaign/${current.campaignId}`, campaignSchema);
         return { applied: true, resourceIds: [current.campaignId],
           ...(after.campaignStatus !== target ? { warnings: [`eBay accepted the ${action} request; the campaign currently reports ${after.campaignStatus}.`] } : {}) };
+      },
+    };
+  }
+
+  private async planAdStatus(op: WriteOperation): Promise<Plan> {
+    const input = setAdStatusSchema.parse(op.payload), current = await this.campaign(op.accountId, input.campaign_id), id = input.ad_id;
+    // Error 36160: eBay updates the status of single ads only in cost-per-click campaigns.
+    if (current.fundingStrategy.fundingModel !== 'COST_PER_CLICK') {
+      throw new AdportError('INVALID_INPUT', 'ebay: only ads of Priority (cost-per-click) campaigns can be paused one by one. For a General campaign, pause the campaign with campaign_set_status.');
+    }
+    const path = `ad_campaign/${current.campaignId}/ad/${id}`, target = input.status === 'paused' ? 'PAUSED' : 'ACTIVE';
+    const read = async () => {
+      const ad = await this.client.get('marketing', path, adSchema);
+      if (ad.adId !== id) throw new AdportError('PROVIDER_ERROR', 'ebay: ad response ID mismatch');
+      return ad;
+    };
+    const ad = await read(), before = ad.adStatus ?? 'unknown';
+    if (before === target) throw new AdportError('INVALID_INPUT', `ebay: ad ${id} is already ${target}`);
+    if (before === 'ARCHIVED') throw new AdportError('INVALID_INPUT', `ebay: ad ${id} is archived and cannot be changed`);
+    return {
+      summary: `${input.status === 'paused' ? 'Pause' : 'Activate'} eBay ad ${id}${ad.listingId ? ` for listing ${ad.listingId}` : ''}`,
+      changes: [`~ ${id} adStatus: ${before} → ${target}`],
+      fieldChanges: [{ field: 'status', before, after: target }],
+      coercions: [], budgetDeltas: [],
+      execute: async () => {
+        const { data: { responses } } = await this.client.post('marketing', `ad_campaign/${current.campaignId}/bulk_update_ads_status`, adStatusResponseSchema, { requests: [{ adId: id, adStatus: target }] });
+        const result = responses.find(entry => entry.adId === id) ?? (responses.length === 1 && !responses[0]!.adId ? responses[0] : undefined);
+        if (!result) throw new AdportError('PROVIDER_ERROR', `ebay: no result for ad ${id}; read the ad before retrying`);
+        if (result.statusCode < 200 || result.statusCode > 299 || result.errors?.length) {
+          throw new AdportError('PROVIDER_ERROR', `ebay: ad ${id} was not changed (${result.errors?.[0]?.errorId ? `error ${result.errors[0].errorId}` : `status ${result.statusCode}`})`);
+        }
+        const after = await read();
+        return { applied: true, resourceIds: [id],
+          ...(after.adStatus !== target ? { warnings: [`eBay accepted the change; the ad currently reports ${after.adStatus ?? 'no status'}.`] } : {}) };
       },
     };
   }

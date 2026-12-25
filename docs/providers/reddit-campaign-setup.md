@@ -10,13 +10,14 @@ Create paused campaigns, ad groups and ads on Reddit, add your images and videos
 | `reddit_ad_groups` | Ad groups with targeting, bids and budgets |
 | `reddit_ads` | Ads with their copy and media |
 | `reddit_get_entity` | One campaign, ad group or ad by its ID |
+| `reddit_funding_instruments` | The payment sources a new campaign can use, and why one cannot run |
 | `reddit_targeting_options` | Locations, communities, interests, languages, carriers, devices and third-party audiences to choose from |
 
 If you may not read a post, you still see the ad's settings, with a warning.
 
 ## Create a campaign
 
-1. **Create the campaign** with `reddit_create_campaign`. The objective is `CLICKS` unless you choose another one.
+1. **Create the campaign** with `reddit_create_campaign`. It needs a payment source from `reddit_funding_instruments`. The objective is `CLICKS` unless you choose another one.
 2. **Create an ad group** with `reddit_create_ad_group`. Set a budget and a bid, unless the campaign has a shared budget (CBO).
 3. **Create a post,** as described [below](#create-a-post).
 4. **Create the ad** from the post with `reddit_create_ad`.

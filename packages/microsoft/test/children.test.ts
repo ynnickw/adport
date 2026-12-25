@@ -84,6 +84,14 @@ describe('Microsoft child entity lifecycle', () => {
     expect(calls.some(call => ['AdGroups', 'Ads', 'Keywords'].includes(call.path))).toBe(false);
   });
 
+  it('finds the type of an ad when only its ID is known', async () => {
+    const ad = { Id: '30', Type: 'ExpandedText', Status: 'Paused' };
+    const { provider, calls } = setup((path, _body, method) => path === 'Ads/QueryByIds' ? { Ads: [ad] } : path === 'Ads' && method === 'PUT' ? { PartialErrors: [] } : undefined);
+    await provider.applyWrite(op('microsoft_set_ad_status', { ad_id: '30', status: 'Active' }), guard);
+    expect(calls.find(call => call.path === 'Ads/QueryByIds')!.body.AdTypes).toEqual(['ResponsiveSearch', 'Responsive', 'DynamicSearch', 'ExpandedText', 'AppInstall', 'Product']);
+    expect(calls.at(-1)!.body).toEqual({ AdGroupId: '20', Ads: [{ Id: '30', Type: 'ExpandedText', Status: 'Active' }] });
+  });
+
   it('rejects a foreign ad ID and missing keyword IDs before a PUT/DELETE', async () => {
     const { provider, calls } = setup(path => path === 'Ads/QueryByIds' ? { Ads: [null] } : path === 'Keywords/QueryByIds' ? { Keywords: [null] } : undefined);
     await expect(provider.applyWrite(op('microsoft_set_ad_status', { ad_id: '30', ad_type: 'ResponsiveSearch', status: 'Active' }), guard)).rejects.toThrow('selected ad group/account');

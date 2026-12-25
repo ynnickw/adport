@@ -13,7 +13,7 @@ import {
   type EntityStatusMapping,
   type RenameMapping,
 } from './campaign-mappings.js';
-import { defineTool, type ToolRegistry, type AnyToolDefinition } from './registry.js';
+import { defineTool, type ToolContext, type ToolRegistry, type AnyToolDefinition } from './registry.js';
 import { guardedWriteTool } from './write.js';
 
 const id = z.string().min(1).max(200);
@@ -104,7 +104,7 @@ function adGroupRead(provider: AdGroupProvider, accountId: string, limit: number
   }
   if (provider === 'reddit') return { account_id: accountId, page_size: Math.min(limit + 1, 100), ...(campaignId ? { campaign_id: campaignId } : {}) };
   if (provider === 'snapchat') return { account_id: accountId, limit: Math.min(limit + 1, 1000), ...(campaignId ? { campaign_id: campaignId } : {}) };
-  if (provider === 'spotify') return { account_id: accountId, limit: Math.min(limit + 1, 100), offset: 0, ...(campaignId ? { campaign_ids: [campaignId] } : {}) };
+  if (provider === 'spotify') return { account_id: accountId, limit: Math.min(limit + 1, 50), offset: 0, ...(campaignId ? { campaign_ids: [campaignId] } : {}) };
   if (provider === 'pinterest') return { account_id: accountId, page_size: Math.min(limit + 1, 250), ...(campaignId ? { campaign_ids: [campaignId] } : {}) };
   if (provider === 'x') return { account_id: accountId };
   return { account_id: accountId, ...(campaignId ? { campaign_id: campaignId } : {}) };
@@ -155,7 +155,16 @@ function adRead(provider: AdEntityProvider, accountId: string, limit: number, ca
   }
   if (provider === 'microsoft') {
     if (!campaignId || !adGroupId) throw new AdportError('INVALID_INPUT', 'Microsoft ads_list requires both campaign_id and ad_group_id.');
-    return { account_id: accountId, campaign_id: campaignId, ad_group_id: adGroupId, limit: Math.min(limit + 1, 200) };
+    return { account_id: accountId, campaign_id: campaignId, ad_group_id: adGroupId, limit: Math.min(limit + 1, 200),
+      ad_types: ['ResponsiveSearch', 'Responsive', 'DynamicSearch', 'ExpandedText', 'AppInstall', 'Product'] };
+  }
+  if (provider === 'linkedin') {
+    if (adGroupId) throw new AdportError('INVALID_INPUT', 'LinkedIn has no ad groups. Filter ads_list by campaign_id.');
+    return { account_id: accountId, page_size: Math.min(limit, 100), include_media: includeCreatives, ...(campaignId ? { campaign_ids: [campaignId] } : {}) };
+  }
+  if (provider === 'x') {
+    if (!adGroupId) throw new AdportError('INVALID_INPUT', 'X ads_list requires ad_group_id, the line item ID.');
+    return { account_id: accountId, line_item_id: adGroupId, count: Math.min(limit + 1, 200) };
   }
   if (provider === 'reddit') return {
     account_id: accountId, include_post_details: includeCreatives, page_size: Math.min(limit + 1, 50),
@@ -163,7 +172,7 @@ function adRead(provider: AdEntityProvider, accountId: string, limit: number, ca
     ...(adGroupId ? { ad_group_ids: [adGroupId] } : {}),
   };
   if (provider === 'snapchat') return { account_id: accountId, limit: Math.min(limit + 1, 1000), ...(adGroupId ? { ad_squad_id: adGroupId } : {}) };
-  if (provider === 'spotify') return { account_id: accountId, limit: Math.min(limit + 1, 100), offset: 0, ...(adGroupId ? { ad_set_ids: [adGroupId] } : {}) };
+  if (provider === 'spotify') return { account_id: accountId, limit: Math.min(limit + 1, 50), offset: 0, ...(adGroupId ? { ad_set_ids: [adGroupId] } : {}) };
   if (provider === 'pinterest') return {
     account_id: accountId, include_pin_details: includeCreatives, page_size: Math.min(limit + 1, includeCreatives ? 50 : 250),
     ...(campaignId ? { campaign_ids: [campaignId] } : {}),
@@ -203,6 +212,9 @@ function nativeEntityStatusProvider(registry: ToolRegistry, provider: AdProvider
   }
   if (mapping.requiresAdGroupId && !parents.ad_group_id) {
     throw new AdportError('INVALID_INPUT', `${source} requires ad_group_id for this status change.`);
+  }
+  if (status === 'active' && !mapping.active) {
+    throw new AdportError('INVALID_INPUT', `Use ${toolName} for activation with explicit advertiser consent.`);
   }
   const definition = registry.get(toolName);
   const rawInput: Record<string, unknown> = {
@@ -248,12 +260,12 @@ export function adGroupStatusProvider(registry: ToolRegistry, provider: AdProvid
 }
 
 export function adStatusProvider(registry: ToolRegistry, provider: AdProvider, source: AdEntityProvider,
-  accountId: string, adId: string, status: 'active' | 'paused', adGroupId?: string): AdProvider {
+  accountId: string, adId: string, status: 'active' | 'paused', adGroupId?: string, campaignId?: string): AdProvider {
   const mapping = adMapping(source);
   if (!mapping.statusTool || !mapping.statusInput) {
     throw new AdportError('INVALID_INPUT', `Ad status changes are unavailable for ${source}.`);
   }
-  return nativeEntityStatusProvider(registry, provider, source, mapping.statusTool, mapping.statusInput, accountId, adId, status, { ad_group_id: adGroupId });
+  return nativeEntityStatusProvider(registry, provider, source, mapping.statusTool, mapping.statusInput, accountId, adId, status, { campaign_id: campaignId, ad_group_id: adGroupId });
 }
 
 // Meta budgets use the currency's minimum unit. These currencies have offset 1,
@@ -418,7 +430,8 @@ export function campaignTools(registry: ToolRegistry, sources: readonly Campaign
         throw new AdportError('INVALID_INPUT', 'Campaign listing is unavailable on this provider connection.');
       }
       const result = await registry.call(tool.name, campaignRead(provider, account_id, limit), ctx);
-      const data = rows.safeParse(mapping.collection ? record.safeParse(result).data?.[mapping.collection] : result);
+      const resultRecord = record.safeParse(result).data;
+      const data = rows.safeParse(mapping.collection ? resultRecord?.[mapping.collection] : result);
       if (!data.success) throw new AdportError('PROVIDER_ERROR', 'The provider returned an invalid campaign list.');
       const [idField, nameField, statusField] = mapping.fields ?? defaultFields;
       const campaigns = data.data.slice(0, limit).map(row => {
@@ -431,7 +444,7 @@ export function campaignTools(registry: ToolRegistry, sources: readonly Campaign
       return {
         provider, account_id, campaigns,
         // TikTok's native list returns only the first 100 campaigns.
-        truncated: data.data.length > limit || (provider === 'tiktok' && data.data.length >= 100),
+        truncated: resultRecord?.truncated === true || data.data.length > limit || (provider === 'tiktok' && data.data.length >= 100),
       };
     },
   })];
@@ -526,7 +539,8 @@ export function adGroupTools(registry: ToolRegistry, sources: readonly AdGroupPr
         }
         const parsed = entityId.safeParse(row[idField]);
         if (!parsed.success) throw new AdportError('PROVIDER_ERROR', 'The provider returned an ad group without a valid ID.');
-        const name = row[nameField], status = row[statusField];
+        // Spotify keeps the on/off switch of an ad set apart from its review status.
+        const name = row[nameField], status = provider === 'spotify' && row.delivery === 'OFF' ? row.delivery : row[statusField];
         return {
           id: parsed.data,
           name: typeof name === 'string' ? name : null,
@@ -587,6 +601,16 @@ export function adGroupTools(registry: ToolRegistry, sources: readonly AdGroupPr
   return tools;
 }
 
+/** OpenAI, Snapchat and Spotify do not name the campaign on an ad. Its ad groups are read to find the ads of one campaign. */
+async function campaignAdGroups(registry: ToolRegistry, provider: 'openai' | 'snapchat' | 'spotify', accountId: string, campaignId: string,
+  ctx: ToolContext): Promise<{ ids: string[]; truncated: boolean }> {
+  const mapping = adGroupMapping(provider);
+  const result = record.safeParse(await registry.call(mapping.list, adGroupRead(provider, accountId, 500, campaignId), ctx)).data;
+  const data = rows.safeParse(mapping.collection ? result?.[mapping.collection] : result);
+  if (!data.success) throw new AdportError('PROVIDER_ERROR', 'The provider returned an invalid ad-group list.');
+  return { ids: data.data.map(row => entityId.parse(row[mapping.fields?.[0] ?? 'id'])), truncated: result?.truncated === true };
+}
+
 export function adTools(registry: ToolRegistry, sources: readonly AdEntityProvider[],
   writeSources: readonly AdEntityProvider[]): AnyToolDefinition[] {
   const tools: AnyToolDefinition[] = [];
@@ -613,16 +637,34 @@ export function adTools(registry: ToolRegistry, sources: readonly AdEntityProvid
       if (tool.namespace !== provider || !tool.annotations.readOnly) {
         throw new AdportError('INVALID_INPUT', 'Ad listing is unavailable on this provider connection.');
       }
-      const result = await registry.call(tool.name, adRead(provider, account_id, limit, campaign_id, ad_group_id, include_creatives), ctx);
-      const resultRecord = record.safeParse(result).data;
       const collection = useCreativeTool ? 'creatives' : mapping.collection;
-      const data = rows.safeParse(collection ? resultRecord?.[collection] : result);
-      if (!data.success) throw new AdportError('PROVIDER_ERROR', 'The provider returned an invalid ad list.');
+      const read = async (groupId?: string) => {
+        const result = await registry.call(tool.name, adRead(provider, account_id, limit, campaign_id, groupId, include_creatives), ctx);
+        const resultRecord = record.safeParse(result).data;
+        const data = rows.safeParse(collection ? resultRecord?.[collection] : result);
+        if (!data.success) throw new AdportError('PROVIDER_ERROR', 'The provider returned an invalid ad list.');
+        // OpenAI does not name the ad group either, so it comes from the filter.
+        const tagged = groupId && provider === 'openai' ? data.data.map(row => ({ ...row, ad_group_id: groupId })) : data.data;
+        return { rows: tagged, creatives: resultRecord?.creatives, truncated: resultRecord?.truncated === true };
+      };
+      let pages: Awaited<ReturnType<typeof read>>[] = [], unread = false;
+      if (campaign_id && (provider === 'openai' || provider === 'snapchat' || provider === 'spotify')) {
+        const groups = await campaignAdGroups(registry, provider, account_id, campaign_id, ctx);
+        const wanted = ad_group_id ? groups.ids.filter(value => value === ad_group_id) : groups.ids;
+        if (ad_group_id && !wanted.length && groups.truncated) throw new AdportError('INVALID_INPUT', 'This campaign has too many ad groups to confirm the parent. List ads by ad_group_id without campaign_id.');
+        let next = 0;
+        while (next < wanted.length && pages.reduce((count, page) => count + page.rows.length, 0) <= limit) {
+          pages.push(...await Promise.all(wanted.slice(next, next + 5).map(read)));
+          next += 5;
+        }
+        unread = next < wanted.length || (!ad_group_id && groups.truncated);
+      } else pages = [await read(ad_group_id)];
+      const found = pages.flatMap(page => page.rows);
       const [idField, nameField, statusField, campaignField, adGroupField] = useCreativeTool
         ? (['id', 'name', 'status', 'campaign_id', 'ad_group_id'] as const)
         : (mapping.fields ?? ['id', 'name', 'status', 'campaign_id', 'ad_group_id']);
-      let filtered = data.data;
-      if (campaign_id && ['tiktok', 'snapchat', 'spotify', 'openai', 'gravity'].includes(provider)) {
+      let filtered = found;
+      if (campaign_id && ['tiktok', 'gravity', 'x'].includes(provider)) {
         filtered = filtered.filter(row => {
           const cid = parseOptionalId(row[campaignField]);
           return cid === null || cid === campaign_id;
@@ -659,7 +701,7 @@ export function adTools(registry: ToolRegistry, sources: readonly AdEntityProvid
       let creatives: Creative[] | undefined;
       if (include_creatives) {
         if (mapping.creativeCard) {
-          const rawCreatives = z.array(creativeSchema).safeParse(resultRecord?.creatives);
+          const rawCreatives = z.array(creativeSchema).safeParse(pages.flatMap(page => page.creatives));
           if (!rawCreatives.success) throw new AdportError('PROVIDER_ERROR', 'The provider returned invalid creative details.');
           const keptIds = new Set(ads.map(entry => entry.id));
           creatives = rawCreatives.data.filter(entry => keptIds.has(entry.id)).slice(0, limit);
@@ -667,7 +709,7 @@ export function adTools(registry: ToolRegistry, sources: readonly AdEntityProvid
           creatives = [];
         }
       }
-      const providerTruncated = resultRecord?.truncated === true;
+      const providerTruncated = unread || pages.some(page => page.truncated);
       return {
         provider, account_id, ads,
         ...(creatives !== undefined ? { creatives } : {}),
@@ -677,18 +719,19 @@ export function adTools(registry: ToolRegistry, sources: readonly AdEntityProvid
   }));
   if (writeSources.length) tools.push(guardedWriteTool({
     name: 'ad_set_status', namespace: 'campaigns', sourceProviders: writeSources, catalog,
-    description: 'Pause or activate one ad. Some providers require ad_group_id.',
+    description: 'Pause or activate one ad. Some providers require ad_group_id or campaign_id.',
     provider: 'campaigns', kind: 'update', openWorld: true,
     payload: z.strictObject({
       provider: z.enum(writeSources),
       account_id: id,
       ad_id: id,
       ad_group_id: id.optional().describe('Parent ad group ID (required by providers that scope ad updates by ad group).'),
+      campaign_id: id.optional().describe('Parent campaign ID (required by providers that scope ad updates by campaign).'),
       status: z.enum(['paused', 'active']),
     }),
     contextTarget(ctx, input) {
       return { accountId: input.account_id, provider: adStatusProvider(registry, ctx.providers.get(input.provider), input.provider,
-        input.account_id, input.ad_id, input.status, input.ad_group_id) };
+        input.account_id, input.ad_id, input.status, input.ad_group_id, input.campaign_id) };
     },
   }));
   return tools;

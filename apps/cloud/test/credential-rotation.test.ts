@@ -26,9 +26,9 @@ describe('tenant credential rotation', () => {
     expect(decryptSecret(ciphertext, aad)).toEqual({ refreshToken: 'rotated', selectedAccountIds: ['new-scope'] });
   });
 
-  it('does not overwrite a new grant that reuses the same connection id', async () => {
+  it('keeps the newer grant when a parallel refresh or a reconnect was first, without failing the request', async () => {
     mocks.sql.mockResolvedValueOnce([{ ciphertext: encryptSecret({ refreshToken: 'replacement', selectedAccountIds: [] }, aad) }]);
-    await expect(rotateProviderTokens(input)).rejects.toThrow(/grant changed/);
+    await expect(rotateProviderTokens(input)).resolves.toBeUndefined();
     expect(mocks.sql).toHaveBeenCalledOnce();
   });
 

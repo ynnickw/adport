@@ -94,7 +94,7 @@ export class SpotifyCreativeService {
         media.push(...mediaFor(cache.get(id)!));
       }
       const args = { account_id: input.account_id, draft_id: ad.id };
-      creatives.push({ id: String(ad.id), provider: 'spotify', account_id: input.account_id, name: String(ad.name ?? ad.id), type: input.draft ? 'DRAFT_AD' : 'AD', ...(typeof ad.status === 'string' ? { status: ad.status } : {}), ...(typeof ad.ad_set_id === 'string' ? { ad_group_id: ad.ad_set_id } : {}),
+      creatives.push({ id: String(ad.id), provider: 'spotify', account_id: input.account_id, name: String(ad.name ?? ad.id), type: input.draft ? 'DRAFT_AD' : 'AD', ...(ad.delivery === 'OFF' ? { status: 'OFF' } : typeof ad.status === 'string' ? { status: ad.status } : {}), ...(typeof ad.ad_set_id === 'string' ? { ad_group_id: ad.ad_set_id } : {}),
         headlines: typeof ad.advertiser_name === 'string' ? [ad.advertiser_name] : [], descriptions: typeof ad.tagline === 'string' ? [ad.tagline] : [], landing_urls: safeUrl(record(ad.call_to_action).clickthrough_url), media,
         actions: input.draft ? [{ label: 'Edit draft copy', tool: 'spotify_update_draft_ad', arguments: args, fields: [{ key: 'name', label: 'Ad name', type: 'text', value: String(ad.name ?? ''), max_length: 200 }, ...(typeof ad.tagline === 'string' ? [{ key: 'tagline', label: 'Tagline', type: 'text' as const, value: ad.tagline, max_length: 200 }] : [])] }] : [{ label: 'Stage a draft for editing', tool: 'spotify_create_draft_from_published', arguments: { account_id: input.account_id, entity: 'ads', draft_id: ad.id }, fields: [] }],
       });

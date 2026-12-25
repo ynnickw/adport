@@ -2,7 +2,7 @@ import { defineTool, guardedWriteTool, type AnyToolDefinition } from '@adport/co
 import { z } from 'zod';
 import type { RedditAdsProvider } from './provider.js';
 import { createCampaign, redditId, renameCampaign, setCampaignBudget, setCampaignStatus } from './schemas.js';
-import { redditAccountContext } from './account-context.js';
+import { redditAccountContext, redditFundingInstruments } from './account-context.js';
 import { redditCreativeTools } from './creative-tools.js';
 import { redditCatalogTools } from './catalog-tools.js';
 import { redditCatalogContentTools } from './catalog-content-tools.js';
@@ -21,6 +21,16 @@ export function redditTools(provider: RedditAdsProvider, options: { catalogAcces
       catalog: { category: 'core', exposure: 'standard' },
       annotations: { readOnly: true },
       handler: input => provider.accountContext(input.account_id),
+    }),
+    defineTool({
+      name: 'reddit_funding_instruments',
+      namespace: 'reddit',
+      description: 'List the payment sources a new campaign can use. reddit_create_campaign needs one ID. billable_amount is in micros. Does not change billing.',
+      input: z.object({ account_id: redditId }).strict(),
+      output: redditFundingInstruments,
+      catalog: { category: 'campaigns', exposure: 'standard' },
+      annotations: { readOnly: true },
+      handler: input => provider.fundingInstruments(input.account_id),
     }),
     ...redditCatalogProductTools(provider),
     ...redditCatalogFeedTools(provider),

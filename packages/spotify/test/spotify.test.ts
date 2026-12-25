@@ -16,6 +16,7 @@ const BUSINESS = 'ce4ff15e-f04d-48b9-9ddf-fb3c85fbd57a';
 const ACCOUNT = '7f4c1cc9-9a1d-4b65-b05c-46e5e33b6705';
 const CAMPAIGN = '9a7b6c5d-4e3f-4b21-8c99-bf1c2a3d4e5f';
 const ADSET = '39ff503e-4baa-4e7a-9dd2-4b3f49653801';
+const AD = '5b1c2f0e-7d3a-4c55-9a10-0f4f3a9c2d11';
 const creds = { clientId: 'client', clientSecret: 'secret', refreshToken: 'refresh' };
 const account = { id: ACCOUNT, business_id: BUSINESS, name: 'Synthetic ad account', currency_code: 'EUR', status: 'ACTIVE', test_account_type: 'NO_DELIVERY_NO_BILLING' };
 const campaign = { id: CAMPAIGN, name: 'Synthetic campaign', status: 'ACTIVE', objective: 'EVEN_IMPRESSION_DELIVERY' };
@@ -234,6 +235,21 @@ describe('Spotify guarded writes and credentials', () => {
     const { client, calls } = fixture(({ init }) => ({ ...adSet, ...(init.method === 'PATCH' ? JSON.parse(String(init.body)) : {}) }));
     await new SpotifyAdsProvider(client).applyWrite({ ...budgetOp, tool: 'spotify_set_ad_set_delivery', payload: { ad_set_id: ADSET, delivery: 'OFF' } }, guard);
     expect(JSON.parse(String(calls.find(c => c.init.method === 'PATCH')!.init.body))).toEqual({ delivery: 'OFF' });
+  });
+  it('turns one ad off with delivery as the only PATCH field', async () => {
+    const ad = { id: AD, ad_set_id: ADSET, name: 'Synthetic ad', status: 'ACTIVE', delivery: 'ON' };
+    const operation: WriteOperation = { ...budgetOp, tool: 'spotify_set_ad_delivery', payload: { ad_id: AD, delivery: 'OFF' } };
+    const { client, calls } = fixture(({ init }) => ({ ...ad, ...(init.method === 'PATCH' ? JSON.parse(String(init.body)) : {}) }));
+    const provider = new SpotifyAdsProvider(client);
+    expect(await provider.previewWrite(operation, guard)).toMatchObject({ changes: [`~ ${AD} delivery: ON → OFF`], budgetDeltas: [] });
+    expect(calls.some(c => c.init.method === 'PATCH')).toBe(false);
+    expect(await provider.applyWrite(operation, guard)).toMatchObject({ applied: true, resourceIds: [AD] });
+    const patch = calls.find(c => c.init.method === 'PATCH')!;
+    expect(patch.url.pathname).toBe(`/ads/v3/ad_accounts/${ACCOUNT}/ads/${AD}`);
+    expect(JSON.parse(String(patch.init.body))).toEqual({ delivery: 'OFF' });
+    const wrong = fixture(() => ({ ...ad, id: CAMPAIGN }));
+    await expect(new SpotifyAdsProvider(wrong.client).applyWrite(operation, guard)).rejects.toThrow('ID mismatch');
+    expect(wrong.calls.some(c => c.init.method === 'PATCH')).toBe(false);
   });
   it('rejects wrong resource IDs before writing', async () => {
     const { client, calls } = fixture(() => ({ ...adSet, id: CAMPAIGN }));

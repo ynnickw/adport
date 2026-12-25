@@ -389,6 +389,7 @@ describe('eBay module wiring', () => {
     const { provider, api } = fixture([
       { path: '/sell/account/v1/advertising_eligibility', reply: { json: eligible } },
       campaignsRoute([general, priority, german]), campaignRoute(general), campaignRoute(priority),
+      { path: '/sell/marketing/v1/ad_campaign/20002/ad', reply: { json: { ads: [{ adId: '900', listingId: '110000000001', adStatus: 'PAUSED' }], total: 1 } } },
       { method: 'POST', path: /^\/sell\/marketing\/v1\/ad_campaign\/\d+\/(pause|resume|update_campaign_budget|update_ad_rate_strategy)$/, reply: { status: 204 } },
     ], { marketplaces: ['EBAY_US'] });
     const runtime = await createContext({ providerModules: [{ provider, tools: ebayTools(provider) }] });
@@ -412,6 +413,7 @@ describe('eBay module wiring', () => {
     expect(await runtime.registry.call('campaigns_list', { provider: 'ebay', account_id: 'EBAY_US' }, runtime.ctx)).toEqual({
       provider: 'ebay', account_id: 'EBAY_US', truncated: false,
       campaigns: [{ id: '10001', name: 'General rules', status: 'RUNNING' }, { id: '20002', name: 'Priority search', status: 'PAUSED' }] });
+    expect(await runtime.registry.call('ads_list', { provider: 'ebay', account_id: 'EBAY_US', campaign_id: '20002' }, runtime.ctx)).toMatchObject({ ads: [{ id: '900', name: '110000000001', status: 'PAUSED', campaign_id: '20002' }] });
   });
 
   it('loads from stored credentials or EBAY_* variables and registers the tools once', async () => {
@@ -423,7 +425,7 @@ describe('eBay module wiring', () => {
     const module = await createEbayModule(store);
     expect(module?.provider.id).toBe('ebay');
     const names = module!.tools.map(tool => tool.name);
-    expect(names).toEqual(['ebay_advertising_eligibility', 'ebay_list_campaigns', 'ebay_ads', 'ebay_set_campaign_status', 'ebay_rename_campaign', 'ebay_end_campaign', 'ebay_delete_campaign', 'ebay_set_budget', 'ebay_set_ad_rate']);
+    expect(names).toEqual(['ebay_advertising_eligibility', 'ebay_list_campaigns', 'ebay_ads', 'ebay_set_campaign_status', 'ebay_set_ad_status', 'ebay_rename_campaign', 'ebay_end_campaign', 'ebay_delete_campaign', 'ebay_set_budget', 'ebay_set_ad_rate']);
     expect(module!.tools.filter(tool => tool.annotations.readOnly).map(tool => tool.name)).toEqual(names.slice(0, 3));
     for (const tool of module!.tools.filter(t => !t.annotations.readOnly)) expect(tool.input.shape.pending_operation_id).toBeDefined();
     expect(names.some(name => /create/.test(name))).toBe(false);
@@ -431,6 +433,29 @@ describe('eBay module wiring', () => {
     await expect(createEbayModule(store)).rejects.toThrow(/production or sandbox/);
     await store.set({ provider: 'ebay', source: 'byo', data: { client_id: 'a', client_secret: 'b', refresh_token: 'c', environment: 'production', marketplaces: 'EBAY_GB' } });
     expect((await createEbayModule(store))?.provider.id).toBe('ebay');
+  });
+});
+
+// Sell Marketing OpenAPI read 2026-12-25: bulkUpdateAdsStatus takes adId and adStatus (ACTIVE, PAUSED, ARCHIVED) and answers for each ad.
+describe('pausing one eBay ad', () => {
+  const op = (campaign_id = '20002', status = 'paused') => ({ provider: 'ebay', accountId: 'EBAY_US', tool: 'ebay_set_ad_status', kind: 'update' as const, payload: { campaign_id, ad_id: '900', status } });
+  const base = '/sell/marketing/v1/ad_campaign/20002', update = `${base}/bulk_update_ads_status`;
+  const ad = { adId: '900', listingId: '110000000001', adGroupId: '77', adStatus: 'ACTIVE' };
+  it('previews with a read and sends only that ad', async () => {
+    const { provider, api } = fixture([campaignRoute(priority), { path: `${base}/ad/900`, reply: () => ({ json: { ...ad, adStatus: api('POST').length ? 'PAUSED' : 'ACTIVE' } }) },
+      { method: 'POST', path: update, reply: { json: { responses: [{ adId: '900', statusCode: 200, errors: [] }] } } }]);
+    expect(await provider.previewWrite(op(), guard)).toMatchObject({ changes: ['~ 900 adStatus: ACTIVE → PAUSED'], budgetDeltas: [] });
+    await expect(provider.previewWrite(op('20002', 'active'), guard)).rejects.toThrow(/already ACTIVE/);
+    expect(api('POST')).toHaveLength(0);
+    expect(await provider.applyWrite(op(), guard)).toEqual({ applied: true, resourceIds: ['900'] });
+    expect(api('POST').map(call => [call.url.pathname, JSON.parse(String(call.init.body))])).toEqual([[update, { requests: [{ adId: '900', adStatus: 'PAUSED' }] }]]);
+  });
+  it('refuses General campaigns and reports an error inside a successful answer', async () => {
+    const refused = fixture([campaignRoute(general)]);
+    await expect(refused.provider.previewWrite(op('10001'), guard)).rejects.toThrow(/Priority.*campaign_set_status/);
+    const failed = fixture([campaignRoute(priority), { path: `${base}/ad/900`, reply: { json: ad } },
+      { method: 'POST', path: update, reply: { status: 207, json: { responses: [{ adId: '900', statusCode: 400, errors: [{ errorId: 36160 }] }] } } }]);
+    await expect(failed.provider.applyWrite(op(), guard)).rejects.toThrow(/not changed \(error 36160\)/);
   });
 });
 

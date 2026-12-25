@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { defineTool, guardedWriteTool, type AnyToolDefinition } from '@adport/core';
-import { createDraftSchema, renameAdSetSchema, renameCampaignSchema, setBudgetSchema, setDeliverySchema, setStatusSchema, spotifyId } from './schemas.js';
+import { createDraftSchema, renameAdSetSchema, renameCampaignSchema, setAdDeliverySchema, setBudgetSchema, setDeliverySchema, setStatusSchema, spotifyId } from './schemas.js';
 import type { SpotifyAdsProvider } from './provider.js';
 import { spotifyCreativeTools } from './creative-tools.js';
 import { spotifyManagementTools } from './management-tools.js';
@@ -27,5 +27,7 @@ export function spotifyTools(provider: SpotifyAdsProvider): AnyToolDefinition[] 
       description: 'Change a Spotify ad-set budget in integer micros, preserving its current DAILY or LIFETIME type.', payload: setBudgetSchema }),
     guardedWriteTool({ name: 'spotify_set_ad_set_delivery', namespace: 'spotify', provider: 'spotify', kind: 'update',
       description: 'Turn an existing Spotify ad set delivery OFF or ON.', payload: setDeliverySchema }),
+    guardedWriteTool({ name: 'spotify_set_ad_delivery', namespace: 'spotify', provider: 'spotify', kind: 'update',
+      description: 'Turn a published Spotify ad OFF or ON.', payload: setAdDeliverySchema }),
   ];
 }

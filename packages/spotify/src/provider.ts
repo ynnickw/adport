@@ -12,8 +12,8 @@ import { managementWriteNames } from './management-tools.js';
 import { SpotifyMeasurementService } from './measurement.js';
 import { measurementWriteNames } from './measurement-tools.js';
 import {
-  accountSchema, adSetSchema, businessSchema, campaignSchema, createDraftSchema,
-  draftSchema, pagingSchema, renameAdSetSchema, renameCampaignSchema, reportSchema, setBudgetSchema, setDeliverySchema,
+  accountSchema, adSchema, adSetSchema, businessSchema, campaignSchema, createDraftSchema,
+  draftSchema, pagingSchema, renameAdSetSchema, renameCampaignSchema, reportSchema, setAdDeliverySchema, setBudgetSchema, setDeliverySchema,
   setStatusSchema, spotifyId,
 } from './schemas.js';
 
@@ -190,6 +190,19 @@ export class SpotifyAdsProvider implements AdProvider {
             || (!budget && result.delivery !== body.delivery)) {
             throw new AdportError('PROVIDER_ERROR', 'spotify: ad set update response mismatch; inspect before retrying');
           }
+          return [result.id];
+        },
+      };
+    }
+    if (op.tool === 'spotify_set_ad_delivery' && op.kind === 'update') {
+      const { ad_id: id, delivery } = setAdDeliverySchema.parse(op.payload), path = `${base}/ads/${id}`;
+      const current = await this.client.get(path, adSchema);
+      if (current.id !== id) throw new AdportError('PROVIDER_ERROR', 'spotify: ad response ID mismatch');
+      return {
+        summary: `Change Spotify ad "${current.name}" delivery`, changes: [`~ ${id} delivery: ${current.delivery} → ${delivery}`], coercions: [], budgetDeltas: [],
+        execute: async () => {
+          const result = await this.client.mutate(path, 'PATCH', { delivery }, adSchema);
+          if (result.id !== id || result.ad_set_id !== current.ad_set_id || result.delivery !== delivery) throw new AdportError('PROVIDER_ERROR', 'spotify: ad update response mismatch; inspect before retrying');
           return [result.id];
         },
       };
