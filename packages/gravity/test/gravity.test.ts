@@ -424,7 +424,7 @@ describe('Gravity module wiring', () => {
     expect(module?.provider.id).toBe('gravity');
     const names = module!.tools.map(tool => tool.name);
     expect(names).toEqual(['gravity_list_campaigns', 'gravity_ad_groups', 'gravity_ads', 'gravity_get_ad', 'gravity_pixels', 'gravity_conversion_stats', 'gravity_conversions', 'gravity_billing',
-      'gravity_create_campaign', 'gravity_set_campaign_status', 'gravity_rename_campaign', 'gravity_rename_ad_group', 'gravity_set_campaign_schedule', 'gravity_set_ad_group_status', 'gravity_set_ad_status', 'gravity_set_budget', 'gravity_create_ad_group', 'gravity_create_ad', 'gravity_create_pixel']);
+      'gravity_create_campaign', 'gravity_set_campaign_status', 'gravity_rename_campaign', 'gravity_rename_ad_group', 'gravity_set_campaign_schedule', 'gravity_set_ad_group_status', 'gravity_set_ad_status', 'gravity_set_budget', 'gravity_create_ad_group', 'gravity_create_ad', 'gravity_create_pixel', 'gravity_send_conversion_events']);
     expect(module!.tools.filter(tool => tool.annotations.readOnly).map(tool => tool.name)).toEqual(names.slice(0, 8));
     for (const tool of module!.tools.filter(t => !t.annotations?.readOnly)) expect(tool.input.shape.pending_operation_id).toBeDefined();
     vi.stubEnv('GRAVITY_API_KEY', '');

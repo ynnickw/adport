@@ -23,7 +23,7 @@ describe('OpenAI hosted runtime account scope', () => {
     expect(await runtime.ctx.providers.get('openai').listAccounts()).toMatchObject([{ id: 'adacct_123' }]);
     vi.mocked(fetch).mockClear();
     const tools = runtime.registry.list().filter(tool => tool.namespace === 'openai');
-    expect(tools).toHaveLength(19);
+    expect(tools).toHaveLength(21);
     for (const tool of tools) expect(() => runtime.ctx.authorizeToolCall!(tool, { account_id: 'adacct_blocked' })).toThrow(/not active/);
     expect(fetch).not.toHaveBeenCalled();
   });

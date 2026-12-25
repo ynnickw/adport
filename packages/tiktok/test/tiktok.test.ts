@@ -139,6 +139,9 @@ describe('TikTokAdsProvider reads', () => {
     expect(accounts).toEqual([
       { provider: 'tiktok', id: '7000000001', name: 'Acme TikTok', currency: 'EUR', status: 'ENABLE', timezone: 'Etc/GMT+8' },
     ]);
+    // Hosted projects keep their own account list and only ask for these details.
+    await expect(provider.accountMetadata('7000000001')).resolves.toEqual({ currency: 'EUR', timezone: 'Etc/GMT+8' });
+    await expect(provider.accountMetadata('7000000002')).resolves.toEqual({});
   });
 
   it('normalizes string metrics from report/integrated including purchase-value mapping', async () => {

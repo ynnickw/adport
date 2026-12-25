@@ -20,6 +20,7 @@ Read these guides with search at [docs.adport.dev](https://docs.adport.dev/). Th
 - [Reporting semantics](reporting-semantics.md): currencies, date ranges, attribution and comparison limits
 - [Project brief and monthly budgets](cloud/project-brief.md): client goals, budget pacing, and rules for ad changes
 - [Alerts and scheduled reports](cloud/alerts-and-reports.md): email alerts for spend, CPA and ROAS, and daily, weekly or monthly reports
+- [Send conversions](send-conversions.md): tell your ad platforms about store sales, phone orders and leads from one CSV
 - [Customer lists](customer-lists.md): upload one CSV to Google, Meta, Microsoft, TikTok, Snapchat, Pinterest, Reddit, X or LinkedIn
 - [Write safety and audit](write-safety.md): previews, approval binding, policy and audit records
 - [Creative editing and private media](creative-media.md): visual tools, project uploads and provider workflows

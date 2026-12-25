@@ -50,6 +50,15 @@ export class SpotifyCapiCredentials {
     return { ...scope, credential_inventory_hash: this.inventoryHash(scope, tokens), vault_configured: !!this.secrets,
       credentials: await Promise.all(this.metadata(tokens).map(async token => ({ ...token, stored_in_adport: this.secrets ? await this.safe(() => this.secrets!.has(this.key(scope, token.capi_auth_token_id)), 'storage metadata read') : null }))), notes };
   }
+  /** The key for sending events. It never leaves the server. */
+  async sendingKey(input: { account_id: string; dataset_id: string }): Promise<{ connectionId: string; key: string }> {
+    const scope = await this.authorize(input), vault = this.vault();
+    for (const { capi_auth_token_id: id } of this.metadata(await this.tokens(scope))) {
+      const key = await this.safe(() => vault.get(this.key(scope, id)), 'storage read');
+      if (key) return { connectionId: scope.capi_connection_id, key };
+    }
+    throw new AdportError('INVALID_INPUT', 'Adport has no credential for sending events to this dataset. spotify_create_capi_credential creates one after your approval, and spotify_store_capi_credential uses one you already have.');
+  }
   private uncertain(scope: AuthorizedCapiCredentialScope, id: string | undefined, before: NativeToken[], operation: string): never {
     throw new AdportError('PROVIDER_ERROR', `spotify: CAPI credential ${operation} is unconfirmed. Do not repeat it; read spotify_capi_credentials and reconcile the selected credential.`, { business_id: scope.business_id, dataset_id: scope.dataset_id, capi_connection_id: scope.capi_connection_id, ...(id ? { capi_auth_token_id: id, resource_ids: [id] } : {}), previous_credential_ids: this.metadata(before).map(t => t.capi_auth_token_id) });
   }

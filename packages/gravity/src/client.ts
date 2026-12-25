@@ -2,7 +2,8 @@ import { AdportError, errorCode, isRefusedStatus, statusCode, trackWriteRequest 
 import { z } from 'zod';
 
 export const GRAVITY_API_BASE = 'https://platform.trygravity.com/advertiser-dashboard/';
-const ORIGIN = 'https://platform.trygravity.com';
+const ORIGIN = 'https://platform.trygravity.com', EVENTS_URL = 'https://api.trygravity.com/gateway/events';
+const eventsSchema = z.object({ results: z.array(z.looseObject({ status: z.string(), error: z.string().nullish() })) });
 
 export interface GravityCredentials {
   /** Advertiser API key from Settings → Organization; one key per advertiser account, no scopes. */
@@ -26,6 +27,12 @@ export class GravityClient {
 
   async patch<T>(path: string, schema: z.ZodType<T>, body: unknown): Promise<T> {
     return this.parse(await this.send(this.url(path), 'PATCH', body), schema);
+  }
+
+  /** Conversions go to a host of their own. Gravity answers for each event, so one refusal does not stop the others. */
+  async events(body: { data: unknown[]; test_event_code?: string }): Promise<{ accepted: number; errors: string[] }> {
+    const { results } = this.parse(await this.send(new URL(EVENTS_URL), 'POST', body), eventsSchema), failed = results.filter(result => result.status === 'error');
+    return { accepted: results.length - failed.length, errors: failed.map(result => this.redact(result.error ?? 'Gravity gave no reason.').slice(0, 300)) };
   }
 
   private parse<T>(data: unknown, schema: z.ZodType<T>): T {
@@ -65,7 +72,7 @@ export class GravityClient {
     const raw: unknown = await response.json().catch(() => undefined);
     if (!response.ok) {
       const retryAfter = response.headers.get('retry-after');
-      const advice = response.status === 401 ? ' Use the current advertiser API key from Gravity Settings → Organization.'
+      const advice = response.status === 401 ? url.href === EVENTS_URL ? ' Sending conversions needs an API key with the conversions scope.' : ' Use the current advertiser API key from Gravity Settings → Organization.'
         : response.status === 402 ? ' Billing is not ready for activation; add a payment method in the Gravity dashboard.'
         : response.status === 429 ? ` Rate limited; retry after ${retryAfter && /^\d+$/.test(retryAfter) ? `${retryAfter} s` : 'a short wait'}.` : '';
       const message = errorMessage(raw);

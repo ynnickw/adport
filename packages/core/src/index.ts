@@ -60,6 +60,7 @@ export { CUSTOMER_LIST_PROVIDERS, type CustomerListProvider } from './tools/cust
 export { NOT_A_CUSTOMER_LIST, batches, listColumn, type CustomerListAction, type CustomerListTarget, type CustomerListTransfer, type ListedPerson, type NewCustomerList } from './customer-lists.js';
 export * from './people.js';
 export * from './conversions.js';
+export * from './conversion-sender.js';
 export {
   ToolRegistry,
   defineTool,

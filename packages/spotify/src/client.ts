@@ -76,6 +76,19 @@ export class SpotifyAdsClient {
     return this.request(path, 'POST', schema, body);
   }
 
+  /** Conversions go to a host of their own with a key of their own. Spotify documents no answer, so only the status counts. */
+  async events(key: string, connectionId: string, events: unknown[]): Promise<void> {
+    const refuse = trackWriteRequest();
+    const response = await this.fetchImpl('https://capi.spotify.com/capi-direct/events/', {
+      method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ conversion_events: { capi_connection_id: connectionId, events } }), redirect: 'error', signal: AbortSignal.timeout(30_000),
+    });
+    if (response.ok) return;
+    if (isRefusedStatus(response.status)) refuse([statusCode(response.status)]);
+    const reason = (await response.text().catch(() => '')).replaceAll(key, '[redacted]').replace(/\s+/g, ' ').slice(0, 500);
+    const advice = response.status === 401 || response.status === 403 ? ' A new CAPI credential can need 20 minutes before Spotify accepts it.' : '';
+    throw new AdportError('PROVIDER_ERROR', `spotify: HTTP ${response.status}.${advice}${reason ? ` ${reason}` : ''}`, { http_status: response.status });
+  }
+
   private async request<T>(path: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', schema: z.ZodType<T>, body?: unknown, params = new URLSearchParams(), retry = true): Promise<T> {
     // Resource paths are built from schema-checked IDs. Reject foreign URLs,
     // absolute paths, queries and dot segments before sending any credentials.

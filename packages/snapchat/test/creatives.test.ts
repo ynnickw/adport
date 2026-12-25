@@ -56,7 +56,7 @@ describe('Snapchat child hierarchy and guarded writes', () => {
     const proxy = new Proxy({} as SnapchatAdsProvider, { get() { throw new Error('Eager provider access'); } });
     const tools = snapchatTools(proxy); expect(new Set(tools.map(t => t.name)).size).toBe(tools.length);
     expect(tools.map(t => t.name)).toContain('snapchat_create_creative');
-    for (const tool of tools) expect(() => z.toJSONSchema(tool.input)).not.toThrow();
+    for (const tool of tools) expect(() => z.toJSONSchema(tool.input, { io: 'input' })).not.toThrow();
   });
   it('creates paused ad squads with native billing/placement/budget units and surfaces server coercion warnings', async () => {
     const warning = { code: 'CONVERSION_WINDOW_NULL_AUTO_SET', message: 'Warning, ConversionWindow is null, auto-set to 28/1.' };

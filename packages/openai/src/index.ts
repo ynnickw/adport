@@ -1,4 +1,4 @@
-import type { CredentialStore, ProviderModule } from '@adport/core';
+import { FileResourceSecretStore, type CredentialStore, type ProviderModule } from '@adport/core';
 import { OpenAIAdsClient, type OpenAIAdsCredentials } from './client.js';
 import { OpenAIAdsProvider } from './provider.js';
 import { openaiTools } from './tools.js';
@@ -20,6 +20,6 @@ export async function resolveOpenAICredentials(store: CredentialStore): Promise<
 export async function createOpenAIModule(store: CredentialStore): Promise<ProviderModule | undefined> {
   const credentials = await resolveOpenAICredentials(store);
   if (!credentials) return undefined;
-  const provider = new OpenAIAdsProvider(new OpenAIAdsClient(credentials));
+  const provider = new OpenAIAdsProvider(new OpenAIAdsClient(credentials), undefined, new FileResourceSecretStore());
   return { provider, tools: openaiTools(provider) };
 }

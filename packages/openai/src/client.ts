@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { listEnvelope } from './schemas.js';
 
 export const OPENAI_ADS_API_BASE = 'https://api.ads.openai.com/v1/';
-const ORIGIN = 'https://api.ads.openai.com';
+const ORIGIN = 'https://api.ads.openai.com', EVENTS_URL = 'https://bzr.openai.com/v1/events';
 
 export interface OpenAIAdsCredentials {
   /** Advertiser API key from Ads Manager settings; each key is bound to one ad account. */
@@ -28,6 +28,13 @@ export class OpenAIAdsClient {
   /** The content type, with its boundary, comes from the form itself. */
   async postForm<T>(path: string, schema: z.ZodType<T>, form: FormData): Promise<T> {
     return this.parse(await this.send(this.url(path), 'POST', form), schema);
+  }
+
+  /** Conversions go to a host of their own and need a key of their own. With `validate_only`, OpenAI checks them and saves nothing. */
+  async events(pixelId: string, key: string, body: { validate_only: boolean; integration_source: string; events: unknown[] }): Promise<void> {
+    const url = new URL(EVENTS_URL);
+    url.searchParams.set('pid', pixelId);
+    await this.send(url, 'POST', body, undefined, key);
   }
 
   /** Follows `after` cursors until `has_more` is false or `max` rows were read. */
@@ -62,17 +69,18 @@ export class OpenAIAdsClient {
     return url;
   }
 
-  private redact(value: string): string {
-    return value.replaceAll(this.credentials.apiKey, '[redacted]').replace(/Bearer\s+\S+/gi, 'Bearer [redacted]').slice(0, 2000);
+  private redact(value: string, key: string): string {
+    return value.replaceAll(this.credentials.apiKey, '[redacted]').replaceAll(key, '[redacted]').replace(/Bearer\s+\S+/gi, 'Bearer [redacted]').slice(0, 2000);
   }
 
-  private async send(url: URL, method: 'GET' | 'POST', body?: unknown, idempotencyKey?: string): Promise<unknown> {
-    // Insights are read with POST.
-    const refuse = method === 'GET' || url.pathname.endsWith('/insights') ? undefined : trackWriteRequest();
+  private async send(url: URL, method: 'GET' | 'POST', body?: unknown, idempotencyKey?: string, key = this.credentials.apiKey): Promise<unknown> {
+    // Insights are read with POST, and a validation changes nothing.
+    const own = key === this.credentials.apiKey, validation = (body as { validate_only?: boolean } | undefined)?.validate_only === true;
+    const refuse = method === 'GET' || url.pathname.endsWith('/insights') || validation ? undefined : trackWriteRequest();
     const response = await this.fetchImpl(url.href, {
       method,
       headers: {
-        authorization: `Bearer ${this.credentials.apiKey}`,
+        authorization: `Bearer ${key}`,
         accept: 'application/json',
         ...(body !== undefined && !(body instanceof FormData) ? { 'content-type': 'application/json' } : {}),
         ...(idempotencyKey ? { 'idempotency-key': idempotencyKey } : {}),
@@ -82,14 +90,14 @@ export class OpenAIAdsClient {
     });
     const raw: unknown = await response.json().catch(() => undefined);
     if (!response.ok) {
-      const advice = response.status === 401 ? ' Use an active Advertiser API key from Ads Manager settings.'
+      const advice = response.status === 401 ? own ? ' Use an active Advertiser API key from Ads Manager settings.' : ' The conversions key no longer works. openai_create_conversions_key replaces it.'
         : response.status === 429 ? ' Rate limited (600 requests/minute per endpoint, 1,200 overall); retry later.' : '';
       const message = errorMessage(raw);
       if (message !== undefined && isRefusedStatus(response.status)) {
         const { error } = raw as { error?: { code?: unknown } | string };
         refuse?.([errorCode(typeof error === 'object' ? error?.code : undefined) ?? statusCode(response.status)]);
       }
-      throw new AdportError('PROVIDER_ERROR', `openai: HTTP ${response.status}.${advice}${message ? ` ${this.redact(message)}` : ''}`, { http_status: response.status });
+      throw new AdportError('PROVIDER_ERROR', `openai: HTTP ${response.status}.${advice}${message ? ` ${this.redact(message, key)}` : ''}`, { http_status: response.status });
     }
     return raw;
   }

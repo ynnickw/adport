@@ -32,7 +32,17 @@ These tools only read. They install nothing and send no events.
 | `x_web_event_tags`, `x_get_web_event_tag` | Shows website conversion events. The code is shown as text only |
 | `x_app_event_tags`, `x_get_app_event_tag` | Shows app events with their type, retargeting settings and attribution windows |
 
-You cannot create or delete website or app events here, or send conversion events to X.
+You cannot create or delete website or app events here.
+
+## Send conversions
+
+`x_send_conversion_events` sends website conversions such as purchases or sign-ups. The steps and columns are in [Send conversions](../send-conversions.md).
+
+1. **Create the event** in Events Manager in X Ads, if you have none. Use its name in your file.
+2. **Copy the Pixel ID** from Events Manager. X does not list it through its API.
+3. **Send the events.** Each one needs an email, a phone number, the click ID `twclid`, or an IP address with browser.
+
+X cannot check events in advance. It has no documented limit per request for websites, so Adport sends 500 at a time.
 
 ## Manage trackers
 
@@ -66,7 +76,7 @@ Results are marked `normalized: false`. Longer or older periods use X's report j
 
 ### What was tested
 
-Tags, trackers and conversion data are tested with example data. Live X access, and use in Claude or ChatGPT, is not confirmed. Tools to create website events are missing because X's documentation does not yet describe the request and answer in enough detail.
+Tags, trackers, conversion data and sending conversions are tested with example data. Live X access, and use in Claude or ChatGPT, is not confirmed. Tools to create website events are missing because X's documentation does not yet describe the request and answer in enough detail.
 
 ### X references
 

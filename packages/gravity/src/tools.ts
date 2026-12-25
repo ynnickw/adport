@@ -5,6 +5,7 @@ import {
   adGroupSchema, adSchema, gravityId, conversionStatsInput, conversionStatsSchema, createAdGroupSchema, createAdSchema, createPixelSchema, getAdSchema, listedPixelSchema,
   renameAdGroupSchema, renameCampaignSchema, setAdGroupStatusSchema, setAdStatusSchema, setBudgetSchema, setCampaignScheduleSchema, setCampaignStatusSchema,
 } from './schemas.js';
+import { gravityEventTools } from './events.js';
 import type { GravityProvider } from './provider.js';
 
 const conversionTotalSchema = conversionStatsSchema.pick({ total: true });
@@ -133,5 +134,6 @@ export function gravityTools(provider: GravityProvider): AnyToolDefinition[] {
       description: 'Create an authored ad in a manual Gravity ad group. Defaults to paused.', payload: createAdSchema }),
     guardedWriteTool({ name: 'gravity_create_pixel', namespace: 'gravity', provider: 'gravity', kind: 'create',
       description: 'Register a site conversion pixel. Gravity checks the installation after creation.', payload: createPixelSchema }),
+    ...gravityEventTools(),
   ];
 }

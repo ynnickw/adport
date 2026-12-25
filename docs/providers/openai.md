@@ -56,7 +56,7 @@ Preview an ad group and one ad for the campaign I name. Use the image I attach a
 | Campaigns | Status, budgets, results | Create paused, pause, activate, rename, change the budget and dates, archive |
 | Ad groups | Status, bidding, results | Create paused, pause, activate, rename, archive |
 | Ads | Review status, results | Upload an image, create paused, pause, activate, archive |
-| Conversion tracking | Sources, goals, recent events, attributed sales | Not available |
+| [Conversion tracking](#send-conversions) | Sources, goals, recent events, attributed sales | Send website, store and phone sales or leads |
 
 You cannot yet edit the bid or context hints of an ad group, edit an ad, manage custom audiences or product feeds, change pixels or goals, use the Bulk API, or set spend-limit windows.
 
@@ -141,6 +141,24 @@ OpenAI reviews an ad as soon as it is created, even while it is paused. `openai_
 - **CTR, CPC, CPM, CPA and ROAS** are calculated by Adport from the totals. They stay empty when they would divide by zero.
 - **Missing values stay empty.** They are never shown as zero.
 
+## Send conversions
+
+Send sales and leads of the last 7 days, from your website, a store, the phone or email. The steps and columns are in [Send conversions](../send-conversions.md).
+
+1. **Create the key once.** OpenAI needs a separate key for sending. `openai_create_conversions_key` creates it after your approval and stores it in Adport. Nobody sees it.
+2. **Choose the source.** `openai_conversion_sources` shows its `pixel_id`.
+3. **Send the events** with `openai_send_conversion_events`. OpenAI checks them during the preview without saving them.
+
+```prompt
+Send the phone orders in the CSV "orders" from my media library to OpenAI Ads as purchases in euros.
+Show me the preview first.
+```
+
+Names such as Purchase and Lead become OpenAI's `order_created` and `lead_created`. Names OpenAI does not know are sent as custom events.
+
+> [!IMPORTANT]
+> The key works until you revoke it in OpenAI Ads Manager, also after you disconnect OpenAI from Adport. OpenAI may refuse to create keys for some accounts.
+
 ## Technical details
 
 <!-- accordion -->
@@ -174,7 +192,7 @@ Selected reads and paused changes were checked on a real account on 2026-11-18. 
 - **Changes checked live:** campaign creation with country targeting and a schedule, all three pause actions, and a budget increase that was then restored.
 - **Dates checked live** on 2026-12-23: setting, removing and restoring the end time of a paused campaign.
 - **Ad groups and ads checked live** on 2026-12-23: ad groups with `target_cpc`, `fixed_bid` and `maximize_clicks`, an image upload, one ad, both renames, and archiving everything again. All of it stayed paused. The account saved `fixed_bid` as `target_cpc`.
-- **Not tested live:** activating anything, and reports with real delivery or conversions. No money was spent. The event check returned an empty list for the real source.
+- **Not tested live:** sending conversions and creating a conversions key, activating anything, and reports with real delivery or conversions. No money was spent. The event check returned an empty list for the real source.
 
 Account-level lists can lag behind recent changes, so the budget check read the campaign directly.
 

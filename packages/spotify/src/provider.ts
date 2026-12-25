@@ -9,6 +9,7 @@ import { SpotifyAdsClient } from './client.js';
 import { SpotifyCreativeService } from './creatives.js';
 import { SpotifyManagementService } from './management.js';
 import { managementWriteNames } from './management-tools.js';
+import { SpotifyEventService } from './events.js';
 import { SpotifyMeasurementService } from './measurement.js';
 import { measurementWriteNames } from './measurement-tools.js';
 import {
@@ -30,7 +31,8 @@ export class SpotifyAdsProvider implements AdProvider {
   readonly creatives: SpotifyCreativeService;
   readonly management: SpotifyManagementService;
   readonly measurement: SpotifyMeasurementService;
-  constructor(private readonly client: SpotifyAdsClient, media: MediaResolver = new LocalMediaResolver(), options: { resourceSecrets?: ResourceSecretStore } = {}) { this.creatives = new SpotifyCreativeService(client, media); this.management = new SpotifyManagementService(client, this.creatives); this.measurement = new SpotifyMeasurementService(client, options.resourceSecrets); }
+  private readonly events: SpotifyEventService;
+  constructor(private readonly client: SpotifyAdsClient, media: MediaResolver = new LocalMediaResolver(), options: { resourceSecrets?: ResourceSecretStore } = {}) { this.creatives = new SpotifyCreativeService(client, media); this.management = new SpotifyManagementService(client, this.creatives); this.measurement = new SpotifyMeasurementService(client, options.resourceSecrets); this.events = new SpotifyEventService(client, this.measurement, media); }
   capabilities() { return { serverDryRun: false }; }
   standardActions(): StandardActions {
     return { pauseCampaign: (accountId, campaignId) => ({ tool: 'spotify_set_campaign_status', input: { account_id: accountId, campaign_id: campaignId, status: 'PAUSED' } }) };
@@ -133,6 +135,7 @@ export class SpotifyAdsProvider implements AdProvider {
     const accountId = spotifyId.parse(op.accountId);
     const base = `ad_accounts/${accountId}`;
     if (op.provider !== this.id) throw new AdportError('INVALID_INPUT', 'spotify: provider mismatch');
+    if (op.tool === 'spotify_send_conversion_events' && op.kind === 'create') return this.events.plan(op);
     if (measurementWriteNames.has(op.tool)) return this.measurement.plan(op);
     if (op.tool === 'spotify_create_campaign_draft' && op.kind === 'create') {
       const input = createDraftSchema.parse(op.payload);
