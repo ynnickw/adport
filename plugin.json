@@ -1,0 +1,15 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "adport",
+  "version": "0.1.0",
+  "description": "Read ad performance, audit campaigns and preview changes across accounts connected to Adport.",
+  "author": {
+    "name": "Yannick Westermann Labs",
+    "email": "yannick@adport.dev",
+    "url": "https://adport.dev"
+  },
+  "homepage": "https://adport.dev",
+  "repository": "https://github.com/ynnickw/adport",
+  "license": "Apache-2.0",
+  "keywords": ["advertising", "paid-media", "mcp"]
+}

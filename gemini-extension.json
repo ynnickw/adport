@@ -1,0 +1,11 @@
+{
+  "name": "adport",
+  "version": "0.1.0",
+  "description": "Read ad performance, audit campaigns and preview changes across accounts connected to Adport.",
+  "mcpServers": {
+    "adport": {
+      "url": "https://app.adport.dev/mcp",
+      "type": "http"
+    }
+  }
+}
