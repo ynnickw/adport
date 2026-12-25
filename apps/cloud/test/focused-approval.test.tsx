@@ -43,6 +43,9 @@ it('loads only the linked proposal and applies it from the authorized project re
   expect(screen.getByText('Add [synthetic term] to campaign 42', { selector: '.ticket-statements li' })).toBeTruthy();
   expect(fetch).not.toHaveBeenCalled();
   const button = screen.getByRole('button', { name: 'Hold to apply' });
+  // Dispatched events have no active pointer, so jsdom refuses to capture one.
+  const capture = vi.fn();
+  button.setPointerCapture = capture;
   vi.useFakeTimers();
   fireEvent.click(button, { detail: 1 });
   expect(fetch).not.toHaveBeenCalled();
@@ -58,6 +61,7 @@ it('loads only the linked proposal and applies it from the authorized project re
 
   fireEvent(button, new MouseEvent('pointerdown', { bubbles: true, button: 0 }));
   expect(button.getAttribute('data-holding')).toBe('true');
+  expect(capture).toHaveBeenCalledOnce();
   fireEvent(button, new MouseEvent('pointercancel', { bubbles: true }));
   act(() => vi.advanceTimersByTime(900));
   expect(fetch).not.toHaveBeenCalled();
