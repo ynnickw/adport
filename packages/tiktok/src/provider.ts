@@ -66,6 +66,10 @@ const ALWAYS_ACTIVE = ['campaign/gmv_max/create', 'business/spark_ad/create'];
 
 type WritePlan = Omit<WritePreview, 'serverValidated'> & { execute: () => Promise<string[] | WriteResult> };
 
+type AdvertiserDetails = { advertiser_id: string; name?: string; currency?: string; status?: string; timezone?: string; display_timezone?: string };
+/** display_timezone is a place such as Europe/Berlin, timezone only an offset. */
+const timeZoneOf = (details?: AdvertiserDetails) => { const timezone = details?.display_timezone || details?.timezone; return timezone ? { timezone } : {}; };
+
 export class TikTokAdsProvider implements AdProvider {
   readonly id = 'tiktok';
   readonly creatives: TikTokCreativeService;
@@ -117,6 +121,15 @@ export class TikTokAdsProvider implements AdProvider {
     };
   }
 
+  private async accountDetails(ids: string[]): Promise<AdvertiserDetails[]> {
+    return (await this.client.get<{ list?: AdvertiserDetails[] }>('advertiser/info', { advertiser_ids: ids, fields: ['advertiser_id', 'name', 'currency', 'status', 'timezone', 'display_timezone'] })).list ?? [];
+  }
+
+  async accountMetadata(accountId: string) {
+    const details = (await this.accountDetails([accountId])).find((row) => row.advertiser_id === accountId);
+    return { ...(details?.currency ? { currency: details.currency } : {}), ...timeZoneOf(details) };
+  }
+
   async listAccounts(): Promise<Account[]> {
     const authorized = await this.client.get<{ list?: Array<{ advertiser_id: string; advertiser_name: string }> }>(
       'oauth2/advertiser/get',
@@ -124,10 +137,7 @@ export class TikTokAdsProvider implements AdProvider {
     );
     const ids = (authorized.list ?? []).map((a) => a.advertiser_id);
     if (ids.length === 0) return [];
-    const info = await this.client.get<{
-      list?: Array<{ advertiser_id: string; name?: string; currency?: string; status?: string; timezone?: string }>;
-    }>('advertiser/info', { advertiser_ids: ids.slice(0, 100), fields: ['advertiser_id', 'name', 'currency', 'status', 'timezone'] });
-    const byId = new Map((info.list ?? []).map((i) => [i.advertiser_id, i]));
+    const byId = new Map((await this.accountDetails(ids.slice(0, 100))).map((i) => [i.advertiser_id, i]));
     return ids.map((id) => {
       const details = byId.get(id);
       return {
@@ -136,7 +146,7 @@ export class TikTokAdsProvider implements AdProvider {
         name: details?.name ?? (authorized.list ?? []).find((a) => a.advertiser_id === id)?.advertiser_name ?? id,
         currency: details?.currency,
         status: details?.status?.replace('STATUS_', ''),
-        ...(details?.timezone ? { timezone: details.timezone } : {}),
+        ...timeZoneOf(details),
       };
     });
   }
