@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { signOut } from '@/app/dashboard/actions';
 import { Shell } from '@/components/dashboard/shell';
@@ -54,4 +54,51 @@ it('pins the review list to Changes, hides expired entries and leaves recent act
   expect(screen.queryByText('Expired preview')).toBeNull();
   expect(screen.queryByText('Expiring first')).toBeNull();
   expect(screen.getByText(/Applied today/).closest('details')?.open).toBe(false);
+});
+
+it('keeps every page one step away while the sidebar is hidden', async () => {
+  const { usePathname } = await import('next/navigation');
+  vi.mocked(usePathname).mockReturnValue('/dashboard/approvals');
+  render(<Shell tenant={{ organizationName: 'Adport', userName: 'Adport', avatarUrl: null, role: 'owner', organizationRole: 'owner' }}><h1>Approvals</h1></Shell>);
+  const rail = within(screen.getByRole('navigation', { name: 'Dashboard' }));
+  const changes = rail.getByRole('link', { name: 'Changes' });
+  fireEvent.focus(changes);
+  expect(rail.queryByRole('link', { name: 'History' })).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Hide sidebar' }));
+  act(() => changes.focus());
+  expect(rail.getByRole('link', { name: 'Approvals' }).getAttribute('aria-current')).toBe('page');
+  expect(rail.getByRole('link', { name: 'Policies' })).toBeTruthy();
+  act(() => rail.getByRole('link', { name: 'History' }).focus());
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  expect(rail.queryByRole('link', { name: 'History' })).toBeNull();
+  expect(document.activeElement).toBe(changes);
+
+  act(() => rail.getByRole('link', { name: 'Accounts' }).focus());
+  const accounts = rail.getByRole('link', { name: 'Ad accounts' });
+  expect(accounts.getAttribute('href')).toBe('/dashboard/accounts');
+  fireEvent.click(accounts);
+  expect(rail.queryByRole('link', { name: 'Ad accounts' })).toBeNull();
+  expect(document.activeElement?.id).toBe('content');
+  expect(screen.getByRole('button', { name: 'Show sidebar' })).toBeTruthy();
+});
+
+it('opens the pages of an area on hover and leaves touch to open the sidebar', () => {
+  vi.useFakeTimers();
+  try {
+    render(<Shell tenant={{ organizationName: 'Adport', userName: 'Adport', avatarUrl: null, role: 'owner', organizationRole: 'owner' }}><h1>Approvals</h1></Shell>);
+    fireEvent.click(screen.getByRole('button', { name: 'Hide sidebar' }));
+    const rail = within(screen.getByRole('navigation', { name: 'Dashboard' }));
+    const changes = rail.getByRole('link', { name: 'Changes' });
+    const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+    const area = changes.parentElement!;
+    fireEvent.pointerEnter(area, { pointerType: 'touch' }); wait(500);
+    expect(rail.queryByRole('link', { name: 'History' })).toBeNull();
+    fireEvent.pointerEnter(area, { pointerType: 'mouse' }); wait(100);
+    expect(rail.getByRole('link', { name: 'History' }).getAttribute('href')).toBe('/dashboard/audit');
+    fireEvent.pointerLeave(area, { pointerType: 'mouse' }); wait(200);
+    expect(rail.queryByRole('link', { name: 'History' })).toBeNull();
+    fireEvent.click(changes);
+    expect(screen.getByRole('button', { name: 'Hide sidebar' })).toBeTruthy();
+  } finally { vi.useRealTimers(); }
 });
