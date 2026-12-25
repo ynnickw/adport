@@ -11,14 +11,14 @@ const guard = { forcePausedCreation: true }, sha = (value: string) => createHash
 const sale = { event_name: 'Purchase', event_time: '2026-12-22T14:30:00+01:00', customer: { email: ' Person@Example.com ', phone: '+44 844 412 4653' }, value: 49.9, currency: 'eur', event_source_url: 'https://shop.example/thanks' }, target = { event_source_id: 'pixel-1', event_source: 'web' };
 
 function setup(options: { csv?: string; answers?: Array<{ status: number; body: unknown }> } = {}) {
-  const calls: Array<{ url: string; auth: string; body: Row }> = [], answers = [...options.answers ?? []], list = (plural: string, singular: string, row: Row) => Response.json({ request_status: 'SUCCESS', [plural]: [{ sub_request_status: 'SUCCESS', [singular]: row }], paging: {} });
+  const calls: Array<{ url: string; auth?: string; body: Row }> = [], answers = [...options.answers ?? []], list = (plural: string, singular: string, row: Row) => Response.json({ request_status: 'SUCCESS', [plural]: [{ sub_request_status: 'SUCCESS', [singular]: row }], paging: {} });
   const media = { read: async () => ({ bytes: new TextEncoder().encode(options.csv ?? '') }) } as unknown as MediaResolver;
   const provider = new SnapchatAdsProvider(new SnapchatAdsClient({ clientId: 'client', clientSecret: 'secret', refreshToken: 'refresh' }, (async (raw: string | URL | Request, init: RequestInit = {}) => {
     const url = String(raw);
     if (url === SNAPCHAT_TOKEN_URL) return Response.json({ access_token: 'access', expires_in: 3600 });
     if (url.includes('/pixels')) return list('pixels', 'pixel', { id: 'pixel-1', name: 'Shop' });
     if (init.method === 'GET') return list('adaccounts', 'adaccount', { id: 'account-1', name: 'Test', currency: 'EUR', timezone: 'Europe/Berlin', status: 'ACTIVE' });
-    calls.push({ url, auth: (init.headers as Record<string, string>).authorization!, body: JSON.parse(String(init.body)) as Row });
+    calls.push({ url, auth: (init.headers as Record<string, string>).authorization, body: JSON.parse(String(init.body)) as Row });
     const answer = answers.shift();
     return Response.json(answer?.body ?? { status: 'VALID', reason: 'Events have been processed successfully.' }, { status: answer?.status ?? 200 });
   }) as typeof fetch), media), tool = snapchatTools(provider).find(item => item.name === 'snapchat_send_conversion_events')!;
@@ -38,7 +38,7 @@ describe('Snapchat conversion events', () => {
     expect(own.calls).toEqual([]);
     await expect(own.provider.applyWrite(op, guard)).resolves.toEqual({ applied: true, resourceIds: ['pixel-1'], details: { event_source: 'web', event_source_id: 'pixel-1', events_sent: 1, events_received: 1 } });
     // The hashes of the email and the phone number are the examples in Snapchat's parameter list.
-    expect(own.calls).toEqual([{ url: 'https://tr.snapchat.com/v3/pixel-1/events', auth: 'Bearer access', body: { data: [{ event_name: 'PURCHASE', event_time: Date.UTC(2026, 11, 22, 13, 30), event_id: 'order-1', action_source: 'WEB', event_source_url: 'https://shop.example/thanks',
+    expect(own.calls).toEqual([{ url: 'https://tr.snapchat.com/v3/pixel-1/events?access_token=access', auth: undefined, body: { data: [{ event_name: 'PURCHASE', event_time: Date.UTC(2026, 11, 22, 13, 30), event_id: 'order-1', action_source: 'WEB', event_source_url: 'https://shop.example/thanks',
       user_data: { em: ['542d240129883c019e106e3b1b2d3f3cb3537c43c425364de8e951d5a3083345'], ph: ['dc008fda46e2e64002cf2f82a4906236282d431c4f75e5b60bfe79fc48546383'], external_id: sha('7'), sc_click_id: 'click', sc_cookie1: 'cookie', client_ip_address: '203.0.113.7', client_user_agent: 'Mozilla/5.0' },
       custom_data: { value: 49.9, currency: 'EUR', order_id: 'A1', content_ids: ['sku-1'], content_type: 'product' } }] } }]);
     expect(JSON.stringify([preview, own.calls, op])).not.toMatch(/person@|4124653/i);
@@ -57,8 +57,8 @@ describe('Snapchat conversion events', () => {
     const own = setup({ csv, answers: [{ status: 200, body: { status: 'VALID' } }, { status: 400, body: invalid }] });
     await expect(own.provider.applyWrite(own.operation({ event_source_id: 'pixel-1', event_source: 'offline', ...file, defaults: { event_name: 'SIGN_UP' } }), guard)).rejects.toThrow('Snapchat received 2,000 of 2,001 events, then stopped: snapchat: HTTP 400. At least one of the events is invalid. Event 1: Bad time [redacted]');
     expect(own.calls.map(call => (call.body.data as unknown[]).length)).toEqual([2000, 1]);
-    const denied = setup({ answers: [{ status: 401, body: {} }] });
-    await expect(denied.provider.applyWrite(denied.operation({ ...target, events: [sale] }), guard)).rejects.toThrow('needs access to this pixel');
+    const denied = setup({ answers: [{ status: 401, body: { status: 'INVALID', reason: 'Invalid access token' } }] });
+    await expect(denied.provider.applyWrite(denied.operation({ ...target, events: [sale] }), guard)).rejects.toThrow('HTTP 401. Connect Snapchat again in Adport to allow sending conversions, with a login that can use this pixel. Invalid [redacted] token');
   });
 
   it.each([

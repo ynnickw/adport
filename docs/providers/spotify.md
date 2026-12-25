@@ -130,7 +130,7 @@ Developers who create the provider directly must supply a private `ResourceSecre
 
 ### What is known about sending
 
-The request follows Spotify's [CAPI Setup Guide](https://developer.spotify.com/documentation/ads-api/guides), read on 25 December 2026. It names no limit per request and no maximum age. Adport sends 100 events at a time. The 30 days, the amount above 0 and the 20 minutes come from [MetaRouter](https://docs.metarouter.io/docs/spotify-capi), a partner integration. Sending is tested with simulated answers, not yet in a live account.
+The request follows Spotify's [CAPI Setup Guide](https://developer.spotify.com/documentation/ads-api/guides), read on 25 December 2026. It names no limit per request and no maximum age. Adport sends 100 events at a time. The 30 days, the amount above 0 and the 20 minutes come from [MetaRouter](https://docs.metarouter.io/docs/spotify-capi), a partner integration. One made-up lead was sent live on 25 December 2026, and Spotify's diagnostics counted it.
 
 ### Checks on Conversions API credentials
 
