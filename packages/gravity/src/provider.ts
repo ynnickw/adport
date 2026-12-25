@@ -1,11 +1,12 @@
 import { z } from 'zod';
 import {
   renamePreview,
-  AdportError, resolveDateRange, scheduleChanges, type Account, type AdProvider, type EntityLevel, type MetricName,
+  AdportError, resolveDateRange, scheduleChanges, type Account, type AdProvider, type EntityLevel, type MediaResolver, type MetricName,
   type NormalizedQuery, type Report, type ReportRow, type StandardActions,
   type WriteGuard, type WriteOperation, type WritePreview, type WriteResult,
 } from '@adport/core';
 import type { GravityClient } from './client.js';
+import { planGravityEvents } from './events.js';
 import {
   adGroupMetricsSchema, adGroupSchema, adSchema, adUnitMetricsSchema, advertiserSchema, campaignListSchema, campaignSchema,
   createAdGroupSchema, createAdSchema, createCampaignSchema, createPixelSchema, gravityId, metricsSchema, pixelSchema,
@@ -29,7 +30,7 @@ type Named = { name?: string | null; status?: string | null; source?: string | n
 export class GravityProvider implements AdProvider {
   readonly id = 'gravity';
   private advertiser?: Promise<GravityAdvertiser>;
-  constructor(private readonly client: Pick<GravityClient, 'get' | 'post' | 'patch'>, private readonly oauthScopes?: readonly string[]) {}
+  constructor(private readonly client: Pick<GravityClient, 'get' | 'post' | 'patch'> & Partial<Pick<GravityClient, 'events'>>, private readonly oauthScopes?: readonly string[], private readonly media?: MediaResolver) {}
   /** API access for read tools; callers check the account first. */
   get api() { return this.client; }
 
@@ -144,7 +145,8 @@ export class GravityProvider implements AdProvider {
   private async plan(op: WriteOperation, guard: WriteGuard): Promise<Plan> {
     if (op.provider !== this.id) throw new AdportError('INVALID_INPUT', 'gravity: provider mismatch');
     this.requireScope('write');
-    await this.assertAccount(op.accountId);
+    const advertiser = await this.assertAccount(op.accountId);
+    if (op.tool === 'gravity_send_conversion_events' && op.kind === 'create') return planGravityEvents(op, { client: this.client, advertiser, media: this.media, timeZone: REPORT_TZ });
     if (op.tool === 'gravity_create_campaign' && op.kind === 'create') return this.planCreate(op, guard);
     if (op.tool === 'gravity_create_ad_group' && op.kind === 'create') return this.planAdGroup(op, guard);
     if (op.tool === 'gravity_create_ad' && op.kind === 'create') return this.planAd(op, guard);

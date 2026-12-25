@@ -80,7 +80,7 @@ See [report metrics](../reporting-semantics.md) before you compare platforms.
 
 ## Conversions API credentials
 
-Spotify's Conversions API (CAPI) receives conversion events from your own systems. It needs a credential, which Adport can create and store without showing it to your assistant. Adport itself sends no events with it.
+Spotify's Conversions API (CAPI) receives conversion events from your own systems. It needs a credential, which Adport can create and store without showing it to your assistant. Adport uses it only for [events you approve](#send-conversions).
 
 | Tool | What it does |
 | --- | --- |
@@ -97,6 +97,17 @@ Spotify's Conversions API (CAPI) receives conversion events from your own system
 > Revoking a credential can stop systems that send events with it. Disconnecting Spotify or deleting your Adport project does not revoke credentials. Revoke them yourself when access should end.
 
 If creation ends without a clear result, do not repeat it. List the credentials again, compare the IDs and store the active one you intended to create.
+
+## Send conversions
+
+Send sales, leads and sign-ups of the last 30 days from your website, app or store with `spotify_send_conversion_events`. The steps and columns are in [Send conversions](../send-conversions.md).
+
+- **Before the first time,** the dataset needs a CAPI integration and a [credential stored in Adport](#conversions-api-credentials). Spotify can take 20 minutes to accept a new one.
+- **Purchases** need an amount above 0 and a currency.
+- **Your own events** use the names `CUSTOM_EVENT_1` to `CUSTOM_EVENT_5`.
+- **Times** without an offset are read as UTC, because Spotify does not say which time zone an account uses.
+
+Spotify has no test mode, so Adport checks the events by itself.
 
 ## Technical details
 
@@ -116,6 +127,10 @@ For scripts, set `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` and `SPOTIFY_REFRE
 - **Separate from sign-in:** reconnecting Spotify does not overwrite them.
 
 Developers who create the provider directly must supply a private `ResourceSecretStore` first.
+
+### What is known about sending
+
+The request follows Spotify's [CAPI Setup Guide](https://developer.spotify.com/documentation/ads-api/guides), read on 25 December 2026. It names no limit per request and no maximum age. Adport sends 100 events at a time. The 30 days, the amount above 0 and the 20 minutes come from [MetaRouter](https://docs.metarouter.io/docs/spotify-capi), a partner integration. Sending is tested with simulated answers, not yet in a live account.
 
 ### Checks on Conversions API credentials
 

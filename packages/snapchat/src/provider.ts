@@ -1,11 +1,12 @@
 import {
-  renamePreview,
+  LocalMediaResolver, renamePreview,
   AdportError, earlierEnds, resolveDateRange, scheduleChanges, type Account, type AdProvider, type CustomerListTarget, type MetricName,
   type NormalizedQuery, type Report, type ReportRow, type StandardActions,
   type WriteGuard, type WriteOperation, type WritePreview, type WriteResult, type MediaResolver,
 } from '@adport/core';
 import { SnapchatAdsClient } from './client.js';
 import { SnapchatCreativeService, type SnapchatPlan } from './creatives.js';
+import { SnapchatEventService } from './events.js';
 import { snapchatCustomerLists } from './customer-lists.js';
 import { SnapchatManagementService } from './management.js';
 import {
@@ -21,8 +22,9 @@ export class SnapchatAdsProvider implements AdProvider {
   readonly id = 'snapchat';
   readonly creatives: SnapchatCreativeService;
   readonly management: SnapchatManagementService;
+  private readonly events: SnapchatEventService;
   readonly customerLists: (accountId: string) => CustomerListTarget;
-  constructor(private readonly client: SnapchatAdsClient, media?: MediaResolver) { this.creatives = new SnapchatCreativeService(client, media); this.management = new SnapchatManagementService(client, this.creatives); this.customerLists = snapchatCustomerLists(this.management); }
+  constructor(private readonly client: SnapchatAdsClient, media: MediaResolver = new LocalMediaResolver()) { this.creatives = new SnapchatCreativeService(client, media); this.management = new SnapchatManagementService(client, this.creatives); this.customerLists = snapchatCustomerLists(this.management); this.events = new SnapchatEventService(client, this.management, media); }
   capabilities() { return { serverDryRun: false }; }
   standardActions(): StandardActions {
     return { pauseCampaign: (accountId, campaignId) => ({
@@ -170,6 +172,7 @@ export class SnapchatAdsProvider implements AdProvider {
       };
     }
     if (op.tool === 'snapchat_set_campaign_schedule' && op.kind === 'update') return this.planSchedule(accountId, op);
+    if (op.tool === 'snapchat_send_conversion_events' && op.kind === 'create') return this.events.plan(op);
     if (op.tool === 'snapchat_rename_campaign' && op.kind === 'update') return this.planRename(accountId, op);
     if (op.kind !== 'update' || !['snapchat_set_campaign_status', 'snapchat_set_budget'].includes(op.tool)) {
       if (/^snapchat_(?:create_(?:customer_audience|website_audience|mobile_audience|engagement_audience|profile_audience|lookalike|custom_conversion)|update_audience|add_audience_users|remove_audience_users|clear_audience_users|delete_audience|rename_pixel|set_adsquad_measurement|delete_custom_conversion)$/.test(op.tool)) return this.management.plan(op, guard);

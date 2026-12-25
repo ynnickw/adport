@@ -9,6 +9,7 @@ import { xMediaTools } from './media-tools.js';
 import { xCardTools } from './card-tools.js';
 import { xAudienceTools } from './audience-tools.js';
 import { xMeasurementTools } from './measurement-tools.js';
+import { xEventTools } from './events.js';
 import { xPostTools } from './post-tools.js';
 import { xScheduledTools } from './scheduled-tools.js';
 import { xDirectMediaTools } from './direct-media-tools.js';
@@ -25,6 +26,7 @@ export function xTools(provider: XAdsProvider): AnyToolDefinition[] {
     ...xCardTools(provider),
     ...xAudienceTools(provider),
     ...xMeasurementTools(provider),
+    ...xEventTools(),
     ...xPostTools(provider),
     ...xScheduledTools(provider),
     ...xDirectMediaTools(provider),

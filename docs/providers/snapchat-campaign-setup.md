@@ -108,12 +108,28 @@ If you already hashed the data by Snapchat's rules, use `snapchat_add_audience_u
 | --- | --- |
 | `snapchat_pixels`, `snapchat_mobile_apps` | Lists Pixels and apps available to the account |
 | `snapchat_custom_conversions` | Lists custom conversion rules of a Pixel or app |
+| `snapchat_send_conversion_events` | [Sends sales and leads](#send-conversions) from a CSV or a short list |
 | `snapchat_rename_pixel` | Renames a Pixel that your account owns |
 | `snapchat_set_adsquad_measurement` | Connects an existing Pixel or Snap App to an ad squad |
 | `snapchat_create_custom_conversion` | Creates a conversion rule |
 | `snapchat_delete_custom_conversion` | Permanently deletes a rule based on your own Pixel |
 
-Create new Pixels in Snapchat Ads Manager. These tools do not install tracking code or send conversion events. Rules based on a Snap App cannot be deleted here, because Adport cannot prove that the app belongs to your account.
+Create new Pixels in Snapchat Ads Manager. These tools do not install tracking code. Rules based on a Snap App cannot be deleted here, because Adport cannot prove that the app belongs to your account.
+
+### Send conversions
+
+Send website events up to 7 days old and store or phone sales up to 28 days old to a Pixel. The steps and columns are in [Send conversions](../send-conversions.md).
+
+```prompt
+Send the store sales in the CSV "sales-december" from my media library to my Snapchat Pixel.
+They are purchases in euros. Show me the preview first.
+```
+
+- **Purchases** need a value and a currency. Website events need the page address.
+- **Your own events** use the names `CUSTOM_EVENT_1` to `CUSTOM_EVENT_5`.
+- **To try it first,** add any `test_event_code`. Snapchat then checks the events without counting them.
+
+App events are not supported. Sending is tested with simulated answers, not yet with a live Pixel.
 
 ## Technical details
 
@@ -149,6 +165,6 @@ Checked on 2026-11-03.
 
 - **Ads:** [ad squads](https://developers.snap.com/marketing-api/Ads-API/ad-squads), [ads](https://developers.snap.com/marketing-api/Ads-API/ads), [creatives](https://developers.snap.com/marketing-api/Ads-API/creatives), [media](https://developers.snap.com/marketing-api/Ads-API/media), [targeting](https://developers.snap.com/marketing-api/Ads-API/targeting) and [shared profiles](https://developers.snap.com/marketing-api/Public-Profile-API/ProfileAssetManagement#list-sharing-policies)
 - **Audiences:** [customer lists](https://developers.snap.com/marketing-api/Ads-API/audience-creation/customer-lists), [website events](https://developers.snap.com/marketing-api/Ads-API/audience-creation/website-events), [mobile events](https://developers.snap.com/marketing-api/Ads-API/audience-creation/mobile-app-events), [ad engagement](https://developers.snap.com/marketing-api/Ads-API/audience-creation/ad-engagement), [profile engagement](https://developers.snap.com/marketing-api/Ads-API/audience-creation/profile-engagement) and [lookalikes](https://developers.snap.com/marketing-api/Ads-API/audience-creation/lookalikes)
-- **Measurement:** [Snap Pixel](https://developers.snap.com/marketing-api/Ads-API/snap-pixel) and [custom conversions](https://developers.snap.com/marketing-api/Ads-API/custom-conversions)
+- **Measurement:** [Snap Pixel](https://developers.snap.com/marketing-api/Ads-API/snap-pixel) and [custom conversions](https://developers.snap.com/marketing-api/Ads-API/custom-conversions), and the [Conversions API](https://developers.snap.com/marketing-api/Conversions-API/UsingTheAPI)
 
 <!-- /accordion -->

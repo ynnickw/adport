@@ -2,10 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
   AdportError, LocalMediaResolver, renamePreview, resolveDateRange, scheduleChanges, type Account, type AdProvider, type EntityLevel, type MediaResolver, type MetricName,
-  type NormalizedQuery, type Report, type ReportRow, type StandardActions,
+  type NormalizedQuery, type ResourceSecretStore, type Report, type ReportRow, type StandardActions,
   type WriteGuard, type WriteOperation, type WritePreview, type WriteResult,
 } from '@adport/core';
 import type { OpenAIAdsClient } from './client.js';
+import { OpenAIEventService } from './events.js';
 import {
   accountSchema, adGroupSchema, adSchema, archiveEntitySchema, campaignSchema, createAdGroupSchema, createAdSchema, createCampaignSchema, insightRowSchema,
   openaiId, renameAdGroupSchema, renameCampaignSchema, setAdGroupStatusSchema, setAdStatusSchema, setBudgetSchema, setCampaignScheduleSchema, setCampaignStatusSchema,
@@ -30,12 +31,13 @@ const STATUS_TOOLS = {
   openai_set_ad_status: { path: 'ads', label: 'ad', schema: setAdStatusSchema, key: 'ad_id', entity: adSchema as z.ZodType<Entity> },
 } as const;
 
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute: () => Promise<WriteResult> };
+type Plan = Omit<WritePreview, 'serverValidated'> & { execute: () => Promise<WriteResult>; /** Lets OpenAI check the change without saving it. */ validate?: () => Promise<void> };
 
 export class OpenAIAdsProvider implements AdProvider {
   readonly id = 'openai';
+  private readonly events: OpenAIEventService;
   private account?: Promise<OpenAIAccount>;
-  constructor(private readonly client: OpenAIAdsClient, private readonly media: MediaResolver = new LocalMediaResolver()) {}
+  constructor(private readonly client: OpenAIAdsClient, private readonly media: MediaResolver = new LocalMediaResolver(), secrets?: ResourceSecretStore) { this.events = new OpenAIEventService(client, media, secrets); }
   /** API access for read tools (conversion insights is a read-only POST); callers check the account first. */
   get api(): OpenAIAdsClient { return this.client; }
 
@@ -119,8 +121,9 @@ export class OpenAIAdsProvider implements AdProvider {
   }
 
   async previewWrite(op: WriteOperation, guard: WriteGuard): Promise<WritePreview> {
-    const { execute: _execute, ...preview } = await this.plan(op, guard);
-    return { ...preview, serverValidated: false };
+    const { execute: _execute, validate, ...preview } = await this.plan(op, guard);
+    await validate?.();
+    return { ...preview, serverValidated: Boolean(validate) };
   }
   async applyWrite(op: WriteOperation, guard: WriteGuard): Promise<WriteResult> {
     return (await this.plan(op, guard)).execute();
@@ -128,7 +131,8 @@ export class OpenAIAdsProvider implements AdProvider {
 
   private async plan(op: WriteOperation, guard: WriteGuard): Promise<Plan> {
     if (op.provider !== this.id) throw new AdportError('INVALID_INPUT', 'openai: provider mismatch');
-    await this.assertAccount(op.accountId);
+    const account = await this.assertAccount(op.accountId);
+    if (['openai_send_conversion_events', 'openai_create_conversions_key'].includes(op.tool) && op.kind === 'create') return this.events.plan(op, account);
     if (op.tool === 'openai_create_campaign' && op.kind === 'create') return this.planCreate(op, guard);
     if (op.tool === 'openai_create_ad_group' && op.kind === 'create') return this.planAdGroup(op, guard);
     if (op.tool === 'openai_create_ad' && op.kind === 'create') return this.planAd(op, guard);

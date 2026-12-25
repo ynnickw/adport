@@ -222,12 +222,13 @@ async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRun
   if (credentials.gravity) {
     const grant = credentials.gravity;
     const provider = 'grantId' in grant ? new GravityProvider(new GravityMcpTransport(accessToken('gravity', grant,
-      refreshToken => refreshGravity(refreshToken, grant.scopes))), grant.scopes) : new GravityProvider(new GravityClient(grant));
+      refreshToken => refreshGravity(refreshToken, grant.scopes))), grant.scopes, media) : new GravityProvider(new GravityClient(grant), undefined, media);
     const canEdit = !('grantId' in grant) || grant.scopes.includes('write');
     modules.push({ provider: scopeProvider(provider), tools: gravityTools(provider).filter(tool => canEdit || tool.annotations.readOnly) });
   }
   if (credentials.openai) {
-    const provider = new OpenAIAdsProvider(new OpenAIAdsClient(credentials.openai), media);
+    const provider = new OpenAIAdsProvider(new OpenAIAdsClient(credentials.openai), media,
+      enforceAccountScope ? new PostgresResourceSecretStore(principal, 'openai', enabledAccountIds.openai ?? new Set()) : undefined);
     modules.push({ provider: scopeProvider(provider), tools: openaiTools(provider) });
   }
   if (credentials.microsoft) {

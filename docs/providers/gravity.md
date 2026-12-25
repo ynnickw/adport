@@ -59,10 +59,10 @@ Preview pausing the Gravity campaign I name. Do not apply it yet.
 | Campaigns | Status, delivery, budgets, lifetime totals | Create, pause, activate, rename, change the budget |
 | Ad groups | Manual and generated groups | Create, pause, activate |
 | Ads | Text, image, review status | Create in manual groups, pause, activate |
-| Conversions and pixels | Records, daily counts, installation status | Register a pixel |
+| [Conversions](#send-conversions) and pixels | Records, daily counts, installation status | Send sales and leads, register a pixel |
 | Billing | Spend, billed, unbilled, credits | Not available |
 
-To edit existing ad text or targeting, or to send server-side conversion events, use Gravity's dashboard or API.
+To edit existing ad text or targeting, use Gravity's dashboard or API.
 
 Campaigns, ad groups and ads cannot be deleted or archived, because Gravity's API does not allow it. Pause them instead.
 
@@ -86,6 +86,7 @@ Campaigns, ad groups and ads cannot be deleted or archived, because Gravity's AP
 | `gravity_create_campaign` | Creates a draft campaign with one generated ad group |
 | `gravity_create_ad_group` | Adds a manual or generated group, paused by default. A generated group needs a target context |
 | `gravity_create_ad` | Adds a headline, text, call to action and destination to a manual group, paused by default |
+| `gravity_send_conversion_events` | Sends sales and leads from a CSV or a short list |
 | `gravity_create_pixel` | Registers a site's conversion pixel. Gravity checks the installation in the background |
 | `gravity_set_campaign_status` | Sets a campaign to `active` or `paused` |
 | `gravity_set_campaign_schedule` | Changes a campaign's start and end time. An end time can be moved but not removed |
@@ -125,6 +126,16 @@ When you activate a campaign, Gravity checks billing and the conversion event. I
 - **To pause an ad from a report,** use the manual ad ID from `gravity_ad_groups`. The report ID (`campaign_id/ad_unit_id`) is a different one.
 
 If Gravity returns no recent conversions, Adport adds the available 30-day total as `conversion_stats`, with the same event type filter. It leaves the total out when you filter by campaign or attribution, because those filters apply only to the recent list.
+
+## Send conversions
+
+Send sales and leads from your website, app, store, phone, email or chat with `gravity_send_conversion_events`. The steps and columns are in [Send conversions](../send-conversions.md).
+
+You need a Gravity API key with the `conversions` scope. A connection through the Gravity login cannot send events, because Gravity offers no action for it.
+
+To try it first, add any `test_event_code`. Gravity then checks the events without counting them. With the code from Gravity's Events Manager, the test also unlocks the event for conversion campaigns.
+
+If Gravity refuses single events, the result says how many and why. Sending is tested with simulated answers, not yet in a live account. The rules are from [Track conversions](https://docs.trygravity.com/advertisers/server-conversions), read on 25 December 2026.
 
 ## Technical details
 

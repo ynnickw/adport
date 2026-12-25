@@ -56,6 +56,10 @@ function snapchatRefusal(status: number, raw: unknown): unknown[] | undefined {
   });
   return codes.length ? codes : [statusCode(status)];
 }
+const eventsSchema = z.looseObject({
+  status: z.string().optional(), reason: z.string().optional(),
+  event_logs: z.array(z.looseObject({ event: z.number().optional(), errors: z.looseObject({ error_msgs: z.array(z.string()).optional() }).nullish() })).optional(),
+});
 const tokenSchema = z.object({
   access_token: z.string().min(1), expires_in: z.number().positive(), refresh_token: z.string().min(1).optional(),
 });
@@ -149,6 +153,21 @@ export class SnapchatAdsClient {
     const parsed = schema.safeParse(await this.send(url, 'POST', form));
     if (!parsed.success) throw new AdportError('PROVIDER_ERROR', 'snapchat: malformed media upload response');
     return parsed.data;
+  }
+
+  /** Conversions go to a host of their own. An answer other than VALID means that Snapchat took none of the events. */
+  async events(pixelId: string, body: { data: unknown[]; test_event_code?: string }): Promise<void> {
+    if (!/^[A-Za-z0-9_-]+$/.test(pixelId)) throw new AdportError('INVALID_INPUT', 'snapchat: invalid pixel ID');
+    const token = await this.accessToken(), refuse = trackWriteRequest();
+    const response = await this.fetchImpl(`https://tr.snapchat.com/v3/${pixelId}/events`, {
+      method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(30_000),
+    });
+    const answer = eventsSchema.safeParse(await response.json().catch(() => undefined)).data, status = answer?.status?.toUpperCase();
+    if (response.ok && status === 'VALID') return;
+    if (isRefusedStatus(response.status) || status === 'INVALID') refuse([status === 'INVALID' ? 'INVALID_EVENTS' : statusCode(response.status)]);
+    const reasons = [answer?.reason, ...(answer?.event_logs ?? []).flatMap(log => (log.errors?.error_msgs ?? []).map(message => `Event ${log.event ?? '?'}: ${message}`)).slice(0, 5)].filter(Boolean).join(' ');
+    const advice = response.status === 401 || response.status === 403 ? ' Your Snapchat login needs access to this pixel.' : '';
+    throw new AdportError('PROVIDER_ERROR', `snapchat: HTTP ${response.status}.${advice}${reasons ? ` ${this.redact(reasons)}` : ''}`, { http_status: response.status });
   }
 
   private items<T>(data: z.infer<typeof envelopeSchema>, plural: string, singular: string, schema: z.ZodType<T>): T[] {

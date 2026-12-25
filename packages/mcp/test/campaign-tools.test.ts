@@ -602,6 +602,14 @@ it('keeps the shared campaign tools the same on every ad platform, apart from wh
   for (const [tool, reasons] of Object.entries(exceptions)) expect(missing(tool), tool).toEqual(Object.keys(reasons).sort());
 });
 
+it('sends conversions to every ad platform that takes them', async () => {
+  const names = new Set((await runtime()).registry.list().map(tool => tool.name));
+  const own: Record<string, string> = { google: 'google_ingest_conversion_events', microsoft: 'microsoft_upload_offline_conversions' };
+  const missing = campaignCases.map(([provider]) => provider).filter(provider => !names.has(own[provider] ?? `${provider}_send_conversion_events`));
+  // Apple Ads and eBay Promoted Listings count installs and sales themselves and take no events.
+  expect(missing.sort()).toEqual(['apple', 'ebay']);
+});
+
 it('reads every shared list with the real input schema of each platform, at the default and the largest limit', async () => {
   const context = await runtime();
   const parents: Record<string, object> = { microsoft: { campaign_id: '10', ad_group_id: '20' }, gravity: { ad_group_id: '20' }, x: { ad_group_id: '20' }, ebay: { campaign_id: '10' } };

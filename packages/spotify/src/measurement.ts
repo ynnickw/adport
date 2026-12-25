@@ -38,6 +38,11 @@ export class SpotifyMeasurementService {
     this.verifyIntegrationBinding(dataset, 'capi', integration.capi_connection_id, integration.dataset_id);
     return { ...scope, dataset_id: dataset.id, capi_connection_id: integration.capi_connection_id, configuration_hash: digest(scope, 'capi', integration), dataset_configuration_hash: digest(scope, 'dataset', dataset) };
   }
+  /** Where conversions of a dataset go, and with which key. */
+  async eventSource(accountId: string, datasetId: string): Promise<{ connectionId: string; key: string; name: string }> {
+    const [key, dataset] = await Promise.all([this.credentials.sendingKey({ account_id: accountId, dataset_id: datasetId }), this.scope(accountId).then(scope => this.rawDataset(scope, datasetId))]);
+    return { ...key, name: typeof dataset.name === 'string' && dataset.name ? dataset.name : datasetId };
+  }
   private base(scope: Scope) { return `businesses/${scope.business_id}`; }
   private async scope(account: string): Promise<Scope> {
     const id = spotifyId.parse(account), data = await this.client.get(`ad_accounts/${id}`, z.object({ id: spotifyId, business_id: spotifyId }));
