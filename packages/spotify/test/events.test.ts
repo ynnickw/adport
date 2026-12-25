@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resourceSecretKey, type MediaResolver, type ResourceSecretScope, type ResourceSecretStore, type WriteOperation } from '@adport/core';
-import { SpotifyAdsClient } from '../src/client.js';
+import { SPOTIFY_TOKEN_URL, SpotifyAdsClient } from '../src/client.js';
 import { SpotifyAdsProvider } from '../src/provider.js';
 import { spotifyTools } from '../src/tools.js';
 
@@ -17,12 +17,12 @@ function setup({ stored = true, active = true, csv = '', answer }: { stored?: bo
   const secrets = { has: async () => stored, get: async (scope: ResourceSecretScope) => stored && resourceSecretKey(scope) === own ? KEY : undefined } as unknown as ResourceSecretStore;
   const client = new SpotifyAdsClient({ clientId: 'client', clientSecret: 'secret', refreshToken: 'refresh' }, (async (raw: string | URL | Request, init: RequestInit = {}) => {
     const url = String(raw), route = url.replace('https://api-partner.spotify.com/ads/v3/', '');
-    if (url.startsWith('https://accounts.spotify.com')) return Response.json({ access_token: 'access', expires_in: 3600 });
+    if (url === SPOTIFY_TOKEN_URL) return Response.json({ access_token: 'access', expires_in: 3600 });
     if (route === `ad_accounts/${A}`) return Response.json({ id: A, business_id: B });
     if (route === `businesses/${B}/datasets/${D}`) return Response.json({ id: D, name: 'Shop', capi_integration: { capi_connection_id: C, dataset_id: D }, shared_ad_accounts: [{ id: A }] });
     if (route === `businesses/${B}/capi/${C}`) return Response.json({ capi_connection_id: C, dataset_id: D });
     if (route === `businesses/${B}/capi/${C}/tokens`) return Response.json({ data: active ? [{ capi_auth_token_id: T, created_at: '2026-12-01T00:00:00Z' }] : [] });
-    if (!url.startsWith('https://capi.spotify.com/')) throw new Error(`Unexpected ${init.method} ${url}`);
+    if (new URL(url).hostname !== 'capi.spotify.com') throw new Error(`Unexpected ${init.method} ${url}`);
     calls.push({ url, auth: (init.headers as Record<string, string>).authorization!, body: JSON.parse(String(init.body)) });
     return answer?.(calls.length) ?? Response.json({});
   }) as typeof fetch);
