@@ -62,13 +62,14 @@ Preview raising the ad rate of this General campaign to 6.5%.
 | `ebay_list_campaigns` | Lists the campaigns of a marketplace. Filter by status or campaign type |
 | `ebay_ads` | Lists the promoted listings of a campaign with ad rate and status. `limit` goes up to 5,000 |
 | `campaign_set_status` | Pauses a running campaign or resumes a paused one |
+| `ad_set_status` | Pauses or activates one ad of a Priority campaign. Needs `campaign_id` |
 | `campaign_set_budget` | Changes the daily budget of a Priority campaign |
 | `campaign_rename` | Renames a campaign and keeps its dates |
 | `ebay_set_ad_rate` | Changes the ad rate of a General campaign |
 | `ebay_end_campaign` | Ends a campaign for good. It cannot run again |
 | `ebay_delete_campaign` | Deletes a campaign that has ended |
 
-For the three shared `campaign_*` tools, set `provider` to `ebay`.
+For `ad_set_status` and the three shared `campaign_*` tools, set `provider` to `ebay`.
 
 > [!NOTE]
 > You cannot create eBay campaigns with Adport. eBay offers no way to create one paused, so it could spend before Adport pauses it. Create campaigns in Seller Hub and manage them here.

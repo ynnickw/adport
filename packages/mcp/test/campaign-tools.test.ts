@@ -459,6 +459,7 @@ const adGroupStatusCases = [
   ['reddit', 'reddit_set_ad_group_status', 'ad_group_id', 'configured_status', 'ACTIVE', 'PAUSED', false],
   ['snapchat', 'snapchat_set_adsquad_status', 'ad_squad_id', 'status', 'ACTIVE', 'PAUSED', false],
   ['tiktok', 'tiktok_set_ad_group_status', 'ad_group_ids', 'operation_status', 'ENABLE', 'DISABLE', false],
+  ['spotify', 'spotify_set_ad_set_delivery', 'ad_set_id', 'delivery', 'ON', 'OFF', false],
   ['x', 'x_set_line_item_status', 'line_item_id', 'status', 'ACTIVE', 'PAUSED', false],
 ] as const;
 
@@ -470,7 +471,7 @@ it.each(adGroupStatusCases)('translates shared ad_group_set_status into %s (%s) 
   const adapter = context.ctx.providers.get(provider);
   const call = vi.spyOn(adapter, 'previewWrite').mockResolvedValue(preview);
   const apply = vi.spyOn(adapter, 'applyWrite');
-  const id = '1234567890';
+  const id = provider === 'spotify' ? '11111111-1111-4111-8111-111111111111' : '1234567890';
   const baseArgs = { provider, account_id: id, ad_group_id: id, ...(needsCampaign ? { campaign_id: '999' } : {}) };
   if (needsCampaign) {
     await expect(selected.registry.call('ad_group_set_status', { provider, account_id: id, ad_group_id: id, status: 'paused' }, selected.ctx))
@@ -500,6 +501,7 @@ const adStatusCases = [
   ['pinterest', 'pinterest_set_ad_status', 'ad_id', 'status', 'ACTIVE', 'PAUSED', false],
   ['reddit', 'reddit_set_ad_status', 'ad_id', 'configured_status', 'ACTIVE', 'PAUSED', false],
   ['snapchat', 'snapchat_set_ad_status', 'ad_id', 'status', 'ACTIVE', 'PAUSED', false],
+  ['spotify', 'spotify_set_ad_delivery', 'ad_id', 'delivery', 'ON', 'OFF', false],
   ['tiktok', 'tiktok_set_ad_status', 'ad_ids', 'operation_status', 'ENABLE', 'DISABLE', false],
 ] as const;
 
@@ -511,7 +513,7 @@ it.each(adStatusCases)('translates shared ad_set_status into %s (%s) before prev
   const adapter = context.ctx.providers.get(provider);
   const call = vi.spyOn(adapter, 'previewWrite').mockResolvedValue(preview);
   const apply = vi.spyOn(adapter, 'applyWrite');
-  const id = '1234567890';
+  const id = provider === 'spotify' ? '11111111-1111-4111-8111-111111111111' : '1234567890';
   const baseArgs = { provider, account_id: id, ad_id: id, ...(needsGroup ? { ad_group_id: '777' } : {}) };
   if (needsGroup) {
     await expect(selected.registry.call('ad_set_status', { provider, account_id: id, ad_id: id, status: 'paused' }, selected.ctx))
@@ -532,7 +534,7 @@ it.each(adStatusCases)('translates shared ad_set_status into %s (%s) before prev
   expect(apply).not.toHaveBeenCalled();
 });
 
-it('binds ad_group_set_status and ad_set_status approvals strictly and keeps microsoft_set_ad_status explicit', async () => {
+it('binds ad_group_set_status and ad_set_status approvals strictly', async () => {
   const context = await runtime();
   const meta = context.ctx.providers.get('meta');
   vi.spyOn(meta, 'previewWrite').mockResolvedValue(preview);
@@ -554,10 +556,93 @@ it('binds ad_group_set_status and ad_set_status approvals strictly and keeps mic
   await expect(context.registry.call('ad_set_status', { ...adArgs, pending_operation_id: adPreview.pending_operation_id }, context.ctx))
     .resolves.toMatchObject({ status: 'applied' });
   expect(apply).toHaveBeenCalledTimes(2);
+});
 
-  const msFull = selectRuntimeCatalog(context, { profile: 'full', providers: ['microsoft'] });
-  expect(msFull.registry.list().map(t => t.name)).toContain('microsoft_set_ad_status');
-  expect(msFull.registry.list().map(t => t.name)).not.toContain('ad_set_status');
+it('sends the parents Microsoft and eBay need for an ad status and lets LinkedIn only pause', async () => {
+  const context = await runtime();
+  const microsoft = vi.spyOn(context.ctx.providers.get('microsoft'), 'previewWrite').mockResolvedValue(preview);
+  const ad = { provider: 'microsoft', account_id: '1', ad_id: '30', status: 'paused' };
+  await expect(context.registry.call('ad_set_status', { ...ad, ad_group_id: '20' }, context.ctx)).rejects.toThrow(/campaign_id/);
+  await expect(context.registry.call('ad_set_status', { ...ad, campaign_id: '10' }, context.ctx)).rejects.toThrow(/ad_group_id/);
+  await context.registry.call('ad_set_status', { ...ad, campaign_id: '10', ad_group_id: '20' }, context.ctx);
+  expect(microsoft).toHaveBeenLastCalledWith(expect.objectContaining({ tool: 'microsoft_set_ad_status',
+    payload: { campaign_id: '10', ad_group_id: '20', ad_id: '30', status: 'Paused' } }), expect.any(Object));
+  const change = { provider: 'microsoft', account_id: '1', level: 'ad', id: '30', campaign_id: '10', ad_group_id: '20', status: 'active' };
+  await context.registry.call('campaigns_bulk_update', { changes: [change] }, context.ctx);
+  expect(microsoft).toHaveBeenLastCalledWith(expect.objectContaining({ payload: expect.objectContaining({ campaign_id: '10', status: 'Active' }) }), expect.any(Object));
+
+  const ebay = vi.spyOn(context.ctx.providers.get('ebay'), 'previewWrite').mockResolvedValue(preview);
+  const listing = { provider: 'ebay', account_id: 'EBAY_US', ad_id: '900', status: 'paused' };
+  await expect(context.registry.call('ad_set_status', listing, context.ctx)).rejects.toThrow(/campaign_id/);
+  await context.registry.call('ad_set_status', { ...listing, campaign_id: '20002' }, context.ctx);
+  expect(ebay).toHaveBeenLastCalledWith(expect.objectContaining({ tool: 'ebay_set_ad_status', payload: { campaign_id: '20002', ad_id: '900', status: 'paused' } }), expect.any(Object));
+
+  const linkedin = vi.spyOn(context.ctx.providers.get('linkedin'), 'previewWrite').mockResolvedValue(preview);
+  const creative = { provider: 'linkedin', account_id: '1', ad_id: 'urn:li:sponsoredCreative:5' };
+  await context.registry.call('ad_set_status', { ...creative, status: 'paused' }, context.ctx);
+  expect(linkedin).toHaveBeenLastCalledWith(expect.objectContaining({ tool: 'linkedin_set_creative_status',
+    payload: { creative_id: creative.ad_id, status: 'PAUSED' } }), expect.any(Object));
+  await expect(context.registry.call('ad_set_status', { ...creative, status: 'active' }, context.ctx)).rejects.toThrow(/linkedin_set_creative_status.*consent/);
+  // The native tool stays listed because only it can activate.
+  expect(selectRuntimeCatalog(context, { profile: 'full', providers: ['linkedin'] }).registry.list().map(tool => tool.name)).toContain('linkedin_set_creative_status');
+});
+
+it('keeps the shared campaign tools the same on every ad platform, apart from what a platform does not have', async () => {
+  const { registry } = await runtime();
+  const missing = (tool: string) => campaignCases.map(([provider]) => provider).filter(provider => !registry.get(tool).sourceProviders!.includes(provider));
+  const levels = { linkedin: 'no ad groups', ebay: 'no ad groups' };
+  const exceptions: Record<string, Record<string, string>> = {
+    campaigns_list: {}, campaign_set_status: {}, campaign_rename: {},
+    campaign_set_budget: { spotify: 'budgets are on ad sets' },
+    ad_groups_list: levels, ad_group_rename: levels, ad_group_set_status: levels,
+    ad_group_set_budget: { ...levels, apple: 'campaign budget', google: 'campaign budget', gravity: 'campaign budget', microsoft: 'campaign budget', openai: 'campaign budget' },
+    ads_list: {},
+    ad_set_status: { x: 'a post runs until it is removed' },
+  };
+  for (const [tool, reasons] of Object.entries(exceptions)) expect(missing(tool), tool).toEqual(Object.keys(reasons).sort());
+});
+
+it('reads every shared list with the real input schema of each platform, at the default and the largest limit', async () => {
+  const context = await runtime();
+  const parents: Record<string, object> = { microsoft: { campaign_id: '10', ad_group_id: '20' }, gravity: { ad_group_id: '20' }, x: { ad_group_id: '20' }, ebay: { campaign_id: '10' } };
+  const seen: string[] = [];
+  const call = context.registry.call.bind(context.registry);
+  context.registry.call = async (name, input, ctx) => {
+    const tool = context.registry.get(name);
+    if (['campaigns_list', 'ad_groups_list', 'ads_list'].includes(name)) return call(name, input, ctx);
+    expect(tool.input.safeParse(input), `${name} ${JSON.stringify(input)}`).toMatchObject({ success: true });
+    seen.push(name);
+    return [];
+  };
+  for (const list of ['campaigns_list', 'ad_groups_list', 'ads_list']) for (const provider of context.registry.get(list).sourceProviders!) for (const limit of [undefined, 500]) {
+    const account_id = provider === 'spotify' ? '11111111-1111-4111-8111-111111111111' : provider === 'ebay' ? 'EBAY_US' : '1234567890';
+    const before = seen.length;
+    await call(list, { provider, account_id, ...(limit ? { limit } : {}),
+      ...(list === 'ads_list' ? parents[provider] : list === 'ad_groups_list' && provider === 'microsoft' ? { campaign_id: '10' } : {}) }, context.ctx).catch(() => {});
+    expect(seen.length, `${list} ${provider}`).toBe(before + 1);
+  }
+});
+
+it('reads the wrapped OpenAI lists and finds the ads of one campaign through its ad groups', async () => {
+  const context = await runtime();
+  type Page = { items: object[]; truncated: boolean };
+  const openai = context.ctx.providers.get('openai') as AdProvider & { listCampaigns(id: string): Promise<Page>; listAdGroups(id: string, campaign?: string): Promise<Page>; listAds(id: string, group?: string): Promise<Page> };
+  vi.spyOn(openai, 'listCampaigns').mockResolvedValue({ items: [{ id: 'c1', name: 'Launch', status: 'paused' }], truncated: true });
+  const groups = vi.spyOn(openai, 'listAdGroups').mockResolvedValue({ items: [{ id: 'g1', name: 'A', status: 'active' }, { id: 'g2', name: 'B', status: 'paused' }], truncated: false });
+  const ads = vi.spyOn(openai, 'listAds').mockImplementation(async (_account, group) => ({ items: [{ id: `ad-${group ?? 'any'}`, name: 'Ad', status: 'active' }], truncated: false }));
+  const args = { provider: 'openai', account_id: 'adacct_1' };
+  await expect(context.registry.call('campaigns_list', args, context.ctx)).resolves.toMatchObject({ campaigns: [{ id: 'c1', status: 'paused' }], truncated: true });
+  await expect(context.registry.call('ad_groups_list', { ...args, campaign_id: 'c1' }, context.ctx)).resolves.toMatchObject({ ad_groups: [{ id: 'g1', campaign_id: 'c1' }, { id: 'g2' }] });
+  await expect(context.registry.call('ads_list', { ...args, campaign_id: 'c1' }, context.ctx)).resolves.toMatchObject({
+    ads: [{ id: 'ad-g1', campaign_id: 'c1', ad_group_id: 'g1' }, { id: 'ad-g2', campaign_id: 'c1', ad_group_id: 'g2' }], truncated: false,
+  });
+  expect(groups).toHaveBeenLastCalledWith('adacct_1', 'c1');
+  ads.mockClear();
+  // An ad group of another campaign has no ads in this one.
+  await expect(context.registry.call('ads_list', { ...args, campaign_id: 'c1', ad_group_id: 'g9' }, context.ctx)).resolves.toMatchObject({ ads: [] });
+  expect(ads).not.toHaveBeenCalled();
+  // Without a campaign the parent stays unknown instead of being guessed.
+  await expect(context.registry.call('ads_list', args, context.ctx)).resolves.toMatchObject({ ads: [{ id: 'ad-any', campaign_id: null, ad_group_id: null }] });
 });
 
 it('normalizes ad_groups_list and ads_list across providers with parent validation and GAQL safety', async () => {

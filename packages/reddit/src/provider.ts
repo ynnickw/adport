@@ -26,7 +26,7 @@ import { RedditCatalogProducts } from './catalog-products.js';
 import type { RedditCatalogAccessStore } from './catalog-access.js';
 import { redditCustomerLists } from './customer-lists.js';
 import { RedditManagementService } from './management.js';
-import { readAccountContext } from './account-context.js';
+import { readAccountContext, readFundingInstruments } from './account-context.js';
 
 /** Reddit budget, bid, spend, CPC, and CPM fields are integer micros. */
 export const REDDIT_MICROS = 1_000_000;
@@ -103,6 +103,7 @@ export class RedditAdsProvider implements AdProvider {
   }
 
   accountContext(accountId: string) { return readAccountContext(this.client, accountId); }
+  fundingInstruments(accountId: string) { return readFundingInstruments(this.client, accountId); }
 
   async report(query: NormalizedQuery): Promise<Report> {
     const range = resolveDateRange(query.dateRange);

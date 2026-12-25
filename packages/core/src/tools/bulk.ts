@@ -33,8 +33,8 @@ const changeFor = (providers: readonly BulkProvider[]) => z.strictObject({
   account_id: id,
   level: z.enum(['campaign', 'ad_group', 'ad']).describe('ad_group also means ad set, ad squad or line item.'),
   id: id.describe('Native ID of the campaign, ad group or ad.'),
-  campaign_id: id.optional().describe('Parent campaign; required for Microsoft ad groups.'),
-  ad_group_id: id.optional().describe('Parent ad group; required for Google ads.'),
+  campaign_id: id.optional().describe('Parent campaign; required for Microsoft ad groups and ads.'),
+  ad_group_id: id.optional().describe('Parent ad group; required for Google and Microsoft ads.'),
   status: z.enum(['paused', 'active']).optional(),
   daily_budget: amount.describe('Whole account currency units.'),
   total_budget: amount.describe('Lifetime budget in whole account currency units.'),
@@ -81,8 +81,8 @@ function resolve(registry: ToolRegistry, provider: AdProvider, sources: BulkSour
       nativeStatusProvider(registry, provider, supports(sources.campaignStatus), account_id, change.id, status));
     if (level === 'ad_group') return operation('ad_group_set_status', { provider: source, ad_group_id: change.id, ...(change.campaign_id ? { campaign_id: change.campaign_id } : {}), status },
       adGroupStatusProvider(registry, provider, supports(sources.adGroupStatus), account_id, change.id, status, change.campaign_id));
-    return operation('ad_set_status', { provider: source, ad_id: change.id, ...(change.ad_group_id ? { ad_group_id: change.ad_group_id } : {}), status },
-      adStatusProvider(registry, provider, supports(sources.adStatus), account_id, change.id, status, change.ad_group_id));
+    return operation('ad_set_status', { provider: source, ad_id: change.id, ...(change.ad_group_id ? { ad_group_id: change.ad_group_id } : {}), ...(change.campaign_id ? { campaign_id: change.campaign_id } : {}), status },
+      adStatusProvider(registry, provider, supports(sources.adStatus), account_id, change.id, status, change.ad_group_id, change.campaign_id));
   }
   const budget = { [setting]: change[setting]! };
   if (level === 'campaign') return operation('campaign_set_budget', { provider: source, campaign_id: change.id, ...budget },

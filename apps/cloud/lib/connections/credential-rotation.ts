@@ -29,9 +29,9 @@ export async function rotateProviderTokens(input: {
     `;
     if (!rows[0]) throw new Error('The provider connection was removed during token refresh.');
     const latest = decryptSecret<StoredProviderCredential>(rows[0].ciphertext, aad);
-    // Reauthorization can reuse a connection ID. Compare the old grant too;
-    // losing a concurrent refresh must fail closed rather than restore old tokens.
-    if (!sameCredentialTokens(latest, input.expected)) throw new Error('The provider grant changed during token refresh. Retry with the current connection.');
+    // A parallel request refreshed first, or the user reconnected. The stored grant is newer,
+    // so keep it and never restore old tokens. This request finishes with the access it already has.
+    if (!sameCredentialTokens(latest, input.expected)) return;
     const patch = Object.fromEntries(tokenKeys.filter(key => input.tokens[key] !== undefined).map(key => [key, input.tokens[key]]));
     await sql`
       update private.provider_credentials

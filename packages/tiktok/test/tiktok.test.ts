@@ -128,14 +128,16 @@ describe('TikTokClient', () => {
 
 describe('TikTokAdsProvider reads', () => {
   it('lists accounts by combining oauth2/advertiser/get with advertiser/info', async () => {
-    const { impl } = fakeFetch([
+    const { impl, calls } = fakeFetch([
       { match: (url) => url.includes('/oauth2/advertiser/get/'), reply: advertiserGetReply },
       { match: (url) => url.includes('/advertiser/info/'), reply: advertiserInfoReply },
     ]);
     const provider = new TikTokAdsProvider(new TikTokClient(CREDS, impl), APP);
     const accounts = await provider.listAccounts();
+    // TikTok returns only the requested fields, so without the ID no row can be matched.
+    expect(JSON.parse(new URL(calls.at(-1)!.url).searchParams.get('fields')!)).toContain('advertiser_id');
     expect(accounts).toEqual([
-      { provider: 'tiktok', id: '7000000001', name: 'Acme TikTok', currency: 'EUR', status: 'ENABLE' },
+      { provider: 'tiktok', id: '7000000001', name: 'Acme TikTok', currency: 'EUR', status: 'ENABLE', timezone: 'Etc/GMT+8' },
     ]);
   });
 

@@ -52,6 +52,18 @@ You can pause, activate or set budgets for up to 100 campaigns, ad groups or ads
 
 Items for one account run a few at a time. Adport stops that account after three failures in a row, for example when the platform limits requests, and reports the rest as not started.
 
+### Where platforms differ
+
+The same request works on every ad platform, apart from what a platform does not have:
+
+| Change | Exception |
+| --- | --- |
+| Pause or activate an ad | Not on X, where you remove the post from its line item. On eBay only in Priority campaigns |
+| Activate on LinkedIn | Needs its own confirmation that the ad is not political, so it is a separate request |
+| Campaign budget | Spotify keeps budgets on ad sets |
+| Ad group budget | Not on Apple, Google, Microsoft, OpenAI and Gravity, which keep budgets on campaigns |
+| Ad groups | LinkedIn and eBay have none |
+
 ## The default limits
 
 | Rule | Default |

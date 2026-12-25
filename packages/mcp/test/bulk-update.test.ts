@@ -87,7 +87,7 @@ it('lists every correction at once and previews nothing', async () => {
   expect(error.code).toBe('INVALID_INPUT');
   expect((error.details as { problems: Array<{ change: number; reason: string }> }).problems.map(({ change, reason }) => [change, reason])).toEqual([
     [2, 'Repeats change 1.'], [3, expect.stringContaining('exactly one')], [4, expect.stringContaining('exactly one')], [5, expect.stringContaining('ad_group_id')],
-    [6, expect.stringContaining('advertiser consent')], [7, expect.stringContaining('ad groups on microsoft')], [8, 'Repeats change 1.'], [9, expect.stringContaining('ads on microsoft')],
+    [6, expect.stringContaining('advertiser consent')], [7, expect.stringContaining('ad groups on microsoft')], [8, 'Repeats change 1.'], [9, expect.stringContaining('campaign_id')],
   ]);
   expect(google.read).not.toHaveBeenCalled();
 });

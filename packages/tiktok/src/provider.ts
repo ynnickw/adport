@@ -126,7 +126,7 @@ export class TikTokAdsProvider implements AdProvider {
     if (ids.length === 0) return [];
     const info = await this.client.get<{
       list?: Array<{ advertiser_id: string; name?: string; currency?: string; status?: string; timezone?: string }>;
-    }>('advertiser/info', { advertiser_ids: ids.slice(0, 100), fields: ['name', 'currency', 'status', 'timezone'] });
+    }>('advertiser/info', { advertiser_ids: ids.slice(0, 100), fields: ['advertiser_id', 'name', 'currency', 'status', 'timezone'] });
     const byId = new Map((info.list ?? []).map((i) => [i.advertiser_id, i]));
     return ids.map((id) => {
       const details = byId.get(id);
@@ -136,6 +136,7 @@ export class TikTokAdsProvider implements AdProvider {
         name: details?.name ?? (authorized.list ?? []).find((a) => a.advertiser_id === id)?.advertiser_name ?? id,
         currency: details?.currency,
         status: details?.status?.replace('STATUS_', ''),
+        ...(details?.timezone ? { timezone: details.timezone } : {}),
       };
     });
   }

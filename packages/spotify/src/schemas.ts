@@ -16,6 +16,8 @@ export const budgetSchema = z.object({ micro_amount: z.number().int().nonnegativ
 export const adSetSchema = z.looseObject({
   id: spotifyId, campaign_id: spotifyId, name: z.string(), budget: budgetSchema, delivery: z.enum(['ON', 'OFF']),
 });
+/** `updateAd` accepts `delivery` alone; read in the v3 OpenAPI file on 2026-12-25. */
+export const adSchema = z.looseObject({ id: spotifyId, ad_set_id: spotifyId, name: z.string(), delivery: z.enum(['ON', 'OFF']) });
 export const pagingSchema = z.object({
   page_size: z.number().int().nonnegative(), total_results: z.number().int().nonnegative(),
   offset: z.number().int().nonnegative(), current_page: z.number().int().nonnegative(),
@@ -41,3 +43,4 @@ export const renameAdSetSchema = z.object({ ad_set_id: spotifyId, name: entityNa
 export const setStatusSchema = z.object({ campaign_id: spotifyId, status: z.enum(['PAUSED', 'ACTIVE']) });
 export const setBudgetSchema = z.object({ ad_set_id: spotifyId, budget_micros: z.number().int().positive().safe() });
 export const setDeliverySchema = z.object({ ad_set_id: spotifyId, delivery: z.enum(['OFF', 'ON']) });
+export const setAdDeliverySchema = z.object({ ad_id: spotifyId, delivery: z.enum(['OFF', 'ON']) });

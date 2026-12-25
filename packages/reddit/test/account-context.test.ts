@@ -23,6 +23,22 @@ function fixture(data: unknown) {
 }
 
 describe('Reddit account context', () => {
+  it('lists the funding instruments a new campaign can use', async () => {
+    const calls: string[] = [];
+    const base = `https://ads-api.reddit.com/api/v3/ad_accounts/${accountId}/funding_instruments`;
+    // Response shape of List Funding Instruments (v3 docs, 2026-12-25).
+    const row = { id: '604212', name: null, currency: 'EUR', credit_limit: 1_000_000_000, billable_amount: 0, end_time: null, is_servable: false, reasons_not_servable: ['CREDIT_CARD_NOT_APPROVED'] };
+    const fetchImpl = vi.fn(async (input: string | URL) => {
+      const url = String(input); calls.push(url);
+      if (url.includes('access_token')) return Response.json({ access_token: 'qa-token', expires_in: 3600 });
+      return Response.json(url.includes('page.token') ? { data: [{ id: '604213' }], pagination: { next_url: null } } : { data: [row], pagination: { next_url: `${base}?page.token=next` } });
+    }) as unknown as typeof fetch;
+    const provider = new RedditAdsProvider(new RedditAdsClient({ clientId: 'qa-client', clientSecret: 'qa-secret', refreshToken: 'qa-refresh', userAgent: 'desktop:dev.adport.qa:v1' }, fetchImpl));
+    const registry = new ToolRegistry(); registry.register(redditTools(provider));
+    await expect(registry.call('reddit_funding_instruments', { account_id: accountId }, {} as ToolContext)).resolves.toEqual({ funding_instruments: [row, { id: '604213' }] });
+    expect(calls.slice(1)).toEqual([`${base}?mode=SELECTABLE`, `${base}?page.token=next`]);
+  });
+
   it('reads only the selected account and returns allowlisted metadata without inferring catalog authority', async () => {
     const f = fixture({ id: accountId, business_id: businessId.toUpperCase(), name: 'QA account', currency: 'EUR', admin_approval: 'VALID', primary_contact_member_id: 'PRIVATE-MEMBER', spend_cap: 123, pixel_partner_preferences: ['PRIVATE-TRACKING'], future_private_field: 'PRIVATE-UNKNOWN' });
     const result = await f.read();

@@ -74,6 +74,14 @@ export const adPageSchema = z.looseObject({
   next: z.string().optional(),
 });
 
+/** BulkAdUpdateStatusResponse: each ad has its own status code, also inside a 200 or 207 answer. */
+export const adStatusResponseSchema = z.looseObject({
+  responses: z.array(z.looseObject({
+    adId: z.string().nullish(), statusCode: z.number().int(),
+    errors: z.array(z.looseObject({ errorId: z.number().nullish() })).nullish(),
+  })),
+});
+
 export const reportTaskSchema = z.looseObject({
   reportTaskId: z.string().optional(),
   reportTaskStatus: z.string(),
@@ -101,6 +109,7 @@ export const listAdsSchema = z.object({
 }).strict();
 export const eligibilityInputSchema = z.object({ account_id: ebayMarketplace }).strict();
 export const setCampaignStatusSchema = z.object({ campaign_id: ebayId, status: z.enum(['active', 'paused']) });
+export const setAdStatusSchema = z.object({ campaign_id: ebayId, ad_id: ebayId, status: z.enum(['active', 'paused']) });
 export const campaignIdSchema = z.object({ campaign_id: ebayId });
 export const renameCampaignSchema = z.object({ campaign_id: ebayId, name: entityName(80).refine(value => !/[<>]/.test(value), 'eBay does not allow < or > in a campaign name') });
 export const setBudgetSchema = z.object({ campaign_id: ebayId, budget_micros: budgetMicros.describe('New daily budget in micros of the marketplace currency (whole cents)') });

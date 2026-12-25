@@ -7,7 +7,7 @@ export const micros = z.number().int().nonnegative().safe();
 export const status = z.enum(['ACTIVE', 'PAUSED']);
 export const objective = z.enum(['APP_INSTALLS', 'BRAND_AWARENESS', 'CATALOG_SALES', 'CLICKS', 'CONVERSIONS', 'IMPRESSIONS', 'LEAD_GENERATION', 'SALES', 'VIDEO_VIEWABLE_IMPRESSIONS']);
 export const createCampaign = z.object({
-  name: z.string().trim().min(1), objective: objective.default('CLICKS'), funding_instrument_id: redditId,
+  name: z.string().trim().min(1), objective: objective.default('CLICKS'), funding_instrument_id: redditId.describe('Take it from reddit_funding_instruments.'),
   configured_status: status.default('PAUSED'), budget_micros: micros.positive().optional(), budget_type: z.enum(['DAILY_SPEND', 'LIFETIME_SPEND']).default('DAILY_SPEND'),
   conversion_pixel_id: redditId.optional(), spend_cap_micros: micros.positive().optional(),
 }).refine(v => !v.budget_micros || Boolean(v.conversion_pixel_id), 'conversion_pixel_id is required for CBO campaigns');

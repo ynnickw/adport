@@ -38,7 +38,7 @@ export function microsoftChildTools(provider: MicrosoftAdsProvider): AnyToolDefi
       z.object({ ...parent, ad_id: id, headlines: headlines.optional(), descriptions: descriptions.optional(), final_urls: urls.optional(), path1: copy.path1, path2: copy.path2 })
         .refine(value => ['headlines', 'descriptions', 'final_urls', 'path1', 'path2'].some(key => value[key as keyof typeof value] !== undefined), 'Provide a content field')),
     write('microsoft_set_ad_status', 'Activate or pause an ad after verifying its exact parent hierarchy. Parent delivery settings remain unchanged.',
-      z.object({ ...parent, ad_id: id, ad_type: z.enum(microsoftAdTypes).default('ResponsiveSearch'), status })),
+      z.object({ ...parent, ad_id: id, ad_type: z.enum(microsoftAdTypes).optional(), status })),
     write('microsoft_delete_entity', 'Permanently delete one campaign, ad group or ad after verifying its parents. Everything inside it goes too and Microsoft cannot restore it. Prefer pausing. Experiment campaigns are refused. An ad group needs campaign_id; an ad needs campaign_id, ad_group_id and its ad_type.',
       z.object({ entity: z.enum(['campaign', 'ad_group', 'ad']), campaign_id: id, ad_group_id: id.optional(), ad_id: id.optional(), ad_type: z.enum(microsoftAdTypes).optional() })
         .refine(value => (value.entity !== 'campaign') === (value.ad_group_id !== undefined) && (value.entity === 'ad') === (value.ad_id !== undefined) && (value.entity === 'ad' || value.ad_type === undefined),
