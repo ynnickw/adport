@@ -409,6 +409,9 @@ export class PolicyEngine {
   private async unavailableApproval(id: string, expectedHash: string): Promise<AdportError> {
     const reason = await this.pending.unavailableReason?.(id, expectedHash);
     if (reason === 'expired') return new AdportError('PENDING_EXPIRED', 'This preview expired. Request a fresh preview before applying.');
+    if (reason === 'declined') {
+      return new AdportError('PENDING_NOT_FOUND', 'A person declined this change in Adport. Nothing was changed. Ask them before you prepare it again.', { approval_consumed: true, declined: true });
+    }
     if (reason === 'recorded' || reason === 'used') {
       return new AdportError('PENDING_NOT_FOUND', reason === 'recorded'
         ? 'This approval was already used. Adport recorded the result in the audit log.'

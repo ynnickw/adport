@@ -765,37 +765,39 @@ time[title] { cursor: help; text-decoration: underline dotted var(--rule-strong)
   .ticket-change-values { grid-column: 1 / -1; text-align: left; }
   .ticket-change-values > span { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .125rem .5rem; align-items: center; }
   .ticket-change-values .ticket-values { justify-content: flex-start; }
-  .ticket-bulk .ticket-details { grid-column: 1 / -1; }
 }
 @container ticket (max-width: 340px) {
   .ticket-bulk .ticket-change-values > span { display: grid; grid-template-columns: minmax(0, 1fr); }
   .ticket-bulk .ticket-head { gap: .25rem .5rem; }
 }
-.ticket-stub { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.5rem 1rem; margin-top: 1.15rem; padding: 0.8rem 1.25rem 0.9rem; border-top: 2px dashed var(--line); }
+.ticket-stub { position: relative; margin-top: .9rem; padding: 1rem 1.25rem 1.1rem; border-top: 2px dashed var(--line); }
+.ticket-stub > div { display: grid; }
 .ticket-stub::before, .ticket-stub::after { content: ""; position: absolute; top: -0.7rem; width: 1.2rem; height: 1.2rem; border-radius: 50%; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); }
 .ticket-stub::before { left: -0.65rem; clip-path: inset(0 0 0 50%); }
 .ticket-stub::after { right: -0.65rem; clip-path: inset(0 50% 0 0); }
-.ticket-ttl { margin: 0; color: var(--muted); font-size: 0.875rem; }
-.ticket-ttl time { color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; }
+.ticket-ttl { margin: 0; font-size: .9375rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.ticket-author { margin: .15rem 0 0; color: var(--muted); font-size: .8125rem; line-height: 1.45; overflow-wrap: anywhere; }
+.ticket-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.ticket-stub .ticket-actions { margin-top: .9rem; }
+.ticket-stub .ticket-actions > .button { flex: 1 1 9rem; max-width: 16rem; }
+.ticket-actions > .field-error { flex-basis: 100%; margin: 0; }
+.button.ticket-decline { min-height: 2.5rem; border-radius: 999px; font-size: .8125rem; }
 .button.ticket-hold { position: relative; overflow: hidden; min-width: 145px; min-height: 2.5rem; padding: 0.55rem 1.15rem; border: 0; border-radius: 999px; font-size: 0.8125rem; font-weight: 750; box-shadow: none; touch-action: none; user-select: none; }
 .button.ticket-hold:not(:disabled):active { transform: none; }
 .ticket-hold::before { content: ''; position: absolute; inset: 0; background: #1d1d1f26; transform: scaleX(0); transform-origin: left; pointer-events: none; }
 .ticket-hold[data-holding]::before { transform: scaleX(1); transition: transform 900ms linear; }
 .ticket-hold > .button-face { position: relative; }
 @media (prefers-reduced-motion: reduce) { .ticket-hold[data-holding]::before { transition: none; } }
-@media (pointer: coarse) { .button.ticket-hold { min-height: 2.75rem; } }
-.ticket .ticket-details { border: 0; border-radius: 0; background: transparent; }
+@media (pointer: coarse) { .button:is(.ticket-hold, .ticket-decline) { min-height: 2.75rem; } }
+.ticket .ticket-details { margin: .75rem 1.25rem 0; border: 0; border-radius: 0; background: transparent; }
 .ticket .ticket-details > summary { justify-content: flex-start; min-height: 2.25rem; gap: .35rem; padding: 0; color: var(--muted); font-size: .8125rem; }
 .ticket .ticket-details > summary:hover { color: var(--ink); }
-/* Open details take the full stub width instead of squeezing the expiry beside them. */
-.ticket .ticket-details[open] { grid-column: 1 / -1; }
 .ticket .ticket-details > .disclosure-content { display: grid; gap: .5rem; padding: .35rem 0 .1rem; }
 .ticket-details .ticket-fields { margin-inline: 0; }
 @container ticket (max-width: 480px) {
-  .ticket-stub { grid-template-columns: minmax(0, 1fr); }
-  .ticket-stub .ticket-hold { width: 100%; }
+  .ticket-stub .ticket-actions > .button { max-width: none; }
 }
-.ticket-note { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 0.875rem; line-height: 1.5; }
+.ticket-note { margin: .75rem 0 0; color: var(--muted); font-size: 0.875rem; line-height: 1.5; }
 
 /* ── Findings ────────────────────────────────────────────────────────── */
 .finding { border-top: 1px solid var(--line-soft); padding: 1.1rem 1.25rem 1.2rem; }
@@ -2405,7 +2407,18 @@ input.control-checkbox:disabled { cursor: not-allowed; opacity: .45; }
 .recent-changes summary svg:last-child { margin-left: auto; }
 .recent-changes[open] summary svg:last-child { transform: rotate(180deg); }
 :is(.area-rail,.area-panel) :focus-visible { outline: 2px solid var(--signal); outline-offset: -2px; }
-.ticket-grid.single-review { max-width: 38rem; margin-inline: auto; grid-template-columns: minmax(0,1fr); }
+.ticket-grid.single-review { grid-template-columns: minmax(0,1fr); }
+/* With enough room the decision is a stub at the side, torn along an upright line. */
+@container dashboard-page (min-width: 50rem) {
+  .single-review .ticket { display: grid; grid-template-columns: minmax(0, 1fr) 18rem; }
+  .single-review .ticket-body { padding-bottom: 1.1rem; }
+  .single-review .ticket-stub { margin-top: 0; padding: 1.25rem; border-top: 0; border-left: 2px dashed var(--line); }
+  .single-review .ticket-stub > div { position: sticky; top: 6rem; }
+  .single-review .ticket-stub::before, .single-review .ticket-stub::after { left: -.7rem; right: auto; }
+  .single-review .ticket-stub::before { top: -.65rem; clip-path: inset(50% 0 0 0); }
+  .single-review .ticket-stub::after { top: auto; bottom: -.65rem; clip-path: inset(0 0 50% 0); }
+  .single-review .ticket-stub .ticket-actions > .button { flex-basis: 100%; max-width: none; }
+}
 .review-pager { position: relative; display: flex; align-items: center; gap: .25rem; color: var(--muted); font-size: .875rem; font-variant-numeric: tabular-nums; }
 .review-position { margin-right: .5rem; }
 .pager-step { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); color: var(--ink); }

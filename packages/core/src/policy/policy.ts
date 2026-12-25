@@ -28,12 +28,16 @@ export type Policy = z.infer<typeof policySchema>;
 /** Whether this project's ad changes are approved in the dashboard. */
 export const approvesInDashboard = (policy: Policy): boolean => policy.require_dashboard_approval === true || policy.dashboard_approvers === 'admins';
 
+/** People grant access to a catalog on the Accounts page. Its preview is confirmed there, by the runtime that made it. */
+const CATALOG_ACCESS_TOOLS = new Set(['tiktok_set_catalog_access', 'reddit_set_catalog_access']);
+export const approvableInDashboard = (operation: { tool: string }): boolean => !CATALOG_ACCESS_TOOLS.has(operation.tool);
+
 export function requiresDashboardApproval(policy: Policy, operation: { provider: string; tool: string }): boolean {
   // An assistant must not be able to loosen the rules its own changes are checked against.
   if (operation.tool === 'brief_rules_save') return true;
   // Project files, notes, alerts, report schedules and browser-managed catalog permissions are not ad changes.
   return approvesInDashboard(policy) && !['media', 'monitoring', 'brief'].includes(operation.provider)
-    && operation.tool !== 'tiktok_set_catalog_access' && operation.tool !== 'reddit_set_catalog_access';
+    && approvableInDashboard(operation);
 }
 
 export const DEFAULT_POLICY: Policy = policySchema.parse({});

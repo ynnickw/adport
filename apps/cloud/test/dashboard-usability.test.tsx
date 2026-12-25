@@ -135,6 +135,15 @@ it('offers dashboard approval only to editors for a current proposal', async () 
   expect(await screen.findByText('Change applied.')).toBeTruthy();
   cleanup();
 
+  // Declining is one click and leaves the platform alone.
+  fetch.mockReset().mockResolvedValue(Response.json({ status: 'declined' }));
+  render(<ToastProvider><ApprovalQueue projectId="project" policy={DEFAULT_POLICY} canApprove pending={[operation]} /></ToastProvider>);
+  fireEvent.click(screen.getByRole('button', { name: 'Decline' }));
+  expect(await screen.findByText('Declined. Nothing was changed.')).toBeTruthy();
+  expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/approvals/pending?projectId=project', { method: 'DELETE' });
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Hold to apply' }).disabled).toBe(true);
+  cleanup();
+
   const adminsOnly = { ...DEFAULT_POLICY, require_dashboard_approval: true, dashboard_approvers: 'admins' as const };
   const queue = (role: 'member' | 'admin') => <ToastProvider><ApprovalQueue projectId="project" policy={adminsOnly} canApprove role={role} pending={[operation]} /></ToastProvider>;
   const second = render(queue('member'));

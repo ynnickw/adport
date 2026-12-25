@@ -50,7 +50,7 @@ export interface PendingOperationStore {
   put(op: PendingOperation): Promise<void>;
   get(id: string): Promise<PendingOperation | undefined>;
   /** Describe a matching inactive approval without making it reusable. */
-  unavailableReason?(id: string, expectedHash: string): Promise<'expired' | 'used' | 'recorded' | undefined>;
+  unavailableReason?(id: string, expectedHash: string): Promise<'expired' | 'used' | 'recorded' | 'declined' | undefined>;
   /** Report the state without the operation. Undefined when this store has no such preview. */
   state?(id: string): Promise<ApprovalStatus | undefined>;
   /** Atomically consume one matching, unexpired approval before provider execution. */

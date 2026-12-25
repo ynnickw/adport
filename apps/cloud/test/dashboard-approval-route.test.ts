@@ -1,14 +1,15 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { AdportError, DEFAULT_POLICY, PolicyEngine, trackWriteRequest, type PendingOperation, type PendingOperationStore } from '@adport/core';
 import { createMockContext, MockProvider } from '../../../packages/core/test/fixtures/mock-provider.js';
-import { POST } from '@/app/api/approvals/[id]/route';
+import { DELETE, POST } from '@/app/api/approvals/[id]/route';
 import type { TenantPrincipal } from '@/lib/types';
 
-const mocks = vi.hoisted(() => ({ session: vi.fn(), get: vi.fn(), runtime: vi.fn() }));
+const mocks = vi.hoisted(() => ({ session: vi.fn(), get: vi.fn(), runtime: vi.fn(), decline: vi.fn(), policy: vi.fn() }));
 vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.session }));
 vi.mock('@/lib/repository', () => ({
   enforceRateLimit: async () => true,
-  PostgresPendingStore: class { get = mocks.get; },
+  getOrganizationPolicy: mocks.policy,
+  PostgresPendingStore: class { get = mocks.get; decline = mocks.decline; },
 }));
 vi.mock('@/lib/runtime/runtime', () => ({ createTenantRuntime: mocks.runtime }));
 
@@ -18,10 +19,11 @@ const user = { organizationId: projectId, userId: 'signed-in-user', role: 'membe
 const policy = { ...DEFAULT_POLICY, require_dashboard_approval: true };
 const tool = 'mock_set_budget';
 const args = { account_id: 'mock-1', campaign_id: 'c1', daily_budget_micros: 12_000_000 };
-const request = (id: string, headers: HeadersInit = { origin }) => POST(
-  new Request(`${origin}/api/approvals/${id}?projectId=${projectId}`, { method: 'POST', headers }),
+const send = (handler: typeof POST, method: string) => (id: string, headers: HeadersInit = { origin }) => handler(
+  new Request(`${origin}/api/approvals/${id}?projectId=${projectId}`, { method, headers }),
   { params: Promise.resolve({ id }) },
 );
+const request = send(POST, 'POST'), decline = send(DELETE, 'DELETE');
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -122,4 +124,63 @@ it.each([
     const response = await request(id);
     expect(response.status).toBe(409); expect(await response.json()).toEqual({ error: message });
   } finally { apply.mockRestore(); }
+});
+
+/** Previews live here, so that the assistant and the dashboard share them. */
+function memoryStore() {
+  const approvals = new Map<string, PendingOperation>();
+  const store: PendingOperationStore = {
+    async put(operation) { approvals.set(operation.id, operation); }, async get(id) { return approvals.get(id); }, async sweep() {},
+    async delete(id) { approvals.delete(id); }, async consume(id, hash) { return approvals.get(id)?.opHash === hash && approvals.delete(id); },
+  };
+  mocks.get.mockImplementation((id: string) => store.get(id));
+  return { approvals, store };
+}
+
+it('lets a member approve in Adport when the project also allows it in the assistant, and only once', async () => {
+  const { store } = memoryStore(), audit = { append: vi.fn() };
+  const agent = await createMockContext({ engine: new PolicyEngine(DEFAULT_POLICY, store, audit) });
+  mocks.runtime.mockImplementation(async (_principal: TenantPrincipal, { dashboardOperationId }: { dashboardOperationId: string }) =>
+    createMockContext({ engine: new PolicyEngine(DEFAULT_POLICY, store, audit, { dashboardOperationId }) }));
+  const apply = vi.spyOn(MockProvider.prototype, 'applyWrite');
+  try {
+    const preview = await agent.registry.call(tool, args, agent.ctx) as { pending_operation_id: string; dashboard_approval_url?: string };
+    // The assistant may still confirm, so it is not sent to the dashboard.
+    expect(preview.dashboard_approval_url).toBeUndefined();
+    mocks.session.mockResolvedValueOnce({ ...user, role: 'viewer' });
+    expect((await request(preview.pending_operation_id)).status).toBe(403);
+    expect(await (await request(preview.pending_operation_id)).json()).toEqual({ status: 'applied' });
+    await expect(agent.registry.call(tool, { ...args, pending_operation_id: preview.pending_operation_id }, agent.ctx)).rejects.toMatchObject({ code: 'PENDING_NOT_FOUND' });
+    expect(apply).toHaveBeenCalledOnce();
+  } finally { apply.mockRestore(); }
+});
+
+it('declines without reaching the platform, for the same people who may approve', async () => {
+  const { store } = memoryStore(), agent = await createMockContext({ engine: new PolicyEngine(DEFAULT_POLICY, store, { append: vi.fn() }) });
+  const { pending_operation_id: id } = await agent.registry.call(tool, args, agent.ctx) as { pending_operation_id: string };
+  mocks.decline.mockResolvedValue(true);
+  mocks.policy.mockResolvedValue({ ...DEFAULT_POLICY, dashboard_approvers: 'admins' });
+  expect((await decline(id, { origin, authorization: 'Bearer agent' })).status).toBe(403);
+  expect((await decline(id, { origin: 'https://foreign.test' })).status).toBe(403);
+  mocks.session.mockResolvedValueOnce({ ...user, role: 'viewer' });
+  expect((await decline(id)).status).toBe(403);
+  expect(await (await decline(id)).json()).toEqual({ error: 'A project owner or admin can approve this change.' });
+  expect(mocks.decline).not.toHaveBeenCalled();
+
+  mocks.policy.mockResolvedValue(DEFAULT_POLICY);
+  expect(await (await decline(id)).json()).toEqual({ status: 'declined' });
+  expect(mocks.decline).toHaveBeenCalledExactlyOnceWith(id);
+  mocks.decline.mockResolvedValue(false);
+  expect((await decline(id)).status).toBe(409);
+  expect(mocks.runtime).not.toHaveBeenCalled();
+});
+
+it('leaves catalog access to the page that prepared it', async () => {
+  mocks.get.mockResolvedValue({ expiresAt: new Date(Date.now() + 60_000).toISOString(), op: { provider: 'tiktok', tool: 'tiktok_set_catalog_access', accountId: '123', kind: 'update', payload: {} } });
+  for (const response of [await request(projectId), await decline(projectId)]) {
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'Confirm this change on the Accounts page, where it was prepared.' });
+  }
+  expect(mocks.runtime).not.toHaveBeenCalled();
+  expect(mocks.decline).not.toHaveBeenCalled();
 });

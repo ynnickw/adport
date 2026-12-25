@@ -37,6 +37,8 @@ An approval answers four questions in this order: which platform and account, wh
 
 - Platform constants, field names, amounts in micros and requests become plain text in `lib/dashboard/readable-review.ts` and `readable-summary.ts`. Names, ad texts and links stay exactly as people wrote them.
 - One budget is shown large. Several are listed, so that the first never passes for the whole change.
+- The change stands on the left, level with the page name. The decision stands beside it on a stub and stays in view while a long change scrolls. Without enough room it moves below.
+- Every preview on the page can be applied or declined there, except catalog access, which people confirm on the Accounts page. Applying needs a hold because it changes an ad account, declining is one click. When someone cannot decide, the stub says who can.
 - Notes that a reviewer decides by stay visible. How a platform checks and applies a change, IDs and the untouched lines of the plan belong in **Technical details**. Nothing of the plan is left out.
 - A platform that gets its own write tools adds previews to `test/fixtures/platform-previews.json`. `platform-approvals.test.tsx` then checks that a person can read them.
 

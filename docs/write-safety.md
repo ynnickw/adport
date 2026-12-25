@@ -20,6 +20,10 @@ The command line, the local MCP server, the hosted MCP server and the REST API s
 
 Two calls at the same time with the same approval lead to one attempt at most.
 
+### Decide in Adport Cloud
+
+A signed-in project member with write access can apply or decline any open preview under **Approvals**, whether or not the policy requires it. Applying repeats the stored call through the same policy engine and uses the same single approval. Declining uses up the approval, records a `rejected` event with the person who declined, and sends nothing to the platform. An assistant that then tries the change is told that a person declined it.
+
 > [!NOTE]
 > Some platforms can test a change on their side. Adport uses this where it exists, but it does not replace the approval.
 

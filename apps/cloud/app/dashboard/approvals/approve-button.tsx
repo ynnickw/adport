@@ -7,10 +7,11 @@ import { useToast } from '@/components/ui/toast';
 
 const holdDurationMs = 900;
 
+/** Approve needs a hold, because it changes an ad account. Decline is one click, because it changes nothing. */
 export function ApproveButton({ projectId, pendingId, finding, showReceipt = false }: { projectId: string; pendingId: string; finding?: { id: string; updatedAt: string }; showReceipt?: boolean }) {
   const router = useRouter();
   const toast = useToast();
-  const [pending, setPending] = useState(false);
+  const [pending, setPending] = useState<'apply' | 'decline'>();
   const [receipt, setReceipt] = useState('');
   const [error, setError] = useState('');
   const [holding, setHolding] = useState(false);
@@ -32,26 +33,26 @@ export function ApproveButton({ projectId, pendingId, finding, showReceipt = fal
     setHolding(true);
     holdTimer.current = setTimeout(() => {
       cancelHold();
-      void approve();
+      void decide('apply');
     }, holdDurationMs);
   }
 
-  async function approve() {
+  async function decide(decision: 'apply' | 'decline') {
     if (attempted.current) return;
     attempted.current = true;
-    setPending(true);
+    setPending(decision);
     setError('');
     try {
       const response = finding ? await fetch('/api/dashboard/findings?' + new URLSearchParams({ projectId }), {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'apply', pending: pendingId, id: finding.id, updatedAt: finding.updatedAt }),
-      }) : await fetch(`/api/approvals/${pendingId}?` + new URLSearchParams({ projectId }), { method: 'POST' });
+      }) : await fetch(`/api/approvals/${pendingId}?` + new URLSearchParams({ projectId }), { method: decision === 'decline' ? 'DELETE' : 'POST' });
       const result = await response.json();
       if (!response.ok) {
         setError(response.status < 500 && typeof result.error === 'string' ? result.error : 'Check the audit history before trying again.');
         return;
       }
-      const message = result.status === 'processing' ? 'Submitted for processing.' : result.status === 'applied_with_warnings'
+      const message = result.status === 'declined' ? 'Declined. Nothing was changed.' : result.status === 'processing' ? 'Submitted for processing.' : result.status === 'applied_with_warnings'
         ? 'Applied with warnings. See audit history.' : 'Change applied.';
       setReceipt(message);
       if (!showReceipt) {
@@ -61,15 +62,16 @@ export function ApproveButton({ projectId, pendingId, finding, showReceipt = fal
     } catch {
       setError('The result could not be confirmed. Check the audit history before trying again.');
     } finally {
-      setPending(false);
+      setPending(undefined);
     }
   }
 
   if (showReceipt && receipt) return <strong role="status">{receipt}</strong>;
-  return <div>
+  const closed = Boolean(receipt || error);
+  return <div className="ticket-actions">
     <Button type="button" className="button ticket-hold" aria-describedby={`summary-${pendingId}`}
       aria-description={pending ? undefined : 'Hold for 0.9 seconds to apply. Release to cancel.'}
-      pending={pending} pendingLabel="Applying…" disabled={Boolean(receipt || error)}
+      pending={pending === 'apply'} pendingLabel="Applying…" disabled={closed || pending === 'decline'}
       data-holding={holding || undefined}
       onPointerDown={event => {
         if (event.button !== 0 || event.isPrimary === false) return;
@@ -97,9 +99,11 @@ export function ApproveButton({ projectId, pendingId, finding, showReceipt = fal
       onContextMenu={event => event.preventDefault()}
       onClick={event => {
         // As in the widget, assistive activation has no press and release events.
-        if (event.detail === 0 && !interacted.current) void approve();
+        if (event.detail === 0 && !interacted.current) void decide('apply');
       }}
     >Hold to apply</Button>
+    {finding ? null : <Button type="button" className="button secondary ticket-decline" aria-describedby={`summary-${pendingId}`}
+      pending={pending === 'decline'} pendingLabel="Declining…" disabled={closed || holding || pending === 'apply'} onClick={() => void decide('decline')}>Decline</Button>}
     {error ? <p className="field-error" role="alert">{error}</p> : null}
   </div>;
 }
