@@ -12,6 +12,7 @@ These guidelines adapt the [AI for UI skills](https://aiforui.dev/skills) to the
 | Anchored action or project menus | One 140 ms opacity/scale entrance from the measured trigger; adapt origin when flipped or shifted | Show where the surface came from without staggering its contents. |
 | Select menus and keyboard selection | Immediate opening and highlighting | Users often select the next item quickly; visuals must not trail input. |
 | Information tooltips | 400 ms initial mouse-hover delay; immediately show on keyboard focus, tap, or while another tooltip in the same group is active or was just dismissed | Avoid accidental overlays but make scanning explanations fast. Keep Escape, pointer dismissal and focus working. |
+| Sidebar | 280 ms slide under the rail when it is hidden or shown. While it is hidden, the pages of an area open beside the rail on hover and keyboard focus | Show where the pages went and keep each one a single step away. |
 | Dialogs | 180 ms subtle opacity/position entrance, immediate dismissal | Keep context without blocking another action. Use the native dialog focus behavior. |
 | Reporting values and table content | No count-up, staggered rows, route-wide fade or movement on hover | Values are evidence, not decoration. Keep them legible and stationary. |
 | Loading and action feedback | Static placeholders, explicit loading/status semantics, dedicated pending indicators | Do not imply a report or mutation has finished while it is pending. |

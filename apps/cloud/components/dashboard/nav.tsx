@@ -2,7 +2,7 @@
 
 import { PiBell, PiBriefcase, PiChartBar, PiCheckCircle, PiClipboardText, PiClockCounterClockwise, PiCreditCard, PiGear, PiImages, PiLightbulb, PiLinkSimple, PiRobot, PiShieldCheck, PiSquaresFour, PiUsers, PiSidebarSimple, PiPlugs, PiChartLineUp, PiCode, PiUser, PiBuildings, PiFolder } from 'react-icons/pi';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { IconType } from 'react-icons';
 import { BrandMark } from '../connections/logos';
 import { DASHBOARD_PAGES, type DashboardPagePath } from '@/lib/dashboard/pages';
@@ -37,11 +37,12 @@ function useSection() {
   return { area, active };
 }
 
-export function ContextNav({ canManage = false }: { canManage?: boolean }) {
-  const { active, area } = useSection();
+export function ContextNav({ canManage = false, area: shown, onSelect }: { canManage?: boolean; area?: Area; onSelect?: () => void }) {
+  const { active, area: current } = useSection();
+  const area = shown ?? current;
   return <nav className="nav area-pages" aria-label={area.name}>
     {area.pages.map(([href, Icon]) => href === '/developer' && !canManage ? null :
-      <DashboardLink key={href} href={'/dashboard' + href} aria-current={active === href ? 'page' : undefined}
+      <DashboardLink key={href} href={'/dashboard' + href} aria-current={active === href ? 'page' : undefined} onClick={onSelect}
         ref={node => { if (node && active === href && node.parentElement) {
           const parent = node.parentElement;
           if (node.offsetLeft < parent.scrollLeft || node.offsetLeft + node.offsetWidth > parent.scrollLeft + parent.clientWidth) parent.scrollLeft = node.offsetLeft;
@@ -49,6 +50,37 @@ export function ContextNav({ canManage = false }: { canManage?: boolean }) {
         <Icon aria-hidden="true" />{DASHBOARD_PAGES[href]}
       </DashboardLink>)}
   </nav>;
+}
+
+/** An area in the rail. While the sidebar is hidden, its pages open beside it on hover and keyboard focus. */
+function RailItem({ area, collapsed, canManage, children }: { area: Area; collapsed: boolean; canManage: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const timer = useRef<number>(undefined);
+  const show = (next: boolean, delay = 0) => {
+    window.clearTimeout(timer.current);
+    if (delay) timer.current = window.setTimeout(() => setOpen(next), delay);
+    else setOpen(next);
+  };
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  useEffect(() => { if (!collapsed) show(false); }, [collapsed]);
+  // The delays let the pointer cross the rail, or cut a corner to the pages, without opening the area next to it.
+  return <div className="rail-item"
+    onPointerEnter={event => { if (collapsed && event.pointerType === 'mouse') show(true, 80); }}
+    onPointerLeave={event => { if (event.pointerType === 'mouse') show(false, 160); }}
+    onFocus={() => { if (collapsed) show(true); }}
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) show(false); }}
+    onKeyDown={event => {
+      if (event.key !== 'Escape' || !open) return;
+      event.currentTarget.querySelector('a')?.focus();
+      show(false);
+    }}>
+    {children}
+    {collapsed && open && <div className="rail-pages"><ContextNav area={area} canManage={canManage} onSelect={() => {
+      show(false);
+      // The chosen link goes away, so keyboard use continues in the page it opened.
+      document.getElementById('content')?.focus({ preventScroll: true });
+    }} /></div>}
+  </div>;
 }
 
 export function SidebarFrame({ workspace, profile, children, usage, budget, pending, canManage, admin }: {
@@ -59,11 +91,16 @@ export function SidebarFrame({ workspace, profile, children, usage, budget, pend
   return <>
     <nav className="area-rail" aria-label="Dashboard">
       <DashboardLink className="rail-brand" href="/dashboard" aria-label="Adport overview"><BrandMark /></DashboardLink>
-      {areas.map(({ name, pages, icon: Icon }) => <DashboardLink key={name} className="rail-link" onClick={() => setCollapsed(false)}
-        href={'/dashboard' + (name === 'Settings' && !admin ? '/preferences' : pages[0]![0])} aria-current={name === area.name ? 'true' : undefined}>
-        <Icon aria-hidden="true" />{name}
-        {name === 'Changes' && pending > 0 && <span className="nav-badge">{pending}<span className="sr-only"> waiting</span></span>}
-      </DashboardLink>)}
+      {areas.map(item => {
+        const { name, pages, icon: Icon } = item;
+        return <RailItem key={name} area={item} collapsed={collapsed} canManage={canManage}>
+          <DashboardLink className="rail-link" onClick={() => setCollapsed(false)}
+            href={'/dashboard' + (name === 'Settings' && !admin ? '/preferences' : pages[0]![0])} aria-current={name === area.name ? 'true' : undefined}>
+            <Icon aria-hidden="true" />{name}
+            {name === 'Changes' && pending > 0 && <span className="nav-badge">{pending}<span className="sr-only"> waiting</span></span>}
+          </DashboardLink>
+        </RailItem>;
+      })}
       {profile}
       <button type="button" className="rail-toggle" aria-controls="area-panel" aria-expanded={!collapsed}
         aria-label={collapsed ? 'Show sidebar' : 'Hide sidebar'} onClick={() => setCollapsed(!collapsed)}><PiSidebarSimple aria-hidden="true" /></button>
