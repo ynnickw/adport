@@ -70,6 +70,6 @@ function parsed(text: string | null | undefined): unknown {
 
 export function snapchatHistoryTools(provider: SnapchatAdsProvider): AnyToolDefinition[] {
   return [defineTool({ name: 'snapchat_change_history', namespace: 'snapchat', catalog: { category: 'reporting', exposure: 'standard' }, annotations: { readOnly: true }, input, output: historyOutput,
-    description: 'Show who changed what in a Snapchat ad account, when and with which app, including changes made outside Adport. Newest first, with the value before and after. Deleted objects are missing unless you pass their ID. Use it to explain a sudden change in results.',
+    description: 'Show who changed what in a Snapchat ad account, when and with which app, including changes made outside Adport. Newest first, with the value before and after. Deleted objects are missing, because Snapchat no longer returns them. Use it to explain a sudden change in results.',
     handler: query => provider.changeHistory(query) })];
 }

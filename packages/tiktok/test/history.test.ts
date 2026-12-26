@@ -70,6 +70,16 @@ it('reads the file whichever way TikTok wraps it', async () => {
     expect((await setup(changelog).run()).changes).toMatchObject([{ change: 'Budget changed', id: '30' }]);
 });
 
+it('reads the form TikTok sends in practice', async () => {
+  // Seen live on 2026-12-26. Changes to the account itself have no object type.
+  const body = `${HEAD.replace('log_object_type', 'Object type')}${line('2026-12-23 09:58', '', '1234', 'Settings', BUDGET)}${budget}\\r\\n`;
+  for (const text of [body, body.replaceAll('\\', '\\\\')]) {
+    const { changes } = await setup(`{'file_data': "b'${text.replaceAll('"', '\\"')}'", 'file_name': 'log.csv'}`).run();
+    expect(changes).toMatchObject([{ object: 'ad group', id: '30', before: '50.00 USD', after: '20.00 USD' }, { change: 'Budget changed', id: '1234' }]);
+    expect(changes[1]).not.toHaveProperty('object');
+  }
+});
+
 it('never passes off a file it cannot read as an empty history', async () => {
   const zeros = 'Budget changes,0\r\nBid changes,0\r\nStatus changes,0\r\n';
   expect((await setup(zeros).run()).changes).toEqual([]);
