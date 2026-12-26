@@ -17,7 +17,7 @@ const data = {
 test("Separate currencies and preserve unavailable returns", () => {
   assert.match(
     digest(data),
-    /EUR 0.00 spent +· +ROAS —\nUSD 12.00 spent +· +ROAS 2.00/,
+    /EUR 0.00 spent +· +ROAS N\/A\nUSD 12.00 spent +· +ROAS 2.00/,
   );
   assert.match(digest({ ...data, warnings: ["warning"] }), /Partial/);
 });

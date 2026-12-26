@@ -34,9 +34,9 @@ export default function Spend() {
             "## " +
             (currency ?? "Unknown currency") +
             "  ·  " +
-            (metrics.spend?.toFixed(2) ?? "—") +
+            (metrics.spend?.toFixed(2) ?? "N/A") +
             " spent  ·  ROAS " +
-            (metrics.roas?.toFixed(2) ?? "—"),
+            (metrics.roas?.toFixed(2) ?? "N/A"),
         );
         setText(
           [

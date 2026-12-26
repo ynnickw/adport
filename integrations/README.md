@@ -4,7 +4,7 @@ These adapters read advertising data through [Adport](https://adport.dev).
 Use a separate project key with only `tools:read` for each installation.
 Keys inherit the project's account selection. Check that selection before
 sharing data with a channel or external service. Never paste keys into chat.
-Report summaries keep currencies separate. A dash means unavailable.
+Report summaries keep currencies separate. N/A means unavailable.
 Review links open the signed-in [approvals page](https://app.adport.dev/dashboard/approvals).
 Verify the project and preview before approving or declining there.
 

@@ -26,7 +26,7 @@ export async function report(key, period = "today") {
   return response.json();
 }
 export function digest({ summary, warnings, resolved_date_range: range }) {
-  const number = (x) => (Number.isFinite(x) ? x.toFixed(2) : "—");
+  const number = (x) => (Number.isFinite(x) ? x.toFixed(2) : "N/A");
   return [
     range.start + " – " + range.end,
     ...(!summary.complete || warnings.length
