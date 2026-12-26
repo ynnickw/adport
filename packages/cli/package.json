@@ -67,7 +67,7 @@
     "url": "git+https://github.com/ynnickw/adport.git",
     "directory": "packages/cli"
   },
-  "homepage": "https://github.com/ynnickw/adport#readme",
+  "homepage": "https://adport.dev",
   "bugs": {
     "url": "https://github.com/ynnickw/adport/issues"
   },
