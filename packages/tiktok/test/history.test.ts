@@ -59,9 +59,24 @@ it.each<[string, string, Row]>([
 it('takes a plain CSV and an empty log, and refuses anything else', async () => {
   const plain = 'Budget changes,1\r\n\r\nTime,log_object_type,Object ID,Object,Operator,Source,App ID,Activity details\r\n2026-12-25 15:20,Campaign,20,Settings,Kim,TikTok Ads Manager,,"[{""action"": ""Create"", ""name"": ""Campaign""}]"\r\n';
   expect((await setup(plain).run()).changes).toMatchObject([{ change: 'Campaign created', id: '20' }]);
-  expect((await setup(wrapped()).run()).changes).toEqual([]);
+  expect((await setup(wrapped().replace('changes,2', 'changes,0')).run()).changes).toEqual([]);
   expect((await setup('').run()).changes).toEqual([]);
-  await expect(setup('<html>').run()).rejects.toThrow('cannot read');
+  await expect(setup('<html>').run()).rejects.toThrow('cannot read. It starts with: <html>');
+});
+
+it('reads the file whichever way TikTok wraps it', async () => {
+  const body = `${HEAD}${budget}\\r\\n`;
+  for (const changelog of [`{'file_name': 'log.csv', 'file_data': b'${body}'}`, `{"file_data": b'${body}', "file_name": "log.csv"}`, `{'file_data': '${body}', 'file_name': 'log.csv'}`, `{'file_data': b'\\xef\\xbb\\xbf${body.slice(body.indexOf('Time,'))}', 'file_name': 'log.csv'}`])
+    expect((await setup(changelog).run()).changes).toMatchObject([{ change: 'Budget changed', id: '30' }]);
+});
+
+it('never passes off a file it cannot read as an empty history', async () => {
+  const zeros = 'Budget changes,0\r\nBid changes,0\r\nStatus changes,0\r\n';
+  expect((await setup(zeros).run()).changes).toEqual([]);
+  // The summary counts changes, but the table is missing, renamed or empty.
+  await expect(setup(zeros.replace('0', '2')).run()).rejects.toThrow('It starts with: Budget changes,2');
+  await expect(setup(wrapped()).run()).rejects.toThrow('cannot read');
+  await expect(setup(`${zeros}\r\nDate,Object\r\n2026-12-25,kim@example.com\r\n`).run()).rejects.toThrow(/Date,Object …$/);
 });
 
 it('leaves out the extra day, and widens a campaign to what is inside', async () => {

@@ -16,7 +16,11 @@ const input = z.object({
 }).refine(value => SCOPES.filter(key => value[key]).length < 2, 'Choose one of campaign_id, ad_group_id and ad_id');
 export type TikTokHistoryQuery = z.infer<typeof input>;
 
-const unreadable = () => new AdportError('PROVIDER_ERROR', 'TikTok returned a change history that Adport cannot read.');
+/** The start of the file is what tells its form apart. It can hold a person's address, which stays out. */
+const unreadable = (file = '') => {
+  const start = file.replace(/\S+@\S+/g, '…').replace(/\s+/g, ' ').trim().slice(0, 160);
+  return new AdportError('PROVIDER_ERROR', `TikTok returned a change history that Adport cannot read.${start ? ` It starts with: ${start}` : ''}`);
+};
 
 /**
  * TikTok prepares the log as a file: changelog/task/create, check and download, v1.3 docs read on 2026-12-26. The cursor names
@@ -71,19 +75,20 @@ async function family(client: TikTokClient, { account_id, campaign_id, ad_group_
  * {'file_data': b'…', 'file_name': '…'}, and values inside can carry a second b'…'.
  */
 function lines(changelog: string): HistoryChange[] {
-  const wrapped = /'file_data':\s*b(['"])([\s\S]*)\1\s*,\s*'file_name'/.exec(changelog), file = wrapped ? pythonText(wrapped[2]!) : changelog;
-  const start = file.search(/^\s*Time,/m);
-  // Without any change there may be no table.
-  if (start < 0) { if (!file.trim() || /changes,\d/.test(file)) return []; throw unreadable(); }
+  const wrapped = /(['"])file_data\1\s*:\s*b?(['"])([\s\S]*)\2\s*,\s*(['"])file_name\4/.exec(changelog) ?? /(['"])file_data\1\s*:\s*b?(['"])([\s\S]*)\2\s*\}\s*$/.exec(changelog);
+  const file = wrapped ? pythonText(wrapped[3]!) : changelog, start = file.search(/^[\s\uFEFF]*"?Time"?,/m);
+  const summary = start < 0 ? file : file.slice(0, start), counted = /changes"?,"?[1-9]/i.test(summary);
+  // Without any change there may be no table, only a summary full of zeros. Anything else without a table is a form Adport does not know.
+  if (start < 0) { if (!counted && !file.replace(/^[^,\r\n]*changes"?,"?0"?,*\s*$/gim, '').trim()) return []; throw unreadable(file); }
   let table: string[][];
-  try { table = [...csvRows(Buffer.from(file.slice(start).trim().replace(/\r?\n/g, '\r\n')))]; } catch { throw unreadable(); }
+  try { table = [...csvRows(Buffer.from(file.slice(start).trim().replace(/\r?\n/g, '\r\n')))]; } catch { throw unreadable(file); }
   const [header, ...rows] = table, column = (name: string) => header!.findIndex(cell => cell.trim() === name);
   const [time, kind, objectId, object, by, source, activity] = ['Time', 'log_object_type', 'Object ID', 'Object', 'Operator', 'Source', 'Activity details'].map(column);
-  if ([time, kind, activity].some(index => index! < 0)) throw unreadable();
+  if ([time, kind, activity].some(index => index! < 0) || (counted && !rows.length)) throw unreadable(file);
   const cell = (row: string[], index: number | undefined) => (index !== undefined && index >= 0 ? row[index] ?? '' : '').trim();
   return rows.map(row => {
     const at = cell(row, time).slice(0, 16);
-    if (!/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(at)) throw unreadable();
+    if (!/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(at)) throw unreadable(file);
     return { time: at, by: cell(row, by) || 'Unknown', ...(cell(row, source) ? { with: cell(row, source) } : {}), ...activities(cell(row, activity), cell(row, object)), ...(cell(row, kind) ? { object: cell(row, kind).toLowerCase() } : {}), ...(cell(row, objectId) ? { id: cell(row, objectId) } : {}) };
   });
 }
