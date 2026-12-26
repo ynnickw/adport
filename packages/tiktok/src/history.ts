@@ -96,7 +96,7 @@ function lines(changelog: string): HistoryChange[] {
   });
 }
 
-const activitySchema = z.array(z.looseObject({ action: z.string(), name: z.string().nullish(), before_after: z.array(z.looseObject({ before: z.unknown(), after: z.unknown() })).nullish() }));
+const activitySchema = z.array(z.looseObject({ action: z.string(), name: z.string().nullish(), before_after: z.array(z.looseObject({ before: z.unknown().optional(), after: z.unknown().optional() })).nullish() }));
 const VERBS: Record<string, string> = { change: 'changed', create: 'created', delete: 'deleted', add: 'added', remove: 'removed' };
 function activities(text: string, object: string): Pick<HistoryChange, 'change' | 'before' | 'after'> {
   const found = activitySchema.safeParse(json(text)).data;
@@ -106,7 +106,11 @@ function activities(text: string, object: string): Pick<HistoryChange, 'change' 
     return all.length > MAX_TEXT ? `${all.slice(0, MAX_TEXT)}…` : all;
   };
   const before = side('before'), after = side('after');
-  const change = [...new Set(found.map(({ action, name }) => { const verb = action.trim(); return `${name?.trim() || object} ${VERBS[verb.toLowerCase()] ?? verb.toLowerCase()}`.trim(); }))].join(', ');
+  const change = [...new Set(found.map(({ action, name }) => {
+    // A new object comes as "Campaign. Status: Paused".
+    const verb = action.trim().toLowerCase(), [, what, status] = /^(.*?)\. Status: (.+)$/.exec(name?.trim() ?? '') ?? [, name?.trim()];
+    return `${what || object} ${VERBS[verb] ?? verb}${status ? `, status ${status}` : ''}`.trim();
+  }))].join(', ');
   return { change, ...(before ? { before } : {}), ...(after ? { after } : {}) };
 }
 
