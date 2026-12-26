@@ -192,7 +192,8 @@ Selected reads and paused changes were checked on a real account on 2026-11-18. 
 - **Changes checked live:** campaign creation with country targeting and a schedule, all three pause actions, and a budget increase that was then restored.
 - **Dates checked live** on 2026-12-23: setting, removing and restoring the end time of a paused campaign.
 - **Ad groups and ads checked live** on 2026-12-23: ad groups with `target_cpc`, `fixed_bid` and `maximize_clicks`, an image upload, one ad, both renames, and archiving everything again. All of it stayed paused. The account saved `fixed_bid` as `target_cpc`.
-- **Not tested live:** sending conversions and creating a conversions key, activating anything, and reports with real delivery or conversions. No money was spent. The event check returned an empty list for the real source.
+- **Conversions checked live** on 2026-12-25: creating a conversions key, and sending one made-up purchase that then showed up in the event check.
+- **Not tested live:** activating anything, and reports with real delivery or conversions. No money was spent.
 
 Account-level lists can lag behind recent changes, so the budget check read the campaign directly.
 

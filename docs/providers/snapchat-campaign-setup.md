@@ -128,8 +128,9 @@ They are purchases in euros. Show me the preview first.
 - **Purchases** need a value and a currency. Website events need the page address.
 - **Your own events** use the names `CUSTOM_EVENT_1` to `CUSTOM_EVENT_5`.
 - **To try it first,** add any `test_event_code`. Snapchat then checks the events without counting them.
+- **If you connected Snapchat before 26 December 2026,** connect it again. Sending needs a permission that older connections do not have.
 
-App events are not supported. Sending is tested with simulated answers, not yet with a live Pixel.
+App events are not supported. Snapchat rejected the login in a first live test on 25 December 2026, before Adport asked for that permission. Sending is not yet confirmed with a live Pixel.
 
 ## Technical details
 
