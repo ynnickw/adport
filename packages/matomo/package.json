@@ -1,6 +1,6 @@
 {
   "name": "@adport/provider-matomo",
-  "version": "0.23.0",
+  "version": "0.24.0",
   "description": "Read-only Matomo analytics provider for adport",
   "keywords": [
     "adport",
