@@ -6,6 +6,7 @@ import {
   type WriteGuard, type WriteOperation, type WritePreview, type WriteResult,
 } from '@adport/core';
 import type { OpenAIAdsClient } from './client.js';
+import { changeHistory, type OpenAIHistoryQuery } from './history.js';
 import { OpenAIEventService } from './events.js';
 import {
   accountSchema, adGroupSchema, adSchema, archiveEntitySchema, campaignSchema, createAdGroupSchema, createAdSchema, createCampaignSchema, insightRowSchema,
@@ -64,6 +65,8 @@ export class OpenAIAdsProvider implements AdProvider {
     const account = await this.keyAccount();
     return [{ provider: this.id, id: account.id, name: account.name, currency: account.currency_code, timezone: account.timezone, ...(account.status ? { status: account.status } : {}) }];
   }
+
+  async changeHistory(query: OpenAIHistoryQuery) { return changeHistory(this.client, await this.assertAccount(query.account_id), query); }
 
   async accountMetadata(accountId: string) {
     const account = await this.assertAccount(accountId);

@@ -4,6 +4,7 @@ import { createCampaignSchema, renameCampaignSchema, setBudgetSchema, setSchedul
 import type { SnapchatAdsProvider } from './provider.js';
 import { snapchatCreativeTools } from './creative-tools.js';
 import { snapchatEventTools } from './events.js';
+import { snapchatHistoryTools } from './history.js';
 import { snapchatManagementTools } from './management-tools.js';
 
 export function snapchatTools(provider: SnapchatAdsProvider): AnyToolDefinition[] {
@@ -11,6 +12,7 @@ export function snapchatTools(provider: SnapchatAdsProvider): AnyToolDefinition[
     ...snapchatCreativeTools(provider),
     ...snapchatManagementTools(provider),
     ...snapchatEventTools(),
+    ...snapchatHistoryTools(provider),
     defineTool({ name: 'snapchat_list_campaigns', namespace: 'snapchat', description: 'List Snapchat campaigns in the selected ad account.',
       input: z.object({ account_id: snapchatId }), annotations: { readOnly: true }, handler: input => provider.listCampaigns(input.account_id) }),
     guardedWriteTool({ name: 'snapchat_create_campaign', namespace: 'snapchat', provider: 'snapchat', kind: 'create',

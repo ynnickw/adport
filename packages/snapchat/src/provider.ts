@@ -7,6 +7,7 @@ import {
 import { SnapchatAdsClient } from './client.js';
 import { SnapchatCreativeService, type SnapchatPlan } from './creatives.js';
 import { SnapchatEventService } from './events.js';
+import { changeHistory, type SnapchatHistoryQuery } from './history.js';
 import { snapchatCustomerLists } from './customer-lists.js';
 import { SnapchatManagementService } from './management.js';
 import {
@@ -25,6 +26,7 @@ export class SnapchatAdsProvider implements AdProvider {
   private readonly events: SnapchatEventService;
   readonly customerLists: (accountId: string) => CustomerListTarget;
   constructor(private readonly client: SnapchatAdsClient, media: MediaResolver = new LocalMediaResolver()) { this.creatives = new SnapchatCreativeService(client, media); this.management = new SnapchatManagementService(client, this.creatives); this.customerLists = snapchatCustomerLists(this.management); this.events = new SnapchatEventService(client, this.management, media); }
+  changeHistory(query: SnapchatHistoryQuery) { return changeHistory(this.client, this.creatives, query); }
   capabilities() { return { serverDryRun: false }; }
   standardActions(): StandardActions {
     return { pauseCampaign: (accountId, campaignId) => ({

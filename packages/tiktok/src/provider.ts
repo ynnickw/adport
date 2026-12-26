@@ -17,6 +17,7 @@ import {
   type WriteResult,
 } from '@adport/core';
 import { TikTokClient } from './client.js';
+import { changeHistory, type TikTokHistoryQuery } from './history.js';
 import { budgetLabel, TikTokCreativeService } from './creatives.js';
 import { TikTokAudienceService } from './audiences.js';
 import { TikTokCustomAudiences } from './custom-audiences.js';
@@ -124,6 +125,8 @@ export class TikTokAdsProvider implements AdProvider {
   private async accountDetails(ids: string[]): Promise<AdvertiserDetails[]> {
     return (await this.client.get<{ list?: AdvertiserDetails[] }>('advertiser/info', { advertiser_ids: ids, fields: ['advertiser_id', 'name', 'currency', 'status', 'timezone', 'display_timezone'] })).list ?? [];
   }
+
+  async changeHistory(query: TikTokHistoryQuery) { return changeHistory(this.client, (await this.accountMetadata(query.account_id)).timezone, query); }
 
   async accountMetadata(accountId: string) {
     const details = (await this.accountDetails([accountId])).find((row) => row.advertiser_id === accountId);

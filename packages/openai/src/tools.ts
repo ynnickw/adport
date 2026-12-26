@@ -7,11 +7,13 @@ import {
 import type { OpenAIAdsProvider } from './provider.js';
 import { openaiConversionTools } from './conversions.js';
 import { openaiEventTools } from './events.js';
+import { openaiHistoryTools } from './history.js';
 
 export function openaiTools(provider: OpenAIAdsProvider): AnyToolDefinition[] {
   return [
     ...openaiConversionTools(provider),
     ...openaiEventTools(),
+    ...openaiHistoryTools(provider),
     defineTool({ name: 'openai_list_campaigns', namespace: 'openai', description: 'List OpenAI Ads (ChatGPT ads) campaigns in the connected ad account, with status and budgets in micros.',
       input: listCampaignsSchema, annotations: { readOnly: true }, handler: input => provider.listCampaigns(input.account_id) }),
     defineTool({ name: 'openai_ad_groups', namespace: 'openai', description: 'List OpenAI Ads ad groups, optionally for one campaign.',
