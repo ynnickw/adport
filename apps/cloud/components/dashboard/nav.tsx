@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { IconType } from 'react-icons';
 import { BrandMark } from '../connections/logos';
 import { DASHBOARD_PAGES, type DashboardPagePath } from '@/lib/dashboard/pages';
+import { ScrollRow } from '../ui/scroll-row';
 import { DashboardLink, useDashboardPath } from './dashboard-navigation';
 
 type Area = { name: string; icon: IconType; pages: [DashboardPagePath, IconType][] };
@@ -40,16 +41,12 @@ function useSection() {
 export function ContextNav({ canManage = false, area: shown, onSelect }: { canManage?: boolean; area?: Area; onSelect?: () => void }) {
   const { active, area: current } = useSection();
   const area = shown ?? current;
-  return <nav className="nav area-pages" aria-label={area.name}>
+  return <ScrollRow as="nav" className="nav area-pages" label={area.name} current={active}>
     {area.pages.map(([href, Icon]) => href === '/developer' && !canManage ? null :
-      <DashboardLink key={href} href={'/dashboard' + href} aria-current={active === href ? 'page' : undefined} onClick={onSelect}
-        ref={node => { if (node && active === href && node.parentElement) {
-          const parent = node.parentElement;
-          if (node.offsetLeft < parent.scrollLeft || node.offsetLeft + node.offsetWidth > parent.scrollLeft + parent.clientWidth) parent.scrollLeft = node.offsetLeft;
-        } }}>
+      <DashboardLink key={href} href={'/dashboard' + href} aria-current={active === href ? 'page' : undefined} onClick={onSelect}>
         <Icon aria-hidden="true" />{DASHBOARD_PAGES[href]}
       </DashboardLink>)}
-  </nav>;
+  </ScrollRow>;
 }
 
 /** An area in the rail. While the sidebar is hidden, its pages open beside it on hover and keyboard focus. */
@@ -83,8 +80,10 @@ function RailItem({ area, collapsed, canManage, children }: { area: Area; collap
   </div>;
 }
 
-export function SidebarFrame({ workspace, profile, children, usage, budget, pending, canManage, admin }: {
-  workspace: ReactNode; profile: ReactNode; children: ReactNode; usage: ReactNode; budget: ReactNode; pending: number; canManage: boolean; admin: boolean;
+export function SidebarFrame({ workspace, avatar, userName, children, usage, budget, support, pending, canManage, admin }: {
+  workspace: ReactNode; avatar: ReactNode; userName: string; children: ReactNode; usage: ReactNode; budget: ReactNode;
+  support: ReactNode;
+  pending: number; canManage: boolean; admin: boolean;
 }) {
   const { area } = useSection();
   const [collapsed, setCollapsed] = useState(false);
@@ -101,12 +100,18 @@ export function SidebarFrame({ workspace, profile, children, usage, budget, pend
           </DashboardLink>
         </RailItem>;
       })}
-      {profile}
+      <DashboardLink className="rail-profile" href="/dashboard/preferences" aria-label="Account settings" title={userName}>{avatar}</DashboardLink>
       <button type="button" className="rail-toggle" aria-controls="area-panel" aria-expanded={!collapsed}
         aria-label={collapsed ? 'Show sidebar' : 'Hide sidebar'} onClick={() => setCollapsed(!collapsed)}><PiSidebarSimple aria-hidden="true" /></button>
     </nav>
     <aside id="area-panel" className="area-panel" data-collapsed={collapsed}>
-      <div className="workspace">{workspace}</div>
+      <div className="workspace">{workspace}
+        {/* On phones the rail is a bar at the bottom with the areas only. */}
+        <div className="phone-shortcuts">
+          {support}
+          <DashboardLink className="phone-profile" href="/dashboard/preferences" aria-label="Your account">{avatar}</DashboardLink>
+        </div>
+      </div>
       <ContextNav canManage={canManage} />
       {area.name === 'Results' && budget}
       {area.name === 'Changes' && <div id="review-dock" />}

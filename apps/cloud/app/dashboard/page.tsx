@@ -1,10 +1,11 @@
+import { PiCaretRight } from 'react-icons/pi';
 import { dashboardPage } from './load';
 import { usesAdAccountSlot, providerConnectionsPath } from '@/lib/connections/providers';
 import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
 import { AskAssistant } from '@/components/assistants/ask-assistant';
 import { Empty, formatRelative, DashboardPageHeader, Provider, StatusPill } from '@/components/ui/ui';
 import { type DashboardTenant, requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
-import { Suspense } from 'react';
+import { Suspense, type ReactNode } from 'react';
 import { listConnections } from '@/lib/repository';
 import { pendingCount, firstOpenFinding, overviewAccounts } from './overview-data';
 import { withinReadDeadline } from '@/lib/read-deadline';
@@ -52,25 +53,25 @@ async function OverviewPage({ searchParams }: { searchParams?: Promise<Record<st
     {pending || broken.length ? (
       <section className="attention" aria-label="Needs your attention">
         {pending ? (
-          <div className="attention-item">
+          <div className="attention-item row-link">
             <span className="attention-dot" aria-hidden="true" />
             <p><strong>{`${pending} ${pending === 1 ? 'change' : 'changes'}`} waiting for approval.</strong></p>
-            <Link className="button small" href="/dashboard/approvals">Review approvals</Link>
+            <RowAction className="button small" href="/dashboard/approvals">Review approvals</RowAction>
           </div>
         ) : null}
         {broken.map((connection) => (
-          <div className="attention-item critical" key={connection.provider}>
+          <div className="attention-item critical row-link" key={connection.provider}>
             <span className="attention-dot" aria-hidden="true" />
             <p><strong><Provider name={connection.provider} /> needs reconnecting.</strong> {connection.lastError ?? 'Verification failed.'}</p>
-            <Link className="button small secondary" href={providerConnectionsPath(connection.provider)}>Open connections</Link>
+            <RowAction className="button small secondary" href={providerConnectionsPath(connection.provider)}>Open connections</RowAction>
           </div>
         ))}
       </section>
     ) : null}
     <PendingAccountSelections connections={connections} canManage={canManage} />
-    {!hasAccounts && !selectionPending ? <section className="setup-next-step">
+    {!hasAccounts && !selectionPending ? <section className="setup-next-step row-link">
       <div><strong>{accounts.hasInventory ? 'Enable account access to get started' : 'Choose your ad accounts'}</strong><p>{canManage ? accounts.hasInventory ? 'Your platforms are connected. Choose which accounts Adport can use.' : 'The connection is ready. Add the accounts you want to use in this project.' : 'Ask a project owner or admin to make accounts available.'}</p></div>
-      <Link className="button secondary small" href={accounts.hasInventory ? '/dashboard/accounts' : '/dashboard/connections'}>{accounts.hasInventory ? 'Open accounts' : 'Choose accounts'}</Link>
+      <RowAction className="button secondary small" href={accounts.hasInventory ? '/dashboard/accounts' : '/dashboard/connections'}>{accounts.hasInventory ? 'Open accounts' : 'Choose accounts'}</RowAction>
     </section> : null}
     {hasAccounts ? <Suspense fallback={null}><AssistantSummary tenant={tenant} providers={accounts.providers} canManage={canManage} /></Suspense> : null}
     <Suspense fallback={null}><FindingSummary projectId={tenant.organizationId} /></Suspense>
@@ -90,6 +91,11 @@ async function OverviewPage({ searchParams }: { searchParams?: Promise<Record<st
   );
 }
 
+/** The button of a notice. On phones the whole notice is the button, and an arrow takes the place of the label. */
+function RowAction({ children, ...props }: { href: string; className: string; children: ReactNode }) {
+  return <Link {...props}><span>{children}</span><PiCaretRight aria-hidden="true" /></Link>;
+}
+
 async function AssistantSummary({ tenant, providers, canManage }: { tenant: DashboardTenant; providers: string[]; canManage: boolean }) {
   const assistantStatus = await withinReadDeadline(getAssistantConnectionStatus({ ...tenant, scopes: [] }, undefined, providers), 5_000)
     .catch(() => undefined);
@@ -97,9 +103,9 @@ async function AssistantSummary({ tenant, providers, canManage }: { tenant: Dash
     {canManage && tenant.onboardingStep !== 'complete' && assistantStatus && !assistantStatus.authorized ? <SetupChecklist key={`${tenant.userId}:${tenant.organizationId}`} userId={tenant.userId} projectId={tenant.organizationId} projectName={tenant.organizationName} connected accountsEnabled assistantAuthorized={assistantStatus.authorized} assistantVerified={assistantStatus.verified} /> : null}
     {assistantStatus?.authorized ? <AskAssistant userId={tenant.userId} projectName={tenant.organizationName} clientName={assistantStatus.clientName}
       providers={assistantStatus.providers} verified={assistantStatus.verified} lastRead={assistantStatus.lastReadAt && formatRelative(assistantStatus.lastReadAt)} />
-    : (!canManage || tenant.onboardingStep === 'complete' || !assistantStatus) ? <section className="setup-next-step">
+    : (!canManage || tenant.onboardingStep === 'complete' || !assistantStatus) ? <section className="setup-next-step row-link">
       <strong>{assistantStatus ? 'Ask your assistant about campaign performance' : 'Assistant status unavailable'}</strong>
-      <Link className="button secondary small" href="/dashboard/agents">{assistantStatus ? 'Connect assistant' : 'Check connection'}</Link>
+      <RowAction className="button secondary small" href="/dashboard/agents">{assistantStatus ? 'Connect assistant' : 'Check connection'}</RowAction>
     </section> : null}
   </>;
 }
@@ -108,8 +114,8 @@ async function FindingSummary({ projectId }: { projectId: string }) {
   const result = await withinReadDeadline(firstOpenFinding(projectId), 5_000).catch(() => undefined);
   if (!result) return null;
   const { finding: topFinding, total } = result;
-  return <section className="setup-next-step">
+  return <section className="setup-next-step row-link">
     <div><strong><Provider name={topFinding.provider} /> · {topFinding.title}</strong><p>{topFinding.recommendation}</p></div>
-    <Link className="button secondary small" href="/dashboard/findings">Review findings ({total})</Link>
+    <RowAction className="button secondary small" href="/dashboard/findings">Review findings ({total})</RowAction>
   </section>;
 }

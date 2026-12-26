@@ -56,7 +56,7 @@ export function Provider({ name }: { name: string }) {
   return (
     <span className="provider">
       <span className="provider-logo"><ProviderLogo name={name} /></span>
-      {providerLabel(name)}
+      <span className="provider-name">{providerLabel(name)}</span>
     </span>
   );
 }

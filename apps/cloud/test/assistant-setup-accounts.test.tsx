@@ -32,8 +32,8 @@ it('copies a scoped first question and switches to a read-only audit', async () 
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
   try {
     render(<AssistantConnect baseUrl="https://app.adport.test" projectName="Northstar" initialStatus={status} />);
-    expect(screen.getByText('Google Ads').querySelector('.google-logo')).toBeTruthy();
-    expect(screen.getByText('Meta Ads').querySelector('.meta-logo')).toBeTruthy();
+    expect(screen.getByText('Google Ads').closest('.provider')?.querySelector('.google-logo')).toBeTruthy();
+    expect(screen.getByText('Meta Ads').closest('.provider')?.querySelector('.meta-logo')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Copy prompt' }));
     expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/Northstar.*Google Ads.*last 7 complete days.*Do not make any ad changes/));
     fireEvent.click(screen.getByRole('button', { name: 'Account audit' }));

@@ -16,6 +16,7 @@ import { DashboardPageHeader } from '@/components/ui/ui';
 import { useConfirm } from '@/components/ui/use-confirm';
 import { longDate, money, monthName, PACE_STATUS } from '@/lib/brief/options';
 import { formatMetric, METRIC_LABELS } from '@/lib/monitoring/options';
+import { dateAndTime } from '@/lib/monitoring/timing';
 import { BackgroundDialog, BudgetsDialog, GoalsDialog, RulesDialog } from './brief-dialogs';
 
 type Budget = BriefView['budgets'][number];
@@ -23,8 +24,7 @@ type Form = 'budgets' | 'goals' | 'rules' | 'background' | 'agent';
 const NOTES_SHOWN = 10;
 
 /** Rendered in the project's time zone, so server and browser agree. */
-const when = (value: string, timeZone: string) =>
-  new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone, timeZoneName: 'short' }).format(new Date(value));
+const when = dateAndTime;
 
 function agentPrompt(projectId: string, canEditRules: boolean) {
   return [

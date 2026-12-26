@@ -90,7 +90,7 @@
 .references code { display:block; overflow-wrap:anywhere; font-size:.64rem; margin-top:.3rem; }
 .references :global(.provider) { margin:.3rem .3rem .3rem 0; }
 @media (max-width:800px) { .inspector { grid-template-columns:1fr; } .inspector aside { border-left:0; border-top:1px solid var(--line-soft); } .expandedPreview { max-height:55dvh; min-height:12rem; } .expandedPreview img,.expandedPreview video { max-height:48dvh; } }
-@media (max-width:500px) { .grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:.6rem; } .details { padding:.5rem; } .assetName { font-size:.72rem !important; } .libraryToolbar :global(.list-toolbar-fields) { gap:.45rem; } .libraryToolbar :global(.button) { margin-left:auto; padding:.6rem; } .fileCount { display:none; } .dialogBody { padding:1rem; } .dialogFooter { padding:.8rem 1rem; flex-wrap:wrap; } }
+@media (max-width:500px) { .grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:.6rem; } .dialogBody { padding:1rem; } .dialogFooter { padding:.8rem 1rem; flex-wrap:wrap; } }
 @media (prefers-reduced-motion:reduce) { .refreshButton:disabled svg { animation:none; } }
 @media (prefers-reduced-transparency:reduce) { .dialog::backdrop { backdrop-filter:none; } .kindBadge,.play { background:white; } }
 
@@ -99,3 +99,38 @@
 .queue { background: var(--paper); border-radius: var(--panel-radius); }
 .empty { background: var(--paper); border-radius: var(--panel-radius); }
 @container library (max-width: 460px) { .grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap:.6rem; } .libraryToolbar { padding:.65rem .75rem; } }
+
+/* On phones the search and the upload share the first row, and the filters follow. */
+@media (max-width:880px) { .libraryToolbar :global(.list-toolbar-fields) > :global(.search-field) { flex:1 1 10rem; width:auto; } }
+@media (max-width:600px) {
+  .libraryToolbar { padding:0; border:0; background:none; box-shadow:none; }
+  .libraryToolbar :global(.list-toolbar-fields) { gap:.5rem; }
+  .libraryToolbar :global(.list-toolbar-fields) > :is(:global(.button),:global(.search-field)) { order:-1; }
+  .libraryToolbar :global(.list-toolbar-fields) > :global(.select-control) { flex:1 1 7rem; max-width:none; }
+  .fileCount { display:none; }
+}
+/* Names and labels stay readable, and controls are as large as a fingertip. */
+@media (max-width:600px),(pointer:coarse) {
+  .refreshButton,.moreButton { width:2.75rem; height:2.75rem; }
+  .clearFilters { min-height:2.75rem; padding-inline:.5rem; font-size:.8125rem !important; }
+  .details { padding:.25rem .625rem .75rem; }
+  .cardHeading { gap:0; }
+  .moreButton { margin-right:-.625rem; }
+  .assetName { min-height:2.75rem; font-size:.8125rem !important; }
+  .details > p { margin-top:-.4rem; font-size:.75rem; }
+  .kindBadge { font-size:.75rem; }
+  .assetLabels { gap:.35rem; margin-top:.5rem; }
+  .assetLabels > span,.assetLabels > button { padding:.4rem .5rem; font-size:.75rem; }
+  .assetLabels > button { position:relative; }
+  .assetLabels > button::after { position:absolute; inset:-.45rem -.175rem; content:""; }
+  .assetMenu { font-size:.875rem; }
+  .assetMenu input { font-size:1rem; }
+  .assetMenu small,.assetMenu p { font-size:.75rem; }
+  .assetMenu :global(.button),.platformTags button { min-height:2.75rem; font-size:.8125rem; }
+  .menuLinks { gap:0; }
+  .menuLinks a,.menuLinks button { display:flex; align-items:center; min-height:2.75rem; font-size:.875rem; }
+  .queueHeading > button,.queueItem > button { min-width:2.75rem; min-height:2.75rem; font-size:.8125rem; }
+  .queueItem strong { font-size:.8125rem; }
+  .queueItem small,.queueItem > span,.references,.references code { font-size:.75rem; }
+  .inspector aside { font-size:.875rem; }
+}

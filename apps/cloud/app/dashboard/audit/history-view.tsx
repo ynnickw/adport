@@ -61,13 +61,13 @@ export function AuditHistory({ filter, result, paged, currentUserId }: {
         ) : (
           <>
             <div className="card-head"><h2>{filter.id === 'all' ? 'Activity' : filter.label} <InfoTooltip label="About the history">Shows change previews, results from the ad platforms, connections and access updates. Read-only queries aren’t logged here.</InfoTooltip></h2><span className="card-note">{rows.length} {rows.length === 1 ? 'entry' : 'entries'} · {newerCursor ? 'Older activity' : 'Latest activity'}</span></div>
-            <DataTable responsive columns={['Time', 'Event', 'Provider', 'Summary', 'Actor']}>
+            <DataTable responsive className="compact-rows history-table" columns={['Time', 'Event', 'Provider', 'Summary', 'Actor']}>
                 {rows.map((entry) => (
                   <tr key={entry.id}>
-                    <DataCell label="Time" className="nowrap"><time dateTime={new Date(entry.createdAt).toISOString()} title={formatDate(entry.createdAt)}>{formatRelative(entry.createdAt, now)}</time></DataCell>
+                    <DataCell label="Time" className="nowrap row-time"><time dateTime={new Date(entry.createdAt).toISOString()} title={formatDate(entry.createdAt)}>{formatRelative(entry.createdAt, now)}</time></DataCell>
                     <DataCell label="Event"><EventStatus entry={entry} /></DataCell>
-                    <DataCell label="Provider"><Provider name={entry.provider} /></DataCell>
-                    <DataCell label="Summary">{plain(entry.provider, entry.summary)}{entry.event === 'applied' && isAdPlatform(entry.provider) && !['*', 'multiple'].includes(entry.accountId) ? <div className="impact-link"><Link prefetch={false} className="review-link" href={`/dashboard/briefing?change=${entry.id}`}>Compare results →</Link></div> : null}<Disclosure className="history-details" label={entry.steps && entry.steps.length > 1 ? `View ${entry.steps.length} steps` : 'Details'}>
+                    <DataCell label="Provider" className="row-logo"><Provider name={entry.provider} /></DataCell>
+                    <DataCell label="Summary" className="row-body"><span className="row-text">{plain(entry.provider, entry.summary)}</span>{entry.event === 'applied' && isAdPlatform(entry.provider) && !['*', 'multiple'].includes(entry.accountId) ? <div className="impact-link"><Link prefetch={false} className="review-link" href={`/dashboard/briefing?change=${entry.id}`}>Compare results →</Link></div> : null}<Disclosure className="history-details" label={entry.steps && entry.steps.length > 1 ? `View ${entry.steps.length} steps` : 'Details'}>
                       {entry.steps && entry.steps.length > 1 ? <ol className="history-steps">
                         {entry.steps.map((step, index) => <li key={index}>
                           <EventStatus entry={step} /> · {step.key ? 'API key' : step.actor ? step.actor === currentUserId ? 'You' : step.name ?? 'Teammate' : 'Adport'}
@@ -76,7 +76,7 @@ export function AuditHistory({ filter, result, paged, currentUserId }: {
                         </li>)}
                       </ol> : null}
                       <dl className="history-meta">{plain(entry.provider, entry.summary) !== entry.summary ? <div><dt>Recorded as</dt><dd>{entry.summary}</dd></div> : null}<div><dt>Tool</dt><dd><code>{entry.tool}</code></dd></div><div><dt>{entry.provider === 'cloud' ? 'Target' : 'Account'}</dt><dd>{entry.accountId === 'multiple' ? 'Several accounts' : <code>{entry.accountId}</code>}</dd></div><div><dt>Time</dt><dd>{formatDate(entry.createdAt)}</dd></div></dl></Disclosure></DataCell>
-                    <DataCell label="Actor"><span className="history-actor">{entry.apiKeyId ? 'API key' : entry.actorUserId ? entry.actorUserId === currentUserId ? 'You' : entry.actorName ?? 'Teammate' : 'Adport'}</span></DataCell>
+                    <DataCell label="Actor" className="row-actor"><span className="history-actor">{entry.apiKeyId ? 'API key' : entry.actorUserId ? entry.actorUserId === currentUserId ? 'You' : entry.actorName ?? 'Teammate' : 'Adport'}</span></DataCell>
                   </tr>
                 ))}
             </DataTable>

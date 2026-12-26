@@ -1,5 +1,6 @@
 import { dashboardPage } from '../load';
 import { DashboardPageHeader } from '@/components/ui/ui';
+import { AccountLinks } from '@/components/dashboard/account-links';
 import { DashboardLink } from '@/components/dashboard/dashboard-navigation';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
 import { PrivacyPreferencesButton } from '@/components/product-analytics/privacy-preferences-button';
@@ -41,5 +42,6 @@ async function AccountSettingsPage() {
         <PrivacyPreferencesButton />
       </div>
     </section>
+    <section className="settings-section phone-only" aria-label="Session"><AccountLinks /></section>
   </main>;
 }

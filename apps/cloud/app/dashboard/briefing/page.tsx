@@ -77,7 +77,7 @@ async function Portfolio({ tenant, page }: { tenant: DashboardTenant; page: numb
   return <main className="page">
     <DashboardPageHeader title="Project comparison" note="Last 7 days vs. previous week"
       action={<Link href="/dashboard/projects" className="button secondary small">Projects</Link>} />
-    <section className="card"><DataTable label="Project comparison" responsive columns={columns}>{reports}</DataTable></section>
+    <section className="card"><DataTable label="Project comparison" responsive className="project-comparison" columns={columns}>{reports}</DataTable></section>
     <nav className="row-actions" aria-label="Project comparison pages">
       {page > 1 && <Link prefetch={false} href={`?agency=${page - 1}`}>Previous projects</Link>}
       {page * size < projects.length && <Link prefetch={false} href={`?agency=${page + 1}`}>Next projects →</Link>}

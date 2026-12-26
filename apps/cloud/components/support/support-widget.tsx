@@ -4,15 +4,17 @@ import { PiArrowUpRight } from 'react-icons/pi';
 import { Button, Input, Textarea } from '@/components/ui/controls';
 
 import Image from 'next/image';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Dialog } from '../ui/dialog';
 import { Select } from '../ui/select';
 import { useToast } from '../ui/toast';
 
-export const SUPPORT_OPEN_EVENT = 'adport:support-open';
+const SUPPORT_OPEN_EVENT = 'adport:support-open';
 
-export function SupportLauncher({ className }: { className: string }) {
-  return <Button type="button" className={className} aria-label="Need help? Message Yannick" onClick={() => window.dispatchEvent(new Event(SUPPORT_OPEN_EVENT))}><Image src="/yannick-support.png" alt="" width={36} height={36} /><span>Need help?</span></Button>;
+export function SupportLauncher({ className, children }: { className: string; children?: ReactNode }) {
+  return <Button type="button" className={className} aria-label="Need help? Message Yannick" onClick={() => window.dispatchEvent(new Event(SUPPORT_OPEN_EVENT))}>
+    {children ?? <><Image src="/yannick-support.png" alt="" width={36} height={36} /><span>Need help?</span></>}
+  </Button>;
 }
 
 export function SupportWidget() {
@@ -73,7 +75,7 @@ export function SupportWidget() {
             {error ? <div className="error-callout" role="alert">{error}</div> : null}
             <form className="form" onSubmit={(event) => void submit(event)}>
               <label className="field"><span>Message type</span><Select name="kind" defaultValue="support" aria-label="Message type" options={[{ value: 'support', label: 'Question' }, { value: 'feedback', label: 'Product feedback' }, { value: 'bug', label: 'Bug report' }]} /></label>
-              <label className="field"><span>Your message</span><Textarea data-autofocus ref={firstInput} name="message" minLength={10} maxLength={5000} required placeholder="Hi Yannick, I could use a hand with…" /></label>
+              <label className="field"><span>Your message</span><Textarea data-autofocus="fine-pointer" ref={firstInput} name="message" minLength={10} maxLength={5000} required placeholder="Hi Yannick, I could use a hand with…" /></label>
               <Input className="support-honeypot" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" />
               <div className="modal-actions"><Button className="button" pending={busy} pendingLabel="Sending…">Send to Yannick</Button><Button className="button secondary" type="button" onClick={() => setOpen(false)}>Close</Button></div>
               <a className="inline-note" href="mailto:yannick@adport.dev?subject=Adport%20support">Prefer email? yannick@adport.dev <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a>

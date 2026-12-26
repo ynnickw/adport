@@ -18,6 +18,7 @@ import { Empty } from '@/components/ui/ui';
 import { useConfirm } from '@/components/ui/use-confirm';
 import { planLimitFromResponse, type PlanLimitDetails } from '@/lib/billing/plan-limit';
 import { formatMetric, metricShortName, WEEKDAYS, WINDOW_LABELS } from '@/lib/monitoring/options';
+import { dateAndTime } from '@/lib/monitoring/timing';
 import { AlertDialog, ReportDialog } from './monitoring-dialogs';
 
 export type AlertItem = AlertView & { recipientIds: string[] };
@@ -37,9 +38,7 @@ const HELP: Partial<Record<AlertView['status'], string>> = {
 };
 
 /** Rendered in the item's own time zone, so server and browser agree and the hour matches the schedule. */
-function when(value: string, timeZone: string) {
-  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone, timeZoneName: 'short' }).format(new Date(value));
-}
+const when = dateAndTime;
 const day = (value: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(value + 'T00:00:00Z'));
 
 export function MonitoringManager({ projectId, userId, userEmail, canEdit, alerts, alertLimit, schedules, scheduleLimit, planName, accounts, members, linked, newReport }: {
