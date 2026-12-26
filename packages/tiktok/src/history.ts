@@ -72,18 +72,21 @@ async function family(client: TikTokClient, { account_id, campaign_id, ad_group_
 
 /**
  * The file is a CSV with a summary above the table. TikTok wraps it in the text form of a Python dictionary,
- * {'file_data': b'…', 'file_name': '…'}, and values inside can carry a second b'…'.
+ * {'file_data': b'…', 'file_name': '…'}, and values inside can carry a second b'…'. A live file on 2026-12-26 had the bytes
+ * inside a string, "b'…'", and the column "Object type" where the docs show log_object_type.
  */
 function lines(changelog: string): HistoryChange[] {
   const wrapped = /(['"])file_data\1\s*:\s*b?(['"])([\s\S]*)\2\s*,\s*(['"])file_name\4/.exec(changelog) ?? /(['"])file_data\1\s*:\s*b?(['"])([\s\S]*)\2\s*\}\s*$/.exec(changelog);
-  const file = wrapped ? pythonText(wrapped[3]!) : changelog, start = file.search(/^[\s\uFEFF]*"?Time"?,/m);
+  const outer = wrapped ? pythonText(wrapped[3]!) : changelog, inner = /^\s*b(['"])([\s\S]*)\1\s*$/.exec(outer)?.[2];
+  // A text that still has no line break is escaped once more.
+  const file = inner === undefined ? outer : /\n/.test(inner) ? inner : pythonText(inner), start = file.search(/^[\s\uFEFF]*"?Time"?,/m);
   const summary = start < 0 ? file : file.slice(0, start), counted = /changes"?,"?[1-9]/i.test(summary);
   // Without any change there may be no table, only a summary full of zeros. Anything else without a table is a form Adport does not know.
   if (start < 0) { if (!counted && !file.replace(/^[^,\r\n]*changes"?,"?0"?,*\s*$/gim, '').trim()) return []; throw unreadable(file); }
   let table: string[][];
   try { table = [...csvRows(Buffer.from(file.slice(start).trim().replace(/\r?\n/g, '\r\n')))]; } catch { throw unreadable(file); }
-  const [header, ...rows] = table, column = (name: string) => header!.findIndex(cell => cell.trim() === name);
-  const [time, kind, objectId, object, by, source, activity] = ['Time', 'log_object_type', 'Object ID', 'Object', 'Operator', 'Source', 'Activity details'].map(column);
+  const [header, ...rows] = table, column = (...names: string[]) => header!.findIndex(cell => names.includes(cell.trim()));
+  const [time, kind, objectId, object, by, source, activity] = [['Time'], ['Object type', 'log_object_type'], ['Object ID'], ['Object'], ['Operator'], ['Source'], ['Activity details']].map(names => column(...names));
   if ([time, kind, activity].some(index => index! < 0) || (counted && !rows.length)) throw unreadable(file);
   const cell = (row: string[], index: number | undefined) => (index !== undefined && index >= 0 ? row[index] ?? '' : '').trim();
   return rows.map(row => {
