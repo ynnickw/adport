@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { AdportError } from './errors.js';
+import { canonicalize } from './policy/engine.js';
 import type { WriteOperation, WritePreview, WriteResult } from './provider.js';
 import type { ReviewField } from './tools/review.js';
 
@@ -41,6 +42,10 @@ export interface CopyTarget {
   children(level: 'campaign' | 'ad_group', source: CopySource, limit: number): Promise<Array<{ level: 'ad_group' | 'ad'; source: CopySource }>>;
   /** Checks that the copy fits into another parent. The parent belongs to the account and is not deleted. Returns what the user should know. */
   fits?(level: 'ad_group' | 'ad', source: CopySource, parent: CopySource): Promise<string[] | void> | string[] | void;
+  /** Checks one part with its final dates before approval, so nothing is refused that could have been known. */
+  check?(level: CopyLevel, source: CopySource, into: Omit<CopyInto, 'parentId'>): void;
+  /** Levels without a paused state, such as posts on X. */
+  alwaysOn?: readonly CopyLevel[];
   /** Creates one object and returns its ID. */
   create(level: CopyLevel, source: CopySource, into: CopyInto): Promise<string>;
 }
@@ -73,7 +78,7 @@ export async function planCopy(target: CopyTarget, level: CopyLevel, op: WriteOp
     parentId = chosen ?? source.parentId;
     parent = await target.read(above, parentId!, { campaignId: input.to_campaign_id ?? input.campaign_id });
     notices.push(...await target.fits?.(level, source, parent) ?? []);
-    if (parent.active) notices.push(`${capital(labels[above]!)} "${parent.name}" is on. The copy can start running as soon as you turn it on.`);
+    if (parent.active && !target.alwaysOn?.includes(level)) notices.push(`${capital(labels[above]!)} "${parent.name}" is on. The copy can start running as soon as you turn it on.`);
   }
 
   const start = input.start_time, end = input.end_time, now = Date.now();
@@ -91,6 +96,7 @@ export async function planCopy(target: CopyTarget, level: CopyLevel, op: WriteOp
       if (starts !== undefined) dates.start = starts;
       if (ends !== undefined) dates.end = ends;
     }
+    target.check?.(at, from, { name: into.name, active: into.active, ...dates });
     const deeper = at !== 'ad' && (input.include ?? 'ads') !== 'nothing' && !(input.include === 'ad_groups' && (at === 'ad_group' || !labels.ad_group));
     const below = deeper ? await target.children(at, from, MAX_COPIES + 1 - total) : [], children: Node[] = [];
     for (const child of below) children.push(await build(child.level, child.source, { name: child.source.name, active: child.source.active }));
@@ -99,23 +105,24 @@ export async function planCopy(target: CopyTarget, level: CopyLevel, op: WriteOp
   const root = await build(level, source, { name, active: false, ...(parentId === undefined || level === 'campaign' ? {} : { parentId }) });
   if ((start !== undefined || end !== undefined) && !scheduled) invalid(`${platform} keeps no dates on what is copied here, so start_time and end_time do not apply.`);
 
-  const all: Node[] = [], collect = (node: Node) => { all.push(node); node.children.forEach(collect); };
+  const paused = !target.alwaysOn?.includes(level), all: Node[] = [], collect = (node: Node) => { all.push(node); node.children.forEach(collect); };
   collect(root);
   const inside = all.slice(1), at = (wanted: CopyLevel) => inside.filter(node => node.level === wanted);
-  notices.unshift(inside.length ? `The new ${label} starts paused, so nothing runs until you turn it on. What is inside keeps its on or off setting.` : `The new ${label} starts paused.`);
+  if (paused) notices.unshift(inside.length ? `The new ${label} starts paused, so nothing runs until you turn it on. What is inside keeps its on or off setting.` : `The new ${label} starts paused.`);
   notices.push(...new Set(all.flatMap(node => node.source.notices ?? [])));
   if (inside.length) notices.push('If a part cannot be copied, the result lists it.');
-  const digest = createHash('sha256').update(JSON.stringify(all.map(node => [node.level, node.source.id, node.source.settings]))).digest('hex').slice(0, 16);
+  // Everything that is taken over, so a change to the original after the preview needs a new approval.
+  const fingerprint = createHash('sha256').update(JSON.stringify(canonicalize(all.map(({ level: at, source: { id, name, active, parentId, schedule, settings } }) => [at, id, name, active, parentId, schedule, settings])))).digest('hex');
   const when = (iso: string) => iso.replace('.000', ''), money = (node: Node) => node.source.budgets ?? [];
 
   return {
-    summary: `Copy ${platform} ${label} "${source.name}" to "${name}" (paused)`,
+    summary: `Copy ${platform} ${label} "${source.name}" to "${name}"${paused ? ' (paused)' : ''}`,
     changes: [
-      `+ ${label} "${name}" from ${source.id}, paused${parentId && level !== 'campaign' ? `, in ${parentId}` : ''}`,
-      ...inside.map(node => `+ ${labels[node.level]} "${node.source.name}" from ${node.source.id}, ${node.source.active ? 'on' : 'paused'}`),
-      ...(start === undefined ? [] : [`+ start ${start}`]), ...(end === undefined ? [] : [`+ end ${end ?? 'none'}`]), `copied settings ${digest}`,
+      `+ ${label} "${name}" from ${source.id}${paused ? ', paused' : ''}${parentId && level !== 'campaign' ? `, in ${parentId}` : ''}`,
+      ...inside.map(node => `+ ${labels[node.level]} "${node.source.name}" from ${node.source.id}, ${node.source.active || target.alwaysOn?.includes(node.level) ? 'on' : 'paused'}`),
+      ...(start === undefined ? [] : [`+ start ${start}`]), ...(end === undefined ? [] : [`+ end ${end ?? 'none'}`]),
     ],
-    coercions: [], serverValidated: false,
+    coercions: [], serverValidated: false, fingerprint,
     budgetDeltas: all.flatMap((node, index) => money(node).map(({ kind, micros, currency }) => ({ target: `${index ? 'copied' : 'new'} ${labels[node.level]} "${index ? node.source.name : name}" ${BUDGETS[kind]}`, toMicros: micros, ...(currency ? { currency } : {}) }))),
     review: {
       provider: op.provider, accountId: op.accountId, kind: 'create', title: `Copy ${label}`, subject: name, notices,
@@ -130,18 +137,19 @@ export async function planCopy(target: CopyTarget, level: CopyLevel, op: WriteOp
     execute: async () => {
       const deadline = Date.now() + FINISH_WITHIN_MS, created: Array<{ level: CopyLevel; id: string; source_id: string; name: string }> = [], failed: Array<{ level: CopyLevel; source_id: string; name: string; message: string }> = [];
       const newId = await target.create(level, source, root.into);
-      let inARow = 0;
+      // Counted per level: ads that are refused say nothing about the next ad group.
+      const inARow = { campaign: 0, ad_group: 0, ad: 0 };
       const copyInside = async (node: Node, above: string | undefined): Promise<void> => {
         for (const child of node.children) {
           const entry = { level: child.level, source_id: child.source.id, name: child.source.name };
-          const stop = above === undefined ? `Its ${labels[node.level]} was not copied.` : inARow >= 3 ? 'Skipped because three copies in a row failed.' : Date.now() > deadline ? 'Skipped because the copy took too long.' : undefined;
+          const stop = above === undefined ? `Its ${labels[node.level]} was not copied.` : inARow[child.level] >= 3 ? 'Skipped because three copies in a row failed.' : Date.now() > deadline ? 'Skipped because the copy took too long.' : undefined;
           let copied: string | undefined;
           if (stop) failed.push({ ...entry, message: stop });
           else try {
             copied = await target.create(child.level, child.source, { ...child.into, parentId: above! });
-            inARow = 0;
+            inARow[child.level] = 0;
             created.push({ level: child.level, id: copied, source_id: child.source.id, name: child.source.name });
-          } catch (error) { inARow++; failed.push({ ...entry, message: error instanceof AdportError ? error.message : `${platform} did not confirm this copy.` }); }
+          } catch (error) { inARow[child.level]++; failed.push({ ...entry, message: error instanceof AdportError ? error.message : `${platform} did not confirm this copy.` }); }
           await copyInside(child, copied);
         }
       };
@@ -149,7 +157,7 @@ export async function planCopy(target: CopyTarget, level: CopyLevel, op: WriteOp
       const missing = (['ad_group', 'ad'] as const).flatMap(kind => { const lost = failed.filter(item => item.level === kind).length; return lost ? [`${lost} of ${count(at(kind).length, labels[kind]!)}`] : []; });
       return {
         applied: true, resourceIds: [newId, ...created.map(item => item.id)],
-        details: { [`${level}_id`]: newId, name, status: 'paused', ...(created.length ? { copied: created } : {}), ...(failed.length ? { failed } : {}) },
+        details: { [`${level}_id`]: newId, name, ...(paused ? { status: 'paused' } : {}), ...(created.length ? { copied: created } : {}), ...(failed.length ? { failed } : {}) },
         ...(missing.length ? { warnings: [`Not copied: ${missing.join(' and ')}. The reasons are in the result. Copy them into the new ${label} one by one, or delete it and start again.`] } : {}),
       };
     },

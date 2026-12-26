@@ -74,12 +74,37 @@ describe('campaign_duplicate, ad_group_duplicate and ad_duplicate', () => {
     await expect(own.call('ad_duplicate', { ad_id: 'a1', end_time: null })).rejects.toThrow('do not apply');
   });
 
+  it.each([['an end date', { schedule: { end: null } }], ['the targeting', { settings: { from: 'g1', targeting: 'other' } }], ['the status', { active: false }]])('asks again when %s of a part changed after the preview', async (_what, change) => {
+    const g1 = object('g1', { parentId: 'c1', schedule: { end: '2027-02-01T00:00:00Z' } }), own = await setup({ objects: { g1 } });
+    const { pending_operation_id } = await own.call('campaign_duplicate', { campaign_id: 'c1', name: 'Test' });
+    Object.assign(g1, change);
+    await expect(own.call('campaign_duplicate', { campaign_id: 'c1', name: 'Test', pending_operation_id })).rejects.toThrow(/changed/);
+    expect(own.create).not.toHaveBeenCalled();
+  });
+
   it('reports what could not be copied and leaves out what was inside', async () => {
     const own = await setup();
     own.create.mockImplementation(async level => { if (level === 'ad_group') throw new AdportError('PROVIDER_ERROR', 'Bid too low'); return 'n'; });
     const { result } = await own.run('campaign_duplicate', { campaign_id: 'c1', name: 'Test' });
     expect(result.warnings![0]).toContain('Not copied: 1 of 1 ad group and 1 of 1 ad.');
     expect(result.details.failed).toMatchObject([{ source_id: 'g1', message: 'Bid too low' }, { source_id: 'a1', message: 'Its ad group was not copied.' }]);
+  });
+
+  it('goes on with the next ad group when three ads in a row are refused', async () => {
+    const ads = ['x1', 'x2', 'x3', 'x4'].map(id => ({ level: 'ad' as const, source: object(id) }));
+    const own = await setup({ tree: { c1: [{ level: 'ad_group', source: object('g1') }, { level: 'ad_group', source: object('g2') }], g1: ads } });
+    own.create.mockImplementation(async level => { if (level === 'ad') throw new AdportError('PROVIDER_ERROR', 'Refused'); return 'n'; });
+    const { result } = await own.run('campaign_duplicate', { campaign_id: 'c1', name: 'Test' });
+    expect(own.create.mock.calls.map(([, source]) => source.id)).toEqual(['c1', 'g1', 'x1', 'x2', 'x3', 'g2']);
+    expect((result.details.failed as Row[]).at(-1)).toMatchObject({ source_id: 'x4', message: 'Skipped because three copies in a row failed.' });
+  });
+
+  it('lets the platform check dates before approval, and never calls something paused that cannot be', async () => {
+    const check = vi.fn((_level: CopyLevel, _source: CopySource, into: Omit<CopyInto, 'parentId'>) => { if (into.end === null) throw new AdportError('INVALID_INPUT', 'Needs an end'); });
+    const own = await setup({ target: { check, alwaysOn: ['ad'] }, objects: { g1: object('g1', { parentId: 'c2', schedule: { end: '2027-02-01T00:00:00Z' } }), g2: object('g2') } });
+    await expect(own.call('ad_group_duplicate', { ad_group_id: 'g1', end_time: null })).rejects.toThrow('Needs an end');
+    const { preview, result } = await own.run('ad_duplicate', { ad_id: 'a1', to_ad_group_id: 'g2' });
+    expect(JSON.stringify([preview, result])).not.toMatch(/paused/);
   });
 
   it('refuses more than 50 objects', async () => {

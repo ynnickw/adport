@@ -125,7 +125,7 @@ describe('Meta E2E over MCP with doc-faithful Graph mocks', () => {
     expect(names.some((n) => n.startsWith('google_'))).toBe(false);
     const meta = tools.filter(tool => tool.name.startsWith('meta_'));
     const definitions = metaTools(new MetaAdsProvider(new MetaGraphClient({ accessToken: 'catalog-only' })))
-      .filter(tool => !['meta_set_campaign_status', 'meta_set_ad_set_status', 'meta_set_ad_status', 'meta_update_campaign', 'meta_update_ad_set'].includes(tool.name));
+      .filter(tool => !tool.name.startsWith('meta_duplicate_') && !['meta_set_campaign_status', 'meta_set_ad_set_status', 'meta_set_ad_status', 'meta_update_campaign', 'meta_update_ad_set'].includes(tool.name));
     expect(meta.map(tool => tool.name).sort()).toEqual(definitions.map(tool => tool.name).sort());
     for (const tool of meta) {
       expect(tool.outputSchema, tool.name).toMatchObject({ type: 'object' });

@@ -1,11 +1,12 @@
 import { z } from 'zod';
 import {
   renamePreview,
-  AdportError, resolveDateRange, scheduleChanges, type Account, type AdProvider, type EntityLevel, type MediaResolver, type MetricName,
+  AdportError, resolveDateRange, scheduleChanges, type Account, type AdProvider, type CopyTarget, type EntityLevel, type MediaResolver, type MetricName,
   type NormalizedQuery, type Report, type ReportRow, type StandardActions,
   type WriteGuard, type WriteOperation, type WritePreview, type WriteResult,
 } from '@adport/core';
 import type { GravityClient } from './client.js';
+import { gravityCopies } from './copies.js';
 import { planGravityEvents } from './events.js';
 import {
   adGroupMetricsSchema, adGroupSchema, adSchema, adUnitMetricsSchema, advertiserSchema, campaignListSchema, campaignSchema,
@@ -29,8 +30,11 @@ type Named = { name?: string | null; status?: string | null; source?: string | n
 
 export class GravityProvider implements AdProvider {
   readonly id = 'gravity';
+  readonly copies: (accountId: string) => CopyTarget;
   private advertiser?: Promise<GravityAdvertiser>;
-  constructor(private readonly client: Pick<GravityClient, 'get' | 'post' | 'patch'> & Partial<Pick<GravityClient, 'events'>>, private readonly oauthScopes?: readonly string[], private readonly media?: MediaResolver) {}
+  constructor(private readonly client: Pick<GravityClient, 'get' | 'post' | 'patch'> & Partial<Pick<GravityClient, 'events'>>, private readonly oauthScopes?: readonly string[], private readonly media?: MediaResolver) {
+    this.copies = gravityCopies(client, { account: accountId => this.assertAccount(accountId), scope: scope => this.requireScope(scope) });
+  }
   /** API access for read tools; callers check the account first. */
   get api() { return this.client; }
 

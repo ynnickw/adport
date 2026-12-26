@@ -197,6 +197,10 @@ export class EbayClient {
     return this.send(api, 'POST', path, { body }, schema);
   }
 
+  async put<T>(api: EbayApi, path: string, schema: z.ZodType<T>, body: unknown): Promise<EbayResponse<T>> {
+    return this.send(api, 'PUT', path, { body }, schema);
+  }
+
   async delete<T>(api: EbayApi, path: string, schema: z.ZodType<T>): Promise<EbayResponse<T>> {
     return this.send(api, 'DELETE', path, {}, schema);
   }
@@ -221,7 +225,7 @@ export class EbayClient {
     return secrets.reduce((text, secret) => text.replaceAll(secret, '[redacted]'), value).slice(0, 1000);
   }
 
-  private async send<T>(api: EbayApi, method: 'GET' | 'POST' | 'DELETE', path: string, request: EbayRequest, schema: z.ZodType<T>): Promise<EbayResponse<T>> {
+  private async send<T>(api: EbayApi, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, request: EbayRequest, schema: z.ZodType<T>): Promise<EbayResponse<T>> {
     const response = await this.raw(api, method, path, request, 'application/json');
     const text = await response.text();
     let raw: unknown;
@@ -236,7 +240,7 @@ export class EbayClient {
     return { status: response.status, data: parsed.data, ...(location ? { location } : {}) };
   }
 
-  private async raw(api: EbayApi, method: 'GET' | 'POST' | 'DELETE', path: string, request: EbayRequest, accept: string, retry = true): Promise<Response> {
+  private async raw(api: EbayApi, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, request: EbayRequest, accept: string, retry = true): Promise<Response> {
     const url = this.url(api, path, request.params);
     const token = await this.accessToken();
     // Reports are requested with POST and change nothing.

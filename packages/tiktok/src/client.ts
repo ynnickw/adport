@@ -53,6 +53,12 @@ function refusalCode(code: unknown): string | undefined {
   return code === 40007 ? 'NOT_FOUND' : `ERROR_${code}`;
 }
 
+/** TikTok sends some IDs, such as page_id, as bare numbers beyond what JavaScript holds exactly. Those stay text. */
+function withLongIds(raw: string): unknown {
+  const keep = (_key: string, value: unknown, context?: { source?: string }) => typeof value === 'number' && Number.isInteger(value) && !Number.isSafeInteger(value) && /^\d+$/.test(context?.source ?? '') ? context!.source : value;
+  return JSON.parse(raw, keep);
+}
+
 /**
  * TikTok Business API client. Peculiarities handled here:
  * - every endpoint needs a TRAILING SLASH (404 otherwise)
@@ -69,7 +75,7 @@ export class TikTokClient {
     this.baseUrl = `${credentials.sandbox ? SANDBOX_BASE : PROD_BASE}/${TIKTOK_API_VERSION}`;
   }
 
-  async get<T>(path: string, params: Record<string, unknown> = {}, options: { jsonContentType?: boolean } = {}): Promise<T> {
+  async get<T>(path: string, params: Record<string, unknown> = {}, options: { jsonContentType?: boolean; longIds?: boolean } = {}): Promise<T> {
     const search = new URLSearchParams();
     for (const [key, value] of Object.entries(params)) {
       if (value === undefined) continue;
@@ -102,7 +108,7 @@ export class TikTokClient {
   }
   private audienceReceiptMac(payload: string): Buffer { return createHmac('sha256', this.credentials.accessToken).update('adport.tiktok.audience-file.v1.' + this.baseUrl + '.' + payload).digest(); }
 
-  private async send<T>(pathWithQuery: string, init: { method: string; body?: string | FormData; jsonContentType?: boolean }, unchanged?: (data: T) => boolean): Promise<T> {
+  private async send<T>(pathWithQuery: string, init: { method: string; body?: string | FormData; jsonContentType?: boolean; longIds?: boolean }, unchanged?: (data: T) => boolean): Promise<T> {
     // Trailing slash is mandatory before the query string.
     const [path, query] = pathWithQuery.split('?');
     const url = `${this.baseUrl}/${path!.replace(/^\/|\/$/g, '')}/${query ? `?${query}` : ''}`;
@@ -122,7 +128,7 @@ export class TikTokClient {
     if (!response.ok) {
       throw new AdportError('PROVIDER_ERROR', `TikTok API HTTP ${response.status} for ${path} (check method and trailing slash)`, raw);
     }
-    const envelope = JSON.parse(raw) as { code: number; message: string; request_id?: string; data?: T };
+    const envelope = (init.longIds ? withLongIds(raw) : JSON.parse(raw)) as { code: number; message: string; request_id?: string; data?: T };
     if (envelope.code !== 0) {
       const refusal = refusalCode(envelope.code);
       if (refusal) refuse?.([refusal]);

@@ -148,6 +148,7 @@ export const areas = [
       page('project-brief', 'docs/cloud/project-brief.md', 'Project brief', 'Record goals, monthly budgets, rules and decisions for a client, follow the budget pace and let every assistant read them.'),
       page('alerts-and-reports', 'docs/cloud/alerts-and-reports.md', 'Alerts & reports', 'Set email alerts for spend, CPA and ROAS and schedule daily, weekly or monthly performance reports.'),
       page('send-conversions', 'docs/send-conversions.md', 'Send conversions', 'Send store sales, phone orders and leads from one CSV to TikTok, Snapchat, OpenAI, Spotify and other ad platforms.'),
+      page('duplicate-campaigns', 'docs/duplicate-campaigns.md', 'Copy campaigns', 'Copy a campaign, ad group or ad on Google, Meta, TikTok, LinkedIn and other ad platforms. The copy starts paused, so you can change it first.'),
       page('customer-lists', 'docs/customer-lists.md', 'Customer lists', 'Upload your customers from one CSV to Google, Meta, Microsoft, TikTok and other ad platforms, and add, remove or replace people.'),
       page('projects-and-roles', 'docs/projects-and-roles.md', 'Projects and roles', 'Separate clients or brands into projects, and choose who can view reports or change ads.'),
       page('creative-media', 'docs/creative-media.md', 'Media library', 'Upload images and videos to a private project library and use them in ads on several platforms.'),
