@@ -1,4 +1,5 @@
 import type { AcquisitionAnalytics } from './tools/acquisition.js';
+import type { CopyTarget } from './copies.js';
 import type { CustomerListTarget } from './customer-lists.js';
 import { AdportError } from './errors.js';
 import type { NormalizedQuery, Report } from './model.js';
@@ -113,6 +114,8 @@ export interface AdProvider {
   readonly acquisitionAnalytics?: AcquisitionAnalytics;
   /** Customer lists of one ad account, for the shared upload tool. */
   readonly customerLists?: (accountId: string) => CustomerListTarget;
+  /** Reads and creates campaigns, ad groups and ads of one ad account, for the shared copy tools. */
+  readonly copies?: (accountId: string) => CopyTarget;
   readonly id: string;
   capabilities(): ProviderCapabilities;
   listAccounts(): Promise<Account[]>;

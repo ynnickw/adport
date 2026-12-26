@@ -150,6 +150,9 @@ const standardReplacements = new Map<string, string>();
 const replaceRename = ({ tool, editsMore }: RenameMapping, shared: string) => {
   if (!editsMore) for (const map of [standardReplacements, fullReplacements]) map.set(tool, shared);
 };
+for (const [tool, shared] of [['meta_duplicate_campaign', 'campaign_duplicate'], ['meta_duplicate_ad_set', 'ad_group_duplicate'], ['meta_duplicate_ad', 'ad_duplicate']] as const) {
+  for (const map of [standardReplacements, fullReplacements]) map.set(tool, shared);
+}
 for (const provider of CAMPAIGN_PROVIDERS) {
   replaceRename(campaignMapping(provider).rename, 'campaign_rename');
   if (provider !== 'google') standardReplacements.set(campaignMapping(provider).list, 'campaigns_list');
