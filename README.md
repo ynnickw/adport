@@ -211,6 +211,10 @@ The repository pins pnpm in `package.json`. Advertising credentials are unnecess
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow and the [repository structure guide](docs/maintainers/repository-structure.md) for file ownership, generated assets, and directory conventions.
 
+## Workflow automation
+
+Use the [Adport node for n8n](https://www.npmjs.com/package/n8n-nodes-adport) or the [Adport piece for Activepieces](https://www.npmjs.com/package/@adport/piece-adport) to schedule read-only account reports. See the [installation guide](integrations/README.md#n8n-and-activepieces) for credentials and examples.
+
 ## Contributing and support
 
 New here? Browse [good first issues](https://github.com/ynnickw/adport/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) or [learn how to add a provider](docs/adding-a-provider.md). You can run the default tests without an ad account.
