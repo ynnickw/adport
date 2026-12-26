@@ -7,7 +7,7 @@ import { AdportError, AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, crea
 type Row = Record<string, unknown>;
 const object = (id: string, extra: Partial<CopySource> = {}): CopySource => ({ id, name: `Name ${id}`, active: true, settings: { from: id }, ...extra });
 
-async function setup(change: { target?: Partial<CopyTarget>; tree?: Record<string, Array<{ level: 'ad_group' | 'ad'; source: CopySource }>>; objects?: Record<string, CopySource> } = {}) {
+async function setup(change: { target?: Partial<CopyTarget>; tree?: Record<string, Array<{ level: 'ad_group' | 'ad'; source: CopySource }>>; objects?: Record<string, CopySource>; currency?: string } = {}) {
   const objects: Record<string, CopySource> = { c1: object('c1', { budgets: [{ kind: 'daily', micros: 50_000_000, currency: 'EUR' }] }), c2: object('c2', { active: false }), g1: object('g1', { parentId: 'c1' }), a1: object('a1', { parentId: 'g1', active: false }), ...change.objects };
   const tree = change.tree ?? { c1: [{ level: 'ad_group' as const, source: objects.g1! }], g1: [{ level: 'ad' as const, source: objects.a1! }] };
   let next = 0;
@@ -15,12 +15,12 @@ async function setup(change: { target?: Partial<CopyTarget>; tree?: Record<strin
   const read = vi.fn(async (_level: CopyLevel, id: string) => objects[id] ?? Promise.reject(new AdportError('INVALID_INPUT', 'missing')));
   const target: CopyTarget = { platform: 'Reddit', labels: { campaign: 'campaign', ad_group: 'ad group', ad: 'ad' }, read, children: async (_level, source) => tree[source.id] ?? [], create, ...change.target };
   const copies = vi.fn(() => target), refuse = async () => { throw new Error('native write'); };
-  const provider: AdProvider = { id: 'reddit', capabilities: () => ({ serverDryRun: false }), listAccounts: async () => [], report: async () => ({ rows: [] }), previewWrite: refuse, applyWrite: refuse, copies };
+  const provider: AdProvider = { id: 'reddit', capabilities: () => ({ serverDryRun: false }), listAccounts: async () => [], report: async () => ({ rows: [] }), previewWrite: refuse, applyWrite: refuse, copies, accountMetadata: async () => change.currency ? { currency: change.currency } : {} };
   const dir = await mkdtemp(path.join(tmpdir(), 'adport-copies-'));
   const engine = new PolicyEngine(DEFAULT_POLICY, new PendingStore(path.join(dir, 'pending')), new AuditLog(path.join(dir, 'audit')));
   const runtime = await createContext({ engine, providerModules: [{ provider, tools: [] }] });
   const call = (tool: string, input: Row) => runtime.registry.call(tool, { provider: 'reddit', account_id: 'acc', ...input }, runtime.ctx) as Promise<Row & { preview: { changes: string[]; budgetDeltas: Row[]; review: { fields: Row[]; notices: string[]; title: string } }; result: { resourceIds: string[]; details: Row; warnings?: string[] } }>;
-  return { call, copies, create, read, runtime, run: async (tool: string, input: Row) => call(tool, { ...input, pending_operation_id: (await call(tool, input)).pending_operation_id }) };
+  return { objects, call, copies, create, read, runtime, run: async (tool: string, input: Row) => call(tool, { ...input, pending_operation_id: (await call(tool, input)).pending_operation_id }) };
 }
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-26T10:00:00Z') }); });
@@ -110,6 +110,15 @@ describe('campaign_duplicate, ad_group_duplicate and ad_duplicate', () => {
   it('refuses more than 50 objects', async () => {
     const own = await setup({ tree: { c1: Array.from({ length: 50 }, (_, index) => ({ level: 'ad_group' as const, source: object(`g${index}`) })) } });
     await expect(own.call('campaign_duplicate', { campaign_id: 'c1', name: 'Test' })).rejects.toThrow('up to 50 objects');
+  });
+
+  it('names a renamed original as the reason, not its amounts, and shows the currency of the account', async () => {
+    const own = await setup({ objects: { c1: object('c1', { budgets: [{ kind: 'daily', micros: 5_000_000 }] }), g1: object('g1', { parentId: 'c1', budgets: [{ kind: 'bid', micros: 1_000_000 }] }) }, currency: 'EUR' });
+    const first = await own.call('campaign_duplicate', { campaign_id: 'c1', name: 'Copy' });
+    expect(first.preview.review.fields.filter(field => field.format === 'money')).toEqual([expect.objectContaining({ currency: 'EUR' }), expect.objectContaining({ currency: 'EUR' })]);
+    own.objects.g1!.name = 'Renamed';
+    await expect(own.call('campaign_duplicate', { campaign_id: 'c1', name: 'Copy', pending_operation_id: first.pending_operation_id })).rejects.toThrow('The current values changed after preview');
+    expect(own.create).not.toHaveBeenCalled();
   });
 
   it('is only offered where the platform can be read for it', async () => {

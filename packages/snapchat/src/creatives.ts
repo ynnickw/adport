@@ -224,8 +224,8 @@ export class SnapchatCreativeService {
         } };
       }
       case 'snapchat_delete_entity': {
-        const input = z.object({ entity: z.enum(['campaigns', 'adsquads', 'ads']), resource_id: id }).parse(p); await this.owned(account, input.entity, input.resource_id);
-        return { summary: `Permanently delete Snapchat ${input.entity} ${input.resource_id}`, changes: [`DELETE ${input.entity}/${input.resource_id}. This cannot be undone; review the parent/child hierarchy before approval.`], coercions, budgetDeltas, execute: async () => { const data = await this.client.request(`${input.entity}/${input.resource_id}`, 'DELETE', z.looseObject({ [input.entity]: z.array(z.unknown()) })); if ((data[input.entity] as unknown[]).length) throw new AdportError('PROVIDER_ERROR', 'snapchat: unexpected delete receipt; reconcile entity before retrying', { resource_ids: [input.resource_id] }); return { applied: true, resourceIds: [input.resource_id] }; } };
+        const input = z.object({ entity: z.enum(['campaigns', 'adsquads', 'ads']), resource_id: id }).parse(p), found = await this.owned(account, input.entity, input.resource_id), label = { campaigns: 'campaign', adsquads: 'ad squad', ads: 'ad' }[input.entity], inside = { campaigns: ' Its ad squads and ads go with it.', adsquads: ' Its ads go with it.', ads: '' }[input.entity];
+        return { summary: `Permanently delete Snapchat ${label} "${String(found.name ?? input.resource_id)}"`, changes: [`- ${label} ${input.resource_id}.${inside} This cannot be undone.`], coercions, budgetDeltas, execute: async () => { const data = await this.client.request(`${input.entity}/${input.resource_id}`, 'DELETE', z.looseObject({ [input.entity]: z.array(z.unknown()) })); if ((data[input.entity] as unknown[]).length) throw new AdportError('PROVIDER_ERROR', 'snapchat: unexpected delete receipt; reconcile entity before retrying', { resource_ids: [input.resource_id] }); return { applied: true, resourceIds: [input.resource_id] }; } };
       }
       default: throw new AdportError('INVALID_INPUT', `snapchat: unsupported write ${op.tool}`);
     }

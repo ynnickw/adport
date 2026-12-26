@@ -12,6 +12,9 @@ const BOUND = 20_000;
 const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonical(item)])) : value;
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(canonical(value)) ?? 'undefined').digest('hex');
 const same = (a: unknown, b: unknown) => digest(a) === digest(b);
+/** With the first target of a campaign or ad group, Microsoft itself adds a target setting without restrictions and the default location intent. */
+const withoutDefaultSetting = (value: Row | undefined) => value && { ...value, Settings: rows(value.Settings).filter(setting => setting.Type !== 'TargetSetting' || rows(setting.Details).some(detail => detail.TargetAndBid !== false)) };
+const isDefaultIntent = (value: Row) => kind(value) === 'LocationIntent' && row(value.Criterion).IntentOption === 'PeopleInOrSearchingForOrViewingPages';
 const pick = (value: Row, fields: string[]) => Object.fromEntries(fields.filter(field => Object.hasOwn(value, field)).map(field => [field, value[field]]));
 const optionalRow = (value: unknown): Row => value === undefined || value === null ? {} : row(value);
 const kind = (value: Row) => criterionType.parse(String(row(value.Criterion).Type).replace(/Criterion$/, ''));
@@ -146,9 +149,10 @@ export class MicrosoftGeneralTargetingService extends MicrosoftNativeService {
           const createdIds = method === 'POST' ? rowsOfIds(acknowledged) : [];
           if (method === 'POST' && (createdIds.length !== creates.length || new Set(createdIds).size !== createdIds.length || createdIds.some(id => before.ownCriteria.some(value => nativeId(value.Id) === id)))) throw new Error('Creation receipt mismatch');
           const after = await this.context(op.accountId, input.target), expectedCampaign = { ...before.campaign, ...(prefix === 'Campaign' && clock !== undefined ? { AdScheduleUseSearcherTimeZone: clock } : {}) }, expectedGroup = before.group ? { ...before.group, ...(prefix === 'AdGroup' && clock !== undefined ? { AdScheduleUseSearcherTimeZone: clock } : {}) } : undefined;
-          if (!same(after.account, before.account) || !same(after.campaign, expectedCampaign) || !same(after.group, expectedGroup) || prefix === 'AdGroup' && !same(after.campaignCriteria, before.campaignCriteria)) throw new Error('Parent preservation mismatch');
+          if (!same(after.account, before.account) || !same(withoutDefaultSetting(after.campaign), withoutDefaultSetting(expectedCampaign)) || !same(withoutDefaultSetting(after.group), withoutDefaultSetting(expectedGroup)) || prefix === 'AdGroup' && !same(after.campaignCriteria, before.campaignCriteria)) throw new Error('Parent preservation mismatch');
           const expectedIds = new Set([...before.ownCriteria.filter(value => !removed.includes(nativeId(value.Id))).map(value => nativeId(value.Id)), ...createdIds]);
-          if (after.ownCriteria.length !== expectedIds.size || after.ownCriteria.some(value => !expectedIds.has(nativeId(value.Id)))) throw new Error('Criterion inventory mismatch');
+          const added = after.ownCriteria.filter(value => !expectedIds.has(nativeId(value.Id))), byMicrosoft = creates.length > 0 && !before.ownCriteria.some(value => kind(value) === 'LocationIntent') && added.length === 1 && isDefaultIntent(added[0]!);
+          if (added.length && !byMicrosoft || after.ownCriteria.length - added.length !== expectedIds.size) throw new Error('Criterion inventory mismatch');
           for (const previous of before.ownCriteria) {
             if (removed.includes(nativeId(previous.Id))) continue;
             const observed = after.ownCriteria.find(value => nativeId(value.Id) === nativeId(previous.Id)), expected = updated && nativeId(updated.Id) === nativeId(previous.Id) ? updated : previous;

@@ -12,7 +12,7 @@ const ACCOUNT = 'adacct_1', dirs: string[] = [], at = (time: string) => Date.par
 const germany = { id: '1000276', name: 'Germany', type: 'country', country_code: 'DE', region_code: null }, paris = { id: '1000056', name: 'Paris', type: 'city', country_code: 'FR', region_code: null };
 const campaign: Row = {
   id: 'cmpn_1', name: 'Spring', status: 'active', created_at: 1, updated_at: 2, description: 'Shoes', mode: null, product_feed_id: null, agent_destination_id: null, business_agent_id: null, start_time: at('2026-11-01T00:00:00Z'), end_time: at('2027-03-01T00:00:00Z'),
-  budget: { daily_spend_limit_micros: 50_000_000 }, bidding_type: 'clicks', objective: 'clicks', billing_event_type: 'click', conversion_event_setting_ids: [], enable_dynamic_creative: false, geographic_targeting_blocked: false, serving_issues: [{ code: 'x' }],
+  budget: { daily_spend_limit_micros: 50_000_000 }, bidding_type: 'clicks', objective: 'clicks', billing_event_type: 'click', conversion_event_setting_ids: [], enable_dynamic_creative: false, geographic_targeting_blocked: false, budget_edit_token: 'token', user_external_id: 'user', serving_issues: [{ code: 'x' }],
   targeting: { locations: { include: [germany, paris] }, custom_audiences: { ids: ['aud_1'] }, excluded_custom_audiences: { ids: [] }, platforms: { included: ['web'] } }, landing_page_configuration: { query_string_template: 'utm_source=openai' },
 };
 const group: Row = { id: 'adgrp_1', name: 'Runners', status: 'active', created_at: 1, updated_at: 2, description: null, context_hints: ['running shoes'], product_set: null, bidding_config: { billing_event_type: 'click', target_strategy: 'target_cpc', target_micros: 1_500_000, custom_audience_bid_multipliers: [] }, landing_page_configuration: null };

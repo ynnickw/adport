@@ -1,7 +1,7 @@
 import { AdportError, type CopyInto, type CopyLevel, type CopySource, type CopyTarget } from '@adport/core';
 import { microsoftAdTypes } from './child-tools.js';
 import type { MicrosoftAdsClient } from './client.js';
-import { MicrosoftNativeService, microsoftId, microsoftNativeId as nativeId, microsoftRow as row, microsoftRows as rows, type MicrosoftRow as Row } from './native.js';
+import { MicrosoftNativeService, microsoftId, microsoftNativeId as nativeId, microsoftRow as row, microsoftRows, type MicrosoftRow as Row } from './native.js';
 
 type Parent = 'Campaign' | 'AdGroup';
 /** One request that fills the new campaign or ad group. The ID of the new object goes into each item, or once beside them. */
@@ -10,6 +10,8 @@ type Source = CopySource & { unsupported?: string };
 type Service = ConstructorParameters<typeof MicrosoftNativeService>;
 
 const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
+/** Microsoft puts null into a list for an ID that has nothing. */
+const rows = (value: unknown) => microsoftRows(Array.isArray(value) ? value.filter(item => item !== null) : value);
 const object = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 const amount = (value: unknown) => Number(object(value).Amount ?? 0);
 const micros = (value: number) => Math.round(value * 1_000_000);
@@ -42,6 +44,8 @@ const CAMPAIGN_SETTINGS: Record<string, string[]> = {
 const BIDDING: Record<string, string[]> = {
   CostPerSale: ['TargetCostPerSale'], EnhancedCpc: [], ManualCpa: ['ManualCpi'], ManualCpc: ['ManualCpc'], MaxClicks: [], MaxConversions: ['TargetCpa'], MaxConversionValue: ['TargetRoas'], TargetImpressionShare: ['MaxCpc', 'TargetAdPosition', 'TargetImpressionShare'],
 };
+/** The REST names of these keep their suffix, all others go without it (type names of Microsoft's Java SDK). */
+const LONG_BIDDING = ['ManualCpa', 'MaxConversionValue', 'TargetImpressionShare'];
 /** Since August 2025 Microsoft only takes these two as a target of the strategy they are based on. */
 const RENAMED_BIDDING: Record<string, string> = { TargetCpa: 'MaxConversions', TargetRoas: 'MaxConversionValue' };
 const AD_GROUP_FIELDS = ['AdScheduleUseSearcherTimeZone', 'AudienceAdsBidAdjustment', 'MultimediaAdsBidAdjustment', ...tracking];
@@ -50,7 +54,7 @@ const BIDS = ['McpaBid', 'CpcBid'];
 const KEYWORD_FIELDS = ['Text', 'MatchType', 'Status', 'Bid', 'FinalUrls', 'FinalMobileUrls', 'Param1', 'Param2', 'Param3', ...tracking];
 const AD_FIELDS: Record<string, string[]> = {
   ResponsiveSearch: ['Headlines', 'Descriptions', 'Path1', 'Path2', 'Domain', 'FinalUrls', 'FinalMobileUrls', ...tracking],
-  Responsive: ['AdSubType', 'BusinessName', 'CallToAction', 'CallToActionLanguage', 'Headlines', 'LongHeadlines', 'Descriptions', 'Images', 'ImpressionTrackingUrls', 'FinalUrls', 'FinalMobileUrls', ...tracking],
+  ResponsiveAd: ['AdSubType', 'BusinessName', 'CallToAction', 'CallToActionLanguage', 'Headlines', 'LongHeadlines', 'Descriptions', 'Images', 'ImpressionTrackingUrls', 'FinalUrls', 'FinalMobileUrls', ...tracking],
   DynamicSearch: ['Path1', 'Path2', 'Text', 'TextPart2', ...tracking], AppInstall: ['AppPlatform', 'AppStoreId', 'Text', 'Title', 'DevicePreference', 'FinalUrls', ...tracking], Product: ['PromotionalText'],
 };
 const AD_EXTRAS = 'AdSubType, CroppingType, ImageTargetDimension, ImpressionTrackingUrls, LongHeadlines, Videos';
@@ -158,7 +162,7 @@ class MicrosoftCopies extends MicrosoftNativeService implements CopyTarget {
       const type = String(source.settings.type), group = object(parent.settings.create), only = ONE_OF_A_KIND[type];
       if (only && parent.id === source.parentId) invalid(`Microsoft keeps only one ${only} ad with the same text in an ad group. Choose another ad group with to_campaign_id and to_ad_group_id.`);
       const wanted = { ResponsiveSearch: ['SearchStandard'], AppInstall: ['SearchStandard'], DynamicSearch: ['SearchDynamic'] }[type];
-      if (wanted && !wanted.includes(String(group.AdGroupType)) || type === 'Product' && parent.settings.type !== 'Shopping' || type === 'Responsive' && parent.settings.type === 'Shopping') invalid(`Ad group "${parent.name}" does not take ${words(type)} ads. Choose an ad group of the same kind.`);
+      if (wanted && !wanted.includes(String(group.AdGroupType)) || type === 'Product' && parent.settings.type !== 'Shopping' || type === 'ResponsiveAd' && parent.settings.type === 'Shopping') invalid(`Ad group "${parent.name}" does not take ${words(type)} ads. Choose an ad group of the same kind.`);
       return;
     }
     if (source.settings.type !== parent.settings.type) invalid(`Campaign "${parent.name}" is a ${words(String(parent.settings.type))} campaign, and this ad group comes from a ${words(String(source.settings.type))} campaign. Choose a campaign of the same type.`);
@@ -238,7 +242,7 @@ class MicrosoftCopies extends MicrosoftNativeService implements CopyTarget {
     if (!fields) invalid(`The bid strategy "${words(type)}" cannot be copied. Copy this campaign in Microsoft Advertising.`);
     if (renamed !== type) notices.push(`Microsoft now sets a ${words(type)} as the target of "${words(renamed)}", so the copy uses that bid strategy.`);
     if (amount(scheme.MaxCpc) > 0 && !fields.includes('MaxCpc')) notices.push(`Microsoft no longer takes a maximum cost per click for a new campaign. The copy runs without the limit of ${amount(scheme.MaxCpc)}.`);
-    return { BiddingScheme: { Type: `${renamed}BiddingScheme`, ...pick(scheme, fields) } };
+    return { BiddingScheme: { Type: LONG_BIDDING.includes(renamed) ? `${renamed}BiddingScheme` : renamed, ...pick(scheme, fields) } };
   }
 
   private nativeSettings(value: unknown, known: Record<string, string[]>, notices: string[]): Row[] {
@@ -272,10 +276,10 @@ class MicrosoftCopies extends MicrosoftNativeService implements CopyTarget {
   private async adSources(adGroupId: string, ads: Row[]): Promise<Source[]> {
     const ids = ads.map(ad => nativeId(ad.Id)), labels = await this.labelIds('Ad', ids);
     return ads.map((ad, index) => {
-      const id = ids[index]!, type = String(ad.Type).replace(/^ResponsiveAd$/, 'Responsive'), fields = AD_FIELDS[type], create: Row = { Type: ad.Type, ...pick(ad, fields ?? []) }, notices: string[] = [];
+      const id = ids[index]!, type = String(ad.Type), fields = AD_FIELDS[type], create: Row = { Type: ad.Type, ...pick(ad, fields ?? []) }, notices: string[] = [];
       const text = (link: Row) => ({ Asset: { Type: 'TextAsset', Text: object(link.Asset).Text }, ...(link.PinnedField ? { PinnedField: link.PinnedField } : {}) });
       for (const field of ['Headlines', 'LongHeadlines', 'Descriptions']) if (create[field]) create[field] = rows(create[field]).map(text);
-      if (type === 'Responsive') {
+      if (type === 'ResponsiveAd') {
         // The single texts are older names of the lists.
         for (const [list, single] of [['Headlines', 'Headline'], ['Descriptions', 'Text']] as const) if (!create[list] && ad[single]) create[single] = ad[single];
         if (!create.LongHeadlines && object(object(ad.LongHeadline).Asset).Text) create.LongHeadline = text(row(ad.LongHeadline));

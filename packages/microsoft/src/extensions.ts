@@ -113,9 +113,10 @@ export class MicrosoftExtensionService extends MicrosoftNativeService {
   async associations(input: { account_id: string; target: Target; extension_type: z.infer<typeof extensionType> }) {
     const entity = await this.entity(input.account_id, input.target);
     const result = await this.request(input.account_id, 'AdExtensionsAssociations/Query', { AccountId: input.account_id, AdExtensionType: input.extension_type, AssociationType: input.target.type, EntityIds: [entity.entityId] });
-    const collections = rows(result.AdExtensionAssociationCollection);
-    if (collections.length !== 1) throw new AdportError('PROVIDER_ERROR', 'microsoft: extension associations were not returned');
-    const associations = rows(collections[0]!.AdExtensionAssociations);
+    const collections = result.AdExtensionAssociationCollection;
+    if (!Array.isArray(collections) || collections.length !== 1) throw new AdportError('PROVIDER_ERROR', 'microsoft: extension associations were not returned');
+    // Microsoft puts null in place of an entity without extensions.
+    const associations = collections[0] === null ? [] : rows(row(collections[0]).AdExtensionAssociations);
     for (const value of associations) if (nativeId(value.EntityId) !== entity.entityId || value.AssociationType !== input.target.type || row(value.AdExtension).Type !== input.extension_type) throw new AdportError('PROVIDER_ERROR', 'microsoft: extension association identity mismatch');
     return { associations, truncated: false };
   }
