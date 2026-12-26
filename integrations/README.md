@@ -38,15 +38,26 @@ For Hermes see [the plugin guide](../plugins/hermes/README.md).
 
 ## n8n and Activepieces
 
-In n8n run npm pack in this repository's n8n adapter directory and install the
-tarball into your self-hosted instance's custom nodes directory. Restart n8n.
-Add an Adport project credential and select the reporting period. Each input
-produces one complete report object including warnings and truncation status.
+### n8n
 
-In activepieces run npm install, npm run build and npm pack. Upload the
-tarball as a private piece to an instance that supports custom pieces. Add
-Get ad performance, connect a read-only key and choose a period.
-Run node --test test.mjs from integrations after building the piece.
+Install [n8n-nodes-adport](https://www.npmjs.com/package/n8n-nodes-adport)
+from **Settings → Community Nodes** on self-hosted n8n. Select **Adport →
+Get Report** and choose Today, Yesterday or Last 7 Days. Each input produces
+one account report including totals by currency, warnings and truncation status.
+
+Adport maintains the [node source, credentials guide and example workflow](https://github.com/ynnickw/n8n-nodes-adport)
+in a dedicated repository. Use that repository for changes and releases.
+The n8n directory here contains the original 0.1.0 implementation.
+
+### Activepieces
+
+Install [@adport/piece-adport](https://www.npmjs.com/package/@adport/piece-adport)
+from **Settings → My Pieces → Install Piece** on an instance supporting
+custom pieces. Choose **Get ad performance**, connect a read-only key and
+select a reporting period.
+
+To test from source, run `npm install` and `npm run build` in activepieces,
+then run `node --test test.mjs` from integrations.
 
 ## Daily Discord digest
 
