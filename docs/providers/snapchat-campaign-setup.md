@@ -130,7 +130,7 @@ They are purchases in euros. Show me the preview first.
 - **To try it first,** add any `test_event_code`. Snapchat then checks the events without counting them.
 - **If you connected Snapchat before 26 December 2026,** connect it again. Sending needs a permission that older connections do not have.
 
-App events are not supported. Snapchat rejected the login in a first live test on 25 December 2026, before Adport asked for that permission. Sending is not yet confirmed with a live Pixel.
+App events are not supported. Sending was tested with a live Pixel on 26 December 2026: Snapchat accepted a website purchase sent with a test code.
 
 ## Technical details
 
