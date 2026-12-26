@@ -1,0 +1,10 @@
+name: adport
+version: "1.0.0"
+description: Read ad spend and return on ad spend by currency from Adport.
+author: ynnickw
+provides_tools: [adport_report]
+requires_env:
+  - name: ADPORT_API_KEY
+    description: Read-only Adport project key with tools:read access
+    url: https://app.adport.dev/dashboard
+    secret: true
