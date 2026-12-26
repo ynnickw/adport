@@ -156,7 +156,7 @@ export class LinkedInAdsProvider implements AdProvider {
     if (this.events.supports(op.tool)) return this.events.plan(op);
     if (LINKEDIN_SPONSORED_WRITES.has(op.tool)) return this.sponsored.plan(op, guard);
     if (LINKEDIN_MEDIA_WRITES.has(op.tool)) return this.media.plan(op);
-    if (/^linkedin_(?:create_campaign_group|update_(?:campaign_group|campaign|targeting)|set_(?:campaign_group_status|campaign_group_budget|bid)|delete_(?:campaign_group|campaign))$/.test(op.tool)) return this.management.plan(op, guard);
+    if (/^linkedin_(?:create_campaign_group|update_(?:campaign_group|campaign|targeting)|set_(?:campaign_group_status|campaign_group_budget|campaign_schedule|bid)|delete_(?:campaign_group|campaign))$/.test(op.tool)) return this.management.plan(op, guard);
     if (/^linkedin_(?:create_text_ad|update_(?:text_ad|image)|rename_creative|set_creative_status|delete_creative|upload_image)$/.test(op.tool)) return this.creatives.plan(op, guard);
     const accountId = linkedinId.parse(op.accountId), base = `adAccounts/${accountId}/adCampaigns`;
     if (op.provider !== this.id) throw new AdportError('INVALID_INPUT', 'linkedin: provider mismatch');

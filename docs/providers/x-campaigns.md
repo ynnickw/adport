@@ -38,6 +38,7 @@ You can only choose the event when you create the line item. Adport cannot chang
 | `x_set_line_item_budget` | An existing daily or total cap of a line item |
 | `x_set_line_item_bidding` | The bidding strategy `AUTO`, `MAX` or `TARGET`, and the bid |
 | `x_update_line_item` | Name, start and end |
+| `x_set_line_item_schedule` | Only the start and end. An end can be moved but not removed |
 | `campaign_rename`, `ad_group_rename` | The name of a campaign or a line item. Set `provider` to `x` |
 | `x_delete_line_item` | Deletes the line item. Remove its ads first |
 | `x_delete_campaign` | Deletes the campaign permanently. Delete its line items first, because X does not do it for you |

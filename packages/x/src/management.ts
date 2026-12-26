@@ -1,8 +1,8 @@
-import { AdportError, renameOnly, type WriteGuard, type WriteOperation } from '@adport/core';
+import { AdportError, renameOnly, scheduleChanges, type WriteGuard, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
 import type { XParams } from './client.js';
 import { XAdsEntities } from './entities.js';
-import { createLine, micros, setLineBid, updateLine } from './management-tools.js';
+import { createLine, micros, setLineBid, setLineSchedule, updateLine } from './management-tools.js';
 import { lineItemSchema, xId as id } from './schemas.js';
 import type { XWritePlan } from './writes.js';
 import type { XMeasurementService } from './measurement.js';
@@ -28,7 +28,7 @@ export class XManagementService {
   async plan(op: WriteOperation, guard: WriteGuard): Promise<XWritePlan> {
     const account = id.parse(op.accountId), create = op.tool === 'x_create_line_item', remove = op.tool === 'x_delete_line_item';
     if (op.provider !== 'x' || op.kind !== (create ? 'create' : remove ? 'remove' : 'update')) throw new AdportError('INVALID_INPUT', 'x: provider or line-item operation kind mismatch');
-    const base = `accounts/${account}/line_items`, coercions: string[] = [], budgetDeltas: XWritePlan['budgetDeltas'] = [];
+    const base = `accounts/${account}/line_items`, coercions: string[] = [], budgetDeltas: XWritePlan['budgetDeltas'] = [], dated: string[] = [];
     let current: Line | undefined, params: XParams = {}, expected: Record<string, unknown>, path = base, method: 'POST' | 'PUT' | 'DELETE' = create ? 'POST' : 'PUT';
     if (create) {
       const input = createLine.parse(op.payload), campaign = await this.entities.getCampaign(account, input.campaign_id);
@@ -77,7 +77,11 @@ export class XManagementService {
       method = 'DELETE'; expected = { id: current.id, campaign_id: current.campaign_id, deleted: true };
     } else {
       switch (op.tool) {
-        case 'x_update_line_item': { const { line_item_id: _id, ...input } = updateLine.parse(op.payload); params = input; const start = String(input.start_time ?? current.start_time ?? ''), end = String(input.end_time ?? current.end_time ?? ''); if (end && (!start || Date.parse(end) <= Date.parse(start))) throw new AdportError('INVALID_INPUT', 'x: merged end time must follow start'); break; }
+        case 'x_set_line_item_schedule':
+        case 'x_update_line_item': { const { line_item_id: _id, ...input } = (op.tool === 'x_update_line_item' ? updateLine : setLineSchedule).parse(op.payload); params = input; const start = String(input.start_time ?? current.start_time ?? ''), end = String(input.end_time ?? current.end_time ?? ''); if (end && (!start || Date.parse(end) <= Date.parse(start))) throw new AdportError('INVALID_INPUT', 'x: merged end time must follow start');
+          if (input.start_time || input.end_time) dated.push(...scheduleChanges({ provider: 'x', entity: `line item ${current.id}`, active: current.entity_status === 'ACTIVE', current: { start: current.start_time, end: current.end_time }, change: { start: input.start_time, end: input.end_time } }));
+          break;
+        }
         case 'x_set_line_item_status': params = { entity_status: z.enum(['ACTIVE', 'PAUSED']).parse(op.payload.status) }; break;
         case 'x_set_line_item_budget': {
           const key = z.enum(['DAILY', 'TOTAL']).parse(op.payload.budget_type) === 'DAILY' ? 'daily_budget_amount_local_micro' : 'total_budget_amount_local_micro', previous = current[key], target = micros.parse(op.payload.budget_micros);
@@ -102,7 +106,8 @@ export class XManagementService {
       expected = { ...preserved, ...params };
     }
     const value = current;
-    return { summary: `${remove ? 'Delete' : 'Update'} X line item ${value.name ?? value.id}`, changes: [`Native ${method} ${path}: ${JSON.stringify(params)}`], coercions, budgetDeltas,
+    const scheduleOnly = op.tool === 'x_set_line_item_schedule';
+    return { summary: scheduleOnly ? `Change dates of X line item "${value.name ?? value.id}"` : `${remove ? 'Delete' : 'Update'} X line item ${value.name ?? value.id}`, changes: [...(scheduleOnly ? [] : [`Native ${method} ${path}: ${JSON.stringify(params)}`]), ...dated], coercions, budgetDeltas,
       ...(op.tool === 'x_update_line_item' ? renameOnly(params, { provider: 'x', platform: 'X', label: 'line item', id: String(value.id), before: value.name }) : {}),
       execute: () => this.receipt(method, path, params, value.currency, expected) };
   }

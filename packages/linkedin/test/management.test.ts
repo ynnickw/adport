@@ -219,3 +219,27 @@ describe('LinkedIn names', () => {
     expect(preview.review?.fields).toEqual([{ label: 'Locations', before: ['ID 101282230'], after: ['ID 103883259'] }]);
   });
 });
+
+describe('LinkedIn campaign dates', () => {
+  it('sends milliseconds, keeps the other date and warns that an ended campaign can spend again', async () => {
+    const ended = { ...campaign, status: 'ACTIVE', runSchedule: { start: Date.parse('2026-01-01T00:00:00Z'), end: Date.parse('2026-02-01T00:00:00Z') } }, end = '2099-01-01T01:00:00+01:00';
+    let current: Record<string, unknown> = ended;
+    const { provider, calls } = fixture(call => {
+      if (!call.url.pathname.endsWith(`/adCampaigns/${C}`)) return undefined;
+      if (call.init.method === 'GET') return current;
+      current = { ...current, ...body(call).patch.$set }; return new Response(null, { status: 204 });
+    });
+    const change = op('linkedin_set_campaign_schedule', { campaign_id: C, end_time: end }), preview = await provider.previewWrite(change, guard);
+    expect(preview).toMatchObject({ summary: 'Change dates of LinkedIn campaign "Campaign"', budgetDeltas: [] });
+    expect(preview.changes).toEqual([`~ campaign ${C} end_time 2026-02-01T00:00:00.000Z → 2099-01-01T00:00:00.000Z`, expect.stringMatching(/^! The campaign has ended but is still enabled/)]);
+    expect((await provider.previewWrite(op('linkedin_update_campaign', { campaign_id: C, end_time: Date.parse(end) }), guard)).changes.at(-1)).toMatch(/restart delivery/);
+    expect(writes(calls)).toHaveLength(0);
+    expect(await provider.applyWrite(change, guard)).toMatchObject({ applied: true, resourceIds: [C] });
+    expect(body(writes(calls)[0]!)).toEqual({ patch: { $set: { runSchedule: { start: ended.runSchedule.start, end: Date.parse(end) } } } });
+  });
+  it('refuses to remove the end, empty changes and dates in the wrong order', async () => {
+    const { provider, calls } = fixture();
+    for (const dates of [{ end_time: null }, {}, { end_time: '2020-01-01T00:00:00Z' }]) await expect(provider.previewWrite(op('linkedin_set_campaign_schedule', { campaign_id: C, ...dates }), guard)).rejects.toThrow();
+    expect(writes(calls)).toHaveLength(0);
+  });
+});

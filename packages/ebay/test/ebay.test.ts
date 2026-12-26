@@ -425,7 +425,7 @@ describe('eBay module wiring', () => {
     const module = await createEbayModule(store);
     expect(module?.provider.id).toBe('ebay');
     const names = module!.tools.map(tool => tool.name);
-    expect(names).toEqual(['ebay_advertising_eligibility', 'ebay_list_campaigns', 'ebay_ads', 'ebay_set_campaign_status', 'ebay_set_ad_status', 'ebay_rename_campaign', 'ebay_end_campaign', 'ebay_delete_campaign', 'ebay_set_budget', 'ebay_set_ad_rate']);
+    expect(names).toEqual(['ebay_advertising_eligibility', 'ebay_list_campaigns', 'ebay_ads', 'ebay_set_campaign_status', 'ebay_set_ad_status', 'ebay_rename_campaign', 'ebay_set_campaign_schedule', 'ebay_end_campaign', 'ebay_delete_campaign', 'ebay_set_budget', 'ebay_set_ad_rate']);
     expect(module!.tools.filter(tool => tool.annotations.readOnly).map(tool => tool.name)).toEqual(names.slice(0, 3));
     for (const tool of module!.tools.filter(t => !t.annotations.readOnly)) expect(tool.input.shape.pending_operation_id).toBeDefined();
     expect(names.some(name => /create/.test(name))).toBe(false);
@@ -497,5 +497,40 @@ describe('renaming eBay campaigns', () => {
     expect(await provider.applyWrite(op('New'), guard)).toMatchObject({ applied: true, warnings: [expect.stringContaining('"General rules"')] });
     expect(JSON.parse(String(api('POST')[0]!.init.body))).toEqual({ campaignName: 'New', startDate: '2026-01-01T00:00:00Z' });
     await expect(provider.previewWrite(op('a <b>'), guard)).rejects.toThrow('does not allow < or >');
+  });
+});
+
+// Same call as the rename: errors 35026, 35035, 35055 and 35063 in Sell Marketing v1.23.2 give the rules, read 2026-12-26.
+describe('dates of eBay campaigns', () => {
+  const op = (payload: Record<string, unknown>) => ({ provider: 'ebay', accountId: 'EBAY_US', tool: 'ebay_set_campaign_schedule', kind: 'update' as const, payload: { campaign_id: '10001', ...payload } });
+  const update: Route = { method: 'POST', path: '/sell/marketing/v1/ad_campaign/10001/update_campaign_identification', reply: { status: 204 } };
+  it('sends the name and start again when only the end moves', async () => {
+    const { provider, api } = fixture([campaignRoute(general, { endDate: '2099-01-01T00:00:00Z' }), update]), change = op({ end_time: '2099-01-01T01:00:00+01:00' });
+    expect(await provider.previewWrite(change, guard)).toMatchObject({ summary: 'Change dates of eBay campaign "General rules"', changes: ['~ campaign 10001 end_time no end date → 2099-01-01T00:00:00Z'], budgetDeltas: [] });
+    expect(api('POST')).toHaveLength(0);
+    expect(await provider.applyWrite(change, guard)).toEqual({ applied: true, resourceIds: ['10001'] });
+    expect(JSON.parse(String(api('POST')[0]!.init.body))).toEqual({ campaignName: 'General rules', startDate: '2026-01-01T00:00:00Z', endDate: '2099-01-01T00:00:00Z' });
+  });
+  it('removes the end by leaving it out, and says when eBay still lists the old one', async () => {
+    const { provider, api } = fixture([campaignRoute({ ...general, endDate: '2099-01-01T00:00:00Z' }), update]);
+    expect(await provider.applyWrite(op({ end_time: null }), guard)).toMatchObject({ applied: true, warnings: [expect.stringContaining('2099-01-01')] });
+    expect(JSON.parse(String(api('POST')[0]!.init.body))).toEqual({ campaignName: 'General rules', startDate: '2026-01-01T00:00:00Z' });
+  });
+  it('keeps the end when only the start of a scheduled campaign moves', async () => {
+    const scheduled = { ...general, campaignStatus: 'SCHEDULED', startDate: '2098-01-01T00:00:00Z', endDate: '2099-01-01T00:00:00Z' };
+    const { provider, api } = fixture([campaignRoute(scheduled, { startDate: '2098-02-01T00:00:00Z' }), update]);
+    expect(await provider.applyWrite(op({ start_time: '2098-02-01T00:00:00Z' }), guard)).toEqual({ applied: true, resourceIds: ['10001'] });
+    expect(JSON.parse(String(api('POST')[0]!.init.body))).toMatchObject({ startDate: '2098-02-01T00:00:00Z', endDate: '2099-01-01T00:00:00Z' });
+  });
+  it('refuses what eBay refuses before anything is sent', async () => {
+    const refuse = async (campaign: object, payload: Record<string, unknown>, reason: string) => {
+      const { provider, api } = fixture([campaignRoute({ ...general, ...campaign })]);
+      await expect(provider.previewWrite(op(payload), guard)).rejects.toThrow(reason); expect(api('POST')).toHaveLength(0);
+    };
+    await refuse({}, { start_time: '2098-01-01T00:00:00Z' }, 'only before a campaign has started');
+    await refuse({}, { end_time: '2026-01-02T00:00:00Z' }, 'cannot be in the past');
+    await refuse({ campaignStatus: 'ENDED' }, { end_time: '2099-01-01T00:00:00Z' }, 'no longer changes its dates');
+    await refuse({ campaignStatus: 'ENDING_SOON' }, { end_time: null }, 'no longer changes its dates');
+    await refuse({}, {}, 'Provide start_time or end_time');
   });
 });

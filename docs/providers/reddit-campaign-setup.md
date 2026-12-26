@@ -35,6 +35,7 @@ Each step needs its own approval. With [paused creation](../approving-changes.md
 | `reddit_set_budget` | Changes a campaign's shared budget |
 | `reddit_set_ad_group_budget`, `reddit_set_ad_group_bidding` | Changes the budget or bid of an ad group without a shared budget |
 | `reddit_update_ad_group` | Changes the name, start or end |
+| `reddit_set_ad_group_schedule` | Changes only the start and end of an ad group. `end_time: null` removes the end |
 | `campaign_rename`, `ad_group_rename` | Renames a campaign or an ad group. Set `provider` to `reddit` |
 | `reddit_update_targeting` | Changes the targeting you supply and keeps the rest |
 | `reddit_update_ad` | Changes the name, the destination or the post of one ad |

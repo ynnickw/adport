@@ -53,8 +53,8 @@ Preview raising the ad rate of this General campaign to 6.5%.
 
 | Campaign type | You pay | What you can change |
 | --- | --- | --- |
-| General | A percentage of each sale, the ad rate | Status, name, ad rate, end, delete |
-| Priority | For each click, within a daily budget | Status, name, daily budget, end, delete |
+| General | A percentage of each sale, the ad rate | Status, name, dates, ad rate, end, delete |
+| Priority | For each click, within a daily budget | Status, name, dates, daily budget, end, delete |
 
 | Tool | What it does |
 | --- | --- |
@@ -65,6 +65,7 @@ Preview raising the ad rate of this General campaign to 6.5%.
 | `ad_set_status` | Pauses or activates one ad of a Priority campaign. Needs `campaign_id` |
 | `campaign_set_budget` | Changes the daily budget of a Priority campaign |
 | `campaign_rename` | Renames a campaign and keeps its dates |
+| `ebay_set_campaign_schedule` | Changes when a campaign starts and ends. `end_time: null` removes the end |
 | `ebay_set_ad_rate` | Changes the ad rate of a General campaign |
 | `ebay_end_campaign` | Ends a campaign for good. It cannot run again |
 | `ebay_delete_campaign` | Deletes a campaign that has ended |
@@ -81,6 +82,7 @@ For `ad_set_status` and the three shared `campaign_*` tools, set `provider` to `
 | Status | Pause only from `RUNNING`, resume only from `PAUSED` |
 | End and delete | End only from `RUNNING` or `PAUSED`, delete only from `ENDED` |
 | Name | Up to 80 characters, without `<` or `>`, and different from your other campaigns |
+| Dates | Not in the past. The start can only change before the campaign has started. An ended campaign cannot be extended |
 | Daily budget | `daily_budget` in the marketplace's currency, for example `55.25`. At least 0.50 |
 | Budget changes per day | 15 for each campaign, set by eBay |
 | Ad rate | 2.0% to 100.0% with one decimal, only for rules-based campaigns with a `FIXED` rate |

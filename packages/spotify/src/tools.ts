@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { defineTool, guardedWriteTool, type AnyToolDefinition } from '@adport/core';
-import { createDraftSchema, renameAdSetSchema, renameCampaignSchema, setAdDeliverySchema, setBudgetSchema, setDeliverySchema, setStatusSchema, spotifyId } from './schemas.js';
+import { createDraftSchema, renameAdSetSchema, renameCampaignSchema, setAdDeliverySchema, setAdSetScheduleSchema, setBudgetSchema, setDeliverySchema, setStatusSchema, spotifyId } from './schemas.js';
 import type { SpotifyAdsProvider } from './provider.js';
 import { spotifyCreativeTools } from './creative-tools.js';
 import { spotifyManagementTools } from './management-tools.js';
@@ -27,6 +27,8 @@ export function spotifyTools(provider: SpotifyAdsProvider): AnyToolDefinition[] 
       description: 'Rename a published Spotify ad set. Use spotify_update_draft_ad_set for a draft.', payload: renameAdSetSchema }),
     guardedWriteTool({ name: 'spotify_set_budget', namespace: 'spotify', provider: 'spotify', kind: 'update',
       description: 'Change a Spotify ad-set budget in integer micros, preserving its current DAILY or LIFETIME type.', payload: setBudgetSchema }),
+    guardedWriteTool({ name: 'spotify_set_ad_set_schedule', namespace: 'spotify', provider: 'spotify', kind: 'update',
+      description: 'Change start/end times (ISO 8601 with UTC offset) of a published Spotify ad set without changing its delivery setting. Omitted fields stay unchanged. An end time can be moved but not removed. Use spotify_update_draft_ad_set for a draft.', payload: setAdSetScheduleSchema }),
     guardedWriteTool({ name: 'spotify_set_ad_set_delivery', namespace: 'spotify', provider: 'spotify', kind: 'update',
       description: 'Turn an existing Spotify ad set delivery OFF or ON.', payload: setDeliverySchema }),
     guardedWriteTool({ name: 'spotify_set_ad_delivery', namespace: 'spotify', provider: 'spotify', kind: 'update',
