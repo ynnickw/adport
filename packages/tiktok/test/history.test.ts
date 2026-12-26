@@ -49,6 +49,10 @@ it.each<[string, string, Row]>([
   ['new object', '[{"action": "Create", "name": "Ad group"}]', { change: 'Ad group created' }],
   ['name with umlauts and quotes', String.raw`[{"action": "Change ", "name": "Name", "before_after": [{"before": "b\'Fr\\\\xc3\\\\xbchling\'", "after": "b\\"Kim\'s, neu\\""}]}]`, { change: 'Name changed', before: 'Frühling', after: "Kim's, neu" }],
   ['line with several changes', '[{"action": "Change ", "name": "Age", "before_after": [{"before": "18-24", "after": "18-34"}]}, {"action": "Change ", "name": "Gender", "before_after": [{"before": "", "after": "Female"}]}]', { change: 'Age changed, Gender changed', before: 'Age: 18-24', after: 'Age: 18-34; Gender: Female' }],
+  // The next three were seen live on 2026-12-26. TikTok leaves out the side without a value.
+  ['new object with its status', '[{"action": "Create", "name": "Campaign. Status: Paused"}]', { change: 'Campaign created, status Paused' }],
+  ['value that was added', '[{"action": "Change ", "name": "URL (Ad Level)", "before_after": [{"after": "https://adport.dev"}]}]', { change: 'URL (Ad Level) changed', after: 'https://adport.dev' }],
+  ['text that was replaced', '[{"action": "Change ", "name": "Text", "before_after": [{"after": "New"}]}, {"action": "Change ", "name": "Text", "before_after": [{"before": "Old"}]}, {"action": "Change ", "name": "Video"}]', { change: 'Text changed, Video changed', before: 'Text: Old', after: 'Text: New' }],
   ['details in another form', 'Reviewed', { change: 'Settings: Reviewed' }],
 ])('makes a %s readable', async (_name, details, expected) => {
   const [change] = (await setup(wrapped(line('2026-12-25 15:20', 'Ad group', '30', 'Settings', details))).run()).changes;
