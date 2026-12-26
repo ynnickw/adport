@@ -81,7 +81,7 @@ export function ProjectManager({ projects, accessibleIds = [], currentProjectId,
     {editing ? <Dialog key={editing.id} title={`Settings for ${editing.name}`} onClose={() => setEditingId(null)}><div className="stack">
       {canManage ? <>
         <WorkspaceLogoEditor kind="project" id={editing.id} name={editing.name} logoUrl={workspaceLogoUrl('project', editing.id, editing.logoPath)} />
-        <WorkspaceForm action={updateProjectAction} label="Save name"><input type="hidden" name="projectId" value={editing.id} /><label>Project name<Input data-autofocus name="name" defaultValue={editing.name} required maxLength={120} /></label></WorkspaceForm>
+        <WorkspaceForm action={updateProjectAction} label="Save name"><input type="hidden" name="projectId" value={editing.id} /><label>Project name<Input data-autofocus="fine-pointer" name="name" defaultValue={editing.name} required maxLength={120} /></label></WorkspaceForm>
         {editingDefault ? <DefaultProjectSetting organizationId={defaultProjectOrganizationId}
           currentDefault={editing} candidates={projects.filter(project => project.id !== defaultProjectId && !project.archivedAt)} /> :
           <div className="settings-row project-settings-row">

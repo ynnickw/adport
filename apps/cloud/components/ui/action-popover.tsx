@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useAnchoredLayer } from './anchored-layer';
+import { autofocusTarget } from './autofocus';
 import { Button, Chevron } from './controls';
 
 /** A non-modal action panel. Tab navigates ordinary buttons, links or form controls. */
@@ -38,8 +39,7 @@ export function ActionPopover({ label, triggerLabel, panelLabel = label, childre
 
   useLayoutEffect(() => {
     if (!open || !positioned) return;
-    const target = panel.current?.querySelector<HTMLElement>('[data-autofocus]') ?? panel.current;
-    target?.focus({ preventScroll: true });
+    (autofocusTarget(panel.current) ?? panel.current)?.focus({ preventScroll: true });
   }, [open, positioned]);
 
   useEffect(() => {

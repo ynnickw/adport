@@ -2,11 +2,12 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { signOut } from '@/app/dashboard/actions';
+import { AccountLinks } from '@/components/dashboard/account-links';
 import { Shell } from '@/components/dashboard/shell';
 
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(), usePathname: vi.fn(() => '/dashboard/preferences'), useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/app/dashboard/actions', () => ({ signOut: vi.fn() }));
-vi.mock('@/components/support/support-widget', () => ({ SupportWidget: () => null }));
+vi.mock('@/components/support/support-widget', () => ({ SupportWidget: () => null, SupportLauncher: ({ children }: { children: React.ReactNode }) => <button type="button" aria-label="Get help">{children}</button> }));
 
 beforeEach(() => {
   vi.stubEnv('ADPORT_DEPLOYMENT_MODE', 'hosted');
@@ -36,6 +37,27 @@ it('keeps account settings, the source offer and sign-out accessible in the side
   expect(button.getAttribute('type')).toBe('submit');
   expect(button.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
   fireEvent.submit(button.closest('form')!);
+  await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
+});
+
+it('offers help and the account beside the project on phones', () => {
+  const tenant = { organizationName: 'Adport', userName: 'Adport', avatarUrl: null, role: 'owner', organizationRole: 'owner' };
+  const { container, unmount } = render(<Shell tenant={tenant}><h1>Overview</h1></Shell>);
+  const shortcuts = within(container.querySelector<HTMLElement>('.phone-shortcuts')!);
+  expect(shortcuts.getByRole('button', { name: 'Get help' })).toBeTruthy();
+  expect(shortcuts.getByRole('link', { name: 'Your account' }).getAttribute('href')).toBe('/dashboard/preferences');
+  unmount();
+  vi.stubEnv('ADPORT_DEPLOYMENT_MODE', 'self-managed');
+  vi.stubEnv('ADPORT_SOURCE_URL', 'https://code.example.test/adport');
+  vi.stubEnv('STRIPE_SECRET_KEY', undefined);
+  render(<Shell tenant={tenant}><h1>Overview</h1></Shell>);
+  expect(screen.queryByRole('button', { name: 'Get help' })).toBeNull();
+});
+
+it('repeats the source offer and sign-out for the Account page, because phones have no sidebar', async () => {
+  render(<AccountLinks />);
+  expect(screen.getByRole('link', { name: 'Source code' }).getAttribute('href')).toBe('/source');
+  fireEvent.submit(screen.getByRole('button', { name: 'Sign out' }).closest('form')!);
   await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
 });
 

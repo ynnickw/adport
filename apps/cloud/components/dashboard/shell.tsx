@@ -1,9 +1,8 @@
-import { Button } from '@/components/ui/controls';
-import { PiCode, PiGithubLogo, PiSignOut } from 'react-icons/pi';
 import { DashboardContent, DashboardLink, DashboardNavigation } from '@/components/dashboard/dashboard-navigation';
-import { signOut } from '@/app/dashboard/actions';
+import { AccountLinks } from '@/components/dashboard/account-links';
 import { SidebarFrame } from '@/components/dashboard/nav';
-import { SupportWidget } from '@/components/support/support-widget';
+import { PiQuestion } from 'react-icons/pi';
+import { SupportLauncher, SupportWidget } from '@/components/support/support-widget';
 import { ProfileAvatar } from '@/components/organizations/profile-identity';
 import { resolveDeployment } from '@/lib/deployment';
 
@@ -20,26 +19,18 @@ export interface ShellTenant {
 
 export function Shell({ tenant, pendingApprovals = 0, children }: { tenant: ShellTenant; pendingApprovals?: number; children: React.ReactNode }) {
   const canManageOrganization = ['owner', 'admin'].includes(tenant.organizationRole);
-  const deployment = resolveDeployment();
-  const SourceIcon = new URL(deployment.sourceUrl).hostname === 'github.com' ? PiGithubLogo : PiCode;
+  const support = resolveDeployment().mode !== 'self-managed';
   return (
     <DashboardNavigation><div className="app-shell">
       <a className="skip-link" href="#content">Skip to content</a>
       <SidebarFrame
         workspace={tenant.projectSwitcher ?? tenant.organizationName} usage={tenant.planUsage} budget={tenant.budget}
-        pending={pendingApprovals} canManage={['owner', 'admin'].includes(tenant.role)} admin={canManageOrganization}
-        profile={<DashboardLink className="rail-profile" href="/dashboard/preferences" aria-label="Account settings" title={tenant.userName}>
-          <ProfileAvatar name={tenant.userName} avatarUrl={tenant.avatarUrl} />
-        </DashboardLink>}>
-          <div className="nav sidebar-foot-actions">
-            <a href="/source"><SourceIcon aria-hidden="true" />Source code</a>
-            <form action={signOut}>
-              <Button className="sidebar-sign-out" type="submit"><PiSignOut aria-hidden="true" />Sign out</Button>
-            </form>
-          </div>
+        pending={pendingApprovals} canManage={['owner', 'admin'].includes(tenant.role)} admin={canManageOrganization} support={support ? <SupportLauncher className="icon-button"><PiQuestion aria-hidden="true" /></SupportLauncher> : null}
+        avatar={<ProfileAvatar name={tenant.userName} avatarUrl={tenant.avatarUrl} />} userName={tenant.userName}>
+        <AccountLinks />
       </SidebarFrame>
       <div className="main"><DashboardContent>{children}</DashboardContent></div>
-      {deployment.mode !== 'self-managed' ? <SupportWidget /> : null}
+      {support ? <SupportWidget /> : null}
     </div></DashboardNavigation>
   );
 }

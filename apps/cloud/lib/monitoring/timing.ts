@@ -11,6 +11,13 @@ export function isTimeZone(value: string): boolean {
   try { new Intl.DateTimeFormat('en', { timeZone: value }); return true; } catch { return false; }
 }
 
+/** "26 Dec, 02:46 UTC". Date and time are formatted apart, because Safari joins them with "at" and the server with a comma. */
+export function dateAndTime(value: string, timeZone: string): string {
+  const at = new Date(value);
+  const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone }).format(at);
+  return `${date}, ${new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone, timeZoneName: 'short' }).format(at)}`;
+}
+
 /** The calendar date in a time zone, as UTC midnight milliseconds for date arithmetic. */
 function localDay(now: Date, timeZone: string): number {
   return Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now));

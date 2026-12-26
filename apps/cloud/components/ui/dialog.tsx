@@ -3,6 +3,7 @@
 import { PiX } from 'react-icons/pi';
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
+import { autofocusTarget } from './autofocus';
 import { Button } from './controls';
 import { useToastHost } from './toast';
 
@@ -21,14 +22,11 @@ export function Dialog({ title, headerAction, children, onClose, className = '',
     const dialog = ref.current;
     dialog?.showModal();
     const unregisterToastHost = toastHost.current ? registerToastHost(toastHost.current) : undefined;
-    const target = dialog?.querySelector<HTMLElement>('[data-autofocus]');
-    if (target && (target.dataset.autofocus !== 'fine-pointer' || !window.matchMedia?.('(pointer: coarse)').matches)) {
-      target.focus();
-    }
+    autofocusTarget(dialog)?.focus();
     return () => { unregisterToastHost?.(); dialog?.close(); previous?.focus(); };
   }, [ready, registerToastHost]);
   if (!ready) return null;
-  const content = <dialog ref={ref} className={`app-dialog ${className}`} aria-labelledby={titleId}
+  const content = <dialog ref={ref} className={`app-dialog ${className}`} aria-labelledby={titleId} tabIndex={-1}
     onCancel={event => { event.preventDefault(); onClose(); }}
     onMouseDown={event => {
       if (event.target !== event.currentTarget) return;

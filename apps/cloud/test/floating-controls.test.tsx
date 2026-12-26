@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { ActionPopover } from '@/components/ui/action-popover';
 import { Button, Input } from '@/components/ui/controls';
+import { Dialog } from '@/components/ui/dialog';
+import { FilterButtons } from '@/components/ui/list-controls';
 import { Select } from '@/components/ui/select';
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 it('uses one anchored action panel with initial focus, Escape, and outside dismissal', () => {
   render(<><ActionPopover label="Manage Google Ads" triggerLabel="Manage">
@@ -24,6 +26,41 @@ it('uses one anchored action panel with initial focus, Escape, and outside dismi
   fireEvent.click(trigger);
   fireEvent.pointerDown(screen.getByRole('button', { name: 'Outside' }));
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('does not open the keyboard of a touch screen together with a panel', () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }));
+  render(<ActionPopover label="Rename" triggerLabel="Rename">{() => <Input data-autofocus="fine-pointer" aria-label="File name" />}</ActionPopover>);
+  fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+  expect(document.activeElement).toBe(screen.getByRole('dialog', { name: 'Rename' }));
+});
+
+it('focuses a dialog on touch screens instead of its first button, and a control that asks for the focus', () => {
+  const close = HTMLDialogElement.prototype.close, showModal = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; };
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }));
+  try {
+    const { rerender } = render(<Dialog key="plain" title="Invite" onClose={() => {}}><Input aria-label="Email" /></Dialog>);
+    expect(document.activeElement).toBe(screen.getByRole('dialog', { name: 'Invite' }));
+    rerender(<Dialog key="marked" title="Remove" onClose={() => {}}><Button type="button" data-autofocus>Cancel</Button></Dialog>);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
+  } finally { cleanup(); Object.assign(HTMLDialogElement.prototype, { close, showModal }); }
+});
+
+it('keeps the open filter in view when the row is wider than the screen', () => {
+  const scrollTo = vi.fn();
+  vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(600);
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300);
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    return this.getAttribute('aria-pressed') === 'true' ? new DOMRect(400, 0, 100, 40) : new DOMRect(0, 0, 300, 40);
+  });
+  HTMLElement.prototype.scrollTo = scrollTo;
+  try {
+    render(<FilterButtons label="Status" value="rejected" onChange={() => {}} options={[{ value: 'all', label: 'All' }, { value: 'rejected', label: 'Rejected' }]} />);
+    expect(screen.getByRole('group', { name: 'Status' })).toBeTruthy();
+    expect(scrollTo).toHaveBeenCalledWith({ left: 300, behavior: 'instant' });
+  } finally { Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo'); }
 });
 
 it('uses listbox keyboard movement without submitting the form or choosing disabled options', () => {

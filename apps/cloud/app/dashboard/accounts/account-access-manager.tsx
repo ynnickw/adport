@@ -112,7 +112,7 @@ export function AccountAccessManager({ organizationId, accounts, canManage, maxA
     {atLimit && canManage ? <div className="account-limit-note"><span>{organizationCount} of {maxActiveAccounts} account slots in use across this organization. Disable an account to free a slot.</span> <UpgradeButton kind="active_accounts" required={(organizationCount ?? 0) + 1} message={`Your organization uses ${organizationCount} account slots. Its plan includes ${maxActiveAccounts}.`} /></div> : null}
     {!canManage ? <p className="account-limit-note">An owner or admin can change account access.</p> : null}
     {error ? <Notice tone="error">{error}</Notice> : null}
-    {visible.length ? <DataTable responsive className="account-access-table" columns={[category === 'analytics' ? 'Source' : 'Account', 'Platform', 'Adport access']}>
+    {visible.length ? <DataTable responsive className="compact-rows account-access-table" columns={[category === 'analytics' ? 'Source' : 'Account', 'Platform', 'Adport access']}>
       {visible.map(account => {
         const key = account.provider + ':' + account.accountId;
         const needsSelection = Boolean(account.accountSelectionId);
@@ -121,10 +121,10 @@ export function AccountAccessManager({ organizationId, accounts, canManage, maxA
         const recovery = needsReconnect ? 'Reconnect platform' : needsRestart ? 'Restart selection' : needsSelection ? `Choose ${noun}` : '';
         return <tr key={key} data-enabled={account.enabled} data-access-state={accessState(account)}>
           <DataCell label={category === 'analytics' ? 'Source' : 'Account'}><strong>{account.name}</strong><div className="cell-sub">{account.accountId}{account.currency ? ' · ' + account.currency : ''}</div></DataCell>
-          <DataCell label="Platform"><Provider name={account.provider} /></DataCell>
+          <DataCell label="Platform" className="row-logo"><Provider name={account.provider} /></DataCell>
           <DataCell label="Adport access"><div className="account-access-state">
             {canManage ? <Switch checked={account.enabled} aria-label={'Adport access for ' + account.name} disabled={Boolean(busy) || refreshing || (!account.enabled && (needsSelection || needsReconnect))} onClick={() => void setEnabled(account, !account.enabled)} /> : <span className={'access-dot' + (account.enabled ? ' enabled' : '')} aria-hidden="true" />}
-            <span>{busy === key ? 'Updating…' : { enabled: account.reportingOnly ? 'Reporting only' : 'Enabled', disabled: 'Disabled', unavailable: 'Unavailable' }[accessState(account)]}</span>
+            <span className={canManage && accessState(account) !== 'unavailable' && !account.reportingOnly ? 'switch-label' : undefined}>{busy === key ? 'Updating…' : { enabled: account.reportingOnly ? 'Reporting only' : 'Enabled', disabled: 'Disabled', unavailable: 'Unavailable' }[accessState(account)]}</span>
             <InfoTooltip label={'Platform status for ' + account.name}>Status at {providerLabel(account.provider)}: {account.status ? sentenceCase(account.status) : 'available'}. Adport access is managed separately.</InfoTooltip>
           </div>
           {recovery ? canManage ? <Link className="account-access-fix" href={needsReconnect || needsRestart ? providerConnectionsPath(account.provider) : pendingSelectionPath(account.accountSelectionId!, account.provider, setupReturnTo)}>{recovery}</Link> : <span className="cell-sub">{needsReconnect ? 'Connection needs attention' : 'Selection incomplete'}</span> : null}</DataCell>

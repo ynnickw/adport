@@ -1,0 +1,294 @@
+/* ── Phones and small tablets ───────────────────────────────────────────
+   Below 881 px the sidebar becomes a frame around the page: the project and its shortcuts at the top, the pages of the
+   area as tabs, and the areas as a bar at the bottom. The document itself scrolls, so the browser can hide its own bars
+   and tapping the status bar returns to the top. The project row scrolls away. The tabs and the bottom bar stay. */
+.phone-only, .phone-shortcuts { display: none; }
+
+@media (max-width: 880px) {
+  :root { --project-row: 3.25rem; --tab-row: 2.75rem; --bottom-bar: calc(3.625rem + env(safe-area-inset-bottom)); }
+  html:has(.app-shell) { background: var(--dashboard-canvas); scroll-padding: calc(var(--tab-row) + .75rem) 0 calc(var(--bottom-bar) + 1rem); }
+  body:has(.app-shell) { background: var(--dashboard-canvas); }
+  /* Safari continues this color behind its own bars. */
+  html:has(.auth-page, .onboarding-page), body:has(.auth-page, .onboarding-page) { background: var(--dashboard-canvas); }
+  /* The page behind an open dialog stays where it is. */
+  html:has(.app-dialog[open]) { overflow: hidden; }
+  .phone-only { display: block; }
+
+  .app-shell { display: block; height: auto; min-height: 100dvh; padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
+  .main { display: block; padding-bottom: var(--bottom-bar); }
+  .dashboard-scroll { overflow: visible; scroll-padding-top: 0; --page-gutter: 1.25rem; }
+  .dashboard-scroll .page { padding-inline: var(--page-gutter); }
+  .dashboard-scroll .page > .page-head { position: static; }
+
+  .area-panel { position: sticky; top: calc(var(--project-row) * -1); z-index: 25; overflow: visible; border: 0; }
+  .area-panel > .workspace { flex-direction: row; align-items: center; gap: .25rem; box-sizing: border-box; height: var(--project-row); padding: 0 .625rem; border: 0; }
+  .area-panel .project-switcher { flex: 1; }
+  .area-panel .workspace-trigger { min-height: 2.75rem; padding-block: .2rem; }
+  .area-panel .workspace-trigger-logos .project-monogram { width: 2.125rem; height: 2.125rem; }
+  .area-panel .workspace-trigger-copy { flex: 0 1 auto; }
+  .area-panel .workspace-trigger > svg { margin-left: -.25rem; }
+  .phone-shortcuts { display: flex; flex: none; align-items: center; }
+  .phone-shortcuts > :is(a, button) { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 50%; color: var(--muted); }
+  .phone-shortcuts .icon-button svg { width: 1.5rem; height: 1.5rem; }
+
+  .nav.area-pages {
+    display: flex; gap: 0; height: var(--tab-row); overflow: auto hidden; scrollbar-width: none; overscroll-behavior-x: contain;
+    padding: 0 calc(var(--page-gutter, 1.25rem) - .7rem); border-bottom: 1px solid var(--line-soft);
+  }
+  .area-pages a { flex: none; min-height: 0; padding: .15rem .7rem 0; border-radius: 0; color: var(--muted); white-space: nowrap; }
+  .area-pages a:hover { background: transparent; }
+  .area-pages a[aria-current="page"] { background: transparent; color: var(--ink); }
+  .area-pages a[aria-current="page"]::before { display: block; inset: auto .7rem 0; width: auto; height: 2px; border-radius: 2px 2px 0 0; background: var(--ink); transform: none; }
+  .area-pages a svg, #review-dock, .area-budget, .area-tools { display: none; }
+
+  .area-rail {
+    position: fixed; inset: auto 0 0; z-index: 30; flex-direction: row; gap: .125rem; overflow: visible;
+    padding: .25rem max(.25rem, env(safe-area-inset-right)) calc(.25rem + env(safe-area-inset-bottom)) max(.25rem, env(safe-area-inset-left));
+  }
+  .rail-item { flex: 1; min-width: 0; }
+  .rail-link { height: 3.125rem; gap: .2rem; font-size: clamp(.625rem, 2.8vw, .75rem); }
+  .rail-link[aria-current]::before { display: none; }
+  .rail-link .nav-badge { right: calc(50% - 1.35rem); }
+  .rail-brand, .rail-profile, .rail-toggle, .rail-pages { display: none; }
+
+  /* Help has its place in the project row, so nothing floats above the page. */
+  .app-shell .support-fab { display: none; }
+  .app-shell .save-bar { bottom: var(--bottom-bar); }
+  body:has(.app-shell) .toast-stack { bottom: calc(var(--bottom-bar) + .75rem); }
+}
+@media (max-width: 600px) {
+  .dashboard-scroll { --page-gutter: 1rem; }
+  .nav.area-pages { padding-inline: .3rem; }
+  .area-panel > .workspace { padding-inline: .4rem; }
+}
+
+/* ── Lists with little room ─────────────────────────────────────────────
+   A table that does not fit becomes one short row per entry: the platform's logo, what the entry is about, and its state
+   and time at the edges. The column names would only repeat what the row shows. */
+.row-account { display: none; }
+@container data-table (max-width: 860px) {
+  table.compact-rows.stack-on-mobile thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  table.compact-rows.stack-on-mobile, table.compact-rows.stack-on-mobile tbody { display: block; }
+  table.compact-rows.stack-on-mobile tr { border-top: 1px solid var(--line-soft); }
+  table.compact-rows.stack-on-mobile tbody tr:first-child { border-top: 0; }
+  table.compact-rows.stack-on-mobile tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: .15rem .75rem; padding: .875rem 1rem; }
+  table.compact-rows.stack-on-mobile td { display: block; width: auto; min-width: 0; padding: 0; border: 0; }
+  table.compact-rows.stack-on-mobile td::before { content: none; }
+  table.compact-rows .row-logo { grid-area: 1 / 1 / span 2; align-self: start; }
+  table.compact-rows .row-logo > .cell-sub { display: none; }
+  table.compact-rows .provider-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  table.compact-rows .row-time { grid-column: 4; color: var(--muted); font-size: .8125rem; }
+  table.compact-rows .status { font-size: .8125rem; }
+  table.compact-rows .row-body { grid-area: 2 / 2 / auto / -1; }
+  table.compact-rows.stack-on-mobile .row-body { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1rem; }
+  table.compact-rows .row-body > :is(.row-text, .cell-sub, .history-details[open], .finding-actions:has(.review-preview)) { flex: 0 0 100%; }
+  table.compact-rows .row-text { font-size: .9375rem; line-height: 1.4; }
+  table.compact-rows .history-details { margin: 0; }
+  table.compact-rows .history-details > summary, table.compact-rows .review-link { display: inline-flex; align-items: center; min-height: 2.5rem; padding: 0; font-size: .8125rem; }
+
+  .history-table td:nth-child(2) { grid-area: 1 / 2; }
+  table.history-table.stack-on-mobile tr { position: relative; padding-bottom: .375rem; }
+  /* Who did it stands at the end of the last line, or below the details once they are open. */
+  .history-table .row-actor { position: absolute; right: 1rem; bottom: .375rem; font-size: .8125rem; line-height: 2.5rem; }
+  .history-table .history-actor { display: block; overflow: hidden; max-width: 9rem; color: var(--muted); text-overflow: ellipsis; }
+  .history-table tr:has(.review-link) .history-actor { max-width: 5rem; }
+  .history-table tr:has(.history-details[open]) .row-actor { position: static; grid-area: 3 / 2 / auto / -1; }
+  .history-table tr:has(.history-details[open]) .history-actor { max-width: none; }
+  .history-table tr:has(.history-details[open]) .history-actor::before { display: inline-block; width: 5rem; color: var(--faint); content: "By"; }
+
+  .findings-table td:first-child { grid-area: 1 / 2; }
+  .findings-table td:nth-child(4) { grid-area: 1 / 3; }
+  table.findings-table.stack-on-mobile .row-open { display: none; }
+  .findings-table .row-account { display: inline; }
+  .findings-table .finding-actions { margin: .25rem 0 0; }
+  .findings-table .finding-actions:empty { display: none; }
+  .findings-table .finding-actions > .link-button { min-height: 2.5rem; }
+  table.findings-table .finding-details { order: 1; margin-top: .25rem; }
+  table.findings-table.stack-on-mobile tr { padding-bottom: .5rem; }
+
+  table.account-access-table.stack-on-mobile tr { row-gap: 0; padding-block: .625rem; }
+  .account-access-table td:first-child { grid-area: 1 / 2; }
+  table.compact-rows.account-access-table .row-logo { grid-row: 1; align-self: center; }
+  table.account-access-table.stack-on-mobile td:last-child, .account-access-table .account-access-state { display: contents; }
+  .account-access-state > .control-switch, .account-access-state > .access-dot { grid-area: 1 / 3; }
+  .account-access-table .info-trigger { grid-area: 1 / 4; margin-inline: -.5rem; }
+  .account-access-table .access-dot + span { grid-area: 1 / 4; }
+  .account-access-table .access-dot ~ .info-trigger { display: none; }
+  .account-access-table .control-switch ~ span:not(.switch-label) { grid-area: 2 / 2; color: var(--muted); font-size: .8125rem; font-weight: 600; }
+  .account-access-table .switch-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .account-access-table td:last-child > :is(.account-access-fix, .cell-sub) { grid-area: 2 / 2 / auto / -1; justify-self: end; margin: 0; }
+}
+@container data-table (max-width: 700px) {
+  table.people-table.stack-on-mobile tr { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem .75rem; padding: .875rem 0; }
+  table.people-table.stack-on-mobile td { display: block; padding: 0; }
+  table.people-table.stack-on-mobile td::before { content: none; }
+  /* The person and the button fill the first line at every width, so role and projects start the second. */
+  .people-table td:first-child { flex: 1 1 calc(100% - 10rem); min-width: 0; }
+  .people-table tr:has(td:last-child:empty) td:first-child { flex-basis: 100%; }
+  .people-table td:nth-child(n+2) { order: 2; flex: none; }
+  .people-table td:last-child { order: 1; }
+  .people-table td:nth-child(2) { margin-left: 2.65rem; }
+  .people-table td:nth-child(3) { flex: 1; color: var(--muted); font-size: .8125rem; }
+  .people-table .status { font-size: .8125rem; }
+  table.people-table td .select-control { width: 8rem; }
+
+  table.project-comparison.stack-on-mobile tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem 1rem; padding: 1rem; }
+  table.project-comparison.stack-on-mobile td { display: block; padding: 0; text-align: left; }
+  table.project-comparison.stack-on-mobile td:is(:first-child, [colspan]) { grid-column: 1 / -1; }
+  table.project-comparison.stack-on-mobile td:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .5rem; }
+  table.project-comparison.stack-on-mobile td::before { display: block; margin-bottom: .1rem; font-size: .75rem; font-weight: 600; }
+  table.project-comparison.stack-on-mobile td:is(:first-child, [colspan])::before { content: none; }
+  .project-comparison .numeric > .cell-sub { display: inline-block; margin-left: .4rem; white-space: nowrap; }
+}
+/* Campaigns keep their figures: the name with its platform and state on top, the figures in columns below. */
+@container data-table (max-width: 600px) {
+  table.campaign-report-table.stack-on-mobile tbody tr, table.campaign-report-table.stack-on-mobile tbody tr:has(td:nth-child(8)) { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .625rem .75rem; padding: .875rem 1rem; }
+  table.campaign-report-table.stack-on-mobile .campaign-platform { flex: none; order: -1; }
+  .campaign-report-table .provider-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  table.campaign-report-table.stack-on-mobile .campaign-name { flex: 1 1 0; min-width: 55%; }
+  .campaign-report-table .campaign-name > :is(strong, .campaign-name-details) { line-height: 1.35; }
+  table.campaign-report-table.stack-on-mobile .campaign-name > .cell-sub { margin-top: .1rem; }
+  table.campaign-report-table.stack-on-mobile .campaign-status { flex: none; }
+  .campaign-report-table .campaign-status .status { font-size: .8125rem; line-height: 1.6; }
+  table.campaign-report-table.stack-on-mobile td.numeric { flex: 0 0 calc((100% - 2.25rem) * .19); font-size: .875rem; }
+  table.campaign-report-table.stack-on-mobile td.numeric:nth-child(4) { flex-basis: calc((100% - 2.25rem) * .34); }
+  table.campaign-report-table.stack-on-mobile td.numeric:nth-child(6) { flex-basis: calc((100% - 2.25rem) * .28); }
+  table.campaign-report-table.stack-on-mobile tr:has(td:nth-child(8)) td.numeric { flex-basis: calc((100% - 1.5rem) / 3); }
+}
+
+/* ── Filters and toolbars ───────────────────────────────────────────── */
+@media (max-width: 880px) {
+  /* Filters stay in one row that scrolls sideways. Each keeps its slim look and reaches the size of a fingertip. */
+  .app-shell .filter-tabs { position: relative; flex-wrap: nowrap; min-width: 0; max-width: 100%; padding-block: .25rem; overflow: auto hidden; scrollbar-width: none; overscroll-behavior-x: contain; }
+  .app-shell .filter-tabs :is(button, a) { position: relative; flex: none; white-space: nowrap; }
+  .app-shell .filter-tabs :is(button, a)::after { position: absolute; inset: -.25rem 0; content: ""; }
+  .app-shell .filter-tabs :is(button, a):focus-visible { outline-offset: -2px; }
+  .dashboard-scroll .page > .filter-tabs { max-width: none; margin-inline: calc(var(--page-gutter) * -1); padding-inline: var(--page-gutter); }
+  .ask-assistant-questions { margin-inline: calc(var(--page-gutter) * -1); padding-inline: var(--page-gutter); }
+}
+@media (max-width: 600px) {
+  .list-toolbar-divided { padding: .75rem 1rem; }
+  .connection-filters { padding: .125rem 1rem; }
+  .table-footnote { padding-inline: 1rem; }
+  .dashboard-scroll .list-toolbar-fields > .search-field { flex: 1 1 9rem; width: auto; }
+  .dashboard-scroll .list-toolbar-fields > .select-control { flex: 0 1 auto; min-width: 0; max-width: 9.25rem; }
+  .dashboard-scroll :is(.list-toolbar-fields, .performance-toolbar) .select-trigger { min-width: 0; }
+  .search-field .control-input { text-overflow: ellipsis; }
+}
+
+/* ── Pages on phones ────────────────────────────────────────────────── */
+.row-link > a > svg { display: none; }
+@media (max-width: 600px) {
+  /* A notice is one tap target, with an arrow in place of its button. */
+  .row-link { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .75rem; padding: .75rem .625rem .75rem 1rem; }
+  .row-link.setup-next-step { grid-template-columns: minmax(0, 1fr) auto; background: var(--paper); }
+  .row-link > a.button { position: static; min-height: 0; padding: .25rem; border: 0; background: none; box-shadow: none; color: var(--muted); transform: none; }
+  .row-link > a.button > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .row-link > a.button > svg { display: block; width: 1.125rem; height: 1.125rem; }
+  .row-link > a.button::after { position: absolute; inset: 0; border-radius: var(--radius); content: ""; }
+  .row-link > a.button:focus-visible { outline: none; }
+  .row-link > a.button:focus-visible::after { outline: 2px solid var(--signal-ink); outline-offset: 2px; }
+  .row-link:active { background: #f3f3ef; }
+  .attention-item.row-link p { font-size: .875rem; line-height: 1.45; }
+  .row-link .provider { font-size: inherit; white-space: normal; }
+  .attention-item .provider-logo { display: none; }
+  .setup-next-step .provider-logo { width: 1.125rem; height: 1.125rem; border: 0; background: none; vertical-align: -.2rem; }
+  .setup-next-step.row-link p { margin-top: .15rem; }
+
+  /* The period and currency lead the Overview. What they compare with stands beside them. */
+  .overview-page > .page-head h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .overview-page > .page-head .page-title { order: 1; flex: 1 1 3.75rem; min-width: 0; line-height: 1.3; text-align: end; text-wrap: balance; }
+  .overview-metrics .metric { display: grid; grid-template: 1.25rem 2rem / minmax(0, 1fr) auto; align-items: center; }
+  .overview-metrics .metric-top { display: contents; }
+  .overview-metrics :is(.metric-icon, .overview-icon-skeleton) { display: none; }
+  .overview-metrics .metric-label { grid-area: 1 / 1 / auto / -1; font-size: .8125rem; }
+  .overview-metrics .metric-change { grid-area: 1 / 1 / auto / -1; justify-self: end; }
+  .overview-metrics .metric-value { grid-area: 2 / 1; min-height: 0; margin: 0; font-size: clamp(.875rem, calc((100cqi - 1.75rem) / (var(--metric-value-length, 1) * .61)), var(--metric-value-max-size)); }
+  .overview-metrics .metric-top .info-trigger { grid-area: 2 / 2; justify-self: end; margin-right: -.3rem; }
+  .overview-metrics .metric-foot { grid-area: 3 / 1 / auto / -1; margin-top: .15rem; }
+  .overview-metrics .metric > .skeleton-line { grid-column: 1 / -1; margin-top: 0; }
+  .overview-metrics .overview-caption-skeleton { margin-top: .15rem; }
+  .overview-report-links > a:not(.button) { display: none; }
+}
+@media (max-width: 880px) {
+  /* The decision stays in reach while the change scrolls behind it. */
+  .ticket .ticket-stub { position: sticky; bottom: var(--bottom-bar); z-index: 2; padding: .75rem 1.25rem .875rem; border-radius: 0 0 var(--panel-radius) var(--panel-radius); background: var(--paper); }
+  .ticket-stub > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 .75rem; }
+  .ticket-stub .ticket-author { margin: 0; }
+  .ticket-stub :is(.ticket-actions, .ticket-note) { flex: 1 0 100%; margin-top: .625rem; }
+  .ticket-stub .ticket-actions > .button { min-width: 0; max-width: none; }
+  body:not(:has(.app-shell)) .ticket-stub { bottom: 0; padding-bottom: calc(.875rem + env(safe-area-inset-bottom)); }
+}
+@container (max-width: 780px) {
+  /* A platform that is not connected needs one line: its name and the way to connect it. */
+  .provider-settings .connection-row { display: flex; flex-wrap: wrap; gap: .375rem .75rem; padding: .75rem 1rem; }
+  .provider-settings .connection-row > .provider { flex: 1 1 40%; }
+  .provider-settings .connection-row > .connection-accounts { flex: 1 1 5rem; }
+  .provider-settings .connection-row > .connection-actions { flex: none; flex-wrap: nowrap; margin-left: auto; }
+  .provider-settings .connection-row > .connection-feedback { flex: 0 0 100%; }
+  .provider-settings .connection-row[data-connected="false"]:has(> .connection-actions > *) > .connection-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@media (max-width: 600px) {
+  /* Two buttons take the row. The open tab names the page. */
+  .dashboard-scroll .page-head[data-named]:has(.page-head-actions > .button ~ .button) .page-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .page-head-actions:has(> .button ~ .button) { flex: 1; }
+  .page-head-actions:has(> .button ~ .button) > .button { flex: 1 1 auto; }
+  .page-head:has(.page-note) .page-title { min-width: 0; }
+  .dashboard-scroll .page-title:has(> h1 + .page-note) { display: grid; gap: .1rem; }
+
+  /* Unsaved changes: what happened, then the two answers side by side. */
+  .dashboard-scroll .save-bar { gap: .5rem; padding-block: .625rem .75rem; }
+  .dashboard-scroll .save-bar > .save-feedback { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: baseline; gap: 0 .5rem; }
+  .dashboard-scroll .save-bar .save-state { margin: 0; font-size: .875rem; }
+  .dashboard-scroll .save-bar > .button { flex: 1 1 8rem; }
+
+  .usage-row { row-gap: .1rem; padding-block: .625rem; }
+  .usage-row-value { grid-area: 1 / 2 / span 2; align-self: center; }
+  .usage-row > .settings-link { position: relative; min-height: 1.5rem; color: var(--muted); font-size: .8125rem; }
+  .usage-row > .settings-link::after { position: absolute; inset: -.6rem -.5rem; content: ""; }
+  .project-usage-breakdown .settings-row { flex-wrap: nowrap; padding-block: .375rem; }
+  .project-usage-breakdown .settings-row-copy { flex-basis: 0; }
+  .project-usage-breakdown .settings-row-actions { flex: none; }
+
+  .project-directory { padding-top: .25rem; }
+  .project-row { padding-block: .875rem; }
+
+  .people-settings .people-card-actions .card-note:has(+ .button) { display: none; }
+}
+
+/* The narrowest phones */
+@container (max-width: 7.75rem) {
+  .overview-metrics .metric-change { grid-area: 3 / 1 / auto / -1; justify-self: start; margin: .15rem 0 0; }
+  .metric:has(.metric-change) > .metric-foot { display: none; }
+}
+@container dashboard-page (max-width: 335px) {
+  .assistant-list-row { grid-template-columns: minmax(0, 1fr); }
+  .assistant-list-status { text-align: left; }
+}
+
+/* ── Dialogs as sheets ──────────────────────────────────────────────────
+   On phones a dialog rises from the bottom edge, where the thumb is, and takes the full width. */
+@keyframes sheet-in { from { translate: 0 100%; } }
+@media (max-width: 600px) {
+  dialog.app-dialog, dialog.app-dialog.app-dialog[open] {
+    width: 100%; max-width: none; max-height: calc(100dvh - 2.5rem - env(safe-area-inset-top)); margin: auto 0 0;
+    border: 0; border-radius: 1rem 1rem 0 0;
+  }
+  .app-dialog { padding-bottom: calc(1.2rem + env(safe-area-inset-bottom)); }
+  .app-dialog[open] { animation: sheet-in 320ms var(--ease-out); }
+  .app-dialog:not(.monitoring-dialog, .pricing-paywall, [class*="wide"]) > .dialog-heading { margin-bottom: .75rem; }
+  .app-dialog .modal-actions { display: flex; }
+  .app-dialog .modal-actions > .button { flex: 1 1 8rem; }
+}
+@media (max-width: 600px) and (prefers-reduced-motion: reduce) { .app-dialog[open] { animation: none; } }
+
+/* ── Fingertips ─────────────────────────────────────────────────────────
+   Small controls keep their look. The area that reacts to a tap is larger. */
+@media (pointer: coarse) {
+  .app-shell :is(.info-trigger, a.card-note, .monitoring-name, .account-access-fix, .account-access-counts > a), .app-dialog .info-trigger { position: relative; }
+  :is(.app-shell, .app-dialog) :is(.info-trigger, a.card-note, .monitoring-name, .account-access-fix, .account-access-counts > a)::after { position: absolute; inset: -.75rem -.5rem; content: ""; }
+  .app-shell .assistant-profile-option > .info-trigger { position: absolute; }
+  .ask-assistant-name { min-height: 2.75rem; }
+  .ticket .ticket-details > summary, .select-options [role="option"], .row-action-panel .button, .workspace-menu-action { min-height: 2.75rem; }
+}
+@media (hover: none) { time[title] { text-decoration: none; } }
