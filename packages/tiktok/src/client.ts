@@ -106,7 +106,8 @@ export class TikTokClient {
     // Trailing slash is mandatory before the query string.
     const [path, query] = pathWithQuery.split('?');
     const url = `${this.baseUrl}/${path!.replace(/^\/|\/$/g, '')}/${query ? `?${query}` : ''}`;
-    const refuse = init.method === 'GET' ? undefined : trackWriteRequest();
+    // The change log is ordered with POST, and changes nothing.
+    const refuse = init.method === 'GET' || path === 'changelog/task/create' ? undefined : trackWriteRequest();
     const response = await this.fetchImpl(url, {
       method: init.method,
       headers: {

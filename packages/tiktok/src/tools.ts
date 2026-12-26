@@ -7,6 +7,7 @@ import { tiktokCustomAudienceTools } from './custom-audience-tools.js';
 import { tiktokAudienceAuthoringTools } from './audience-authoring-tools.js';
 import { tiktokAudienceSharingTools } from './audience-sharing-tools.js';
 import { tiktokEventTools } from './events.js';
+import { tiktokHistoryTools } from './history.js';
 import { tiktokMeasurementTools } from './measurement.js';
 import { tiktokAutomatedRuleTools } from './automated-rules.js';
 import { tiktokCatalogTools } from './catalog-tools.js';
@@ -33,6 +34,7 @@ export function tiktokTools(provider: TikTokAdsProvider, options: { catalogAcces
     ...tiktokAudienceSharingTools(provider),
     ...tiktokMeasurementTools(provider),
     ...tiktokEventTools(provider),
+    ...tiktokHistoryTools(provider),
     ...tiktokAutomatedRuleTools(provider),
     ...tiktokCatalogTools(provider, options.catalogAccessManagement),
     defineTool({

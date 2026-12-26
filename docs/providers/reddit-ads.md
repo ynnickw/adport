@@ -62,6 +62,7 @@ Preview changing the shared budget of the Reddit campaign I name. Explain the cu
 | [Audiences](reddit-audiences.md) | Custom and saved audiences | Customer lists, retargeting, saved audiences |
 | [Conversions](reddit-audiences.md#send-conversion-events) | Pixels and their last activity | Conversion events, with an extra permission |
 | [Catalogs](reddit-catalogs.md) | Settings, [products and sets](reddit-catalog-content.md), [feeds](reddit-catalog-feeds.md) | The same |
+| [Change history](reddit-change-history.md) | Who changed what and when, also outside Adport | |
 
 This connection is for advertising. It does not post comments, read communities or manage an organic Reddit account.
 

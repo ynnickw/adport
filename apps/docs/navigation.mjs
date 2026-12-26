@@ -49,6 +49,7 @@ const adPlatforms = [
     provider('tiktok-json-products', 'Catalog products', 'Add, update and delete TikTok catalog products with JSON.'),
     provider('tiktok-catalog-videos', 'Catalog videos', 'Manage the videos in a TikTok catalog for Video Shopping Ads.'),
     provider('tiktok-catalog-event-sources', 'Catalog event sources', 'Link app events and web Pixels to a TikTok catalog.'),
+    provider('tiktok-change-history', 'Change history', 'See who changed what in a TikTok ad account and when, including changes made outside Adport.'),
   ] },
   { title: 'LinkedIn Ads', logo: 'linkedin', pages: [
     provider('linkedin', 'Overview', 'Connect LinkedIn Ads and see what an assistant can read and change.'),
@@ -77,6 +78,7 @@ const adPlatforms = [
     provider('reddit-catalogs', 'Catalogs', 'Create and configure Reddit Business catalogs.'),
     provider('reddit-catalog-content', 'Products and sets', 'Manage products and product sets in a Reddit catalog and diagnose imports.'),
     provider('reddit-catalog-feeds', 'Feeds', 'Set up and maintain product feeds for a Reddit catalog.'),
+    provider('reddit-change-history', 'Change history', 'See who changed what in a Reddit ad account and when, including changes made outside Adport.'),
   ] },
   { title: 'X Ads', logo: 'x', pages: [
     provider('x', 'Overview', 'Connect X Ads with an approved app and read its reports correctly.'),
@@ -95,6 +97,7 @@ const adPlatforms = [
   { title: 'Snapchat Ads', logo: 'snapchat', pages: [
     provider('snapchat', 'Overview', 'Connect Snapchat Ads and see how Adport reads its reports.'),
     provider('snapchat-campaign-setup', 'Campaigns and creative', 'Create Snapchat campaigns, ad squads, creatives and audiences.'),
+    provider('snapchat-change-history', 'Change history', 'See who changed what in a Snapchat ad account and when, including changes made outside Adport.'),
   ] },
   { title: 'Apple Ads', logo: 'apple', pages: [
     provider('apple-ads', 'Overview', 'Connect Apple Ads through Adport Cloud, or with an API user and your own key pair.'),
@@ -106,6 +109,7 @@ const adPlatforms = [
   ] },
   { title: 'OpenAI Ads', logo: 'openai', pages: [
     provider('openai', 'Overview', 'Connect OpenAI Ads and manage ads that appear in ChatGPT.'),
+    provider('openai-change-history', 'Change history', 'See what changed in an OpenAI Ads account and when, including changes made outside Adport.'),
   ] },
   { title: 'Gravity', logo: 'gravity', pages: [
     provider('gravity', 'Overview', 'Connect Gravity and manage ads inside AI assistants and chat apps.'),

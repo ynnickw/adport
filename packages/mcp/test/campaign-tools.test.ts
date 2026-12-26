@@ -611,6 +611,13 @@ it('changes dates on every ad platform, at the level where the platform keeps th
   });
 });
 
+it('shows who changed what on every ad platform that lets Adport read it', async () => {
+  const names = new Set((await runtime()).registry.list().map(tool => tool.name));
+  const missing = campaignCases.map(([provider]) => provider).filter(provider => !names.has(`${provider}_change_history`));
+  // eBay, Gravity and LinkedIn have no such API. Pinterest and X keep theirs in a closed beta.
+  expect(missing.sort()).toEqual(['ebay', 'gravity', 'linkedin', 'pinterest', 'x']);
+});
+
 it('sends conversions to every ad platform that takes them', async () => {
   const names = new Set((await runtime()).registry.list().map(tool => tool.name));
   const own: Record<string, string> = { google: 'google_ingest_conversion_events', microsoft: 'microsoft_upload_offline_conversions' };

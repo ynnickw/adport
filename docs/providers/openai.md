@@ -57,6 +57,7 @@ Preview an ad group and one ad for the campaign I name. Use the image I attach a
 | Ad groups | Status, bidding, results | Create paused, pause, activate, rename, archive |
 | Ads | Review status, results | Upload an image, create paused, pause, activate, archive |
 | [Conversion tracking](#send-conversions) | Sources, goals, recent events, attributed sales | Send website, store and phone sales or leads |
+| [Change history](openai-change-history.md) | What changed and when, also outside Adport | |
 
 You cannot yet edit the bid or context hints of an ad group, edit an ad, manage custom audiences or product feeds, change pixels or goals, use the Bulk API, or set spend-limit windows.
 
@@ -71,6 +72,7 @@ You cannot yet edit the bid or context hints of an ad group, edit an ad, manage 
 | `openai_conversion_event_settings` | Lists conversion goals: event type, window, sources and the campaigns that use them |
 | `openai_conversion_events` | Shows the latest events one source received, so you can check that tracking arrives. Event payloads are left out |
 | `openai_conversion_insights` | Returns click and view conversions, attributed sales and optional counts per event, for each entity or the whole account |
+| `openai_change_history` | Lists what changed in the account and when, with the value before and after |
 
 ### Tools that change
 
