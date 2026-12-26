@@ -1,0 +1,25 @@
+{
+  "name": "n8n-nodes-adport",
+  "version": "0.1.0",
+  "homepage": "https://adport.dev",
+  "license": "Apache-2.0",
+  "keywords": [
+    "n8n-community-node-package"
+  ],
+  "files": [
+    "Adport.node.js",
+    "AdportApi.credentials.js"
+  ],
+  "peerDependencies": {
+    "n8n-workflow": "*"
+  },
+  "n8n": {
+    "n8nNodesApiVersion": 1,
+    "credentials": [
+      "AdportApi.credentials.js"
+    ],
+    "nodes": [
+      "Adport.node.js"
+    ]
+  }
+}

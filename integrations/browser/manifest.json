@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Adport Campaign Guard",
+  "version": "1.0.0",
+  "description": "Check today's ad spend and ROAS by currency and open Adport to review campaign changes.",
+  "homepage_url": "https://adport.dev",
+  "permissions": ["storage"],
+  "host_permissions": ["https://app.adport.dev/*"],
+  "action": { "default_popup": "popup.html" },
+  "icons": { "128": "icon.png" }
+}
