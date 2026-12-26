@@ -37,7 +37,7 @@ const adSettings = z.looseObject({
 });
 
 /** Returned by OpenAI, but set by OpenAI. Anything else that is set and not copied is named in a notice. */
-const DERIVED = ['id', 'object', 'name', 'status', 'created_at', 'updated_at', 'start_time', 'end_time', 'campaign_id', 'ad_group_id', 'ad_account_id', 'review_status', 'review', 'review_resume_confirmation', 'appeal', 'serving_issues', 'bid_too_low', 'geographic_targeting_blocked', 'advertiser_phone_verification_required'];
+const DERIVED = ['id', 'object', 'name', 'status', 'created_at', 'updated_at', 'start_time', 'end_time', 'campaign_id', 'ad_group_id', 'ad_account_id', 'review_status', 'review', 'review_resume_confirmation', 'appeal', 'serving_issues', 'bid_too_low', 'geographic_targeting_blocked', 'budget_edit_token', 'user_external_id', 'advertiser_phone_verification_required'];
 const filled = (value: unknown): boolean => value !== undefined && value !== null && value !== false && value !== '' && (typeof value !== 'object' || Object.values(value).some(filled));
 const kept = (row: Row): Row => Object.fromEntries(Object.entries(row).filter(([, value]) => filled(value)));
 const leftOut = (label: string, row: Row, known: readonly string[]) => Object.entries(row).filter(([key, value]) => filled(value) && !known.includes(key)).map(([key]) => `Not copied: ${key.replaceAll('_', ' ')} of ${label}.`);

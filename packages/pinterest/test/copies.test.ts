@@ -77,6 +77,16 @@ describe('Pinterest copies', () => {
     expect(result.notices.join(' ')).toMatch(/until 1 February 2027.*dynamic creative assets.*does not copy them: new_setting.*makes further ad groups from "Gardeners"/);
   });
 
+  // Pinterest returned -1 for an ad group without a cap on 2026-12-26.
+  it('reads -1 as no frequency cap, asks for no end, and does not promise dates the campaign sets', async () => {
+    const own = await setup({ campaigns: [{ ...campaign, is_campaign_budget_optimization: true, daily_spend_cap: 10_000_000 }], groups: [{ ...group, campaign_objective_type: 'CONSIDERATION', lifetime_frequency_cap: -1 }] });
+    const result = await own.copy('campaign_duplicate', { campaign_id: '1', name: 'Copy', include: 'ad_groups' });
+    expect(own.writes[1]!.body[0]).not.toHaveProperty('lifetime_frequency_cap'); expect(result.notices.join(' ')).not.toContain('does not know');
+    await expect(own.preview('ad_group_duplicate', { ad_group_id: '11', end_time: '2099-02-01T00:00:00Z' })).rejects.toThrow('keeps no dates on what is copied here');
+    const capped = await setup({ groups: [{ ...group, lifetime_frequency_cap: 3 }] });
+    await expect(capped.preview('ad_group_duplicate', { ad_group_id: '11' })).rejects.toThrow('limits how often people see its ads');
+  });
+
   it('copies an ad group with a template, a lifetime budget and new dates to another campaign', async () => {
     const other = { ...campaign, id: '2', name: 'Winter' }, special = { ...group, budget_type: 'LIFETIME', end_time: unix('2026-11-01T00:00:00Z'), targeting_template_ids: ['77'], optimization_goal_metadata: { conversion_tag_v3_goal_metadata: { cpa_goal_value_in_micro_currency: '4000000', conversion_event: 'CHECKOUT', reporting_event: null } } };
     const own = await setup({ campaigns: [campaign, other], groups: [special] });

@@ -88,7 +88,7 @@ describe('Microsoft child entity lifecycle', () => {
     const ad = { Id: '30', Type: 'ExpandedText', Status: 'Paused' };
     const { provider, calls } = setup((path, _body, method) => path === 'Ads/QueryByIds' ? { Ads: [ad] } : path === 'Ads' && method === 'PUT' ? { PartialErrors: [] } : undefined);
     await provider.applyWrite(op('microsoft_set_ad_status', { ad_id: '30', status: 'Active' }), guard);
-    expect(calls.find(call => call.path === 'Ads/QueryByIds')!.body.AdTypes).toEqual(['ResponsiveSearch', 'Responsive', 'DynamicSearch', 'ExpandedText', 'AppInstall', 'Product']);
+    expect(calls.find(call => call.path === 'Ads/QueryByIds')!.body.AdTypes).toEqual(['ResponsiveSearch', 'ResponsiveAd', 'DynamicSearch', 'ExpandedText', 'AppInstall', 'Product']);
     expect(calls.at(-1)!.body).toEqual({ AdGroupId: '20', Ads: [{ Id: '30', Type: 'ExpandedText', Status: 'Active' }] });
   });
 

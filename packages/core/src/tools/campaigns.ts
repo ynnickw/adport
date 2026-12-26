@@ -156,7 +156,7 @@ function adRead(provider: AdEntityProvider, accountId: string, limit: number, ca
   if (provider === 'microsoft') {
     if (!campaignId || !adGroupId) throw new AdportError('INVALID_INPUT', 'Microsoft ads_list requires both campaign_id and ad_group_id.');
     return { account_id: accountId, campaign_id: campaignId, ad_group_id: adGroupId, limit: Math.min(limit + 1, 200),
-      ad_types: ['ResponsiveSearch', 'Responsive', 'DynamicSearch', 'ExpandedText', 'AppInstall', 'Product'] };
+      ad_types: ['ResponsiveSearch', 'ResponsiveAd', 'DynamicSearch', 'ExpandedText', 'AppInstall', 'Product'] };
   }
   if (provider === 'linkedin') {
     if (adGroupId) throw new AdportError('INVALID_INPUT', 'LinkedIn has no ad groups. Filter ads_list by campaign_id.');

@@ -5,7 +5,7 @@ import type { MicrosoftAdsProvider } from './provider.js';
 const id = z.string().regex(/^\d+$/);
 const parent = { campaign_id: id, ad_group_id: id };
 const status = z.enum(['Active', 'Paused']);
-export const microsoftAdTypes = ['ResponsiveSearch', 'Responsive', 'DynamicSearch', 'ExpandedText', 'AppInstall', 'Product'] as const;
+export const microsoftAdTypes = ['ResponsiveSearch', 'ResponsiveAd', 'DynamicSearch', 'ExpandedText', 'AppInstall', 'Product'] as const;
 const headlines = z.array(z.string().min(1).max(30)).min(3).max(15).refine(value => new Set(value).size === value.length, 'Headlines must be unique');
 const descriptions = z.array(z.string().min(1).max(90)).min(2).max(4).refine(value => new Set(value).size === value.length, 'Descriptions must be unique');
 const urls = z.array(z.string().url().refine(value => ['http:', 'https:'].includes(new URL(value).protocol))).min(1).max(10);

@@ -27,7 +27,7 @@ const PRODUCT_GROUP = ['catalog_product_group_id', 'catalog_product_group_name',
 /** Set by Pinterest, given by the parent, or handled below. */
 const KNOWN: Record<CopyLevel, readonly string[]> = {
   campaign: [...CAMPAIGN, 'daily_spend_cap', 'lifetime_spend_cap', 'default_ad_group_budget_in_micro_currency', 'is_carting', 'performance_plus_campaign_settings'],
-  ad_group: [...AD_GROUP, ...AD_GROUP_TARGETING, 'targeting_spec', 'targeting_template_ids', 'customer_segment_id', 'promotion_id', 'promotion_ids', 'budget_in_micro_currency', 'budget_type', 'bid_in_micro_currency', 'local_ad_radius_in_miles', 'local_inventory_radius_in_miles', 'campaign_id', 'conversion_learning_mode_type', 'dca_assets', 'base_ad_group_id', 'performance_plus_campaign_settings'],
+  ad_group: [...AD_GROUP, ...AD_GROUP_TARGETING, 'campaign_objective_type', 'targeting_spec', 'targeting_template_ids', 'customer_segment_id', 'promotion_id', 'promotion_ids', 'budget_in_micro_currency', 'budget_type', 'bid_in_micro_currency', 'local_ad_radius_in_miles', 'local_inventory_radius_in_miles', 'campaign_id', 'conversion_learning_mode_type', 'dca_assets', 'base_ad_group_id', 'performance_plus_campaign_settings'],
   ad: [...AD, 'ad_group_id', 'campaign_id', 'grid_click_type', 'is_carting', 'is_pin_deleted', 'carting_platform_type', 'carting_products', 'rejected_reasons', 'rejection_labels', 'review_status', 'base_ad_id'],
 };
 const COMMON = ['id', 'ad_account_id', 'name', 'status', 'start_time', 'end_time', 'created_time', 'updated_time', 'type', 'summary_status'];
@@ -85,8 +85,8 @@ export function pinterestCopies(client: PinterestAdsClient, creatives: Pinterest
         if (groups.some(group => !isSet(group.catalog_product_group_id))) invalid(`Pinterest ad group "${name}" has product groups of the old kind, without a catalog product group. Pinterest does not create those any more.`);
         const budget = shared ? 0 : micros(row.budget_in_micro_currency, 'budget_in_micro_currency'), bid = row.bid_strategy_type === 'AUTOMATIC_BID' ? 0 : micros(row.bid_in_micro_currency, 'bid_in_micro_currency'), goals = record(row.optimization_goal_metadata);
         settings = {
-          // Zero stands for no frequency cap and no bid multiplier.
-          ...Object.fromEntries(Object.entries(pick(row, AD_GROUP)).filter(([, value]) => value !== 0)), ...(template.length ? { targeting_template_ids: template } : { ...pick(row, AD_GROUP_TARGETING), targeting_spec: pick(targeting, TARGETING) }),
+          // Zero stands for no frequency cap and no bid multiplier, and Pinterest returns -1 for no frequency cap.
+          ...Object.fromEntries(Object.entries(pick(row, AD_GROUP)).filter(([key, value]) => value !== 0 && !(key === 'lifetime_frequency_cap' && Number(value) < 0))), ...(template.length ? { targeting_template_ids: template } : { ...pick(row, AD_GROUP_TARGETING), targeting_spec: pick(targeting, TARGETING) }),
           ...(chosen(row.customer_segment_id) ? { customer_segment_id: row.customer_segment_id } : {}), ...(isSet(row.promotion_ids) ? { promotion_ids: row.promotion_ids } : chosen(row.promotion_id) ? { promotion_id: row.promotion_id } : {}), ...(isSet(radius) ? { local_ad_radius_in_miles: radius } : {}),
           ...(budget ? { budget_in_micro_currency: budget, budget_type: row.budget_type === 'LIFETIME' ? 'LIFETIME' : 'DAILY' } : {}), ...(bid ? { bid_in_micro_currency: bid } : {}),
           ...(words.length ? { keywords: words } : {}), ...(groups.length ? { product_groups: groups.map(group => pick(group, PRODUCT_GROUP)) } : {}),

@@ -65,6 +65,7 @@ export function copyTools(registry: ToolRegistry, sources: Record<CopyLevel, rea
       if (!target) throw new AdportError('INVALID_INPUT', `Copying is not available on this ${source} connection.`);
       return { accountId, provider: {
         id: native.id, capabilities: () => native.capabilities(), listAccounts: () => native.listAccounts(), report: query => native.report(query),
+        ...(native.accountMetadata ? { accountMetadata: (account: string) => native.accountMetadata!(account) } : {}),
         previewWrite: async op => { const { execute: _execute, ...preview } = await planCopy(target, level, op); return preview; },
         applyWrite: async op => (await planCopy(target, level, op)).execute(),
       } };
