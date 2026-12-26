@@ -139,3 +139,24 @@ describe('X names', () => {
     await expect(fixture(call => call.init.method === 'PUT' ? { data: { ...campaign, name: 'New', entity_status: 'ACTIVE' } } : undefined).provider.applyWrite(write, guard)).rejects.toThrow('does not match the approved plan');
   });
 });
+
+// PUT accounts/:account_id/line_items/:line_item_id takes start_time and end_time; X API reference read 2026-12-26.
+describe('X line item dates', () => {
+  it('moves only the end and warns that an ended line item can spend again', async () => {
+    const active = { ...line, entity_status: 'ACTIVE' }, end = '2099-01-01T00:00:00Z';
+    const { provider, calls } = fixture(call => call.url.pathname.endsWith(`/line_items/${L}`) ? { data: { ...active, ...(call.init.method === 'PUT' ? Object.fromEntries(call.url.searchParams) : {}) } } : undefined);
+    const change = op('x_set_line_item_schedule', { line_item_id: L, end_time: end }), preview = await provider.previewWrite(change, guard);
+    expect(preview).toMatchObject({ summary: `Change dates of X line item "${L}"`, budgetDeltas: [] });
+    expect(preview.changes).toEqual([`~ line item ${L} end_time 2026-11-11T00:00:00Z → ${end}`, expect.stringMatching(/^! The line item has ended but is still enabled/)]);
+    expect(writes(calls)).toHaveLength(0);
+    expect(await provider.applyWrite(change, guard)).toMatchObject({ applied: true, resourceIds: [L] });
+    expect(writes(calls).map(call => [call.init.method, Object.fromEntries(call.url.searchParams)])).toEqual([['PUT', { end_time: end }]]);
+    expect((await provider.previewWrite(op('x_update_line_item', { line_item_id: L, end_time: end }), guard)).changes.at(-1)).toMatch(/restart delivery/);
+  });
+  it('stays silent for a paused line item and never removes the end', async () => {
+    const { provider } = fixture();
+    expect((await provider.previewWrite(op('x_set_line_item_schedule', { line_item_id: L, end_time: '2099-01-01T00:00:00Z' }), guard)).changes).toHaveLength(1);
+    await expect(provider.previewWrite(op('x_set_line_item_schedule', { line_item_id: L, end_time: null }), guard)).rejects.toThrow();
+    await expect(provider.previewWrite(op('x_set_line_item_schedule', { line_item_id: L }), guard)).rejects.toThrow('Provide start_time or end_time');
+  });
+});

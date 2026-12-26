@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import {
-  renamePreview,
+  renamePreview, scheduleChanges,
   AdportError, LocalMediaResolver, resolveDateRange, type Account, type AdProvider, type MediaResolver, type MetricName,
   type NormalizedQuery, type Report, type ReportRow, type StandardActions,
   type WriteGuard, type WriteOperation, type WritePreview, type WriteResult, type ResourceSecretStore,
@@ -14,7 +14,7 @@ import { SpotifyMeasurementService } from './measurement.js';
 import { measurementWriteNames } from './measurement-tools.js';
 import {
   accountSchema, adSchema, adSetSchema, businessSchema, campaignSchema, createDraftSchema,
-  draftSchema, pagingSchema, renameAdSetSchema, renameCampaignSchema, reportSchema, setAdDeliverySchema, setBudgetSchema, setDeliverySchema,
+  draftSchema, pagingSchema, renameAdSetSchema, renameCampaignSchema, reportSchema, setAdDeliverySchema, setAdSetScheduleSchema, setBudgetSchema, setDeliverySchema,
   setStatusSchema, spotifyId,
 } from './schemas.js';
 
@@ -174,6 +174,22 @@ export class SpotifyAdsProvider implements AdProvider {
     if (op.tool === 'spotify_rename_ad_set' && op.kind === 'update') {
       const { ad_set_id: id, name } = renameAdSetSchema.parse(op.payload), current = await this.getAdSet(accountId, id);
       return { ...renamePreview({ provider: 'spotify', platform: 'Spotify', label: 'ad set', id, before: current.name, name }), execute: () => this.rename(`${base}/ad_sets/${id}`, id, name, adSetSchema) };
+    }
+    if (op.tool === 'spotify_set_ad_set_schedule' && op.kind === 'update') {
+      const input = setAdSetScheduleSchema.parse(op.payload), current = await this.getAdSet(accountId, input.ad_set_id);
+      // Spotify takes UTC seconds: YYYY-MM-DDTHH:MM:SSZ.
+      const utc = (value: string) => new Date(value).toISOString().replace(/\.\d{3}Z$/, 'Z');
+      const body: Partial<Record<'start_time' | 'end_time', string>> = { ...(input.start_time ? { start_time: utc(input.start_time) } : {}), ...(input.end_time ? { end_time: utc(input.end_time) } : {}) };
+      return {
+        summary: `Change dates of Spotify ad set "${current.name}"`,
+        changes: scheduleChanges({ provider: 'spotify', entity: `ad set ${current.id}`, active: current.delivery === 'ON', current: { start: current.start_time, end: current.end_time }, change: { start: body.start_time, end: body.end_time } }),
+        coercions: [], budgetDeltas: [],
+        execute: async () => {
+          const result = await this.client.mutate(`${base}/ad_sets/${current.id}`, 'PATCH', body, adSetSchema);
+          if (result.id !== current.id || (['start_time', 'end_time'] as const).some(key => body[key] && Date.parse(String(result[key])) !== Date.parse(body[key]))) throw new AdportError('PROVIDER_ERROR', 'spotify: ad set schedule response mismatch; inspect before retrying');
+          return [result.id];
+        },
+      };
     }
     if (op.kind === 'update' && ['spotify_set_budget', 'spotify_set_ad_set_delivery'].includes(op.tool)) {
       const input = op.tool === 'spotify_set_budget' ? setBudgetSchema.parse(op.payload) : setDeliverySchema.parse(op.payload);

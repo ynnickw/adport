@@ -63,6 +63,7 @@ Preview an unpublished Spotify campaign draft. Do not publish or launch any ads.
 | `spotify_set_campaign_status` | Pauses or activates a campaign |
 | `spotify_set_budget` | Changes an ad set's budget. Daily stays daily, lifetime stays lifetime |
 | `campaign_rename`, `ad_group_rename` | Renames a published campaign or ad set. Set `provider` to `spotify` |
+| `spotify_set_ad_set_schedule` | Changes the start and end of a published ad set. An end can be moved but not removed |
 | `spotify_set_ad_set_delivery` | Turns an ad set on or off |
 | `ad_set_status` | Pauses or activates one ad. Set `provider` to `spotify` |
 

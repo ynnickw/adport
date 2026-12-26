@@ -602,6 +602,15 @@ it('keeps the shared campaign tools the same on every ad platform, apart from wh
   for (const [tool, reasons] of Object.entries(exceptions)) expect(missing(tool), tool).toEqual(Object.keys(reasons).sort());
 });
 
+it('changes dates on every ad platform, at the level where the platform keeps them', async () => {
+  const names = (await runtime()).registry.list().map(tool => tool.name);
+  const level = Object.fromEntries(campaignCases.map(([provider]) => [provider, names.flatMap(name => new RegExp(`^${provider}_set_(.+)_schedule$`).exec(name)?.[1] ?? [])]));
+  expect(level).toEqual({
+    apple: ['campaign', 'ad_group'], ebay: ['campaign'], google: ['campaign'], gravity: ['campaign'], linkedin: ['campaign'], meta: ['ad_set'], microsoft: ['ad_group'],
+    openai: ['campaign'], pinterest: ['campaign'], reddit: ['ad_group'], snapchat: ['campaign'], spotify: ['ad_set'], tiktok: ['ad_group'], x: ['line_item'],
+  });
+});
+
 it('sends conversions to every ad platform that takes them', async () => {
   const names = new Set((await runtime()).registry.list().map(tool => tool.name));
   const own: Record<string, string> = { google: 'google_ingest_conversion_events', microsoft: 'microsoft_upload_offline_conversions' };

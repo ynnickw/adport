@@ -1,7 +1,7 @@
-import { AdportError, LocalMediaResolver, creativeStatusAction, operationSummary, renameOnly, type Creative, type MediaResolver, type MediaSource, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, LocalMediaResolver, creativeStatusAction, operationSummary, renameOnly, scheduleChanges, type Creative, type MediaResolver, type MediaSource, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import { RedditAdsClient } from './client.js';
-import { bidStrategy, createAd, createGroup, createPost, importAsset, stageCopy, targeting, textAsset, updateAd, updateGroup, uploadAsset } from './creative-tools.js';
+import { bidStrategy, createAd, createGroup, createPost, importAsset, setGroupSchedule, stageCopy, targeting, textAsset, updateAd, updateGroup, uploadAsset } from './creative-tools.js';
 import { micros, redditId as id } from './schemas.js';
 
 type Row = Record<string, unknown>;
@@ -185,7 +185,8 @@ export class RedditCreativeService {
         fields = { ...native, type: 'MANUAL', configured_status: paused(input.configured_status), targeting: { expand_targeting: false, ...input.targeting }, goal_value: cbo ? null : budget_micros, goal_type: cbo ? null : budget_type, bid_value: cbo || input.bid_strategy === 'BIDLESS' ? null : bid_micros };
         path = `ad_accounts/${account}/ad_groups`; method = 'POST'; expected = { campaign_id: input.campaign_id, type: 'MANUAL' }; break;
       }
-      case 'reddit_update_ad_group': { const { ad_group_id, ...input } = updateGroup.parse(p); current = await this.owned(account, 'ad_groups', ad_group_id); path = `ad_groups/${ad_group_id}`; fields = input; expected = { id: ad_group_id, campaign_id: current.campaign_id }; break; }
+      case 'reddit_set_ad_group_schedule':
+      case 'reddit_update_ad_group': { const { ad_group_id, ...input } = (op.tool === 'reddit_update_ad_group' ? updateGroup : setGroupSchedule).parse(p); current = await this.owned(account, 'ad_groups', ad_group_id); path = `ad_groups/${ad_group_id}`; fields = input; expected = { id: ad_group_id, campaign_id: current.campaign_id }; break; }
       case 'reddit_update_targeting': {
         const nativeId = id.parse(p.ad_group_id), input = targeting.parse(p.targeting); current = await this.owned(account, 'ad_groups', nativeId);
         const previous = record(current.targeting);
@@ -260,7 +261,13 @@ export class RedditCreativeService {
     const schedule = effective.goal_type === 'LIFETIME_SPEND' ? 'lifetime budget' : effective.goal_type === 'DAILY_SPEND' ? 'daily budget' : 'budget';
     for (const key of ['goal_value', 'bid_value']) if (fields[key] !== undefined && fields[key] !== null) budgetDeltas.push({ target: `${path} ${key === 'goal_value' ? schedule : key}`, ...(current[key] !== undefined && current[key] !== null ? { fromMicros: micros.parse(current[key]) } : {}), toMicros: micros.parse(fields[key]) });
     for (const key of ['name', 'configured_status', 'goal_value', 'bid_value', 'bid_strategy', 'post_id', 'start_time', 'end_time', 'targeting']) if (fields[key] !== undefined) expected[key] = fields[key];
-    return { summary: operationSummary('Reddit', op, method === 'POST' ? fields.name : current.name), changes: [...notes, `${method} ${path}: ${JSON.stringify({ data: fields })}`], coercions, budgetDeltas,
+    const dated = method === 'PATCH' && (fields.start_time !== undefined || fields.end_time !== undefined) ? scheduleChanges({
+      provider: 'reddit', entity: `ad group ${p.ad_group_id}`, active: current.configured_status === 'ACTIVE',
+      current: { start: current.start_time as string | null, end: current.end_time as string | null }, change: { start: fields.start_time as string | null | undefined, end: fields.end_time as string | null | undefined },
+    }) : [];
+    const scheduleOnly = op.tool === 'reddit_set_ad_group_schedule';
+    return { summary: scheduleOnly ? `Change dates of Reddit ad group "${current.name}"` : operationSummary('Reddit', op, method === 'POST' ? fields.name : current.name),
+      changes: [...notes, ...(scheduleOnly ? [] : [`${method} ${path}: ${JSON.stringify({ data: fields })}`]), ...dated], coercions, budgetDeltas,
       ...(op.tool === 'reddit_update_ad_group' ? renameOnly(fields, { provider: 'reddit', platform: 'Reddit', label: 'ad group', id: String(p.ad_group_id), before: String(current.name ?? '') }) : {}),
       execute: () => this.mutation(account, path, method, fields, expected) };
   }
