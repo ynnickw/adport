@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><title>Adport Campaign Guard</title>
+  <style>
+    body {
+      width: 334px;
+      margin: 20px;
+      color: #1e2125;
+      font: 14px system-ui;
+    }
+    h1 {
+      font-size: 18px;
+    }
+    h1:before {
+      content: "";
+      display: inline-block;
+      background: #ff6b00;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      margin-right: 8px;
+    }
+    output {
+      display: block;
+      white-space: pre-line;
+      line-height: 2;
+      font-variant-numeric: tabular-nums;
+      padding: 12px;
+      background: #f5f5f6;
+      border-radius: 10px;
+    }
+    a,
+    button {
+      display: inline-block;
+      background: #202328;
+      color: white;
+      border: 0;
+      border-radius: 8px;
+      padding: 9px 12px;
+      text-decoration: none;
+      cursor: pointer;
+      margin: 12px 0;
+    }
+    summary {
+      cursor: pointer;
+    }
+    input {
+      padding: 8px;
+      width: 90%;
+    }
+  </style>
+  <h1>Adport · Today</h1>
+  <output aria-live="polite"></output>
+  <a
+    href="https://app.adport.dev/dashboard/approvals"
+    target="_blank"
+    rel="noopener"
+    >Review changes ↗</a
+  >
+  <button id="refresh">Refresh</button>
+  <details>
+    <summary>Project key</summary>
+    <p>
+      Use a read-only key. Stored locally in this browser profile until removed.
+      Sent only to app.adport.dev.
+    </p>
+    <form>
+      <input
+        type="password"
+        autocomplete="off"
+        required
+        aria-label="Read-only project key"
+      /><button>Save</button> <button type="button" id="remove">Remove</button>
+    </form>
+  </details>
+  <script type="module" src="popup.js"></script>
+</html>

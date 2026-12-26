@@ -1,0 +1,20 @@
+{
+  "name": "@adport/piece-adport",
+  "version": "0.1.0",
+  "homepage": "https://adport.dev",
+  "license": "Apache-2.0",
+  "main": "dist/index.js",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc index.ts --target es2022 --module commonjs --skipLibCheck --strict --outDir dist"
+  },
+  "dependencies": {
+    "@activepieces/pieces-framework": "0.32.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "@types/node": "^22"
+  }
+}

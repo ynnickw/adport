@@ -1,0 +1,6 @@
+{
+  "date_range": "yesterday",
+  "level": "account",
+  "metrics": ["spend", "conversions", "conversion_value", "roas"],
+  "limit": 1000
+}
