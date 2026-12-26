@@ -611,6 +611,30 @@ it('changes dates on every ad platform, at the level where the platform keeps th
   });
 });
 
+it('copies campaigns, ad groups and ads on every ad platform that has them', async () => {
+  const context = await runtime(), sources = (name: string) => [...context.registry.get(name).sourceProviders ?? []].sort(), all = campaignCases.map(([provider]) => provider).sort();
+  expect(sources('campaign_duplicate')).toEqual(all);
+  // LinkedIn has no level between campaign and ad, and ads on eBay are listings.
+  expect(sources('ad_group_duplicate')).toEqual(all.filter(provider => !['ebay', 'linkedin'].includes(provider)));
+  expect(sources('ad_duplicate')).toEqual(all.filter(provider => provider !== 'ebay'));
+  for (const provider of all.filter(item => item !== 'meta')) {
+    const { labels } = context.ctx.providers.get(provider).copies!('1234567890');
+    expect(Object.keys(labels).sort(), provider).toEqual(['ad', 'ad_group', 'campaign'].filter(level => sources(`${level}_duplicate`).includes(provider)));
+  }
+});
+
+it.each([
+  ['campaign_duplicate', { campaign_id: '100', name: 'Copy', include: 'ad_groups' }, 'meta_duplicate_campaign', { campaign_id: '100', name: 'Copy', include: 'ad_sets' }],
+  ['ad_group_duplicate', { ad_group_id: '200', to_campaign_id: '101', end_time: null }, 'meta_duplicate_ad_set', { ad_set_id: '200', campaign_id: '101', include: 'ads', end_time: null }],
+  ['ad_duplicate', { ad_id: '300', to_ad_group_id: '201' }, 'meta_duplicate_ad', { ad_id: '300', ad_set_id: '201' }],
+])('sends a shared %s on Meta through its own copy tool', async (shared, input, tool, payload) => {
+  const context = await runtime(), selected = selectRuntimeCatalog(context, { profile: 'full', providers: ['meta'] });
+  const call = vi.spyOn(context.ctx.providers.get('meta'), 'previewWrite').mockResolvedValue(preview);
+  await selected.registry.call(shared, { provider: 'meta', account_id: '1234567890', ...input }, selected.ctx);
+  expect(call).toHaveBeenLastCalledWith(expect.objectContaining({ tool, accountId: '1234567890', payload }), expect.any(Object));
+  expect(selected.registry.list().map(item => item.name)).not.toContain(tool);
+});
+
 it('shows who changed what on every ad platform that lets Adport read it', async () => {
   const names = new Set((await runtime()).registry.list().map(tool => tool.name));
   const missing = campaignCases.map(([provider]) => provider).filter(provider => !names.has(`${provider}_change_history`));

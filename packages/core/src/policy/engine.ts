@@ -34,7 +34,7 @@ type ReviewedChanges = ReadonlyArray<{ op: WriteOperation; preview: WritePreview
 /** `startedBy` names an apply that recorded its start and asks whether changes that started earlier still leave room for it. */
 export type ChangeReviewer = (changes: ReviewedChanges, startedBy?: string) => Promise<ChangeReview>;
 
-function canonicalize(value: unknown): unknown {
+export function canonicalize(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonicalize);
   if (value && typeof value === 'object') {
     return Object.fromEntries(
@@ -306,7 +306,7 @@ export class PolicyEngine {
     const targets = (value: WritePreview, other: WritePreview) => JSON.stringify(canonicalize(value.budgetDeltas.map(({ target, toMicros, currency }, index) =>
       ({ target, toMicros, ...(currency && other.budgetDeltas[index]?.currency ? { currency } : {}) }))));
     const previous = (value: WritePreview) => JSON.stringify(canonicalize([[reviewWrite(op, value), ...(value.items ?? [])]
-      .map(({ fields }) => fields.filter(field => field.before !== undefined).map(({ label, before }) => ({ label, before }))), reportedValues(value)]));
+      .map(({ fields }) => fields.filter(field => field.before !== undefined).map(({ label, before }) => ({ label, before }))), reportedValues(value), value.fingerprint ?? null]));
     const reason = targets(preview, approved) !== targets(approved, preview) ? 'The proposed monetary targets changed after preview'
       : previous(preview) !== previous(approved) ? 'The current values changed after preview' : undefined;
     if (!reason) return;

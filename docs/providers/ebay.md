@@ -73,7 +73,7 @@ Preview raising the ad rate of this General campaign to 6.5%.
 For `ad_set_status` and the three shared `campaign_*` tools, set `provider` to `ebay`.
 
 > [!NOTE]
-> You cannot create eBay campaigns with Adport. eBay offers no way to create one paused, so it could spend before Adport pauses it. Create campaigns in Seller Hub and manage them here.
+> You cannot create a new eBay campaign with Adport, but you can [copy a Priority campaign](../duplicate-campaigns.md). Create other campaigns in Seller Hub and manage them here.
 
 ### Limits for changes
 

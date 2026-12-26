@@ -1,6 +1,6 @@
 import {
   LocalMediaResolver, renamePreview,
-  AdportError, earlierEnds, resolveDateRange, scheduleChanges, type Account, type AdProvider, type CustomerListTarget, type MetricName,
+  AdportError, earlierEnds, resolveDateRange, scheduleChanges, type Account, type AdProvider, type CopyTarget, type CustomerListTarget, type MetricName,
   type NormalizedQuery, type Report, type ReportRow, type StandardActions,
   type WriteGuard, type WriteOperation, type WritePreview, type WriteResult, type MediaResolver,
 } from '@adport/core';
@@ -8,6 +8,7 @@ import { SnapchatAdsClient } from './client.js';
 import { SnapchatCreativeService, type SnapchatPlan } from './creatives.js';
 import { SnapchatEventService } from './events.js';
 import { changeHistory, type SnapchatHistoryQuery } from './history.js';
+import { snapchatCopies } from './copies.js';
 import { snapchatCustomerLists } from './customer-lists.js';
 import { SnapchatManagementService } from './management.js';
 import {
@@ -25,7 +26,8 @@ export class SnapchatAdsProvider implements AdProvider {
   readonly management: SnapchatManagementService;
   private readonly events: SnapchatEventService;
   readonly customerLists: (accountId: string) => CustomerListTarget;
-  constructor(private readonly client: SnapchatAdsClient, media: MediaResolver = new LocalMediaResolver()) { this.creatives = new SnapchatCreativeService(client, media); this.management = new SnapchatManagementService(client, this.creatives); this.customerLists = snapchatCustomerLists(this.management); this.events = new SnapchatEventService(client, this.management, media); }
+  readonly copies: (accountId: string) => CopyTarget;
+  constructor(private readonly client: SnapchatAdsClient, media: MediaResolver = new LocalMediaResolver()) { this.creatives = new SnapchatCreativeService(client, media); this.management = new SnapchatManagementService(client, this.creatives); this.customerLists = snapchatCustomerLists(this.management); this.copies = snapchatCopies(client, this.creatives); this.events = new SnapchatEventService(client, this.management, media); }
   changeHistory(query: SnapchatHistoryQuery) { return changeHistory(this.client, this.creatives, query); }
   capabilities() { return { serverDryRun: false }; }
   standardActions(): StandardActions {

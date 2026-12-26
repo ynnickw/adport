@@ -189,7 +189,7 @@ function adRead(provider: AdEntityProvider, accountId: string, limit: number, ca
   return { account_id: accountId, ...(adGroupId ? { ad_group_id: adGroupId } : {}) };
 }
 
-function nativeDelegatedProvider(provider: AdProvider, toolName: string, payload: Record<string, unknown>,
+export function nativeDelegatedProvider(provider: AdProvider, toolName: string, payload: Record<string, unknown>,
   check: () => Promise<void> = async () => {}): AdProvider {
   // The policy engine signs and audits the shared operation. The provider plans
   // the exact native action under the same account and approval.

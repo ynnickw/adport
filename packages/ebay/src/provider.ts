@@ -1,10 +1,11 @@
 import {
   renamePreview, scheduleChanges,
-  AdportError, resolveDateRange, type Account, type AdProvider, type MetricName, type NormalizedQuery, type Report, type ReportRow,
+  AdportError, resolveDateRange, type Account, type AdProvider, type CopyTarget, type MetricName, type NormalizedQuery, type Report, type ReportRow,
   type StandardActions, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult,
 } from '@adport/core';
 import { z } from 'zod';
 import type { EbayClient } from './client.js';
+import { ebayCopies } from './copies.js';
 import {
   EBAY_MARKETPLACES, PROGRAMS, adPageSchema, adSchema, adStatusResponseSchema, campaignIdSchema, campaignPageSchema, campaignSchema, ebayMarketplace, eligibilitySchema,
   setAdRateSchema, setAdStatusSchema, renameCampaignSchema, setBudgetSchema, setCampaignScheduleSchema, setCampaignStatusSchema, type EbayCampaign, type EbayMarketplace,
@@ -12,7 +13,7 @@ import {
 import { campaignReportTask, parseCampaignReport, reportWindow, runReportTask, type CampaignTotals, type FundingModel } from './report.js';
 
 type Plan = Omit<WritePreview, 'serverValidated'> & { execute: () => Promise<WriteResult> };
-type Api = Pick<EbayClient, 'get' | 'post' | 'delete' | 'download' | 'wait'>;
+type Api = Pick<EbayClient, 'get' | 'post' | 'put' | 'delete' | 'download' | 'wait'>;
 
 /** Seller-facing explanations for SellerIneligibleReasonEnum (Account API). */
 const INELIGIBLE: Record<string, string> = {
@@ -29,6 +30,7 @@ export class EbayProvider implements AdProvider {
   readonly id = 'ebay';
   private accounts?: Promise<Account[]>;
   private readonly marketplaces: readonly EbayMarketplace[];
+  readonly copies: (accountId: string) => CopyTarget;
   constructor(private readonly client: Api, marketplaces?: readonly string[]) {
     const selected = marketplaces?.length ? marketplaces : Object.keys(EBAY_MARKETPLACES);
     this.marketplaces = [...new Set(selected.map(id => {
@@ -36,6 +38,7 @@ export class EbayProvider implements AdProvider {
       if (!parsed.success) throw new AdportError('INVALID_INPUT', `ebay: unsupported Promoted Listings marketplace ${id.slice(0, 20)}`);
       return parsed.data;
     }))];
+    this.copies = ebayCopies(client, (accountId, campaignId) => this.campaign(accountId, campaignId));
   }
   get api() { return this.client; }
 

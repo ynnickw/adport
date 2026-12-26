@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ChangeSet } from '../policy/change-set.js';
-import type { AdProvider, WriteKind, WriteOperation } from '../provider.js';
+import type { AdProvider, WriteKind, WriteOperation, WritePreview } from '../provider.js';
 import { additionalAccountIds, defineTool, type AnyToolDefinition, type ToolContext } from './registry.js';
 import { writeOutput } from './outputs.js';
 import { reviewWrite } from './review.js';
@@ -9,6 +9,9 @@ import type { ToolProvider } from './catalog.js';
 
 const TWO_STEP_NOTE =
   'Apply with IDENTICAL arguments and the ID from preview.';
+
+/** The fingerprint is only for the check when applying. */
+const shown = (op: WriteOperation, { fingerprint: _fingerprint, ...preview }: WritePreview) => ({ ...preview, review: reviewWrite(op, preview) });
 
 /**
  * Wrap a provider mutation as a two-step (validate → apply) tool.
@@ -99,7 +102,7 @@ export function guardedWriteTool<S extends z.ZodObject<z.ZodRawShape>>(def: {
           applied: false,
           pending_operation_id: outcome.pendingOperationId,
           expires_at: outcome.expiresAt,
-          preview: { ...outcome.preview, review: reviewWrite(op, outcome.preview) },
+          preview: shown(op, outcome.preview),
           ...(outcome.dashboardApprovalUrl ? { dashboard_approval_url: outcome.dashboardApprovalUrl } : {}),
           next_step: outcome.dashboardApprovalUrl
             ? 'Ask an authorized user to review and apply this change in the Adport dashboard.'
@@ -107,7 +110,7 @@ export function guardedWriteTool<S extends z.ZodObject<z.ZodRawShape>>(def: {
         };
       }
       const outcome = set ? await ctx.engine.applySet(op, set, pending_operation_id) : await ctx.engine.apply(provider, op, pending_operation_id);
-      return { status: 'applied', applied: true, result: outcome.result, preview: { ...outcome.preview, review: reviewWrite(op, outcome.preview) } };
+      return { status: 'applied', applied: true, result: outcome.result, preview: shown(op, outcome.preview) };
     },
   });
 }

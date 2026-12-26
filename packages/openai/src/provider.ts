@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
-  AdportError, LocalMediaResolver, renamePreview, resolveDateRange, scheduleChanges, type Account, type AdProvider, type EntityLevel, type MediaResolver, type MetricName,
+  AdportError, LocalMediaResolver, renamePreview, resolveDateRange, scheduleChanges, type Account, type AdProvider, type CopyTarget, type EntityLevel, type MediaResolver, type MetricName,
   type NormalizedQuery, type ResourceSecretStore, type Report, type ReportRow, type StandardActions,
   type WriteGuard, type WriteOperation, type WritePreview, type WriteResult,
 } from '@adport/core';
 import type { OpenAIAdsClient } from './client.js';
+import { openaiCopies } from './copies.js';
 import { changeHistory, type OpenAIHistoryQuery } from './history.js';
 import { OpenAIEventService } from './events.js';
 import {
@@ -37,8 +38,9 @@ type Plan = Omit<WritePreview, 'serverValidated'> & { execute: () => Promise<Wri
 export class OpenAIAdsProvider implements AdProvider {
   readonly id = 'openai';
   private readonly events: OpenAIEventService;
+  readonly copies: (accountId: string) => CopyTarget;
   private account?: Promise<OpenAIAccount>;
-  constructor(private readonly client: OpenAIAdsClient, private readonly media: MediaResolver = new LocalMediaResolver(), secrets?: ResourceSecretStore) { this.events = new OpenAIEventService(client, media, secrets); }
+  constructor(private readonly client: OpenAIAdsClient, private readonly media: MediaResolver = new LocalMediaResolver(), secrets?: ResourceSecretStore) { this.events = new OpenAIEventService(client, media, secrets); this.copies = openaiCopies(client, id => this.assertAccount(id)); }
   /** API access for read tools (conversion insights is a read-only POST); callers check the account first. */
   get api(): OpenAIAdsClient { return this.client; }
 

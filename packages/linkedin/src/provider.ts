@@ -1,7 +1,8 @@
 import { z } from 'zod';
-import { AdportError, LocalMediaResolver, resolveDateRange, type Account, type AdProvider, type CustomerListTarget, type MediaResolver, type MetricName, type NormalizedQuery, type Report, type ReportRow, type StandardActions, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, LocalMediaResolver, resolveDateRange, type Account, type AdProvider, type CopyTarget, type CustomerListTarget, type MediaResolver, type MetricName, type NormalizedQuery, type Report, type ReportRow, type StandardActions, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
 import { LinkedInAdsClient, type RestliValue } from './client.js';
 import { accountSchema, campaignSchema, createCampaignSchema, groupSchema, linkedinId, NON_DISCRIMINATION_NOTICE, NON_POLITICAL_CONSENT, reportRowSchema, setBudgetSchema, setStatusSchema } from './schemas.js';
+import { linkedinCopies } from './copies.js';
 import { LinkedInCreativeService } from './creatives.js';
 import { LinkedInMediaService, LINKEDIN_MEDIA_WRITES } from './media.js';
 import { LinkedInManagementService } from './management.js';
@@ -55,8 +56,9 @@ export class LinkedInAdsProvider implements AdProvider {
   readonly matchedAudiences: LinkedInMatchedAudienceService;
   readonly events: LinkedInEventService;
   readonly customerLists: (accountId: string) => CustomerListTarget;
+  readonly copies: (accountId: string) => CopyTarget;
   /** LinkedIn wants to know who sends customer lists: an advertiser for its own accounts, or a platform for many advertisers. */
-  constructor(private readonly client: LinkedInAdsClient, media?: MediaResolver, listSource: 'DIRECT_API' | 'PARTNER_API' = 'DIRECT_API') { this.creatives = new LinkedInCreativeService(client, this, media); this.management = new LinkedInManagementService(client, this); this.media = new LinkedInMediaService(client, this, media); this.sponsored = new LinkedInSponsoredService(client, this); this.planning = new LinkedInPlanningService(client, this); this.audiences = new LinkedInAudienceService(client, this); this.reporting = new LinkedInReportingService(client, this); this.measurement = new LinkedInMeasurementService(client, this); this.leadForms = new LinkedInLeadFormService(client, this); this.leadCreatives = new LinkedInLeadCreativeService(client, this); this.matchedAudiences = new LinkedInMatchedAudienceService(client, this); this.events = new LinkedInEventService(client, this.measurement, media ?? new LocalMediaResolver()); this.customerLists = linkedinCustomerLists(client, this.matchedAudiences, listSource); }
+  constructor(private readonly client: LinkedInAdsClient, media?: MediaResolver, listSource: 'DIRECT_API' | 'PARTNER_API' = 'DIRECT_API') { this.copies = linkedinCopies(client, this); this.creatives = new LinkedInCreativeService(client, this, media); this.management = new LinkedInManagementService(client, this); this.media = new LinkedInMediaService(client, this, media); this.sponsored = new LinkedInSponsoredService(client, this); this.planning = new LinkedInPlanningService(client, this); this.audiences = new LinkedInAudienceService(client, this); this.reporting = new LinkedInReportingService(client, this); this.measurement = new LinkedInMeasurementService(client, this); this.leadForms = new LinkedInLeadFormService(client, this); this.leadCreatives = new LinkedInLeadCreativeService(client, this); this.matchedAudiences = new LinkedInMatchedAudienceService(client, this); this.events = new LinkedInEventService(client, this.measurement, media ?? new LocalMediaResolver()); this.customerLists = linkedinCustomerLists(client, this.matchedAudiences, listSource); }
   capabilities() { return { serverDryRun: false }; }
   standardActions(): StandardActions { return { pauseCampaign: (accountId, campaignId) => ({ tool: 'linkedin_set_campaign_status', input: { account_id: accountId, campaign_id: campaignId, status: 'PAUSED' } }) }; }
   private async search<T extends { id: number }>(path: string, schema: z.ZodType<T>, search?: RestliValue): Promise<T[]> {

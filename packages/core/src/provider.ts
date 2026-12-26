@@ -1,4 +1,5 @@
 import type { AcquisitionAnalytics } from './tools/acquisition.js';
+import type { CopyTarget } from './copies.js';
 import type { CustomerListTarget } from './customer-lists.js';
 import { AdportError } from './errors.js';
 import type { NormalizedQuery, Report } from './model.js';
@@ -68,6 +69,8 @@ export interface WritePreview {
   budgetDeltas: BudgetDelta[];
   /** True when the platform validated the operation server-side (dry run). */
   serverValidated: boolean;
+  /** Stands for current settings that the write takes over but the review does not list one by one. Applying refuses when it differs. */
+  fingerprint?: string;
   /** Structured review, shared by the CLI and every graphical adapter. */
   review?: WriteReview;
   /** Every change covered by one approval, in the order it was requested. */
@@ -113,6 +116,8 @@ export interface AdProvider {
   readonly acquisitionAnalytics?: AcquisitionAnalytics;
   /** Customer lists of one ad account, for the shared upload tool. */
   readonly customerLists?: (accountId: string) => CustomerListTarget;
+  /** Reads and creates campaigns, ad groups and ads of one ad account, for the shared copy tools. */
+  readonly copies?: (accountId: string) => CopyTarget;
   readonly id: string;
   capabilities(): ProviderCapabilities;
   listAccounts(): Promise<Account[]>;
