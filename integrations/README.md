@@ -25,7 +25,10 @@ npx ray lint. The current GitHub handle is a placeholder.
 
 ## Zapier and Kiro
 
-In Zapier, add a Schedule trigger and an [MCP Client](https://help.zapier.com/hc/en-us/articles/38777069364109-Connect-remote-MCP-servers-to-Zapier-using-MCP-Client)
+The [native Zapier integration](zapier/README.md) provides a read-only report
+action for private testing before publication.
+
+For MCP, add a Schedule trigger and an [MCP Client](https://help.zapier.com/hc/en-us/articles/38777069364109-Connect-remote-MCP-servers-to-Zapier-using-MCP-Client)
 action. Connect https://app.adport.dev/mcp over Streamable HTTP with OAuth.
 Grant read access for one project. Choose report and supply the arguments in
 [zapier/report.json](zapier/report.json). Test the action. Enable Parse Content
