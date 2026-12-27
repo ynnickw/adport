@@ -15,5 +15,11 @@
   },
   "devDependencies": {
     "zapier-platform-cli": "19.4.0"
+  },
+  "overrides": {
+    "minimatch@>=7": "11.0.28",
+    "semver@7": "7.8.6",
+    "tmp": "0.2.7",
+    "glob@10": "15.0.16"
   }
 }
