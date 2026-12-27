@@ -1,5 +1,6 @@
 import type { AdportRuntime } from '@adport/core';
 import { withinReadDeadline } from '../read-deadline';
+import { isRejectedGrant } from './provider-errors';
 import { AccountScopedProvider } from './account-scope';
 import { providerCategory, type ProviderCategory } from './providers';
 
@@ -9,7 +10,7 @@ export function failedCheck(error: unknown): ConnectionHealth {
   const message = error instanceof Error ? error.message : '';
   if (/\b429\b|rate.?limit|quota|too many requests|\b5\d\d\b/i.test(message)) return 'unknown';
   if (/\b403\b|permission|insufficient.scope|access denied/i.test(message)) return 'limited';
-  if (/\b401\b|invalid_grant|invalid_token|token (?:has )?expired|revoked|OAuth.*failed.*400|code 190\b/i.test(message)) return 'reconnect';
+  if (isRejectedGrant(message)) return 'reconnect';
   return 'unknown';
 }
 

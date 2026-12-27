@@ -44,3 +44,7 @@ it('rechecks only the requested platform within its category', async () => {
   expect(await checkConnections(runtime, 'advertising', 'gtm')).toEqual({});
   expect(call).toHaveBeenCalledTimes(1);
 });
+
+it.each([40102, 40104, 40105, 40106])('recognizes TikTok token refusal %i without relying on translated text', code => {
+  expect(failedCheck(new Error(`TikTok API error ${code}: Invalid access token`))).toBe('reconnect');
+});
