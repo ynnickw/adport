@@ -20,8 +20,8 @@ Only the key and report parameters go to app.adport.dev. No analytics.
 
 In raycast, install dependencies with npm install and run npm run dev.
 Set the password preference and use Check Ad Spend. For store submission,
-use the authenticated publisher's Raycast handle in package.json and run
-npx ray lint. The current GitHub handle is a placeholder.
+verify that npx ray profile matches the author in package.json, then run
+npx ray lint and npx ray publish.
 
 ## Zapier and Kiro
 
