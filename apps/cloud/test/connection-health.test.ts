@@ -37,3 +37,10 @@ it.each([['Apple Ads OAuth failed (HTTP 400, invalid_grant)', 'reconnect'], ['40
 ('classifies %s without exposing upstream details', (message, status) => {
   expect(failedCheck(new Error(message))).toBe(status);
 });
+
+it('rechecks only the requested platform within its category', async () => {
+  const { runtime, call } = fixture();
+  expect(await checkConnections(runtime, 'advertising', 'linkedin')).toEqual({ linkedin: 'reconnect' });
+  expect(await checkConnections(runtime, 'advertising', 'gtm')).toEqual({});
+  expect(call).toHaveBeenCalledTimes(1);
+});

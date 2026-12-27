@@ -37,3 +37,11 @@ it('uses only the selected project and read scope and returns uncached statuses'
   expect(response.headers.get('cache-control')).toBe('no-store');
   expect(await response.json()).toEqual({ linkedin: 'reconnect' });
 });
+
+it('passes a single platform through for retries', async () => {
+  mocks.runtime.mockResolvedValue({});
+  const retry = new Request(request(), { body: JSON.stringify({ organization_id: project, category: 'advertising', provider: 'apple' }) });
+  mocks.check.mockResolvedValue({ apple: 'connected' });
+  expect((await POST(retry)).status).toBe(200);
+  expect(mocks.check).toHaveBeenCalledWith(expect.anything(), 'advertising', 'apple');
+});

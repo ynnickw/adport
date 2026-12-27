@@ -277,3 +277,23 @@ it('offers reconnect directly when a saved grant fails a live read', async () =>
     expect(fetch).toHaveBeenCalledTimes(1);
   } finally { view.unmount(); vi.unstubAllGlobals(); }
 });
+
+it('prioritizes issues, shows enabled counts and rechecks only the unavailable connection', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ google: 'connected', apple: 'unknown', pinterest: 'empty', linkedin: 'reconnect' }))
+    .mockResolvedValueOnce(Response.json({ apple: 'connected' }));
+  vi.stubGlobal('fetch', fetch);
+  const view = renderClient(providerList({ connections: ['google', 'apple', 'pinterest', 'linkedin'].map(provider => ({
+    ...connection, provider, accountCounts: { enabled: provider === 'pinterest' ? 0 : 1, total: 1 },
+  })) }));
+  try {
+    const retry = await view.findByRole('button', { name: 'Check again for Apple Ads' });
+    const rows = () => [...view.container.querySelectorAll('.connection-row')].map(row => row.id);
+    expect(rows().slice(0, 4)).toEqual(['platform-linkedin', 'platform-pinterest', 'platform-apple', 'platform-google']);
+    expect(view.getByText('0 of 1 enabled')).toBeTruthy();
+    fireEvent.click(retry);
+    expect(await within(view.getByRole('listitem', { name: 'Apple Ads' })).findByText('Connected')).toBeTruthy();
+    expect(JSON.parse(fetch.mock.calls[1]![1].body)).toEqual({ organization_id: 'org', category: 'advertising', provider: 'apple' });
+    expect(rows().slice(0, 2)).toEqual(['platform-linkedin', 'platform-pinterest']);
+    expect(view.getByText('Reconnect needed')).toBeTruthy();
+  } finally { view.unmount(); vi.unstubAllGlobals(); }
+});

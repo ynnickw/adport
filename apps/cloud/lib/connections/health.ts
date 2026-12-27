@@ -14,9 +14,9 @@ export function failedCheck(error: unknown): ConnectionHealth {
 }
 
 // A single live read checks the grant. Never enumerate the grant or probe disabled accounts.
-export async function checkConnections(runtime: AdportRuntime, category: ProviderCategory) {
+export async function checkConnections(runtime: AdportRuntime, category: ProviderCategory, only?: string) {
   const results: Record<string, ConnectionHealth> = {};
-  const queue = runtime.ctx.providers.list().filter(p => providerCategory(p.id) === category);
+  const queue = runtime.ctx.providers.list().filter(p => (!only || p.id === only) && providerCategory(p.id) === category);
   async function worker() {
     for (let source; (source = queue.shift());) {
       const provider = source.id;
