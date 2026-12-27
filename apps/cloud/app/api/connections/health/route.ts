@@ -1,0 +1,24 @@
+import { z } from 'zod';
+import { sessionPrincipal, requireScope } from '@/lib/auth/principal';
+import { checkConnections } from '@/lib/connections/health';
+import { HttpError, noStoreJson } from '@/lib/http';
+import { enforceRateLimit } from '@/lib/repository';
+import { createTenantRuntime } from '@/lib/runtime/runtime';
+
+const input = z.object({ organization_id: z.string().uuid(), category: z.enum(['advertising', 'analytics']) });
+
+export async function POST(request: Request) {
+  if (request.headers.get('origin') !== new URL(request.url).origin) return noStoreJson({}, 403);
+  const parsed = input.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return noStoreJson({}, 400);
+  const { organization_id, category } = parsed.data;
+  try {
+    const principal = await sessionPrincipal(organization_id);
+    requireScope(principal, 'tools:read');
+    if (!await enforceRateLimit(`connection-health:${principal.organizationId}:${category}`, 6)) return noStoreJson({}, 429);
+    const runtime = await createTenantRuntime({ ...principal, scopes: ['tools:read'] }, { surface: 'dashboard' });
+    return noStoreJson(await checkConnections(runtime, category));
+  } catch (error) {
+    return noStoreJson({}, error instanceof HttpError ? error.status : 503);
+  }
+}

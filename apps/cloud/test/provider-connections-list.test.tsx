@@ -125,7 +125,7 @@ describe('compact provider connection list', () => {
     const view = renderClient(providerList({ connections: [{ ...connection, provider: 'tiktok', pendingReconnectId: 'candidate' }] }));
     try {
       const row = within(view.getByRole('listitem', { name: 'TikTok Ads' }));
-      expect(row.getByText('Connected')).toBeTruthy();
+      expect(row.getByText('Checking…')).toBeTruthy();
       expect(row.getByRole('link', { name: 'View accounts' })).toBeTruthy();
       fireEvent.click(row.getByRole('button', { name: 'Manage TikTok Ads' }));
       expect(row.getByRole('link', { name: 'Finish reconnecting' }).getAttribute('href')).toBe('/dashboard/accounts?selection_id=candidate');
@@ -264,4 +264,16 @@ describe('compact provider connection list', () => {
     expect(html).toContain('finish setup now');
     expect(html).not.toContain('connection-list-heading');
   });
+});
+
+it('offers reconnect directly when a saved grant fails a live read', async () => {
+  const fetch = vi.fn(async () => Response.json({ linkedin: 'reconnect' }));
+  vi.stubGlobal('fetch', fetch);
+  const view = renderClient(providerList({ connections: [{ ...connection, provider: 'linkedin' }] }));
+  try {
+    const row = within(view.getByRole('listitem', { name: 'LinkedIn Ads' }));
+    expect(await row.findByText('Reconnect needed')).toBeTruthy();
+    expect(row.getByRole('link', { name: 'Reconnect LinkedIn Ads' })).toBeTruthy();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  } finally { view.unmount(); vi.unstubAllGlobals(); }
 });
