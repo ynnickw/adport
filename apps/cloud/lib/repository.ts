@@ -672,6 +672,7 @@ export class PostgresFindingsStore implements FindingsRepository {
 }
 
 export interface ConnectionSummary {
+  accountCounts?: { enabled: number; total: number };
   id: string;
   provider: CloudProvider;
   status: 'connected' | 'error' | 'revoked';
@@ -689,6 +690,9 @@ export async function listConnections(organizationId: string, selectionUserId?: 
   return db()<ConnectionSummary[]>`
     select connection.id, connection.provider, connection.status, connection.external_label, connection.last_error,
       connection.scopes, connection.connected_at, connection.last_verified_at, connection.account_selection_id,
+      (select json_build_object('enabled', count(*) filter (where a.enabled), 'total', count(*))
+        from public.organization_ad_accounts a where a.connection_id = connection.id
+          and a.organization_id = connection.organization_id) as account_counts,
       case when connection.account_selection_id is null then (
         select selection.id from private.provider_account_selections selection
         where selection.connection_id = connection.id and selection.expires_at > now()

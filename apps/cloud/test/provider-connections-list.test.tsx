@@ -125,7 +125,7 @@ describe('compact provider connection list', () => {
     const view = renderClient(providerList({ connections: [{ ...connection, provider: 'tiktok', pendingReconnectId: 'candidate' }] }));
     try {
       const row = within(view.getByRole('listitem', { name: 'TikTok Ads' }));
-      expect(row.getByText('Connected')).toBeTruthy();
+      expect(row.getByText('Checking…')).toBeTruthy();
       expect(row.getByRole('link', { name: 'View accounts' })).toBeTruthy();
       fireEvent.click(row.getByRole('button', { name: 'Manage TikTok Ads' }));
       expect(row.getByRole('link', { name: 'Finish reconnecting' }).getAttribute('href')).toBe('/dashboard/accounts?selection_id=candidate');
@@ -264,4 +264,36 @@ describe('compact provider connection list', () => {
     expect(html).toContain('finish setup now');
     expect(html).not.toContain('connection-list-heading');
   });
+});
+
+it('offers reconnect directly when a saved grant fails a live read', async () => {
+  const fetch = vi.fn(async () => Response.json({ linkedin: 'reconnect' }));
+  vi.stubGlobal('fetch', fetch);
+  const view = renderClient(providerList({ connections: [{ ...connection, provider: 'linkedin' }] }));
+  try {
+    const row = within(view.getByRole('listitem', { name: 'LinkedIn Ads' }));
+    expect(await row.findByText('Reconnect needed')).toBeTruthy();
+    expect(row.getByRole('link', { name: 'Reconnect LinkedIn Ads' })).toBeTruthy();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  } finally { view.unmount(); vi.unstubAllGlobals(); }
+});
+
+it('prioritizes issues, shows enabled counts and rechecks only the unavailable connection', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ google: 'connected', apple: 'unknown', pinterest: 'empty', linkedin: 'reconnect' }))
+    .mockResolvedValueOnce(Response.json({ apple: 'connected' }));
+  vi.stubGlobal('fetch', fetch);
+  const view = renderClient(providerList({ connections: ['google', 'apple', 'pinterest', 'linkedin'].map(provider => ({
+    ...connection, provider, accountCounts: { enabled: provider === 'pinterest' ? 0 : 1, total: 1 },
+  })) }));
+  try {
+    const retry = await view.findByRole('button', { name: 'Check again for Apple Ads' });
+    const rows = () => [...view.container.querySelectorAll('.connection-row')].map(row => row.id);
+    expect(rows().slice(0, 4)).toEqual(['platform-linkedin', 'platform-pinterest', 'platform-apple', 'platform-google']);
+    expect(view.getByText('0 of 1 enabled')).toBeTruthy();
+    fireEvent.click(retry);
+    expect(await within(view.getByRole('listitem', { name: 'Apple Ads' })).findByText('Connected')).toBeTruthy();
+    expect(JSON.parse(fetch.mock.calls[1]![1].body)).toEqual({ organization_id: 'org', category: 'advertising', provider: 'apple' });
+    expect(rows().slice(0, 2)).toEqual(['platform-linkedin', 'platform-pinterest']);
+    expect(view.getByText('Reconnect needed')).toBeTruthy();
+  } finally { view.unmount(); vi.unstubAllGlobals(); }
 });

@@ -386,6 +386,7 @@ th.numeric { font: 650 0.875rem/1.4 var(--font-sans); text-align: right; }
 .connection-accounts { color: var(--muted); font-size: 0.8125rem; overflow-wrap: anywhere; }
 .connection-accounts a { text-decoration: underline; text-underline-offset: 3px; }
 .connection-status .status { text-transform: none; }
+.provider-settings .connection-status .status { white-space: normal; }
 .connection-row .connection-actions { justify-content: flex-end; align-items: center; }
 .connection-row .button { min-height: 2.25rem; padding: 0.45rem 0.75rem; font-size: 0.8125rem; }
 .connection-row .connection-feedback { grid-column: 1 / -1; margin: 0; }
