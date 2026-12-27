@@ -25,7 +25,10 @@ npx ray lint. The current GitHub handle is a placeholder.
 
 ## Zapier and Kiro
 
-In Zapier, add a Schedule trigger and an [MCP Client](https://help.zapier.com/hc/en-us/articles/38777069364109-Connect-remote-MCP-servers-to-Zapier-using-MCP-Client)
+The [native Zapier integration](zapier/README.md) provides a read-only report
+action for private testing before publication.
+
+For MCP, add a Schedule trigger and an [MCP Client](https://help.zapier.com/hc/en-us/articles/38777069364109-Connect-remote-MCP-servers-to-Zapier-using-MCP-Client)
 action. Connect https://app.adport.dev/mcp over Streamable HTTP with OAuth.
 Grant read access for one project. Choose report and supply the arguments in
 [zapier/report.json](zapier/report.json). Test the action. Enable Parse Content
@@ -67,6 +70,21 @@ ADPORT_API_KEY in a scheduler secret store. Schedule node integrations/discord/d
 once per day after provider reporting settles. Each invocation posts once,
 including on reruns. The digest contains yesterday's currency totals and a
 link to review changes. No message content intent or incoming commands needed.
+
+For a container scheduler, build from the integrations directory. The smoke
+test uses synthetic inputs with networking disabled and sends no messages.
+
+```sh
+docker build -f discord/Dockerfile -t adport-discord:local .
+docker run --rm --network none --read-only \
+  -v "$PWD/discord/smoke.mjs:/app/discord/smoke.mjs:ro" \
+  adport-discord:local node discord/smoke.mjs
+```
+
+Schedule the image's default command only for an authorized destination.
+Inject the three variables at runtime. The image runs as an unprivileged
+user and exits after one digest. Disable automatic retries if duplicate
+messages are unacceptable.
 
 ## Sync daily account metrics to Supabase
 
