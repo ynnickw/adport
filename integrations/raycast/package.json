@@ -4,7 +4,7 @@
   "title": "Adport",
   "description": "Read ad spend and ROAS and review campaign changes.",
   "icon": "adport.png",
-  "author": "ynnickw",
+  "author": "ynnickw20",
   "categories": [
     "Productivity"
   ],
@@ -31,9 +31,9 @@
     "react": "^19.0.0"
   },
   "devDependencies": {
-    "typescript": "^5.9.3",
+    "@types/node": "^22",
     "@types/react": "^19.0.0",
-    "@types/node": "^22"
+    "typescript": "^5.9.3"
   },
   "scripts": {
     "build": "ray build -e dist",
