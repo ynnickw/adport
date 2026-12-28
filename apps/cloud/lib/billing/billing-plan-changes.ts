@@ -57,9 +57,9 @@ export async function currentBillingDetails(entitlement: OrganizationEntitlement
   return details;
 }
 
-export async function subscriptionPlanChangeUrl(entitlement: OrganizationEntitlement, organizationId: string, target: TargetPlan, interval: BillingInterval): Promise<string> {
+export async function subscriptionPlanChangeUrl(entitlement: OrganizationEntitlement, organizationId: string, target: TargetPlan, interval: BillingInterval, returnToSelection = false): Promise<string> {
   const subscription = await ownedSubscription(entitlement, organizationId);
-  const returnUrl = new URL('/dashboard/billing', env().ADPORT_CLOUD_BASE_URL).toString();
+  const returnUrl = new URL(returnToSelection ? '/dashboard/billing?checkout=review' : '/dashboard/billing', env().ADPORT_CLOUD_BASE_URL).toString();
   let flow: Stripe.BillingPortal.SessionCreateParams.FlowData;
   if (target === 'free') {
     flow = { type: 'subscription_cancel', subscription_cancel: { subscription: subscription.id } };

@@ -133,23 +133,26 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
         const retryable = check === 'unknown' || check === 'retrying';
         const live = check && healthDisplay[check === 'retrying' ? 'checking' : check];
         const counts = settings && ready && connection?.accountCounts;
-        const resumeHref = connection?.status === 'connected' && connection.accountSelectionId && !connection.accountSelectionUnavailable
-          ? returnTo?.split('?')[0] === '/onboarding' ? accountSelectionPath(connection.accountSelectionId, returnTo)
-            : pendingSelectionPath(connection.accountSelectionId, provider.id) : undefined;
+        const pendingId = connection?.accountSelectionId ?? (!settings ? connection?.pendingReconnectId : undefined);
+        const resumeHref = connection?.status === 'connected' && pendingId && !connection.accountSelectionUnavailable
+          ? returnTo?.split('?')[0] === '/onboarding' ? accountSelectionPath(pendingId, returnTo)
+            : pendingSelectionPath(pendingId, provider.id) : undefined;
         const startHref = `/api/oauth/${provider.id}/start?organization_id=${organizationId}${provider.id === 'google' && connection?.dataManagerEnabled ? '&data_manager=1' : ''}${provider.id === 'reddit' && connection?.redditConversionsEnabled ? '&conversions=1' : ''}${provider.id === 'pinterest' ? `${connection?.secretPinsEnabled ? '&secret_pins=1' : connection?.pinManagementEnabled ? '&pin_management=1' : ''}${connection?.catalogManagementEnabled ? '&catalog_management=1' : ''}` : ''}`;
         const reconnectLabel = connection?.status === 'connected' && connection.accountSelectionUnavailable ? 'Restart selection' : 'Reconnect';
+        const addLabel = provider.id === 'openai' ? 'Change account' : `Add ${resources}`;
+        const actionLabel = check === 'limited' ? 'Review permissions' : healthy ? addLabel : connection ? reconnectLabel : 'Connect';
         const returnQuery = '&return_to=' + encodeURIComponent(returnTo ?? (settings ? '/dashboard/connections' : providerAccountsPath(provider.id)));
         const authorizationHref = startHref + returnQuery;
         const connect = canManage && provider.available ? provider.id === 'posthog'
-          ? <PostHogConnectButton organizationId={organizationId} connected={Boolean(connection)} returnTo={returnTo ?? (settings ? '/dashboard/connections' : providerAccountsPath(provider.id))} />
+          ? <PostHogConnectButton organizationId={organizationId} actionLabel={actionLabel} connected={Boolean(connection)} returnTo={returnTo ?? (settings ? '/dashboard/connections' : providerAccountsPath(provider.id))} />
           : acceptsProviderCredential(provider.id)
-          ? <CredentialConnectButton organizationId={organizationId} provider={provider.id} connected={Boolean(connection)} returnTo={returnTo} />
+          ? <CredentialConnectButton organizationId={organizationId} provider={provider.id} actionLabel={actionLabel} connected={Boolean(connection)} returnTo={returnTo} />
           : connection
-            ? <a className="button secondary" aria-label={reconnectLabel === 'Reconnect' ? `Reconnect ${platform}` : `Restart selection for ${platform}`} href={authorizationHref}>{reconnectLabel}</a>
+            ? <a className="button secondary" aria-label={actionLabel === 'Reconnect' ? `Reconnect ${platform}` : `${actionLabel} for ${platform}`} href={authorizationHref}>{actionLabel}</a>
             : <OAuthPopupLink platform={platform} resourceProvider={provider.id} projectName={projectName} className="button secondary" label={`Connect ${platform}`} href={authorizationHref}>Connect</OAuthPopupLink> : null;
         const mainAction = !canManage ? null : resumeHref
-          ? <Link className="button" href={resumeHref}>Choose {resources}</Link>
-          : healthy && settings ? <Link className="button secondary" href={providerAccountsPath(provider.id)}>View {resources}</Link> : connect;
+          ? <Link className="button" href={resumeHref}>{connection?.pendingReconnectId ? 'Continue setup' : `Choose ${resources}`}</Link>
+          : healthy && settings && check !== 'limited' ? <Link className="button secondary" href={providerAccountsPath(provider.id)}>View {resources}</Link> : connect;
         return (
           <Fragment key={provider.id}>
           {visibleProviders.some(item => !usesAdAccountSlot(item.id)) && visibleProviders.some(item => usesAdAccountSlot(item.id))
@@ -159,7 +162,7 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
             <Provider name={provider.id} />
             <div className="connection-status">
               <span className={`status ${live?.tone ?? (connection?.status === 'error' ? 'critical' : connection ? ready ? '' : 'warn' : 'neutral')}`}>
-                {check === 'empty' && sourcesOnly ? 'No sources enabled' : live?.label ?? (ready ? 'Connected' : resumeHref ? 'Selection pending'
+                {check === 'empty' && sourcesOnly ? 'No sources enabled' : live?.label ?? (resumeHref ? 'Selection pending' : ready ? 'Connected'
                   : connection?.accountSelectionUnavailable && connection.status === 'connected' ? 'Selection expired or unavailable'
                   : connection ? 'Reconnect needed' : 'Not connected')}
               </span>
@@ -184,7 +187,7 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
               {close => <>
                   {retryable ? <Link className="button secondary" href={providerAccountsPath(provider.id)}>View {resources}</Link> : null}
                   {ready && connection.pendingReconnectId ? <Link className="button secondary" href={pendingSelectionPath(connection.pendingReconnectId, provider.id)}>Finish reconnecting</Link> : null}
-                  {healthy ? connect : null}
+                  {healthy && check !== 'limited' ? connect : null}
                   {provider.id === 'google' && provider.available && connection?.status === 'connected' && !connection.accountSelectionId && !connection.dataManagerEnabled && variant === 'settings' ? <OAuthPopupLink platform={platform} projectName={projectName} className="button secondary" label="Authorize Google conversion imports and customer lists with additional Data Manager permission" href={`${startHref}&data_manager=1${returnQuery}`}>Enable conversions and customer lists</OAuthPopupLink> : null}
                   {provider.id === 'reddit' && provider.available && connection?.status === 'connected' && !connection.accountSelectionId && !connection.redditConversionsEnabled && variant === 'settings' ? <OAuthPopupLink platform={platform} projectName={projectName} className="button secondary" label="Authorize Reddit conversion events with the additional adsconversions permission" href={`${startHref}&conversions=1${returnQuery}`}>Enable conversion events</OAuthPopupLink> : null}
                   {provider.id === 'pinterest' && provider.available && connection && !connection.accountSelectionId && !connection.pinManagementEnabled && !connection.secretPinsEnabled && variant === 'settings' ? <OAuthPopupLink platform={platform} projectName={projectName} className="button secondary" label="Authorize Pinterest public board, Pin and media management with additional permissions" href={`${startHref}&pin_management=1${returnQuery}`}>Enable Pin management</OAuthPopupLink> : null}
@@ -194,6 +197,7 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
               </>}
             </ActionPopover> : null}
             </div>
+            {!provider.available && !resumeHref && !connection?.accountSelectionUnavailable ? <p className="connection-feedback inline-note">New authorization is unavailable. Contact support for help.</p> : null}
             {connection?.status === 'error' && !chooser ? <Notice tone="error" className="connection-feedback">{connection.lastError ?? 'Verification failed. Reconnect to retry.'}</Notice> : null}
             {connection?.accountSelectionUnavailable && !provider.available ? <Notice tone="error" className="connection-feedback">This platform connection needs to be restarted, but new authorization is currently unavailable. Contact support.</Notice> : null}
           </li></Fragment>

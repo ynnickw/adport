@@ -3,7 +3,7 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db, closeDbForTests } from '@/lib/db';
 import { resetEnvForTests } from '@/lib/env';
-import { getAccountSelection, getConnectionRevision, saveAccountSelection, stageAccountSelection } from '@/lib/connections/account-selection';
+import { rememberSelection, getAccountSelection, getConnectionRevision, saveAccountSelection, stageAccountSelection } from '@/lib/connections/account-selection';
 import { listConnections, listOrganizationAdAccounts, loadEnabledAccountIds, loadProviderCredentials, removeProviderConnection, removeUnactivatedProviderConnection, setOrganizationAdAccountEnabled, upsertProviderConnection } from '@/lib/repository';
 import { appleUserDigest } from '@/lib/connections/platforms/apple-shared-login';
 import type { TenantPrincipal } from '@/lib/types';
@@ -59,6 +59,25 @@ suite('one-time provider account selection (local database)', () => {
     expect((await getAccountSelection(principal, id))?.accounts).toEqual(accounts);
     const [row] = await admin`select ciphertext from private.provider_account_selections where id = ${id}`;
     expect(row!.ciphertext).not.toContain('Do not import');
+  });
+
+  it('restores a private draft and only enables newly added accounts on reconnect', async () => {
+    await saveAccountSelection(principal, id, ['chosen']);
+    const next = randomUUID();
+    await stageAccountSelection({ principal, id: next, provider: 'google', accounts,
+      previous: await getConnectionRevision(principal.organizationId, 'google'),
+      grant: { credential: { refreshToken: 'new-fixture' }, scopes: [] }, returnPath: '/dashboard/accounts' });
+    const draft = { accountIds: ['chosen', 'excluded'], pageIds: [] };
+    await expect(rememberSelection(other, next, draft)).rejects.toThrow();
+    await expect(rememberSelection(principal, next, { ...draft, accountIds: ['missing'] })).rejects.toThrow();
+    await rememberSelection(principal, next, draft);
+    expect((await getAccountSelection(principal, next))?.draft).toEqual(draft);
+    expect(await loadEnabledAccountIds(principal.organizationId)).toEqual({});
+    const saved = await saveAccountSelection(principal, next, draft.accountIds, undefined,
+      { maxActiveAccounts: 1, currentPlan: 'Free', currentPlanId: 'free' });
+    expect(saved.enabledCount).toBe(1);
+    expect((await loadEnabledAccountIds(principal.organizationId)).google).toEqual(new Set(['excluded']));
+    await expect(rememberSelection(principal, next, draft)).rejects.toThrow();
   });
 
   it('keeps a working grant and enabled accounts until a verified replacement is saved', async () => {
@@ -350,6 +369,13 @@ suite('one-time provider account selection (local database)', () => {
     await saveAccountSelection(principal, metaId, ['ad'], ['123']);
     expect((await loadProviderCredentials(principal.organizationId)).meta).toMatchObject({ selectedPageIds: ['123'], accessToken: 'fixture-meta' });
     await expect(saveAccountSelection(principal, metaId, ['ad'], ['456'])).rejects.toThrow(/expired/);
+    const renewal = randomUUID();
+    await stageAccountSelection({ principal, id: renewal, provider: 'meta', accounts: [],
+      previous: await getConnectionRevision(principal.organizationId, 'meta'),
+      grant: { credential: { accessToken: 'staged-meta' }, scopes: [] },
+      pages: [{ id: '123', name: 'Page' }], returnPath: '/dashboard/accounts' });
+    expect((await getAccountSelection(principal, renewal))?.initialPageIds).toEqual(['123']);
+    await saveAccountSelection(principal, renewal, [], ['123']);
     const nextId = randomUUID();
     await upsertProviderConnection({ organizationId: principal.organizationId, userId: principal.userId!, provider: 'meta', credential: { accessToken: 'next-meta' }, selectionId: nextId });
     await stageAccountSelection({ principal, id: nextId, connectionId: metaConnection, provider: 'meta', accounts: [], pages: [{ id: '123', name: 'Page' }], returnPath: '/dashboard/accounts' });

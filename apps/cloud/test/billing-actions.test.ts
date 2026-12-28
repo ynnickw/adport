@@ -95,7 +95,7 @@ describe('plan change authorization', () => {
     const form = new FormData(); form.set('customer', 'cus_attacker');
     await expect(changeProjectSubscriptionForm('client-project', plan, 'annual', {}, form)).rejects.toThrow('redirect:https://billing.stripe.com/confirm');
     expect(mocks.sessionPrincipal).toHaveBeenCalledWith('client-project');
-    expect(mocks.change).toHaveBeenCalledWith(expect.objectContaining({ providerCustomerId: 'cus_existing' }), 'shared-company', plan, 'annual');
+    expect(mocks.change).toHaveBeenCalledWith(expect.objectContaining({ providerCustomerId: 'cus_existing' }), 'shared-company', plan, 'annual', false);
     expect(mocks.checkout).not.toHaveBeenCalled();
   });
   it.each(['project', 'organization'])('requires ownership at the %s boundary', async boundary => {

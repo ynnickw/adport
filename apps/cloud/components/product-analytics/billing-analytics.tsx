@@ -17,3 +17,12 @@ export function PaywallImpression({ limit_kind, recommended_plan, source }: Omit
   }, [track, limit_kind, recommended_plan, source]);
   return null;
 }
+
+export function FunnelStep({ interaction }: { interaction: Extract<BillingInteraction, { event: 'provider_chooser_opened' | 'account_picker_progress' }> }) {
+  const track = useBillingAnalytics();
+  const sent = useRef(false);
+  useEffect(() => {
+    if (!sent.current) sent.current = track(interaction);
+  }, [interaction, track]);
+  return null;
+}

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { captureProductEvent } from '@/lib/product-analytics/product-analytics';
 import { randomUUID } from 'node:crypto';
 import { OpenAIAdsClient, OpenAIAdsProvider } from '@adport/provider-openai';
 import { GravityClient, GravityProvider } from '@adport/provider-gravity';
@@ -57,6 +58,7 @@ export async function POST(request: Request, { params }: RouteContext<'/api/conn
     const principal = await sessionPrincipal(input.organization_id);
     if (!['owner', 'admin'].includes(principal.role ?? '')) return noStoreJson({ error: 'Owner or admin access is required.' }, 403);
     if (!providerAllowedForOrganization(provider, principal.organizationId)) return noStoreJson({ error: 'This platform is unavailable for this project.' }, 403);
+    captureProductEvent(principal, { event: 'provider_connection_started', provider });
     const previous = await getConnectionRevision(principal.organizationId, provider);
     const accounts = await input.listAccounts();
     if (provider === 'matomo' && !accounts.length) return noStoreJson({ error: 'This token has view access to no Matomo sites.' }, 422);
@@ -65,6 +67,7 @@ export async function POST(request: Request, { params }: RouteContext<'/api/conn
       grant: { credential: input.credential, scopes: [] },
       returnPath: input.return_to ?? (provider === 'matomo' ? '/dashboard/analytics' : '/dashboard/connections') });
     await recordAudit(principal, { event: 'connected', provider, tool: 'credential_connect', accountId: '*', summary: `Verified ${providerLabel(provider)} credentials; account selection required` });
+    captureProductEvent(principal, { event: 'provider_connection_verified', provider });
     return noStoreJson({ redirect: `/account-selection?selection_id=${selectionId}` });
   } catch (error) {
     if (error instanceof HttpError && (error.status === 401 || error.status === 403)) return noStoreJson({ error: error.message }, error.status);

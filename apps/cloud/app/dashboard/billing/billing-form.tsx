@@ -7,13 +7,14 @@ import { useConfirm } from '@/components/ui/use-confirm';
 import { useBillingAnalytics } from '@/components/product-analytics/billing-analytics';
 import type { UpgradeClickedEvent } from '@/lib/product-analytics/analytics-events';
 
-export function BillingForm({ action, label, pendingLabel, className, confirmation, analytics }: {
+export function BillingForm({ action, label, pendingLabel, className, confirmation, analytics, returnToSelection }: {
   action: (state: BillingActionState, form: FormData) => Promise<BillingActionState>;
   label: string;
   pendingLabel: string;
   className: string;
   confirmation?: { title: string; description: string; confirmLabel: string };
   analytics?: UpgradeClickedEvent;
+  returnToSelection?: boolean;
 }) {
   const [state, formAction, pending] = useActionState(action, {});
   const [confirm, dialog] = useConfirm();
@@ -27,6 +28,7 @@ export function BillingForm({ action, label, pendingLabel, className, confirmati
   }
   return <form action={formAction} onSubmit={submit} className="billing-action-form">
     {dialog}
+    {returnToSelection ? <input type="hidden" name="return_to_selection" value="1" /> : null}
     {state.error ? <p role="alert" className="field-error">{state.error}</p> : null}
     <Button type="submit" pending={pending} pendingLabel={pendingLabel} className={className}>{label}</Button>
   </form>;

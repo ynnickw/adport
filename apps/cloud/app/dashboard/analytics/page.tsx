@@ -43,7 +43,7 @@ async function AnalyticsPage({ searchParams }: { searchParams: Promise<{
   if (selection) return <main className="page">
     <Link className="selection-back" href="/dashboard/analytics"><PiArrowLeft aria-hidden="true" />Analytics & tracking</Link>
     <DashboardPageHeader title={`Add ${providerLabel(selection.provider)} ${providerResourceName(selection.provider)}`} note={`Project: ${tenant.organizationName}`} />
-    <ProviderAccountPicker organizationId={tenant.organizationId} selectionId={selection.id} provider={selection.provider}
+    <ProviderAccountPicker key={selection.id} draft={selection.draft} initialPageIds={selection.initialPageIds} organizationId={tenant.organizationId} selectionId={selection.id} provider={selection.provider}
       accounts={selection.accounts} initialSelectedIds={selectionInventory.map(account => account.accountId)}
       initialEnabledIds={selectionInventory.filter(account => account.enabled).map(account => account.accountId)}
       backHref="/dashboard/analytics" nextPath="/dashboard/analytics" />
@@ -53,13 +53,18 @@ async function AnalyticsPage({ searchParams }: { searchParams: Promise<{
   const pending = analyticsConnections.filter(connection => connection.accountSelectionId && connection.status === 'connected');
   const addSource = canManage ? <AddProviderDialog projectId={tenant.organizationId} projectName={tenant.organizationName}
     providers={providers} connections={views} category="analytics" /> : undefined;
-  const requestedProvider = params.select_provider;
+  const requestedProvider = params.select_provider ?? params.accounts_saved;
   const providerFilter = requestedProvider && isCloudProvider(requestedProvider) && !usesAdAccountSlot(requestedProvider) ? requestedProvider : undefined;
   return <main className="page">
     <DashboardPageHeader title="Analytics & tracking" action={accounts.length || pending.length ? addSource : undefined} />
     <div className="stack">
     {params.error ? <div className="error-callout" role="alert">{params.error}</div> : null}
-    <SuccessToast message={params.accounts_saved ? params.access_enabled === '1' ? 'Sources enabled for assistants.' : 'Sources saved without enabling new sources.' : undefined} />
+    {providerFilter && params.accounts_saved === providerFilter && params.access_enabled === '1' && accounts.some(account => account.provider === providerFilter && account.enabled)
+      ? <section className="card selection-success">
+        <div><h2>{providerLabel(providerFilter)} connected</h2><p>Sources use no ad-account slots.</p></div>
+        <div className="selection-options"><Link className="button" href="/dashboard/agents">{assistants?.[providerFilter] ? 'Open assistant setup' : 'Connect your assistant'}</Link>
+          <a className="link-button" href="#account-access">Manage access</a></div>
+      </section> : <SuccessToast message={params.accounts_saved ? 'Sources saved.' : undefined} />}
     {params.selection_id || params.selection_unavailable ? <div className="error-callout" role="alert">This selection is no longer available. {canManage ? 'Choose the platform again to restart.' : 'Ask an owner or admin to restart it.'}</div> : null}
     <section className="dashboard-section">
       <h2>Analytics platforms</h2>

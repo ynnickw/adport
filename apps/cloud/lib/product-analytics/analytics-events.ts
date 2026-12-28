@@ -12,7 +12,9 @@ const paywallSource = z.enum(['limit_modal', 'compare_modal', 'billing_page']);
 export const paywallShownSchema = z.object({ event: z.literal('paywall_shown'), limit_kind: limitKind, recommended_plan: upgradePlan, source: paywallSource }).strict();
 export const upgradeClickedSchema = z.object({ event: z.literal('upgrade_clicked'), limit_kind: limitKind.optional(), target_plan: upgradePlan,
   source: paywallSource, interval: z.enum(['monthly', 'annual']), action: z.enum(['checkout', 'change_plan', 'share', 'contact']) }).strict();
-export const billingInteractionSchema = z.discriminatedUnion('event', [paywallShownSchema, upgradeClickedSchema]);
+const chooserSchema = z.object({ event: z.literal('provider_chooser_opened'), surface: z.enum(['onboarding', 'advertising', 'analytics']) }).strict();
+const pickerSchema = z.object({ event: z.literal('account_picker_progress'), provider, stage: z.enum(['discovered', 'empty', 'selected', 'limit']) }).strict();
+export const billingInteractionSchema = z.discriminatedUnion('event', [paywallShownSchema, upgradeClickedSchema, chooserSchema, pickerSchema]);
 export type BillingInteraction = z.infer<typeof billingInteractionSchema>;
 export type UpgradeClickedEvent = z.infer<typeof upgradeClickedSchema>;
 export const productEventSchema = z.discriminatedUnion('event', [
@@ -28,6 +30,8 @@ export const productEventSchema = z.discriminatedUnion('event', [
   z.object({ event: z.literal('tool_failed'), category: z.enum(['report', 'audit', 'read', 'write_preview', 'write_apply']), surface: z.enum(['dashboard', 'mcp', 'api']), reason: z.enum(['policy', 'invalid_input', 'provider', 'other']) }).strict(),
   z.object({ event: z.literal('organization_created') }).strict(),
   z.object({ event: z.literal('project_created') }).strict(),
+  chooserSchema, pickerSchema,
+  z.object({ event: z.literal('account_selection_saved'), provider, enabled: z.boolean() }).strict(),
   paywallShownSchema,
   z.object({ event: z.literal('plan_limit_reached'), limit_kind: limitKind, recommended_plan: upgradePlan, surface: z.enum(['dashboard', 'mcp', 'api']) }).strict(),
   upgradeClickedSchema,

@@ -33,7 +33,7 @@ async function requireBillingOwner(projectId?: string) {
 
 export interface BillingActionState { error?: string; }
 
-export async function changeProjectSubscriptionForm(projectId: string | undefined, plan: PlanId, interval: BillingInterval, _state: BillingActionState, _form: FormData): Promise<BillingActionState> {
+export async function changeProjectSubscriptionForm(projectId: string | undefined, plan: PlanId, interval: BillingInterval, _state: BillingActionState, form: FormData): Promise<BillingActionState> {
   let url: string;
   try {
     plan = parsePlanId(plan) ?? plan;
@@ -44,7 +44,7 @@ export async function changeProjectSubscriptionForm(projectId: string | undefine
       revalidatePath('/dashboard', 'layout');
       return {};
     }
-    url = await subscriptionPlanChangeUrl(entitlement, billingOrganizationId, plan as 'free' | 'pro' | 'growth' | 'business', interval);
+    url = await subscriptionPlanChangeUrl(entitlement, billingOrganizationId, plan as 'free' | 'pro' | 'growth' | 'business', interval, form.get('return_to_selection') === '1');
   } catch {
     return { error: 'Your plan change could not be opened. Refresh billing and try again, or contact support.' };
   }

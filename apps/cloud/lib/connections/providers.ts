@@ -56,3 +56,13 @@ export function isAdPlatform(name: string): boolean {
 export function providerLabel(name: string): string {
   return (PROVIDER_LABELS as Record<string, string>)[name] ?? (name === 'multiple' ? 'Several platforms' : 'Adport');
 }
+
+const searchAliases: Partial<Record<CloudProvider, string>> = {
+  meta: 'facebook instagram', microsoft: 'bing', x: 'twitter', ga4: 'ga4',
+  gsc: 'gsc', gtm: 'gtm', apple: 'asa apple search ads', openai: 'chatgpt',
+};
+
+export function matchesProvider(id: CloudProvider, query: string) {
+  const terms = [providerLabel(id), id, searchAliases[id] ?? ''].join(' ').toLowerCase();
+  return query.trim().toLowerCase().split(/\s+/).every(word => terms.includes(word));
+}
