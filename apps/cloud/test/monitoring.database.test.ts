@@ -173,6 +173,25 @@ describeDatabase('alerts and scheduled reports', () => {
     expect(sent[0]!.text).toContain('First'); expect(sent[0]!.text).toContain('Second');
   });
 
+  it.skipIf(process.env.ADPORT_CAPACITY !== '1')('drains uneven projects and recovers expired leases under the hourly budget', async () => {
+    for (let i = 0; i < 8; i++) await newAlert({ name: `Busy ${i}`, threshold: 100 + i });
+    const quiet = await newAlert({ name: 'Quiet' }, other);
+    await db()`update private.alert_rules set claim_token = ${randomUUID()}, claimed_until = now() - interval '1 minute'
+      where id = ${quiet.id}`;
+    spend(1);
+    const start = Date.now();
+    const results = await Promise.all([runMonitoring(270_000), runMonitoring(270_000)]);
+    const elapsedMs = Date.now() - start;
+    const [remaining] = await db()`select count(*)::int as due from private.alert_rules
+      where organization_id in (${project}, ${other}) and enabled and (next_check_at <= now() or claim_token is not null)`;
+    console.log(JSON.stringify({ monitoringMs: elapsedMs, due: remaining!.due, providerCalls: report.mock.calls.length }));
+    expect(results.reduce((n, r) => n + r.alerts.checked, 0)).toBe(9);
+    expect(remaining!.due).toBe(0);
+    expect(report).toHaveBeenCalledTimes(2);
+    expect(sent).toHaveLength(0);
+    expect(elapsedMs).toBeLessThan(270_000);
+  }, 275_000);
+
   it('checks each due alert once when two runs overlap', async () => {
     for (let index = 0; index < 5; index++) await newAlert({ name: `Alert ${index}`, threshold: index });
     spend(50);

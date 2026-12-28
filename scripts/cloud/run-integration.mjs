@@ -104,6 +104,11 @@ try {
     await new Promise(resolve => setTimeout(resolve, 500));
   }
   command('pnpm', ['--filter', '@adport/cloud', 'exec', 'vitest', 'run', '--maxWorkers=1', 'database', 'integration'], { env, stdio: 'inherit' });
+  if (process.argv.includes('--capacity')) {
+    command('pnpm', ['--filter', '@adport/cloud', 'exec', 'vitest', 'run', '--maxWorkers=1', 'capacity.test.ts', 'monitoring.database.test.ts'], {
+      env: { ...env, ADPORT_CAPACITY: '1' }, stdio: 'inherit',
+    });
+  }
   if (process.argv.includes('--restore-drill')) restoreDrill(command, project, (phase, database) => {
     const target = new URL(dbUrl);
     target.pathname = '/' + database;
