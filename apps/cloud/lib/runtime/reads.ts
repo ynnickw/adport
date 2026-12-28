@@ -17,12 +17,6 @@ async function hasConnectedProvider(organizationId: string): Promise<boolean> {
 }
 
 function message(error: unknown, provider?: string): string {
-  const raw = error instanceof Error ? error.message : String(error);
-  console.error('Provider read failed', {
-    provider: provider ?? 'unknown',
-    code: error && typeof error === 'object' && 'code' in error ? String(error.code) : undefined,
-    message: raw.replace(/(bearer|token|secret|authorization)[=: ]+[^\s,;]+/gi, '$1=<redacted>').slice(0, 500),
-  });
   return describeProviderError(error, provider);
 }
 

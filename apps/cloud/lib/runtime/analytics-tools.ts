@@ -1,4 +1,5 @@
 import 'server-only';
+import { operationHealth } from './operation-health';
 import { providerCategory } from '../connections/providers';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ReadTimeout, withinReadDeadline } from '../read-deadline';
@@ -16,6 +17,20 @@ export function instrumentCloudTools(runtime: AdportRuntime, principal: TenantPr
     if (insideTool.getStore()) return call(name, input, ctx);
     const tool = runtime.registry.get(name);
     async function execute() {
+      const started = Date.now();
+      const provider = input && typeof input === 'object' && 'provider' in input ? input.provider : tool.namespace;
+      try {
+        const result = await dispatch();
+        const errors = (result as { errors?: unknown } | null)?.errors;
+        const first = Array.isArray(errors) && errors.length ? errors[0] : undefined;
+        console.info(JSON.stringify(operationHealth(surface, first?.provider ?? provider, started, first?.message ?? first)));
+        return result;
+      } catch (error) {
+        console.info(JSON.stringify(operationHealth(surface, provider, started, error ?? 'unknown')));
+        throw error;
+      }
+    }
+    async function dispatch() {
       const result = call(name, input, ctx);
       if (surface !== 'mcp' || !tool.annotations.readOnly) return result;
       try {
