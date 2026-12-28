@@ -16,14 +16,14 @@ export function restoreDrill(command, project, verify) {
   const archive = '/tmp/annual-recovery.dump';
   run('pg_dump', '-U', 'postgres', '-Fc', '-f', archive, '-t', 'public.organization_groups',
     '-t', 'public.organization_subscriptions', '-t', 'private.annual_contracts',
-    ...['public.organizations', 'public.organization_memberships', 'public.connections', 'private.provider_credentials',
+    ...['auth.users', 'public.organizations', 'public.organization_memberships', 'public.connections', 'private.provider_credentials',
       'public.organization_ad_accounts', 'public.pending_operations', 'public.audit_events'].flatMap(name => ['-t', name]), 'postgres');
   sql('postgres', 'create database annual_restore_fixture');
   const enums = sql('postgres', `
     select format('create type %I.%I as enum (%s);', n.nspname,t.typname,string_agg(quote_literal(e.enumlabel),',' order by e.enumsortorder))
     from pg_type t join pg_namespace n on t.typnamespace=n.oid join pg_enum e on e.enumtypid=t.oid
-    where n.nspname in ('public','private') group by n.nspname,t.typname`);
-  sql('annual_restore_fixture', 'create schema private; ' + enums);
+    where n.nspname in ('public','private','auth') group by n.nspname,t.typname`);
+  sql('annual_restore_fixture', 'create schema private; create schema auth; ' + enums);
   // Restore data into a separate database. Production migrations and access policies are tested on the source stack.
   run('pg_restore', '-U', 'postgres', '-d', 'annual_restore_fixture', '--exit-on-error', '--no-owner', '--no-acl',
     '--section=pre-data', '--section=data', archive);

@@ -1,3 +1,4 @@
+import postgres from 'postgres';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { createClient } from '@supabase/supabase-js';
@@ -83,3 +84,39 @@ it.skipIf(process.env.ADPORT_CAPACITY !== '1')('measures isolated concurrent pro
     expect.soft(failures).toBe(0);
   }
 }, 180_000);
+
+it.skipIf(process.env.ADPORT_CAPACITY !== '1')('compares bounded clients through the disposable transaction pooler', async () => {
+  if (process.env.ADPORT_CI_INTEGRATION !== '1' || !process.env.ADPORT_LOCAL_POOL) throw new Error('Disposable pooler required');
+  const url = new URL(process.env.ADPORT_LOCAL_POOL);
+  if (url.hostname !== '127.0.0.1' || url.port !== process.env.ADPORT_LOCAL_POOL_PORT) throw new Error('Unexpected pool endpoint');
+  for (const max of [4, 10]) {
+    const sql = postgres(url.href, { max, prepare: false, max_pipeline: 1, connect_timeout: 5, queue_timeout: 10 });
+    const waits: number[] = [], durations: number[] = [];
+    try {
+      await sql`select 1`;
+      const start = performance.now();
+      await Promise.all(Array.from({ length: 32 }, async (_, worker) => {
+        let iteration = 0;
+        do {
+          const begin = performance.now();
+          const socket = await sql.reserve();
+          waits.push(performance.now() - begin);
+          try {
+            const marker = worker + '-' + iteration++;
+            await socket`begin`;
+            await socket`select set_config('adport.fixture', ${marker}, true)`;
+            const [row] = await socket`select current_setting('adport.fixture') as marker, pg_sleep(0.005)`;
+            await socket`commit`;
+            if (row?.marker !== marker) throw new Error('Transaction scope mismatch');
+          } catch (error) {
+            await socket`rollback`;
+            throw error;
+          } finally { socket.release(); }
+          durations.push(performance.now() - begin);
+        } while (performance.now() - start < 5000);
+      }));
+      console.log(JSON.stringify({ max, transactions: waits.length, perSecond: Math.round(waits.length * 1000 / (performance.now() - start)),
+        queueP95: percentile(waits, .95), queueP99: percentile(waits, .99), transactionP95: percentile(durations, .95) }));
+    } finally { await sql.end({ timeout: 2 }); }
+  }
+}, 60_000);
