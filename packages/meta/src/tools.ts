@@ -166,7 +166,7 @@ export function metaTools(provider: MetaAdsProvider): AnyToolDefinition[] {
         'Query the Meta Ads Insights API directly: pick a level (account/campaign/adset/ad), fields ' +
         '(spend, impressions, clicks, actions, action_values, purchase_roas, campaign_name, ...), and a ' +
         'date_preset (last_7d, last_30d, maximum, ...) or explicit time_range. Values come back as strings; ' +
-        'spend is whole currency units.',
+        'spend is whole currency units. Archived and deleted objects are left out below account level; `report` includes them.',
       input: z.object({
         account_id: z.string().describe('Numeric ad account id, act_ prefix optional'),
         level: z.enum(['account', 'campaign', 'adset', 'ad']).default('campaign'),
@@ -178,8 +178,8 @@ export function metaTools(provider: MetaAdsProvider): AnyToolDefinition[] {
       }),
       annotations: { readOnly: true, openWorld: false },
       async handler(input) {
-        const rows = await provider.insights(input);
-        return { rows, row_count: rows.length, ...(input.breakdowns?.length ? { breakdowns: input.breakdowns } : {}) };
+        const { rows, truncated = false } = await provider.insights(input);
+        return { rows, row_count: rows.length, truncated, ...(input.breakdowns?.length ? { breakdowns: input.breakdowns } : {}) };
       },
     }),
     guardedWriteTool({

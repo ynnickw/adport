@@ -1,4 +1,4 @@
-import { AdportError, isRefusedStatus, safeJson, trackWriteRequest } from '@adport/core';
+import { AdportError, asRecord, isRefusedStatus, REQUEST_TIMEOUT_MS, safeJson, trackWriteRequest, unansweredBy } from '@adport/core';
 
 export type Row = Record<string, unknown>;
 
@@ -15,6 +15,9 @@ const GRAPH_BASE = 'https://graph.facebook.com';
 // the matching reference and official Business SDK metadata.
 export const DEFAULT_GRAPH_VERSION = 'v26.0';
 
+/** Hosted requests end after five minutes, so an upload has to end before that. */
+export const UPLOAD_TIMEOUT_MS = 180_000;
+
 /** Ad account ids are numeric; Graph URL paths require the "act_" prefix. */
 export function normalizeAccountId(id: string): string {
   const normalized = id.replace(/^act_/, '').trim();
@@ -22,6 +25,12 @@ export function normalizeAccountId(id: string): string {
     throw new AdportError('INVALID_INPUT', `"${id}" is not a valid Meta ad account id (numeric, with or without act_).`);
   }
   return normalized;
+}
+
+/** Meta can also list objects that another ad account shares with this one. */
+export function ownedElsewhere(row: Row, account: string): boolean {
+  const owner = text(row.account_id).replace(/^act_/, '');
+  return /^\d+$/.test(owner) && owner !== account;
 }
 
 /** Account status codes per the Ad Account reference. */
@@ -70,13 +79,13 @@ export class MetaGraphClient {
     return { rows: result.data, next_cursor: after };
   }
 
-  async post<T>(path: string, fields: Record<string, unknown>): Promise<T> {
+  async post<T>(path: string, fields: Record<string, unknown>, timeout?: number): Promise<T> {
     const body = new URLSearchParams();
     for (const [key, value] of Object.entries(fields)) {
       if (value === undefined) continue;
       body.set(key, typeof value === 'object' ? JSON.stringify(value) : String(value));
     }
-    return this.send<T>(path, { method: 'POST', body });
+    return this.send<T>(path, { method: 'POST', body }, timeout);
   }
 
   async delete<T>(path: string, fields: Record<string, unknown> = {}): Promise<T> {
@@ -89,12 +98,12 @@ export class MetaGraphClient {
   }
 
   async postMultipart<T>(path: string, body: FormData): Promise<T> {
-    return this.send<T>(path, { method: 'POST', body });
+    return this.send<T>(path, { method: 'POST', body }, UPLOAD_TIMEOUT_MS);
   }
 
-  private async send<T>(path: string | URL, init: { method: string; body?: URLSearchParams | FormData }): Promise<T> {
+  private async send<T>(path: string | URL, init: { method: string; body?: URLSearchParams | FormData }, timeout = REQUEST_TIMEOUT_MS): Promise<T> {
     const dryRun = init.body instanceof URLSearchParams && (init.body.get('execution_options') ?? '').includes('validate_only');
-    const refuse = init.method === 'GET' || dryRun ? undefined : trackWriteRequest();
+    const refuse = init.method === 'GET' || dryRun ? undefined : trackWriteRequest(), unanswered = unansweredBy('Meta', refuse);
     const response = await this.fetchImpl(path instanceof URL ? path.href : `${GRAPH_BASE}/${this.version}/${path}`, {
       method: init.method,
       headers: {
@@ -102,15 +111,17 @@ export class MetaGraphClient {
         ...(init.body instanceof URLSearchParams ? { 'content-type': 'application/x-www-form-urlencoded' } : {}),
       },
       body: init.body,
-    });
-    const raw = await response.text();
+      signal: AbortSignal.timeout(timeout),
+    }).catch(unanswered);
+    const raw = await response.text().catch(unanswered);
     if (!response.ok) {
       const code = metaErrorCode(raw);
-      if (code && isRefusedStatus(response.status)) refuse?.([code]);
-      throw new AdportError('PROVIDER_ERROR', formatMetaError(response.status, raw), safeJson(raw));
+      const error = new AdportError('PROVIDER_ERROR', formatMetaError(response.status, raw), safeJson(raw));
+      if (code && isRefusedStatus(response.status)) { refuse?.([code]); refusals.set(error, code); }
+      throw error;
     }
-    // An empty next page has to fail, or the list would end early without an error.
-    return (raw || path instanceof URL ? JSON.parse(raw) : {}) as T;
+    if (!raw && refuse) return {} as T;
+    try { return JSON.parse(raw) as T; } catch (error) { return unanswered(error); }
   }
 
   /** Paged GET over an edge, following paging.next up to maxItems. */
@@ -163,6 +174,21 @@ export async function withinEditLimit<T>(edit: () => Promise<T>): Promise<T> {
   }
 }
 
+/** Errors after which it is certain that Meta changed nothing, with their code. */
+const refusals = new WeakMap<AdportError, string>();
+/** Whether the same request can get another answer later. Meta counts requests per hour, so a full quota counts too. */
+export const canWorkLater = (error: unknown): boolean => [undefined, 'TOO_MANY_REQUESTS'].includes(refusals.get(error as AdportError));
+export const LOOK_FIRST = 'Look for it in Ads Manager before trying again.';
+
+/** Why one of several new objects is missing. Unless Meta refused the request, the object may exist anyway. */
+export function creationFailure(error: unknown, label: string): string {
+  if (!(error instanceof AdportError)) return `Meta did not confirm this ${label}. ${LOOK_FIRST}`;
+  if (refusals.has(error) || error.code !== 'PROVIDER_ERROR' || error.message.endsWith(LOOK_FIRST)) return error.message;
+  return `${error.message}\n  Meta may have created this ${label}. ${LOOK_FIRST}`;
+}
+
+export const isUnclear = ({ message }: Row): boolean => text(message).endsWith(LOOK_FIRST);
+
 /**
  * Meta numbers its errors. Name the common ones. Undefined for a temporary or
  * unknown error (codes 1 and 2), after which Meta may still have made the change.
@@ -202,6 +228,11 @@ export function formatMetaError(status: number, raw: string): string {
   if (error.error_subcode === EDIT_LIMIT_SUBCODE) message += '\n  Meta accepts one edit per object every 30 seconds. This request changed nothing. Wait a minute before the next one.';
   if (error.fbtrace_id) message += ` [fbtrace_id: ${error.fbtrace_id}]`;
   return message;
+}
+
+/** JSON text with object IDs that are numbers too large for JavaScript. They become strings, text and decimals stay as they are. */
+export function parseWithIds(json: string): Row {
+  try { return asRecord(JSON.parse(json.replace(/"(?:[^"\\]|\\.)*"|-?\d[\d.eE+-]*/g, token => /^\d{16,}$/.test(token) ? `"${token}"` : token))); } catch { return {}; }
 }
 
 export const text = (value: unknown): string => typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '';

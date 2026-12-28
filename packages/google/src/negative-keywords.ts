@@ -187,7 +187,7 @@ export class GoogleNegativeKeywordService {
     const campaigns = input.campaign_ids ? await this.campaigns(account, input.campaign_ids) : [];
     const temp = `customers/${account}/sharedSets/-1`, chunkSize = NEGATIVE_KEYWORD_MUTATE_BATCH - 1;
     const criterion = (sharedSet: string, value: Keyword) => ({ sharedSet, keyword: { text: value.text, matchType: value.match_type } });
-    const requestCount = Math.ceil(unique.length / chunkSize) + (campaigns.length ? 1 : 0);
+    const requestCount = 1 + Math.ceil(Math.max(0, unique.length - chunkSize) / NEGATIVE_KEYWORD_MUTATE_BATCH) + (campaigns.length ? 1 : 0);
     const notices = ['A negative keyword list only blocks matching searches once attached; it has no pause state. Attaching it to an enabled campaign affects delivery immediately. Budgets, bids and statuses are unchanged.', `Keywords are deduplicated by text and match type, ignoring case. Applied in ${plural(requestCount, 'atomic request')} of at most ${NEGATIVE_KEYWORD_MUTATE_BATCH} operations; campaigns are attached only after every keyword is added.`];
     const fields: ReviewField[] = [{ label: 'List name', after: input.name }, { label: `Negative keywords (${unique.length})`, after: sample(unique) }];
     if (duplicates.length) fields.push({ label: `Skipped duplicates (${duplicates.length})`, after: sample(duplicates) });

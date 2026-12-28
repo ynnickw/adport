@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { AdportError, canonicalHash as digest, canonicalJson as canonical, csvRows, MAX_PROJECT_MEDIA_BYTES, mediaSourceFields, type MediaResolver, type WriteOperation, type WritePlan } from '@adport/core';
 import { z } from 'zod';
 import type { TikTokClient } from './client.js';
-import { catalogId, catalogInput, count, nativeId } from './catalog-schema.js';
+import { catalogFailure, catalogId, catalogInput, catalogReadFailure, count, nativeId } from './catalog-schema.js';
 import { nativeListComplete } from './pagination.js';
 import { describeProductSetConditions, nativeProductSetConditions, productSetConditions } from './product-set-conditions.js';
 
@@ -47,6 +47,8 @@ const setRow = z.looseObject({
   .transform(({ name, ...row }) => ({ ...row, product_set_name: row.product_set_name ?? name! }));
 type ProductSet = z.infer<typeof setRow>;
 type CatalogSelection = z.infer<typeof catalogInput>;
+/** TikTok takes numbers in a filter, but its reference returns every filter value as text. */
+const comparable = (value: unknown): string => canonical(JSON.parse(JSON.stringify(value, (_key, item) => typeof item === 'number' ? String(item) : item)));
 const configuration = (row: ProductSet) => ({ product_set_id: row.product_set_id, catalog_id: row.catalog_id, product_set_name: row.product_set_name, conditions: row.conditions });
 const hash = (input: CatalogSelection, row: ProductSet) => digest({ ...input, configuration: configuration(row) });
 const invalid = () => new AdportError('PROVIDER_ERROR', 'TikTok product-set data has an unexpected scope, identifier or shape. No write was retried.');
@@ -62,8 +64,7 @@ export class TikTokCatalogProductSets {
   private async request(path: string, params: Record<string, unknown>): Promise<unknown> {
     try { return await this.client.get(path, params, { jsonContentType: path === 'catalog/set/product/get' }); }
     catch (error) {
-      if (error instanceof AdportError && ['POLICY_VIOLATION', 'NOT_CONNECTED'].includes(error.code)) throw error;
-      throw new AdportError('PROVIDER_ERROR', 'TikTok product-set read failed. Check native catalog permissions. No provider error body is returned and no request was retried.');
+      throw catalogReadFailure(error, 'TikTok product-set read failed. Check native catalog permissions. No provider error body is returned and no request was retried.');
     }
   }
 
@@ -148,10 +149,10 @@ export class TikTokCatalogProductSets {
       const receipt = z.object({ product_set_id: nativeId }).parse(await this.client.post('catalog/set/update', { bc_id: scope.bc_id, catalog_id: scope.catalog_id, product_set_id, ...change }));
       if (receipt.product_set_id !== product_set_id) throw new Error('Set ID differs');
       const actual = (await this.native(scope, product_set_id))[0]!;
-      if (canonical(configuration(actual)) !== canonical({ ...configuration(current), ...change })) throw new Error('Configuration differs');
+      if (comparable(configuration(actual)) !== comparable({ ...configuration(current), ...change })) throw new Error('Configuration differs');
       return [product_set_id];
-    } catch {
-      throw new AdportError('PROVIDER_ERROR', `TikTok product-set ${action} outcome is unconfirmed. Read the known set before another write; do not replay automatically.`, { resource_ids: [product_set_id] });
+    } catch (error) {
+      throw catalogFailure(error, `TikTok product-set ${action} outcome is unconfirmed. Read the known set before another write; do not replay automatically.`, { resource_ids: [product_set_id] });
     }
   }
 
@@ -195,8 +196,8 @@ export class TikTokCatalogProductSets {
           const actual = (await this.native(scope, createdId))[0]!;
           if (actual.product_set_name !== input.product_set_name) throw new Error('Readback name differs');
           return [createdId];
-        } catch {
-          throw new AdportError('PROVIDER_ERROR', 'TikTok CSV product-set creation outcome is unconfirmed. Inspect catalog sets by the approved unique name or known ID before another write; do not replay automatically.', createdId ? { resource_ids: [createdId] } : undefined);
+        } catch (error) {
+          throw catalogFailure(error, 'TikTok CSV product-set creation outcome is unconfirmed. Inspect catalog sets by the approved unique name or known ID before another write; do not replay automatically.', createdId ? { resource_ids: [createdId] } : undefined);
         }
       },
     };
@@ -219,10 +220,10 @@ export class TikTokCatalogProductSets {
           const receipt = z.object({ product_set_id: nativeId }).parse(await this.client.post('catalog/set/create', { bc_id: input.bc_id, catalog_id: input.catalog_id, product_set_name: input.product_set_name, conditions: input.conditions }));
           createdId = receipt.product_set_id;
           const actual = (await this.native(scope, createdId))[0]!;
-          if (actual.product_set_name !== input.product_set_name || canonical(actual.conditions) !== canonical(input.conditions)) throw new Error('Creation readback differs');
+          if (actual.product_set_name !== input.product_set_name || comparable(actual.conditions) !== comparable(input.conditions)) throw new Error('Creation readback differs');
           return [createdId];
-        } catch {
-          throw new AdportError('PROVIDER_ERROR', 'TikTok product-set creation outcome is unconfirmed. Inspect catalog sets before another create; do not replay automatically.', createdId ? { resource_ids: [createdId] } : undefined);
+        } catch (error) {
+          throw catalogFailure(error, 'TikTok product-set creation outcome is unconfirmed. Inspect catalog sets before another create; do not replay automatically.', createdId ? { resource_ids: [createdId] } : undefined);
         }
       },
     };
@@ -263,8 +264,8 @@ export class TikTokCatalogProductSets {
           const remaining = await this.native(scope);
           if (remaining.some(row => ids.includes(row.product_set_id))) throw new Error('Deleted set remains in catalog');
           return ids;
-        } catch {
-          throw new AdportError('PROVIDER_ERROR', 'TikTok product-set deletion outcome is partial or unconfirmed. Inspect every known set ID before another write; do not replay automatically.', { resource_ids: ids });
+        } catch (error) {
+          throw catalogFailure(error, 'TikTok product-set deletion outcome is partial or unconfirmed. Inspect every known set ID before another write; do not replay automatically.', { resource_ids: ids });
         }
       },
     };

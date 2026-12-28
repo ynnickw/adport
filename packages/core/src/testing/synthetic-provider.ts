@@ -5,7 +5,7 @@ import type { Account, AdProvider, WriteOperation, WritePreview, WriteResult } f
 import { defineTool, type AnyToolDefinition } from '../tools/registry.js';
 import { guardedWriteTool } from '../tools/write.js';
 
-export const syntheticCampaignSchema = z.object({
+const syntheticCampaignSchema = z.object({
   id: z.string(), accountId: z.enum(['demo-eur', 'demo-usd']), name: z.string(),
   status: z.literal('PAUSED'), dailyBudgetMicros: z.number().int().positive().max(1_000_000_000),
 });
@@ -65,8 +65,8 @@ export class SyntheticProvider implements AdProvider {
           totals.spend += (10 + seed * 3) * days;
           totals.impressions += (1500 + seed * 850) * days;
           totals.clicks += (45 + seed * 17) * days;
-          // Three converting EUR campaigns expose a historical CPA outlier
-          // without marking any campaign active or enabling a real write.
+          // Three converting EUR campaigns contain a historical CPA outlier. It is
+          // paused like every campaign here, so an audit gives no advice for it.
           const conversions = (c.id === 'demo-discovery' ? 1 : 2 + seed) * days;
           totals.conversions += conversions;
           totals.conversion_value += conversions * 24;

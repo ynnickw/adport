@@ -1,4 +1,4 @@
-import { AdportError, asRecord, isRefusedStatus, OAuthGrant, type OAuthToken, oauthTokenSchema, openReceipt, safeJson, signReceipt, statusCode, trackWriteRequest } from '@adport/core';
+import { AdportError, asRecord, isRefusedStatus, noAnswer, oauthAnswer, OAuthGrant, type OAuthToken, oauthTokenSchema, openReceipt, safeJson, signReceipt, statusCode, trackWriteRequest, unansweredBy } from '@adport/core';
 import { createHmac } from 'node:crypto';
 import { z } from 'zod';
 
@@ -70,6 +70,11 @@ export class RedditAdsClient {
   }
 
   async getPaged<T>(path: string, params: Record<string, unknown> = {}, limit = 1000): Promise<T[]> {
+    return (await this.list<T>(path, params, limit)).rows;
+  }
+
+  /** `truncated` says that Reddit has more rows than `limit`. */
+  async list<T>(path: string, params: Record<string, unknown>, limit: number): Promise<{ rows: T[]; truncated: boolean }> {
     if (!Number.isSafeInteger(limit) || limit < 1) throw new AdportError('INVALID_INPUT', 'reddit: list limit must be a positive safe integer');
     const rows: T[] = [];
     let url = this.url(path, params);
@@ -79,9 +84,10 @@ export class RedditAdsClient {
       seen.add(url);
       const page = await this.get<T[]>(url);
       if (!Array.isArray(page.data)) throw new AdportError('PROVIDER_ERROR', 'reddit: expected a native list response');
-      rows.push(...page.data.slice(0, Math.max(0, limit - rows.length)));
-      if (rows.length >= limit || !page.pagination?.next_url) return rows;
-      url = this.nextUrl(page.pagination.next_url, url);
+      rows.push(...page.data);
+      const next = page.pagination?.next_url;
+      if (rows.length >= limit || !next) return { rows: rows.slice(0, limit), truncated: rows.length > limit || Boolean(next) };
+      url = this.nextUrl(next, url);
     }
   }
 
@@ -109,7 +115,7 @@ export class RedditAdsClient {
   private async send<T>(url: string, init: { method: string; body?: string }): Promise<RedditEnvelope<T>> {
     const accessToken = await this.grant.accessToken();
     // Reports are read with POST.
-    const refuse = init.method === 'GET' || /\/(?:reports|history|query|search)$/.test(new URL(url).pathname) ? undefined : trackWriteRequest();
+    const refuse = init.method === 'GET' || /\/(?:reports|history|query|search)$/.test(new URL(url).pathname) ? undefined : trackWriteRequest(), unanswered = unansweredBy('Reddit', refuse);
     const response = await this.fetchImpl(url, {
       method: init.method,
       headers: {
@@ -120,8 +126,8 @@ export class RedditAdsClient {
       },
       body: init.body,
       redirect: 'error', signal: AbortSignal.timeout(30_000),
-    });
-    const raw = await response.text();
+    }).catch(unanswered);
+    const raw = await response.text().catch(unanswered);
     const parsed = raw ? safeJson(raw) : response.status === 204 ? { data: {} } : undefined;
     if (!response.ok) {
       const message = this.redact(redditErrorMessage(parsed));
@@ -133,6 +139,7 @@ export class RedditAdsClient {
         { http_status: response.status, api_message: message },
       );
     }
+    if (typeof parsed !== 'object' && !refuse) throw noAnswer('Reddit');
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Object.hasOwn(parsed, 'data')) throw new AdportError('PROVIDER_ERROR', 'reddit: malformed API response');
     return parsed as RedditEnvelope<T>;
   }
@@ -142,7 +149,7 @@ export class RedditAdsClient {
   }
 
   private async refresh(refreshToken: string): Promise<OAuthToken> {
-    const response = await this.fetchImpl(REDDIT_TOKEN_URL, {
+    const parsed = tokenSchema.safeParse(await oauthAnswer('Reddit', 'refresh_token', this.fetchImpl(REDDIT_TOKEN_URL, {
       method: 'POST',
       headers: {
         authorization: `Basic ${Buffer.from(`${this.credentials.clientId}:${this.credentials.clientSecret}`).toString('base64')}`,
@@ -151,14 +158,8 @@ export class RedditAdsClient {
       },
       body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refreshToken }),
       redirect: 'error', signal: AbortSignal.timeout(30_000),
-    });
-    const parsed = tokenSchema.safeParse(await response.json().catch(() => undefined));
-    if (!response.ok || !parsed.success) {
-      throw new AdportError(
-        'PROVIDER_ERROR',
-        `Reddit OAuth refresh failed (HTTP ${response.status}); re-authorize if the existing grant was revoked or expired`,
-      );
-    }
+    })));
+    if (!parsed.success) throw new AdportError('PROVIDER_ERROR', 'Reddit: malformed OAuth response');
     return parsed.data;
   }
 }

@@ -32,11 +32,14 @@ export const APPLE_REPORT_UI_SCRIPT = String.raw`
     function appleEntityName(metadata) {
       return [metadata?.searchTermText,metadata?.text,metadata?.name,metadata?.keyword?.text].find(value=>typeof value==='string' && value.trim()) ?? String(metadata?.id ?? '');
     }
+    function appleReportDimensions(metadata) {
+      return ['countryOrRegion','countryCode','adminArea','locality','deviceClass','ageRange','gender'].flatMap(key=>typeof metadata[key]==='string'&&metadata[key]?[metadata[key]]:[]);
+    }
     function appleReportRow(row,index) {
       const metadata=object(row?.metadata)?row.metadata:{},keyword=object(metadata.keyword)?metadata.keyword:{};
       const name=appleEntityName(metadata) || 'Unnamed result '+(index+1);
       const status=[metadata.displayStatus,metadata.systemStatus,metadata.status].find(value=>typeof value==='string'&&value);
-      const dimensions=['countryOrRegion','countryCode','adminArea','locality','deviceClass','ageRange','gender'].flatMap(key=>typeof metadata[key]==='string'&&metadata[key]?[metadata[key]]:[]);
+      const dimensions=appleReportDimensions(metadata);
       const matchType=metadata.matchType||keyword.matchType;
       if(typeof matchType==='string')dimensions.push(human(matchType.toLowerCase()));
       const periods=arr(row?.granularMetrics),hasTotals=object(row?.totalMetrics);
@@ -46,7 +49,7 @@ export const APPLE_REPORT_UI_SCRIPT = String.raw`
     function appleChartRecord(row,index,metrics=row?.totalMetrics) {
       const metadata=object(row?.metadata)?row.metadata:{};
       const name=appleEntityName(metadata) || 'Unnamed result '+(index+1);
-      const context=['countryOrRegion','countryCode','deviceClass','ageRange','gender'].flatMap(key=>typeof metadata[key]==='string'?[metadata[key]]:[]);
+      const context=appleReportDimensions(metadata);
       const fields=[['spend','Spend',metrics?.localSpend?.amount,appleReportMoney(metrics?.localSpend),currencyOf(metrics?.localSpend||{})||'Account units'],['taps','Taps',metrics?.taps,appleReportNumber(metrics?.taps)===null?'N/A':String(metrics.taps),''],['installs','Installs',metrics?.totalInstalls,appleReportNumber(metrics?.totalInstalls)===null?'N/A':String(metrics.totalInstalls),'']].map(([key,label,raw,display,unit])=>({key,label,value:appleReportNumber(raw),display,unit}));
       for(const [key,raw] of Object.entries(metrics||{}))if(!['localSpend','taps','totalInstalls','date'].includes(key)) {
         const monetary=object(raw),value=key==='totalAvgCPI'&&metrics.totalInstalls===0?null:appleReportNumber(monetary?raw.amount:raw);

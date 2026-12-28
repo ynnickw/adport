@@ -1,7 +1,7 @@
 import { AdportError, type AnyToolDefinition, asRecord as object, defineTool, type HistoryChange, historyInput, historyOutput, historyResult, historyTime, historyWindow } from '@adport/core';
 import { z } from 'zod';
 import { readable } from './audience-review.js';
-import { MetaGraphClient, normalizeAccountId, text, type Row } from './client.js';
+import { MetaGraphClient, normalizeAccountId, parseWithIds, text, type Row } from './client.js';
 import { EXISTING_AD_SETS, OFFSET_ONE_CURRENCIES } from './plan.js';
 import type { MetaAdsProvider } from './provider.js';
 import { accountTimeZone } from './schedule.js';
@@ -44,7 +44,7 @@ export async function changeHistory(client: MetaGraphClient, query: z.infer<type
     const { rows, next_cursor } = await client.getPage<Row>(`act_${act}/activities`, { ...params, ...(after ? { after } : {}) });
     for (const [index, row] of rows.entries()) {
       if (index < skip) continue;
-      const details = parse(row.extra_data);
+      const details = typeof row.extra_data === 'string' ? parseWithIds(row.extra_data) : object(row.extra_data);
       if (inside && !inside.has(text(row.object_id)) && !(text(row.object_type) === 'ADGROUP' && inside.has(text(details.campaign_id)))) continue;
       if (!query.include_automatic && text(row.actor_id) === '0') { hidden++; continue; }
       if (changes.length === query.limit) { next = window.cursor(`${index}.${after}`); break; }
@@ -65,11 +65,6 @@ async function family(client: MetaGraphClient, { campaign_id, ad_set_id }: z.inf
   return new Set([campaign_id, ...adSets.map(row => text(row.id))]);
 }
 
-/** Object IDs in these details are JSON numbers too large for JavaScript. */
-function parse(value: unknown): Row {
-  try { return object(typeof value === 'string' ? JSON.parse(value.replace(/([:[,]\s*)(\d{16,})(?=\s*[,}\]])/g, '$1"$2"')) : value); } catch { return {}; }
-}
-
 function shown(row: Row, details: Row, timeZone: string): HistoryChange {
   const kind = text(row.object_type), app = text(row.application_name), at = Date.parse(text(row.event_time).replace(/([+-]\d\d)(\d\d)$/, '$1:$2'));
   const [before, after] = sides(text(row.event_type), details);
@@ -83,14 +78,15 @@ function shown(row: Row, details: Row, timeZone: string): HistoryChange {
 
 function sides(event: string, details: Row): [string, string] {
   if (/user_(?:to|from)_role$/.test(event)) return ['', [text(details.user_name) || text(details.user_id), text(details.new_value)].filter(Boolean).join(', ')];
-  let before = lines(details.old_value, details), after = lines(details.new_value, details);
+  let before = lines(event, details, 'old_value'), after = lines(event, details, 'new_value');
   // Targeting and creatives come complete each time. Only what differs is of interest.
   if (before.length > 1 && after.length > 1) { const old = new Set(before), current = new Set(after); before = before.filter(line => !current.has(line)); after = after.filter(line => !old.has(line)); }
   const join = (values: string[]) => { const all = values.join('; '); return all.length > MAX_TEXT ? `${all.slice(0, MAX_TEXT)}…` : all; };
   return [join(before), join(after)];
 }
 
-function lines(value: unknown, details: Row): string[] {
+function lines(event: string, details: Row, side: 'old_value' | 'new_value'): string[] {
+  const value = details[side];
   if (Array.isArray(value)) return value.flatMap(item => {
     const { content, children } = object(item);
     if (content) return [`${text(content)} ${list(children).map(text).join(', ')}`.trim()];
@@ -106,8 +102,8 @@ function lines(value: unknown, details: Row): string[] {
   const plain = text(value);
   if (!plain) return [];
   if (details.type === 'payment_amount') return [money(value, details.currency, '')];
-  const cap = object(details.additional_value), limit = details.type === 'bid_type' ? money(value === details.new_value ? cap.new_value : cap.old_value, cap.currency, '') : '';
-  return [`${STATUSES[plain] ?? (/^[A-Z][A-Z0-9_]+$/.test(plain) && plain.includes('_') ? readable(plain) : plain)}${limit ? `, ${limit}` : ''}`];
+  const cap = object(details.additional_value), limit = details.type === 'bid_type' ? money(cap[side], cap.currency, '') : '';
+  return [`${STATUSES[plain] ?? (/^[A-Z][A-Z0-9_]+$/.test(plain) && plain.includes('_') && !event.endsWith('_name') ? readable(plain) : plain)}${limit ? `, ${limit}` : ''}`];
 }
 
 function money(amount: unknown, currency: unknown, period: string): string {

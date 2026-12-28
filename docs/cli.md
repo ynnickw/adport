@@ -39,6 +39,8 @@ Some features need permissions that Adport does not ask for by default.
 | `--secret-pins` | Pinterest: also secret boards and Pins |
 | `--catalog-management` | Pinterest: catalogs and feeds |
 
+When you connect again, Adport asks again for the extra permissions of the stored connection. To drop them, run `adport disconnect <provider>` first.
+
 ## Reports
 
 ```sh
@@ -51,7 +53,7 @@ adport report --provider meta --level campaign --metrics spend,clicks,conversion
 | `--level <level>` | `account`, `campaign`, `ad_group`, `ad` | `campaign` |
 | `--metrics <list>` | Comma-separated metrics | `spend,impressions,clicks,conversions` |
 | `--range <range>` | A preset or `START..END` | `last_7_days` |
-| `--limit <n>` | Largest number of rows | `100` |
+| `--limit <n>` | Largest number of rows, up to 1000 | `100` |
 | `--json` | Machine-readable output | Off |
 
 Platforms count conversions differently. Read [Report metrics](reporting-semantics.md) before you compare them.
@@ -60,7 +62,7 @@ Platforms count conversions differently. Read [Report metrics](reporting-semanti
 
 | Command | What it does |
 | --- | --- |
-| `adport audit run` | Checks connected accounts and saves findings. Uses the last 30 days unless you set `--range` |
+| `adport audit run` | Checks up to 1,000 campaigns per platform and saves findings. Uses the last 30 days unless you set `--range` |
 | `adport recommendations list` | Lists open findings, most severe first |
 | `adport recommendations apply <findingId>` | Previews the proposed action. Repeat it with `--pending <id>` to apply |
 | `adport recommendations dismiss <findingId>` | Dismisses a finding for good |

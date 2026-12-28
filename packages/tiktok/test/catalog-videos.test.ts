@@ -109,6 +109,12 @@ describe('TikTok catalog video gallery and task reads', () => {
     expect(result).toMatchObject({ processing_complete: true, has_item_errors: null, log: { feed_log_id: J, diagnostic_fields_truncated: true } });expect(result.log.error_fields).toHaveLength(50);expect(result.log.error_fields![0]).toEqual({ field: 'Unrecognized field', affected_video_count: 1 });expect(result.log.error_count).toBeUndefined();expect(JSON.stringify(result)).not.toContain('PRIVATE-');
     const url = f.calls.at(-1)!.url;expect(Object.fromEntries(url.searchParams)).toEqual({ bc_id: B, catalog_id: C, feed_log_id: J, language: 'en' });expect(url.pathname).toBe('/open_api/v1.3/catalog/video/log/');
   });
+  // The field table of catalog/video/log puts feed_log_data next to video_feed_log, its example inside. v1.3 reference read 2026-12-28.
+  it('reads the diagnostics also inside video_feed_log', async () => {
+    const f = await setup();f.state.job.feed_log_data = { error_affected_videos: [{ field: 'video_link', affected_video_count: 3 }] };
+    const { log } = await f.provider.catalogs.videos.log({ ...selection, feed_log_id: J });
+    expect(log.error_fields).toEqual([{ field: 'video_link', affected_video_count: 3 }]);expect(log).not.toHaveProperty('feed_log_data');
+  });
   it.each([{ catalog_id: '999' }, { bc_id: '999' }, { feed_log_id: '999' }])('rejects a task with conflicting scope: %j', async value => {
     const f = await setup();Object.assign(f.state.job, value);await expect(f.provider.catalogs.videos.log({ ...selection, feed_log_id: J })).rejects.toThrow('unexpected');
   });
@@ -146,7 +152,7 @@ describe('TikTok catalog video import context and writes', () => {
     const f = await setup();f.state.csv = Buffer.from(csv);await expect(f.context()).rejects.toThrow();expect(f.calls.some(call => call.url.pathname.endsWith('/catalog/product/get/'))).toBe(false);expect(f.writes()).toHaveLength(0);
   });
   it.each(['missing', 'ineligible', 'foreign', 'unsafe'])('does not certify invalid SKU associations (%s)', async failure => {
-    const f = await setup();if (failure === 'missing') f.state.products.pop();if (failure === 'ineligible') f.state.products[0]!.ad_creation_eligible = 'NOT_AVAILABLE';if (failure === 'foreign') f.state.products[0]!.catalog_id = '999';if (failure === 'unsafe') f.state.products[0]!.product_id = 9007199254740992;await expect(f.context()).rejects.toThrow();expect(f.writes()).toHaveLength(0);
+    const f = await setup();if (failure === 'missing') f.state.products.pop();if (failure === 'ineligible') f.state.products[0]!.ad_creation_eligible = 'NOT_AVAILABLE';if (failure === 'foreign') f.state.products[0]!.catalog_id = '999';if (failure === 'unsafe') f.state.products[0]!.product_id = -2;await expect(f.context()).rejects.toThrow();expect(f.writes()).toHaveLength(0);
   });
   it('chunks SKU verification and pages at the documented 500-row limit for large imports', async () => {
     const f = await setup();f.state.products = Array.from({ length: 1001 }, (_, i) => ({ sku_id: 'sku-' + i, product_id: String(i + 1), ad_creation_eligible: 'AVAILABLE' }));f.state.csv = Buffer.from('video_name,video_link,sku_id_list\n' + f.state.products.map((row, i) => `Clip${i},https://example.com/${i}.mp4,${row.sku_id}\n`).join(''));
@@ -175,7 +181,7 @@ describe('TikTok catalog video import context and writes', () => {
     await expect(f.provider.applyWrite(op, guard)).rejects.toThrow();expect(f.writes()).toHaveLength(0);
   });
   it.each(['native', 'transport', 'bad-id', 'readback', 'wrong-catalog', 'failed', 'item-errors'])('never replays uncertain upload (%s), preserving a known job ID', async failure => {
-    const f = await setup(), op = f.op('tiktok_upload_catalog_videos', await f.args());f.state.failure = failure;if (failure === 'bad-id') f.state.receipt.feed_log_id = 9007199254740992;if (failure === 'wrong-catalog') f.state.job.catalog_id = '999';if (failure === 'failed') f.state.job.process_status = 'FAILED';if (failure === 'item-errors') f.state.job.error_count = 1;
+    const f = await setup(), op = f.op('tiktok_upload_catalog_videos', await f.args());f.state.failure = failure;if (failure === 'bad-id') f.state.receipt.feed_log_id = -2;if (failure === 'wrong-catalog') f.state.job.catalog_id = '999';if (failure === 'failed') f.state.job.process_status = 'FAILED';if (failure === 'item-errors') f.state.job.error_count = 1;
     let caught: unknown;try { await f.provider.applyWrite(op, guard); } catch (error) { caught = error; }expect(caught).toBeInstanceOf(Error);expect(String(caught)).not.toContain('PRIVATE-');expect(f.writes()).toHaveLength(1);
     if (['readback', 'wrong-catalog', 'failed', 'item-errors'].includes(failure)) expect(caught).toMatchObject({ details: { resourceIds: [J] } });if (failure === 'native') expect(caught).toMatchObject({ details: { provider_code: 40001 } });
   });

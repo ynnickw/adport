@@ -2,10 +2,10 @@ import { z } from 'zod';
 import { audienceId, audienceName } from './custom-audience-schemas.js';
 
 export const audienceSourceType = z.enum(['APP', 'BUSINESS_ACCOUNT', 'ENGAGEMENT', 'ENGAGEMENT_LIVE_VIDEO', 'ENGAGEMENT_ORGANIC_VIDEO', 'LEAD_GENERATION', 'OFFLINE', 'PIXEL', 'TIKTOK_SHOP']);
-export const eventSourceId = z.string().min(1).max(128).regex(/^[^\x00-\x1f\x7f]+$/);
+const eventSourceId = z.string().min(1).max(128).regex(/^[^\x00-\x1f\x7f]+$/);
 const sourceIds = z.array(eventSourceId).min(1).max(100).refine(ids => new Set(ids).size === ids.length, 'Source IDs must be unique');
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
-export const audienceIdentityFields = { identity_id: eventSourceId.optional(), identity_type: z.enum(['TT_USER', 'BC_AUTH_TT']).optional(), identity_authorized_bc_id: audienceId.optional() };
+const audienceIdentityFields = { identity_id: eventSourceId.optional(), identity_type: z.enum(['TT_USER', 'BC_AUTH_TT']).optional(), identity_authorized_bc_id: audienceId.optional() };
 const identityIssues = (input: { identity_id?: string; identity_type?: string; identity_authorized_bc_id?: string }, needed: boolean, ctx: z.RefinementCtx) => {
   if (needed ? !input.identity_id || !input.identity_type : input.identity_id !== undefined || input.identity_type !== undefined || input.identity_authorized_bc_id !== undefined) ctx.addIssue({ code: 'custom', message: needed ? 'Select an exact TT_USER or BC_AUTH_TT identity for video sources' : 'Identity fields apply only to organic/live video sources' });
   if (input.identity_type === 'BC_AUTH_TT' ? !input.identity_authorized_bc_id : input.identity_authorized_bc_id !== undefined) ctx.addIssue({ code: 'custom', message: 'Only BC_AUTH_TT requires identity_authorized_bc_id' });
@@ -18,7 +18,7 @@ export const audienceIdentityList = z.object({ account_id: audienceId, identity_
   if (input.identity_type === 'BC_AUTH_TT' ? !input.identity_authorized_bc_id : input.identity_authorized_bc_id !== undefined) ctx.addIssue({ code: 'custom', message: 'Only BC_AUTH_TT requires identity_authorized_bc_id' });
 });
 const parameterValues = z.array(z.string().min(1).max(100).regex(/^[^\x00-\x1f\x7f]+$/)).min(1).max(10);
-export const audienceParameterFilter = z.discriminatedUnion('field', [
+const audienceParameterFilter = z.discriminatedUnion('field', [
   z.object({ field: z.literal('URL'), operator: z.enum(['CONTAINS', 'DOES_NOT_CONTAIN', 'EQ', 'NOT_EQUAL']), values: parameterValues }).strict(),
   z.object({ field: z.enum(['CONTENT_TYPE', 'PRICE', 'VALUE', 'CONTENT_ID', 'CONTENT_CATEGORY']), operator: z.enum(['CONTAINS', 'DOES_NOT_CONTAIN', 'EQ', 'NOT_EQUAL', 'IS_LESS_THAN', 'IS_GREATER_THAN', 'IS_LESS_THAN_OR_EQUAL_TO', 'IS_GREATER_THAN_OR_EQUAL_TO']), values: parameterValues }).strict(),
 ]);
@@ -44,6 +44,6 @@ export const audienceRuleSelection = z.object({ audience_type: audienceSourceTyp
 });
 export const audienceRuleContext = audienceRuleSelection.safeExtend({ account_id: audienceId });
 export const ruleAudienceCreate = audienceRuleSelection.safeExtend({ custom_audience_name: audienceName, expected_context_hash: hash, is_auto_refresh: z.boolean(), audience_sub_type: z.enum(['NORMAL', 'REACH_FREQUENCY']).default('NORMAL'), retention_in_days: z.number().int().min(1).max(365).optional() });
-export const lookalikeSpec = z.object({ source_audience_id: audienceId, include_source: z.boolean(), mobile_os: z.enum(['ALL', 'ANDROID', 'IOS']), placements: z.array(z.enum(['TikTok', 'TopBuzz & BuzzVideo', 'Pangle'])).min(1).max(3).refine(values => new Set(values).size === values.length), location_ids: z.array(z.string().regex(/^[A-Z]{2}$/)).min(1).max(100).refine(values => new Set(values).size === values.length), audience_size: z.enum(['NARROW', 'BALANCED', 'BROAD']) }).strict();
+const lookalikeSpec = z.object({ source_audience_id: audienceId, include_source: z.boolean(), mobile_os: z.enum(['ALL', 'ANDROID', 'IOS']), placements: z.array(z.enum(['TikTok', 'TopBuzz & BuzzVideo', 'Pangle'])).min(1).max(3).refine(values => new Set(values).size === values.length), location_ids: z.array(z.string().regex(/^[A-Z]{2}$/)).min(1).max(100).refine(values => new Set(values).size === values.length), audience_size: z.enum(['NARROW', 'BALANCED', 'BROAD']) }).strict();
 export const lookalikeAudienceCreate = z.object({ custom_audience_name: audienceName, expected_source_snapshot_hash: hash, lookalike_spec: lookalikeSpec }).strict();
 export const lookalikeAudiencesRefresh = z.object({ targets: z.array(z.object({ custom_audience_id: audienceId, expected_snapshot_hash: hash }).strict()).min(1).max(100).refine(values => new Set(values.map(v => v.custom_audience_id)).size === values.length), acknowledge_shared_effects: z.literal(true) }).strict();

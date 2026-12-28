@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
-import { AdportError, invalid } from './errors.js';
+import { AdportError, concernsNext, invalid } from './errors.js';
 import { canonicalize } from './policy/engine.js';
+import { namedResources } from './policy/failure.js';
+import { followWrite } from './policy/write-outcome.js';
 import type { WriteOperation, WritePreview, WriteResult } from './provider.js';
 import type { ReviewField } from './tools/review.js';
 
@@ -13,11 +15,14 @@ export interface CopySource {
   /** Its own on or off setting. */
   active: boolean;
   parentId?: string;
-  budgets?: Array<{ kind: 'daily' | 'total' | 'bid'; micros: number; currency?: string }>;
+  /** `label` tells several bids of one object apart. */
+  budgets?: Array<{ kind: 'daily' | 'total' | 'bid'; label?: string; micros: number; currency?: string }>;
   /** Only where this level has dates of its own. ISO 8601; end null when it runs without an end. */
   schedule?: { start?: string; end?: string | null };
   /** What the copy cannot take over, or what the user should know. Shown before approval. */
   notices?: string[];
+  /** Children that the platform creates with this object, also when nothing inside is to be copied. */
+  included?: Array<{ level: 'ad_group' | 'ad'; source: CopySource }>;
   /** Everything the create request sends besides name, parent, status and dates. */
   settings: Record<string, unknown>;
 }
@@ -90,19 +95,21 @@ export async function planCopy(target: CopyTarget, level: CopyLevel, op: WriteOp
     if (from.schedule) {
       scheduled++;
       const ends = end === undefined ? from.schedule.end : end, starts = start ?? (from.schedule.start && Date.parse(from.schedule.start) > now ? from.schedule.start : undefined);
-      if (end === undefined && ends && Date.parse(ends) <= now) invalid(`${capital(labels[at]!)} "${from.name}" has already ended. Pass start_time and end_time for the copy.`);
-      if (starts && ends && Date.parse(ends) <= Date.parse(starts)) invalid(`${capital(labels[at]!)} "${from.name}" would end before it starts. Pass start_time and end_time for the copy.`);
+      if (end === undefined && ends && Date.parse(ends) <= now) invalid(`${capital(labels[at]!)} "${from.name}" has already ended. Pass a later end_time for the copy.`);
+      if (starts && ends && Date.parse(ends) <= Date.parse(starts)) invalid(`${capital(labels[at]!)} "${from.name}" would end before it starts. Pass a later end_time for the copy.`);
       if (starts !== undefined) dates.start = starts;
       if (ends !== undefined) dates.end = ends;
     }
     target.check?.(at, from, { name: into.name, active: into.active, ...dates });
     const deeper = at !== 'ad' && (input.include ?? 'ads') !== 'nothing' && !(input.include === 'ad_groups' && (at === 'ad_group' || !labels.ad_group));
-    const below = deeper ? await target.children(at, from, MAX_COPIES + 1 - total) : [], children: Node[] = [];
+    const below = deeper ? await target.children(at, from, MAX_COPIES + 1 - total) : from.included ?? [], children: Node[] = [];
     for (const child of below) children.push(await build(child.level, child.source, { name: child.source.name, active: child.source.active }));
     return { level: at, source: from, children, into: { ...into, ...dates } };
   };
   const root = await build(level, source, { name, active: false, ...(parentId === undefined || level === 'campaign' ? {} : { parentId }) });
   if ((start !== undefined || end !== undefined) && !scheduled) invalid(`${platform} keeps no dates on what is copied here, so start_time and end_time do not apply.`);
+
+  if (level === 'campaign' && input.include === 'ad_groups' && !labels.ad_group) notices.push(`On ${platform}, include "ad_groups" copies only the settings of the campaign and nothing inside.`);
 
   const paused = !target.alwaysOn?.includes(level), all: Node[] = [], collect = (node: Node) => { all.push(node); node.children.forEach(collect); };
   collect(root);
@@ -112,7 +119,7 @@ export async function planCopy(target: CopyTarget, level: CopyLevel, op: WriteOp
   if (inside.length) notices.push('If a part cannot be copied, the result lists it.');
   // Everything that is taken over, so a change to the original after the preview needs a new approval.
   const fingerprint = createHash('sha256').update(JSON.stringify(canonicalize(all.map(({ level: at, source: { id, name, active, parentId, schedule, settings } }) => [at, id, name, active, parentId, schedule, settings])))).digest('hex');
-  const when = (iso: string) => iso.replace('.000', ''), money = (node: Node) => node.source.budgets ?? [];
+  const when = (iso: string) => iso.replace('.000', ''), money = (node: Node) => (node.source.budgets ?? []).map(budget => ({ label: BUDGETS[budget.kind], ...budget }));
 
   return {
     summary: `Copy ${platform} ${label} "${source.name}" to "${name}"${paused ? ' (paused)' : ''}`,
@@ -122,12 +129,12 @@ export async function planCopy(target: CopyTarget, level: CopyLevel, op: WriteOp
       ...(start === undefined ? [] : [`+ start ${start}`]), ...(end === undefined ? [] : [`+ end ${end ?? 'none'}`]),
     ],
     coercions: [], serverValidated: false, fingerprint,
-    budgetDeltas: all.flatMap((node, index) => money(node).map(({ kind, micros, currency }) => ({ target: `${index ? 'copied' : 'new'} ${labels[node.level]} "${index ? node.source.name : name}" ${BUDGETS[kind]}`, toMicros: micros, ...(currency ? { currency } : {}) }))),
+    budgetDeltas: all.flatMap((node, index) => money(node).map(({ kind, label: what, micros, currency }) => ({ target: `${index ? 'copied' : 'new'} ${labels[node.level]} "${index ? node.source.name : name}" ${what}`, kind, toMicros: micros, ...(currency ? { currency } : {}) }))),
     review: {
       provider: op.provider, accountId: op.accountId, kind: 'create', title: `Copy ${label}`, subject: name, notices,
       fields: [
         { label: 'Copy of', after: source.name }, ...(parent && parentId !== source.parentId ? [{ label: capital(labels[level === 'ad' && labels.ad_group ? 'ad_group' : 'campaign']!), after: parent.name }] : []),
-        ...all.flatMap((node, index) => money(node).map(({ kind, micros, currency }): ReviewField => ({ label: `${capital(BUDGETS[kind])}${index ? ` of "${node.source.name}"` : ''}`, after: micros, format: 'money', ...(currency ? { currency } : {}) }))),
+        ...all.flatMap((node, index) => money(node).map(({ label: what, micros, currency }): ReviewField => ({ label: `${capital(what)}${index ? ` of "${node.source.name}"` : ''}`, after: micros, format: 'money', ...(currency ? { currency } : {}) }))),
         ...(level === 'campaign' && labels.ad_group ? [{ label: `${capital(labels.ad_group)}s`, after: String(at('ad_group').length) }] : []), ...(level !== 'ad' && labels.ad ? [{ label: `${capital(labels.ad)}s`, after: String(at('ad').length) }] : []),
         ...(root.into.start ?? start ? [{ label: 'Start', after: when((root.into.start ?? start)!) }] : []), ...(end === undefined ? root.into.end ? [{ label: 'End', after: when(root.into.end) }] : [] : [{ label: 'End', after: end ? when(end) : 'No end date' }]),
       ],
@@ -136,7 +143,8 @@ export async function planCopy(target: CopyTarget, level: CopyLevel, op: WriteOp
     execute: async () => {
       const deadline = Date.now() + FINISH_WITHIN_MS, created: Array<{ level: CopyLevel; id: string; source_id: string; name: string }> = [], failed: Array<{ level: CopyLevel; source_id: string; name: string; message: string }> = [];
       const newId = await target.create(level, source, root.into);
-      // Counted per level: ads that are refused say nothing about the next ad group.
+      let unclear = 0;
+      // Counted per level: ads that fail say nothing about the next ad group.
       const inARow = { campaign: 0, ad_group: 0, ad: 0 };
       const copyInside = async (node: Node, above: string | undefined): Promise<void> => {
         for (const child of node.children) {
@@ -144,11 +152,20 @@ export async function planCopy(target: CopyTarget, level: CopyLevel, op: WriteOp
           const stop = above === undefined ? `Its ${labels[node.level]} was not copied.` : inARow[child.level] >= 3 ? 'Skipped because three copies in a row failed.' : Date.now() > deadline ? 'Skipped because the copy took too long.' : undefined;
           let copied: string | undefined;
           if (stop) failed.push({ ...entry, message: stop });
-          else try {
-            copied = await target.create(child.level, child.source, { ...child.into, parentId: above! });
-            inARow[child.level] = 0;
-            created.push({ level: child.level, id: copied, source_id: child.source.id, name: child.source.name });
-          } catch (error) { inARow[child.level]++; failed.push({ ...entry, message: error instanceof AdportError ? error.message : `${platform} did not confirm this copy.` }); }
+          else {
+            const unconfirmed = followWrite();
+            try {
+              copied = await target.create(child.level, child.source, { ...child.into, parentId: above! });
+              inARow[child.level] = 0;
+              created.push({ level: child.level, id: copied, source_id: child.source.id, name: child.source.name });
+            } catch (error) {
+              const reason = error instanceof AdportError ? error : undefined, open = !reason || reason.code === 'PROVIDER_ERROR' && unconfirmed(), named = namedResources(error).length > 0;
+              inARow[child.level] = concernsNext(error, open) ? inARow[child.level] + 1 : 0;
+              if (open || named) unclear++;
+              // An error that names the new object already says what is wrong with it.
+              failed.push({ ...entry, message: `${open && !named ? 'This copy may exist. ' : ''}${reason?.message ?? `${platform} did not confirm it.`}` });
+            }
+          }
           await copyInside(child, copied);
         }
       };
@@ -157,7 +174,7 @@ export async function planCopy(target: CopyTarget, level: CopyLevel, op: WriteOp
       return {
         applied: true, resourceIds: [newId, ...created.map(item => item.id)],
         details: { [`${level}_id`]: newId, name, ...(paused ? { status: 'paused' } : {}), ...(created.length ? { copied: created } : {}), ...(failed.length ? { failed } : {}) },
-        ...(missing.length ? { warnings: [`Not copied: ${missing.join(' and ')}. The reasons are in the result. Copy them into the new ${label} one by one, or delete it and start again.`] } : {}),
+        ...(missing.length ? { warnings: [`Not copied: ${missing.join(' and ')}. The reasons are in the result.${unclear ? ` ${unclear} of them may exist all the same, so check ${platform} first.` : ''} Copy them into the new ${label} one by one, or delete it and start again.`] } : {}),
       };
     },
   };

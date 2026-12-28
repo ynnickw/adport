@@ -47,7 +47,7 @@ export function xCopies(entities: XAdsEntities): (accountId: string) => CopyTarg
     const pays = async (id: string) => { const funding = await entities.getFundingInstrument(accountId, id); return !funding.deleted && funding.able_to_fund && funding.entity_status === 'ACTIVE'; };
 
     async function campaign(id: string): Promise<CopySource> {
-      const { data: row } = await client.request('GET', `${base}/campaigns/${xId.parse(id)}`, z.object({ data: looseCampaign }));
+      const { data: row } = await client.request('GET', `${base}/campaigns/${xId.parse(id)}`, z.object({ data: looseCampaign }), { with_deleted: true });
       if (row.id !== id) throw new AdportError('PROVIDER_ERROR', 'x: campaign ID mismatch');
       usable(row, 'campaign');
       if (row.budget_optimization !== 'LINE_ITEM') invalid(`x: campaign "${row.name}" shares its budget between line items. X no longer creates such campaigns, so it cannot be copied.`);
@@ -145,7 +145,7 @@ export function xCopies(entities: XAdsEntities): (accountId: string) => CopyTarg
           usable(line, 'line item');
           return (await lineItems([line]))[0]!;
         }
-        const { data: row } = await client.request('GET', `${base}/promoted_tweets/${xId.parse(id)}`, z.object({ data: promotedTweetSchema }));
+        const { data: row } = await client.request('GET', `${base}/promoted_tweets/${xId.parse(id)}`, z.object({ data: promotedTweetSchema }), { with_deleted: true });
         if (row.id !== id) throw new AdportError('PROVIDER_ERROR', 'x: promoted-post ID mismatch');
         if (row.deleted) invalid(`x: promoted post ${id} is deleted and cannot be copied`);
         if (parents.adGroupId && row.line_item_id !== parents.adGroupId) invalid(`x: promoted post ${id} is not in line item ${parents.adGroupId}`);

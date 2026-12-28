@@ -21,6 +21,9 @@ describe('adport connect posthog', () => {
     vi.stubEnv('POSTHOG_PROJECT_ID', '2');
     const fetchImpl = vi.fn().mockResolvedValue(Response.json({ type: 'authentication_error', code: 'authentication_failed', detail: 'Invalid key.' }, { status: 401 }));
     await expect(connectPostHog({ io, fetchImpl: fetchImpl as typeof fetch, store: { set } as unknown as CredentialStore })).rejects.toMatchObject({ code: 'NOT_CONNECTED' });
+    vi.stubEnv('POSTHOG_PROJECT_ID', '2,5');
+    const oneMissing = vi.fn(async (url: string) => url.endsWith('/2/') ? Response.json({ id: 2, name: 'Brand' }) : Response.json({ code: 'not_found' }, { status: 404 }));
+    await expect(connectPostHog({ io, fetchImpl: oneMissing as typeof fetch, store: { set } as unknown as CredentialStore })).rejects.toThrow(/no project 5/);
     vi.stubEnv('POSTHOG_HOST', 'http://posthog.internal');
     await expect(connectPostHog({ io, store: { set } as unknown as CredentialStore })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
     expect(set).not.toHaveBeenCalled();

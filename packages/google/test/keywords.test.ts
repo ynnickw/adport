@@ -189,7 +189,8 @@ describe('keyword URL reads', () => {
   it('returns keyword-level URLs through google_gaql on ad_group_criterion', async () => {
     const f = fixture(), rt = await createContext({ providerModules: [{ provider: f.provider, tools: googleTools(f.provider) }] });
     const result = await rt.registry.call('google_gaql', { customer_id: A, resource: 'ad_group_criterion', fields: ['ad_group_criterion.keyword.text', 'ad_group_criterion.final_urls'], conditions: ["ad_group_criterion.type = 'KEYWORD'"], limit: 10 }, rt.ctx) as Row;
-    expect(f.calls[0]!.body.query).toBe("SELECT ad_group_criterion.keyword.text, ad_group_criterion.final_urls FROM ad_group_criterion WHERE ad_group_criterion.type = 'KEYWORD' LIMIT 10 PARAMETERS omit_unselected_resource_names=true");
+    expect(f.calls[0]!.body.query).toBe("SELECT ad_group_criterion.keyword.text, ad_group_criterion.final_urls FROM ad_group_criterion WHERE ad_group_criterion.type = 'KEYWORD' LIMIT 11 PARAMETERS omit_unselected_resource_names=true");
     expect(JSON.stringify(result)).toContain('https://shop.example/old');
+    expect(result.truncated).toBe(false);
   });
 });

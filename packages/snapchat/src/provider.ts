@@ -1,6 +1,6 @@
 import {
   LocalMediaResolver, renamePreview,
-  AdportError, addRatios, dayStart, earlierEnds, historyTime, resolveDateRange, scheduleChanges, type Account, type AdProvider, type CopyTarget, type CustomerListTarget, type MetricName,
+  AdportError, addRatios, dayStart, earlierEnds, pickMetrics, reportAccounts, resolveDateRange, scheduleChanges, type Account, type AdProvider, type CopyTarget, type CustomerListTarget, type MetricName,
   type NormalizedQuery, type Report, type ReportRow, type StandardActions,
   type WriteGuard, type WriteOperation, type WritePreview, type WriteResult, type MediaResolver,
   writePlanFor,
@@ -13,13 +13,14 @@ import { snapchatCopies } from './copies.js';
 import { snapchatCustomerLists } from './customer-lists.js';
 import { SnapchatManagementService } from './management.js';
 import {
-  accountSchema, adSquadSchema, campaignSchema, createCampaignSchema, organizationSchema,
+  accountSchema, adSquadSchema, campaignSchema, createCampaignSchema, entitySchema, organizationSchema,
   renameCampaignSchema, setBudgetSchema, setScheduleSchema, setStatusSchema, snapchatId, statSchema, type SnapchatCampaign,
 } from './schemas.js';
 
 const MICROS = 1_000_000;
 const FIELDS = 'spend,impressions,swipes,conversion_purchases,conversion_purchases_value';
 const BREAKDOWN = { account: 'campaign', campaign: 'campaign', ad_group: 'adsquad', ad: 'ad' } as const;
+const COLLECTION = { campaign: 'campaigns', adsquad: 'adsquads', ad: 'ads' } as const;
 
 export class SnapchatAdsProvider implements AdProvider {
   readonly id = 'snapchat';
@@ -54,16 +55,16 @@ export class SnapchatAdsProvider implements AdProvider {
   }
 
   async report(query: NormalizedQuery): Promise<Report> {
-    const range = resolveDateRange(query.dateRange);
     const accountIds = query.accountIds ?? (await this.listAccounts()).map(a => a.id);
-    const rows: ReportRow[] = [];
     const limit = query.limit ?? 1000;
     if (!Number.isSafeInteger(limit) || limit < 1) throw new AdportError('INVALID_INPUT', 'snapchat: report limit must be a positive integer');
-    for (const id of accountIds) {
+    return reportAccounts(accountIds, limit, async id => {
+      const rows: ReportRow[] = [];
       const accountId = snapchatId.parse(id);
       const accounts = await this.client.collection(`adaccounts/${accountId}`, 'adaccounts', 'adaccount', accountSchema);
       const account = accounts.find(a => a.id === accountId);
       if (!account) throw new AdportError('PROVIDER_ERROR', 'snapchat: requested account missing from response');
+      const range = resolveDateRange(query.dateRange, new Date(), account.timezone);
       const breakdown = BREAKDOWN[query.level];
       // Account-level /stats only supports spend. Aggregate the campaign
       // breakdown for complete account metrics; never sum already-derived ratios.
@@ -85,13 +86,17 @@ export class SnapchatAdsProvider implements AdProvider {
           if (stats.length && stats.every(row => row.stats[field] !== undefined)) sums[field] = stats.reduce((sum, row) => sum + row.stats[field]!, 0);
         }
         rows.push({ provider: this.id, accountId, entity: { level: 'account', id: accountId, name: account.name, status: account.status }, metrics: normalize(sums, query.metrics) });
-      } else {
-        for (const stat of stats) rows.push({
-          provider: this.id, accountId, entity: { level: query.level, id: stat.id, name: stat.id }, metrics: normalize(stat.stats, query.metrics),
-        });
+      } else if (stats.length) {
+        // Stats return IDs only. An entity that Snapchat no longer lists keeps its ID as the name.
+        const entities = await this.client.collection(`adaccounts/${accountId}/${COLLECTION[breakdown]}`, COLLECTION[breakdown], breakdown, entitySchema, { limit: '1000' });
+        const byId = new Map(entities.map(entity => [entity.id, entity]));
+        for (const stat of stats) {
+          const { name, status } = byId.get(stat.id) ?? {};
+          rows.push({ provider: this.id, accountId, entity: { level: query.level, id: stat.id, name: name ?? stat.id, status }, metrics: normalize(stat.stats, query.metrics) });
+        }
       }
-    }
-    return { rows: rows.slice(0, limit), ...(rows.length > limit ? { truncated: true } : {}) };
+      return { rows };
+    });
   }
 
   async previewWrite(op: WriteOperation, guard: WriteGuard): Promise<WritePreview> {
@@ -197,16 +202,13 @@ function normalize(raw: Record<string, number>, metrics: MetricName[]): Partial<
   for (const [metric, [field, divisor]] of Object.entries(fields)) {
     if (raw[field] !== undefined) mapped[metric as MetricName] = raw[field]! / divisor;
   }
-  addRatios(mapped, 0);
-  return Object.fromEntries(metrics.filter(metric => mapped[metric] !== undefined).map(metric => [metric, mapped[metric]]));
+  return pickMetrics(addRatios(mapped), metrics);
 }
 
-/** Snap TOTAL stats require account-local day boundaries, including DST changes. */
+/** Snap TOTAL stats require account-local day boundaries, including DST changes. When the clocks skip midnight, the day starts at its first existing time. */
 export function accountMidnight(date: string, timezone: string, plusDays = 0): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new AdportError('INVALID_INPUT', 'snapchat: invalid report date');
   const target = Date.parse(`${date}T00:00:00Z`);
   if (!Number.isFinite(target) || new Date(target).toISOString().slice(0, 10) !== date) throw new AdportError('INVALID_INPUT', 'snapchat: invalid report date');
-  const value = dayStart(date, timezone, plusDays);
-  if (!historyTime(value, timezone).endsWith(' 00:00')) throw new AdportError('INVALID_INPUT', 'snapchat: account timezone has no midnight for this report date');
-  return new Date(value).toISOString();
+  return new Date(dayStart(date, timezone, plusDays)).toISOString();
 }

@@ -1,4 +1,4 @@
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,6 +7,7 @@ import { EbayClient } from '../src/client.js';
 import { EbayProvider } from '../src/provider.js';
 import { ebayTools } from '../src/tools.js';
 
+const dirs: string[] = [];
 // Shapes from sell_marketing_v1_oas3.json and pl-campaign-flow-pla.html, read on 2026-12-26.
 type Row = Record<string, unknown>;
 const usd = (value: string) => ({ currency: 'USD', value });
@@ -45,20 +46,24 @@ async function setup(campaign: Row = manual, change: { statuses?: string[]; refu
   }) as unknown as typeof fetch;
   const client = new EbayClient({ clientId: 'a', clientSecret: 'b', refreshToken: 'c' }, fetchImpl, async () => {}), provider = new EbayProvider(client, ['EBAY_US', 'EBAY_DE']);
   const dir = await mkdtemp(path.join(tmpdir(), 'adport-ebay-copies-'));
+  dirs.push(dir);
   const runtime = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(path.join(dir, 'pending')), new AuditLog(path.join(dir, 'audit'))), providerModules: [{ provider, tools: ebayTools(provider) }] });
   const call = (input: Row) => runtime.registry.call('campaign_duplicate', { provider: 'ebay', account_id: 'EBAY_US', campaign_id: '20002', name: 'Copy', ...input }, runtime.ctx) as Promise<Row & { preview: { budgetDeltas: Row[]; review: { notices: string[] } }; result: { resourceIds: string[] } }>;
   return { call, writes: () => calls.filter(item => item.method !== 'GET').map(({ method, route, body }) => [method, route, body]), calls, run: async (input: Row = {}) => { const { pending_operation_id } = await call(input); return call({ ...input, pending_operation_id }); } };
 }
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-26T10:00:00Z') }); });
-afterEach(() => { vi.useRealTimers(); });
+afterEach(async () => {
+  vi.useRealTimers();
+  await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })));
+});
 
 describe('campaign_duplicate on eBay', () => {
   it('shows the copy first and sends nothing', async () => {
     const own = await setup(), { preview } = await own.call({});
     expect(own.writes()).toEqual([]);
-    expect(preview.budgetDeltas).toEqual([{ target: 'new campaign "Copy" daily budget', toMicros: 50_000_000, currency: 'USD' }, { target: 'new campaign "Copy" bid', toMicros: 900_000, currency: 'USD' }]);
-    expect(preview.review.notices).toEqual(expect.arrayContaining([expect.stringContaining('creates the copy empty, pauses it'), 'The copy gets 2 listings, 2 ad groups, 2 keywords and 1 negative keyword. The bid shown is the highest one.']));
+    expect(preview.budgetDeltas).toEqual([{ target: 'new campaign "Copy" daily budget', kind: 'daily', toMicros: 50_000_000, currency: 'USD' }, { target: 'new campaign "Copy" bid', kind: 'bid', toMicros: 900_000, currency: 'USD' }]);
+    expect(preview.review.notices).toEqual(expect.arrayContaining([expect.stringContaining('creates the copy empty and then pauses it'), expect.stringContaining('adds the listings'), 'The copy gets 2 listings, 2 ad groups, 2 keywords and 1 negative keyword. The bid shown is the highest one.']));
     expect(own.calls.find(item => item.route === '/negative_keyword')!.query).toMatchObject({ campaign_ids: '20002', limit: '500' });
   });
 
@@ -86,6 +91,9 @@ describe('campaign_duplicate on eBay', () => {
     expect(own.writes()[0]![2]).not.toHaveProperty('endDate');
     expect(own.writes().slice(2)).toEqual([['POST', '/ad_campaign/777/bulk_create_ads_by_listing_id', { requests: [{ listingId: '111' }] }]]);
     const bare = await setup();
+    const { preview } = await bare.call({ include: 'nothing' });
+    expect(preview.review.notices.join()).not.toContain('listings');
+    expect((await bare.call({ include: 'ad_groups' })).preview.review.notices.join()).toMatch(/^(?!.*listings).*settings of the campaign and nothing inside/);
     await bare.run({ include: 'nothing' });
     expect(bare.writes().map(([, route]) => route)).toEqual(['/ad_campaign', '/ad_campaign/777/pause']);
   });

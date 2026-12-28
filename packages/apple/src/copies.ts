@@ -13,13 +13,16 @@ const pick = (value: unknown, fields: string[]): Row => Object.fromEntries(field
 const words = (value: unknown) => String(value).replaceAll('_', ' ').toLowerCase();
 const gone = (value: Row) => value.deleted === true || value.systemStatus === 'DELETED';
 
-const COLLECTIONS = { campaign: 'campaigns', ad_group: 'adgroups', ad: 'ads' } as const, PAGE = 1000, KEYWORDS_AT_ONCE = 100, START_IN_MS = 5 * 60_000, CAMPAIGN_NAME_LENGTH = 200;
+const COLLECTIONS = { campaign: 'campaigns', ad_group: 'adgroups', ad: 'ads' } as const, PAGE = 1000, READ_AT_ONCE = 50, KEYWORDS_AT_ONCE = 100, START_IN_MS = 5 * 60_000, CAMPAIGN_NAME_LENGTH = 200;
 const CAMPAIGN_TARGETS = ['supplySource', 'supplyPlacement', 'countryOrRegion'];
 const GEO = ['country', 'adminArea', 'locality', 'postalCode'];
 const AD_GROUP_TARGETS = [...GEO, 'radius', 'deviceClass', 'minAge', 'maxAge', 'gender', 'appCategory', 'appDownloader', 'daypart', 'locationGroup', 'travelIntent'];
 
 const money = (value: unknown) => { const { amount, currency } = row(value); return Number(amount) > 0 && typeof currency === 'string' ? { amount: String(amount), currency } : undefined; };
-const budget = (kind: 'daily' | 'bid', value: ReturnType<typeof money>) => value ? [{ kind, micros: Math.round(Number(value.amount) * 1_000_000), currency: value.currency }] : [];
+const budget = (kind: 'daily' | 'bid', value: ReturnType<typeof money>, label?: string) => value ? [{ kind, ...(label ? { label } : {}), micros: Math.round(Number(value.amount) * 1_000_000), currency: value.currency }] : [];
+const highest = (values: unknown[]) => values.flatMap(value => money(value) ?? []).sort((a, b) => Number(b.amount) - Number(a.amount))[0];
+/** Keywords are created together with their parent, so the approval names how many there are. */
+const contents = (label: string, parts: Part[]) => parts.length ? [`${label} is copied with ${parts.map(({ what, items }) => `${items.length} ${items.length === 1 ? what.slice(0, -1) : what}`).join(' and ')}.`] : [];
 function bidding(value: unknown): Row | undefined {
   const { bidStrategyType, bidStrategyGoal, bid } = row(value), limit = money(bid);
   return bidStrategyType ? { bidStrategyType, bidStrategyGoal, ...(limit ? { bid: limit } : {}) } : undefined;
@@ -58,14 +61,20 @@ class AppleCopies implements CopyTarget {
   }
 
   async children(level: 'campaign' | 'ad_group', source: CopySource, limit: number) {
-    const above = level === 'campaign', found = await this.query(above ? 'adgroups' : 'ads', [{ field: above ? 'campaignId' : 'adGroupId', operator: 'EQUALS', value: [source.id] }], limit);
-    const all = above ? await this.groups(await this.owned('campaign', source.id), found) : await this.ads(found, String(source.settings.promotes)), child = above ? 'ad_group' as const : 'ad' as const;
+    const above = level === 'campaign', child = above ? 'ad_group' as const : 'ad' as const, kept: Source[] = [];
+    const found = await this.query(above ? 'adgroups' : 'ads', [{ field: above ? 'campaignId' : 'adGroupId', operator: 'EQUALS', value: [source.id] }]), campaign = above ? await this.owned('campaign', source.id) : {};
     // The core shows the notices of an object after it has read what is inside.
     const notices = source.notices ??= [];
-    for (const item of all) if (item.unsupported) notices.push(`${above ? 'Ad group' : 'Ad'} "${item.name}" is left out. ${item.unsupported}`);
-    const kept = all.filter(item => !item.unsupported);
+    // Only what can be copied counts toward the limit.
+    for (let index = 0; index < found.length && kept.length < limit; index += READ_AT_ONCE) {
+      const values = found.slice(index, index + READ_AT_ONCE);
+      for (const item of above ? await this.groups(campaign, values) : await this.ads(values, String(source.settings.promotes))) {
+        if (item.unsupported) notices.push(`${above ? 'Ad group' : 'Ad'} "${item.name}" is left out. ${item.unsupported}`);
+        else kept.push(item);
+      }
+    }
     if (!above && kept.length && source.settings.searchResults) notices.push(SEARCH_ADS);
-    return kept.map(item => ({ level: child, source: item }));
+    return kept.slice(0, limit).map(item => ({ level: child, source: item }));
   }
 
   fits(level: 'ad_group' | 'ad', source: CopySource, parent: CopySource): string[] | void {
@@ -109,13 +118,13 @@ class AppleCopies implements CopyTarget {
     return owned(this.client, this.account, COLLECTIONS[level], id, this.labels[level]);
   }
 
-  private async query(path: string, filters: Row[], limit = Infinity): Promise<Row[]> {
+  private async query(path: string, filters: Row[]): Promise<Row[]> {
     const found: Row[] = [];
     for (let offset = 0; ; offset += PAGE) {
-      const { result } = await this.client.request<Row[]>('POST', `${path}/query`, { adAccountId: this.account, body: { filters, sorting: [{ field: 'id', order: 'ASC' }], pagination: { offset, pageSize: Math.min(limit, PAGE) } } }), page = rows(result);
+      const { result } = await this.client.request<Row[]>('POST', `${path}/query`, { adAccountId: this.account, body: { filters, sorting: [{ field: 'id', order: 'ASC' }], pagination: { offset, pageSize: PAGE } } }), page = rows(result);
       if (page.some(value => value.adAccountId != null && String(value.adAccountId) !== this.account)) throw new AdportError('PROVIDER_ERROR', 'Apple returned something that belongs to another ad account, so nothing was copied.');
       found.push(...page.filter(value => !gone(value)));
-      if (page.length < PAGE || found.length >= limit) return found.slice(0, limit);
+      if (page.length < PAGE) return found;
     }
   }
 
@@ -137,10 +146,12 @@ class AppleCopies implements CopyTarget {
     const answers = rows(value.regulationResponses).filter(item => item.regulationType && item.responseValue && item.responseValue !== 'NOT_ANSWERED').map(item => pick(item, ['regulationType', 'responseValue']));
     if (shared.length) notices.push('The copy uses the same budget orders as the original.');
     const negatives = await this.query('negative-keywords', [{ field: 'campaignId', operator: 'EQUALS', value: [id] }, { field: 'adGroupId', operator: 'IS_NULL' }]);
+    const parts = this.keywords('negative-keywords', 'campaignId', negatives);
+    notices.push(...contents('The campaign', parts));
     return {
       id, name: String(value.name ?? id), active: value.status === 'ENABLED', notices, schedule: schedule(value), budgets: [...budget('daily', daily), ...budget('bid', money(row(value.bidStrategy).bid))],
       settings: {
-        promotes: String(value.promotedObjectId), campaign: this.traits(value), parts: this.keywords('negative-keywords', 'campaignId', negatives),
+        promotes: String(value.promotedObjectId), campaign: this.traits(value), parts,
         create: {
           adAccountId: Number(this.account), ...pick(value, ['billingEvent', 'promotedObjectType']), promotedObjectId: String(value.promotedObjectId), dailyBudget: { value: daily }, bidStrategy: strategy, targeting: targets,
           ...(shared.length ? { sharedBudgets: shared.map(item => pick(item, ['budgetId'])) } : {}), ...(Object.keys(invoice).length ? { invoiceDetail: invoice } : {}), ...(answers.length ? { regulationResponses: answers } : {}),
@@ -156,11 +167,13 @@ class AppleCopies implements CopyTarget {
     return values.map(value => {
       const id = String(value.id), notices: string[] = [], targets = targeting(value.targeting, AD_GROUP_TARGETS, notices), strategy = bidding(value.bidStrategy), limit = money(row(value.cpaCap).value), own = (item: Row) => String(item.adGroupId) === id;
       if (value.automatedKeywordsRequired === true) notices.push(`Apple sets the start of ad group "${String(value.name)}" itself.`);
+      const targeted = keywords.filter(own), bids = targeted.map(item => item.bid).filter(money), parts = [...this.keywords('keywords', 'adGroupId', targeted), ...this.keywords('negative-keywords', 'adGroupId', negatives.filter(own))];
+      notices.push(...contents(`Ad group "${String(value.name)}"`, parts), ...(bids.length ? [`The bid shown for ad group "${String(value.name)}" is the highest one, including the bids of its keywords.`] : []));
       return {
-        id, name: String(value.name ?? id), active: value.status === 'ENABLED', parentId: String(value.campaignId), notices, schedule: schedule(value), budgets: budget('bid', money(row(value.bidStrategy).bid)),
+        id, name: String(value.name ?? id), active: value.status === 'ENABLED', parentId: String(value.campaignId), notices, schedule: schedule(value), budgets: [...budget('bid', highest([row(value.bidStrategy).bid, ...bids])), ...budget('bid', limit, 'CPA cap')],
         ...(['CPT', 'CPM'].includes(String(value.pricingModel)) ? {} : { unsupported: `Apple no longer creates ad groups with ${String(value.pricingModel)} pricing.` }),
         settings: {
-          promotes, campaign: this.traits(campaign), searchResults: this.searchResults(campaign), parts: [...this.keywords('keywords', 'adGroupId', keywords.filter(own)), ...this.keywords('negative-keywords', 'adGroupId', negatives.filter(own))],
+          promotes, campaign: this.traits(campaign), searchResults: this.searchResults(campaign), parts,
           create: { ...pick(value, ['pricingModel', 'automatedKeywordsOptIn', 'automatedKeywordsRequired']), ...(strategy ? { bidStrategy: strategy } : {}), ...(limit ? { cpaCap: { value: limit } } : {}), ...(Object.keys(targets).length ? { targeting: targets } : {}) },
         },
       };

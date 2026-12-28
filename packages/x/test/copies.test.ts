@@ -28,7 +28,7 @@ async function setup(change: Record<string, Row[]> = {}, failOn?: string) {
     if (!url.pathname.includes(ACCOUNT)) return Response.json({ errors: [{ code: 'NOT_FOUND' }] }, { status: 404 });
     if (init.method === 'GET') {
       if (!kind) return Response.json({ data: { id: ACCOUNT, name: 'QA', timezone: 'UTC', approval_status: 'ACCEPTED', deleted: false } });
-      if (id) { const row = data[kind]?.find(item => item.id === id); return row ? Response.json({ data: row }) : Response.json({ errors: [{ code: 'NOT_FOUND' }] }, { status: 404 }); }
+      if (id) { const row = data[kind]?.find(item => item.id === id && (!item.deleted || query.with_deleted === 'true')); return row ? Response.json({ data: row }) : Response.json({ errors: [{ code: 'NOT_FOUND' }] }, { status: 404 }); }
       return Response.json({ next_cursor: null, data: (data[kind] ?? []).filter(row => (!query.line_item_ids || query.line_item_ids.split(',').includes(row.line_item_id)) && (!query.campaign_ids || query.campaign_ids === row.campaign_id)) });
     }
     const body = init.body ? JSON.parse(String(init.body)) as Row[] : undefined; writes.push({ method: init.method!, path: `${batch ? 'batch/' : ''}${kind}${id ? `/${id}` : ''}`, query, ...(body ? { body } : {}) });

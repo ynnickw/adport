@@ -16,7 +16,10 @@ const SMART_PLUS_OBJECTIVES = ['APP_PROMOTION', 'WEB_CONVERSIONS', 'LEAD_GENERAT
 const DYNAMIC_DAILY = 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET';
 /** Targeting that TikTok reads in automatic mode: as fixed limits, and as suggestions. It ignores every other setting without an error. */
 const AUTOMATIC_LIMITS = ['location_ids', 'languages', 'operating_systems', 'excluded_audience_ids'];
-const AUTOMATIC_SUGGESTIONS = ['age_groups', 'gender', 'audience_ids', 'interest_category_ids', 'interest_keyword_ids'];
+export const AUTOMATIC_SUGGESTIONS = ['age_groups', 'gender', 'audience_ids', 'interest_category_ids', 'interest_keyword_ids', 'purchase_intention_keyword_ids', 'actions'];
+/** Settings that the v1.3 reference lists only for manual targeting, read 2026-12-28. */
+const MANUAL_ONLY = ['smart_interest_behavior_enabled', 'smart_audience_enabled', 'spending_power', 'household_income', 'min_android_version', 'min_ios_version', 'device_model_ids', 'network_types', 'carrier_ids', 'isp_ids', 'device_price_ranges', 'saved_audience_id',
+  'app_install_status', 'shopping_ads_retargeting_type', 'shopping_ads_retargeting_actions_days', 'shopping_ads_retargeting_custom_audience_relation', 'included_custom_actions', 'excluded_custom_actions'];
 
 const invalid = (message: string) => new AdportError('INVALID_INPUT', `tiktok: ${message}`);
 export const filled = (value: unknown) => value !== undefined && value !== null && value !== '' && !(Array.isArray(value) && !value.length);
@@ -69,13 +72,19 @@ export async function targetingUpdate(client: TikTokClient, account: string, gro
   const before = String(current.targeting_optimization_mode ?? 'AUTOMATIC'), mode = requestedMode ?? before;
   checkTargeting(change, mode);
   if ('location_ids' in change && !filled(change.location_ids)) throw invalid('Upgraded Smart+ needs targeting.location_ids');
-  const kept = Object.fromEntries(Object.entries(current.targeting_spec).filter(([, value]) => filled(value)));
+  const toAutomatic = mode === 'AUTOMATIC' && mode !== before, dropped = (key: string) => toAutomatic && MANUAL_ONLY.includes(key);
+  const active = Object.entries(current.targeting_spec).filter(([, value]) => filled(value)), kept = Object.fromEntries(active.filter(([key]) => !dropped(key)));
+  // These values limit nothing, so losing them changes nothing.
+  const limits = ([, value]: [string, unknown]) => ![false, 'ALL', 'NONE', 'OFF', 'GENDER_UNLIMITED'].includes(value as string | boolean);
   // In automatic mode TikTok returns ages and genders even when suggestions are off, so the current switch decides.
   const suggestions = suggests(change) || (mode === before ? current.suggestion_audience_enabled === true : suggests(kept));
   const text = (value: unknown) => filled(value) ? JSON.stringify(value) : 'not set';
+  const suggested = toAutomatic ? Object.entries({ ...kept, ...change }).filter(entry => AUTOMATIC_SUGGESTIONS.includes(entry[0]) && filled(entry[1]) && limits(entry)).map(([key]) => key) : [];
   return {
     body: targetingBody({ ...kept, ...change }, mode, suggestions),
-    changes: [...(mode === before ? [] : [`~ ad group ${group} targeting_optimization_mode ${before} → ${mode}`]), ...Object.entries(change).map(([key, value]) => `~ ad group ${group} ${key} ${text(key === 'dayparting' ? current.dayparting : kept[key])} → ${text(value)}`)],
+    changes: [...(mode === before ? [] : [`~ ad group ${group} targeting_optimization_mode ${before} → ${mode}`]), ...Object.entries(change).map(([key, value]) => `~ ad group ${group} ${key} ${text(key === 'dayparting' ? current.dayparting : kept[key])} → ${text(value)}`),
+      ...active.filter(entry => dropped(entry[0]) && limits(entry)).map(([key, value]) => `- ad group ${group} ${key} ${text(value)} is removed: TikTok ignores it with automatic targeting`),
+      ...(suggested.length ? [`! With automatic targeting, TikTok treats ${suggested.join(', ')} only as suggestions. Ads can also reach other people.`] : [])],
   };
 }
 

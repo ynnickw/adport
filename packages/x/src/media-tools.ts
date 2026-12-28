@@ -4,7 +4,7 @@ import type { XAdsProvider } from './provider.js';
 import { snowflake } from './creative-tools.js';
 import { xId } from './schemas.js';
 
-export const mediaReceipt = z.string().min(1).max(2048);
+const mediaReceipt = z.string().min(1).max(2048);
 export const uploadMedia = z.object({ as_user_id: snowflake, ...mediaSourceFields }).refine(v => Boolean(v.media_id) !== Boolean(v.file_path), 'Choose project media_id or local file_path');
 export const registerMedia = z.object({ resource_receipt: mediaReceipt, name: z.string().min(1).max(100), file_name: z.string().min(1).max(255).optional(), title: z.string().max(70).optional(), description: z.string().max(200).optional() });
 export function xMediaTools(provider: XAdsProvider): AnyToolDefinition[] {

@@ -111,4 +111,8 @@ describe('guarded promoted-account association lifecycle', () => {
     } });
     await expect(f.provider.applyWrite(op('x_delete_promoted_account', await remove(f)), guard)).rejects.toMatchObject({ details: { resource_ids: mode === 'id' ? [P, 'pa999'] : [P] } });expect(mutations(f)).toHaveLength(1);expect(f.calls.some(call => call.url.pathname.endsWith('/promoted_accounts/pa999'))).toBe(false);
   });
+  it('passes on a clear refusal by X without calling the change unconfirmed', async () => {
+    const f = fixture({ associations: [association], handler: call => call.init.method === 'DELETE' ? Response.json({ errors: [{ code: 'INVALID_PARAMETER' }] }, { status: 400 }) : undefined });
+    await expect(f.provider.applyWrite(op('x_delete_promoted_account', await remove(f)), guard)).rejects.toThrow(/^x: HTTP 400\. [^.]+\. The write was not retried\.$/);
+  });
 });

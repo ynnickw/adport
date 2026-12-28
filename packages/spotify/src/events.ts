@@ -48,9 +48,9 @@ export class SpotifyEventService {
       ...conversionPreview(platform, { account: op.accountId, sourceId: dataset, source: name, place: 'dataset', timeZone, collected, settings: `; ${where}`, fields: [{ label: 'Where', after: WHERE[where] }] }),
       notes: ['Adport checked these events by itself. Spotify decides when you approve.'],
       execute: async () => {
-        const received = await sendConversions('Spotify', dataset, events, platform.batch, async part => { await this.client.events(key, connectionId, part); return part.length; },
+        await sendConversions('Spotify', dataset, events, platform.batch, async part => { await this.client.events(key, connectionId, part); return part.length; },
           () => 'Correct the problem and send the same events again. Each one has an ID, so Spotify can recognize copies. It only takes events from the last 30 days.');
-        return { applied: true, resourceIds: [dataset], details: { event_source_id: dataset, event_source: where, events_sent: events.length, events_received: received } };
+        return { applied: true, resourceIds: [dataset], details: { event_source_id: dataset, event_source: where, events_sent: events.length } };
       },
     };
   }

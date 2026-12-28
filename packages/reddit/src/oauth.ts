@@ -34,6 +34,7 @@ export async function exchangeRedditCode(
       redirect_uri: input.redirectUri,
     }),
     cache: 'no-store',
+    signal: AbortSignal.timeout(30_000),
   });
   const data = (await response.json().catch(() => ({}))) as { refresh_token?: string; error?: string; scope?: string };
   if (!response.ok || !data.refresh_token) {

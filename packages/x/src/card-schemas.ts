@@ -3,15 +3,15 @@ import { z } from 'zod';
 import { cardUri, mediaKey, snowflake } from './creative-tools.js';
 import { xId } from './schemas.js';
 
-export const cardTypes = z.enum(['IMAGE_APP', 'IMAGE_CAROUSEL_APP', 'IMAGE_CAROUSEL_WEBSITE', 'IMAGE_MULTI_DEST_CAROUSEL_WEBSITE', 'IMAGE_WEBSITE', 'MIXED_MEDIA_MULTI_DEST_CAROUSEL_WEBSITE', 'MIXED_MEDIA_SINGLE_DEST_CAROUSEL_APP', 'MIXED_MEDIA_SINGLE_DEST_CAROUSEL_WEBSITE', 'VIDEO_APP', 'VIDEO_CAROUSEL_APP', 'VIDEO_CAROUSEL_WEBSITE', 'VIDEO_MULTI_DEST_CAROUSEL_WEBSITE', 'VIDEO_WEBSITE']);
+const cardTypes = z.enum(['IMAGE_APP', 'IMAGE_CAROUSEL_APP', 'IMAGE_CAROUSEL_WEBSITE', 'IMAGE_MULTI_DEST_CAROUSEL_WEBSITE', 'IMAGE_WEBSITE', 'MIXED_MEDIA_MULTI_DEST_CAROUSEL_WEBSITE', 'MIXED_MEDIA_SINGLE_DEST_CAROUSEL_APP', 'MIXED_MEDIA_SINGLE_DEST_CAROUSEL_WEBSITE', 'VIDEO_APP', 'VIDEO_CAROUSEL_APP', 'VIDEO_CAROUSEL_WEBSITE', 'VIDEO_MULTI_DEST_CAROUSEL_WEBSITE', 'VIDEO_WEBSITE']);
 export const cardButtonLabel = z.enum(['BOOK', 'CONNECT', 'INSTALL', 'OPEN', 'ORDER', 'PLAY', 'SHOP']);
-export const cardWebsite = landingUrl.max(8192);
+const cardWebsite = landingUrl.max(8192);
 const appId = z.string().min(1).max(512);
 const appDestination = z.object({ type: z.literal('APP'), country_code: z.string().regex(/^[A-Z]{2}$/), googleplay_app_id: appId.optional(), ios_app_store_identifier: appId.optional(), googleplay_deep_link: z.string().url().max(8192).optional(), ios_deep_link: z.string().url().max(8192).optional() }).strict()
   .refine(v => !!v.googleplay_app_id || !!v.ios_app_store_identifier, 'Provide at least one app store identifier')
   .refine(v => !v.googleplay_deep_link || !!v.googleplay_app_id, 'An Android deep link needs googleplay_app_id')
   .refine(v => !v.ios_deep_link || !!v.ios_app_store_identifier, 'An iOS deep link needs ios_app_store_identifier');
-export const cardComponent = z.discriminatedUnion('type', [
+const cardComponent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('MEDIA'), media_key: mediaKey }).strict(),
   z.object({ type: z.literal('SWIPEABLE_MEDIA'), media_keys: z.array(mediaKey).min(2).max(6) }).strict(),
   z.object({ type: z.literal('DETAILS'), title: z.string().min(1).max(10_000).describe('Native title length and content eligibility are validated by X only on apply.'), destination: z.object({ type: z.literal('WEBSITE'), url: cardWebsite }).strict() }).strict(),

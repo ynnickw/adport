@@ -1,3 +1,4 @@
+import { OFFSET_ONE_CURRENCIES } from '@adport/provider-meta';
 import { RECORD_COLLECTION_STYLES, RECORD_COLLECTION_UI } from './record-collection-ui.js';
 
 export const RECORD_UI_STYLES = String.raw`
@@ -118,6 +119,7 @@ ${RECORD_COLLECTION_UI}
       return /^(?:google|meta|apple|microsoft|tiktok|linkedin|pinterest|reddit|snapchat|spotify|openai|gravity|ebay|x)_(?:list_)?(?:campaigns|campaign_groups|adgroups|ad_groups|ad_sets|adsets|line_items|adsquads)$/.test(tool||'');
     }
 
+    const metaWholeCurrencies=new Set(${JSON.stringify([...OFFSET_ONE_CURRENCIES])});
     function entityFields(row,meta) {
       const item=object(row?.campaign)?row.campaign:object(row?.ad_group)?row.ad_group:row||{};
       const name=item.name??item.Name??item.campaign_name??item.adgroup_name??item.id??item.Id;
@@ -127,15 +129,19 @@ ${RECORD_COLLECTION_UI}
         item.campaign_name??item.campaign_id??item.campaignId??item.CampaignId??item.parent_id??meta.accountId;
       const native=item.dailyBudget??item.DailyBudget??item.daily_budget??(meta.provider==='tiktok'?item.budget:undefined);
       const daily=object(native?.value)?native.value:native;
-      const minor=meta.provider==='meta'?2:0;
+      const isMeta=meta.provider==='meta';
       const currency=currencyOf(item)||currencyOf({currency:item.currency_code??item.currencyCode??meta.currency});
+      const minor=isMeta&&currency&&!metaWholeCurrencies.has(currency)?2:0;
+      const unknownUnit=isMeta?'minor currency units':'account units';
+      // Meta reports the budget type that is not used as "0".
+      const usedBudget=value=>isMeta&&Number(value)===0?null:value;
       const moneyField=(value,scale)=> {
         const amount=nativeReportDecimal(object(value)?value.amount??value.Amount??value.value:value,scale);
-        return amount===null?null:amount+' '+(currencyOf(object(value)?value:{})||currency||'account units');
+        return amount===null?null:amount+' '+(currencyOf({currency:value?.currency??value?.currencyCode})||currency||unknownUnit);
       };
       const dailyMicros=item.daily_budget_micros??item.daily_budget_amount_local_micro??item.daily_spend_cap??item.budget?.daily_spend_limit_micros;
       const totalMicros=item.lifetime_budget_micros??item.total_budget_amount_local_micro??item.lifetime_spend_cap??item.budget?.lifetime_spend_limit_micros;
-      const value=moneyField(dailyMicros,6)??moneyField(daily,minor)??moneyField(totalMicros,6)??moneyField(item.lifetime_budget,minor)??
+      const value=moneyField(dailyMicros,6)??moneyField(usedBudget(daily),minor)??moneyField(totalMicros,6)??moneyField(usedBudget(item.lifetime_budget),minor)??
         moneyField(item.bid_micros??item.bid_amount_local_micro,6)??moneyField(item.bidAmount??item.bid??item.bid_amount,minor);
       return [name,workflowLabel(status),scope,value];
     }

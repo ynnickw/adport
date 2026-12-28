@@ -47,14 +47,17 @@ describe('LinkedIn multipart video and PDF media', () => {
     expect(writes[1]!.init.headers).not.toHaveProperty('authorization'); expect(writes[1]!.init.redirect).toBe('error');
     expect(writes[3]!.body).toEqual({ finalizeUploadRequest: { video: V, uploadToken: '', uploadedPartIds: ['part-1', 'part-2'] } });
   });
-  it.each(['gap', 'overlap', 'foreign-url', 'wrong-id', 'oversize-part'] as const)('rejects %s before sending any bytes and retains initialized video ID', async reason => {
+  it.each([
+    ['gap', 'do not match the file'], ['overlap', 'do not match the file'], ['foreign-url', 'upload destination'], ['wrong-id', 'upload destination'], ['oversize-part', 'do not match the file'], ['expired', 'incomplete or expired'],
+  ] as const)('rejects %s before sending any bytes, says why and retains initialized video ID', async (reason, text) => {
     const f = fixture();
     if (reason === 'gap') f.state.parts[1].firstByte++;
     if (reason === 'overlap') f.state.parts[1].firstByte--;
     if (reason === 'foreign-url') f.state.parts[1].uploadUrl = 'https://attacker.example/upload';
     if (reason === 'wrong-id') f.state.parts[0].uploadUrl = 'https://www.linkedin.com/dms-uploads/foreign/uploadedVideo';
     if (reason === 'oversize-part') f.state.parts = [{ ...f.state.parts[0], lastByte: f.bytes.length - 1 }];
-    await expect(f.provider.applyWrite(f.upload('video'), guard)).rejects.toMatchObject({ code: 'PROVIDER_ERROR', details: { resource_ids: [V], stage: 'validate upload instructions' } });
+    if (reason === 'expired') f.override(c => c.url.searchParams.get('action') === 'initializeUpload' ? Response.json({ value: { video: V, uploadToken: '', uploadUrlsExpireAt: Date.now() - 1, uploadInstructions: f.state.parts } }) : undefined);
+    await expect(f.provider.applyWrite(f.upload('video'), guard)).rejects.toMatchObject({ code: 'PROVIDER_ERROR', details: { resource_ids: [V], stage: 'validate upload instructions', reason: expect.stringContaining(text) } });
     expect(mutations(f)).toHaveLength(1);
   });
   it('sends only remaining source bytes when the final native part cap extends beyond EOF', async () => {
@@ -64,9 +67,9 @@ describe('LinkedIn multipart video and PDF media', () => {
     expect(transferred.map(v => v.length)).toEqual([4194304, 80000]);
     expect(Buffer.concat(transferred).equals(f.bytes)).toBe(true);
   });
-  it.each(['', '""', 'duplicate', 'failure'] as const)('does not finalize or replay after a missing/invalid part acknowledgement: %s', async etag => {
+  it.each([['', 'ETag'], ['""', 'ETag'], ['duplicate', 'same receipt'], ['failure', 'not acknowledged']] as const)('does not finalize or replay after a missing/invalid part acknowledgement: %s', async (etag, reason) => {
     const f = fixture(); f.override(c => c.url.hostname === 'www.linkedin.com' ? new Response(null, { status: etag === 'failure' ? 500 : 200, headers: { etag: etag === 'duplicate' ? 'same' : etag } }) : undefined);
-    await expect(f.provider.applyWrite(f.upload('video'), guard)).rejects.toMatchObject({ code: 'PROVIDER_ERROR', details: { resource_ids: [V] } });
+    await expect(f.provider.applyWrite(f.upload('video'), guard)).rejects.toMatchObject({ code: 'PROVIDER_ERROR', details: { resource_ids: [V], reason: expect.stringContaining(reason) } });
     expect(f.calls.some(c => c.url.searchParams.get('action') === 'finalizeUpload')).toBe(false);
     expect(f.calls.filter(c => c.url.searchParams.get('action') === 'initializeUpload')).toHaveLength(1);
   });
@@ -88,12 +91,24 @@ describe('LinkedIn multipart video and PDF media', () => {
     expect(mutations(f)).toHaveLength(1);
   });
   it('uploads a PDF with account ownership and auth only to the validated native destination', async () => {
-    const f = fixture(), op = f.upload('document'); await f.provider.previewWrite(op, guard); expect(mutations(f)).toHaveLength(0);
+    const f = fixture(), op = f.upload('document'), timeout = vi.spyOn(AbortSignal, 'timeout'); await f.provider.previewWrite(op, guard); expect(mutations(f)).toHaveLength(0);
     expect(await f.provider.applyWrite(op, guard)).toMatchObject({ applied: true, resourceIds: [D], details: { processing_complete: false } });
+    expect(timeout).toHaveBeenLastCalledWith(240_000); timeout.mockRestore();
     const writes = mutations(f); expect(writes).toHaveLength(2); expect(writes[0]!.body).toEqual({ initializeUploadRequest: { owner: account } });
     expect(writes[1]!.init).toMatchObject({ method: 'PUT', headers: { authorization: 'Bearer fixture-token', 'content-type': 'application/octet-stream' }, body: pdf, redirect: 'error' });
     expect(await f.provider.media.document(A, D)).toMatchObject({ id: D, status: 'PROCESSING' });
     f.state.document.owner = 'urn:li:sponsoredAccount:999'; await expect(f.provider.media.document(A, D)).rejects.toThrow('selected sponsored account');
+  });
+  it('says that the document upload address has expired and sends no bytes', async () => {
+    const f = fixture(); f.override(c => c.url.searchParams.get('action') === 'initializeUpload' ? Response.json({ value: { document: D, uploadUrl: 'https://www.linkedin.com/dms-uploads/QA_document/ads-uploadedDocument/0', uploadUrlExpiresAt: Date.now() - 1 } }) : undefined);
+    await expect(f.provider.applyWrite(f.upload('document'), guard)).rejects.toMatchObject({ details: { resource_ids: [D], stage: 'validate upload instructions', reason: expect.stringContaining('expired upload address') } });
+    expect(mutations(f)).toHaveLength(1);
+  });
+  it('keeps the text of an unknown network error out of the answer', async () => {
+    const f = fixture(); f.override(c => { if (c.url.hostname === 'www.linkedin.com') throw new TypeError('fetch failed for a signed address'); return undefined; });
+    const error = await f.provider.applyWrite(f.upload('document'), guard).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ details: { resource_ids: [D], stage: 'transfer document' } });
+    expect(JSON.stringify(error)).not.toContain('signed address');
   });
   it('rejects an unsafe document upload URL without leaking auth or replaying initialization', async () => {
     const f = fixture(); f.override(c => c.url.searchParams.get('action') === 'initializeUpload' ? Response.json({ value: { document: D, uploadUrl: 'https://attacker.example/dms-uploads/QA_document/ads-uploadedDocument/0', uploadUrlExpiresAt: Date.now() + 60_000 } }) : undefined);
@@ -125,7 +140,7 @@ describe('LinkedIn multipart video and PDF media', () => {
     await expect(f.provider.media.libraryVideo(A, 'urn:li:video:missing')).rejects.toThrow('repeated');
     const before = await f.provider.media.libraryVideo(A, V);
     f.override(c => c.init.method === 'POST' ? new Response(null, { status: 204 }) : undefined);
-    await expect(f.provider.applyWrite(f.op('linkedin_update_video', { video_id: V, expected_library_hash: before.library_snapshot_hash, asset_name: 'Unconfirmed' }, 'update'), guard)).rejects.toMatchObject({ details: { resource_ids: [V] } });
+    await expect(f.provider.applyWrite(f.op('linkedin_update_video', { video_id: V, expected_library_hash: before.library_snapshot_hash, asset_name: 'Unconfirmed' }, 'update'), guard)).rejects.toMatchObject({ details: { resource_ids: [V], reason: expect.stringContaining('does not show the requested values') } });
     expect(mutations(f)).toHaveLength(1);
   });
   it('keeps every upload behind protected-account and pending checks', async () => {

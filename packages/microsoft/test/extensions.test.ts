@@ -104,8 +104,11 @@ describe('Microsoft shared ad extensions', () => {
 
   it('validates paired sitelink descriptions against merged current content', async () => {
     const f = fixture();
-    await expect(f.provider.previewWrite(op('microsoft_update_ad_extension', { ...reference, description1: '' }), guard)).rejects.toThrow('descriptions must be supplied together');
+    await expect(f.provider.previewWrite(op('microsoft_update_ad_extension', { ...reference, description1: '' }), guard)).rejects.toThrow('needs both descriptions or none');
     await expect(f.provider.previewWrite(op('microsoft_update_ad_extension', { ...reference, display_text: 'x'.repeat(26) }), guard)).rejects.toThrow('25-character');
+    await expect(f.provider.previewWrite(op('microsoft_create_ad_extension', { content: { extension_type: 'SitelinkAdExtension', display_text: 'Link', final_urls: ['https://adport.dev/'], description1: 'Only one' } }, 'create'), guard)).rejects.toThrow('needs both descriptions or none');
+    await f.provider.applyWrite(op('microsoft_update_ad_extension', { ...reference, description1: 'New first' }), guard);
+    expect(f.calls.find(value => value.method === 'PUT')!.body.AdExtensions).toMatchObject([{ Description1: 'New first', Description2: 'Second description' }]);
   });
 
   it('does not mistake HTTP success or a nested partial error for a verified content change', async () => {

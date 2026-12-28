@@ -6,7 +6,7 @@ export const productId = z.string().min(1).max(128).regex(/^[^\x00-\x1f\x7f]+$/)
 export const page = { page_size: z.number().int().positive().max(1000).default(20), cursor: z.string().url().max(8192).optional() };
 export const setInput = catalogInput.extend({ product_set_id: redditCatalogId }).strict();
 export const setList = catalogInput.extend(page).strict();
-export const productFilters = { ids: z.array(productId).min(1).max(100).refine(ids => new Set(ids).size === ids.length).optional(), approval_decision: z.enum(['PENDING', 'APPROVED', 'REJECTED']).optional(), search: z.string().min(1).max(100).optional() };
+const productFilters = { ids: z.array(productId).min(1).max(100).refine(ids => new Set(ids).size === ids.length).optional(), approval_decision: z.enum(['PENDING', 'APPROVED', 'REJECTED']).optional(), search: z.string().min(1).max(100).optional() };
 export const productList = catalogInput.extend({ ...page, ...productFilters }).strict();
 export const setProductList = setInput.extend({ ...page, ...productFilters, issue_code: z.string().regex(/^[A-Z][A-Z0-9_]{0,127}$/).optional() }).strict();
 const attributes = new Set(['id', 'title', 'description', 'price', 'currency', 'sale_price', 'availability', 'brand', 'color', 'gender', 'product_type', 'item_group_id', 'condition', 'age_group', 'size', 'pattern', 'material', 'custom_label_0', 'custom_label_1', 'custom_label_2', 'custom_label_3', 'custom_label_4']);

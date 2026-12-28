@@ -67,7 +67,7 @@ describe('TikTok existing automated rules and execution results', () => {
   it('does not copy unverified continuation hints from native extra fields', async () => {
     expect((await fixture({ page: { rules: [], next_page: 999 } }).service.list({ account_id: account })).next_page).toBeUndefined();
   });
-  it.each([{}, { rules: 'bad' }, { rules: [{}] }, { rules: [source, source] }, { rules: [{ ...source, rule_id: 9007199254740992 }] }, { rules: [{ ...source, advertiser_id: '404' }] }, { rules: [{ ...source, apply_objects: [{ dimension_ids: [9007199254740992] }] }] }, { rules: [{ ...source, last_check_result_summary: { task_exec_id: 9007199254740992 } }] }, { rules: [source], page_info: { page: 2, page_size: 10, total_page: 2 } }, { rules: [source], page_info: { page: 1, page_size: 20, total_page: 1 } }])('rejects malformed, foreign, unsafe or mismatched native data: %o', async page => {
+  it.each([{}, { rules: 'bad' }, { rules: [{}] }, { rules: [source, source] }, { rules: [{ ...source, rule_id: -2 }] }, { rules: [{ ...source, advertiser_id: '404' }] }, { rules: [{ ...source, apply_objects: [{ dimension_ids: [-2] }] }] }, { rules: [{ ...source, last_check_result_summary: { task_exec_id: -2 } }] }, { rules: [source], page_info: { page: 2, page_size: 10, total_page: 2 } }, { rules: [source], page_info: { page: 1, page_size: 20, total_page: 1 } }])('rejects malformed, foreign, unsafe or mismatched native data: %o', async page => {
     const f = fixture({ page });await expect(f.service.list({ account_id: account })).rejects.toThrow('tiktok:');expect(f.calls).toHaveLength(1);
   });
   it('normalizes safe legacy numeric IDs without corrupting precise string IDs', async () => {
@@ -77,7 +77,7 @@ describe('TikTok existing automated rules and execution results', () => {
   it('rejects an ignored rule-ID filter and never retries or broadens the request', async () => {
     const f = fixture();await expect(f.service.get({ account_id: account, rule_ids: ['404'] })).rejects.toThrow('unrequested');expect(f.calls).toHaveLength(1);
   });
-  it.each([{}, { result_details: [{}] }, { result_details: [{ rule_id: ruleId, exec_id: '404' }] }, { result_details: [{ rule_id: '404', exec_id: execId }] }, { result_details: [{ rule_id: ruleId, exec_id: execId, advertiser_id: '404' }] }, { result_details: [{ rule_id: ruleId, exec_id: execId, object_dimension_id: 9007199254740992 }] }])('rejects mismatched execution details: %o', async details => {
+  it.each([{}, { result_details: [{}] }, { result_details: [{ rule_id: ruleId, exec_id: '404' }] }, { result_details: [{ rule_id: '404', exec_id: execId }] }, { result_details: [{ rule_id: ruleId, exec_id: execId, advertiser_id: '404' }] }, { result_details: [{ rule_id: ruleId, exec_id: execId, object_dimension_id: -2 }] }])('rejects mismatched execution details: %o', async details => {
     const f = fixture({ details });await expect(f.service.details({ account_id: account, result_detail: [{ rule_id: ruleId, exec_id: execId }] })).rejects.toThrow('tiktok:');expect(f.calls).toHaveLength(1);
   });
   it.each(['http', 'business'] as const)('preserves %s permission errors without retrying or returning an empty list', async error => {

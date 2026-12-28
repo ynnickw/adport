@@ -80,6 +80,15 @@ describe('capability discovery without expanding access', () => {
       tools: [{ name: 'meta_get_custom_audience', enabled: true, blockers: [] }],
     });
   });
+  it('names the category that a limited Full connection is missing', async () => {
+    const noop = vi.fn(), provider = new MockProvider();
+    Object.defineProperty(provider, 'id', { value: 'meta' });
+    const runtime = await createContext({ providerModules: [{ provider, tools: ['meta_get_custom_audience', 'meta_create_lookalike_audience'].map(name =>
+      defineTool({ name, namespace: 'meta', description: 'Custom audience', input: z.object({}), annotations: { readOnly: name.includes('_get_') }, handler: noop })) }] });
+    const limited = selectRuntimeCatalog(runtime, { profile: 'full', providers: ['meta'], categories: ['measurement'] });
+    const { tools } = await limited.registry.call('capabilities_list', { query: 'audience' }, limited.ctx) as { tools: Array<{ next_steps: string[] }> };
+    expect(tools.map(tool => tool.next_steps)).toEqual(Array(2).fill(['Enable the Audiences and targeting (audiences) category under Tool access for this connection.']));
+  });
   it('omits deduplicated campaign writes from discovery while retaining native campaign reads', async () => {
     const execute = vi.fn();
     const provider = new MockProvider();
@@ -97,6 +106,12 @@ describe('capability discovery without expanding access', () => {
       expect.stringContaining('campaigns_list'),
       expect.stringContaining('Full'),
     ]));
+    for (const profile of ['standard', 'reporting'] as const) {
+      const limited = selectRuntimeCatalog(runtime, { profile, providers: ['meta'] });
+      expect(await limited.registry.call('capabilities_list', { query: 'meta_list_campaigns' }, limited.ctx)).toMatchObject({
+        tools: expect.arrayContaining([expect.objectContaining({ name: 'meta_list_campaigns', next_steps: ['Use campaigns_list with provider meta for the shared campaign workflow.', 'Choose Full under Tool access for this connection.'] })]),
+      });
+    }
     const full = selectRuntimeCatalog(runtime, { profile: 'full', providers: ['meta'] });
     const fullResult = await full.registry.call('capabilities_list', { provider: 'meta', limit: 30 }, full.ctx) as { tools: Array<{ name: string; enabled: boolean }> };
     expect(fullResult.tools.map(t => t.name)).not.toContain('meta_set_campaign_status');

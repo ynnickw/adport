@@ -13,7 +13,7 @@ const sale = { event_name: 'Purchase', event_time: '2026-12-22T14:30:00+01:00', 
 
 function setup(options: { csv?: string; key?: string | null; answers?: Array<{ status: number; body: unknown }>; created?: Row; broken?: boolean } = {}) {
   const calls: Array<{ url: string; auth: string; body: Row }> = [], answers = [...options.answers ?? []], stored = new Map<string, string>();
-  const secrets: ResourceSecretStore = { has: async scope => stored.has(JSON.stringify(scope)), get: async scope => stored.get(JSON.stringify(scope)), delete: async scope => stored.delete(JSON.stringify(scope)), putIfAbsent: async (scope, secret) => { if (options.broken) throw new Error(`disk ${secret}`); if (stored.has(JSON.stringify(scope))) return false; stored.set(JSON.stringify(scope), secret); return true; } };
+  const secrets: ResourceSecretStore = { has: async scope => stored.has(JSON.stringify(scope)), get: async scope => stored.get(JSON.stringify(scope)), delete: async scope => stored.delete(JSON.stringify(scope)), putIfAbsent: async () => { throw new Error('not used'); }, replace: async (scope, secret) => { if (options.broken) throw new Error(`disk ${secret}`); stored.set(JSON.stringify(scope), secret); } };
   if (options.key !== null) stored.set(JSON.stringify({ provider: 'openai', accountId: account.id, businessId: account.id, resourceId: 'conversions', credentialId: 'conversions-api-key' }), options.key ?? 'conv-secret');
   const media = { read: async () => ({ bytes: new TextEncoder().encode(options.csv ?? '') }) } as unknown as MediaResolver;
   const provider = new OpenAIAdsProvider(new OpenAIAdsClient({ apiKey: 'ads-secret' }, (async (raw: string | URL | Request, init: RequestInit = {}) => {
@@ -49,7 +49,7 @@ describe('OpenAI conversion events', () => {
       { id: 'q1', type: 'custom', custom_event_name: 'quiz_finished', timestamp_ms: expect.any(Number), action_source: 'web', source_url: 'https://shop.example/thanks', user: { emails_sha256: [sha('b@example.com')] }, data: { type: 'custom', amount: 500, currency: 'JPY' } },
       { id: 'l1', type: 'lead_created', timestamp_ms: expect.any(Number), action_source: 'web', source_url: 'https://shop.example/thanks', oppref: 'click', data: { type: 'customer_action' } },
     ] } });
-    await expect(own.provider.applyWrite(op, guard)).resolves.toEqual({ applied: true, resourceIds: ['px1'], details: { event_source_id: 'px1', events_sent: 3, events_received: 3 } });
+    await expect(own.provider.applyWrite(op, guard)).resolves.toEqual({ applied: true, resourceIds: ['px1'], details: { event_source_id: 'px1', events_sent: 3 } });
     expect(own.calls).toHaveLength(2);
     expect(own.calls[1]!.body).toEqual({ ...own.calls[0]!.body, validate_only: false });
     expect(JSON.stringify([preview, own.calls, op])).not.toMatch(/alice@|5552671/i);
@@ -122,5 +122,8 @@ describe('OpenAI conversions key', () => {
     const failure = setup({ key: null, broken: true }).provider.applyWrite(op, guard);
     await expect(failure).rejects.toThrow('Revoke "Adport conversions" in OpenAI Ads Manager');
     await expect(failure).rejects.not.toThrow(/new-secret/);
+    const kept = setup({ broken: true });
+    await expect(kept.provider.applyWrite(op, guard)).rejects.toThrow('Adport still has the old key. Revoke the newest "Adport conversions" in OpenAI Ads Manager');
+    expect([...kept.stored.values()]).toEqual(['conv-secret']);
   });
 });

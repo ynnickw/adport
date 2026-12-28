@@ -3,10 +3,9 @@ import { OPERATION_RECONCILIATION_UI } from './operation-reconciliation-ui.js';
 
 /** Runs inside the shared, offline iframe closure. */
 export const OPERATION_UI_SCRIPT = String.raw`
-    const slowTools = new Map([...['google_create_negative_keyword_list','google_update_negative_keyword_list','google_link_negative_keyword_list','google_add_campaign_negative_keywords'].map(tool=>[tool,180000]),['campaigns_bulk_update',300000]]);
-    function callOperationTool(tool,args) {
-      return callTool(tool,args,slowTools.get(tool));
-    }
+    // Adport Cloud ends every request within this time.
+    const operationLimitMs=300000;
+    const callOperationTool=(tool,args)=>callTool(tool,args,operationLimitMs);
     const attempts = new Map(), pendingRequests = new Map();
     let cancelHold = () => {}, expiryTimer, approvalWatch = 0;
     const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -151,6 +150,8 @@ export const OPERATION_UI_SCRIPT = String.raw`
       return {...status,state:status.state==='used' && ['REFUSED','NOT_STARTED'].includes(status.outcome)?'not_applied':status.state};
     }
     const unchangedNote=status=>(status.outcome==='REFUSED'?'The platform refused this change'+(typeof status.reason==='string'?': '+status.reason:'')+'.':'The change was not sent.')+' Nothing was changed.';
+    const recordedAttempt=status=>status.state==='not_applied'?{phase:'not_applied',message:unchangedNote(status)+' Ask for a new preview to try again.'}
+      :status.state==='applied'?{phase:'recorded',message:'Adport recorded this change as applied.'}:null;
     /**
      * The assistant can use this approval from chat, or show a newer preview,
      * while the card stays on screen. Ask the server, so an old card never
@@ -341,24 +342,39 @@ export const OPERATION_UI_SCRIPT = String.raw`
         else if(['partial','partially_applied'].includes(outcome.status)) attempts.set(pending,{phase:'partial',data:value});
         else attempts.set(pending,{phase:'unconfirmed',message:'The change was not confirmed as applied. Check its status before retrying.'});
       } catch(error) {attempts.set(pending,{phase:'unconfirmed',message:error?.message || 'The change could not be confirmed. Check its status before retrying.'});}
-      // Some hosts replace a failed result with a general message. Adport still knows how the change ended.
-      if(attempts.get(pending).phase==='unconfirmed' && state.hostCapabilities?.serverResources) try {
-        const status=await readApproval(pending);
-        if(status.state==='not_applied') attempts.set(pending,{phase:'not_applied',message:unchangedNote(status)+' Ask for a new preview to try again.'});
-        else if(status.state==='applied') attempts.set(pending,{phase:'recorded',message:'Adport recorded this change as applied.'});
-      } catch {}
-      // A late response belongs to its original review, never a newer preview.
-      const attempt=attempts.get(pending),outcome=attempt.data?operationOf(attempt.data,{tool}):null;
-      if(pendingOf(state.result)===pending) {
-        if(attempt.data) acceptResult({structuredContent:{...attempt.data,_adport:{...original._adport,...attempt.data._adport,approval:undefined}}},true);
-        else render(state.result);
+      const publish=()=>{
+        // A late response belongs to its original review, never a newer preview.
+        const attempt=attempts.get(pending),outcome=attempt.data?operationOf(attempt.data,{tool}):null;
+        if(pendingOf(state.result)===pending) {
+          if(attempt.data) acceptResult({structuredContent:{...attempt.data,_adport:{...original._adport,...attempt.data._adport,approval:undefined}}},true);
+          else render(state.result);
+        }
+        const details=outcome?.result?.details,resources=arr(outcome?.result?.resourceIds).filter(value=>typeof value==='string'),warnings=arr(outcome?.result?.warnings).filter(value=>typeof value==='string');
+        const reportedCounts=receiptInfo(outcome||{}).counts;
+        const reconciliation=attempt.reconciliation || (tool==='x_create_repost_promotions' && outcome?.applied===true && outcome.status==='applied'?reconciliationOf(outcome.result,tool,args,true):null);
+        const facts={tool,status:attempt.phase,...(reportedCounts.length?{counts:Object.fromEntries(reportedCounts.map(item=>[item.label.toLowerCase(),item.value]))}:{}),...(arr(details?.changes).length?{counts:details.counts,unfinished_changes:details.changes.filter(item=>item?.status!=='applied').slice(0,100)}:{}),...(typeof args.project_id==='string'?{project_id:args.project_id}:{}),...(typeof args.account_id==='string'?{account_id:args.account_id}:{}),...(outcome?{resource_ids:resources.slice(0,100),...(resources.length>100?{resource_ids_truncated:true,total_resource_ids:resources.length}:{}),...(details?.status==='ACCEPTED_FOR_PROCESSING' && details?.processed===false?{processing_status:'ACCEPTED_FOR_PROCESSING',processed:false}:{}),...(warnings.length?{warnings:warnings.slice(0,20)}:{}),...(typeof details?.next_tool==='string'?{next_tool:details.next_tool}:{}),...(typeof details?.resource_receipt==='string'?{resource_receipt:details.resource_receipt}:{})}:{message:attempt.message}),...(reconciliation?{reconciliation,...(reconciliation.resource_ids?{resource_ids:reconciliation.resource_ids}:{}),...(reconciliation.resource_ids_truncated?{resource_ids_truncated:true,total_resource_ids:reconciliation.total_resource_ids}:{})}:{})};
+        if(typeof window.openai?.setWidgetState==='function') Promise.resolve().then(()=>window.openai.setWidgetState({lastOperation:facts})).catch(()=>{});
+        else send({jsonrpc:'2.0',id:id++,method:'ui/update-model-context',params:{structuredContent:{adport_operation:facts}}});
+      };
+      // Some hosts replace a failed result with a general message, or stop waiting
+      // for a change that is still running. Adport still knows how the change ended.
+      const settle=async()=>{
+        try {
+          const next=recordedAttempt(await readApproval(pending));
+          if(next) attempts.set(pending,next);
+          return next!==null;
+        } catch {return false;}
+      };
+      const follow=attempts.get(pending).phase==='unconfirmed' && state.hostCapabilities?.serverResources && !await settle();
+      publish();
+      if(!follow) return;
+      const until=Date.now()+operationLimitMs;
+      for(let wait=3000;;wait=Math.min(wait*1.5,30000)) {
+        await new Promise(resolve=>setTimeout(resolve,wait));
+        if(document.hidden) continue;
+        if(await settle()) {publish();return;}
+        if(Date.now()>=until) return;
       }
-      const details=outcome?.result?.details,resources=arr(outcome?.result?.resourceIds).filter(value=>typeof value==='string'),warnings=arr(outcome?.result?.warnings).filter(value=>typeof value==='string');
-      const reportedCounts=receiptInfo(outcome||{}).counts;
-      const reconciliation=attempt.reconciliation || (tool==='x_create_repost_promotions' && outcome?.applied===true && outcome.status==='applied'?reconciliationOf(outcome.result,tool,args,true):null);
-      const facts={tool,status:attempt.phase,...(reportedCounts.length?{counts:Object.fromEntries(reportedCounts.map(item=>[item.label.toLowerCase(),item.value]))}:{}),...(arr(details?.changes).length?{counts:details.counts,unfinished_changes:details.changes.filter(item=>item?.status!=='applied').slice(0,100)}:{}),...(typeof args.project_id==='string'?{project_id:args.project_id}:{}),...(typeof args.account_id==='string'?{account_id:args.account_id}:{}),...(outcome?{resource_ids:resources.slice(0,100),...(resources.length>100?{resource_ids_truncated:true,total_resource_ids:resources.length}:{}),...(details?.status==='ACCEPTED_FOR_PROCESSING' && details?.processed===false?{processing_status:'ACCEPTED_FOR_PROCESSING',processed:false}:{}),...(warnings.length?{warnings:warnings.slice(0,20)}:{}),...(typeof details?.next_tool==='string'?{next_tool:details.next_tool}:{}),...(typeof details?.resource_receipt==='string'?{resource_receipt:details.resource_receipt}:{})}:{message:attempt.message}),...(reconciliation?{reconciliation,...(reconciliation.resource_ids?{resource_ids:reconciliation.resource_ids}:{}),...(reconciliation.resource_ids_truncated?{resource_ids_truncated:true,total_resource_ids:reconciliation.total_resource_ids}:{})}:{})};
-      if(typeof window.openai?.setWidgetState==='function') Promise.resolve().then(()=>window.openai.setWidgetState({lastOperation:facts})).catch(()=>{});
-      else send({jsonrpc:'2.0',id:id++,method:'ui/update-model-context',params:{structuredContent:{adport_operation:facts}}});
     }
     const failureTitles={INVALID_INPUT:'Invalid request',NOT_CONNECTED:'Not connected',PLAN_LIMIT:'Plan limit reached'};
     function renderFailure(data,meta,isWrite) {

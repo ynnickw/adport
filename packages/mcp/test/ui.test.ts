@@ -102,6 +102,7 @@ describe('shipped MCP iframe', () => {
       { ...row('search', 91, 'EUR'), metrics: { spend: 91, roas: 5.54 } },
       { ...row('discovery', 112, 'EUR'), metrics: { spend: 112, roas: 1.5 } },
       { ...row('retargeting', 133, 'EUR'), metrics: { spend: 133, roas: 6.32 } },
+      { ...row('without spend', 0, 'EUR'), metrics: { spend: 0 } },
     ] });
     expect(ui.app.innerHTML).toContain('<small>ROAS</small><strong>4.50×</strong>');
     ui.metrics[3]!.click();

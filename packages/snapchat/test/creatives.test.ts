@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, creativesOutput, verifyMedia, type MediaResolver } from '@adport/core';
 import { z } from 'zod';
 import { SnapchatAdsProvider } from '../src/provider.js';
@@ -54,6 +54,10 @@ describe('Snapchat child hierarchy and guarded writes', () => {
     await provider.applyWrite(op('snapchat_update_targeting', { ad_squad_id: G, targeting: { demographics: [{ min_age: '25', max_age: '34' }] } }), guard);
     const call = writes(calls)[0]!; expect(call.url.pathname).toBe(`/v1/campaigns/${C}/adsquads/${G}`); expect(call.init.headers).toMatchObject({ 'content-type': 'application/json-patch+json' });
     expect(body(call)).toEqual([{ op: 'replace', path: '/targeting/demographics', value: [{ min_age: '25', max_age: '34' }] }]);
+  });
+  it.each([{ demographics: [{ min_age: '25' }] }, { geos: [{ country_code: 'us' }] }])('says that Snapchat keeps long targeting separately before it changes %j', async targeting => {
+    const { provider, calls } = fixture(call => call.url.pathname === `/v1/adsquads/${G}` ? envelope('adsquads', 'adsquad', [{ ...group, targeting: { separated_types: ['GEO'], devices: [{ os_type: 'iOS' }] } }]) : undefined);
+    await expect(provider.previewWrite(op('snapchat_update_targeting', { ad_squad_id: G, targeting }), guard)).rejects.toThrow('more than 500 targeting entries'); expect(writes(calls)).toEqual([]);
   });
   it.each(['snapchat_set_adsquad_budget', 'snapchat_set_adsquad_bidding'])('checks current string monetary values for %s and patches micro integers', async tool => {
     const { provider, calls } = fixture(call => call.init.method === 'PATCH' ? envelope('adsquads', 'adsquad', [applyPatch(group, body(call))]) : undefined);
@@ -124,6 +128,10 @@ describe('Snapchat creative copy, media and pagination', () => {
   it.each([{ call_to_action: 'INSTALL_NOW' }, { app_install_properties: { app_name: 'Wrong attachment' } }])('rejects copy/attachment fields incompatible with the native creative type: %j', async fields => {
     const { provider, calls } = fixture(); await expect(provider.previewWrite(op('snapchat_update_creative', { creative_id: CR, ...fields }), guard)).rejects.toThrow(/not supported|does not match/); expect(writes(calls)).toEqual([]);
   });
+  it.each([['WEB_VIEW', ['REQUEST_QUOTE']], ['APP_INSTALL', ['VIEW']], ['DEEP_LINK', ['INSTALL_NOW', 'GET_NOW', 'BOOK_NOW', 'ORDER_NOW', 'FOLLOW', 'VIEW', 'CHAT']]])('offers the buttons that Snapchat lists for %s', async (type, buttons) => {
+    const { provider } = fixture(call => call.url.pathname === `/v1/creatives/${CR}` ? envelope('creatives', 'creative', [{ ...creative, type }]) : undefined);
+    for (const button of buttons) expect((await provider.previewWrite(op('snapchat_update_creative', { creative_id: CR, call_to_action: button }), guard)).changes.at(-1)).toContain(button);
+  });
   it('refuses a Lens package as Top Snap media before creating a creative', async () => {
     const { provider, calls } = fixture(call => call.url.pathname === `/v1/media/${M}` ? envelope('media', 'media', [{ ...media, type: 'LENS_PACKAGE' }]) : undefined);
     await expect(provider.previewWrite(op('snapchat_create_creative', { name: 'New', headline: 'New', profile_id: 'profile-1', top_snap_media_id: M, type: 'SNAP_AD' }, 'create'), guard)).rejects.toThrow('IMAGE or VIDEO'); expect(writes(calls)).toEqual([]);
@@ -145,6 +153,8 @@ describe('Snapchat creative copy, media and pagination', () => {
   it('uses plural native languages path and reports native dimension status failures', async () => {
     const { provider, calls } = fixture(call => call.url.pathname === '/v1/targeting/demographics/languages' ? { request_status: 'SUCCESS', targeting_dimensions: [{ sub_request_status: 'SUCCESS', language: { id: 'en', name: 'English' } }] } : undefined);
     expect((await provider.creatives.targetingOptions({ account_id: A, dimension: 'language', limit: 5 })).items).toHaveLength(1); expect(calls.at(-1)!.url.searchParams.get('limit')).toBe('5');
+    const failed = fixture(() => ({ request_status: 'SUCCESS', targeting_dimensions: [{ sub_request_status: 'ERROR' }] }));
+    await expect(failed.provider.creatives.targetingOptions({ account_id: A, dimension: 'language', limit: 5 })).rejects.toThrow('targeting dimension sub-request failed');
   });
   it('sends the selected country and HCE filter for native lifestyle categories', async () => {
     const { provider, calls } = fixture(call => call.url.pathname === '/v1/targeting/v1/interests/scls' ? { request_status: 'SUCCESS', targeting_dimensions: [] } : undefined);
@@ -182,8 +192,11 @@ describe('Snapchat checksum-bound multipart uploads', () => {
       if (call.url.searchParams.get('action') === 'INIT') return { request_status: 'SUCCESS', upload_id: 'upload-1', add_path: `/us/v1/media/${M}/multipart-upload-v2?action=ADD`, finalize_path: `/v1/media/${M}/multipart-upload-v2?action=FINALIZE` };
       if (call.url.searchParams.get('action') === 'ADD') return { request_status: 'SUCCESS' };
       if (call.url.searchParams.get('action') === 'FINALIZE') return { request_status: 'SUCCESS', result: video };
-    }, src.resolver);
+    }, src.resolver), timeout = vi.spyOn(AbortSignal, 'timeout');
     await provider.applyWrite(op('snapchat_upload_media', { snapchat_media_id: M, file_path: '/qa.mp4', expected_sha256: src.sha }), guard);
+    // The sign-in and the read of the media entry, then the four upload requests.
+    expect(timeout.mock.calls.flat()).toEqual([30_000, 30_000, 240_000, 240_000, 240_000, 240_000]);
+    timeout.mockRestore();
     const mutations = writes(calls); expect(mutations.map(c => c.url.searchParams.get('action'))).toEqual(['INIT', 'ADD', 'ADD', 'FINALIZE']);
     expect(Object.fromEntries(mutations[0]!.init.body as FormData)).toEqual({ file_name: 'qa.mp4', file_size: '32000001', number_of_parts: '2' });
     expect(mutations.slice(1, 3).map(c => (c.init.body as FormData).get('part_number'))).toEqual(['1', '2']); expect(mutations.slice(1, 3).map(c => ((c.init.body as FormData).get('file') as File).size)).toEqual([32_000_000, 1]);

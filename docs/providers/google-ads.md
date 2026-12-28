@@ -82,7 +82,7 @@ Preview a 10% lower daily budget for the campaign I name. Do not apply it yet.
 
 ## Ask for any report field
 
-Google Ads has its own query language, GAQL. `google_gaql` runs a query against every resource and field your login can read, so an assistant can answer questions that have no dedicated tool.
+Google Ads has its own query language, GAQL. `google_gaql` runs a query against every resource and field your login can read, so an assistant can answer questions that have no dedicated tool. It returns 200 rows unless you ask for more, up to 10,000, and says when it left rows out.
 
 `google_field_metadata` helps it write a correct query. It looks up to 20 exact names, such as `campaign.status` or `metrics.cost_micros`, and returns their type, possible values and which fields can be combined.
 

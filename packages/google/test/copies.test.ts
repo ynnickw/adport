@@ -47,14 +47,20 @@ const tables = (): Record<string, Row[]> => ({
   ad_group_bid_modifier: [{ adGroup: { id: '21' }, adGroupBidModifier: { resourceName: at('adGroupBidModifiers', '21~30001'), device: { type: 'MOBILE' }, bidModifier: 0.8, bidModifierSource: 'AD_GROUP' } }, { adGroup: { id: '21' }, adGroupBidModifier: { resourceName: at('adGroupBidModifiers', '21~30002'), device: { type: 'TABLET' }, bidModifier: 0, bidModifierSource: 'CAMPAIGN' } }],
 });
 
-async function setup(change: Record<string, Row[]> = {}, answer?: (body: Row) => Response | undefined) {
+/** The rows of one table, for the ad groups that a query names, up to its limit. */
+function rowsOf(data: Record<string, Row[]>, query: string): Row[] {
+  const table = query.startsWith('SELECT campaign.name FROM') ? 'names' : / FROM (\w+) /.exec(query)![1]!, group = table === 'ad_group_ad' && / ad_group\.id = (\d+)/.exec(query)?.[1];
+  return (data[table] ?? []).filter(row => !group || row.adGroup.id === group).slice(0, Number(/ LIMIT (\d+)/.exec(query)?.[1] ?? Infinity));
+}
+
+async function setup(change: Record<string, Row[]> = {}, answer?: (body: Row) => Response | undefined, policy = DEFAULT_POLICY) {
   const dir = await mkdtemp(join(tmpdir(), 'adport-copies-')), data = { ...tables(), ...change }, queries: string[] = [], writes: Array<{ path: string; body: Row; login: string | null }> = []; dirs.push(dir);
   let next = 100;
   const provider = new GoogleAdsProvider(new GoogleAdsRestClient({ clientId: 'c', clientSecret: 's', refreshToken: 'r', loginCustomerId: MANAGER }, 'v25', (async (raw: string | URL | Request, init: RequestInit = {}) => {
     const url = new URL(String(raw));
     if (url.host === 'oauth2.googleapis.com') return Response.json({ access_token: 'token', expires_in: 3600 });
     const path = url.pathname, body = JSON.parse(String(init.body)) as Row;
-    if (path === `/v25/customers/${ACCOUNT}/googleAds:search`) { queries.push(body.query); return Response.json({ results: data[body.query.startsWith('SELECT campaign.name FROM') ? 'names' : / FROM (\w+) /.exec(body.query)![1]!] ?? [] }); }
+    if (path === `/v25/customers/${ACCOUNT}/googleAds:search`) { queries.push(body.query); return Response.json({ results: rowsOf(data, body.query) }); }
     if (path.endsWith('googleAds:search')) return Response.json({ results: [] });
     writes.push({ path, body, login: new Headers(init.headers).get('login-customer-id') });
     return answer?.(body) ?? Response.json({ mutateOperationResponses: body.mutateOperations.map((operation: Row) => {
@@ -62,7 +68,7 @@ async function setup(change: Record<string, Row[]> = {}, answer?: (body: Row) =>
       return { [kind.replace('Operation', 'Result')]: { resourceName: service ? at(service, kind === 'adGroupAdOperation' ? `${value.create.adGroup.split('/').at(-1)}~${id}` : id) : at('other', id) } };
     }) });
   }) as typeof fetch));
-  const engine = new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(dir, 'pending')), new AuditLog(join(dir, 'audit'))), runtime = await createContext({ engine, providerModules: [{ provider, tools: googleTools(provider) }] });
+  const engine = new PolicyEngine(policy, new PendingStore(join(dir, 'pending')), new AuditLog(join(dir, 'audit'))), runtime = await createContext({ engine, providerModules: [{ provider, tools: googleTools(provider) }] });
   const call = (level: string, input: Row) => runtime.registry.call(`${level}_duplicate`, { provider: 'google', account_id: ACCOUNT, ...input }, runtime.ctx) as Promise<Row>;
   return { data, queries, writes, call, apply: async (level: string, input: Row) => { const preview = await call(level, input); expect(writes).toEqual([]); return { preview, result: await call(level, { ...input, pending_operation_id: preview.pending_operation_id }) }; } };
 }
@@ -70,7 +76,11 @@ async function setup(change: Record<string, Row[]> = {}, answer?: (body: Row) =>
 describe('Google copies', () => {
   it('copies a campaign with everything in it, one whole request for each object', async () => {
     const own = await setup(), { preview, result } = await own.apply('campaign', { campaign_id: '11', name: 'Brand test' });
-    expect(preview.preview.budgetDeltas).toEqual([{ target: 'new campaign "Brand test" daily budget', toMicros: 50_000_000, currency: 'EUR' }]);
+    expect(preview.preview.budgetDeltas).toEqual([
+      { target: 'new campaign "Brand test" daily budget', kind: 'daily', toMicros: 50_000_000, currency: 'EUR' }, { target: 'new campaign "Brand test" maximum CPC bid', kind: 'bid', toMicros: 2_500_000, currency: 'EUR' },
+      { target: 'copied ad group "Shoes" CPC bid', kind: 'bid', toMicros: 1_200_000, currency: 'EUR' },
+      { target: 'copied ad group "Shoes" highest bid for keywords', kind: 'bid', toMicros: 900_000, currency: 'EUR' },
+    ]);
     expect(preview.preview.review.notices).toEqual(expect.arrayContaining([
       'Google Search no longer takes languages for a campaign. It matches people by the language of the ads.', '1 ad in "Shoes" is left out, because Google no longer creates ads of this type.', 'Labels on keywords are not copied.', 'Labels on ads are not copied.',
     ]));
@@ -118,6 +128,23 @@ describe('Google copies', () => {
     expect(preview.preview.review.notices).toEqual(expect.arrayContaining(['The copy uses the shared budget "All" together with the original.', 'The copy uses the same shared bid strategy as the original.', 'Google counts the dates of a campaign in whole days (Europe/Berlin).']));
   });
 
+  it.each<[string, Row, string[][]]>([
+    ['TARGET_CPA', { targetCpa: { targetCpaMicros: '20000000', cpcBidCeilingMicros: '3000000', cpcBidFloorMicros: '100000' } }, [['Target CPA', '20000000'], ['Maximum CPC bid', '3000000'], ['Minimum CPC bid', '100000']]],
+    ['MAXIMIZE_CONVERSIONS', { maximizeConversions: { targetCpaMicros: '7000000' } }, [['Target CPA', '7000000']]],
+    ['TARGET_ROAS', { targetRoas: { targetRoas: 3, cpcBidCeilingMicros: '2000000' } }, [['Maximum CPC bid', '2000000']]],
+    ['PERCENT_CPC', { percentCpc: { cpcBidCeilingMicros: '500000' } }, [['Maximum CPC bid', '500000']]],
+  ])('shows the amounts of the bid strategy %s', async (biddingStrategyType, strategy, amounts) => {
+    const [row] = tables().campaign!, own = await setup({ campaign: [{ ...row, campaign: { ...campaign, targetSpend: undefined, biddingStrategyType, ...strategy } }] });
+    const { preview } = await own.call('campaign', { campaign_id: '11', name: 'Copy', include: 'nothing' });
+    expect(preview.review.fields.filter((field: Row) => field.format === 'money').slice(1).map((field: Row) => [field.label, String(field.after)])).toEqual(amounts);
+  });
+
+  it('checks the bids of copied keywords against the policy', async () => {
+    const keyword = (id: string, cpcBidMicros: string) => ({ adGroup: { id: '21' }, adGroupCriterion: { resourceName: at('adGroupCriteria', `21~${id}`), criterionId: id, type: 'KEYWORD', status: 'ENABLED', keyword: { text: `shoes ${id}`, matchType: 'EXACT' }, cpcBidMicros } });
+    const own = await setup({ ad_group_criterion: [keyword('1', '900000'), keyword('2', '40000000')] }, undefined, { ...DEFAULT_POLICY, max_daily_budget_micros: 20_000_000 });
+    await expect(own.call('ad_group', { ad_group_id: '21' })).rejects.toThrow('highest bid for keywords: 40000000 micros exceeds the absolute budget cap'); expect(own.writes).toEqual([]);
+  });
+
   it('builds the product groups of a Shopping ad group in order, with "everything else"', async () => {
     const shopping = { ...campaign, advertisingChannelType: 'SHOPPING', biddingStrategyType: 'MANUAL_CPC' }, group = { ...adGroup, type: 'SHOPPING_PRODUCT_ADS' }, listing = (id: string, listingGroup: Row, more: Row = {}) => ({ adGroup: { id: '21' }, adGroupCriterion: { resourceName: at('adGroupCriteria', `21~${id}`), criterionId: id, type: 'LISTING_GROUP', status: 'ENABLED', listingGroup, ...more } }), root = at('adGroupCriteria', '21~900');
     const own = await setup({
@@ -125,7 +152,7 @@ describe('Google copies', () => {
       ad_group_criterion: [listing('1', { type: 'UNIT', parentAdGroupCriterion: root, caseValue: { productBrand: { value: 'Acme' } } }, { cpcBidMicros: '300000' }), listing('2', { type: 'UNIT', parentAdGroupCriterion: root, caseValue: { productBrand: {} } }, { negative: true }), listing('900', { type: 'SUBDIVISION' })],
     });
     const { preview } = await own.apply('ad_group', { ad_group_id: '21' }), group1 = at('adGroups', '-1'), temporary = (id: number) => at('adGroupCriteria', `-1~${id}`);
-    expect(preview.preview.budgetDeltas).toEqual([{ target: 'new ad group "Shoes - Copy" bid', toMicros: 1_200_000, currency: 'EUR' }]);
+    expect(preview.preview.budgetDeltas).toEqual([{ target: 'new ad group "Shoes - Copy" CPC bid', kind: 'bid', toMicros: 1_200_000, currency: 'EUR' }, { target: 'new ad group "Shoes - Copy" highest bid for product groups', kind: 'bid', toMicros: 300_000, currency: 'EUR' }]);
     expect(own.writes[0]!.body.mutateOperations).toEqual([
       { adGroupOperation: { create: expect.objectContaining({ name: 'Shoes - Copy', status: 'PAUSED', campaign: at('campaigns', '11') }) } },
       { adGroupCriterionOperation: { create: { adGroup: group1, status: 'ENABLED', resourceName: temporary(-10), listingGroup: { type: 'SUBDIVISION' } } } },
@@ -157,6 +184,29 @@ describe('Google copies', () => {
     ['campaign', { campaign_id: '11', name: 'x', end_time: null }, total, 'needs an end date. Pass end_time.'],
   ] as Array<[string, Row, Record<string, Row[]>, string]>)('refuses %s %j before approval', async (level, input, change, message) => {
     const own = await setup(change); await expect(own.call(level, input)).rejects.toThrow(message); expect(own.writes).toEqual([]);
+  });
+
+  const ads = (group: string, old: number, current: number) => Array.from({ length: old + current }, (_, index) => {
+    const id = `${group}${String(index).padStart(3, '0')}`;
+    return { adGroupAd: index < old ? { status: 'PAUSED', ad: { id, type: 'EXPANDED_TEXT_AD' } } : { ...rsa, labels: [], ad: { ...rsa.ad, id } }, adGroup: { ...adGroup, id: group }, campaign, customer };
+  });
+
+  it('copies the ad after 50 that Google no longer creates, and counts all of them', async () => {
+    const own = await setup({ ad_group_ad: ads('21', 50, 1) }), { preview, result } = await own.apply('ad_group', { ad_group_id: '21' });
+    expect(preview.preview.review.notices).toContain('50 ads in "Shoes" are left out, because Google no longer creates ads of this type.');
+    expect(result.applied).toBe(true);
+    expect(own.writes.filter(({ body }) => body.mutateOperations[0].adGroupAdOperation)).toHaveLength(1);
+  });
+
+  it('refuses a campaign with too many ads instead of leaving some out', async () => {
+    const groups = Array.from({ length: 17 }, (_, index) => String(200 + index));
+    const own = await setup({ ad_group: groups.map(id => ({ adGroup: { ...adGroup, id, name: `G${id}` }, campaign, customer })), ad_group_ad: groups.flatMap(id => ads(id, 1, 2)), ad_group_criterion: [], ad_group_bid_modifier: [] });
+    await expect(own.call('campaign', { campaign_id: '11', name: 'Brand test' })).rejects.toThrow('One approval copies up to 50 objects');
+  });
+
+  it('keeps a character whole when it shortens the campaign name for the budget', async () => {
+    const own = await setup(); await own.apply('campaign', { campaign_id: '11', name: `${'a'.repeat(49)}😀 Sale` });
+    expect(own.writes[0]!.body.mutateOperations[0].campaignBudgetOperation.create.name).toMatch(/^Budget for a{49}😀 \(\d+\)$/u);
   });
 
   it('names the seasonality adjustments and data exclusions that leave out the copy', async () => {

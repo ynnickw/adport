@@ -63,6 +63,15 @@ describe('LinkedIn matched audiences', () => {
     await expect(setup({ segments: [segments[4]!] }).provider.matchedAudiences.list(A)).rejects.toThrow('another ad account');
   });
 
+  it('says when an account has more audiences or lists than it reads', async () => {
+    const many = (length: number) => Array.from({ length }, (_, index) => ({ ...segments[1]!, id: index + 1 })), partial = [expect.stringContaining('only the first 5,000 audiences or lists')];
+    const audiences = await setup({ segments: many(5200) }).provider.matchedAudiences.list(A);
+    expect(audiences.audiences).toHaveLength(5000); expect(audiences.notes).toEqual(partial);
+    expect((await setup({ segments: many(4950) }).provider.matchedAudiences.list(A)).notes).toBeUndefined();
+    let next = 0; const endless = setup({ segments: many(1), answer: (_method, path) => path === 'dmpSegments' ? Response.json({ elements: Array.from({ length: 100 }, () => ({ ...list, id: ++next })) }) : undefined });
+    expect((await endless.provider.matchedAudiences.list(A)).notes).toEqual(partial);
+  });
+
   it('describes audiences in the targeting of a campaign', async () => {
     const own = setup(), preview = await own.target({ ...using(LISTS, 1), exclude: { or: { [VISITORS]: ['urn:li:adSegment:2'] } } });
     expect(preview.notes).toEqual(['Shows ads to audience "Newsletter" (ready, about 1,200 people).', 'Leaves out audience "Pricing page" (still being built).']);

@@ -42,7 +42,7 @@ You cannot create or delete website or app events here.
 2. **Copy the Pixel ID** from Events Manager. X does not list it through its API.
 3. **Send the events.** Each one needs an email, a phone number, the click ID `twclid`, or an IP address with browser.
 
-X cannot check events in advance. It has no documented limit per request for websites, so Adport sends 500 at a time.
+X cannot check events in advance. It has no documented limit per request for websites, so Adport sends 500 at a time. If X takes fewer events than it got, the result shows a warning. X does not say which ones it left out.
 
 ## Manage trackers
 

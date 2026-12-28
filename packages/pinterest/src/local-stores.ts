@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { AdportError, asRecord as localObject, canonicalHash as localHash, canonicalJson as localCanonical, type WriteOperation } from '@adport/core';
-import type { PinterestAdsClient } from './client.js';
+import { PinterestRefusal, type PinterestAdsClient } from './client.js';
 import type { PinterestPlan } from './schemas.js';
 import type { PinterestCatalogService } from './catalogs.js';
 import { groupHash } from './product-group-schemas.js';
@@ -57,11 +57,12 @@ export class PinterestLocalStores {
         }else{
           if(!Array.isArray(raw)||raw.length!==action.stores.length) {if(Array.isArray(raw)) for(const value of raw){const id=localObject(localObject(value).data??value).id;if(typeof id==='string'&&/^\d{1,30}$/.test(id))known.add(id);}throw localFailure();}
           const returned:Store[]=[],seen=new Set<string>();for(const value of raw){const row=localObject(localObject(value).data??value),id=typeof row.id==='string'&&/^\d{1,30}$/.test(row.id)?row.id:undefined;if(id)known.add(id);if(row.exceptions!==undefined){const code=localObject(row.exceptions).code;records.push({id:id??'UNCONFIRMED',status:'FAILURE',native_error:true,...(typeof code==='number'&&Number.isSafeInteger(code)?{error_code:code}:{})});continue;}const store=nativeLocalStore.parse(row);if(create&&fresh.occupied_ids.includes(store.id)||seen.has(store.id)||returned.some(old=>old.store_code===store.store_code)||!create&&!fresh.current.some(old=>old.id===store.id)||create&&!(action.stores as z.infer<typeof localStoreCreate>['stores']).some(item=>item.store_code===store.store_code))throw localFailure();seen.add(store.id);returned.push(store);}
-          const actual=returned.length?await this.owned(selection,returned.map(row=>row.id)):[];
+          if(!returned.length&&known.size===fresh.current.length)throw new PinterestRefusal('PROVIDER_ERROR','Pinterest refused every store.',{http_status:200,...(records[0]!.error_code!==undefined?{api_code:records[0]!.error_code}:{})});
+          const actual=await this.owned(selection,returned.map(row=>row.id));
           for(const store of actual){const expected=create?(action.stores as z.infer<typeof localStoreCreate>['stores']).find(row=>row.store_code===store.store_code):(action.stores as z.infer<typeof localStoreUpdate>['stores']).find(row=>row.id===store.id),previous=fresh.current.find(row=>row.id===store.id),matches=expected&&Object.entries(expected).every(([key,value])=>localCanonical(store[key])===localCanonical(value)),preserved=!previous||Object.entries(storeValue(previous)).every(([key,value])=>expected&&Object.hasOwn(expected,key)||localCanonical(store[key])===localCanonical(value));records.push({id:store.id,name:store.name,store_code:store.store_code,status:matches&&preserved?'REQUESTED_CONFIGURATION_VERIFIED':'CONFIGURATION_UNCONFIRMED',omitted_fields_preserved:previous?preserved:undefined});}
           if(records.length!==action.stores.length||records.some(row=>row.status!=='REQUESTED_CONFIGURATION_VERIFIED'))throw localFailure(undefined,[...known],{records});
         }
         details={status:'COMPLETE',records,configuration_verified:true,publication_verified:false};return records.map(row=>String(row.id));
-      }catch(error){const data=error instanceof AdportError?localObject(error.details):{};throw localFailure(error,[...known],{...(data.records?{records:data.records}:records.length?{records}:{} )});}},resultDetails:()=>publicLocal(details),resultWarnings:()=>storeNotes};
+      }catch(error){if(error instanceof PinterestRefusal)throw error.withoutMessage('private links',{...(known.size?{resource_ids:[...known]}:{}),...(records.length?{records}:{})});const data=error instanceof AdportError?localObject(error.details):{};throw localFailure(error,[...known],{...(data.records?{records:data.records}:records.length?{records}:{} )});}},resultDetails:()=>publicLocal(details),resultWarnings:()=>storeNotes};
   }
 }

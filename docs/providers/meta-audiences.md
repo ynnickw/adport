@@ -51,7 +51,7 @@ We collected the data ourselves. Show me the preview first.
 > [!WARNING]
 > `meta_update_website_audience` replaces the entire rule, including exclusions and other conditions. Running ad sets that use the audience are affected.
 
-You need edit permission for the audience at Meta (`permission_for_actions.can_edit`).
+You need edit permission for the audience at Meta (`permission_for_actions.can_edit`). The list leaves out audiences that belong to another account and says how many there are.
 
 ## Delete an audience
 

@@ -58,11 +58,12 @@ export function tiktokTools(provider: TikTokAdsProvider, options: { catalogAcces
       input: z.object({
         account_id: z.string().describe('Advertiser id'),
         campaign_ids: z.array(z.string()).optional(),
+        page: z.number().int().positive().default(1),
+        page_size: z.number().int().positive().max(1000).default(100),
       }),
       annotations: { readOnly: true },
       async handler(input) {
-        const campaigns = await provider.listCampaigns(input.account_id, input.campaign_ids);
-        return { campaigns };
+        return provider.campaigns(input);
       },
     }),
     defineTool({
@@ -78,12 +79,13 @@ export function tiktokTools(provider: TikTokAdsProvider, options: { catalogAcces
         metrics: z.array(z.string()).min(1).default(['spend', 'impressions', 'clicks', 'conversion']),
         start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
         end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        page: z.number().int().positive().default(1),
         page_size: z.number().int().positive().max(1000).default(200),
       }),
       annotations: { readOnly: true },
       async handler(input) {
-        const rows = await provider.rawReport(input);
-        return { rows, row_count: rows.length };
+        const report = await provider.rawReport(input);
+        return { ...report, row_count: report.rows.length };
       },
     }),
     guardedWriteTool({

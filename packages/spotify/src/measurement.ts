@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { AdportError, type ResourceSecretStore, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
 import { z } from 'zod';
-import type { SpotifyAdsClient } from './client.js';
+import { httpStatus, isRefusal, type SpotifyAdsClient } from './client.js';
 import { spotifyId } from './schemas.js';
 import { capiSchema, createdReceipt, createCapi, createDataset, createMobile, createPixel, datasetSchema, datasetSharing, diagnosticSchema, mobileSchema, mobileSharing, paging, pixelId, pixelSchema, removeIntegration, updateCapi, updateDataset, updateMobile, updatePixel } from './measurement-schemas.js';
 import { SpotifyCapiCredentials, capiCredentialWrites } from './capi-credentials.js';
@@ -22,7 +22,6 @@ const same = (a: unknown, b: unknown) => canonical(a) === canonical(b);
 const members = (dataset: Dataset) => [dataset.pixel, dataset.capi_integration].filter((v): v is NonNullable<typeof v> => Boolean(v));
 const contains = (dataset: Dataset, integration: string) => members(dataset).some(v => v.integration_id === integration);
 function params(input: Row) { const p = new URLSearchParams();for (const [k, v] of Object.entries(input)) if (v !== undefined) { if (Array.isArray(v)) for (const value of v) p.append(k, String(value)); else p.set(k, String(v)); } return p; }
-const rejectedByApi = (error: unknown) => error instanceof AdportError && /HTTP (400|401|403|404|409|422)\b/.test(error.message);
 function ensure(value: unknown, message: string): asserts value { if (!value) throw new AdportError('PROVIDER_ERROR', `spotify: ${message}`); }
 
 /** Current official v3 OpenAPI, fetched 2026-11-05; signed recovery follows approved native creations only. */
@@ -91,8 +90,8 @@ export class SpotifyMeasurementService {
         if (this.datasetContainsResource(expectedDataset, proof.kind, proof.id)) verifiedDatasetId = expectedDataset.id;
       } catch (error) {
         if (!(error instanceof AdportError)) throw error;
-        const status = error.details && typeof error.details === 'object' && 'http_status' in error.details ? error.details.http_status : undefined;
-        parentVerificationError = { code: error.code, ...(typeof status === 'number' ? { http_status: status } : {}) };
+        const status = httpStatus(error);
+        parentVerificationError = { code: error.code, ...(status === undefined ? {} : { http_status: status }) };
       }
     }
     return { resource, datasetId, verifiedDatasetId, expectedDataset, parentVerificationError };
@@ -153,7 +152,10 @@ export class SpotifyMeasurementService {
   }
   private expected(scope: Scope, kind: string, value: unknown, hash: string) { if (digest(scope, kind, value) !== hash) throw new AdportError('INVALID_INPUT', 'spotify: measurement configuration changed; obtain a fresh snapshot before a new preview'); }
   private result(ids: string[], details: Row = {}): WriteResult { return { applied: true, resourceIds: [...new Set(ids)], ...(Object.keys(details).length ? { details } : {}) }; }
-  private uncertain(ids: string[], receipt?: string): never { throw new AdportError('PROVIDER_ERROR', 'spotify: measurement write/readback unconfirmed; reconcile the original IDs before another mutation. No write was replayed.', { resource_ids: ids, ...(receipt ? { resource_receipt: receipt } : {}) }); }
+  private uncertain(ids: string[], error?: unknown, receipt?: string): never {
+    const status = httpStatus(error), cause = error instanceof AdportError ? ` Cause: ${error.message.replace(/^spotify: /, '')}` : '';
+    throw new AdportError('PROVIDER_ERROR', `spotify: measurement write/readback unconfirmed; reconcile the original IDs before another mutation. No write was replayed.${cause}`, { resource_ids: ids, ...(status === undefined ? {} : { http_status: status }), ...(receipt ? { resource_receipt: receipt } : {}) });
+  }
   private review(scope: Scope, title: string, kind: WriteOperation['kind'], body: Row, current?: Row, notices = commonNotes): Omit<WritePlan<WriteResult>, 'execute'> {
     const fields = Object.entries(body).map(([key, value]) => ({ label: key.replaceAll('_', ' '), ...(current?.[key] === undefined ? {} : { before: current[key] }), after: value }));
     return { summary: title, changes: [`${kind}: ${JSON.stringify(body)}`], notes: notices, coercions: [], budgetDeltas: [], review: { provider: 'spotify', accountId: scope.account_id, kind, title, fields, notices } };
@@ -234,7 +236,7 @@ export class SpotifyMeasurementService {
         if (kind === 'pixel') { const row = await this.client.mutate(path, 'POST', body, z.object({ id: pixelId, dataset_id: z.unknown().optional() }));id = row.id;const dataset = spotifyId.safeParse(row.dataset_id);nativeDataset = dataset.success ? dataset.data : undefined; }
         else if (kind === 'capi') { const row = await this.client.mutate(path, 'POST', body, z.object({ capi_connection_id: spotifyId, dataset_id: z.unknown().optional() }));id = row.capi_connection_id;const dataset = spotifyId.safeParse(row.dataset_id);nativeDataset = dataset.success ? dataset.data : undefined; }
         else { const row = await this.client.mutate(path, 'POST', { mobile_app: body }, z.object({ id: spotifyId, dataset_id: z.unknown().optional() }));id = row.id;const dataset = spotifyId.safeParse(row.dataset_id);nativeDataset = dataset.success ? dataset.data : undefined; }
-      } catch (error) { if (rejectedByApi(error)) throw error;return this.uncertain([]); }
+      } catch (error) { if (isRefusal(error)) throw error;return this.uncertain([], error); }
       let receipt = this.bind(scope, kind, id, requestedDataset ?? nativeDataset), knownDataset = requestedDataset ?? nativeDataset;
       try {
         const bound = this.proof(scope.account_id, receipt)!, { resource, datasetId } = await this.createdNative(scope, bound);
@@ -254,7 +256,7 @@ export class SpotifyMeasurementService {
         ensure(kind === 'pixel' ? dataset.pixel?.id === id : dataset.capi_integration?.capi_connection_id === id, 'created dataset does not bind the returned integration');
         await this.shareCreatedDataset(scope, datasetId);
         return this.result([id, datasetId], { resource_receipt: receipt, next_tool: 'spotify_created_measurement', dataset_id: datasetId });
-      } catch { return this.uncertain([id, ...(knownDataset ? [knownDataset] : [])], receipt); }
+      } catch (error) { return this.uncertain([id, ...(knownDataset ? [knownDataset] : [])], error, receipt); }
     } };
   }
   private async planUpdate(op: WriteOperation, scope: Scope, proof?: Receipt): Promise<WritePlan<WriteResult>> {
@@ -281,7 +283,7 @@ export class SpotifyMeasurementService {
     return { ...this.review(scope, `Update Spotify ${kind.replaceAll('_', ' ')} "${current.name}"`, 'update', body, current), execute: async () => {
       let accepted = false;
       try { await this.client.mutate(path, 'PATCH', body, z.object({}));accepted = true;const actual = await readback();ensure(digest(scope, kind, actual) === digest(scope, kind, expected), 'measurement update readback differs'); }
-      catch (error) { if (!accepted && rejectedByApi(error)) throw error;return this.uncertain([id]); }
+      catch (error) { if (!accepted && isRefusal(error)) throw error;return this.uncertain([id], error); }
       return this.result([id]);
     } };
   }
@@ -298,7 +300,7 @@ export class SpotifyMeasurementService {
       try {
         await this.client.mutate(path, input.shared ? 'POST' : 'DELETE', undefined, z.undefined());accepted = true;
         const actual = mobile ? await this.rawMobile(scope, id) : await this.rawDataset(scope, id);ensure(digest(scope, kind, actual) === digest(scope, kind, expected), 'native sharing readback differs');
-      } catch (error) { if (!accepted && rejectedByApi(error)) throw error;return this.uncertain([id], receipt); }
+      } catch (error) { if (!accepted && isRefusal(error)) throw error;return this.uncertain([id], error, receipt); }
       return this.result([id], { resource_receipt: receipt, next_tool: 'spotify_measurement_sharing_status', shared_with_selected_account: input.shared });
     } };
   }
@@ -314,7 +316,7 @@ export class SpotifyMeasurementService {
     return { ...this.review(scope, `Create Spotify dataset "${input.name}" from existing integrations`, 'create', body, undefined, [...commonNotes, 'This can reroute existing integrations and affect their measurement. Prefer creating Pixel first and adding CAPI with that dataset_id; native integration regrouping can leave inconsistent source routing, which readback must reject.', 'The new dataset is shared only with the selected ad account.']), execute: async () => {
       let id: string;
       try { id = (await this.client.mutate(`${this.base(scope)}/datasets`, 'POST', body, z.object({ id: spotifyId }))).id; }
-      catch (error) { if (rejectedByApi(error)) throw error;return this.uncertain([]); }
+      catch (error) { if (isRefusal(error)) throw error;return this.uncertain([], error); }
       const receipt = this.bind(scope, 'dataset', id, id);
       try {
         ensure(!selected.some(s => s.dataset.id === id), 'dataset creation returned an existing source ID');
@@ -327,7 +329,7 @@ export class SpotifyMeasurementService {
           else { const resource = await this.rawCapi(scope, source.id);this.verifyIntegrationBinding(actual, 'capi', resource.capi_connection_id, resource.dataset_id); }
         }
         await this.shareCreatedDataset(scope, id);
-      } catch { return this.uncertain([id], receipt); }
+      } catch (error) { return this.uncertain([id], error, receipt); }
       return this.result([id], { resource_receipt: receipt, next_tool: 'spotify_created_measurement', dataset_id: id });
     } };
   }
@@ -337,14 +339,14 @@ export class SpotifyMeasurementService {
     return { ...this.review(scope, 'Remove Spotify dataset integration into a new native dataset', 'remove', { dataset_id: current.id, integration_id: input.integration_id }, undefined, [...commonNotes, 'Native removal creates another dataset for the integration. It does not delete the integration or stop website code. Ads using the old dataset can lose measurement.']), execute: async () => {
       let created: { id: string };
       try { created = await this.client.mutate(`${this.base(scope)}/datasets/${current.id}/integrations/${input.integration_id}`, 'DELETE', undefined, z.object({ id: spotifyId })); }
-      catch (error) { if (rejectedByApi(error)) throw error;return this.uncertain([current.id]); }
+      catch (error) { if (isRefusal(error)) throw error;return this.uncertain([current.id], error); }
       if (created.id === current.id) return this.uncertain([current.id]);
       const receipt = this.bind(scope, 'dataset', created.id, created.id);
       try {
         const next = await this.rawDataset(scope, created.id), previous = await this.rawDataset(scope, current.id);ensure(contains(next, input.integration_id) && !contains(previous, input.integration_id), 'integration removal readback is inconsistent');
         if (next.pixel?.integration_id === input.integration_id) { const resource = await this.rawPixel(scope, next.pixel.id);this.verifyIntegrationBinding(next, 'pixel', resource.id, resource.dataset_id); }
         if (next.capi_integration?.integration_id === input.integration_id) { const resource = await this.rawCapi(scope, next.capi_integration.capi_connection_id);this.verifyIntegrationBinding(next, 'capi', resource.capi_connection_id, resource.dataset_id); }
-      } catch { return this.uncertain([current.id, created.id], receipt); }
+      } catch (error) { return this.uncertain([current.id, created.id], error, receipt); }
       return this.result([current.id, created.id], { resource_receipt: receipt, next_tool: 'spotify_created_measurement', dataset_id: created.id });
     } };
   }

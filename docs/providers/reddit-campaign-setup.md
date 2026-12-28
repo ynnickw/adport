@@ -20,7 +20,7 @@ If you may not read a post, you still see the ad's settings, with a warning.
 1. **Create the campaign** with `reddit_create_campaign`. It needs a payment source from `reddit_funding_instruments`. The objective is `CLICKS` unless you choose another one.
 2. **Create an ad group** with `reddit_create_ad_group`. Set a budget and a bid, unless the campaign has a shared budget (CBO).
 3. **Create a post,** as described [below](#create-a-post).
-4. **Create the ad** from the post with `reddit_create_ad`.
+4. **Create the ad** from the post with `reddit_create_ad`. To track visits, add `click_url_query_parameters`, a list of up to 14 names and values such as `utm_source` and `reddit`.
 
 Each step needs its own approval. With [paused creation](../approving-changes.md) on, new campaigns, ad groups and ads start paused. New ad groups do not use targeting expansion unless you turn it on.
 
@@ -38,7 +38,7 @@ Each step needs its own approval. With [paused creation](../approving-changes.md
 | `reddit_set_ad_group_schedule` | Changes only the start and end of an ad group. `end_time: null` removes the end |
 | `campaign_rename`, `ad_group_rename` | Renames a campaign or an ad group. Set `provider` to `reddit` |
 | `reddit_update_targeting` | Changes the targeting you supply and keeps the rest |
-| `reddit_update_ad` | Changes the name, the destination or the post of one ad |
+| `reddit_update_ad` | Changes the name, the destination, the tracking parameters or the post of one ad |
 | `reddit_archive_entity` | Archives a campaign, ad group or ad |
 
 - **Budgets and bids** are in micros. One million micros is one unit of the account's currency.

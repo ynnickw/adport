@@ -11,7 +11,7 @@ const config = { project_id: project, storage_origin: storage, max_bytes: 50 * 1
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 type Args = Record<string, any>;
 
-function fixture(options: { bridge?: 'mcp'; widgetState?: (value: unknown) => void; readOnly?: boolean; context?: string | null; destination?: (id: string) => string; transferError?: boolean; finalError?: boolean; maxBytes?: number; existing?: boolean; reconcileProcessing?: boolean; prepareError?: boolean } = {}) {
+function fixture(options: { bridge?: 'mcp'; widgetState?: (value: unknown) => void; readOnly?: boolean; context?: string | null; destination?: (id: string) => string; transferError?: boolean; finalError?: boolean; maxBytes?: number; existing?: boolean; reconcileProcessing?: boolean; finalPreviewErrors?: number; prepareError?: boolean } = {}) {
   const calls: Array<{ tool: string; args: Args }> = [], transfers: Array<{ method: string; url: string; headers: Record<string, string>; bytes: unknown; credentials: boolean }> = [];
   const reserved = new Map<string, Args>(); let count = 0, active = 0, maxActive = 0, token = 0;
   const gallery = () => ({ structuredContent: structuredResult('media_list', 'creatives', { creatives: [...(options.existing?[{id:'33333333-3333-4333-8333-333333333333',provider:'media',name:'Existing video',status:'READY',media:[{type:'video',url:storage+'/existing.mp4'}]}]:[]),...[...reserved].map(([id, source]) => ({ id, name: 'Uploaded ' + source.name, provider: 'media', type: source.content_type, status: 'READY' }))], assets: [], truncated: false, upload_config: { ...config, max_bytes: options.maxBytes ?? config.max_bytes } }, undefined, options.context === null ? undefined : { project_id: options.context ?? project }, { can_write: !options.readOnly }, { arguments: { limit: 24 } }) });
@@ -21,6 +21,7 @@ function fixture(options: { bridge?: 'mcp'; widgetState?: (value: unknown) => vo
     const asset = () => ({ id: args.media_id, name: reserved.get(args.media_id)?.name, content_type: reserved.get(args.media_id)?.content_type, preview_url: storage+'/preview/'+args.media_id, byte_length: reserved.get(args.media_id)?.byte_length, sha256: reserved.get(args.media_id)?.sha256, status: 'READY' });
     if (tool === 'media_get') return { structuredContent: { asset: { ...asset(), ...(options.reconcileProcessing?{status:'PROCESSING'}:{}) } } };
     if (tool === 'media_prepare_upload' && args.pending_operation_id && options.prepareError) throw new Error('Unknown reservation outcome');
+    if (tool === 'media_finalize_upload' && !args.pending_operation_id && options.finalPreviewErrors && options.finalPreviewErrors-- > 0) throw new Error('Storage is unavailable');
     if (!args.pending_operation_id) return { structuredContent: { status: 'pending_validation', applied: false, pending_operation_id: 'pending-' + ++token } };
     if (tool === 'media_prepare_upload') {
       const id = `22222222-2222-4222-8222-${String(++count).padStart(12, '0')}`; reserved.set(id, args);
@@ -210,6 +211,16 @@ describe('direct widget media upload', () => {
     const before=f.calls.length;f.click('[data-upload-verify]');
     await vi.waitFor(()=>expect(f.dom.window.document.querySelector('main')!.textContent).toContain('No bytes were resent'));
     expect(f.calls.slice(before).map(call=>call.tool)).toEqual(['media_get']);
+    expect(f.transfers).toHaveLength(1);
+  });
+
+  it('finishes the upload on Verify when only the finalize preview failed', async () => {
+    const f=fixture({finalPreviewErrors:1,reconcileProcessing:true});
+    f.choose(['private.png']);f.click('[data-upload-start]');
+    await vi.waitFor(()=>expect(f.dom.window.document.querySelector('[data-upload-verify]')?.hasAttribute('disabled')).toBe(false));
+    f.click('[data-upload-verify]');
+    await vi.waitFor(()=>expect(f.dom.window.document.querySelector('.widget-upload-status')?.textContent).toBe('Ready'));
+    expect(f.calls.filter(call=>call.tool==='media_finalize_upload').map(call=>Boolean(call.args.pending_operation_id))).toEqual([false,false,true]);
     expect(f.transfers).toHaveLength(1);
   });
 

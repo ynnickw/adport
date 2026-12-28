@@ -1,14 +1,14 @@
 import { gunzipSync } from 'node:zlib';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
-import { AdportError, dayStart, historyTime } from '@adport/core';
+import { AdportError, dayStart, historyTime, noAnswer } from '@adport/core';
 import { XAdsClient, type XParams } from './client.js';
 import { readLimited } from './limited-body.js';
 import { xId } from './schemas.js';
 
 export const X_PLACEMENTS = ['ALL_ON_TWITTER', 'SPOTLIGHT', 'TREND'] as const;
 const scalar = z.array(z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable()).length(1).nullable().optional();
-export const statsSchema = z.object({
+const statsSchema = z.object({
   data_type: z.literal('stats'), time_series_length: z.literal(1),
   data: z.array(z.object({ id: xId, id_data: z.array(z.object({ segment: z.null(), metrics: z.object({
     billed_charge_local_micro: scalar, impressions: scalar, url_clicks: scalar,
@@ -27,10 +27,12 @@ const jobSchema = z.object({
 });
 type Job = z.infer<typeof jobSchema>;
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
+/** The figures of a job are as old as the job, so an older one no longer answers a report about today. */
+const MAX_JOB_AGE_MS = 15 * 60_000;
 
 /** Report jobs are read computations, not advertising mutations. */
 export class XAdsAnalytics {
-  private readonly jobs = new Map<string, Job>();
+  private readonly jobs = new Map<string, { job: Job; createdAt: number }>();
   private readonly inflight = new Map<string, Promise<Stats>>();
   constructor(private readonly client: XAdsClient, private readonly fetchImpl: typeof fetch = fetch, private readonly pause: (ms: number) => Promise<unknown> = delay) {}
 
@@ -46,29 +48,31 @@ export class XAdsAnalytics {
     xId.parse(accountId);
     if (!asynchronous) return validateStats(await this.client.request('GET', `stats/accounts/${accountId}`, statsSchema, params), params, accountId);
     const path = `stats/jobs/accounts/${accountId}`;
-    let job: Job = this.jobs.get(key) ?? (await this.client.request('POST', path, z.object({ data: jobSchema }), params)).data;
+    let started = this.jobs.get(key);
+    if (!started || Date.now() - started.createdAt > MAX_JOB_AGE_MS) {
+      const createdAt = Date.now();
+      started = { job: (await this.client.request('POST', path, z.object({ data: jobSchema }), params)).data, createdAt };
+    }
+    let { job } = started;
     validateJob(job, accountId, params);
-    this.jobs.set(key, job);
     for (let attempt = 0; attempt <= 15; attempt++) {
-      if (job.status === 'FAILED') {
-        this.jobs.delete(key);
-        throw new AdportError('PROVIDER_ERROR', `x: analytics job ${job.id_str} failed`);
-      }
+      if (job.status === 'FAILED') throw new AdportError('PROVIDER_ERROR', `x: analytics job ${job.id_str} failed`);
       if (job.status === 'SUCCESS') {
         if (!job.url) throw new AdportError('PROVIDER_ERROR', 'x: successful analytics job has no download URL');
-        const result = validateStats(await this.download(job.url, job.id_str), params, accountId);
-        this.jobs.delete(key);
-        return result;
+        return validateStats(await this.download(job.url, job.id_str), params, accountId);
       }
+      // Keep only an unfinished job: the next identical request on this client resumes it. A finished job whose file cannot be read may never become readable.
+      this.jobs.set(key, started);
       if (attempt === 15) break;
       await this.pause(1000);
       const id = job.id_str;
       const response: { data: Job[] } = await this.client.request('GET', path, z.object({ data: z.array(jobSchema) }), { job_ids: id });
+      this.jobs.delete(key);
       const match = response.data.filter(row => row.id_str === id);
       if (match.length !== 1 || response.data.length !== 1) throw new AdportError('PROVIDER_ERROR', 'x: analytics polling returned a different or duplicate job');
-      job = match[0]!; validateJob(job, accountId, params); this.jobs.set(key, job);
+      job = match[0]!;
+      validateJob(job, accountId, params);
     }
-    // Keep the handle: the next identical request on this client resumes it.
     throw new AdportError('PROVIDER_ERROR', `x: analytics job ${job.id_str} is still processing; retry this report to resume polling`);
   }
   private async download(raw: string, id: string): Promise<Stats> {
@@ -79,10 +83,12 @@ export class XAdsAnalytics {
     }
     let response: Response;
     try { response = await this.fetchImpl(url.href, { redirect: 'error', signal: AbortSignal.timeout(30_000) }); }
-    catch { throw new AdportError('PROVIDER_ERROR', 'x: analytics download transport failed'); }
+    catch { throw noAnswer('X'); }
     if (!response.ok || !response.body) throw new AdportError('PROVIDER_ERROR', 'x: analytics download failed');
+    const compressed = await readLimited(response.body, MAX_FILE_BYTES).catch((error: Error) => {
+      throw error.message === 'size' ? new AdportError('PROVIDER_ERROR', 'x: invalid or oversized analytics download') : noAnswer('X');
+    });
     try {
-      const compressed = await readLimited(response.body, MAX_FILE_BYTES);
       // fetch may already decompress HTTP Content-Encoding, unlike a raw .gz file.
       const bytes = compressed[0] === 0x1f && compressed[1] === 0x8b ? gunzipSync(compressed, { maxOutputLength: MAX_FILE_BYTES }) : compressed;
       const parsed = statsSchema.safeParse(JSON.parse(bytes.toString('utf8')));
@@ -108,12 +114,15 @@ function validateStats(data: Stats, params: XParams, accountId: string): Stats {
   return data;
 }
 
+/** The start of an account day. When the clocks skip midnight, the day starts at its first existing time. */
 export function xAccountMidnight(date: string, timezone: string, plusDays = 0): number {
   z.iso.date().parse(date);
-  let value: number;
-  try { value = dayStart(date, timezone, plusDays); }
+  try { return dayStart(date, timezone, plusDays); }
   catch { throw new AdportError('PROVIDER_ERROR', 'x: invalid account timezone'); }
-  if (!historyTime(value, timezone).endsWith(' 00:00')) throw new AdportError('INVALID_INPUT', 'x: no midnight exists for this account-local report date');
-  if (value % 3_600_000 !== 0) throw new AdportError('INVALID_INPUT', 'x: account-local midnight is not a whole UTC hour; the API cannot represent this exact date boundary');
-  return value;
+}
+/** X only takes whole hours, in UTC or with an offset. Midnight in India is not a whole hour in UTC, so it goes as 00:00:00+05:30. */
+export function xReportTime(at: number, timezone: string): string {
+  if (at % 3_600_000 === 0) return new Date(at).toISOString();
+  const local = `${historyTime(at, timezone).replace(' ', 'T')}:00`, offset = Date.parse(`${local}Z`) - at;
+  return `${local}${offset < 0 ? '-' : '+'}${new Date(Math.abs(offset)).toISOString().slice(11, 16)}`;
 }

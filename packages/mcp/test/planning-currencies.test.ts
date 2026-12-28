@@ -62,9 +62,14 @@ describe('localized bid and spend views', () => {
     expect(ui.app.innerHTML).toContain('Low 0.00');
     expect(ui.app.innerHTML.match(/Account currency unavailable/g)).toHaveLength(1);
     expect(ui.app.innerHTML).toContain('CPCL');
-    ui.render('data', { estimates: [{ min_bid_micros: 1387085, reach: 22000 }] }, 'meta_delivery_estimate');
-    expect(ui.app.innerHTML).toContain('>1.39<');
+    // Fields of Meta's ad account delivery estimate reference. It returns people, not money.
+    ui.render('data', { estimates: [{ estimate_mau_lower_bound: 22000, estimate_mau_upper_bound: 25900, estimate_ready: true, targeting_optimization_types: [] }] }, 'meta_delivery_estimate');
     expect(ui.app.innerHTML).toContain('>22000<');
+    expect(ui.app.innerHTML).toContain('>25900<');
+    expect(ui.app.innerHTML).not.toContain('Account currency unavailable');
+    // An estimate in micros is money on every platform, so without a currency the card has to say so.
+    ui.render('data', { minimum_bid_micros: 1387085 }, 'pinterest_audience_estimate');
+    expect(ui.app.innerHTML).toContain('>1.39<');
     expect(ui.app.innerHTML).toContain('Account currency unavailable');
   });
 });

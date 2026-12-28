@@ -1,7 +1,7 @@
 import { AdportError, canonicalHash as digest, canonicalJson as canonical, hostedFeedUrl, type WriteOperation, type ReviewField, type WritePlan } from '@adport/core';
 import { z } from 'zod';
 import type { TikTokClient } from './client.js';
-import { catalogHash, catalogId, catalogInput, count, nativeId } from './catalog-schema.js';
+import { catalogFailure, catalogHash, catalogId, catalogInput, catalogReadFailure, count, nativeId } from './catalog-schema.js';
 
 const nativeTime = z.string().max(40).regex(/^[0-9TZ :.+-]*$/);
 const mode = z.enum(['INCREMENTAL', 'OVERWRITE', 'SUPPLEMENT']);
@@ -87,8 +87,7 @@ export class TikTokCatalogFeeds {
   private async read(path: string, params: Record<string, unknown>): Promise<unknown> {
     try { return await this.client.get(path, params); }
     catch (error) {
-      if (error instanceof AdportError && ['POLICY_VIOLATION', 'NOT_CONNECTED'].includes(error.code)) throw error;
-      throw new AdportError('PROVIDER_ERROR', 'TikTok feed read failed. Check native catalog permissions. Provider bodies and source credentials are hidden; no request was retried.');
+      throw catalogReadFailure(error, 'TikTok feed read failed. Check native catalog permissions. Provider bodies and source credentials are hidden; no request was retried.');
     }
   }
   private async native(scope: Selection, feedId?: string): Promise<Feed[]> {
@@ -138,7 +137,7 @@ export class TikTokCatalogFeeds {
           const receipt = z.object({ feed_id: nativeId }).parse(await this.client.post('catalog/feed/create', body));createdId = receipt.feed_id;
           const actual = (await this.native(scope, createdId))[0]!;
           if (actual.feed_name !== input.feed_name || input.feed_type && actual.feed_type !== input.feed_type || actual.last_update_param?.update_mode !== input.update_mode || input.schedule_param && !matchesSchedule(actual, input.schedule_param) || !input.schedule_param && (actual.status !== 'OFF' || !!actual.last_update_param?.uri)) throw new Error('Creation readback differs');return [createdId];
-        } catch { throw new AdportError('PROVIDER_ERROR', 'TikTok feed creation outcome is unconfirmed. Inspect catalog feeds before another create; do not replay automatically.', createdId ? { resource_ids: [createdId] } : undefined); }
+        } catch (error) { throw catalogFailure(error, 'TikTok feed creation outcome is unconfirmed. Inspect catalog feeds before another create; do not replay automatically.', createdId ? { resource_ids: [createdId] } : undefined); }
       } };
     }
     const current = (await this.native(scope, input.feed_id))[0]!, name = publicText(current.feed_name, current);
@@ -167,7 +166,7 @@ export class TikTokCatalogFeeds {
         if (remove) { if ((await this.native(scope)).some(row => row.feed_id === input.feed_id)) throw new Error('Deleted feed remains'); }
         else if (canonical(config((await this.native(scope, input.feed_id))[0]!)) !== canonical(expected)) throw new Error('Configuration preservation differs');
         return [input.feed_id];
-      } catch { throw new AdportError('PROVIDER_ERROR', 'TikTok feed mutation outcome is unconfirmed. Read the known feed/catalog before another write; do not replay automatically.', { resource_ids: [input.feed_id] }); }
+      } catch (error) { throw catalogFailure(error, 'TikTok feed mutation outcome is unconfirmed. Read the known feed/catalog before another write; do not replay automatically.', { resource_ids: [input.feed_id] }); }
     } };
   }
 }

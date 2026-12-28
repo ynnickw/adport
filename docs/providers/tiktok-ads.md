@@ -87,7 +87,7 @@ If an ad, its cover or `tiktok_music` fails with error `40001`, see [Creative pe
 
 `tiktok_api_read` calls any documented TikTok Business API v1.3 `GET` endpoint for the selected advertiser. `tiktok_api_create`, `tiktok_api_update` and `tiktok_api_delete` cover documented write endpoints, with the usual preview.
 
-They cannot be used to get around safety rules. Budget, bid and target ROAS edits need their own tools, and automated rules [cannot be changed](tiktok.md#rules-are-read-only).
+They cannot be used to get around safety rules. Budget, bid and target ROAS edits need their own tools, and so do changes to catalogs. Automated rules [cannot be changed](tiktok.md#rules-are-read-only).
 
 ### IDs and errors
 

@@ -184,4 +184,18 @@ describe('preroll CTA native writes and shared policy', () => {
     await mutation('x_update_preroll_cta', { call_to_action: 'WATCH_NOW' });
     await mutation('x_delete_preroll_cta', {});expect(writes(f).map(call => call.init.method)).toEqual(['POST', 'PUT', 'DELETE']);
   });
+  it('passes on a clear refusal by X without calling the change unconfirmed', async () => {
+    const f = fixture({ rows: [cta], handler: call => call.init.method === 'DELETE' ? Response.json({ errors: [{ code: 'INVALID_PARAMETER' }] }, { status: 400 }) : undefined });
+    await expect(f.provider.applyWrite(op('x_delete_preroll_cta', await existing(f)), guard)).rejects.toThrow(/^x: HTTP 400\. [^.]+\. The write was not retried\.$/);
+  });
+  it('lists an old value only for a setting that had one', async () => {
+    const empty = fixture(), f = fixture({ rows: [cta] });
+    const created = await empty.provider.previewWrite(op('x_create_preroll_cta', await creation(empty)), guard);
+    const updated = await f.provider.previewWrite(op('x_update_preroll_cta', await existing(f, { call_to_action: 'SHOP' })), guard);
+    const removed = await f.provider.previewWrite(op('x_delete_preroll_cta', await existing(f)), guard);
+    expect(updated.changes[0]).toBe('Button: "Visit site" → "Shop"');
+    expect(removed.changes).toContain('Button: "Visit site" → "(removed)"');
+    expect(created.changes[0]).toBe('Button: "Shop"');
+    expect([...created.changes, ...updated.changes, ...removed.changes].join(' ')).not.toContain('undefined');
+  });
 });

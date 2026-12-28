@@ -1,7 +1,7 @@
 import { NOT_A_CUSTOMER_LIST, batches, invalid, listColumn, type CustomerListTarget, type ListKey } from '@adport/core';
 import type { RedditAdsClient } from './client.js';
 import type { RedditManagementService } from './management.js';
-import { redditId } from './schemas.js';
+import { redditAudienceId } from './schemas.js';
 
 /** Reddit takes this many rows in one request. */
 const BATCH = 2500;
@@ -21,7 +21,7 @@ export function redditCustomerLists(client: RedditAdsClient, management: RedditM
   return accountId => ({
     platform: 'Reddit', keys: ['email', 'mobile_ad_id'], actions: ['add', 'remove'], minimum: 1000, spell,
     async audience(id) {
-      if (!redditId.safeParse(id).success) invalid('This is not a Reddit audience ID. reddit_audiences shows it.');
+      if (!redditAudienceId.safeParse(id).success) invalid('This is not a Reddit audience ID. reddit_audiences shows it.');
       const audience = await management.audience(accountId, id, true);
       if (audience.type !== 'CUSTOMER_LIST') invalid(NOT_A_CUSTOMER_LIST);
       if (audience.customer_list_config) invalid('Another service fills this customer list. Change it there, or create a new audience.');

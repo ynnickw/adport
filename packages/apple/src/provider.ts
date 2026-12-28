@@ -7,9 +7,12 @@ import {
   type MediaResolver,
   type MediaSource,
   addRatios,
+  reportAccounts,
+  pickMetrics,
   providerFailure,
   resolveDateRange,
   roundMetrics,
+  toMicros,
   type Account,
   type AdProvider,
   type CopyTarget,
@@ -42,8 +45,6 @@ import type {
 } from './tools.js';
 
 /** Apple Money amounts are strings in whole currency units. */
-export const UNITS_TO_MICROS = 1_000_000;
-
 interface Money {
   amount: string;
   currency: string;
@@ -101,6 +102,13 @@ interface AppleRecommendation {
   recommendedTargetCPA?: Money;
 }
 
+interface AppleSharedBudget {
+  id?: number;
+  name?: string;
+  value?: Money;
+  adAccountIds?: number[];
+}
+
 interface AppleBiddableResource {
   id?: number;
   name?: string;
@@ -120,6 +128,11 @@ const utcMs = (value: string) => Date.parse(value.endsWith('Z') ? value : `${val
 function assertEndAfterStart(entity: string, start?: string | null, end?: string | null): void {
   if (start && end && utcMs(end) <= utcMs(start)) throw new AdportError('INVALID_INPUT', `apple: ${entity} end must be after its start`);
 }
+
+const APP_REPORTS = 'reports/apps', MAPS_REPORTS = 'reports/business-brands';
+const REPORT_ENTITY = { account: 'campaigns', campaign: 'campaigns', ad_group: 'adgroups', ad: 'ads' } as const;
+const MAX_CAMPAIGNS = 10_000, MAX_REPORT_PAGE = 5000;
+const reportRoot = (campaign: AppleCampaign): string => campaign.promotedObjectType === 'BUSINESS_BRAND' ? MAPS_REPORTS : APP_REPORTS;
 
 export class AppleAdsProvider implements AdProvider {
   readonly id = 'apple';
@@ -217,61 +230,65 @@ export class AppleAdsProvider implements AdProvider {
   async report(query: NormalizedQuery): Promise<Report> {
     const range = resolveDateRange(query.dateRange);
     const accountIds = query.accountIds ?? (await this.listAccounts()).map((a) => a.id);
-    const rows: ReportRow[] = [];
-    let truncated = false;
-    for (const adAccountId of accountIds) {
-      // Apple requires a campaignId filter for every child report.
-      const campaigns: AppleCampaign[] | undefined = query.level === 'ad_group' || query.level === 'ad' ? [] : undefined;
-      if (campaigns) {
-        for (let offset = 0; offset < 10000; offset += 1000) {
-          const page = await this.listCampaigns(adAccountId, 1000, offset);
-          campaigns.push(...page);
-          if (page.length < 1000) break;
-          if (offset === 9000) truncated = true;
-        }
-      }
-      const scopes = campaigns ? campaigns.map(campaign => String(campaign.id)) : [undefined];
+    return reportAccounts(accountIds, query.limit ?? 200, async (adAccountId, room) => {
+      const campaigns = await this.reportedCampaigns(adAccountId);
+      let truncated = campaigns.length >= MAX_CAMPAIGNS;
+      const reports = query.level === 'ad_group' || query.level === 'ad'
+        // Apple requires a campaignId filter for every child report.
+        ? campaigns.map(campaign => ({ root: reportRoot(campaign), campaignId: String(campaign.id) }))
+        // App Store and Apple Maps results come from separate reports.
+        : [...new Set([APP_REPORTS, ...campaigns.map(reportRoot)])].map(root => ({ root, campaignId: undefined }));
       const providerRows: ReportRow[] = [];
-      const limit = Math.min(query.limit ?? 200, 1000);
-      for (const campaignId of scopes) {
+      // An account row adds up all campaigns, whatever the limit.
+      const limit = query.level === 'account' ? MAX_CAMPAIGNS : room;
+      const rowQuery = query.level === 'account' ? { ...query, metrics: ['spend', 'impressions', 'clicks', 'conversions', ...query.metrics] satisfies MetricName[] } : query;
+      for (const { root, campaignId } of reports) {
         if (providerRows.length >= limit) { truncated = true; break; }
-        const pageSize = limit - providerRows.length;
-        const envelope = await this.client.request<{ rows?: ReportingRow[] }>(
-          'POST',
-          `reports/apps/${query.level === 'ad_group' ? 'adgroups' : query.level === 'ad' ? 'ads' : 'campaigns'}/query`,
-          {
-            adAccountId,
-            body: {
-              pagination: { offset: 0, pageSize },
-              sorting: [{ field: 'id', order: 'ASC' }],
-              ...(campaignId ? { filters: [{ field: 'campaignId', operator: 'EQUALS', value: [campaignId] }] } : {}),
-              timeRange: { start: range.start, end: range.end, timeZone: 'UTC' },
-              options: { includeRows: ['GRAND_TOTAL'] },
-            },
-          },
-        );
-        const values = envelope.result?.rows ?? [];
-        if (envelope.pagination?.totalCount !== undefined ? envelope.pagination.totalCount > values.length : values.length >= pageSize) truncated = true;
-        providerRows.push(...values.slice(0, pageSize).map(row => this.toReportRow(row, adAccountId, query.level === 'account' ? { ...query, metrics: ['spend', 'impressions', 'clicks', 'conversions', ...query.metrics] } : query)));
+        const page = await this.reportRows(adAccountId, `${root}/${REPORT_ENTITY[query.level]}/query`, limit - providerRows.length, {
+          sorting: [{ field: 'id', order: 'ASC' }],
+          ...(campaignId ? { filters: [{ field: 'campaignId', operator: 'EQUALS', value: [campaignId] }] } : {}),
+          // ORTZ is the reporting time zone of the ad account.
+          timeRange: { start: range.start, end: range.end, timeZone: 'ORTZ' },
+          options: { includeRows: ['GRAND_TOTAL'] },
+        });
+        truncated ||= page.truncated;
+        providerRows.push(...page.rows.map(row => this.toReportRow(row, adAccountId, rowQuery)));
       }
-      if (query.level === 'account') {
-        if (providerRows.length > 0) {
-          const row = aggregateAccountRows(providerRows, this.id, adAccountId);
-          row.metrics = Object.fromEntries(query.metrics.filter(metric => row.metrics[metric] !== undefined).map(metric => [metric, row.metrics[metric]]));
-          rows.push(row);
-        }
-      } else {
-        rows.push(...providerRows);
-      }
+      if (query.level !== 'account' || !providerRows.length) return { rows: providerRows, truncated };
+      const row = aggregateAccountRows(providerRows, this.id, adAccountId);
+      return { rows: [{ ...row, metrics: pickMetrics(row.metrics, query.metrics) }], truncated };
+    });
+  }
+
+  private async reportedCampaigns(adAccountId: string): Promise<AppleCampaign[]> {
+    const campaigns: AppleCampaign[] = [];
+    while (campaigns.length < MAX_CAMPAIGNS) {
+      const page = await this.listCampaigns(adAccountId, 1000, campaigns.length);
+      campaigns.push(...page);
+      if (page.length < 1000) break;
     }
-    return { rows, ...(truncated ? { truncated: true } : {}) };
+    return campaigns;
+  }
+
+  private async reportRows(adAccountId: string, path: string, limit: number, body: Record<string, unknown>): Promise<{ rows: ReportingRow[]; truncated: boolean }> {
+    const rows: ReportingRow[] = [];
+    while (true) {
+      const pageSize = Math.min(limit - rows.length, MAX_REPORT_PAGE);
+      const envelope = await this.client.request<{ rows?: ReportingRow[] }>('POST', path, {
+        adAccountId, body: { pagination: { offset: rows.length, pageSize }, ...body },
+      });
+      const page = envelope.result?.rows ?? [], total = envelope.pagination?.totalCount;
+      rows.push(...page);
+      const more = total === undefined ? page.length >= pageSize : total > rows.length;
+      if (!more || !page.length || rows.length >= limit) return { rows: rows.slice(0, limit), truncated: more };
+    }
   }
 
   private toReportRow(row: ReportingRow, adAccountId: string, query: NormalizedQuery): ReportRow {
     const total = row.totalMetrics ?? {};
     const spend = total.localSpend?.amount === undefined ? undefined : Number(total.localSpend.amount);
     const impressions = total.impressions;
-    // Apple has taps, not clicks; installs are the conversion event. No revenue metric exists.
+    // Apple has taps, not clicks; installs are the conversion event, which Maps reports lack. No revenue metric exists.
     const clicks = total.taps;
     const conversions = total.totalInstalls;
     const all = availableMetrics({ spend, impressions, clicks, conversions });
@@ -285,7 +302,7 @@ export class AppleAdsProvider implements AdProvider {
         name: row.metadata?.name ?? '',
         status: row.metadata?.status,
       },
-      metrics: Object.fromEntries(query.metrics.filter(m => all[m] !== undefined).map(m => [m, all[m]])),
+      metrics: pickMetrics(all, query.metrics),
     };
   }
 
@@ -441,7 +458,7 @@ export class AppleAdsProvider implements AdProvider {
       ],
       coercions,
       budgetDeltas: [
-        { target: `new campaign "${payload.name}" daily budget`, toMicros: payload.daily_budget * UNITS_TO_MICROS },
+        { target: `new campaign "${payload.name}" daily budget`, toMicros: toMicros(payload.daily_budget) },
       ],
       execute: async () => {
         const envelope = await this.client.request<AppleCampaign>('POST', 'campaigns', { adAccountId, body });
@@ -557,7 +574,7 @@ export class AppleAdsProvider implements AdProvider {
       coercions,
       budgetDeltas: [{
         target: `new ad group "${payload.name}" bid`,
-        toMicros: payload.bid * UNITS_TO_MICROS,
+        toMicros: toMicros(payload.bid),
       }],
       execute: async () => {
         const envelope = await this.client.request<{ id?: number }>('POST', 'adgroups', { adAccountId, body });
@@ -591,7 +608,7 @@ export class AppleAdsProvider implements AdProvider {
       coercions,
       budgetDeltas: payload.bid === undefined ? [] : [{
         target: `new keyword "${payload.text}" bid`,
-        toMicros: payload.bid * UNITS_TO_MICROS,
+        toMicros: toMicros(payload.bid),
       }],
       execute: async () => {
         const envelope = await this.client.request<{ id?: number }>('POST', 'keywords', { adAccountId, body });
@@ -606,7 +623,8 @@ export class AppleAdsProvider implements AdProvider {
   ): Promise<WritePlan> {
     const current = await this.getCampaign(adAccountId, payload.campaign_id);
     const fromAmount = current.dailyBudget?.value ? Number(current.dailyBudget.value.amount) : undefined;
-    const currency = current.dailyBudget?.value?.currency ?? 'USD';
+    const currency = current.dailyBudget?.value?.currency ?? (await this.accountMetadata(adAccountId)).currency;
+    if (!currency) throw new AdportError('PROVIDER_ERROR', 'Apple does not report the currency of this campaign or its ad account. Set the budget in Apple Ads.');
     return {
       summary: `Change Apple campaign "${current.name}" daily budget ${fromAmount ?? '(unset)'} → ${payload.daily_budget} ${currency}`,
       changes: [`~ campaign ${payload.campaign_id} dailyBudget.value ${fromAmount ?? '(unset)'} → ${payload.daily_budget}`],
@@ -614,8 +632,8 @@ export class AppleAdsProvider implements AdProvider {
       budgetDeltas: [
         {
           target: `campaign "${current.name}" daily budget`,
-          ...(fromAmount !== undefined ? { fromMicros: fromAmount * UNITS_TO_MICROS } : {}),
-          toMicros: payload.daily_budget * UNITS_TO_MICROS,
+          ...(fromAmount !== undefined ? { fromMicros: toMicros(fromAmount) } : {}),
+          toMicros: toMicros(payload.daily_budget),
         },
       ],
       execute: async () => {
@@ -640,19 +658,16 @@ export class AppleAdsProvider implements AdProvider {
       coerceCreatedStatuses(body, coercions);
       pauseMissingStatuses(path, body, coercions);
     }
+    const reach = path === 'shared-budgets' ? budgetReach(adAccountId, body.adAccountIds) : {};
     const budgetDeltas = collectCreatedMoney(body);
     return {
       summary: `Create Apple Ads ${resourceName(path)}`,
       changes: [`+ POST /${path} ${JSON.stringify(body)}`],
+      ...reach,
       coercions,
       budgetDeltas,
       execute: async () => {
-        // Ad-account creation is org-scoped. Apple explicitly rejects the
-        // account context used by every other create endpoint.
-        const envelope = await this.client.request<unknown>('POST', path, {
-          ...(path === 'ad-accounts' ? {} : { adAccountId }),
-          body,
-        });
+        const envelope = await this.client.request<unknown>('POST', path, { ...writeContext(path, adAccountId), body });
         assertAllAccepted(envelope, path);
         return extractResourceIds(envelope.result);
       },
@@ -670,14 +685,16 @@ export class AppleAdsProvider implements AdProvider {
         'apple: monetary updates require a typed budget or bid tool so current and proposed values can be policy-checked',
       );
     }
+    const reach = await this.sharedBudgetReach(adAccountId, path, payload.body.adAccountIds);
     return {
       summary: `Update Apple Ads ${resourceName(path)}`,
       changes: [`~ PUT /${path} ${JSON.stringify(payload.body)}`],
+      ...reach,
       coercions: [],
       budgetDeltas: [],
       execute: async () => {
         const method = path.endsWith('/bulk-update') ? 'POST' : 'PUT';
-        const envelope = await this.client.request<unknown>(method, path, { adAccountId, body: payload.body });
+        const envelope = await this.client.request<unknown>(method, path, { ...writeContext(path, adAccountId), body: payload.body });
         assertAllAccepted(envelope, path);
         return extractResourceIds(envelope.result, path);
       },
@@ -686,13 +703,15 @@ export class AppleAdsProvider implements AdProvider {
 
   private async planApiDelete(adAccountId: string, payload: { path: string }): Promise<WritePlan> {
     const path = validateMutationPath(payload.path, 'delete');
+    const reach = await this.sharedBudgetReach(adAccountId, path);
     return {
       summary: `Delete Apple Ads ${resourceName(path)}`,
       changes: [`- DELETE /${path}`],
+      ...reach,
       coercions: [],
       budgetDeltas: [],
       execute: async () => {
-        await this.client.request('DELETE', path, { adAccountId });
+        await this.client.request('DELETE', path, writeContext(path, adAccountId));
         return [path.split('/').at(-1)!];
       },
     };
@@ -724,17 +743,15 @@ export class AppleAdsProvider implements AdProvider {
     payload: z.input<typeof applyRecommendationsPayload>,
   ): Promise<WritePlan> {
     const apiCategory = payload.category === 'daily_budget' ? 'daily-budgets' : 'target-cpas';
-    const envelope = await this.client.request<AppleRecommendation[]>('POST', `recommendations/${apiCategory}/query`, {
-      adAccountId,
-      body: {
-        filters: [
-          { field: 'promotedObjectId', operator: 'EQUALS', value: [payload.promoted_object_id] },
-          { field: 'promotedObjectType', operator: 'EQUALS', value: [payload.promoted_object_type] },
-        ],
-        pagination: { offset: 0, pageSize: 100 },
-      },
-    });
-    const byId = new Map((envelope.result ?? []).map((recommendation) => [recommendation.id, recommendation]));
+    const byId = new Map<string | undefined, AppleRecommendation>();
+    const pageSize = 1000;
+    for (let offset = 0; payload.recommendations.some((item) => !byId.has(item.id)); offset += pageSize) {
+      const { result } = await this.native.recommendations('recommendations', {
+        account_id: adAccountId, category: apiCategory, promoted_object_id: payload.promoted_object_id, promoted_object_type: payload.promoted_object_type, offset, limit: pageSize,
+      }) as AppleEnvelope<AppleRecommendation[] | undefined>;
+      for (const recommendation of result ?? []) byId.set(recommendation.id, recommendation);
+      if ((result?.length ?? 0) < pageSize) break;
+    }
     const budgetDeltas: WritePreview['budgetDeltas'] = [];
     const requestBody = payload.recommendations.map((item) => {
       const recommendation = byId.get(item.id);
@@ -753,9 +770,10 @@ export class AppleAdsProvider implements AdProvider {
         throw new AdportError('INVALID_INPUT', `apple: recommendation ${item.id} has no usable proposed Money value`);
       }
       budgetDeltas.push({
-        target: `${payload.category} recommendation ${item.id}${recommendation.campaignName ? ` (${recommendation.campaignName})` : ''}`,
-        ...(current?.amount !== undefined ? { fromMicros: Number(current.amount) * UNITS_TO_MICROS } : {}),
-        toMicros: amount * UNITS_TO_MICROS,
+        target: `${payload.category} recommendation ${item.id}${recommendation.campaignName ? ` ("${recommendation.campaignName}")` : ''}`,
+        kind: payload.category === 'daily_budget' ? 'daily' : 'bid',
+        ...(current?.amount !== undefined ? { fromMicros: toMicros(Number(current.amount)) } : {}),
+        toMicros: toMicros(amount),
       });
       return {
         id: item.id,
@@ -830,8 +848,8 @@ export class AppleAdsProvider implements AdProvider {
       coercions: [],
       budgetDeltas: [{
         target: `${payload.resource_type} ${payload.resource_id} bid`,
-        ...(currentMoney?.amount !== undefined ? { fromMicros: Number(currentMoney.amount) * UNITS_TO_MICROS } : {}),
-        toMicros: payload.amount * UNITS_TO_MICROS,
+        ...(currentMoney?.amount !== undefined ? { fromMicros: toMicros(Number(currentMoney.amount)) } : {}),
+        toMicros: toMicros(payload.amount),
       }],
       execute: async () => {
         await this.client.request('PUT', `${collection}/${payload.resource_id}`, { adAccountId, body });
@@ -840,35 +858,59 @@ export class AppleAdsProvider implements AdProvider {
     };
   }
 
+  private sharedBudget(adAccountId: string, id: string): Promise<AppleSharedBudget> {
+    return owned<AppleSharedBudget>(this.client, adAccountId, 'shared-budgets', id, 'shared budget');
+  }
+
+  private async sharedBudgetReach(adAccountId: string, path: string, newAccountIds?: unknown): Promise<BudgetReach> {
+    const [collection, id] = path.split('/');
+    return collection === 'shared-budgets' ? budgetReach(adAccountId, (await this.sharedBudget(adAccountId, id!)).adAccountIds, newAccountIds) : {};
+  }
+
   private async planSetSharedBudget(
     adAccountId: string,
     payload: { shared_budget_id: string; amount: number; currency?: string },
   ): Promise<WritePlan> {
-    const envelope = await this.client.request<{ id?: number; name?: string; value?: Money }>(
-      'GET', `shared-budgets/${payload.shared_budget_id}`, { adAccountId },
-    );
-    const current = envelope.result;
-    if (!current) throw new AdportError('PROVIDER_ERROR', `apple: shared budget ${payload.shared_budget_id} not found`);
+    const current = await this.sharedBudget(adAccountId, payload.shared_budget_id);
+    const reach = budgetReach(adAccountId, current.adAccountIds);
     const currency = payload.currency ?? current.value?.currency;
     if (!currency) throw new AdportError('INVALID_INPUT', 'apple: currency is required when the shared budget has no existing value');
     return {
       summary: `Change Apple shared budget "${current.name ?? payload.shared_budget_id}" ${current.value?.amount ?? '(unset)'} → ${payload.amount} ${currency}`,
       changes: [`~ shared-budgets/${payload.shared_budget_id} value ${current.value?.amount ?? '(unset)'} → ${payload.amount}`],
+      ...reach,
       coercions: [],
       budgetDeltas: [{
         target: `shared budget ${payload.shared_budget_id}`,
-        ...(current.value?.amount !== undefined ? { fromMicros: Number(current.value.amount) * UNITS_TO_MICROS } : {}),
-        toMicros: payload.amount * UNITS_TO_MICROS,
+        ...(current.value?.amount !== undefined ? { fromMicros: toMicros(Number(current.value.amount)) } : {}),
+        toMicros: toMicros(payload.amount),
       }],
       execute: async () => {
-        await this.client.request('PUT', `shared-budgets/${payload.shared_budget_id}`, {
-          adAccountId,
+        const path = `shared-budgets/${payload.shared_budget_id}`;
+        await this.client.request('PUT', path, {
+          ...writeContext(path, adAccountId),
           body: { value: { amount: String(payload.amount), currency } },
         });
         return [payload.shared_budget_id];
       },
     };
   }
+}
+
+/** Apple answers 403 when a new ad account or a change to a shared budget names an ad account in the header. Both belong to the organization. */
+function writeContext(path: string, adAccountId: string): { adAccountId?: string } {
+  return path === 'ad-accounts' || path.startsWith('shared-budgets') ? {} : { adAccountId };
+}
+
+type BudgetReach = Pick<WritePlan, 'notes' | 'affectedAccountIds'>;
+
+/** Changes to shared budgets are sent without an ad account, so Apple does not check which ones they reach. */
+function budgetReach(adAccountId: string, accountIds: unknown, newAccountIds: unknown = []): BudgetReach {
+  if (!Array.isArray(accountIds) || !accountIds.map(String).includes(adAccountId)) {
+    throw new AdportError('INVALID_INPUT', 'apple: adAccountIds of the shared budget must include the selected ad account');
+  }
+  const others = [...new Set([accountIds, newAccountIds].flat().map(String))].filter((id) => id !== adAccountId);
+  return others.length ? { affectedAccountIds: others, notes: [`This shared budget also covers ad accounts ${others.join(', ')}.`] } : {};
 }
 
 function normalizeApiPath(path: string): string {
@@ -945,7 +987,7 @@ function assertAllAccepted({ result, error }: AppleEnvelope<unknown>, path: stri
 }
 
 function isMoneyKey(key: string): boolean {
-  return /(budget|bidAmount|cpaGoal)/i.test(key);
+  return /(budget|bidAmount|cpaGoal)/i.test(key) && !/Ids?$/.test(key);
 }
 
 function isMoneyRecord(value: unknown): value is Record<string, unknown> & { amount: string | number } {
@@ -970,7 +1012,7 @@ function collectCreatedMoney(value: unknown, path = 'body'): WritePreview['budge
   if (isMoneyRecord(value)) {
     const amount = Number(value.amount);
     return Number.isFinite(amount) && amount >= 0
-      ? [{ target: path, toMicros: Math.round(amount * UNITS_TO_MICROS) }]
+      ? [{ target: path, toMicros: toMicros(amount) }]
       : [];
   }
   for (const [key, child] of Object.entries(value)) {
@@ -978,7 +1020,7 @@ function collectCreatedMoney(value: unknown, path = 'body'): WritePreview['budge
     if (isMoneyKey(key) && !isMoneyRecord(child)) {
       const amount = isRecord(child) ? Number(child.amount) : Number(child);
       if (Number.isFinite(amount) && amount >= 0) {
-        deltas.push({ target: childPath, toMicros: Math.round(amount * UNITS_TO_MICROS) });
+        deltas.push({ target: childPath, toMicros: toMicros(amount) });
       }
     }
     deltas.push(...collectCreatedMoney(child, childPath));
@@ -1013,5 +1055,5 @@ function aggregateAccountRows(rows: ReportRow[], provider: string, accountId: st
 
 function availableMetrics(values: Partial<Record<MetricName, number>>): Partial<Record<MetricName, number>> {
   const known = Object.fromEntries(Object.entries(values).filter(([, value]) => typeof value === 'number' && Number.isFinite(value)));
-  return roundMetrics(addRatios(roundMetrics(known), 0));
+  return roundMetrics(addRatios(roundMetrics(known)));
 }

@@ -37,9 +37,9 @@ In the results, `effective: false` marks a setting that is replaced or does not 
 
 | `change.action` | What it does |
 | --- | --- |
-| `add` | Adds 1 to 1,000 `targets`. Existing ones stay |
+| `add` | Adds up to 1,000 `targets` to an ad group, or up to 100 to a campaign. Existing ones stay |
 | `set_bid` | Changes the bid adjustment of one target. Needs `criterion_id`, `criterion_type` and `bid_adjustment_percent` |
-| `remove` | Removes 1 to 1,000 targets by their `criterion_ids` |
+| `remove` | Removes targets by their `criterion_ids`, with the same limits |
 | `set_location_intent` | Chooses who counts as being in a location. Needs `criterion_id` and an `intent_option`: `PeopleIn`, or `PeopleInOrSearchingForOrViewingPages` (the default) |
 | `set_schedule_clock` | Chooses whose clock the schedule follows, with `use_searcher_time_zone` |
 

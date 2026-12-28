@@ -1,4 +1,4 @@
-import { AdportError, CONVERSION_HEADERS, CONVERSION_KEYS, MAX_CONVERSION_FILE_BYTES, PERSON_HEADERS, PERSON_KEYS, PERSON_LABELS, asRecord as object, contentHash, conversionFields, conversionIds, conversionReview, countryCodeField, currencyField, defineTool, fileFields, fileOrEvents, guardedWriteTool, hashed, invalid, personFields, readConversions, readTable, reasons, sendConversions, showNumber, standardNames, type AnyToolDefinition, type Conversion as AnyConversion, type MediaResolver, type MediaSource, type PersonKey, type ReviewField, type WriteOperation } from '@adport/core';
+import { AdportError, CONVERSION_HEADERS, CONVERSION_KEYS, MAX_CONVERSION_FILE_BYTES, PERSON_HEADERS, PERSON_KEYS, PERSON_LABELS, asRecord as object, contentHash, conversionFields, conversionIds, conversionReview, countryCodeField, currencyField, defineTool, fileFields, fileOrEvents, guardedWriteTool, hashed, invalid, leftOutWarnings, moneyProblem, personFields, phoneNotices, readConversions, readTable, reasons, sendConversions, showNumber, standardNames, type AnyToolDefinition, type Conversion as AnyConversion, type MediaResolver, type MediaSource, type PersonKey, type ReviewField, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
 import { normalizeAccountId, text, type MetaGraphClient, type Row } from './client.js';
 import type { WritePlan } from './plan.js';
@@ -63,9 +63,8 @@ function problem({ name, at, source: where, customer: person, value, currency: m
   if (at < now - days * DAY_MS) return `older than ${days} days`;
   if (TOO_BROAD.some(broad => keys.every(key => broad.has(key)))) return 'without an email, phone or other data to match a person';
   if (name === 'Purchase' && (value === undefined || !money)) return 'without a clear value and currency, which purchases need';
-  if (value !== undefined && !money) return 'with a value but no currency';
   if (where === 'website' && (!url || !person.user_agent)) return 'from a website without event_source_url and user_agent, which Meta requires';
-  return undefined;
+  return moneyProblem({ value, currency: money });
 }
 
 /**
@@ -86,7 +85,7 @@ export class MetaEventService {
   async plan(op: WriteOperation): Promise<WritePlan> {
     const act = normalizeAccountId(op.accountId), payload = op.payload as unknown as Input, now = Date.now();
     const [pixel, timeZone] = await Promise.all([this.pixel(act, payload.pixel_id), accountTimeZone(this.client, act)]);
-    const { found, skipped, unused } = payload.events ? { found: given(payload.events, now), skipped: new Map<string, number>(), unused: [] } : await this.file(payload, timeZone, now);
+    const { found, skipped, unused, notices } = payload.events ? { found: given(payload.events, now), skipped: new Map<string, number>(), unused: [], notices: [] } : await this.file(payload, timeZone, now);
     const stores = found.filter(item => item.source === 'physical_store').length;
     if (stores && pixel.is_consolidated_container === false) invalid('This pixel cannot take store sales yet. Turn it into a dataset in Events Manager first.');
     const events = wire(found, payload.limited_data_use === true), name = text(pixel.name) || payload.pixel_id, total = found.length;
@@ -109,6 +108,8 @@ export class MetaEventService {
       review: { provider: 'meta', accountId: act, kind: 'create', title: 'Send conversions', subject: name, fields, notices: [
         'Meta uses these events for reports and to optimize your ads. They cannot be taken back.',
         `Adport hashes ${plainKeys.length ? `the data before it goes to Meta, except: ${plainKeys.map(key => LABELS[key]).join(', ')}` : 'the data before it goes to Meta'}. You need the right to use it for ads.`,
+        ...notices,
+        ...(found.some(item => item.source === 'website' && !item.id) ? ['Website events without an event ID may count twice if your pixel reported them too.'] : []),
         ...(payload.test_event_code ? ['Meta counts events with a test code like all others.'] : []),
       ] },
       notes: ['Meta cannot check events in advance. It decides when you approve.'],
@@ -117,7 +118,7 @@ export class MetaEventService {
     };
   }
 
-  private async file(payload: Input, timeZone: string, now: number): Promise<{ found: Conversion[]; skipped: Map<string, number>; unused: string[] }> {
+  private async file(payload: Input, timeZone: string, now: number): Promise<{ found: Conversion[]; skipped: Map<string, number>; unused: string[]; notices: string[] }> {
     const { bytes } = await this.media.read(payload as MediaSource, { maxBytes: MAX_CONVERSION_FILE_BYTES, contentTypes: ['text/csv'] }), table = readTable<FileKey>(bytes, HEADERS, payload.columns), { defaults = {} } = payload;
     if (!table.columns.has('action_source') && !defaults.action_source) invalid('Say where it happened: add a column action_source, or pass it in defaults, such as physical_store or phone_call.');
     const finish = (event: Omit<AnyConversion, 'customer'>, cell: (key: FileKey) => string): Conversion | string => {
@@ -132,7 +133,7 @@ export class MetaEventService {
       const item = { ...event, source: where.data, customer: person };
       return problem(item, now) ?? item;
     };
-    return { ...readConversions<FileKey, Conversion>(table, { timeZone, now, defaults, name: standardName, finish }), unused: table.unused };
+    return { ...readConversions<FileKey, Conversion>(table, { timeZone, now, defaults, name: standardName, finish }), unused: table.unused, notices: phoneNotices(table, payload.phone_country_code) };
   }
 
   private async send(pixelId: string, events: Row[], testCode: string | undefined): Promise<{ details: Row; warnings: string[] }> {
@@ -144,7 +145,7 @@ export class MetaEventService {
       for (const message of Array.isArray(result.messages) ? result.messages.map(text).filter(Boolean).slice(0, 10) : []) warnings.add(message);
       return result.events_received;
     });
-    return { details: { pixel_id: pixelId, events_sent: events.length, events_received: received }, warnings: [...warnings] };
+    return { details: { pixel_id: pixelId, events_sent: events.length, events_received: received }, warnings: [...leftOutWarnings('Meta', received, events.length), ...warnings] };
   }
 
   async quality({ account_id, pixel_id }: { account_id: string; pixel_id: string }): Promise<z.infer<typeof qualityOutput>> {

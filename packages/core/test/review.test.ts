@@ -70,6 +70,9 @@ describe('shared guarded-write review', () => {
     expect(fields('~ ad 1 {"name":"A → B","status":"ACTIVE","budget":{"mode":"DAY"}} → {"name":"A → B","status":"PAUSED","budget":{"mode":"TOTAL"}}'))
       .toEqual([{ label: 'Status', before: 'ACTIVE', after: 'PAUSED' }, { label: 'Budget mode', before: 'DAY', after: 'TOTAL' }]);
     expect(fields('~ ad 33 headlines ["Old"] → ["New","Newer"]', { headlines: ['New', 'Newer'] })).toEqual([{ label: 'Headlines', before: ['Old'], after: ['New', 'Newer'] }]);
+    // The item inside its envelope is compared, but a setting that is new next to another one keeps its name.
+    expect(fields('~ ad squad 1 {"name":"A","status":"ACTIVE"} → {"adSquad":{"status":"PAUSED"}}')).toEqual([{ label: 'Status', before: 'ACTIVE', after: 'PAUSED' }]);
+    expect(fields('~ targeting: {"deviceClass":{"include":["IPHONE"]}} → {"minAge":{"include":["25"]}}', { targeting: { minAge: { include: ['25'] } } })).toEqual([{ label: 'Min age include', after: ['25'] }]);
     // JSON that cannot be compared never passes for a value. The request is shown instead.
     expect(fields('~ PATCH /ads/1 {"status":"PAUSED"}', { status: 'PAUSED' })).toEqual([{ label: 'Status', after: 'PAUSED' }]);
   });
@@ -100,6 +103,11 @@ describe('observed change parsing', () => {
     ['~ status:: A → B → C', { key: 'status', before: ': A', after: 'B → C' }],
     ['~ a → b status A → B', { key: 'status', before: 'A', after: 'B' }],
     ['~ campaign 456 status → PAUSED', { key: 'status', before: '', after: 'PAUSED' }],
+    ['~ campaign 9 ("Summer bid test") operation_status ENABLE → DISABLE', { key: 'operation_status', before: 'ENABLE', after: 'DISABLE' }],
+    ['~ campaign 9 ("27" value → name ("DE")") status A → B', { key: 'status', before: 'A', after: 'B' }],
+    ['~ campaign 9 name: Sale ("A") → Sale ("B")', { key: 'name', before: 'Sale ("A")', after: 'Sale ("B")' }],
+    ['~ bid_strategy: AUTO → MAX', { key: 'bid_strategy', before: 'AUTO', after: 'MAX' }],
+    ['~ Deliveryhero A → B', undefined],
     ['~ campaign 456 campaign_status A → B', undefined],
     ['~ campaign 456 status A →', undefined],
     ['~ campaign 456 status PAUSED', undefined],

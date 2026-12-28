@@ -2,7 +2,7 @@ import readline from 'node:readline/promises';
 import { AdportError, CredentialStore } from '@adport/core';
 import { SnapchatAdsClient, SnapchatAdsProvider, buildSnapchatAuthUrl, exchangeSnapchatCode } from '@adport/provider-snapchat';
 import type { ProgramIO } from '../program.js';
-import { authorizeInBrowser, parseLocalRedirect } from './authorize.js';
+import { authorizeInBrowser, parseLocalRedirect, resolveOAuthApp } from './authorize.js';
 import { printLocalConnectionIntro, printLocalConnectionSaved } from './local.js';
 
 export async function connectSnapchat(input: { openBrowser: boolean; io: ProgramIO }): Promise<void> {
@@ -13,8 +13,7 @@ export async function connectSnapchat(input: { openBrowser: boolean; io: Program
     input.io.out('In Snap Business Manager → Business Details → OAuth Apps, create your own app.');
     input.io.out('Register the exact local callback http://127.0.0.1:53684/callback (or supply your registered local callback below).');
     const existing = (await store.get('snapchat'))?.data;
-    const clientId = (await rl.question('Client ID (Enter to reuse stored/environment): ')).trim() || process.env.SNAPCHAT_CLIENT_ID || existing?.client_id || '';
-    const clientSecret = process.env.SNAPCHAT_CLIENT_SECRET || (existing?.client_id === clientId ? existing.client_secret : '') || '';
+    const { clientId, clientSecret } = resolveOAuthApp('SNAPCHAT', await rl.question('Client ID (Enter to reuse stored/environment): '), existing);
     if (!clientId || !clientSecret) {
       throw new AdportError('INVALID_INPUT', 'Set SNAPCHAT_CLIENT_SECRET securely in your terminal environment and provide a client ID. Secrets are not requested through echoed terminal prompts.');
     }

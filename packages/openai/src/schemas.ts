@@ -4,9 +4,9 @@ import { z } from 'zod';
 // Official OpenAI Ads API v1 contracts (OpenAPI 2.3.0), reviewed 2026-11-17.
 // Source URLs and normalization decisions: docs/providers/openai.md.
 export const openaiId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
-export const openaiStatus = z.enum(['active', 'paused']);
+const openaiStatus = z.enum(['active', 'paused']);
 /** Campaign budgets are integer micros with a documented floor of one currency unit. */
-export const openaiBudgetMicros = z.number().int().min(1_000_000).max(Number.MAX_SAFE_INTEGER);
+const openaiBudgetMicros = z.number().int().min(1_000_000).max(Number.MAX_SAFE_INTEGER);
 const unixSeconds = z.number().int().nonnegative();
 const schedule = z.iso.datetime({ offset: true }).refine(value => {
   const seconds = Date.parse(value) / 1000;

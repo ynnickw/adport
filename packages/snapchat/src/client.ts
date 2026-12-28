@@ -1,4 +1,4 @@
-import { AdportError, isRefusedStatus, OAuthGrant, oauthTokenSchema, statusCode, trackWriteRequest, type OAuthToken } from '@adport/core';
+import { AdportError, FILE_TIMEOUT_MS, isRefusedStatus, noAnswer, oauthAnswer, OAuthGrant, oauthTokenSchema, statusCode, trackWriteRequest, type OAuthToken, unansweredBy } from '@adport/core';
 import { z } from 'zod';
 
 export const SNAPCHAT_API_BASE = 'https://adsapi.snapchat.com/v1/';
@@ -151,8 +151,11 @@ export class SnapchatAdsClient {
     return parsed.data;
   }
 
-  /** Conversions go to a host of their own. An answer other than VALID means that Snapchat took none of the events. */
-  async events(pixelId: string, body: { data: unknown[]; test_event_code?: string }): Promise<void> {
+  /**
+   * Conversions go to a host of their own. An answer other than VALID means that Snapchat took none of the events.
+   * Snapchat names an event by its place in the request, starting at 1. `describe` turns that into words for the person who sent it.
+   */
+  async events(pixelId: string, body: { data: unknown[]; test_event_code?: string }, describe: (place: number) => string): Promise<void> {
     if (!/^[A-Za-z0-9_-]+$/.test(pixelId)) throw new AdportError('INVALID_INPUT', 'snapchat: invalid pixel ID');
     const token = await this.grant.accessToken(), refuse = trackWriteRequest();
     // This host documents the token only as a query parameter, not as a header.
@@ -164,7 +167,7 @@ export class SnapchatAdsClient {
     // A rejected login also answers INVALID, but says nothing about the events.
     const denied = response.status === 401 || response.status === 403;
     if (isRefusedStatus(response.status) || status === 'INVALID') refuse([status === 'INVALID' && !denied ? 'INVALID_EVENTS' : statusCode(response.status)]);
-    const reasons = [answer?.reason, ...(answer?.event_logs ?? []).flatMap(log => (log.errors?.error_msgs ?? []).map(message => `Event ${log.event ?? '?'}: ${message}`)).slice(0, 5)].filter(Boolean).join(' ');
+    const reasons = [answer?.reason, ...(answer?.event_logs ?? []).flatMap(log => (log.errors?.error_msgs ?? []).map(message => `${log.event === undefined ? 'An event' : describe(log.event)}: ${message}`)).slice(0, 5)].filter(Boolean).join(' ');
     const advice = denied ? ' Connect Snapchat again in Adport to allow sending conversions, with a login that can use this pixel.' : '';
     throw new AdportError('PROVIDER_ERROR', `snapchat: HTTP ${response.status}.${advice}${reasons ? ` ${this.redact(reasons)}` : ''}`, { http_status: response.status });
   }
@@ -218,8 +221,8 @@ export class SnapchatAdsClient {
         ...(body !== undefined && !multipart ? { 'content-type': method === 'PATCH' ? 'application/json-patch+json' : 'application/json' } : {}),
       },
       ...(body !== undefined ? { body: multipart ? body : JSON.stringify(body) } : {}),
-      redirect: 'error', signal: AbortSignal.timeout(30_000),
-    });
+      redirect: 'error', signal: AbortSignal.timeout(multipart ? FILE_TIMEOUT_MS : 30_000),
+    }).catch(unansweredBy('Snapchat', refuse));
     if (response.status === 401 && method === 'GET' && retry) {
       if (this.grant.token?.access_token === token) this.grant.token = undefined;
       return this.send(url, method, body, false, acceptBatchFailure);
@@ -232,7 +235,9 @@ export class SnapchatAdsClient {
       const details = raw && typeof raw === 'object' && !Array.isArray(raw) ? this.errorDetails(raw as Record<string, unknown>) : {};
       throw new AdportError('PROVIDER_ERROR', `snapchat: HTTP ${response.status}.${advice}${details.display_message || details.debug_message ? ` ${details.display_message ?? details.debug_message}` : ''}`, { http_status: response.status, ...details });
     }
-    const parsed = envelopeSchema.safeParse(await response.json().catch(() => undefined));
+    const answer: unknown = await response.json().catch(() => undefined);
+    if (answer === undefined && !refuse) throw noAnswer('Snapchat');
+    const parsed = envelopeSchema.safeParse(answer);
     if (!parsed.success) throw new AdportError('PROVIDER_ERROR', 'snapchat: malformed API envelope');
     const refusal = snapchatRefusal(response.status, parsed.data);
     if (refusal) refuse?.(refusal);
@@ -243,16 +248,14 @@ export class SnapchatAdsClient {
   }
 
   private async refresh(refreshToken: string): Promise<OAuthToken> {
-    const response = await this.fetchImpl(SNAPCHAT_TOKEN_URL, {
+    const parsed = oauthTokenSchema.safeParse(await oauthAnswer('Snapchat', 'refresh_token', this.fetchImpl(SNAPCHAT_TOKEN_URL, {
       method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         grant_type: 'refresh_token', client_id: this.credentials.clientId,
         client_secret: this.credentials.clientSecret, refresh_token: refreshToken,
       }),
       redirect: 'error', signal: AbortSignal.timeout(30_000),
-    });
-    if (!response.ok) throw new AdportError('PROVIDER_ERROR', `snapchat: OAuth refresh failed (HTTP ${response.status}); re-authorize if the grant was revoked or expired`);
-    const parsed = oauthTokenSchema.safeParse(await response.json().catch(() => undefined));
+    })));
     if (!parsed.success) throw new AdportError('PROVIDER_ERROR', 'snapchat: malformed OAuth response');
     return parsed.data;
   }

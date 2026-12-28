@@ -16,16 +16,16 @@ const datetime = z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/).refin
   const parsed = new Date(value.replace(' ', 'T') + 'Z');
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 19).replace('T', ' ') === value;
 }, 'Use a valid UTC datetime: YYYY-MM-DD HH:MM:SS');
-export const automatedRuleList = z.object({ account_id: id, filtering: z.object(filters).strict().optional(), tzone: z.string().min(1).optional(), ...paging }).strict();
-export const automatedRuleGet = z.object({ account_id: id, rule_ids: z.array(id).min(1).max(100).refine(values => new Set(values).size === values.length, 'Rule IDs must be unique; Adport limit: 100') }).strict();
-export const automatedRuleResults = z.object({ account_id: id, lang, filtering: z.object({
+const automatedRuleList = z.object({ account_id: id, filtering: z.object(filters).strict().optional(), tzone: z.string().min(1).optional(), ...paging }).strict();
+const automatedRuleGet = z.object({ account_id: id, rule_ids: z.array(id).min(1).max(100).refine(values => new Set(values).size === values.length, 'Rule IDs must be unique; Adport limit: 100') }).strict();
+const automatedRuleResults = z.object({ account_id: id, lang, filtering: z.object({
   ...filters,
   // The published result-filter enum uses this spelling; keep the documented wire value.
   action: z.enum(['TURN_ON', 'TURN_OFF', 'MESSAGE', 'DAILY_BUDGET', 'LIFERIME_BUDGET', 'BID']).optional(),
   time: z.tuple([datetime, datetime]).refine(([start, end]) => start <= end, 'End time must not precede start time').optional(),
 }).strict().optional(), ...paging }).strict();
 const resultPair = z.object({ rule_id: id, exec_id: id }).strict();
-export const automatedRuleResultDetails = z.object({ account_id: id, lang, result_detail: z.array(resultPair).min(1).max(100).refine(values => new Set(values.map(value => `${value.rule_id}:${value.exec_id}`)).size === values.length, 'Rule/execution pairs must be unique; Adport limit: 100') }).strict();
+const automatedRuleResultDetails = z.object({ account_id: id, lang, result_detail: z.array(resultPair).min(1).max(100).refine(values => new Set(values.map(value => `${value.rule_id}:${value.exec_id}`)).size === values.length, 'Rule/execution pairs must be unique; Adport limit: 100') }).strict();
 
 const rule = z.looseObject({ rule_id: nativeId, name: z.string().optional(), rule_status: z.string().optional() });
 const pageInfo = z.looseObject({ page: z.number().int().positive().safe(), page_size: z.number().int().positive().safe(), total_page: z.number().int().nonnegative().safe().optional(), total_number: z.number().int().nonnegative().safe().optional() });

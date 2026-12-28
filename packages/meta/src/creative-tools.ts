@@ -1,4 +1,4 @@
-import { creativesOutput, defineTool, guardedWriteTool, mediaSourceFields, type AnyToolDefinition } from '@adport/core';
+import { creativesOutput, defineTool, guardedWriteTool, landingUrl, mediaSourceFields, type AnyToolDefinition } from '@adport/core';
 import { z } from 'zod';
 import { TARGETING_CATEGORIES } from './creatives.js';
 import type { MetaAdsProvider } from './provider.js';
@@ -7,7 +7,6 @@ const id = z.string().regex(/^\d+$/);
 const account = z.string().regex(/^(act_)?\d+$/);
 const limit = z.number().int().positive().max(200).default(50);
 const objects = z.object({ rows: z.array(z.record(z.string(), z.unknown())), truncated: z.boolean() });
-const webUrl = z.string().url().refine(value => ['http:', 'https:'].includes(new URL(value).protocol));
 
 export function metaCreativeTools(provider: MetaAdsProvider): AnyToolDefinition[] {
   const write = (name: string, description: string, payload: z.ZodObject<z.ZodRawShape>, kind: 'create' | 'update' | 'remove' = 'update') =>
@@ -48,7 +47,7 @@ export function metaCreativeTools(provider: MetaAdsProvider): AnyToolDefinition[
       z.object({ name: z.string().min(1), object_story_id: z.string().regex(/^\d+_\d+$/).optional(), object_story_spec: z.record(z.string(), z.unknown()).optional(), url_tags: z.string().optional() })
         .refine(v => Number(Boolean(v.object_story_id)) + Number(Boolean(v.object_story_spec)) === 1, 'Choose exactly one story source'), 'create'),
     write('meta_create_link_creative', 'Create a new image/link creative using an uploaded account image hash and an accessible Facebook Page. Does not replace an existing ad or publish a post.',
-      z.object({ name: z.string().min(1), page_id: id, image_hash: z.string().min(1), link: webUrl, message: z.string(), headline: z.string(), description: z.string().optional(), call_to_action: z.string().regex(/^[A-Z][A-Z0-9_]+$/).optional() }), 'create'),
+      z.object({ name: z.string().min(1), page_id: id, image_hash: z.string().min(1), link: landingUrl, message: z.string(), headline: z.string(), description: z.string().optional(), call_to_action: z.string().regex(/^[A-Z][A-Z0-9_]+$/).optional(), url_tags: z.string().trim().max(1000).optional().describe('Such as utm_source=meta&utm_campaign=spring') }), 'create'),
     write('meta_create_ad', 'Create an ad referencing an account-owned ad set and creative. Policy may force PAUSED; parent campaigns and ad sets are unchanged.',
       z.object({ name: z.string().min(1), ad_set_id: id, creative_id: id, status: z.enum(['ACTIVE', 'PAUSED']).default('PAUSED') }), 'create'),
     write('meta_set_ad_status', 'Activate or pause one account-owned ad. Parent delivery settings are unchanged.',

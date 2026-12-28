@@ -2,6 +2,7 @@ import { AdportError, canonicalHash as hash, type WriteOperation, type WritePlan
 import { z } from 'zod';
 import { accountMediaUsage, deleteAccountMedia } from './account-media-schemas.js';
 import { reportedIds } from './association-inventory.js';
+import { isRefusedWrite } from './client.js';
 import { nativeAccountMedia, nativeDirectMedia } from './direct-media-schemas.js';
 import { associationConfiguration, configuration, type XDirectMediaService } from './direct-media.js';
 import type { XAdsEntities } from './entities.js';
@@ -59,6 +60,7 @@ export class XAccountMediaService {
         if (hash(configuration(after.asset)) !== hash(configuration(row)) || hash(after.references) !== hash(context.references)) throw new Error('Source deletion readback or references differ');
         return [context.asset.id];
       } catch (error) {
+        if (isRefusedWrite(error)) throw error;
         throw new AdportError('PROVIDER_ERROR', 'x: Account Media source deletion was not confirmed. Inspect the known source ID and association inventory before another mutation; no DELETE was retried.', { resource_ids: [...new Set([...known, ...reportedIds(error)])] });
       }
     } };

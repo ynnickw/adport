@@ -52,6 +52,16 @@ describe('chart-first provider reports', () => {
     expect(document.querySelector('button,input,select')).toBeNull(); expect(callTool).not.toHaveBeenCalled();
   });
 
+  it('counts every returned series when the dated points are cut', () => {
+    const rows = Array.from({ length: 20 }, (_, i) => ({ ...row('Campaign ' + i, '30'), granularMetrics: Array.from({ length: 30 }, (_, day) => ({
+      date: '2026-11-' + String(day + 1).padStart(2, '0'), localSpend: { amount: '1', currency: 'EUR' },
+    })) }));
+    const { document } = mount('apple_report', { result: { rows } });
+    expect([...document.querySelectorAll('.report-chart-foot')].map(el => el.textContent)).toEqual([
+      '3 of 20 series · all series in Details', '366 of 600 dated observations · all data in Details',
+    ]);
+  });
+
   it('uses semantic Google lag labels, preserves duplicate groups and does not invent an aggregate', () => {
     const data = { rows: [['LESS_THAN_ONE_DAY', 18], ['ONE_TO_TWO_DAYS', 1], ['TWO_TO_THREE_DAYS', 2], ['TWO_TO_THREE_DAYS', 1], ['EIGHT_TO_NINE_DAYS', 1]].map(([conversionLagBucket, conversions]) => ({ metrics: { conversions, conversionsValue: 9 }, segments: { conversionLagBucket } })) };
     const { document } = mount('google_gaql', data);
@@ -60,6 +70,17 @@ describe('chart-first provider reports', () => {
     expect([...document.querySelectorAll('.report-bars strong')].map(el => el.textContent)).toEqual(['18', '1', '2', '1', '1']);
     expect(document.querySelector('.report-overview')).toBeNull();
     expect(document.querySelector('[data-report-chart]')?.textContent).not.toContain('Record');
+  });
+
+  it('converts Google average and per-conversion costs from micros', () => {
+    const rows = ['A', 'B'].map(name => ({ campaign: { name }, customer: { currencyCode: 'EUR' }, metrics: {
+      averageCpc: 1438633.0833, averageCpm: 5080555, averageCost: 1387085, costPerConversion: 5754532.33, costPerAllConversions: 2000000, costPerConversionPValue: 0.05,
+    } }));
+    const table = mount('google_gaql', { rows }).document.querySelector('table')!;
+    expect([...table.querySelectorAll('thead th')].map(node => node.textContent)).toEqual([
+      'Campaign', 'Average cpc · EUR', 'Average cpm · EUR', 'Average cost · EUR', 'Cost per conversion · EUR', 'Cost per all conversions · EUR', 'Cost per conversion pvalue',
+    ]);
+    expect([...table.querySelector('tbody tr')!.children].map(cell => cell.textContent)).toEqual(['A', '1.44', '5.08', '1.39', '5.75', '2.00', '0.05']);
   });
 
   it('shows 162 Google search terms in query order with their spend and outcomes', () => {

@@ -32,8 +32,10 @@ test("preserves currency boundaries, missing values and warnings", async () => {
       assert.equal(r.method, "POST");
       assert.equal(r.url, "https://app.adport.dev/api/v1/tools/report");
       assert.deepEqual(JSON.parse(r.body), {
-        ...require("./report.json"),
         date_range: "last_7_days",
+        level: "account",
+        metrics: ["spend", "conversions", "conversion_value", "roas"],
+        limit: 1000,
       });
     },
     {

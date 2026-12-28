@@ -92,7 +92,7 @@ New campaigns are paused by default, and the preview says so if you asked for `A
 
 ### Report calculations
 
-Spend and purchase value are divided by one million. Ratios are calculated from the summed base metrics. The end date is sent to Snapchat as the following midnight, also when the clocks change.
+Spend and purchase value are divided by one million. Ratios are calculated from the summed base metrics. The end date is sent to Snapchat as the start of the next day in the account's time zone, also when the clocks change.
 
 ### What was tested
 

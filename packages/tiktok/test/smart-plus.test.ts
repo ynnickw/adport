@@ -151,6 +151,20 @@ describe('TikTok Upgraded Smart+ ad groups', () => {
     await expect(provider.previewWrite(change({ targeting: { network_types: ['WIFI'] } }), guard)).rejects.toThrow('ignores network_types');
     expect((await provider.previewWrite(change({ targeting: { network_types: ['WIFI'] }, targeting_optimization_mode: 'MANUAL' }), guard)).changes).toEqual(['~ ad group 2 targeting_optimization_mode AUTOMATIC → MANUAL', '~ ad group 2 network_types not set → ["WIFI"]']);
   });
+  // The targeting_spec fields of /smart_plus/adgroup/update/ that count only for manual targeting, v1.3 reference read 2026-12-28.
+  it('shows what automatic targeting ignores or only takes as a suggestion, and no longer sends it', async () => {
+    const targeting_spec = { location_ids: ['1'], gender: 'GENDER_FEMALE', audience_ids: ['8'], network_types: ['WIFI'], spending_power: 'HIGH', household_income: [], smart_audience_enabled: false, excluded_audience_ids: ['9'] };
+    const { provider, posts, op } = fixture({ 'adgroup/get': { list: [group] }, 'smart_plus/adgroup/get': { list: [{ adgroup_id: '2', targeting_optimization_mode: 'MANUAL', targeting_spec }] } }), write = op('tiktok_update_targeting', { ad_group_id: '2', targeting: { languages: ['de'] }, targeting_optimization_mode: 'AUTOMATIC' });
+    expect((await provider.previewWrite(write, guard)).changes).toEqual([
+      '~ ad group 2 targeting_optimization_mode MANUAL → AUTOMATIC',
+      '~ ad group 2 languages not set → ["de"]',
+      '- ad group 2 network_types ["WIFI"] is removed: TikTok ignores it with automatic targeting',
+      '- ad group 2 spending_power "HIGH" is removed: TikTok ignores it with automatic targeting',
+      '! With automatic targeting, TikTok treats gender, audience_ids only as suggestions. Ads can also reach other people.',
+    ]);
+    await provider.applyWrite(write, guard);
+    expect(posts()).toEqual([['smart_plus/adgroup/update', { advertiser_id: '1', adgroup_id: '2', targeting_optimization_mode: 'AUTOMATIC', suggestion_audience_enabled: true, targeting_spec: { location_ids: ['1'], gender: 'GENDER_FEMALE', audience_ids: ['8'], excluded_audience_ids: ['9'], languages: ['de'] } }]]);
+  });
   it('changes budget, bids, dates and status on the Smart+ endpoints', async () => {
     const setupGroup = (fields: Row = {}, parent: Row = campaign) => fixture({ 'campaign/get': { list: [parent] }, 'adgroup/get': { list: [{ ...group, schedule_type: 'SCHEDULE_START_END', schedule_start_time: '2020-01-01 00:00:00', schedule_end_time: '2098-01-01 00:00:00', ...fields }] } });
     const { provider, posts, op } = setupGroup();
@@ -279,6 +293,18 @@ describe('TikTok Upgraded Smart+ ads', () => {
     await expect(post.provider.previewWrite(edit, guard)).rejects.toThrow('uses a TikTok post');
     await expect(post.provider.previewWrite(f.op('tiktok_update_ad', { ad_group_id: '2', ad_id: '4', ad_text: 'New' }), guard)).rejects.toThrow('text of its TikTok post');
     await expect(fixture({}).provider.previewWrite(f.op('tiktok_set_ad_status', { ad_ids: ['41'], operation_status: 'ENABLE' }), guard)).rejects.toThrow('take the ad ID from tiktok_ads');
+  });
+  // /smart_plus/ad/update/ replaces the whole creative, and a carousel without material_name gets a new name. v1.3 reference read 2026-12-28.
+  it('keeps the AI label, the smart thumbnail and the name of a carousel when the media changes', async () => {
+    const identity = { identity_type: 'TT_USER', identity_id: 'profile' }, settings = { aigc_disclosure_type: 'SELF_DISCLOSURE', thumbnail_mode: 'AUTOMATIC', material_name: 'Summer' };
+    const change = async (creative_info: Row, input: Row) => {
+      const f = existing({ creative_list: [{ creative_info: { ...identity, ...creative_info } }] }), edit = f.op('tiktok_update_ad', { ad_group_id: '2', ad_id: '4', ...input }), { changes } = await f.provider.previewWrite(edit, guard);
+      await f.provider.applyWrite(edit, guard);
+      return { labelled: changes.some(line => line.includes('label for AI-generated content')), sent: (f.posts()[0]![1].creative_list as Array<{ creative_info: Row }>)[0]!.creative_info };
+    };
+    const video = { ad_format: 'SINGLE_VIDEO', video_info: { video_id: 'video1' }, image_info: [{ web_uri: 'cover1' }] }, carousel = { ad_format: 'CAROUSEL_ADS', image_info: [{ web_uri: 'a' }], music_info: { music_id: 'song' } };
+    expect(await change({ ...video, ...settings }, { video_id: 'video2' })).toEqual({ labelled: true, sent: { ...identity, ad_format: 'SINGLE_VIDEO', video_info: { video_id: 'video2' }, image_info: [{ web_uri: 'cover2' }], aigc_disclosure_type: 'SELF_DISCLOSURE', thumbnail_mode: 'AUTOMATIC' } });
+    expect(await change({ ...carousel, material_name: 'Summer', aigc_disclosure_type: 'NOT_DECLARED' }, { image_ids: ['b', 'c'] })).toEqual({ labelled: false, sent: { ...identity, ad_format: 'CAROUSEL_ADS', image_info: [{ web_uri: 'b' }, { web_uri: 'c' }], music_info: { music_id: 'song' }, material_name: 'Summer' } });
   });
   it('searches carousel music by keyword', async () => {
     const f = fixture({ 'file/music/get': { musics: [{ music_id: 'song' }] } }), tool = f.tools.find(tool => tool.name === 'tiktok_music')!;

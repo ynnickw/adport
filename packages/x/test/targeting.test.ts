@@ -104,6 +104,15 @@ describe('X atomic JSON targeting batches', () => {
   it('configures an engagement pair atomically and validates its campaign source', async () => {
     const { provider, calls } = fixture(), operation = op('x_update_targeting', { line_item_id: L, add: [{ targeting_type: 'ENGAGEMENT_TYPE', targeting_value: 'ENGAGEMENT' }, { targeting_type: 'CAMPAIGN_ENGAGEMENT', targeting_value: C }] }, 'update'); await provider.applyWrite(operation, guard); expect(writes(calls)).toHaveLength(1); expect(JSON.parse(String(writes(calls)[0]!.init.body))).toHaveLength(2);
     const foreign = fixture(call => call.url.pathname.endsWith('/campaigns/source2') ? { data: { id: 'other', name: 'Foreign source', currency: 'EUR', funding_instrument_id: 'f1', entity_status: 'PAUSED', deleted: false, budget_optimization: 'LINE_ITEM', daily_budget_amount_local_micro: 10_000_000, total_budget_amount_local_micro: null } } : undefined); await expect(foreign.provider.previewWrite(op('x_update_targeting', { line_item_id: L, add: [{ targeting_type: 'ENGAGEMENT_TYPE', targeting_value: 'ENGAGEMENT' }, { targeting_type: 'CAMPAIGN_ENGAGEMENT', targeting_value: 'source2' }] }, 'update'), guard)).rejects.toThrow('ID mismatch'); expect(writes(foreign.calls)).toEqual([]);
+    const gone = fixture(call => call.url.pathname.endsWith('/campaigns/source2') ? { data: { id: 'source2', name: 'Deleted source', currency: 'EUR', funding_instrument_id: 'f1', entity_status: 'PAUSED', deleted: true, budget_optimization: 'LINE_ITEM', daily_budget_amount_local_micro: 10_000_000, total_budget_amount_local_micro: null } } : undefined);
+    await expect(gone.provider.previewWrite(op('x_update_targeting', { line_item_id: L, add: [{ targeting_type: 'ENGAGEMENT_TYPE', targeting_value: 'ENGAGEMENT' }, { targeting_type: 'CAMPAIGN_ENGAGEMENT', targeting_value: 'source2' }] }, 'update'), guard)).rejects.toThrow('is deleted');
+  });
+  it('reads a deleted criterion as the list shows it, but does not remove it again', async () => {
+    // X answers 404 for a deleted row unless the request has with_deleted.
+    const { provider, calls } = fixture(call => call.url.pathname.endsWith('/targeting_criteria/geo1') && call.url.searchParams.get('with_deleted') !== 'true' ? new Response(null, { status: 404 }) : undefined, [{ ...location, deleted: true }]);
+    expect(await provider.targeting.owned(A, 'geo1')).toMatchObject({ id: 'geo1', deleted: true });
+    await expect(provider.previewWrite(op('x_remove_targeting_criterion', { targeting_criterion_id: 'geo1' }, 'remove'), guard)).rejects.toThrow('deleted criteria cannot be changed');
+    expect(writes(calls)).toEqual([]);
   });
   it('loads shared source availability once per batch plan and rechecks it freshly on apply', async () => {
     let ready = true;

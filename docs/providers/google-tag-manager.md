@@ -121,6 +121,10 @@ Disconnecting deletes the access stored by Adport. To revoke it at Google, use y
 - **Configuration fields** use the names of the Google Tag Manager API v2, in camelCase.
 - **Long lists** return `nextPageToken`. Pass it as `page_token` to get the next page.
 
+### Limits
+
+Google allows 25 requests in 100 seconds and 10,000 requests per day for each Google Cloud project. Adport says so when the quota is used up. A request without an answer ends after 30 seconds. If that was a change, check the workspace before you try again. See Google's [limits and quotas](https://developers.google.com/tag-platform/tag-manager/api/v2/limits-quotas).
+
 See the [package reference](../../packages/gtm/README.md). To set up Tag Manager for your own hosted installation, see [platform sign-in](cloud-onboarding.md#google-tag-manager).
 
 <!-- /accordion -->

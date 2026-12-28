@@ -187,10 +187,16 @@ describe('minimal guarded operation review', () => {
     send(ui, preview('empty', { changes: [], budgetDeltas: [] })); expect(visible(ui.app.innerHTML)).not.toContain('data-approve');
   });
   it('keeps an uncertain outcome locked across duplicate results and unlocks a new preview', async () => {
-    const ui = widget(); send(ui, preview('timeout')); ui.approvals[0]!.click(); ui.elapse(30000); await settle();
+    const ui = widget(); send(ui, preview('timeout')); ui.approvals[0]!.click(); ui.elapse(300_000); await settle();
     expect(visible(ui.app.innerHTML)).toContain('Unconfirmed'); expect(ui.app.innerHTML).toContain('may have succeeded');
     send(ui, preview('timeout')); expect(visible(ui.app.innerHTML)).not.toContain('data-approve');
     send(ui, preview('fresh')); expect(visible(ui.app.innerHTML)).toContain('Hold to apply');
+  });
+  it('waits for a change that the platform answers after more than 30 seconds', async () => {
+    const ui = widget(); send(ui, preview()); ui.approvals[0]!.click(); ui.elapse(35_000); await settle();
+    expect(ui.app.innerHTML).toContain('Applying…');
+    ui.message({ jsonrpc: '2.0', id: calls(ui)[0]!.id, result: { structuredContent: { status: 'applied', applied: true } } }); await settle();
+    expect(visible(ui.app.innerHTML)).toContain('Change applied'); expect(calls(ui)).toHaveLength(1);
   });
   it('shows explicit partial outcomes without another approval or a blanket success claim', () => {
     const ui = widget(); send(ui, { ...preview(), status: 'partially_applied', applied: false, result: { succeeded: ['a'], failed: ['b'] } });
@@ -263,6 +269,24 @@ describe('minimal guarded operation review', () => {
       it.each([['Adport does not know the result', 'used'], ['the approval was not used', 'open']])('stays unconfirmed when %s', async (_name, state) => {
         const ui = connect(); send(ui, preview()); await fail(ui); await answer(ui, state);
         expect(visible(ui.app.innerHTML)).toContain('Unconfirmed'); expect(visible(ui.app.innerHTML)).toContain('may have succeeded');
+      });
+      it.each([
+        ['applied', {}, 'Adport recorded this change as applied.', 'recorded'],
+        ['used', { outcome: 'REFUSED' }, 'The platform refused this change. Nothing was changed.', 'not_applied'],
+      ])('corrects the card and tells the assistant once a running change ends as %s %j', async (state, details, text, status) => {
+        const ui = connect(); send(ui, preview()); await fail(ui); await answer(ui, 'used');
+        const facts = () => (ui.sent.filter((value: any) => value.method === 'ui/update-model-context') as any[]).map(value => value.params.structuredContent.adport_operation.status);
+        expect(visible(ui.app.innerHTML)).toContain('Unconfirmed'); expect(facts()).toEqual(['unconfirmed']);
+        ui.elapse(3000); await settle(); await answer(ui, state, details);
+        expect(visible(ui.app.innerHTML)).toContain(text); expect(visible(ui.app.innerHTML)).not.toContain('Unconfirmed');
+        expect(facts()).toEqual(['unconfirmed', status]); expect(calls(ui)).toHaveLength(1);
+        const asked = reads(ui).length; ui.elapse(60_000); await settle(); expect(reads(ui)).toHaveLength(asked);
+      });
+      it('stops asking once the change can no longer be running', async () => {
+        const ui = connect(); send(ui, preview()); await fail(ui); await answer(ui, 'used');
+        ui.elapse(300_000); await settle(); await answer(ui, 'used');
+        const asked = reads(ui).length; ui.elapse(60_000); await settle(); expect(reads(ui)).toHaveLength(asked);
+        expect(visible(ui.app.innerHTML)).toContain('Unconfirmed');
       });
       it('stays unconfirmed when the host cannot read either', async () => {
         const ui = connect(); send(ui, preview()); await fail(ui);

@@ -12,6 +12,7 @@ export {
   type MetaCredentials,
 } from './client.js';
 export { MetaAdsProvider, CENTS_TO_MICROS } from './provider.js';
+export { OFFSET_ONE_CURRENCIES } from './plan.js';
 export { metaTools } from './tools.js';
 
 /** Credential store record first, then META_ACCESS_TOKEN env fallback. */

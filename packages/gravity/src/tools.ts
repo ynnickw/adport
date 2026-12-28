@@ -74,7 +74,7 @@ export function gravityTools(provider: GravityProvider): AnyToolDefinition[] {
   return [
     defineTool({ name: 'gravity_list_campaigns', namespace: 'gravity', description: 'List Gravity campaigns (ads in AI assistants) with status, delivery status, budgets in dollars and lifetime totals.',
       input: listCampaignsSchema, annotations: { readOnly: true }, handler: input => provider.listCampaigns(input.account_id, input.status) }),
-    defineTool({ name: 'gravity_ad_groups', namespace: 'gravity', description: 'List Gravity ad groups (generative or manual) with up to 100 ads each, optionally for one campaign.',
+    defineTool({ name: 'gravity_ad_groups', namespace: 'gravity', description: 'List Gravity ad groups (generative or manual) with up to 100 ads each, optionally for one campaign. Without campaign_id, truncated tells whether the list is cut.',
       input: listAdGroupsSchema, annotations: { readOnly: true }, handler: input => provider.listAdGroups(input.account_id, input.campaign_id, input.include_archived) }),
     defineTool({ name: 'gravity_ads', namespace: 'gravity', description: 'List ads in one Gravity ad group with creative, status and the available count.',
       input: z.object({ account_id: gravityId, ad_group_id: gravityId }).strict(), annotations: { readOnly: true },

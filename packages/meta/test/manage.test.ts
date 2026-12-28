@@ -9,7 +9,7 @@ import { metaTools } from '../src/tools.js';
 
 const account = '1234', guard = { forcePausedCreation: true };
 type Item = Record<string, unknown> & { id: string; name: string; status: string };
-type Meta = { items: Map<string, Item>; calls: Array<{ method: string; path: string; body: Record<string, string> }>; fail: (path: string, body: Record<string, string>) => string | undefined; suffix: string };
+type Meta = { items: Map<string, Item>; calls: Array<{ method: string; path: string; query: Record<string, string>; body: Record<string, string> }>; fail: (path: string, body: Record<string, string>) => string | Response | undefined; suffix: string };
 
 /**
  * A small ad account that behaves as Meta documents its /copies edges, checked 2026-12-23 against the campaign, ad set
@@ -31,8 +31,9 @@ function setup(change: (items: Record<string, Item>) => void = () => {}) {
   let next = 900;
   const fetcher = async (raw: string | URL | Request, init: RequestInit = {}) => {
     const url = new URL(String(raw)), where = url.pathname.replace('/v26.0/', ''), body = Object.fromEntries(new URLSearchParams(String(init.body ?? ''))), [first, edge] = where.split('/') as [string, string?];
-    meta.calls.push({ method: init.method!, path: where, body });
+    meta.calls.push({ method: init.method!, path: where, query: Object.fromEntries(url.searchParams), body });
     const refused = init.method === 'GET' ? undefined : meta.fail(where, body);
+    if (refused instanceof Response) return refused;
     if (refused) return Response.json({ error: { message: refused, code: 100 } }, { status: 400 });
     if (first === `act_${account}`) {
       if (!edge) return Response.json({ timezone_name: 'Europe/Berlin' });
@@ -73,11 +74,17 @@ describe('copying', () => {
     const { provider, writes } = setup(), preview = await provider.previewWrite(duplicate(), guard);
     expect(writes()).toEqual([]);
     expect(preview).toMatchObject({ serverValidated: false, summary: 'Copy campaign "Winter" to "Winter - Copy" (PAUSED)' });
-    expect(preview.budgetDeltas).toEqual([{ target: 'copied ad set "Women 25-45" daily budget', toMicros: 20_000_000 }, { target: 'copied ad set "Retargeting" lifetime budget', toMicros: 300_000_000 }]);
+    expect(preview.budgetDeltas).toEqual([{ target: 'copied ad set "Women 25-45" daily budget', kind: 'daily', toMicros: 20_000_000 }, { target: 'copied ad set "Retargeting" lifetime budget', kind: 'total', toMicros: 300_000_000 }]);
     expect(preview.review).toMatchObject({ title: 'Copy campaign', subject: 'Winter - Copy', fields: [
       { label: 'Copy of', after: 'Winter' }, { label: 'Daily budget of "Women 25-45"', after: 20_000_000, format: 'money' }, { label: 'Lifetime budget of "Retargeting"', after: 300_000_000 },
       { label: 'Ad sets', after: '2' }, { label: 'Ads', after: '3' }] });
     expect(preview.review!.notices[0]).toBe('The new campaign starts paused, so nothing is delivered until you turn it on. What is inside keeps its on or off setting.');
+  });
+
+  it.each([['COST_CAP', 'cost per result', 'Cost per result'], ['LOWEST_COST_WITH_BID_CAP', 'bid', 'Bid']])('shows the amount of an ad set with %s', async (bid_strategy, target, label) => {
+    const { provider } = setup(items => Object.assign(items.s1!, { bid_strategy, bid_amount: 450 })), preview = await provider.previewWrite(duplicate(), guard);
+    expect(preview.budgetDeltas[1]).toEqual({ target: `copied ad set "Women 25-45" ${target}`, kind: 'bid', toMicros: 4_500_000 });
+    expect(preview.review!.fields).toContainEqual({ label: `${label} of "Women 25-45"`, after: 4_500_000, format: 'money' });
   });
 
   it('copies a campaign level by level into a paused campaign after one approval', async () => {
@@ -116,11 +123,19 @@ describe('copying', () => {
       { type: 'ad_set', source_id: '201', name: 'Retargeting', message: expect.stringContaining('Payer is missing') }, { type: 'ad', source_id: '302', message: 'Its ad set was not copied.' }] });
   });
 
-  it('stops after three failures in a row', async () => {
-    const { provider, meta, writes } = setup(items => { for (let i = 0; i < 20; i++) items[`x${i}`] = { ...items.a1!, id: String(400 + i), name: `Ad ${i}` }; });
-    meta.fail = where => where === `act_${account}/ads` ? 'Rate limit' : undefined;
+  it('says that a copy may exist when Meta gives no clear answer', async () => {
+    const { provider, meta } = setup(); meta.fail = (where, body) => where === `act_${account}/ads` && body.name === 'Image' ? Response.json({ error: { message: 'An unknown error occurred', code: 1 } }, { status: 500 }) : undefined;
     const result = await provider.applyWrite(duplicate(), guard);
-    expect(writes().filter(call => call.path === `act_${account}/ads`).length).toBeLessThanOrEqual(5);
+    expect(result.warnings).toEqual(['Not copied: 1 of 3 ads. The reasons are in the result. Meta may have copied 1 of them anyway. Check Ads Manager first. Copy them into the new campaign one by one, or delete it and start again.']);
+    expect(result.details).toMatchObject({ failed: [{ type: 'ad', source_id: '301', message: expect.stringMatching(/Meta may have created this ad\. Look for it in Ads Manager before trying again\.$/) }] });
+  });
+
+  it.each([['stops after three failures in a row', 'User request limit reached', 5], ['copies the ads after three refused ones', 'The ad was disapproved', 23]])('%s', async (_what, reason, tries) => {
+    const { provider, meta, writes } = setup(items => { for (let i = 0; i < 20; i++) items[`x${i}`] = { ...items.a1!, id: String(400 + i), name: `Ad ${i}` }; });
+    meta.fail = where => where === `act_${account}/ads` ? reason : undefined;
+    const result = await provider.applyWrite(duplicate(), guard);
+    expect(writes().filter(call => call.path === `act_${account}/ads`).length).toBeLessThanOrEqual(tries);
+    expect((result.details as { failed: Array<{ message: string }> }).failed.some(item => item.message.startsWith('Skipped'))).toBe(tries === 5);
     expect(result.warnings![0]).toContain('23 of 23 ads');
   });
 
@@ -148,6 +163,29 @@ describe('copying', () => {
     const open = setup();
     await open.provider.applyWrite(operation('meta_duplicate_ad_set', { ad_set_id: '200', include: 'ad_set', end_time: null }), guard);
     expect(open.writes()[0]!.body).toMatchObject({ campaign_id: '100', end_time: '0', status_option: 'PAUSED' });
+  });
+
+  it.each<[string, (items: Meta['items']) => void]>([
+    ['another bid strategy', items => { items.get('100')!.bid_strategy = 'COST_CAP'; }],
+    ['turning an ad set on', items => { items.get('201')!.status = 'ACTIVE'; }],
+    ['renaming an ad', items => { items.get('300')!.name = 'Video 2'; }],
+    ['another audience', items => { items.get('200')!.targeting = { geo_locations: { countries: ['US'] } }; }],
+    ['another creative', items => { items.get('300')!.creative = { id: '799' }; }],
+    ['another pixel', items => { items.get('300')!.tracking_specs = [{ fb_pixel: ['56'] }]; }],
+    ['adding an ad', items => { items.set('303', { ...items.get('300')!, id: '303' }); }],
+  ])('needs a new approval after %s in the original', async (_name, edit) => {
+    const { provider, meta, writes } = setup(), engine = new PolicyEngine(DEFAULT_POLICY), { pendingOperationId } = await engine.validate(provider, duplicate());
+    edit(meta.items);
+    await expect(engine.apply(provider, duplicate(), pendingOperationId)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });
+    expect(writes()).toEqual([]);
+    expect(meta.calls.find(call => call.path.endsWith('/adsets'))!.query.fields).toContain('targeting');
+    expect(meta.calls.find(call => call.path === '100')!.query.fields).toContain('bid_strategy');
+  });
+
+  it('keeps an approved copy valid when only the delivery or the tracking of Meta changes', async () => {
+    const { provider, meta } = setup(), engine = new PolicyEngine(DEFAULT_POLICY), { pendingOperationId } = await engine.validate(provider, duplicate());
+    Object.assign(meta.items.get('300')!, { effective_status: 'WITH_ISSUES', tracking_specs: [{ 'action.type': ['post_engagement'], page: ['1'] }] });
+    await expect(engine.apply(provider, duplicate(), pendingOperationId)).resolves.toMatchObject({ result: { applied: true } });
   });
 
   it('limits what one approval can copy', async () => {
@@ -219,7 +257,7 @@ describe('renaming and rescheduling', () => {
   it('renames an ad set without touching its dates', async () => {
     const { provider, writes } = setup();
     await provider.applyWrite(operation('meta_update_ad_set', { ad_set_id: '201', name: 'Visitors' }), guard);
-    expect(writes()).toEqual([{ method: 'POST', path: '201', body: { name: 'Visitors' } }]);
+    expect(writes()).toEqual([{ method: 'POST', path: '201', query: {}, body: { name: 'Visitors' } }]);
   });
 
   it('changes the end of an ad set and shows both times in the zone of the account', async () => {
@@ -263,6 +301,18 @@ describe('deleting', () => {
     await expect(provider.previewWrite(op, guard)).rejects.toThrow('already deleted');
   });
 
+  it.each<[string, (meta: Meta) => void]>([
+    ['an ad was added', ({ items }) => { items.set('303', { ...items.get('300')!, id: '303' }); }],
+    ['an ad set was replaced', ({ items }) => { items.set('202', { ...items.get('201')!, id: '202' }); items.get('201')!.status = 'DELETED'; }],
+    ['the campaign was turned on', ({ items }) => { Object.assign(items.get('100')!, { status: 'ACTIVE', effective_status: 'ACTIVE' }); }],
+  ])('needs a new approval when %s after the preview', async (_name, edit) => {
+    const { provider, meta, writes } = setup(items => { Object.assign(items.c1!, { status: 'PAUSED', effective_status: 'PAUSED' }); }), engine = new PolicyEngine(DEFAULT_POLICY), op = operation('meta_delete_campaign', { campaign_id: '100' });
+    const { pendingOperationId } = await engine.validate(provider, op);
+    edit(meta);
+    await expect(engine.apply(provider, op, pendingOperationId)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });
+    expect(writes()).toEqual([]);
+  });
+
   it('keeps a campaign deletion successful when an ad set stays behind', async () => {
     const { provider, meta } = setup(); meta.fail = where => where === '201' ? 'Temporary error' : undefined;
     const result = await provider.applyWrite(operation('meta_delete_campaign', { campaign_id: '100' }), guard);
@@ -276,9 +326,9 @@ describe('deleting', () => {
   });
 });
 
-it.each(['meta_duplicate_campaign', 'meta_duplicate_ad_set', 'meta_duplicate_ad', 'meta_delete_campaign', 'meta_delete_ad_set', 'meta_delete_ad', 'meta_update_campaign', 'meta_update_ad_set', 'meta_set_ad_set_schedule'])('%s rejects objects of another account or type without a write', async tool => {
+it.each(['meta_duplicate_campaign', 'meta_duplicate_ad_set', 'meta_duplicate_ad', 'meta_delete_campaign', 'meta_delete_ad_set', 'meta_delete_ad', 'meta_update_campaign', 'meta_update_ad_set', 'meta_set_ad_set_schedule', 'meta_set_campaign_status', 'meta_set_ad_set_status'])('%s rejects objects of another account or type without a write', async tool => {
   const ids = { campaign_id: '100', ad_set_id: '200', ad_id: '300', name: 'New' };
-  const key = tool.endsWith('campaign') ? 'campaign_id' : /ad_set(?:_schedule)?$/.test(tool) ? 'ad_set_id' : 'ad_id', one = { [key]: ids[key], name: 'New' };
+  const key = /campaign(?:_status)?$/.test(tool) ? 'campaign_id' : /ad_set(?:_schedule|_status)?$/.test(tool) ? 'ad_set_id' : 'ad_id', one = { [key]: ids[key], name: 'New', status: 'PAUSED' };
   const foreign = setup(items => { for (const item of Object.values(items)) item.account_id = '9999'; });
   await expect(foreign.provider.previewWrite(operation(tool, one), guard)).rejects.toThrow('does not belong to the selected ad account');
   const wrong = setup();

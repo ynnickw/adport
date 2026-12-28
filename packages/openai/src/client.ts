@@ -1,4 +1,4 @@
-import { AdportError, errorCode, isRefusedStatus, statusCode, trackWriteRequest } from '@adport/core';
+import { AdportError, errorCode, FILE_TIMEOUT_MS, isRefusedStatus, noAnswer, statusCode, trackWriteRequest, unansweredBy } from '@adport/core';
 import { z } from 'zod';
 import { listEnvelope } from './schemas.js';
 
@@ -86,8 +86,8 @@ export class OpenAIAdsClient {
         ...(idempotencyKey ? { 'idempotency-key': idempotencyKey } : {}),
       },
       ...(body !== undefined ? { body: body instanceof FormData ? body : JSON.stringify(body) } : {}),
-      redirect: 'error', signal: AbortSignal.timeout(30_000),
-    });
+      redirect: 'error', signal: AbortSignal.timeout(body instanceof FormData ? FILE_TIMEOUT_MS : 30_000),
+    }).catch(unansweredBy('OpenAI', refuse));
     const raw: unknown = await response.json().catch(() => undefined);
     if (!response.ok) {
       const advice = response.status === 401 ? own ? ' Use an active Advertiser API key from Ads Manager settings.' : ' The conversions key no longer works. openai_create_conversions_key replaces it.'
@@ -99,6 +99,7 @@ export class OpenAIAdsClient {
       }
       throw new AdportError('PROVIDER_ERROR', `openai: HTTP ${response.status}.${advice}${message ? ` ${this.redact(message, key)}` : ''}`, { http_status: response.status });
     }
+    if (raw === undefined && !refuse) throw noAnswer('OpenAI');
     return raw;
   }
 }

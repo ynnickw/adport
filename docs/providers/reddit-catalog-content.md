@@ -30,7 +30,7 @@ Previews only show images that Reddit hosts. A missing preview does not prove th
 | `reddit_delete_catalog_products` | Deletes products. Also needs `acknowledge_permanent_deletion: true` |
 
 - **Product IDs** are your own article numbers (SKUs), not Reddit's `reddit.id`.
-- **A new product needs** a title, description, price, page address, image address and availability.
+- **A new product needs** a title, description, price, page address, image address and availability. You cannot clear these later. If Reddit has no value for one of them, send it with your change.
 - **Prices** include the currency, such as `19.99 EUR`. Adport does not convert them.
 - **Optional fields** include variants, sale prices, more images, app links and custom labels. `null` clears an optional field.
 

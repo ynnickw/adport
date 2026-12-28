@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { JSDOM } from 'jsdom';
 import { linkResolver, readTokens, render } from '../markdown.mjs';
 import { movedToGitHub, navigation } from '../navigation.mjs';
 import { styleProblems } from '../style.mjs';
@@ -33,7 +34,11 @@ test('every page has its own address, title and description', () => {
 });
 
 test('internal links and anchors reach a page', () => {
-  const ids = Object.fromEntries(Object.entries(html).map(([slug, page]) => [slug, new Set([...page.matchAll(/ id="([^"]+)"/g)].map(match => match[1]))]));
+  const ids = Object.fromEntries(Object.entries(html).map(([slug, page]) => {
+    const all = [...page.matchAll(/ id="([^"]+)"/g)].map(match => match[1]);
+    assert.deepEqual(all.filter((id, at) => all.indexOf(id) !== at), [], `${slug} uses an id twice`);
+    return [slug, new Set(all)];
+  }));
   for (const [slug, page] of Object.entries(html)) {
     for (const [, href] of page.matchAll(/<a [^>]*href="([/#][^"]*)"/g)) {
       const [target, anchor] = href.startsWith('#') ? [slug, href.slice(1)] : href.slice(1).split('#');
@@ -41,6 +46,63 @@ test('internal links and anchors reach a page', () => {
       if (anchor) assert.ok(ids[target].has(decodeURIComponent(anchor)), `${slug} links to ${href}`);
     }
   }
+});
+
+const searchIndex = readFileSync(path.join(site, 'search.json'), 'utf8');
+const script = readFileSync(path.join(site, 'docs.js'), 'utf8');
+/** Opens a built page and runs its script. */
+function open(address) {
+  const { window } = new JSDOM(html[address.split('#')[0]], { url: `https://docs.adport.dev/${address}`, runScripts: 'outside-only' });
+  window.Element.prototype.scrollIntoView = () => {};
+  window.fetch = async () => ({ ok: true, json: async () => JSON.parse(searchIndex) });
+  window.eval(script);
+  const input = window.document.querySelector('input[type="search"]');
+  return {
+    window, input,
+    links: () => [...window.document.querySelectorAll('.results a')],
+    async search(query) {
+      input.value = query;
+      input.dispatchEvent(new window.Event('input'));
+      await new Promise(resolve => setTimeout(resolve));
+      return this.links().map(link => link.pathname + link.hash);
+    },
+  };
+}
+
+test('the search index has one entry for each page and each of its sections', () => {
+  const entries = JSON.parse(searchIndex);
+  assert.equal(entries.filter(entry => !entry.heading).length, pages.length);
+  assert.equal(new Set(entries.map(entry => entry.url)).size, entries.length);
+});
+
+test('search finds titles with a hyphen or slash and opens sections inside tabs', async () => {
+  const page = open('quick-start');
+  assert.equal((await page.search('self-host'))[0], '/self-hosting');
+  assert.ok((await page.search('platform sign-in')).includes('/self-hosting/platform-setup'));
+  assert.ok((await page.search('a/b tests')).includes('/platforms/meta-ab-tests'));
+  assert.equal((await page.search('cursor'))[0], '/connect-an-assistant#cursor');
+});
+
+test('Enter opens the selected search result, and nothing after the field is cleared', async () => {
+  const page = open('quick-start');
+  const opened = [];
+  page.window.document.addEventListener('click', event => { event.preventDefault(); opened.push(event.target.closest('a').pathname); });
+  const press = key => page.input.dispatchEvent(new page.window.KeyboardEvent('keydown', { key, bubbles: true }));
+  const [first] = await page.search('meta');
+  press('Enter');
+  assert.deepEqual(opened, [first.split('#')[0]]);
+  await page.search('meta');
+  await page.search('');
+  press('Enter');
+  press('ArrowDown');
+  press('Enter');
+  assert.equal(opened.length, 1);
+});
+
+test('a link to a closed section opens it, and a damaged link does not stop the page script', () => {
+  const { window } = open('platforms/meta-ab-tests#results');
+  assert.equal(window.document.getElementById('results').closest('details').open, true);
+  assert.equal(open('quick-start#100%').window.document.querySelector('.search').hidden, false);
 });
 
 test('every page follows the writing rules', () => {

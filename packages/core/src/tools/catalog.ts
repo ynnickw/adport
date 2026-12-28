@@ -55,6 +55,8 @@ export interface ToolSelection {
    * - `full`: when non-null, restricts Full tools to core + these categories.
    */
   categories?: readonly ToolCategory[] | null;
+  /** Keeps only tools that this selection has too. */
+  within?: ToolSelection;
 }
 
 // Complete everyday flows, rather than a numerical limit on available tools.
@@ -97,11 +99,11 @@ export function classifyTool(name: string, namespace: string): ToolCatalogMetada
   const operation = name.startsWith(`${namespace}_`) ? name.slice(namespace.length + 1) : name;
   const standard = namespace === 'analytics' || namespace === 'mock' || isAnalyticsProvider(namespace) || namespace === 'gsc' || STANDARD_TOOLS.has(name) || (TOOL_PROVIDERS.includes(namespace as ToolProvider) && COMMON_OPERATIONS.test(operation));
   const category: ToolCatalogMetadata['category'] = ['analytics', 'gsc'].includes(namespace) ? 'reporting' : namespace === 'gtm' ? 'measurement' : /experiment|lift_test/.test(operation) ? 'experiments'
+    : /audience|targeting|demographic|remarketing_list|lookalike|customer_list/.test(operation) ? 'audiences'
     : /conversion|pixel|insight_tag|event_source|offline_event|measurement|web_event_tag|app_event_tag|tracking_tag/.test(operation) ? 'measurement'
-    : /audience|targeting|demographic/.test(operation) ? 'audiences'
     : /report|insight|forecast|estimate|keyword_ideas|historical_metrics/.test(operation) ? 'reporting'
     : /creative|image|video|asset|media|product_page|pin|board|lead_form|lead_ad|catalog|feed/.test(operation) || namespace === 'media' ? 'creatives'
-    : /campaign|^(?:delete|remove|archive)_entity$|ad_group|ad_set|adset|keyword|budget|bidding|^ads?$|_ad$/.test(operation) ? 'campaigns'
+    : /campaign|^(?:delete|remove|archive)_entity$|ad_group|ad_set|adset|adsquad|line_item|keyword|budget|bidding|set_bid|^ads?$|_ads?$/.test(operation) ? 'campaigns'
     : ['core', 'audit', 'mock'].includes(namespace) ? 'core' : 'administration';
   return { category, exposure: standard ? 'standard' : 'specialist' };
 }
@@ -109,6 +111,7 @@ export function classifyTool(name: string, namespace: string): ToolCatalogMetada
 export function toolInSelection(tool: AnyToolDefinition, selection: ToolSelection, includeRawTools = false): boolean {
   const catalog = tool.catalog ?? classifyTool(tool.name, tool.namespace);
   if (catalog.exposure === 'raw' && !includeRawTools) return false;
+  if (selection.within && !toolInSelection(tool, selection.within, includeRawTools)) return false;
   if (tool.sourceProviders && selection.providers !== null && !selection.providers.some(id => tool.sourceProviders!.includes(id))) return false;
   if (TOOL_PROVIDERS.includes(tool.namespace as ToolProvider) && selection.providers !== null
     && !selection.providers.includes(tool.namespace as ToolProvider)) return false;

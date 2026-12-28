@@ -66,7 +66,10 @@ export class GoogleAudiences {
       const result = await this.uploaded(account, input.upload_receipt), [current] = await this.search(account, [`user_list.id = ${result.audience_id}`], 1);
       return { audiences: current ? [current] : [], truncated: false, upload: result };
     }
-    if (input.audience_id) return { audiences: [{ ...await this.read(account, input.audience_id), used_in: (await this.uses(account, input.audience_id)).slice(0, MAX_USES) }], truncated: false };
+    if (input.audience_id) {
+      const audience = await this.read(account, input.audience_id), uses = await this.uses(account, input.audience_id);
+      return { audiences: [{ ...audience, used_in: uses.slice(0, MAX_USES) }], truncated: uses.length > MAX_USES };
+    }
     const found = await this.search(account, [
       ...(input.customer_lists_only ? ["user_list.type = 'CRM_BASED'"] : []), ...(input.search ? [`user_list.name LIKE ${quoted(`%${likeText(input.search)}%`)}`] : []), ...(input.cursor ? [`user_list.id < ${input.cursor}`] : []),
     ], input.limit + 1), more = found.length > input.limit, audiences = found.slice(0, input.limit);

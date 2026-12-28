@@ -182,4 +182,8 @@ describe('native X publication and promotion contracts', () => {
     } });
     const current = await f.provider.posts.getPromotion(A, 'pt1');await expect(f.provider.applyWrite(op('x_delete_promoted_post', { promoted_tweet_id: 'pt1', expected_context_hash: current.context_hash }), guard)).rejects.toMatchObject({ details: { resource_ids: mode === 'wrong-id' ? ['pt1', 'wrong'] : ['pt1'] } });expect(writes(f)).toHaveLength(1);
   });
+  it('passes on a clear refusal by X without calling the change unconfirmed', async () => {
+    const f = fixture({ promotions: [promo], handler: call => call.init.method === 'DELETE' ? Response.json({ errors: [{ code: 'INVALID_PARAMETER' }] }, { status: 400 }) : undefined }), { context_hash } = await f.provider.posts.getPromotion(A, 'pt1');
+    await expect(f.provider.applyWrite(op('x_delete_promoted_post', { promoted_tweet_id: 'pt1', expected_context_hash: context_hash }), guard)).rejects.toThrow(/^x: HTTP 400\. [^.]+\. The write was not retried\.$/);
+  });
 });

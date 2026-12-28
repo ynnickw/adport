@@ -5,6 +5,7 @@ import type { Client } from '@modelcontextprotocol/client';
 import { CredentialStore } from '@adport/core';
 import { MetaAdsProvider, MetaGraphClient, metaTools } from '@adport/provider-meta';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearProviderEnv } from '../../core/test/fixtures/provider-env.js';
 import { assembleRuntime, createMcpServer, parseStdioCatalogOptions } from '../src/index.js';
 import { connect } from './widget-harness.js';
 /** * Full-stack E2E: credential store → assembleRuntime → MCP server → MCP client, * with fetch mocked to return doc-faithful Meta Marketing API responses * (graph.facebook.com v26.0 shapes, verified against the live reference docs). */
@@ -22,9 +23,7 @@ beforeEach(async () => {
   home = mkdtempSync(path.join(os.tmpdir(), 'adport-meta-e2e-'));
   process.env.ADPORT_HOME = home;
   delete process.env.ADPORT_DEMO;
-  for (const key of Object.keys(process.env)) {
-    if (key.startsWith('GOOGLE_ADS_') || key.startsWith('META_')) delete process.env[key];
-  }
+  clearProviderEnv();
   await new CredentialStore().set({
     provider: 'meta',
     source: 'byo',
@@ -162,7 +161,7 @@ describe('Meta E2E over MCP with doc-faithful Graph mocks', () => {
     const result = await client.callTool({ name: 'meta_insights', arguments: { account_id: '426197654150180' } });
     expect(result.isError).not.toBe(true);
     expect(result.structuredContent).toMatchObject({ rows, row_count: rows.length, _adport: { view: 'data' } });
-    expect(textOf(result as never)).toEqual({ rows, row_count: rows.length });
+    expect(textOf(result as never)).toEqual({ rows, row_count: rows.length, truncated: false });
   });
 
   it.each(['account','campaign','adset','ad'])('requests names and currency for the default %s insights projection', async level => {

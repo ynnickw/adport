@@ -19,7 +19,7 @@ export const EBAY_MARKETPLACES = {
 export type EbayMarketplace = keyof typeof EBAY_MARKETPLACES;
 export const ebayMarketplace = z.enum(Object.keys(EBAY_MARKETPLACES) as [EbayMarketplace, ...EbayMarketplace[]])
   .describe('Marketplace ID such as EBAY_US; Adport uses it as the account ID');
-export const ebayId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+const ebayId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 
 /** AdvertisingProgramEnum: General (cost per sale), Priority (cost per click), Offsite. */
 export const PROGRAMS = { PROMOTED_LISTINGS_STANDARD: 'General (cost per sale)', PROMOTED_LISTINGS_ADVANCED: 'Priority (cost per click)', OFFSITE_ADS: 'Offsite' } as const;

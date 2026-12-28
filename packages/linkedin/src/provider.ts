@@ -1,12 +1,12 @@
 import { writePlanFor } from '@adport/core';
 import { z } from 'zod';
-import { AdportError, addRatios, LocalMediaResolver, metricInputs, resolveDateRange, type Account, type AdProvider, type CopyTarget, type CustomerListTarget, type MediaResolver, type MetricName, type NormalizedQuery, type Report, type ReportRow, type StandardActions, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, addRatios, LocalMediaResolver, metricInputs, pickMetrics, reportAccounts, resolveDateRange, type Account, type AdProvider, type CopyTarget, type CustomerListTarget, type MediaResolver, type MetricName, type NormalizedQuery, type Report, type ReportRow, type StandardActions, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
 import { LinkedInAdsClient, type RestliValue } from './client.js';
 import { accountSchema, campaignSchema, createCampaignSchema, groupSchema, linkedinId, NON_DISCRIMINATION_NOTICE, NON_POLITICAL_CONSENT, reportRowSchema, setBudgetSchema, setStatusSchema, sponsoredAccountUrn } from './schemas.js';
 import { linkedinCopies } from './copies.js';
 import { LinkedInCreativeService } from './creatives.js';
 import { LinkedInMediaService, LINKEDIN_MEDIA_WRITES } from './media.js';
-import { LinkedInManagementService, validateTargeting } from './management.js';
+import { LinkedInManagementService, newDates, validateTargeting } from './management.js';
 import { LinkedInSponsoredService } from './sponsored.js';
 import { LINKEDIN_SPONSORED_WRITES } from './sponsored-tools.js';
 import { LinkedInPlanningService } from './planning.js';
@@ -110,15 +110,14 @@ export class LinkedInAdsProvider implements AdProvider {
     if (fields.size === 2) throw new AdportError('INVALID_INPUT', 'linkedin: at least one supported metric is required');
     const pivot = { account: 'ACCOUNT', campaign: 'CAMPAIGN', ad: 'CREATIVE' }[query.level];
     const urnType = { account: 'sponsoredAccount', campaign: 'sponsoredCampaign', ad: 'sponsoredCreative' }[query.level];
-    const rows: ReportRow[] = []; let capped = false;
-    for (const id of [...new Set(query.accountIds ?? (await this.listAccounts()).map(a => a.id))]) {
+    return reportAccounts(query.accountIds ?? (await this.listAccounts()).map(a => a.id), limit, async (id, room) => {
+      const rows: ReportRow[] = [];
       const accountId = linkedinId.parse(id), account = await this.getAccount(accountId);
       const campaigns = query.level === 'campaign' ? new Map((await this.listCampaigns(accountId)).map(c => [String(c.id), c])) : undefined;
       const data = await this.client.get('adAnalytics', z.object({ elements: z.array(reportRowSchema), paging: z.object({ links: z.array(z.object({ rel: z.string() })).optional() }).optional() }), {
         q: 'analytics', pivot, timeGranularity: 'ALL', dateRange, accounts: [sponsoredAccountUrn(accountId)], fields: [...fields].join(','),
       });
       if (data.paging?.links?.some(link => link.rel === 'next')) throw new AdportError('PROVIDER_ERROR', 'linkedin: unexpected analytics pagination; refusing incomplete data');
-      capped ||= data.elements.length >= 15_000;
       const seen = new Set<string>();
       for (const row of data.elements) {
         const urn = row.pivotValues[0]!, match = urn.match(new RegExp(`^urn:li:${urnType}:([1-9]\\d*)$`));
@@ -133,10 +132,10 @@ export class LinkedInAdsProvider implements AdProvider {
         }
         const campaign = campaigns?.get(entityId);
         rows.push({ provider: this.id, accountId, entity: { level: query.level, id: entityId, name: query.level === 'account' ? account.name : campaign?.name ?? entityId, ...(query.level === 'account' ? { status: account.status } : campaign ? { status: campaign.status } : {}) }, metrics: normalize(row, query.metrics) });
-        if (rows.length > limit) return { rows: rows.slice(0, limit), truncated: true };
+        if (rows.length > room) break;
       }
-    }
-    return { rows, ...(capped ? { truncated: true } : {}) };
+      return { rows, truncated: data.elements.length >= 15_000 };
+    });
   }
   async previewWrite(op: WriteOperation, guard: WriteGuard): Promise<WritePreview> {
     const { execute: _execute, targeting, audiences, ...plan } = await writePlanFor(guard, () => this.plan(op, guard)), preview = { ...plan, serverValidated: false };
@@ -180,7 +179,7 @@ export class LinkedInAdsProvider implements AdProvider {
         ...(input.start_time ? { runSchedule: { start: input.start_time, ...(input.end_time ? { end: input.end_time } : {}) } } : {}),
       };
       return {
-        summary: `Create LinkedIn campaign "${input.name}"`, changes: [NON_DISCRIMINATION_NOTICE, `Advertiser confirmation: ${NON_POLITICAL_CONSENT}`, `+ ${JSON.stringify(body)}`],
+        summary: `Create LinkedIn campaign "${input.name}"`, changes: [NON_DISCRIMINATION_NOTICE, `Advertiser confirmation: ${NON_POLITICAL_CONSENT}`, ...newDates('campaign', body.runSchedule), `+ ${JSON.stringify(body)}`],
         coercions: draft ? ['The campaign is created as a draft, because this ad account is still a draft in LinkedIn.'] : input.status !== status ? ['status coerced to PAUSED by policy (paused_creation)'] : [],
         budgetDeltas: [ ...(input.daily_budget_micros ? [{ target: 'new campaign daily budget', toMicros: input.daily_budget_micros }] : []), ...(input.total_budget_micros ? [{ target: 'new campaign total budget', toMicros: input.total_budget_micros }] : []) ],
         ...(audiences.notes.length ? { notes: audiences.notes } : {}), targeting: { after: input.targeting_criteria }, audiences: audiences.names,
@@ -217,6 +216,5 @@ function normalize(row: z.infer<typeof reportRowSchema>, requested: MetricName[]
     if (!Number.isFinite(number) || number < 0) throw new AdportError('PROVIDER_ERROR', `linkedin: invalid ${field} metric`);
     mapped[metric as MetricName] = number;
   }
-  addRatios(mapped, 0);
-  return Object.fromEntries(requested.filter(metric => mapped[metric] !== undefined).map(metric => [metric, mapped[metric]]));
+  return pickMetrics(addRatios(mapped), requested);
 }

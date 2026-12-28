@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, type WriteOperation } from '@adport/core';
+import { z } from 'zod';
 import { LinkedInAdsClient } from '../src/client.js';
 import { LinkedInAdsProvider } from '../src/provider.js';
 import { linkedinTools } from '../src/tools.js';
@@ -128,7 +129,7 @@ describe('LinkedIn targeting, metadata and monetary updates', () => {
   });
   it('uses current exact unitCost micros and native decimal strings without changing strategy', async () => {
     const { provider, calls } = fixture(), operation = op('linkedin_set_bid', { campaign_id: C, bid_micros: 1_100_001 });
-    expect((await provider.previewWrite(operation, guard)).budgetDeltas).toEqual([{ target: `adCampaigns/${C} unitCost`, fromMicros: 1_000_001, toMicros: 1_100_001 }]); expect(writes(calls)).toEqual([]); await provider.applyWrite(operation, guard); expect(body(writes(calls)[0]!)).toEqual({ patch: { $set: { unitCost: { amount: '1.100001', currencyCode: 'EUR' } } } });
+    expect((await provider.previewWrite(operation, guard)).budgetDeltas).toEqual([{ target: `adCampaigns/${C} unitCost`, kind: 'bid', fromMicros: 1_000_001, toMicros: 1_100_001 }]); expect(writes(calls)).toEqual([]); await provider.applyWrite(operation, guard); expect(body(writes(calls)[0]!)).toEqual({ patch: { $set: { unitCost: { amount: '1.100001', currencyCode: 'EUR' } } } });
   });
   it('accepts semantically identical decimal readback and rejects a foreign current currency', async () => {
     let applied = false;
@@ -153,12 +154,21 @@ describe('LinkedIn campaign-group lifecycle', () => {
   const create = { name: 'QA group', start_time: group.runSchedule.start, end_time: group.runSchedule.end, total_budget_micros: 20_000_001, status: 'ACTIVE' };
   it('coerces requested ACTIVE creation to native non-serving DRAFT and verifies its readback', async () => {
     const { provider, calls } = fixture(), operation = op('linkedin_create_campaign_group', create, 'create'), preview = await provider.previewWrite(operation, guard);
+    expect(preview.changes).toEqual(expect.arrayContaining(['~ new campaign group start_time not set → 2027-01-15T08:00:00.000Z', '~ new campaign group end_time no end date → 2027-01-16T08:00:00.000Z']));
     expect(preview.coercions[0]).toContain('non-serving DRAFT'); expect(preview.budgetDeltas[0]?.toMicros).toBe(20_000_001); expect(writes(calls)).toEqual([]); await provider.applyWrite(operation, guard);
     expect(body(writes(calls)[0]!)).toEqual({ account: AU, name: 'QA group', runSchedule: group.runSchedule, status: 'DRAFT', totalBudget: { amount: '20.000001', currencyCode: 'EUR' } });
   });
   it('requires advertiser confirmation for ACTIVE creation when policy permits it and for activation', async () => {
     const { provider, calls } = fixture(); await expect(provider.previewWrite(op('linkedin_create_campaign_group', create, 'create'), { forcePausedCreation: false })).rejects.toThrow('explicit advertiser'); await expect(provider.previewWrite(op('linkedin_set_campaign_group_status', { campaign_group_id: G, status: 'ACTIVE' }), guard)).rejects.toThrow('explicit advertiser'); expect(writes(calls)).toEqual([]);
     await provider.applyWrite(op('linkedin_set_campaign_group_status', { campaign_group_id: G, status: 'PAUSED' }), guard); expect(body(writes(calls)[0]!)).toEqual({ patch: { $set: { status: 'PAUSED' } } });
+  });
+  it.each([
+    ['linkedin_create_campaign_group', { ...create, end_time: undefined, total_budget_micros: undefined, start_time: 1_893_456_000 }, 'create'],
+    ['linkedin_update_campaign_group', { campaign_group_id: G, start_time: 1_893_456_000 }, 'update'], ['linkedin_update_campaign', { campaign_id: C, start_time: 1_893_456_000 }, 'update'],
+  ] as const)('refuses a start in seconds and names the unit: %s', async (tool, payload, kind) => {
+    const { provider, calls } = fixture(); await expect(provider.previewWrite(op(tool, payload, kind), guard)).rejects.toThrow('Unix milliseconds'); expect(writes(calls)).toEqual([]);
+    const input = z.toJSONSchema(linkedinTools(provider).find(item => item.name === tool)!.input, { io: 'input' });
+    expect(input.properties).toMatchObject({ start_time: { description: 'Unix milliseconds' }, end_time: { description: 'Unix milliseconds' } });
   });
   it('bounds UTF-8 names and requires an end for group lifetime caps', async () => {
     const { provider, calls } = fixture(); await expect(provider.previewWrite(op('linkedin_create_campaign_group', { ...create, name: '界'.repeat(67) }, 'create'), guard)).rejects.toThrow('200 UTF-8 bytes'); await expect(provider.previewWrite(op('linkedin_create_campaign_group', { ...create, end_time: undefined }, 'create'), guard)).rejects.toThrow('requires end_time'); expect(writes(calls)).toEqual([]);
@@ -181,6 +191,27 @@ describe('LinkedIn campaign-group lifecycle', () => {
   it('requires child-first cleanup for groups and campaigns', async () => {
     const groupWithChild = fixture(call => call.url.pathname.endsWith('/adCampaigns') ? { elements: [campaign] } : undefined); await expect(groupWithChild.provider.previewWrite(op('linkedin_delete_campaign_group', { campaign_group_id: G }, 'remove'), guard)).rejects.toThrow('contained campaigns'); expect(writes(groupWithChild.calls)).toEqual([]);
     const campaignWithAd = fixture(call => call.url.pathname.endsWith('/creatives') ? { elements: [{ id: 'urn:li:sponsoredCreative:123', account: AU, campaign: `urn:li:sponsoredCampaign:${C}`, intendedStatus: 'PAUSED' }] } : undefined); await expect(campaignWithAd.provider.previewWrite(op('linkedin_delete_campaign', { campaign_id: C }, 'remove'), guard)).rejects.toThrow('contained creatives'); expect(writes(campaignWithAd.calls)).toEqual([]);
+  });
+  describe.each([
+    ['linkedin_delete_campaign_group', { campaign_group_id: G }, '/adCampaigns', (status: string, index: number): object => ({ ...campaign, id: 900 + index, status }), 'campaigns in this group'],
+    ['linkedin_delete_campaign', { campaign_id: C }, '/creatives', (status: string, index: number): object => ({ id: `urn:li:sponsoredCreative:${900 + index}`, account: AU, campaign: `urn:li:sponsoredCampaign:${C}`, intendedStatus: status }), 'ads in this campaign'],
+  ] as const)('%s with children that cannot be edited any more', (tool, payload, path, child, contained) => {
+    // Like LinkedIn, the creative finder returns only the requested statuses.
+    const holding = (...statuses: string[]) => fixture(call => call.init.method === 'GET' && call.url.pathname.endsWith(path)
+      ? { elements: statuses.filter(status => path === '/adCampaigns' || decodeURIComponent(call.url.search).includes(status)).map(child) } : undefined);
+    it('ignores canceled ones', async () => {
+      const { provider, calls } = holding('CANCELED');
+      expect((await provider.applyWrite(op(tool, payload, 'remove'), guard)).details).toEqual({ deletion: 'PENDING_DELETION' });
+      expect(writes(calls).map(call => body(call))).toEqual([{ patch: { $set: { status: 'PENDING_DELETION' } } }]);
+    });
+    it('says that LinkedIn is still deleting them', async () => {
+      const { provider, calls } = holding('CANCELED', 'PENDING_DELETION');
+      await expect(provider.previewWrite(op(tool, payload, 'remove'), guard)).rejects.toThrow(`still deleting the ${contained}`); expect(writes(calls)).toEqual([]);
+    });
+    it('asks to remove the others first', async () => {
+      const { provider, calls } = holding('PENDING_DELETION', 'ARCHIVED');
+      await expect(provider.previewWrite(op(tool, payload, 'remove'), guard)).rejects.toThrow('remove contained'); expect(writes(calls)).toEqual([]);
+    });
   });
   it('retains the resource ID when native readback changes delivery unexpectedly', async () => {
     const { provider } = fixture(call => call.url.pathname.endsWith(`/adCampaignGroups/${G}`) && call.init.method === 'GET' ? { ...group, status: 'ACTIVE' } : undefined); await expect(provider.applyWrite(op('linkedin_update_campaign_group', { campaign_group_id: G, name: 'Edited' }), guard)).rejects.toMatchObject({ details: { resource_ids: [G] } });
@@ -212,8 +243,51 @@ describe('LinkedIn names', () => {
     expect(calls.filter(call => call.url.searchParams.get('q') === 'urns')).toHaveLength(1);
     expect(writes(calls)).toEqual([]);
   });
-  it('still previews targeting when LinkedIn returns no names', async () => {
-    const { provider } = fixture(call => call.url.searchParams.get('q') === 'urns' ? Response.json({ message: 'denied' }, { status: 403 }) : undefined);
+  it('takes ranges, names them in the preview and keeps values it does not know', async () => {
+    const facet = (name: string, ...values: string[]) => ({ or: { [`urn:li:adTargetingFacet:${name}`]: values } }), place = facet('locations', 'urn:li:geo:101282230'), exclude = facet('newFacet', 'urn:li:newKind:a/b,c');
+    const and = [place, facet('ageRanges', 'urn:li:ageRange:(18,24)', 'urn:li:ageRange:(55, 2147483647)'), facet('growthRate', 'urn:li:growthRate:(-2147483647,0)', 'urn:li:growthRate:(3,10)'), facet('staffCountRanges', 'urn:li:staffCountRange:(11,50)')];
+    let current: Record<string, unknown> = { ...campaign, targetingCriteria: { include: { and: [place, facet('ageRanges', 'urn:li:ageRange:(25,34)')] }, exclude } };
+    const { provider, calls } = fixture(call => {
+      if (call.url.searchParams.get('q') === 'urns') return { elements: [] };
+      if (!call.url.pathname.endsWith(`/adCampaigns/${C}`)) return undefined;
+      if (call.init.method === 'GET') return current;
+      current = { ...current, ...body(call).patch.$set }; return new Response(null, { status: 204 });
+    });
+    const change = op('linkedin_update_targeting', { campaign_id: C, targeting_criteria: { include: { and } } });
+    expect((await provider.previewWrite(change, guard)).review?.fields).toEqual([
+      { label: 'Ages', before: ['25–34'], after: ['18–24', '55+'] }, { label: 'Company growth rate (%)', before: 'None', after: ['3–10', 'Up to 0'] }, { label: 'Company sizes', before: 'None', after: ['11–50'] },
+    ]);
+    expect(await provider.applyWrite(change, guard)).toMatchObject({ applied: true });
+    expect(body(writes(calls)[0]!)).toEqual({ patch: { $set: { targetingCriteria: { include: { and }, exclude } } } });
+    await expect(provider.previewWrite(op('linkedin_update_targeting', { campaign_id: C, targeting_criteria: { include: { and: [place, facet('ageRanges', 'urn:li:ageRange:(18,x)')] } } }), guard)).rejects.toThrow();
+  });
+  it('shows each changed condition when several use the same facet', async () => {
+    const skills = (...ids: number[]) => ids.map(id => ({ or: { 'urn:li:adTargetingFacet:skills': [`urn:li:skill:${id}`] } })), place = { or: { 'urn:li:adTargetingFacet:locations': ['urn:li:geo:101282230'] } };
+    const { provider } = fixture(call => call.init.method !== 'GET' ? undefined : call.url.pathname.endsWith(`/adCampaigns/${C}`) ? { ...campaign, targetingCriteria: { include: { and: [place, ...skills(1, 2, 3, 4)] } } } : call.url.searchParams.get('q') === 'urns' ? { elements: [] } : undefined);
+    const shown = async (...ids: number[]) => (await provider.previewWrite(op('linkedin_update_targeting', { campaign_id: C, targeting_criteria: { include: { and: [place, ...skills(...ids)] } } }), guard)).review?.fields;
+    expect(await shown(1, 2, 5, 6)).toEqual([{ label: 'Skills (also required 2)', before: ['ID 3'], after: ['ID 5'] }, { label: 'Skills (also required 3)', before: ['ID 4'], after: ['ID 6'] }]);
+    expect(await shown(1, 7, 3)).toEqual([{ label: 'Skills (also required)', before: ['ID 2'], after: ['ID 7'] }, { label: 'Skills (also required 3)', before: ['ID 4'], after: 'None' }]);
+  });
+  it.each([['a server error', 503], ['no connection', undefined]] as const)('asks to try again and keeps the approval when the names are missing for a moment: %s', async (_reason, status) => {
+    let down = false;
+    const { provider, calls } = fixture(call => {
+      if (call.url.searchParams.get('q') !== 'urns') return undefined;
+      if (down && !status) throw new TypeError('fetch failed');
+      return down ? Response.json({ message: 'later' }, { status: status! }) : { elements: [{ urn: 'urn:li:geo:101282230', name: 'Germany' }, { urn: 'urn:li:geo:103883259', name: 'Austria' }] };
+    });
+    const dir = await mkdtemp(path.join(tmpdir(), 'linkedin-names-')); dirs.push(dir);
+    const { registry, ctx } = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(path.join(dir, 'pending')), new AuditLog(path.join(dir, 'audit'))), providerModules: [{ provider, tools: linkedinTools(provider) }] });
+    const input = { account_id: A, campaign_id: C, targeting_criteria: { include: { and: [{ or: { 'urn:li:adTargetingFacet:locations': ['urn:li:geo:103883259'] } }] } } };
+    const { pending_operation_id } = await registry.call('linkedin_update_targeting', input, ctx) as { pending_operation_id: string };
+    down = true;
+    await expect(registry.call('linkedin_update_targeting', { ...input, pending_operation_id }, ctx)).rejects.toThrow('Nothing was changed. Try again');
+    await expect(registry.call('linkedin_update_targeting', input, ctx)).rejects.toThrow('Try again');
+    expect(writes(calls)).toEqual([]);
+    down = false;
+    expect(await registry.call('linkedin_update_targeting', { ...input, pending_operation_id }, ctx)).toMatchObject({ applied: true });
+  });
+  it.each([403, 429])('still previews targeting when LinkedIn refuses to give names: HTTP %s', async status => {
+    const { provider } = fixture(call => call.url.searchParams.get('q') === 'urns' ? Response.json({ message: 'denied' }, { status }) : undefined);
     const preview = await provider.previewWrite(op('linkedin_update_targeting', { campaign_id: C, targeting_criteria: { include: { and: [{ or: { 'urn:li:adTargetingFacet:locations': ['urn:li:geo:103883259'] } }] } } }), guard);
     expect(preview.review?.fields).toEqual([{ label: 'Locations', before: ['ID 101282230'], after: ['ID 103883259'] }]);
   });

@@ -1,13 +1,13 @@
 import { z } from 'zod';
 
-export const targetingId = z.string().regex(/^[1-9]\d*$/).max(30);
+const targetingId = z.string().regex(/^[1-9]\d*$/).max(30);
 const unique = (values: string[]) => new Set(values).size === values.length;
 const ids = z.array(targetingId).max(1000).refine(unique, 'Use unique IDs');
 const delta = z.object({ add_ids: ids.default([]), remove_ids: ids.default([]) }).strict().refine(value => value.add_ids.length + value.remove_ids.length > 0, 'Supply additions or removals').refine(value => !value.add_ids.some(id => value.remove_ids.includes(id)), 'An ID cannot be added and removed together');
-export const locationChanges = z.object({ include: delta.optional(), exclude: delta.optional() }).strict().refine(value => value.include !== undefined || value.exclude !== undefined, 'Supply included or excluded location changes');
-export const targetingDevice = z.enum(['DESKTOP', 'MOBILE', 'TABLET', 'CONNECTED_TV', 'OTHER']);
-export const bidMultiplier = z.number().finite().min(0.1).max(10);
-export const scheduleDay = z.enum(['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY']);
+const locationChanges = z.object({ include: delta.optional(), exclude: delta.optional() }).strict().refine(value => value.include !== undefined || value.exclude !== undefined, 'Supply included or excluded location changes');
+const targetingDevice = z.enum(['DESKTOP', 'MOBILE', 'TABLET', 'CONNECTED_TV', 'OTHER']);
+const bidMultiplier = z.number().finite().min(0.1).max(10);
+const scheduleDay = z.enum(['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY']);
 const minute = z.union([z.literal(0), z.literal(15), z.literal(30), z.literal(45)]);
 export const adSchedule = z.object({ day: scheduleDay, start_hour: z.number().int().min(0).max(23), start_minute: minute, end_hour: z.number().int().min(0).max(24), end_minute: minute, bid_modifier: bidMultiplier.optional() }).strict()
   .refine(value => value.end_hour !== 24 || value.end_minute === 0, '24:00 must end at minute0')

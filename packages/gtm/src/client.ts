@@ -1,4 +1,4 @@
-import { AdportError, errorCode, isRefusedStatus, refreshGoogleToken, statusCode, trackWriteRequest } from '@adport/core';
+import { AdportError, errorCode, googleQuotaExceeded, isRefusedStatus, noAnswer, renewGoogleAccess, statusCode, trackWriteRequest } from '@adport/core';
 
 export interface GtmCredentials { clientId: string; clientSecret: string; refreshToken: string }
 export type GtmResource = Record<string, unknown>;
@@ -25,25 +25,33 @@ export class GtmClient {
       throw new AdportError('INVALID_INPUT', 'Invalid Google Tag Manager resource path.');
     }
     if (!this.accessToken || this.accessToken.expiresAt <= Date.now()) {
-      const response = await refreshGoogleToken(this.credentials, this.fetchImpl);
-      const token = await response.json().catch(() => ({})) as { access_token?: string; expires_in?: number };
-      if (!response.ok || !token.access_token) throw new AdportError('PROVIDER_ERROR', 'Google Tag Manager authorization expired or was revoked. Reconnect GTM.');
-      this.accessToken = { token: token.access_token, expiresAt: Date.now() + (Number(token.expires_in ?? 3600) - 60) * 1000 };
+      this.accessToken = await renewGoogleAccess('Google Tag Manager', this.credentials, this.fetchImpl);
     }
     const params = new URLSearchParams(query);
     const refuse = method === 'GET' ? undefined : trackWriteRequest();
     const response = await this.fetchImpl(`${GTM_API_BASE}/${path}${params.size ? `?${params}` : ''}`, {
-      method, redirect: 'error', headers: { authorization: `Bearer ${this.accessToken.token}`, 'content-type': 'application/json' },
+      method, redirect: 'error', signal: AbortSignal.timeout(30_000),
+      headers: { authorization: `Bearer ${this.accessToken.token}`, 'content-type': 'application/json' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-    const result = await response.json().catch(() => ({})) as GtmResource;
-    const error = result.error as { errors?: Array<{ reason?: unknown }> } | undefined;
-    if (error && typeof error === 'object' && isRefusedStatus(response.status)) {
-      const reasons = Array.isArray(error.errors) ? error.errors.flatMap(item => errorCode(item?.reason) ?? []) : [];
-      refuse?.(reasons.length ? reasons : [statusCode(response.status)]);
+    }).catch(() => undefined);
+    const result = await response?.json().catch(() => undefined) as GtmResource | undefined;
+    if (response && !response.ok) {
+      const error = result?.error as { errors?: Array<{ reason?: unknown }> } | undefined;
+      const reasons = Array.isArray(error?.errors) ? error.errors.flatMap(item => errorCode(item?.reason) ?? []) : [];
+      if (error && typeof error === 'object' && isRefusedStatus(response.status)) refuse?.(reasons.length ? reasons : [statusCode(response.status)]);
+      // Upstream response bodies may contain custom code or private configuration.
+      throw new AdportError('PROVIDER_ERROR', failure(response.status, googleQuotaExceeded(response.status, result), method), { status: response.status });
     }
-    // Upstream response bodies may contain custom code or private configuration.
-    if (!response.ok) throw new AdportError('PROVIDER_ERROR', `Google Tag Manager API request failed (HTTP ${response.status}). Check GTM permissions, API enablement and the requested resource.`, { status: response.status });
+    if (!result) throw refuse ? new AdportError('PROVIDER_ERROR', 'Google Tag Manager did not send a complete answer (network error or timeout). The change may have been applied.') : noAnswer('Google Tag Manager');
     return result;
   }
+}
+
+/** Quota windows: https://developers.google.com/tag-platform/tag-manager/api/v2/limits-quotas. */
+function failure(status: number, quotaExceeded: boolean, method: string): string {
+  if (quotaExceeded) {
+    return `The Google Tag Manager request quota is used up (HTTP ${status}). Wait two minutes before the next request. The daily quota starts again at midnight Pacific time.`;
+  }
+  if (status >= 500) return `Google Tag Manager is temporarily unavailable (HTTP ${status}).${method === 'GET' ? ' Try again later.' : ''}`;
+  return `Google Tag Manager API request failed (HTTP ${status}). Check GTM permissions, API enablement and the requested resource.`;
 }

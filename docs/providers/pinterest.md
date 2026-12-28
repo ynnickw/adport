@@ -71,7 +71,7 @@ The normal connection only asks for the two ads permissions. Add more when you n
 | Secret boards and Pins | **Enable secret Pin management**, shown after the public permission | `adport connect pinterest --secret-pins` |
 | Catalogs, feeds and items | **Enable catalogs** | `adport connect pinterest --catalog-management` |
 
-- **Combining them:** in Adport Cloud, permissions you already gave stay. On the command line, add every flag you need to one command.
+- **Combining them:** in Adport Cloud, permissions you already gave stay. On the command line, Adport asks again for the permissions of the stored connection, so you only add the new flag. To drop a permission, run `adport disconnect pinterest` first. Connections saved with Adport 0.24.0 or older need every flag once more.
 - **Pinterest decides:** your app must also have access to these permissions. Adport cannot bypass Pinterest's review or beta limits.
 
 ## Conversion tracking

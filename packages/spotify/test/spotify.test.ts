@@ -127,6 +127,7 @@ describe('Spotify accounts and reports', () => {
   it('uses repeated fields, UTC inclusive end dates, and currency-unit report spend', async () => {
     const { client, calls } = fixture(() => report);
     const result = await new SpotifyAdsProvider(client).report(query);
+    expect(result.rows[0]!.entity).toMatchObject({ name: reportRow.entity_name, status: reportRow.entity_status });
     expect(calls[1]!.url.pathname).toBe(`/ads/v3/ad_accounts/${ACCOUNT}/aggregate_reports`);
     expect(calls[1]!.url.searchParams.getAll('fields')).toEqual(['SPEND', 'IMPRESSIONS', 'CLICKS', 'PURCHASES', 'REVENUE']);
     expect(calls[1]!.url.searchParams.get('report_end')).toBe('2026-08-07T00:00:00Z');

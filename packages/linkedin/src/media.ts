@@ -1,6 +1,7 @@
 import { AdportError, LocalMediaResolver, contentHash, creativeSchema, creativesOutput, defineTool, guardedWriteTool, mediaSourceFields, type AnyToolDefinition, type MediaResolver, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import { LinkedInAdsClient } from './client.js';
+import { causeOf } from './native-errors.js';
 import type { LinkedInAdsProvider } from './provider.js';
 import { accountUrn, linkedinId, sponsoredAccountUrn } from './schemas.js';
 
@@ -78,8 +79,8 @@ export class LinkedInMediaService {
       const fields = { ...(input.asset_name ? { assetName: input.asset_name } : {}), ...(input.library_status ? { mediaLibraryStatus: input.library_status } : {}) };
       return this.planResult(`Update LinkedIn video library ${input.video_id}`, [`${JSON.stringify(fields)}; source bytes, posts, ads and delivery statuses are preserved.`], async () => {
         await this.client.partialUpdate(`videos/${encodeURIComponent(input.video_id)}`, { mediaLibraryMetadata: { $set: fields } }, { associatedAccount: sponsoredAccountUrn(account) });
-        try { const updated = (await this.libraryVideo(account, input.video_id)).mediaLibraryMetadata!; if (Object.entries(fields).some(([key, value]) => updated[key] !== value)) throw new Error('readback mismatch'); }
-        catch { throw new AdportError('PROVIDER_ERROR', 'linkedin: video library update acknowledged but readback not confirmed; reconcile before retrying', { resource_ids: [input.video_id] }); }
+        try { const updated = (await this.libraryVideo(account, input.video_id)).mediaLibraryMetadata!; if (Object.entries(fields).some(([key, value]) => updated[key] !== value)) throw new AdportError('PROVIDER_ERROR', 'linkedin: the video library does not show the requested values'); }
+        catch (error) { throw new AdportError('PROVIDER_ERROR', 'linkedin: video library update acknowledged but readback not confirmed; reconcile before retrying', { ...causeOf(error), resource_ids: [input.video_id] }); }
         return { applied: true, resourceIds: [input.video_id] };
       });
     }
@@ -95,19 +96,20 @@ export class LinkedInMediaService {
           const initialized = await this.client.action('videos', 'initializeUpload', { initializeUploadRequest: { owner: context.video_owner, fileSizeBytes: file.bytes.length, uploadCaptions: false, uploadThumbnail: false, mediaLibraryMetadata: { associatedAccount: sponsoredAccountUrn(account), assetName: input.name } } }, z.object({ value: z.object({ video: videoUrn, uploadToken: z.string(), uploadUrlsExpireAt: z.number().int().positive(), uploadInstructions: z.array(z.object({ firstByte: z.number().int().nonnegative(), lastByte: z.number().int().nonnegative(), uploadUrl: z.string().url() })).min(1).max(128) }) }));
           const value = initialized.value; resource = value.video; stage = 'validate upload instructions';
           let offset = 0;
-          for (const [index, part] of value.uploadInstructions.entries()) { if (part.firstByte !== offset || part.firstByte >= file.bytes.length || part.lastByte < part.firstByte || part.lastByte - part.firstByte + 1 > 4 * 1024 * 1024 || part.lastByte >= file.bytes.length && index !== value.uploadInstructions.length - 1) throw new Error('invalid native upload byte range'); this.client.validateMediaUpload(part.uploadUrl, 'video', resource); offset = Math.min(part.lastByte + 1, file.bytes.length); }
-          if (offset !== file.bytes.length || value.uploadUrlsExpireAt <= Date.now()) throw new Error('incomplete or expired upload instructions');
+          for (const [index, part] of value.uploadInstructions.entries()) { if (part.firstByte !== offset || part.firstByte >= file.bytes.length || part.lastByte < part.firstByte || part.lastByte - part.firstByte + 1 > 4 * 1024 * 1024 || part.lastByte >= file.bytes.length && index !== value.uploadInstructions.length - 1) throw new AdportError('PROVIDER_ERROR', 'linkedin: LinkedIn returned upload instructions that do not match the file'); this.client.validateMediaUpload(part.uploadUrl, 'video', resource); offset = Math.min(part.lastByte + 1, file.bytes.length); }
+          if (offset !== file.bytes.length || value.uploadUrlsExpireAt <= Date.now()) throw new AdportError('PROVIDER_ERROR', 'linkedin: LinkedIn returned incomplete or expired upload instructions');
           const parts: string[] = []; stage = 'transfer video parts';
           for (const part of value.uploadInstructions) parts.push(await this.client.uploadMedia(part.uploadUrl, file.bytes.subarray(part.firstByte, Math.min(part.lastByte + 1, file.bytes.length)), 'video', resource));
-          if (new Set(parts).size !== parts.length) throw new Error('repeated native part acknowledgement');
+          if (new Set(parts).size !== parts.length) throw new AdportError('PROVIDER_ERROR', 'linkedin: LinkedIn confirmed two video parts with the same receipt');
           stage = 'finalize video'; await this.client.finalizeVideo({ finalizeUploadRequest: { video: resource, uploadToken: value.uploadToken, uploadedPartIds: parts } });
         } else {
           const initialized = await this.client.action('documents', 'initializeUpload', { initializeUploadRequest: { owner: context.document_owner } }, z.object({ value: z.object({ document: documentUrn, uploadUrl: z.string().url(), uploadUrlExpiresAt: z.number().int().positive() }) }));
-          resource = initialized.value.document; stage = 'transfer document';
-          if (initialized.value.uploadUrlExpiresAt <= Date.now()) throw new Error('expired document upload URL');
+          resource = initialized.value.document; stage = 'validate upload instructions';
+          if (initialized.value.uploadUrlExpiresAt <= Date.now()) throw new AdportError('PROVIDER_ERROR', 'linkedin: LinkedIn returned an expired upload address');
+          stage = 'transfer document';
           await this.client.uploadMedia(initialized.value.uploadUrl, file.bytes, 'document', resource);
         }
-      } catch (error) { throw new AdportError('PROVIDER_ERROR', `linkedin: ${stage} was not confirmed. No mutation was retried. Reconcile the returned native ID before another upload.`, { resource_ids: resource ? [resource] : [], stage, ...(error instanceof AdportError ? { reason: error.message } : {}) }); }
+      } catch (error) { throw new AdportError('PROVIDER_ERROR', `linkedin: ${stage} was not confirmed. No mutation was retried. Reconcile the returned native ID before another upload.`, { ...causeOf(error), resource_ids: resource ? [resource] : [], stage }); }
       return { applied: true, resourceIds: [resource!], details: { status: 'UPLOAD_ACCEPTED', processing_complete: false, sha256: file.sha256, byte_length: file.bytes.length, next_tool: isVideo ? 'linkedin_get_library_video' : 'linkedin_get_document' } };
     });
   }

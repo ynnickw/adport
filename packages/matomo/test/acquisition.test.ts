@@ -84,6 +84,22 @@ it.each([
     ],
   });
 });
+it('counts campaigns that Matomo folded into Others once, in the rows without source and medium', async () => {
+  // Matomo keeps 50 campaigns for each source and medium, and sums the rest as Others.
+  const goals = (conversions: number) => ({ nb_conversions: conversions, goals: { 'idgoal=4': { nb_conversions: conversions, revenue: 0 } } });
+  const { call } = await fixture({
+    'MarketingCampaignsReporting.getSourceMedium': [{ label: 'search - cpc', nb_visits: 100, ...goals(12), subtable: [
+      { label: 'winter', nb_visits: 70, ...goals(8) }, { label: 'Others', nb_visits: 25, ...goals(4) }] }],
+    'MarketingCampaignsReporting.getName': [{ label: 'winter', nb_visits: 70, ...goals(8) }, { label: 'small-1', nb_visits: 15, ...goals(4) }, { label: 'small-2', nb_visits: 10 }],
+    'Referrers.getReferrerType': [{ label: 'Campaigns', nb_visits: 100, ...goals(12) }, { label: 'Direct Entry', nb_visits: 40 }],
+  });
+  const report = await call('analytics_acquisition_report', { ...query, goal_ids: ['4'] }) as { rows: Array<{ dimensions: Record<string, unknown>; metrics: Record<string, unknown> }>; notes: string[] };
+  expect(report.rows.map(r => [r.dimensions.source, r.dimensions.medium, r.dimensions.campaign, r.metrics.sessions, r.metrics.conversions])).toEqual([
+    ['search', 'cpc', 'winter', 70, 8], ['search', 'cpc', null, 5, 0],
+    [null, null, 'small-1', 15, 4], [null, null, 'small-2', 10, 0], [null, null, null, 40, 0],
+  ]);
+  expect(report.notes).toEqual([expect.stringMatching(/smaller campaigns .* as Others/)]);
+});
 it('refuses unknown goals and reports missing campaign dimensions explicitly on core-only sites', async () => {
   const { call } = await fixture({ 'API.getReportMetadata': [], 'Referrers.getCampaigns': [{ label: 'winter', ...tagged }] });
   await expect(call('analytics_acquisition_report', { ...query, goal_ids: ['999'] })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
@@ -100,4 +116,20 @@ it('groups entry URL variants together, strips query strings, and rejects incomp
   expect(segmented).toHaveLength(5);
   expect(segmented[0]![1].body.get('segment')).toBe('entryPageUrl==https%3A%2F%2Fsite.test%2Foffer%3Fa%3D1,entryPageUrl==https%3A%2F%2Fsite.test%2Foffer%3Fa%3D2');
   await expect(call('analytics_acquisition_report', { ...query, landing_page: true, cursor: '1.0' })).rejects.toThrow(/segmented archive/);
+});
+it.each(['https://exa mple.com/', 'app://home', 'https://user:secret@site.test/a'])('leaves out the entry address %s with a note', async url => {
+  const { call } = await fixture({ 'Actions.getEntryPageUrls': [{ url, entry_nb_visits: 50 }, { url: 'https://site.test/offer', entry_nb_visits: 13 }] });
+  const report = await call('analytics_acquisition_report', { ...query, landing_page: true }) as { rows: Array<{ dimensions: Record<string, unknown> }>; notes: string[] };
+  expect(new Set(report.rows.map(r => r.dimensions.landing_page))).toEqual(new Set(['https://site.test/offer']));
+  expect(report.notes).toEqual([expect.stringMatching(/not a plain web address/)]);
+  expect(JSON.stringify(report)).not.toContain('secret');
+});
+it('skips a page whose address variants exceed the segment length that Matomo reads, and continues with the next page', async () => {
+  const variants = Array.from({ length: 150 }, (_, i) => ({ url: `https://site.test/offer?click=${String(i).padStart(50, '0')}`, entry_nb_visits: 1 }));
+  const { call, send } = await fixture({ 'Actions.getEntryPageUrls': [...variants, { url: 'https://site.test/other', entry_nb_visits: 13 }] });
+  expect(await call('analytics_acquisition_report', { ...query, landing_page: true })).toMatchObject({ rows: [], next_cursor: '1.0',
+    notes: [expect.stringMatching(/^https:\/\/site\.test\/offer was left out .* shorter date range/)] });
+  expect(send.mock.calls.some(([, i]) => i.body.has('segment'))).toBe(false);
+  expect(await call('analytics_acquisition_report', { ...query, landing_page: true, cursor: '1.0' })).toMatchObject({
+    rows: expect.arrayContaining([expect.objectContaining({ dimensions: expect.objectContaining({ landing_page: 'https://site.test/other' }) })]) });
 });

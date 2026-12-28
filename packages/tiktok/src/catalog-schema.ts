@@ -1,5 +1,6 @@
-import { AdportError } from '@adport/core';
+import { AdportError, ConnectionError } from '@adport/core';
 import { z } from 'zod';
+import { refusalMessage } from './client.js';
 
 export const catalogId = z.string().regex(/^\d{1,30}$/);
 export const nativeId = z.union([catalogId, z.number().int().positive().safe()]).transform(String);
@@ -16,7 +17,11 @@ export const validCatalogPermission = (input: { catalog_id?: string; resource_ki
 export const catalogPermissionSnapshot = catalogPermissionSelection.refine(validCatalogPermission, 'Choose an exact catalog/transfer, or creation delegation without a catalog ID');
 
 /** Keeps only the code and request ID of a provider error, never its native body. */
-export const catalogFailure = (error: unknown, message: string, ids?: string[]) => {
+export const catalogFailure = (error: unknown, message: string, known: Record<string, unknown> = {}) => {
   const details = error instanceof AdportError && error.details && typeof error.details === 'object' ? error.details as Record<string, unknown> : {};
-  return new AdportError('PROVIDER_ERROR', message, { ...(Number.isSafeInteger(details.code) ? { provider_code: details.code } : {}), ...(typeof details.request_id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(details.request_id) ? { request_id: details.request_id } : {}), ...(ids ? { resourceIds: ids } : {}) });
+  const code = details.provider_code ?? details.code;
+  return new AdportError('PROVIDER_ERROR', refusalMessage(error) ?? message, { ...(Number.isSafeInteger(code) ? { provider_code: code } : {}), ...(typeof details.request_id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(details.request_id) ? { request_id: details.request_id } : {}), ...known });
 };
+/** Missing access and a missing answer already say what to do, so only other errors of a read are replaced. */
+export const catalogReadFailure = (error: unknown, message: string) =>
+  error instanceof ConnectionError || error instanceof AdportError && ['POLICY_VIOLATION', 'NOT_CONNECTED'].includes(error.code) ? error : catalogFailure(error, message);

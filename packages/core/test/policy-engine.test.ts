@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -113,6 +113,27 @@ describe('PolicyEngine.validate', () => {
   });
 });
 
+describe('AuditLog', () => {
+  const note = (summary: string) => audit.append({ event: 'note', provider: 'mock', tool: 'note', accountId: 'mock-1', summary });
+
+  it('is empty before the first entry and reports a folder that cannot be read', async () => {
+    expect(await audit.read()).toEqual([]);
+    writeFileSync(path.join(home, 'audit'), '');
+    await expect(audit.read()).rejects.toMatchObject({ code: 'ENOTDIR' });
+  });
+
+  it('keeps every intact entry around a line that was cut off', async () => {
+    await note('First');
+    const file = path.join(home, 'audit', readdirSync(path.join(home, 'audit'))[0]!), damaged = vi.fn();
+    appendFileSync(file, '{"ts":"2026-');
+    await note('Second');
+    await note('Third');
+    expect((await audit.read(50, damaged)).map(entry => entry.summary)).toEqual(['First', 'Second', 'Third']);
+    expect(damaged.mock.calls).toEqual([[file, 2]]);
+    expect(readFileSync(file, 'utf8').split('\n')).toHaveLength(5);
+  });
+});
+
 describe('PolicyEngine.approvalState', () => {
   const later = () => new Promise(resolve => setTimeout(resolve, 5));
 
@@ -120,6 +141,8 @@ describe('PolicyEngine.approvalState', () => {
     const op = budgetOp('c1', 12_000_000), { pendingOperationId } = await engine.validate(provider, op);
     expect(await engine.approvalState(pendingOperationId)).toEqual({ state: 'open' });
     await engine.apply(provider, op, pendingOperationId);
+    expect(await engine.approvalState(pendingOperationId)).toEqual({ state: 'applied' });
+    for (let entry = 0; entry < 50; entry++) await audit.append({ event: 'note', provider: 'mock', tool: 'other', accountId: 'mock-1', summary: 'Later change' });
     expect(await engine.approvalState(pendingOperationId)).toEqual({ state: 'applied' });
   });
 
@@ -151,10 +174,14 @@ describe('replacesPreview', () => {
   const schedule = (payload: Record<string, unknown>, extra: Partial<WriteOperation> = {}): WriteOperation =>
     ({ tool: 'apple_set_ad_group_schedule', provider: 'apple', accountId: '21', kind: 'update', payload: { campaign_id: '1', ad_group_id: '2', ...payload }, ...extra });
   const both = schedule({ start_time: 'a', end_time: 'b' });
+  const alert = (payload: Record<string, unknown>) => ({ ...both, tool: 'alert_save', provider: 'monitoring', payload: { ad_account_id: '21', metric: 'spend', ...payload } });
+  const report = (payload: Record<string, unknown>) => ({ ...both, tool: 'scheduled_report_save', provider: 'monitoring', payload: { ad_account_id: '21', frequency: 'daily', ...payload } });
 
   it('replaces a preview that sets the same or fewer fields', () => {
     expect(replacesPreview(schedule({ end_time: 'c' }), both)).toBe(true);
     expect(replacesPreview(both, schedule({ end_time: 'c' }))).toBe(true);
+    expect(replacesPreview(alert({ alert_id: '1', threshold: 100 }), alert({ alert_id: '1', threshold: 50 }))).toBe(true);
+    expect(replacesPreview(report({ schedule_id: '1', hour: 8 }), report({ schedule_id: '1', hour: 9 }))).toBe(true);
   });
 
   it.each([
@@ -164,6 +191,8 @@ describe('replacesPreview', () => {
     ['another tool', schedule({ end_time: 'c' }, { tool: 'apple_set_campaign_schedule' }), both],
     ['a creation', schedule({ name: 'A' }, { kind: 'create' }), schedule({ name: 'B' }, { kind: 'create' })],
     ['lists that can add up', schedule({ keywords: ['a'] }), schedule({ keywords: ['b'] })],
+    ['two new alerts on one account', alert({ threshold: 100 }), alert({ threshold: 50 })],
+    ['two new report schedules for one account', report({ hour: 8 }), report({ hour: 9 })],
     ['no named object', { ...both, payload: { end_time: 'c' } }, { ...both, payload: { end_time: 'b' } }],
   ])('keeps previews apart for %s', (_, newer, older) => {
     expect(replacesPreview(newer, older)).toBe(false);

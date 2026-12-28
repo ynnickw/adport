@@ -44,7 +44,7 @@ export const deleteEntity = z.object({ entity: z.enum(['campaigns', 'adsquads', 
 
 export const account = { account_id: id }, page = { limit: z.number().int().min(1).max(1000).default(50), cursor: z.string().min(1).optional() };
 export const read = <T extends z.ZodRawShape>(name: string, description: string, input: z.ZodObject<T>, handler: (input: z.output<z.ZodObject<T>>) => Promise<unknown>) => defineTool({ name, namespace: 'snapchat', description, input, annotations: { readOnly: true }, handler });
-export const write = (name: string, description: string, payload: z.ZodObject, kind: 'create' | 'update' | 'remove' = 'update') => guardedWriteTool({ name, namespace: 'snapchat', provider: 'snapchat', description, payload, kind });
+export const write = (name: string, description: string, payload: z.ZodObject, kind: 'create' | 'update' | 'remove' = 'update', sensitiveInputs?: string[]) => guardedWriteTool({ name, namespace: 'snapchat', provider: 'snapchat', description, payload, kind, sensitiveInputs });
 
 export function snapchatCreativeTools(provider: SnapchatAdsProvider): AnyToolDefinition[] {
   return [

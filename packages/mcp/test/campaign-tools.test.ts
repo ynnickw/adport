@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, selectRuntimeCatalog, withProjectRouting, type AdProvider } from '@adport/core';
+import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, classifyTool, createContext, selectRuntimeCatalog, withProjectRouting, type AdProvider } from '@adport/core';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { providerModules } from './provider-fixtures.js';
 import { createMcpServer } from '../src/index.js';
@@ -124,10 +124,10 @@ it('normalizes campaign inventory through the scoped native reads, including GAQ
   const context = await runtime();
   const google = context.ctx.providers.get('google') as AdProvider & { gaqlSearch(): Promise<unknown> };
   const meta = context.ctx.providers.get('meta') as AdProvider & { listCampaigns(): Promise<unknown> };
-  const googleRead = vi.spyOn(google, 'gaqlSearch').mockResolvedValue([
+  const googleRead = vi.spyOn(google, 'gaqlSearch').mockResolvedValue({ rows: [
     { campaign: { id: '1', name: 'Search', status: 'ENABLED' } },
     { campaign: { id: '2', name: 'Brand', status: 'PAUSED' } },
-  ]);
+  ] });
   const metaRead = vi.spyOn(meta, 'listCampaigns').mockResolvedValue({ campaigns: [{ id: '3', name: 'Meta', status: 'ACTIVE' }] });
   const selected = selectRuntimeCatalog(context, { profile: 'standard', providers: ['google'] });
   const input = { provider: 'google', account_id: '1234567890', limit: 1 };
@@ -142,6 +142,16 @@ it('normalizes campaign inventory through the scoped native reads, including GAQ
   await expect(context.registry.call('campaigns_list', { ...input, provider: 'meta' }, context.ctx)).resolves.toMatchObject({
     campaigns: [{ id: '3', name: 'Meta', status: 'ACTIVE' }], truncated: false,
   });
+});
+
+it.each([{ total: 100, truncated: false }, { total: 101, truncated: true }])('lists 100 of $total TikTok campaigns and says whether more exist', async ({ total, truncated }) => {
+  const context = await runtime();
+  const tiktok = context.ctx.providers.get('tiktok') as unknown as { campaigns(input: { page_size: number }): Promise<object> };
+  vi.spyOn(tiktok, 'campaigns').mockImplementation(async ({ page_size }) => ({
+    campaigns: Array.from({ length: Math.min(total, page_size) }, (_, index) => ({ campaign_id: String(index + 1), campaign_name: 'Launch', operation_status: 'ENABLE' })), truncated: total > page_size,
+  }));
+  const result = await context.registry.call('campaigns_list', { provider: 'tiktok', account_id: '7000000001', limit: 100 }, context.ctx) as { campaigns: object[]; truncated: boolean };
+  expect([result.campaigns.length, result.truncated]).toEqual([100, truncated]);
 });
 
 it('rejects sub-cent precision on cent/whole-cent providers and binds budget approvals strictly', async () => {
@@ -548,6 +558,12 @@ it.each([
   expect(selected.registry.list().map(item => item.name)).not.toContain(tool);
 });
 
+it('asks for the ad set when a Meta ad is copied into another campaign', async () => {
+  const context = await runtime(), call = vi.spyOn(context.ctx.providers.get('meta'), 'previewWrite');
+  await expect(context.registry.call('ad_duplicate', { provider: 'meta', account_id: '1234567890', ad_id: '300', to_campaign_id: '999' }, context.ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT', message: expect.stringContaining('to_ad_group_id') });
+  expect(call).not.toHaveBeenCalled();
+});
+
 it('shows who changed what on every ad platform that lets Adport read it', async () => {
   const names = new Set((await runtime()).registry.list().map(tool => tool.name));
   const missing = campaignCases.map(([provider]) => provider).filter(provider => !names.has(`${provider}_change_history`));
@@ -571,7 +587,8 @@ it('reads every shared list with the real input schema of each platform, at the 
   context.registry.call = async (name, input, ctx) => {
     const tool = context.registry.get(name);
     if (['campaigns_list', 'ad_groups_list', 'ads_list'].includes(name)) return call(name, input, ctx);
-    expect(tool.input.safeParse(input), `${name} ${JSON.stringify(input)}`).toMatchObject({ success: true });
+    // Strict, because an unknown filter would be dropped without a word.
+    expect(tool.input.strict().safeParse(input), `${name} ${JSON.stringify(input)}`).toMatchObject({ success: true });
     seen.push(name);
     return [];
   };
@@ -581,7 +598,43 @@ it('reads every shared list with the real input schema of each platform, at the 
     await call(list, { provider, account_id, ...(limit ? { limit } : {}),
       ...(list === 'ads_list' ? parents[provider] : list === 'ad_groups_list' && provider === 'microsoft' ? { campaign_id: '10' } : {}) }, context.ctx).catch(() => {});
     expect(seen.length, `${list} ${provider}`).toBe(before + 1);
+    if (list === 'campaigns_list') continue;
+    const parent = provider === 'spotify' ? account_id : '10';
+    await call(list, { provider, account_id, campaign_id: parent, ...(list === 'ads_list' && provider !== 'linkedin' ? { ad_group_id: parent } : {}) }, context.ctx).catch(() => {});
+    expect(seen.length, `${list} ${provider} with filters`).toBe(before + 2);
   }
+});
+
+it('asks TikTok for the ads of one campaign instead of searching the first page of the account', async () => {
+  const context = await runtime(), tiktok = context.ctx.providers.get('tiktok') as AdProvider & { creatives: { ads(input: unknown): Promise<unknown> } };
+  const read = vi.spyOn(tiktok.creatives, 'ads').mockResolvedValue({ creatives: [], ads: [], truncated: false });
+  await context.registry.call('ads_list', { provider: 'tiktok', account_id: '1', campaign_id: '2', ad_group_id: '3' }, context.ctx);
+  expect(read).toHaveBeenCalledWith(expect.objectContaining({ campaign_ids: ['2'], ad_group_ids: ['3'] }));
+});
+
+it('lists only the eBay ads of the requested ad group, from the whole campaign', async () => {
+  const context = await runtime(), ebay = context.ctx.providers.get('ebay') as AdProvider & { listAds(...input: unknown[]): Promise<unknown> };
+  const read = vi.spyOn(ebay, 'listAds').mockResolvedValue({ items: [{ adId: '1', adGroupId: '100' }, { adId: '2', adGroupId: '200' }, { adId: '3', adGroupId: null }], truncated: false });
+  const args = { provider: 'ebay', account_id: 'EBAY_US', campaign_id: '55' };
+  await expect(context.registry.call('ads_list', args, context.ctx)).resolves.toMatchObject({ ads: [{ id: '1', ad_group_id: '100' }, { id: '2', ad_group_id: '200' }, { id: '3', ad_group_id: null }] });
+  await expect(context.registry.call('ads_list', { ...args, ad_group_id: '200', limit: 1 }, context.ctx)).resolves.toMatchObject({ ads: [{ id: '2', ad_group_id: '200' }], truncated: false });
+  expect(read.mock.calls).toEqual([['EBAY_US', '55', 101], ['EBAY_US', '55', 5000]]);
+});
+
+it('labels a shared budget with the currency of exactly the account it changes', async () => {
+  const context = await runtime(), tiktok = context.ctx.providers.get('tiktok') as AdProvider & { accountMetadata(id: string): Promise<object> };
+  vi.spyOn(tiktok, 'previewWrite').mockResolvedValue({ ...preview, budgetDeltas: [{ target: 'campaign "A" daily budget', fromMicros: 50_000_000, toMicros: 60_000_000 }] });
+  const account = vi.spyOn(tiktok, 'accountMetadata').mockResolvedValue({ currency: 'EUR' }), list = vi.spyOn(tiktok, 'listAccounts');
+  await expect(context.registry.call('campaign_set_budget', { provider: 'tiktok', account_id: '101', campaign_id: '2', daily_budget: 60 }, context.ctx)).resolves.toMatchObject({ preview: { budgetDeltas: [{ currency: 'EUR' }] } });
+  expect(account).toHaveBeenCalledWith('101');
+  expect(list).not.toHaveBeenCalled();
+});
+
+it('files the same work under the same category on every platform', async () => {
+  const { registry } = await runtime();
+  const others = (pattern: RegExp, category: string) => registry.list().filter(tool => pattern.test(tool.name) && !/_api_/.test(tool.name) && (tool.catalog ?? classifyTool(tool.name, tool.namespace)).category !== category).map(tool => tool.name);
+  expect(others(/_(?:create|update|delete)_(?:campaign|ad_group|ad_set|adsquad|line_item|ads?)$|_set_(?:bid|budget|(?:ad_group|ad_set|adsquad|line_item)_(?:budget|bidding|schedule|status))$/, 'campaigns')).toEqual([]);
+  expect(others(/_(?:create|update|delete)_(?:\w+_)?(?:audience|remarketing_list|lookalike|customer_list)$/, 'audiences')).toEqual([]);
 });
 
 it('reads the wrapped OpenAI lists and finds the ads of one campaign through its ad groups', async () => {
@@ -613,8 +666,8 @@ it('normalizes ad_groups_list and ads_list across providers with parent validati
   const x = context.ctx.providers.get('x') as AdProvider & { listLineItems(id: string): Promise<unknown> };
 
   const googleRead = vi.spyOn(google, 'gaqlSearch')
-    .mockResolvedValueOnce([{ adGroup: { id: '10', name: 'Core Terms', status: 'ENABLED' }, campaign: { id: '1' } }])
-    .mockResolvedValueOnce([{ adGroupAd: { ad: { id: '20', name: 'RSA 1' }, status: 'ENABLED' }, campaign: { id: '1' }, adGroup: { id: '10' } }]);
+    .mockResolvedValueOnce({ rows: [{ adGroup: { id: '10', name: 'Core Terms', status: 'ENABLED' }, campaign: { id: '1' } }] })
+    .mockResolvedValueOnce({ rows: [{ adGroupAd: { ad: { id: '20', name: 'RSA 1' }, status: 'ENABLED' }, campaign: { id: '1' }, adGroup: { id: '10' } }] });
   vi.spyOn(meta.creatives, 'listAdSets').mockResolvedValue({ rows: [{ id: 'as1', name: 'Prospecting', status: 'ACTIVE', campaign_id: 'c1' }], truncated: false });
   vi.spyOn(meta.creatives, 'listAds').mockResolvedValue({ creatives: [{ id: 'ad1', name: 'Video 1', status: 'ACTIVE', campaign_id: 'c1', ad_group_id: 'as1' }], truncated: false });
   vi.spyOn(x, 'listLineItems').mockResolvedValue([
@@ -628,6 +681,8 @@ it('normalizes ad_groups_list and ads_list across providers with parent validati
   await expect(context.registry.call('ads_list', { provider: 'google', account_id: '1234567890', campaign_id: '1', ad_group_id: '10' }, context.ctx)).resolves.toEqual({
     provider: 'google', account_id: '1234567890', ads: [{ id: '20', name: 'RSA 1', status: 'ENABLED', campaign_id: '1', ad_group_id: '10' }], truncated: false,
   });
+  expect(googleRead).toHaveBeenNthCalledWith(1, expect.objectContaining({ resource: 'ad_group', conditions: ['campaign.id = 1'] }));
+  expect(googleRead).toHaveBeenNthCalledWith(2, expect.objectContaining({ resource: 'ad_group_ad', conditions: ['campaign.id = 1', 'ad_group.id = 10'] }));
   expect(googleRead).toHaveBeenCalledTimes(2);
 
   // Reject non-numeric Google filter IDs before GAQL interpolation.

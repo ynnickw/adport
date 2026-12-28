@@ -89,7 +89,7 @@ describe('X OAuth 1.0a and safe transport', () => {
   });
   it('rejects non-JSON success responses', async () => {
     const { client } = fixture(() => new Response('<html>private</html>'));
-    await expect(client.request('GET', 'accounts', z.object({}))).rejects.toThrow('invalid JSON');
+    await expect(client.request('GET', 'accounts', z.object({}))).rejects.toThrow('X did not answer');
   });
   it('rejects missing or blank OAuth credentials before any request', () => {
     for (const key of Object.keys(credentials)) expect(() => new XAdsClient({ ...credentials, [key]: ' ' })).toThrow('four OAuth');

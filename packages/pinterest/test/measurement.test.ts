@@ -23,6 +23,7 @@ describe('Pinterest conversion tags and measurement reads', () => {
   it('defines shared lazy tools with an additive tag-create hint and page-visit pagination', () => {
     const tools = pinterestTools(new Proxy({} as PinterestAdsProvider, { get() { throw new Error('Eager provider access'); } }));
     expect(tools.find(t => t.name === 'pinterest_create_conversion_tag')?.annotations).toMatchObject({ readOnly: false, destructive: false });
+    expect(tools.find(t => t.name === 'pinterest_send_conversion_events')?.sensitiveInputs).toEqual(['data']);
     expect(tools.find(t => t.name === 'pinterest_conversion_tag_page_visits')?.pagination).toEqual({ cursorInput: 'bookmark' });
   });
   it('reads native unpaged tags using filter_deleted and verifies advertiser ownership', async () => {
@@ -159,10 +160,11 @@ describe('Pinterest guarded conversion-event ingestion', () => {
     const { provider, calls } = fixture(call => call.url.pathname.endsWith('/events') ? response : undefined);
     await expect(provider.applyWrite(op('pinterest_send_conversion_events', await eventsInput(provider)), guard)).rejects.toThrow(); expect(writes(calls)).toHaveLength(1);
   });
-  it.each([400, 401, 403, 429, 500])('sanitizes native HTTP%s failures and never automatically replays POST', async status => {
+  it.each([[400, 'REFUSED'], [401, 'REFUSED'], [403, 'REFUSED'], [429, 'REFUSED'], [500, 'UNCONFIRMED']] as const)('hides the native message of an HTTP %s failure, calls it %s and never automatically replays POST', async (status, outcome) => {
     const { provider, calls } = fixture(call => call.url.pathname.endsWith('/events') ? Response.json({ code: 42, message: `Reflected ${e.user_data.em[0]} ${e.event_source_url}` }, { status }) : undefined);
     const error = await provider.applyWrite(op('pinterest_send_conversion_events', await eventsInput(provider)), guard).catch(error => error);
-    expect(error).toMatchObject({ code: 'PROVIDER_ERROR', details: { status: 'UNCONFIRMED', http_status: status, record_count: 1 } });
+    expect(error).toMatchObject({ code: 'PROVIDER_ERROR', details: { status: outcome, http_status: status, record_count: 1 } });
+    if (outcome === 'REFUSED') { expect(error.message).toContain(`Pinterest refused this request (HTTP ${status}`); expect(error.message).not.toMatch(/unconfirmed/i); }
     expect(JSON.stringify(error)).not.toContain(e.user_data.em[0]); expect(error.message).not.toContain(e.event_source_url); expect(writes(calls)).toHaveLength(1);
   });
   it('uses one-use policy approval, rejects changed arguments/protected accounts, and writes only safe audit summaries', async () => {

@@ -191,6 +191,7 @@ describe('Pinterest discovery and normalized reporting', () => {
     const { provider, calls } = fixture(({ url }) => url.pathname.endsWith('/analytics') ? [{ [idField]: entityId, ...stats }] : level === 'account' ? account : { items: [campaign] });
     const result = await provider.report({ ...query, level });
     expect(result.rows[0]!.metrics).toEqual({ spend: 20, impressions: 1000, clicks: 20, conversions: 2, conversion_value: 80, ctr: 2, cpc: 1, cpm: 20, cpa: 10, roas: 4 });
+    expect(result.rows[0]!.entity.status).toBe(level === 'account' ? undefined : campaign.status);
     expect(calls[2]!.url.pathname).toBe(`/v5/ad_accounts/${ACCOUNT}/${collection ? `${collection}/` : ''}analytics`);
     const params = calls[2]!.url.searchParams;
     expect(params.get('start_date')).toBe('2026-08-01'); expect(params.get('end_date')).toBe('2026-08-07');

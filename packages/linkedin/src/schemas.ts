@@ -1,3 +1,4 @@
+import { unixMillis } from '@adport/core';
 import { z } from 'zod';
 
 export const linkedinId = z.string().regex(/^[1-9]\d*$/);
@@ -18,9 +19,15 @@ export const reportRowSchema = z.looseObject({
 });
 export const NON_DISCRIMINATION_NOTICE = 'LinkedIn tools may not be used to discriminate based on personal characteristics such as gender, age, race, or ethnicity. Learn more: https://www.linkedin.com/legal/ads-policy';
 export const NON_POLITICAL_CONSENT = 'I confirm this is not political advertising. None of my ads qualify as political advertising under the law of the targeted countries, including EU law for ads targeted to the EU.';
-const targetingEntity = z.union([z.string().regex(/^urn:li:[a-zA-Z]+:[a-zA-Z0-9_()-]+$/), z.string().regex(/^urn:li:staffCountRange:\(\d+,\d+\)$/)]);
-const facets = z.record(z.string().regex(/^urn:li:adTargetingFacet:[a-zA-Z]+$/), z.array(targetingEntity).min(1));
-export const targetingSchema = z.object({ include: z.object({ and: z.array(z.object({ or: facets }).strict()).min(1) }).strict(), exclude: z.object({ or: facets }).strict().optional() }).strict();
+// Ages, company sizes and growth rates are ranges, such as urn:li:ageRange:(55, 2147483647) and urn:li:growthRate:(-2147483647,0).
+const targetingEntity = z.string().regex(/^urn:li:[a-zA-Z]+:(?:[a-zA-Z0-9_()-]+|\(-?\d+, ?-?\d+\))$/);
+const targetingOf = (entity: z.ZodString) => {
+  const facets = z.record(z.string().regex(/^urn:li:adTargetingFacet:[a-zA-Z]+$/), z.array(entity).min(1));
+  return z.object({ include: z.object({ and: z.array(z.object({ or: facets }).strict()).min(1) }).strict(), exclude: z.object({ or: facets }).strict().optional() }).strict();
+};
+export const targetingSchema = targetingOf(targetingEntity);
+/** Targeting that LinkedIn already holds. One value of a kind that is new here must not hide the rest. */
+export const nativeTargetingSchema = targetingOf(z.string().startsWith('urn:li:'));
 const micros = z.number().int().positive().safe();
 export const createCampaignSchema = z.object({
   name: z.string().trim().min(1).max(200), campaign_group_id: linkedinId,
@@ -32,7 +39,7 @@ export const createCampaignSchema = z.object({
   targeting_criteria: targetingSchema,
   associated_entity: z.string().regex(/^urn:li:(organization|person):[a-zA-Z0-9_-]+$/).optional(),
   format: z.string().regex(/^[A-Z_]+$/).optional(),
-  start_time: z.number().int().positive().safe().optional(), end_time: z.number().int().positive().safe().optional(),
+  start_time: unixMillis.optional(), end_time: unixMillis.optional(),
   status: z.enum(['PAUSED', 'ACTIVE']).default('PAUSED'),
   non_political_consent: z.literal(true).describe(`Explicit advertiser confirmation required: ${NON_POLITICAL_CONSENT}`),
 });

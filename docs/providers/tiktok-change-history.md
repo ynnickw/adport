@@ -26,7 +26,7 @@ The cost per conversion of my campaign "Spring" jumped on Tuesday. Check the cha
 ## Narrow it down
 
 - **Dates:** the last seven days, unless you pass `since` and `until`. Both days are included.
-- **Place:** pass `campaign_id`, `ad_group_id` or `ad_id`. A campaign includes its ad groups and ads, except deleted ones.
+- **Place:** pass `campaign_id`, `ad_group_id` or `ad_id`. A campaign includes its ad groups and ads, also deleted ones.
 - **Kind:** `status`, `budget`, `bidding` or `targeting`.
 - **Length:** up to 28 days at a time.
 

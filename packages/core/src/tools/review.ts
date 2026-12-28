@@ -72,15 +72,18 @@ function flatten(value: Record<string, unknown>, prefix = ''): ReviewField[] {
   });
 }
 
-const observedKey = /\b(?:status|configured_status|entity_status|operation_status|bidding_strategy|delivery|name|bid|cpc_bid_ceiling_micros|DailyBudget|dailyBudget\.value|value|startTime|endTime|start_time|end_time)/i;
+const observedKey = /\b(?:status|configured_status|entity_status|operation_status|bidding_strategy|delivery|name|bid|cpc_bid_ceiling_micros|DailyBudget|dailyBudget\.value|value|startTime|endTime|start_time|end_time)(?:_\w+)?\b/i;
 const whitespace = /\s/;
 
 /** Parse one single-line `~ <subject> <key>[:] <before> → <after>` observation
- * in linear time. The first key after `~ ` names the field, the first arrow
+ * in linear time. The first key after `~ ` names the field, also when a name
+ * in brackets, such as `("Summer bid")`, contains the same word. The first arrow
  * after it splits the old and new values, and the new value is non-empty. */
 export function parseObservedChange(change: string): { key: string; before: string; after: string } | undefined {
   if (change[0] !== '~' || !whitespace.test(change[1] ?? '') || /[\n\r\u2028\u2029]/.test(change)) return undefined;
-  const key = observedKey.exec(change.slice(2));
+  const open = change.indexOf('("'), close = change.lastIndexOf('")');
+  const outside = open < close && open > 0 ? change.slice(0, open) + ' '.repeat(close + 2 - open) + change.slice(close + 2) : change;
+  const key = observedKey.exec(outside.slice(2));
   if (!key) return undefined;
   let start = 2 + key.index + key[0].length;
   while (whitespace.test(change[start] ?? '')) start++;
@@ -118,7 +121,9 @@ function comparedFields(change: string): ReviewField[] | undefined {
     let after = before && next > 0 ? parse(change.slice(next)) : undefined;
     if (!before || !after) continue;
     const [only, ...more] = Object.keys(after);
-    if (only && !more.length && !(only in before) && isRecord(after[only])) after = after[only];
+    const inner = only && !more.length && !(only in before) ? after[only] : undefined;
+    // The platform's envelope around the item, such as `adSquad`. A setting that is new keeps its name.
+    if (isRecord(inner) && Object.keys(inner).some(key => key in before)) after = inner;
     const old = new Map(flatten(reviewValue(before, false) as Record<string, unknown>).map(field => [field.label, field.after]));
     return flatten(reviewValue(after, false) as Record<string, unknown>).flatMap(field => {
       const previous = old.get(field.label);

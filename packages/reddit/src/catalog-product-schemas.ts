@@ -10,7 +10,7 @@ const number = z.number().int().safe().nullable().optional();
 const period = z.string().max(256).refine(value => { const parts = value.split('/');return parts.length === 2 && parts.every(v => /T.*(?:Z|[+-]\d{2}:?\d{2})$/.test(v) && Number.isFinite(Date.parse(v))) && Date.parse(parts[0]!) < Date.parse(parts[1]!); }, 'Use an ordered ISO datetime interval with timezones');
 /** All 45 writable fields in the official v3 batch-upsert contract, refreshed 2026-11-06. */
 export const catalogProduct = z.object({
-  id: productId, title: optionalText, description: optionalText, price: money.nullable().optional(), link: url.nullable().optional(), image_link: url.nullable().optional(),
+  id: productId, title: text.min(1).optional(), description: text.min(1).optional(), price: money.optional(), link: url.optional(), image_link: url.optional(),
   item_group_id: optionalText, sale_price: money.nullable().optional(), sale_price_effective_date: period.nullable().optional(), cost_of_goods_sold: money.nullable().optional(),
   mobile_link: url.nullable().optional(), platform_specific_link: z.object({ android: url.nullable().optional(), ios: url.nullable().optional() }).strict().nullable().optional(),
   lifestyle_image_link: url.nullable().optional(), additional_image_links: z.array(url).max(10).refine(values => new Set(values).size === values.length).nullable().optional(),
@@ -22,8 +22,8 @@ export const catalogProduct = z.object({
   expiration_date: z.iso.datetime({ offset: true }).nullable().optional(), average_review_rating: optionalText, number_of_ratings: z.number().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable().optional(),
   availability: z.enum(['BACKORDER', 'IN_STOCK', 'OUT_OF_STOCK', 'PREORDER']).optional(),
 }).strict();
-export const completeCatalogProduct = catalogProduct.extend({ title: text.min(1), description: text.min(1), price: money, link: url, image_link: url, availability: z.enum(['BACKORDER', 'IN_STOCK', 'OUT_OF_STOCK', 'PREORDER']) });
-export const productIds = z.array(productId).min(1).max(100).refine(ids => new Set(ids).size === ids.length, 'Select unique external product SKUs');
+export const completeCatalogProduct = catalogProduct.required({ title: true, description: true, price: true, link: true, image_link: true, availability: true });
+const productIds = z.array(productId).min(1).max(100).refine(ids => new Set(ids).size === ids.length, 'Select unique external product SKUs');
 export const productContext = catalogInput.extend({ product_ids: productIds }).strict();
 const write = catalogInput.omit({ account_id: true }).extend({ expected_selection_hash: hash, acknowledge_shared_effects: z.literal(true) });
 const batch = <T extends z.ZodType<{ id: string }>>(schema: T) => z.array(schema).min(1).max(100).refine(rows => new Set(rows.map(row => row.id)).size === rows.length, 'Select unique external product SKUs');

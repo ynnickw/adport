@@ -18,6 +18,17 @@ export function parseLocalRedirect(
   return { hostname, port: Number(url.port) };
 }
 
+/** An environment app goes before the stored one, and a stored secret is only used for its own client ID. */
+export function resolveOAuthApp(prefix: string, typedClientId: string, stored: Record<string, string> | undefined): { clientId: string; clientSecret: string } {
+  const environmentId = process.env[`${prefix}_CLIENT_ID`];
+  const environmentSecret = process.env[`${prefix}_CLIENT_SECRET`];
+  const clientId = typedClientId.trim() || environmentId || stored?.client_id || '';
+  const storedSecret = stored?.client_id === clientId ? stored.client_secret : undefined;
+  // With another client ID in the environment, its secret most likely belongs to that app.
+  const otherApp = environmentId && environmentId !== clientId;
+  return { clientId, clientSecret: (otherApp ? storedSecret || environmentSecret : environmentSecret || storedSecret) || '' };
+}
+
 /** Run one browser consent: listen on the loopback address, show the URL, exchange the returned code. */
 export async function authorizeInBrowser<T>(input: {
   platform: string;

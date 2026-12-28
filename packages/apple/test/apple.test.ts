@@ -3,10 +3,12 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CredentialStore, dailyBudgetChange } from '@adport/core';
 import { fakeFetch } from '../../core/test/fixtures/fake-fetch.js';
 import { AppleAdsClient, formatAppleError } from '../src/client.js';
+import { resolveAppleCredentials } from '../src/index.js';
 import { createClientSecret } from '../src/jwt.js';
-import { AppleAdsProvider, UNITS_TO_MICROS } from '../src/provider.js';
+import { AppleAdsProvider } from '../src/provider.js';
 import { appleTools } from '../src/tools.js';
 
 const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
@@ -219,6 +221,20 @@ describe('createClientSecret (ES256 JWT)', () => {
   });
 });
 
+describe('credentials from environment variables', () => {
+  it('reads a private key on one line and names a key that cannot be read', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'adport-apple-env-'));
+    try {
+      for (const [name, value] of Object.entries({ CLIENT_ID: CREDS.clientId, TEAM_ID: CREDS.teamId, KEY_ID: CREDS.keyId, PRIVATE_KEY: PEM.replaceAll('\n', '\\n') })) vi.stubEnv(`APPLE_ADS_${name}`, value);
+      expect(await resolveAppleCredentials(new CredentialStore(directory))).toEqual(CREDS);
+      expect(() => createClientSecret({ ...CREDS, privateKeyPem: PEM.slice(0, 80) })).toThrow('The Apple Ads private key could not be read');
+    } finally {
+      vi.unstubAllEnvs();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('AppleAdsClient', () => {
   it('requests tokens with client_credentials + searchadsorg and caches them', async () => {
     const { impl, calls } = fakeFetch([
@@ -231,6 +247,7 @@ describe('AppleAdsClient', () => {
     const tokenCalls = calls.filter((c) => new URL(c.url).hostname === 'appleid.apple.com');
     expect(tokenCalls).toHaveLength(1);
     const body = new URLSearchParams(String(tokenCalls[0]!.init.body));
+    expect(tokenCalls[0]!.init.signal).toBeInstanceOf(AbortSignal);
     expect(body.get('grant_type')).toBe('client_credentials');
     expect(body.get('scope')).toBe('searchadsorg');
     expect(body.get('client_secret')).toMatch(/^[\w-]+\.[\w-]+\.[\w-]+$/);
@@ -249,15 +266,18 @@ describe('AppleAdsClient', () => {
     expect(body.has('scope')).toBe(false);
   });
 
-  it('leaves an unsafe OAuth code out of the message when Apple refuses the sign-in', async () => {
-    const { impl } = fakeFetch([{ ...tokenRoute, status: 400, reply: { error: 'secret value <b>' } }]);
-    await expect(new AppleAdsClient(CREDS, impl).request('GET', 'acls')).rejects.toThrow('Apple Ads OAuth failed (HTTP 400).');
+  it.each([
+    [{ error: 'invalid_grant' }, 'Apple Ads OAuth client_credentials failed (HTTP 400, invalid_grant). Check the client identity, uploaded public key, and delegated account access.'],
+    [{ error: 'secret value <b>' }, 'Apple Ads OAuth client_credentials failed (HTTP 400). Check the client identity'],
+  ])('names the OAuth code when Apple refuses the sign-in: %j', async (reply, message) => {
+    const { impl } = fakeFetch([{ ...tokenRoute, status: 400, reply }]);
+    await expect(new AppleAdsClient(CREDS, impl).request('GET', 'acls')).rejects.toThrow(message);
   });
 
   it('asks for a new sign-in when Apple ended the stored grant', async () => {
     const { impl } = fakeFetch([{ ...tokenRoute, status: 400, reply: { error: 'invalid_grant' } }]);
     await expect(new AppleAdsClient({ ...CREDS, refreshToken: 'ended' }, impl).request('GET', 'acls'))
-      .rejects.toThrow('Apple Ads OAuth failed (HTTP 400, invalid_grant). Apple ended this sign-in. Connect Apple Ads again.');
+      .rejects.toThrow('Apple Ads OAuth refresh_token failed (HTTP 400, invalid_grant). The sign-in has expired or was revoked. Connect Apple Ads again.');
   });
 
   it('sends X-AP-Context adAccountId on account-scoped calls but not on /acls', async () => {
@@ -329,6 +349,10 @@ describe('AppleAdsProvider', () => {
     const { impl, calls } = fakeFetch([
       tokenRoute,
       {
+        match: (url) => url.endsWith('/v1/campaigns/query'),
+        reply: { result: [{ id: 542370642, promotedObjectType: 'APPSTORE_APP' }] },
+      },
+      {
         match: (url) => url.includes('/reports/apps/campaigns/query'),
         reply: {
           result: {
@@ -364,7 +388,7 @@ describe('AppleAdsProvider', () => {
     expect(row.metrics).toEqual({ spend: 95.5, clicks: 132, conversions: 41, cpa: 2.33, ctr: 2.93 });
 
     const body = JSON.parse(String(calls.find((c) => c.url.includes('/reports/apps/campaigns/query'))!.init.body)) as Record<string, unknown>;
-    expect(body.timeRange).toEqual({ start: '2026-07-01', end: '2026-07-31', timeZone: 'UTC' });
+    expect(body.timeRange).toEqual({ start: '2026-07-01', end: '2026-07-31', timeZone: 'ORTZ' });
     expect(body.pagination).toEqual({ offset: 0, pageSize: 200 });
     expect(body.options).toEqual({ includeRows: ['GRAND_TOTAL'] });
   });
@@ -402,17 +426,17 @@ describe('AppleAdsProvider', () => {
       provider: 'apple',
       accountId: '40669820',
       kind: 'create' as const,
-      payload: { name: 'Example', adam_id: 535500008, countries_or_regions: ['US', 'CA'], daily_budget: 250, currency: 'USD', status: 'ENABLED' },
+      payload: { name: 'Example', adam_id: 535500008, countries_or_regions: ['US', 'CA'], daily_budget: 16.1, currency: 'USD', status: 'ENABLED' },
     };
     const preview = await provider.previewWrite(op, { forcePausedCreation: true });
     expect(preview.serverValidated).toBe(false);
     expect(preview.coercions).toHaveLength(1);
-    expect(preview.budgetDeltas[0]!.toMicros).toBe(250 * UNITS_TO_MICROS);
+    expect(preview.budgetDeltas[0]!.toMicros).toBe(16_100_000);
 
     const result = await provider.applyWrite(op, { forcePausedCreation: true });
     expect(result.resourceIds).toEqual(['886873328']);
     const body = JSON.parse(String(calls.find((c) => c.url.endsWith('/v1/campaigns'))!.init.body)) as Record<string, unknown>;
-    expect(body.dailyBudget).toEqual({ value: { amount: '250', currency: 'USD' } });
+    expect(body.dailyBudget).toEqual({ value: { amount: '16.1', currency: 'USD' } });
     expect(body.status).toBe('PAUSED');
     expect(body.promotedObjectType).toBe('APPSTORE_APP');
     expect(body.promotedObjectId).toBe('535500008');
@@ -448,7 +472,7 @@ describe('AppleAdsProvider', () => {
       {
         match: (url) => url.endsWith('/campaigns/542370642'),
         reply: {
-          result: { id: 542370642, name: 'TripTrek example campaign', status: 'ENABLED', dailyBudget: { value: { amount: '500', currency: 'USD' } } },
+          result: { id: 542370642, name: 'TripTrek example campaign', status: 'ENABLED', dailyBudget: { value: { amount: '4.1', currency: 'USD' } } },
           error: null,
         },
       },
@@ -459,16 +483,33 @@ describe('AppleAdsProvider', () => {
       provider: 'apple',
       accountId: '40669820',
       kind: 'update' as const,
-      payload: { campaign_id: '542370642', daily_budget: 600 },
+      payload: { campaign_id: '542370642', daily_budget: 8.2 },
     };
     const preview = await provider.previewWrite(op, { forcePausedCreation: true });
-    expect(preview.budgetDeltas[0]).toMatchObject({ fromMicros: 500 * UNITS_TO_MICROS, toMicros: 600 * UNITS_TO_MICROS });
+    expect(preview.budgetDeltas[0]).toMatchObject({ fromMicros: 4_100_000, toMicros: 8_200_000 });
 
     await provider.applyWrite(op, { forcePausedCreation: true });
     const putCall = calls.find((c) => c.url.includes('/campaigns/542370642') && c.init.method === 'PUT')!;
     expect(JSON.parse(String(putCall.init.body))).toEqual({
-      dailyBudget: { value: { amount: '600', currency: 'USD' } },
+      dailyBudget: { value: { amount: '8.2', currency: 'USD' } },
     });
+  });
+
+  it('sets a missing daily budget in the currency of the ad account and never guesses one', async () => {
+    const op = { tool: 'apple_set_budget', provider: 'apple', accountId: '1', kind: 'update' as const, payload: { campaign_id: '2', daily_budget: 5 } };
+    const setup = (account: object) => {
+      const { impl, calls } = fakeFetch([
+        tokenRoute,
+        { match: (url) => url.endsWith('/campaigns/2'), reply: { result: { id: 2, name: 'C', dailyBudget: null } } },
+        { match: (url) => url.endsWith('/ad-accounts/1'), reply: { result: account } },
+      ]);
+      return { provider: new AppleAdsProvider(new AppleAdsClient(CREDS, impl)), calls };
+    };
+    const { provider, calls } = setup({ id: 1, currency: 'EUR' });
+    expect((await provider.previewWrite(op, { forcePausedCreation: true })).summary).toBe('Change Apple campaign "C" daily budget (unset) → 5 EUR');
+    await provider.applyWrite(op, { forcePausedCreation: true });
+    expect(JSON.parse(String(calls.at(-1)!.init.body))).toEqual({ dailyBudget: { value: { amount: '5', currency: 'EUR' } } });
+    await expect(setup({ id: 1 }).provider.previewWrite(op, { forcePausedCreation: true })).rejects.toThrow('does not report the currency');
   });
 
   it('allows documented v1 query reads but rejects mutating POST paths', async () => {
@@ -525,6 +566,14 @@ describe('AppleAdsProvider', () => {
     expect(body.status).toBe('PAUSED');
   });
 
+  it('does not read the ID of a shared budget as money', async () => {
+    const provider = new AppleAdsProvider(new AppleAdsClient(CREDS, fakeFetch([]).impl));
+    const body = { name: 'New', dailyBudget: { value: { amount: '50', currency: 'EUR' } }, sharedBudgets: [{ budgetId: 555666777 }] };
+    const op = { tool: 'apple_api_create', provider: 'apple', accountId: '1', kind: 'create' as const, payload: { path: 'campaigns', body } };
+    expect((await provider.previewWrite(op, { forcePausedCreation: true })).budgetDeltas).toEqual([{ target: 'body.dailyBudget.value', toMicros: 50_000_000 }]);
+    await expect(provider.previewWrite({ ...op, tool: 'apple_api_update', kind: 'update', payload: { path: 'campaigns/2', body: { sharedBudgets: body.sharedBudgets } } }, { forcePausedCreation: true })).rejects.toThrow('monetary updates');
+  });
+
   it('creates ad accounts without an account-scoped context header', async () => {
     const { impl, calls } = fakeFetch([
       tokenRoute,
@@ -569,13 +618,13 @@ describe('AppleAdsProvider', () => {
     const adGroup = {
       tool: 'apple_create_ad_group', provider: 'apple', accountId: '40669820', kind: 'create' as const,
       payload: {
-        campaign_id: '444555666', name: 'AwayFinder Brand', bid: 2.5, currency: 'USD',
+        campaign_id: '444555666', name: 'AwayFinder Brand', bid: 2.03, currency: 'USD',
         start_time: '2026-11-03T00:00:00.000Z',
         status: 'ENABLED' as const, device_classes: ['IPHONE' as const],
       },
     };
     expect((await provider.previewWrite(adGroup, { forcePausedCreation: true })).budgetDeltas).toEqual([{
-      target: 'new ad group "AwayFinder Brand" bid', toMicros: 2_500_000,
+      target: 'new ad group "AwayFinder Brand" bid', toMicros: 2_030_000,
     }]);
     await provider.applyWrite(adGroup, { forcePausedCreation: true });
     const adGroupBody = JSON.parse(String(calls.find((call) => call.url.endsWith('/adgroups'))!.init.body));
@@ -588,7 +637,7 @@ describe('AppleAdsProvider', () => {
       bidStrategy: {
         bidStrategyType: 'MANUAL_CPT',
         bidStrategyGoal: 'TAP',
-        bid: { amount: '2.5', currency: 'USD' },
+        bid: { amount: '2.03', currency: 'USD' },
       },
       targeting: { deviceClass: { include: ['IPHONE'] } },
     });
@@ -597,11 +646,11 @@ describe('AppleAdsProvider', () => {
       tool: 'apple_create_keyword', provider: 'apple', accountId: '40669820', kind: 'create' as const,
       payload: {
         ad_group_id: '555666777', text: 'photo editor', match_type: 'EXACT' as const,
-        bid: 3.75, currency: 'USD', status: 'ENABLED' as const,
+        bid: 4.1, currency: 'USD', status: 'ENABLED' as const,
       },
     };
     expect((await provider.previewWrite(keyword, { forcePausedCreation: true })).budgetDeltas).toEqual([{
-      target: 'new keyword "photo editor" bid', toMicros: 3_750_000,
+      target: 'new keyword "photo editor" bid', toMicros: 4_100_000,
     }]);
     await provider.applyWrite(keyword, { forcePausedCreation: true });
     const keywordBody = JSON.parse(String(calls.find((call) => call.url.endsWith('/keywords'))!.init.body));
@@ -610,7 +659,7 @@ describe('AppleAdsProvider', () => {
       text: 'photo editor',
       matchType: 'EXACT',
       status: 'PAUSED',
-      bid: { amount: '3.75', currency: 'USD' },
+      bid: { amount: '4.1', currency: 'USD' },
     });
   });
 
@@ -690,7 +739,7 @@ describe('AppleAdsProvider', () => {
     await provider.applyWrite(bulk, { forcePausedCreation: true });
     expect(JSON.parse(String(calls.at(-1)!.init.body)).items.map((item: { data: unknown }) => item.data)).toEqual([{ text: 'a', status: 'PAUSED' }, { text: 'b', status: 'PAUSED' }]);
     await expect(provider.previewWrite(create('keywords/bulk-create', { items: [{ text: 'a' }] }), { forcePausedCreation: true })).rejects.toThrow('items[0] needs a data object');
-    expect((await provider.previewWrite(create('shared-budgets', { name: 'New' }), { forcePausedCreation: true })).coercions).toEqual([]);
+    expect((await provider.previewWrite(create('shared-budgets', { name: 'New', adAccountIds: [40669820] }), { forcePausedCreation: true })).coercions).toEqual([]);
   });
 
   it('re-queries and policy-reports recommendation Money before applying it', async () => {
@@ -700,7 +749,7 @@ describe('AppleAdsProvider', () => {
         match: (url) => url.endsWith('/recommendations/daily-budgets/query'),
         reply: {
           result: [{
-            id: 'rec-1', campaignId: 42, campaignName: 'Example',
+            id: 'rec-1', campaignId: 42, campaignName: 'Example bidding',
             dailyBudget: { amount: '50', currency: 'USD' },
             suggestedDailyBudgetAmount: { amount: '75', currency: 'USD' },
           }],
@@ -722,16 +771,33 @@ describe('AppleAdsProvider', () => {
     };
     const preview = await provider.previewWrite(op, { forcePausedCreation: true });
     expect(preview.budgetDeltas).toEqual([{
-      target: 'daily_budget recommendation rec-1 (Example)',
+      target: 'daily_budget recommendation rec-1 ("Example bidding")',
+      kind: 'daily',
       fromMicros: 50_000_000,
       toMicros: 75_000_000,
     }]);
+    expect(dailyBudgetChange(preview.budgetDeltas)).toBe(25);
     await provider.applyWrite(op, { forcePausedCreation: true });
     const apply = calls.find((call) => call.url.endsWith('/recommendations/daily-budgets/apply'))!;
     expect(JSON.parse(String(apply.init.body))).toEqual([{
       id: 'rec-1', promotedObjectId: '535500008', promotedObjectType: 'APPSTORE_APP',
       appliedDailyBudget: { amount: '75', currency: 'USD' },
     }]);
+  });
+
+  it('finds recommendations on later pages and stops at the end of the list', async () => {
+    const provider = new AppleAdsProvider(new AppleAdsClient(CREDS, (async (url: string | URL, init: RequestInit = {}) => {
+      if (new URL(url).hostname === 'appleid.apple.com') return Response.json(tokenRoute.reply);
+      const { offset, pageSize } = JSON.parse(String(init.body)).pagination;
+      const all = Array.from({ length: 1150 }, (_, index) => ({ id: `r${index}`, dailyBudget: { amount: '50', currency: 'EUR' }, suggestedDailyBudgetAmount: { amount: '75', currency: 'EUR' } }));
+      return Response.json({ result: all.slice(offset, offset + pageSize) });
+    }) as typeof fetch));
+    const preview = (id: string) => provider.previewWrite({
+      tool: 'apple_apply_recommendations', provider: 'apple', accountId: '1', kind: 'update',
+      payload: { category: 'daily_budget', promoted_object_id: '123', promoted_object_type: 'APPSTORE_APP', recommendations: [{ id }] },
+    }, { forcePausedCreation: true });
+    expect((await preview('r1120')).budgetDeltas).toEqual([{ target: 'daily_budget recommendation r1120', kind: 'daily', fromMicros: 50_000_000, toMicros: 75_000_000 }]);
+    await expect(preview('r9999')).rejects.toThrow('was not returned');
   });
 
   it('binds asset uploads to a SHA-256 and sends documented multipart fields', async () => {
@@ -778,40 +844,79 @@ describe('AppleAdsProvider', () => {
       tokenRoute,
       {
         match: (url) => url.endsWith('/keywords/77'),
-        reply: { result: { id: 77, bid: { amount: '1.25', currency: 'EUR' } }, error: null },
+        reply: { result: { id: 77, bid: { amount: '2.01', currency: 'EUR' } }, error: null },
       },
       {
         match: (url) => url.endsWith('/shared-budgets/88'),
-        reply: { result: { id: 88, name: 'Maps', value: { amount: '500', currency: 'EUR' } }, error: null },
+        reply: { result: { id: 88, name: 'Maps', value: { amount: '8.2', currency: 'EUR' }, adAccountIds: [40669820] }, error: null },
       },
     ]);
     const provider = new AppleAdsProvider(new AppleAdsClient(CREDS, impl));
     const bid = {
       tool: 'apple_set_bid', provider: 'apple', accountId: '40669820', kind: 'update' as const,
-      payload: { resource_type: 'keyword', resource_id: '77', amount: 2 },
+      payload: { resource_type: 'keyword', resource_id: '77', amount: 2.05 },
     };
     expect((await provider.previewWrite(bid, { forcePausedCreation: true })).budgetDeltas).toEqual([{
-      target: 'keyword 77 bid', fromMicros: 1_250_000, toMicros: 2_000_000,
+      target: 'keyword 77 bid', fromMicros: 2_010_000, toMicros: 2_050_000,
     }]);
     await provider.applyWrite(bid, { forcePausedCreation: true });
     const bidPut = calls.find((call) => call.url.endsWith('/keywords/77') && call.init.method === 'PUT')!;
-    expect(JSON.parse(String(bidPut.init.body))).toEqual({ bid: { amount: '2', currency: 'EUR' } });
+    expect(JSON.parse(String(bidPut.init.body))).toEqual({ bid: { amount: '2.05', currency: 'EUR' } });
 
     const shared = {
       tool: 'apple_set_shared_budget', provider: 'apple', accountId: '40669820', kind: 'update' as const,
-      payload: { shared_budget_id: '88', amount: 650 },
+      payload: { shared_budget_id: '88', amount: 16.1 },
     };
     expect((await provider.previewWrite(shared, { forcePausedCreation: true })).budgetDeltas).toEqual([{
-      target: 'shared budget 88', fromMicros: 500_000_000, toMicros: 650_000_000,
+      target: 'shared budget 88', fromMicros: 8_200_000, toMicros: 16_100_000,
     }]);
     await provider.applyWrite(shared, { forcePausedCreation: true });
     const budgetPut = calls.find((call) => call.url.endsWith('/shared-budgets/88') && call.init.method === 'PUT')!;
-    expect(JSON.parse(String(budgetPut.init.body))).toEqual({ value: { amount: '650', currency: 'EUR' } });
+    expect(JSON.parse(String(budgetPut.init.body))).toEqual({ value: { amount: '16.1', currency: 'EUR' } });
 
     await expect(provider.previewWrite({
       tool: 'apple_api_update', provider: 'apple', accountId: '40669820', kind: 'update',
       payload: { path: 'shared-budgets/88', body: { value: { amount: '999', currency: 'EUR' } } },
     }, { forcePausedCreation: true })).rejects.toThrow('monetary updates require a typed budget or bid tool');
+  });
+});
+
+// "Budget Orders Endpoints" and SharedBudget of the v1 reference, read on 2026-12-28.
+describe('shared budgets of the organization', () => {
+  const guard = { forcePausedCreation: true };
+  const op = (tool: string, payload: Record<string, unknown>) => ({ tool, provider: 'apple', accountId: '1', kind: 'update' as const, payload });
+  const setup = (adAccountIds: number[]) => {
+    const { impl, calls } = fakeFetch([tokenRoute, { match: (url) => url.includes('/shared-budgets'), reply: { result: { id: 88, name: 'Maps', value: { amount: '500', currency: 'EUR' }, adAccountIds } } }]);
+    return { provider: new AppleAdsProvider(new AppleAdsClient(CREDS, impl)), sent: () => calls.filter((call) => call.url.includes('/v1/')).map((call) => [call.init.method, (call.init.headers as Record<string, string>)['X-AP-Context']]) };
+  };
+  const writes = [
+    ['apple_set_shared_budget', { shared_budget_id: '88', amount: 650 }, 'PUT'],
+    ['apple_api_update', { path: 'shared-budgets/88', body: { name: 'New' } }, 'PUT'],
+    ['apple_api_delete', { path: 'shared-budgets/88' }, 'DELETE'],
+  ] as const;
+  it.each(writes)('%s reads with the ad account and writes without it', async (tool, payload, method) => {
+    const { provider, sent } = setup([1]);
+    await provider.applyWrite(op(tool, payload), guard);
+    expect(sent()).toEqual([['GET', 'adAccountId=1'], [method, undefined]]);
+  });
+  it.each(writes)('%s refuses a shared budget of other ad accounts', async (tool, payload) => {
+    const { provider, sent } = setup([2]);
+    await expect(provider.applyWrite(op(tool, payload), guard)).rejects.toThrow('must include the selected ad account');
+    expect(sent().map(([method]) => method)).toEqual(['GET']);
+  });
+  it('creates one without the header, and only for the selected ad account', async () => {
+    const { provider, sent } = setup([1]), create = (adAccountIds: number[]) => op('apple_api_create', { path: 'shared-budgets', body: { name: 'New', adAccountIds } });
+    await provider.applyWrite(create([1]), guard);
+    expect(sent()).toEqual([['POST', undefined]]);
+    await expect(provider.previewWrite(create([2]), guard)).rejects.toThrow('must include the selected ad account');
+  });
+  it.each(writes)('%s names the other ad accounts that share the budget', async (tool, payload) => {
+    expect(await setup([1, 2, 3]).provider.previewWrite(op(tool, payload), guard)).toMatchObject({ affectedAccountIds: ['2', '3'], notes: ['This shared budget also covers ad accounts 2, 3.'] });
+  });
+  it('names the ad accounts that a new or changed budget adds', async () => {
+    const { provider } = setup([1, 2]);
+    expect((await provider.previewWrite(op('apple_api_create', { path: 'shared-budgets', body: { name: 'New', adAccountIds: [1, 3] } }), guard)).affectedAccountIds).toEqual(['3']);
+    expect((await provider.previewWrite(op('apple_api_update', { path: 'shared-budgets/88', body: { adAccountIds: [1, 3] } }), guard)).affectedAccountIds).toEqual(['2', '3']);
   });
 });
 

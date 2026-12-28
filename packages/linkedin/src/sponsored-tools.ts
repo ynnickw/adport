@@ -9,7 +9,7 @@ export const organizationUrn = z.string().regex(/^urn:li:organization:[1-9]\d*$/
 export const postCta = z.enum(['APPLY', 'DOWNLOAD', 'VIEW_QUOTE', 'LEARN_MORE', 'SIGN_UP', 'SUBSCRIBE', 'REGISTER', 'JOIN', 'ATTEND', 'REQUEST_DEMO', 'SEE_MORE', 'BUY_NOW', 'SHOP_NOW']);
 const commentaryHelp = 'Plain text, sent as written: do not escape characters. #word becomes a hashtag. Mention a Page with @[Exact Page name](urn:li:organization:ID).';
 const title = z.string().min(1).max(399), alt = z.string().max(4085), hash = z.string().regex(/^[a-f0-9]{64}$/);
-export const sponsoredContent = z.discriminatedUnion('type', [
+const sponsoredContent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('TEXT') }).strict(),
   z.object({ type: z.literal('IMAGE'), image_id: imageUrn, title, alt_text: alt.optional() }).strict(),
   z.object({ type: z.literal('VIDEO'), video_id: z.string().regex(/^urn:li:video:[A-Za-z0-9_-]+$/), title, alt_text: alt.optional() }).strict(),

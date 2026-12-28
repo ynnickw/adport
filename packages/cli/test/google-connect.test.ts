@@ -58,6 +58,25 @@ describe('Google tokenless connection', () => {
     expect(io.out.mock.calls.flat().join(' ')).toContain('Data Manager is explicitly requested');
   });
 
+  it('asks for Data Manager again when the stored connection has it', async () => {
+    vi.spyOn(GoogleAdsRestClient.prototype, 'dataManagerAccess').mockResolvedValue({ required_scope: 'https://www.googleapis.com/auth/datamanager', scope_status: 'GRANTED' });
+    await new CredentialStore().set({ provider: 'google', source: 'byo', data: { client_id: 'client', client_secret: 'secret', refresh_token: 'old-refresh' } });
+    await connectGoogle({ openBrowser: false, dataManager: true, io });
+    mocks.authUrl.mockClear();
+    await connectGoogle({ openBrowser: false, io });
+    expect(mocks.authUrl).toHaveBeenCalledWith('client', 'http://127.0.0.1:12345', 'challenge', 'state', ['https://www.googleapis.com/auth/adwords', 'https://www.googleapis.com/auth/datamanager']);
+    expect(io.out.mock.calls.flat().join(' ')).toContain('asks for it again');
+  });
+
+  it('names the option for an older connection without stored permissions', async () => {
+    await new CredentialStore().set({ provider: 'google', source: 'byo', data: { client_id: 'client', client_secret: 'secret', refresh_token: 'old-refresh' } });
+    await connectGoogle({ openBrowser: false, io });
+    expect(io.out.mock.calls.flat().join(' ')).toContain('adport connect google --data-manager');
+    io.out.mockClear();
+    await connectGoogle({ openBrowser: false, io });
+    expect(io.out.mock.calls.flat().join(' ')).not.toContain('--data-manager');
+  });
+
   it('does not replace the previous connection when the requested scope is not granted', async () => {
     const previous = { client_id: 'client', client_secret: 'secret', refresh_token: 'old-refresh' };
     await new CredentialStore().set({ provider: 'google', source: 'byo', data: previous });

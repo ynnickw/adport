@@ -171,4 +171,18 @@ describe('direct-media guarded native lifecycle', () => {
     let deleted = false;const bad = fixture({ associations: [association], handler: call => { if (call.init.method === 'DELETE') { deleted = true;return { data: { ...association, deleted: true } }; }if (deleted && call.url.pathname.endsWith('/media_creatives/' + I)) return new Response('', { status: 404 });return undefined; } });
     const before = await bad.provider.directMedia.get(A, I);await expect(bad.provider.applyWrite(operation('x_delete_media_creative', { media_creative_id: I, expected_context_hash: before.context_hash }), guard)).rejects.toMatchObject({ details: { resource_ids: [I] } });expect(writes(bad)).toHaveLength(1);
   });
+  it('passes on a clear refusal by X without calling the change unconfirmed', async () => {
+    const f = fixture({ associations: [association], handler: call => call.init.method === 'DELETE' ? Response.json({ errors: [{ code: 'INVALID_PARAMETER' }] }, { status: 400 }) : undefined }), { context_hash } = await f.provider.directMedia.get(A, I);
+    await expect(f.provider.applyWrite(operation('x_delete_media_creative', { media_creative_id: I, expected_context_hash: context_hash }), guard)).rejects.toThrow(/^x: HTTP 400\. [^.]+\. The write was not retried\.$/);
+  });
+  it.each([{}, { next_cursor: '' }])('keeps the notes on delivery and preroll settings when X sends no continuation marker', async paging => {
+    const f = fixture({ handler: call => call.url.pathname.endsWith('/media_creatives') ? { data: [association], ...paging } : undefined });
+    const result = await f.provider.directMedia.list({ account_id: A, line_item_id: association.line_item_id });
+    expect(result.truncated).toBe(true);
+    expect(result.notes).toEqual([expect.stringContaining('not evidence of ad delivery'), expect.stringContaining('Preroll CTA settings are separate'), expect.stringContaining('continuation marker is missing')]);
+  });
+  it.each(['example.com/page', 'nope'])('names the field of a link without https: %s', landing_url => {
+    const result = directMediaSelection.safeParse({ line_item_id: association.line_item_id, account_media_id: association.account_media_id, landing_url });
+    expect(result.error?.issues.map(issue => issue.path)).toContainEqual(['landing_url']);
+  });
 });

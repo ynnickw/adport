@@ -1,7 +1,7 @@
 import { AdportError, canonicalHash as digest, canonicalJson as canonical, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import { audienceGet, audienceList, audiencePermissions, audienceUsers, createAudience, deleteAudience, updateAudience } from './audience-tools.js';
-import type { XParams } from './client.js';
+import { isRefusedWrite, type XParams } from './client.js';
 import type { XAdsEntities } from './entities.js';
 import { lineItemSchema, xId as id } from './schemas.js';
 
@@ -14,7 +14,6 @@ const criterion = z.looseObject({ id, line_item_id: id, targeting_type: z.string
 const configuration = (value: Audience) => Object.fromEntries(['id', 'name', 'description', 'audience_type', 'permission_level', 'owner_account_id', 'is_owner', 'partner_source', 'deleted'].filter(key => value[key] !== undefined).map(key => [key, value[key]]));
 const snapshot = (account: string, value: Audience) => digest({ account_id: account, configuration: configuration(value) });
 const notes = ['Local preview only; X has no server dry run or conditional configuration update for this workflow.', 'No automatic write retry. Reconcile known IDs and receipts after an uncertain result.'];
-export const rejection = (error: unknown) => error instanceof AdportError && error.details !== null && typeof error.details === 'object' && 'http_status' in error.details && [401, 403, 429].includes(Number(error.details.http_status));
 
 /** X-owned v12 audience reference at 4e8f626, inspected 2026-11-05. */
 export class XAudienceService {
@@ -149,7 +148,7 @@ export class XAudienceService {
           if (actual.name !== input.name || actual.description !== (input.description ?? null) || actual.audience_type !== 'CRM' || actual.targetable === true || (actual.audience_size ?? 0) > 0) throw new Error('Metadata or empty-placeholder state differs');
           return { applied: true, resourceIds: [resource] };
         } catch (error) {
-          if (!resource && rejection(error)) throw error;
+          if (isRefusedWrite(error)) throw error;
           throw new AdportError('PROVIDER_ERROR', 'x: audience creation outcome unconfirmed; reconcile the owned inventory before another create', { ...(resource ? { resource_ids: [resource] } : {}) });
         }
       } };
@@ -172,7 +171,7 @@ export class XAudienceService {
           if (receipt.data.success_count !== count || receipt.data.total_count !== count) throw new Error('Counts differ');
           return { applied: true, resourceIds: [current.id], details: { outcome: 'ACCEPTED_FOR_PROCESSING', accepted_records: count, batch_sha256: batchHash, readiness_confirmed: false }, warnings: ['Native audience processing and targeting readiness remain unconfirmed.'] };
         } catch (error) {
-          if (rejection(error)) throw error;
+          if (isRefusedWrite(error)) throw error;
           throw new AdportError('PROVIDER_ERROR', 'x: audience member submission outcome unconfirmed; do not replay the batch automatically', { resource_ids: [current.id], batch_sha256: batchHash, expected_records: count });
         }
       } };
@@ -188,16 +187,14 @@ export class XAudienceService {
     return { summary: `${remove ? 'Delete' : 'Update'} X audience "${current.name}"`, changes: [remove ? `- Audience ${current.id}` : `~ Metadata ${JSON.stringify(params)}`], notes, coercions: [], budgetDeltas: [],
       ...(!remove ? { review: { provider: 'x', accountId: account, kind: op.kind, title: 'Update audience', subject: current.name, fields: Object.entries(params).map(([key, value]) => ({ label: key === 'name' ? 'Name' : 'Description', before: key === 'name' ? current.name : current.description, after: value })), notices: notes } } : {}),
       execute: async () => {
-        let accepted = false;
         try {
           const receipt = await this.entities.client.request(remove ? 'DELETE' : 'PUT', path, z.object({ data: z.looseObject({ id }) }), params);
-          accepted = true;
           if (receipt.data.id !== current.id) throw new Error('ID differs');
           const actual = (await this.get({ account_id: account, custom_audience_id: current.id, with_deleted: remove })).audience;
           if (canonical(configuration(actual)) !== canonical(expected)) throw new Error('Metadata differs');
           return { applied: true, resourceIds: [current.id] };
         } catch (error) {
-          if (!accepted && rejection(error)) throw error;
+          if (isRefusedWrite(error)) throw error;
           throw new AdportError('PROVIDER_ERROR', `x: audience ${remove ? 'deletion' : 'update'} outcome unconfirmed; reconcile this ID before another mutation`, { resource_ids: [current.id] });
         }
       },

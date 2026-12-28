@@ -2,7 +2,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { amount, CONVERSION_HEADERS, moment, sendConversions } from '../src/conversions.js';
+import { amount, CONVERSION_HEADERS, fromLocalTime, moment, sendConversions } from '../src/conversions.js';
+import { dayStart, historyTime } from '../src/history.js';
 import { readTable } from '../src/people.js';
 import { collectConversions, type ConversionPayload, type ConversionPlatform, conversionPreview } from '../src/conversion-sender.js';
 import { PolicyEngine } from '../src/policy/engine.js';
@@ -15,10 +16,23 @@ describe('times and amounts in a file', () => {
   it.each([
     ['2026-12-22T14:30:00Z', '2026-12-22T14:30:00Z'], ['2026-12-22 14:30:00 +0100', '2026-12-22T13:30:00Z'], ['2026-12-22T14:30:00.123-05:00', '2026-12-22T19:30:00Z'], ['2026-12-22 14:30', '2026-12-22T13:30:00Z'], ['22.12.2026, 14:30', '2026-12-22T13:30:00Z'],
     ['1766410200', '2025-12-22T13:30:00Z'], ['1766410200000', '2025-12-22T13:30:00Z'], ['2026-07-01 12:00', '2026-07-01T10:00:00Z'], ['2026-12-22', '2026-12-22T11:00:00Z', '2026-12-22'], ['2.1.2026', '2026-01-02T11:00:00Z', '2026-01-02'], ['23.12.2026', '2026-12-22T23:00:00Z', '2026-12-23'],
-    ['12/11/2026', undefined], ['2026-02-30', undefined], ['2026-12-22 25:00', undefined],
+    ['12/11/2026', undefined], ['2026-02-30', undefined], ['2026-12-22 25:00', undefined], ['2026-12-22T14:30:00+25:30', undefined], ['2026-12-22 14:30 +9900', undefined],
   ])('reads the time "%s"', (raw, at, day?: string) => { expect(moment(raw, 'Europe/Berlin', Date.parse(NOW))).toEqual(at ? { at: Date.parse(at), ...(day ? { day } : {}) } : undefined); });
 
   it.each([['49.90', 49.9], ['49,90 €', 49.9], ['EUR 1.234,56', 1234.56], ['1,234.56', 1234.56], ["1'234.50 eur", 1234.5], ['1\u00a0200', 1200], ['1.234', undefined], ['1,234', undefined], ['-5', undefined], ['free', undefined], ['49.90 USD', undefined], ['$49.90', undefined]])('reads the amount "%s" in euros', (raw, value) => { expect(amount(raw, 'EUR')).toBe(value); });
+});
+
+describe('days on which the clocks change', () => {
+  it.each([
+    ['America/Santiago', '2026-09-06', '2026-09-06T04:00:00Z', '01:00'], ['America/Havana', '2026-03-08', '2026-03-08T05:00:00Z', '01:00'], ['Atlantic/Azores', '2026-03-29', '2026-03-29T01:00:00Z', '01:00'], ['Africa/Cairo', '2026-04-24', '2026-04-23T22:00:00Z', '01:00'],
+    ['America/Havana', '2026-11-01', '2026-11-01T04:00:00Z', '00:00'], ['Europe/Berlin', '2026-03-29', '2026-03-28T23:00:00Z', '00:00'],
+  ])('starts the day in %s on %s at its first moment', (zone, day, at, clock) => {
+    expect(new Date(dayStart(day, zone)).toISOString()).toBe(new Date(at).toISOString());
+    expect(historyTime(dayStart(day, zone), zone)).toBe(`${day} ${clock}`);
+  });
+  it.each([['America/New_York', '2026-03-08T02:30:00', '2026-03-08T07:30:00Z'], ['Europe/Berlin', '2026-03-29T02:30:00', '2026-03-29T01:30:00Z'], ['Europe/Berlin', '2026-10-25T01:30:00', '2026-10-24T23:30:00Z']])('reads %s %s', (zone, clock, at) => {
+    expect(fromLocalTime(clock, zone)).toBe(Date.parse(at));
+  });
 });
 
 describe('the header row of a conversion file', () => {

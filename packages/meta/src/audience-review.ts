@@ -1,5 +1,5 @@
-import { asRecord as object, type ReviewField } from '@adport/core';
-import { text, type MetaGraphClient, type Row } from './client.js';
+import { AdportError, asRecord as object, type ReviewField } from '@adport/core';
+import { canWorkLater, text, type MetaGraphClient, type Row } from './client.js';
 
 const list = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
 export const readable = (value: string): string => { const words = value.replaceAll('_', ' ').toLowerCase(); return words.charAt(0).toUpperCase() + words.slice(1); };
@@ -10,27 +10,36 @@ const PLATFORMS: Record<string, string> = { facebook: 'Facebook', instagram: 'In
 const USUAL_LOCATIONS = ['frequently_in', 'home', 'recent'];
 const idOf = (item: unknown) => text(object(item).key) || text(object(item).id) || text(item);
 
-export const unavailableNotice = ({ unavailable }: AudienceNames): string[] => unavailable.length ? [`Meta no longer offers ${unavailable.join(', ')} for targeting. Look for a replacement with meta_search_targeting.`] : [];
+const isAudiences = (key: string) => key.endsWith('custom_audiences');
+
+/** The places in an audience that hold interests and other conditions. */
+const specsOf = (audience: Row): Row[] => [...list(audience.flexible_spec), audience, audience.exclusions].map(object);
+const detailedOf = (audience: Row): Array<{ type: string; id: string }> => specsOf(audience).flatMap(spec => DETAILED.flatMap(type => list(spec[type]).map(item => ({ type, id: idOf(item) }))));
+
+export function unavailableNotice({ unavailable }: AudienceNames, targeting: Row): string[] {
+  const gone = new Set(detailedOf(targeting).flatMap(({ type, id }) => unavailable.get(`${type}:${id}`) ?? []));
+  return gone.size ? [`Meta no longer offers ${[...gone].join(', ')} for targeting. Look for a replacement with meta_search_targeting.`] : [];
+}
 
 /** What Meta calls the IDs in an audience. An ID that is missing here is shown as an ID. */
-export interface AudienceNames { names: Map<string, string>; unavailable: string[] }
+interface AudienceNames { names: Map<string, string>; unavailable: Map<string, string> }
 
 /**
  * Looks IDs up at Meta, so an approval never relies on names an assistant supplied. Checked live on 2026-12-23: targetingvalidation,
- * adgeolocationmeta and adlocale. Names are only for reading, so a failed lookup never stops a change.
+ * adgeolocationmeta and adlocale. A name that Meta does not have or refuses to give never stops a change. Applying compares the names with
+ * the approved ones, so a lookup that can work again on the next try must not turn them into IDs.
  */
 export async function audienceNames(client: MetaGraphClient, account: string, audiences: readonly Row[]): Promise<AudienceNames> {
-  const names = new Map<string, string>(), unavailable: string[] = [];
+  const names = new Map<string, string>(), unavailable = new Map<string, string>();
   const all = (read: (audience: Row) => unknown[]) => [...new Set(audiences.flatMap(audience => read(audience).map(idOf)).filter(Boolean))];
-  const detailed = [...new Map(audiences.flatMap(audience => [...list(audience.flexible_spec), audience, object(audience.exclusions)]).flatMap(spec =>
-    DETAILED.flatMap(type => list(object(spec)[type]).map(item => [`${type}:${idOf(item)}`, { type, id: idOf(item) }] as const)))).values()].filter(item => item.id);
+  const detailed = [...new Map(audiences.flatMap(detailedOf).map(item => [`${item.type}:${item.id}`, item] as const)).values()].filter(item => item.id);
   const geo = PLACES.flatMap(place => { const ids = all(audience => [audience.geo_locations, audience.excluded_geo_locations].flatMap(where => list(object(where)[place]))); return ids.length ? [[place, ids] as const] : []; });
-  const groups = all(audience => [...list(audience.custom_audiences), ...list(audience.excluded_custom_audiences)]).filter(id => /^\d+$/.test(id)).slice(0, 10);
+  const groups = all(audience => specsOf(audience).flatMap(spec => Object.keys(spec).filter(isAudiences).flatMap(key => list(spec[key])))).filter(id => /^\d+$/.test(id)).slice(0, 10);
   const lookups: Array<() => Promise<void>> = [];
   if (detailed.length) lookups.push(async () => {
     const { data } = await client.get<{ data?: Row[] }>(`act_${account}/targetingvalidation`, { targeting_list: JSON.stringify(detailed) });
     for (const row of list(data).map(object)) {
-      if (row.valid === false) unavailable.push(text(row.name) || text(row.id));
+      if (row.valid === false) unavailable.set(`${text(row.type)}:${text(row.id)}`, text(row.name) || text(row.id));
       if (text(row.name)) names.set(`${text(row.type)}:${text(row.id)}`, text(row.name).trim());
     }
   });
@@ -48,7 +57,8 @@ export async function audienceNames(client: MetaGraphClient, account: string, au
     const row = await client.get<Row>(id, { fields: 'id,name' });
     if (text(row.name)) names.set(`audience:${id}`, text(row.name));
   });
-  await Promise.allSettled(lookups.map(run => run()));
+  const results = await Promise.allSettled(lookups.map(run => run()));
+  if (results.some(result => result.status === 'rejected' && canWorkLater(result.reason))) throw new AdportError('PROVIDER_ERROR', 'Meta did not answer when Adport asked for the names in this audience. Nothing was changed. Try again in a few minutes.');
   return { names, unavailable };
 }
 
@@ -58,7 +68,14 @@ export function describeAudience(targeting: Row, { names }: AudienceNames): Revi
     publisher_platforms, device_platforms, user_os, user_device, targeting_automation, ...rest } = targeting;
   const fields: ReviewField[] = [], add = (label: string, after: string) => { if (after) fields.push({ label, after }); };
   const named = (kind: string, item: unknown) => names.get(`${kind}:${idOf(item)}`) ?? (text(object(item).name) ? `${text(object(item).name)} (${idOf(item)})` : `ID ${idOf(item)}`);
-  const detailed = (spec: unknown) => DETAILED.flatMap(type => list(object(spec)[type]).map(item => named(type, item))).join(' or ');
+  const conditions = (value: unknown) => {
+    const spec = object(value), detailed = DETAILED.flatMap(type => list(spec[type]).map(item => named(type, item)));
+    const others = Object.entries(spec).filter(([key]) => !DETAILED.includes(key)).flatMap(([key, given]) => {
+      const kind = isAudiences(key) ? 'audience' : key, items = (Array.isArray(given) ? given : [given]).map(item => idOf(item) ? named(kind, item) : JSON.stringify(item));
+      return items.length ? [`${readable(key)}: ${items.join(' or ')}`] : [];
+    });
+    return [...detailed, ...others].join(' or ');
+  };
 
   add('Locations', places(geo_locations, named) || 'Not limited');
   add('Excluded locations', places(excluded_geo_locations, named));
@@ -69,8 +86,8 @@ export function describeAudience(targeting: Row, { names }: AudienceNames): Revi
   add('Gender', chosen.size === 1 && chosen.has(1) ? 'Men' : chosen.size === 1 && chosen.has(2) ? 'Women' : 'All');
   add('Languages', list(locales).map(item => named('locales', item)).join(', '));
   const own = Object.fromEntries(DETAILED.filter(type => rest[type] !== undefined).map(type => [type, rest[type]]));
-  add('Interests and behaviors', [...list(flexible_spec), own].map(detailed).filter(Boolean).join('; and also '));
-  add('Excluded interests and behaviors', detailed(exclusions));
+  add('Interests and behaviors', [...list(flexible_spec), own].map(conditions).filter(Boolean).join('; and also '));
+  add('Excluded interests and behaviors', conditions(exclusions));
   add('Custom audiences', list(custom_audiences).map(item => named('audience', item)).join(' or '));
   add('Excluded audiences', list(excluded_custom_audiences).map(item => named('audience', item)).join(', '));
   const positions = (platform: string) => list(rest[`${platform}_positions`]).map(item => readable(text(item)).toLowerCase()).join(', ');

@@ -11,10 +11,11 @@ const rowSchema = z.looseObject({ id }), singular = { campaigns: 'campaign', ads
 const nonempty = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 const moneyFields = ['daily_budget_micro', 'lifetime_budget_micro', 'bid_micro'] as const;
 const formats: Record<string, string> = { SNAP_AD: 'SNAP_AD', APP_INSTALL: 'APP_INSTALL', REMOTE_WEBPAGE: 'WEB_VIEW', DEEP_LINK: 'DEEP_LINK', STORY: 'COMPOSITE', AD_TO_LENS: 'AD_TO_LENS', AD_TO_CALL: 'AD_TO_CALL', AD_TO_MESSAGE: 'AD_TO_MESSAGE', LENS: 'LENS', LENS_WEB_VIEW: 'LENS_WEB_VIEW', LENS_APP_INSTALL: 'LENS_APP_INSTALL', LENS_DEEP_LINK: 'LENS_DEEP_LINK', COLLECTION: 'COLLECTION', LEAD_GENERATION: 'LEAD_GENERATION', REMINDER: 'REMINDER' };
+/** The table "Creative Type to Call To Actions Mapping" on Snapchat's creatives page, read on 2026-12-28. DOWNLOAD and RESPOND for WEB_VIEW are not in it, so Snapchat decides about them. It also checks the conditions for FOLLOW and CHAT. */
 const ctas: Record<string, string[]> = {
-  WEB_VIEW: ['APPLY_NOW', 'MORE', 'ORDER_NOW', 'PLAY', 'READ', 'SHOP_NOW', 'SHOW', 'SIGN_UP', 'VIEW', 'WATCH', 'DONATE', 'DOWNLOAD', 'RESPOND', 'BUY_TICKETS', 'SHOWTIMES', 'BOOK_NOW', 'GET_NOW', 'LISTEN', 'TRY', 'VOTE', 'VIEW_MENU', 'PRE_REGISTER', 'PLAY_GAME'],
-  APP_INSTALL: ['BOOK_NOW', 'DONATE', 'DOWNLOAD', 'GET_NOW', 'INSTALL_NOW', 'ORDER_NOW', 'PLAY', 'SHOP_NOW', 'SIGN_UP', 'TRY', 'USE_APP', 'WATCH', 'VOTE', 'DIRECTIONS', 'PLAY_GAME'],
-  DEEP_LINK: ['DONATE', 'PLAY', 'SHOP_NOW', 'SIGN_UP', 'USE_APP', 'MORE', 'OPEN_APP', 'TRY', 'WATCH', 'VIEW_PROFILE', 'VOTE', 'DIRECTIONS', 'PRE_REGISTER', 'PLAY_GAME', 'DOWNLOAD'],
+  WEB_VIEW: ['APPLY_NOW', 'MORE', 'ORDER_NOW', 'PLAY', 'READ', 'SHOP_NOW', 'SHOW', 'SIGN_UP', 'VIEW', 'WATCH', 'DONATE', 'DOWNLOAD', 'RESPOND', 'BUY_TICKETS', 'SHOWTIMES', 'BOOK_NOW', 'GET_NOW', 'LISTEN', 'TRY', 'VOTE', 'VIEW_MENU', 'PRE_REGISTER', 'PLAY_GAME', 'REQUEST_QUOTE'],
+  APP_INSTALL: ['BOOK_NOW', 'DONATE', 'DOWNLOAD', 'GET_NOW', 'INSTALL_NOW', 'ORDER_NOW', 'PLAY', 'SHOP_NOW', 'SIGN_UP', 'TRY', 'USE_APP', 'VIEW', 'WATCH', 'VOTE', 'DIRECTIONS', 'PLAY_GAME'],
+  DEEP_LINK: ['DONATE', 'PLAY', 'SHOP_NOW', 'SIGN_UP', 'USE_APP', 'MORE', 'OPEN_APP', 'TRY', 'WATCH', 'VIEW_PROFILE', 'VOTE', 'DIRECTIONS', 'PRE_REGISTER', 'PLAY_GAME', 'DOWNLOAD', 'INSTALL_NOW', 'GET_NOW', 'BOOK_NOW', 'ORDER_NOW', 'FOLLOW', 'VIEW', 'CHAT'],
   AD_TO_LENS: ['PLAY', 'TRY', 'SHOP_NOW', 'VOTE'],
 };
 function creativeFields(type: string, fields: Row) {
@@ -139,6 +140,8 @@ export class SnapchatCreativeService {
       case 'snapchat_update_adsquad': { const { ad_squad_id, ...input } = updateGroup.parse(p); current = await this.owned(account, 'adsquads', ad_squad_id); entity = 'adsquads'; path = `campaigns/${current.campaign_id}/adsquads/${ad_squad_id}`; fields = input; expected = { id: ad_squad_id, campaign_id: current.campaign_id }; break; }
       case 'snapchat_update_targeting': {
         const nativeId = id.parse(p.ad_squad_id), input = targeting.parse(p.targeting); current = await this.owned(account, 'adsquads', nativeId);
+        const separated = record(current.targeting).separated_types;
+        if (Array.isArray(separated) && separated.length) throw new AdportError('INVALID_INPUT', 'snapchat: this ad squad has more than 500 targeting entries. Snapchat stores such targeting separately, and Adport cannot change it. Change it in Snapchat Ads Manager.');
         const merged = { ...record(current.targeting), ...input }; await this.checkTargeting(account, merged);
         entity = 'adsquads'; path = `campaigns/${current.campaign_id}/adsquads/${nativeId}`; fields = { targeting: input }; expected = { id: nativeId, campaign_id: current.campaign_id }; changes.push('Targeting edits trigger review; delivery can pause temporarily and resume after approval.'); break;
       }

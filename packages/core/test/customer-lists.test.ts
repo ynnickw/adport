@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { AuditLog, CUSTOMER_LIST_PROVIDERS, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, createToolRegistry, hashed, normalized, type AdProvider, type AdportError, type CustomerListTarget, type CustomerListTransfer, type MediaLibrary } from '../src/index.js';
+import { AdportError, AuditLog, CUSTOMER_LIST_PROVIDERS, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, createToolRegistry, hashed, normalized, trackWriteRequest, type AdProvider, type CustomerListTarget, type CustomerListTransfer, type MediaLibrary } from '../src/index.js';
 
 type Row = Record<string, any>;
 const sha = (value: string) => createHash('sha256').update(value).digest('hex'), MARY = sha('mary@example.com'), JOHN = '62a14e44f765419d10fea99367361a727c12365e2520f32218d505ed9aa0f62f';
@@ -43,9 +43,29 @@ describe('customer data', () => {
     ['x_handle', '@Mary_1', undefined, 'mary_1'], ['x_handle', 'https://x.com/Mary_1/', undefined, 'mary_1'], ['x_handle', 'Mary Miller', undefined, undefined],
     ['company', ' Example  GmbH ', undefined, 'example gmbh'], ['job_title', 'Head of\tSales', undefined, 'head of sales'],
   ] as const)('prepares %s "%s"', (key, raw, code, result) => { expect(normalized(key, raw, code)).toBe(result); });
+
+  it.each([
+    // The leading zero is part of these numbers.
+    ['06 1234 5678', '39', '390612345678'], ['+39 06 1234 5678', undefined, '390612345678'], ['391 234 5678', '39', '393912345678'], ['07 01 23 45 67', '225', '2250701234567'],
+    // Prefixes that are only dialled inside the country.
+    ['8 912 345-67-89', '7', '79123456789'], ['06 30 123 4567', '36', '36301234567'], ['30 123 4567', '36', '36301234567'], ['8 029 123 45 67', '375', '375291234567'],
+    // The country code is there already.
+    ['4512345678', '45', '4512345678'], ['4712345678', '47', '4712345678'], ['6591234567', '65', '6591234567'], ['85212345678', '852', '85212345678'], ['49301234567', '49', '49301234567'], ['38344123456', '383', '38344123456'], ['35227123456', '352', '35227123456'], ['38111123456', '381', '38111123456'], ['1 650 555 1212', '1', '16505551212'],
+    // Here it only looks like it.
+    ['45 12 34 56', '45', '4545123456'], ['(55) 99999-1234', '55', '5555999991234'],
+    // This could be read either way.
+    ['4930123456', '49', undefined],
+    ['491701234567', undefined, '491701234567'], ['(650) 555-1212', undefined, undefined], ['212-555-0100', undefined, undefined],
+  ] as const)('reads the phone number %s with country code %s', (raw, code, result) => { expect(normalized('phone', raw, code)).toBe(result); });
 });
 
 describe('customer_list_upload', () => {
+  it('says when phone numbers in a file may have no country code', async () => {
+    const own = await setup({ csv: `phone\n491701234567\n+491701234568\n0170 1234569\n${sha('491701234560')}` });
+    expect((await own.call({ audience_id: '900', ...file })).preview.review.notices).toContain('1 phone number has no + or 00 in front. Adport reads the first digits as the country code. If it has none, pass phone_country_code.');
+    expect(JSON.stringify(await own.call({ audience_id: '900', ...file, phone_country_code: '49' }))).not.toContain('in front');
+  });
+
   it('reads an Excel export, shows what it found and sends hashes', async () => {
     const own = await setup({ csv: '﻿E-Mail;Telefon;Land;Filiale\r\nmary@example.com;0170 1234567;Deutschland;7\r\nMary@Example.com ;0170 1234567;DE;8\r\n;;DE;9\r\nkaputt;;;10\r\n' });
     const input = { audience_id: '900', ...file, phone_country_code: '49' }, preview = await own.call(input);
@@ -95,10 +115,25 @@ describe('customer_list_upload', () => {
 
   it('says how far it came when a platform stops', async () => {
     const people = [{ email: 'mary@example.com' }, { email: 'tom@example.com' }], stop = (audienceId?: string) => ({ send: async ({ progress }: CustomerListTransfer) => { progress.sent = audienceId ? 1 : 0; progress.audienceId ??= audienceId; throw new Error('secret'); } });
-    await expect((await setup(stop('900'))).run({ audience_id: '900', people })).rejects.toThrow(/Reddit took 1 of 2 entries, then stopped: The connection to Reddit was interrupted\.[^]*You can send the same list again\. Nobody is counted twice\./);
+    await expect((await setup(stop('900'))).run({ audience_id: '900', people })).rejects.toThrow(/Reddit took 1 of 2 entries, then stopped: The connection to Reddit was interrupted\.\n {2}It is not known whether it took the next ones\. You can send the same list again\. Nobody is counted twice\./);
     await expect((await setup(stop('900'))).run({ audience_id: '900', action: 'replace', people })).rejects.toThrow('The audience now holds only the people sent so far.');
     await expect((await setup(stop('901'))).run({ new_audience: { name: 'Customers' }, people })).rejects.toThrow('with audience_id 901');
     await expect((await setup(stop())).run({ new_audience: { name: 'Customers' }, people })).rejects.toThrow('No new audience was confirmed.');
+  });
+
+  it.each([
+    ['a lost answer', 'add', false, /^Reddit did not confirm the upload: The connection to Reddit was interrupted\.\n {2}The audience may already have changed\. You can send the same list again\./],
+    ['a lost answer', 'replace', false, /^Reddit did not confirm the upload: .*\n {2}The audience may already hold only people from the new list\. Send the whole list again\./],
+    ['a server error', 'replace', undefined, /^Reddit did not confirm the upload: HTTP 502\n {2}The audience may already hold only people from the new list\./],
+    ['a refusal', 'replace', true, /^Reddit took none of the people: HTTP 400\n {2}You can send the same list again\./],
+  ])('says what is known after %s to %s', async (_name, action, refused, message) => {
+    const own = await setup({ send: async () => {
+      const refuse = trackWriteRequest();
+      if (refused === false) throw new Error('socket');
+      if (refused) refuse([]);
+      throw new AdportError('PROVIDER_ERROR', refused ? 'HTTP 400' : 'HTTP 502');
+    } });
+    await expect(own.run({ audience_id: '900', action, people: [{ email: 'mary@example.com' }] })).rejects.toThrow(message);
   });
 
   it('shows what a platform adds to the preview and to the result', async () => {

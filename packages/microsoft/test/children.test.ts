@@ -59,6 +59,12 @@ describe('Microsoft child entity lifecycle', () => {
     expect(calls.at(-1)!.body).toEqual({ CampaignId: '10', AdGroups: [{ Name: 'QA group', AdGroupType: 'SearchStandard', Language: 'English', Status: 'Paused', CpcBid: { Amount: 0.35 } }] });
   });
 
+  it('names the field of a final URL that is not a full address', () => {
+    const tool = microsoftTools(setup().provider).find(item => item.name === 'microsoft_create_responsive_search_ad')!;
+    const result = tool.input.safeParse({ account_id: '777', campaign_id: '10', ad_group_id: '20', headlines: ['One', 'Two', 'Three'], descriptions: ['First', 'Second'], final_urls: ['example.com/page'] });
+    expect(result.error?.issues.map(issue => issue.path)).toContainEqual(['final_urls', 0]);
+  });
+
   it('creates a paused RSA with REST polymorphic TextAsset links', async () => {
     const { provider, calls } = setup();
     const operation = op('microsoft_create_responsive_search_ad', { headlines: ['First headline', 'Second headline', 'Third headline'], descriptions: ['First description', 'Second description'], final_urls: ['https://example.com'], status: 'Active', path1: 'ads' }, 'create');
@@ -121,6 +127,15 @@ describe('Microsoft child entity lifecycle', () => {
     await expect(missing.provider.applyWrite(op('microsoft_create_responsive_search_ad', { headlines: ['One', 'Two', 'Three'], descriptions: ['First', 'Second'], final_urls: ['https://example.com'] }, 'create'), guard)).rejects.toThrow('Check creation status before retrying');
   });
 
+  it('measures dynamic text by its default and leaves functions to Microsoft', () => {
+    const { input } = microsoftTools(setup().provider).find(tool => tool.name === 'microsoft_create_responsive_search_ad')!;
+    const accepts = (headline: string, more: Record<string, unknown> = {}) => input.safeParse({ ...parent, headlines: [headline, 'Second', 'Third'], descriptions: ['First', 'Second'], final_urls: ['https://example.com'], ...more }).success;
+    expect(['{KeyWord:Premium Running Shoes}', 'x'.repeat(30), '{Param1:20} off {KeyWord:Shoes} today', '{=IF(device=mobile,Order on your phone):Order today}'].map(text => accepts(text))).toEqual([true, true, true, true]);
+    expect(['', 'x'.repeat(31), `{KeyWord:${'x'.repeat(31)}}`, `Buy {KeyWord:${'x'.repeat(27)}}`, `{=IF(device=mobile,${'x'.repeat(1000)})}`].map(text => accepts(text))).toEqual([false, false, false, false, false]);
+    const description = (length: number) => ({ descriptions: [`{KeyWord:${'x'.repeat(length)}}`, 'Second'] }), path = (length: number) => ({ path1: `{KeyWord:${'x'.repeat(length)}}` });
+    expect([description(90), description(91), path(15), path(16)].map(more => accepts('First', more))).toEqual([true, false, true, false]);
+  });
+
   it('exposes the new child writes through the shared two-step registry gate', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'adport-ms-children-')), previous = process.env.ADPORT_HOME; process.env.ADPORT_HOME = directory;
     try {
@@ -143,10 +158,16 @@ describe('Microsoft ad group dates', () => {
     await created.provider.applyWrite(op('microsoft_create_ad_group', { name: 'QA', language: 'English', start_date: '2027-01-10', end_date: '2027-01-31' }, 'create'), guard);
     expect(created.calls.at(-1)!.body).toMatchObject({ AdGroups: [{ StartDate: { Day: 10, Month: 1, Year: 2027 }, EndDate: { Day: 31, Month: 1, Year: 2027 } }] });
     const { provider, calls } = setup(group({}));
-    const preview = await provider.previewWrite(op('microsoft_set_ad_group_schedule', { end_date: '2099-02-28' }), guard);
-    expect(preview.changes).toEqual(['~ ad group 20 end_time 2026-12-10 → 2099-02-28']);
-    await provider.applyWrite(op('microsoft_set_ad_group_schedule', { end_date: '2099-02-28' }), guard);
-    expect(calls.at(-1)).toMatchObject({ path: 'AdGroups', init: { method: 'PUT' }, body: { CampaignId: '10', AdGroups: [{ Id: '20', EndDate: { Day: 28, Month: 2, Year: 2099 } }] } });
+    const preview = await provider.previewWrite(op('microsoft_set_ad_group_schedule', { end_date: '2049-02-28' }), guard);
+    expect(preview.changes).toEqual(['~ ad group 20 end_time 2026-12-10 → 2049-02-28']);
+    await provider.applyWrite(op('microsoft_set_ad_group_schedule', { end_date: '2049-02-28' }), guard);
+    expect(calls.at(-1)).toMatchObject({ path: 'AdGroups', init: { method: 'PUT' }, body: { CampaignId: '10', AdGroups: [{ Id: '20', EndDate: { Day: 28, Month: 2, Year: 2049 } }] } });
+  });
+  it('previews an end date that Microsoft would remove as no end date', async () => {
+    const { provider, calls } = setup(group({})), late = op('microsoft_set_ad_group_schedule', { end_date: '2099-02-28' });
+    expect((await provider.previewWrite(late, guard)).changes).toEqual(['~ ad group 20 end_time 2026-12-10 → no end date']);
+    await provider.applyWrite(late, guard);
+    expect(calls.at(-1)!.body).toEqual({ CampaignId: '10', AdGroups: [{ Id: '20', EndDate: { Day: 2, Month: 1, Year: 2050 } }] });
   });
   it.each([1, 2])('removes the end date with the documented far date and reads %i January 2050 as no end', async Day => {
     const { provider, calls } = setup(group({ EndDate: { Day, Month: 1, Year: 2050 } }));
@@ -156,10 +177,10 @@ describe('Microsoft ad group dates', () => {
   });
   it('warns when an expired group can restart and rejects impossible or campaign-owned dates', async () => {
     const expired = setup(group({ Status: 'Expired' }));
-    expect((await expired.provider.previewWrite(op('microsoft_set_ad_group_schedule', { end_date: '2099-02-28' }), guard)).changes[1]).toMatch(/^! The ad group has ended/);
+    expect((await expired.provider.previewWrite(op('microsoft_set_ad_group_schedule', { end_date: '2049-02-28' }), guard)).changes[1]).toMatch(/^! The ad group has ended/);
     await expect(expired.provider.previewWrite(op('microsoft_set_ad_group_schedule', { end_date: '2026-11-30' }), guard)).rejects.toThrow('must end after it starts');
     const owned = setup(path => path === 'Campaigns/QueryByAccountId' ? { Campaigns: [{ Id: '10', Name: 'Parent', Status: 'Paused', UseCampaignLevelDates: true }] } : undefined);
-    await expect(owned.provider.previewWrite(op('microsoft_set_ad_group_schedule', { end_date: '2099-02-28' }), guard)).rejects.toThrow('sets the dates for all its ad groups');
+    await expect(owned.provider.previewWrite(op('microsoft_set_ad_group_schedule', { end_date: '2049-02-28' }), guard)).rejects.toThrow('sets the dates for all its ad groups');
   });
 });
 

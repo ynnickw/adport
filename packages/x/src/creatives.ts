@@ -1,6 +1,6 @@
 import { AdportError, type Creative, type WriteGuard, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
-import { completeInventory } from './association-inventory.js';
+import { completeInventory, failureDetails } from './association-inventory.js';
 import type { XParams } from './client.js';
 import { cardUri, createDraft, draftList, isCdn, libraryList, mediaKey, safeUrl, snowflake, updateDraft, updateLibrary } from './creative-tools.js';
 import type { XAdsEntities } from './entities.js';
@@ -107,7 +107,7 @@ export class XCreativeService {
           if (data.media_key !== key || (data.media_type !== undefined && data.media_type !== current.media_type) || !fieldsMatch(data, Object.fromEntries(Object.entries({ ...preserved, ...expected }).filter(([key]) => key in data))) || (remove && data.deleted !== true)) throw new AdportError('PROVIDER_ERROR', 'x: media-library receipt mismatch; reconcile before retrying', { resource_ids: [data.media_key, key] });
           if (!remove) { const observed = await this.media(account, key); if (observed.media_type !== current.media_type || !fieldsMatch(observed, { ...preserved, ...expected })) throw new Error('x: media-library readback mismatch; reconcile before retrying'); }
           return [key];
-        } catch (error) { throw new AdportError('PROVIDER_ERROR', error instanceof Error ? error.message : 'x: media-library update failed; reconcile before retrying', { resource_ids: [key] }); }
+        } catch (error) { throw new AdportError('PROVIDER_ERROR', error instanceof Error ? error.message : 'x: media-library update failed; reconcile before retrying', failureDetails(error, [key])); }
       });
     }
     if (!['x_create_draft_tweet', 'x_update_draft_tweet', 'x_delete_draft_tweet'].includes(op.tool)) throw new AdportError('INVALID_INPUT', 'x: unsupported creative operation');
@@ -134,7 +134,7 @@ export class XCreativeService {
           data = await this.draft(account, current!.id);
         }
       }
-      catch (error) { if (!create) throw new AdportError('PROVIDER_ERROR', error instanceof Error ? error.message : 'x: draft update failed; reconcile before retrying', { resource_ids: [current!.id] }); throw error; }
+      catch (error) { if (!create) throw new AdportError('PROVIDER_ERROR', error instanceof Error ? error.message : 'x: draft update failed; reconcile before retrying', failureDetails(error, [current!.id])); throw error; }
       if ((!create && data.id !== current!.id) || (data.status !== undefined && data.status !== 'DRAFT') || !fieldsMatch(data, expected)) throw new AdportError('PROVIDER_ERROR', 'x: draft receipt differs from the approved content; reconcile before retrying', { resource_ids: [data.id] });
       return [data.id];
     });

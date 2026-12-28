@@ -1,16 +1,17 @@
 import { AdportError, canonicalHash, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import type { LinkedInAdsClient } from './client.js';
+import { causeOf } from './native-errors.js';
 import { linkedinPageState, paging } from './paging.js';
 import type { LinkedInAdsProvider } from './provider.js';
-import { accountUrn, linkedinId as id, NON_DISCRIMINATION_NOTICE, sponsoredAccountUrn, targetingSchema } from './schemas.js';
+import { accountUrn, linkedinId as id, nativeTargetingSchema, NON_DISCRIMINATION_NOTICE, sponsoredAccountUrn, targetingSchema } from './schemas.js';
 import type { Targeting } from './targeting.js';
 
 type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<WriteResult>; targeting?: { before?: Targeting; after: Targeting } };
 const hash = z.string().regex(/^[a-f0-9]{64}$/), name = z.string().trim().min(1).max(100), description = z.string().max(500);
 const nativeId = z.union([id, z.number().int().positive().safe()]).transform(String);
 const stamp = z.looseObject({ time: z.number().int().nonnegative().safe(), actor: z.string().optional() });
-const template = z.looseObject({ id: nativeId, account: accountUrn, name: z.string(), description: z.string().optional(), targetingCriteria: targetingSchema, approximateMemberCount: z.number().int().nonnegative().safe().optional(), created: stamp.optional(), lastModified: stamp.optional() });
+const template = z.looseObject({ id: nativeId, account: accountUrn, name: z.string(), description: z.string().optional(), targetingCriteria: nativeTargetingSchema, approximateMemberCount: z.number().int().nonnegative().safe().optional(), created: stamp.optional(), lastModified: stamp.optional() });
 const listInput = z.object({ account_id: id, start: z.number().int().nonnegative().safe().default(0), count: z.number().int().min(1).max(100).default(50), sort_field: z.enum(['ID', 'NAME']).default('ID'), sort_order: z.enum(['ASCENDING', 'DESCENDING']).default('ASCENDING') }).strict();
 const criteria = targetingSchema.refine(value => value.include.and.every(clause => Object.keys(clause.or).length > 0) && (!value.exclude || Object.keys(value.exclude.or).length > 0), 'Use nonempty targeting clauses');
 const createInput = z.object({ expected_account_hash: hash, name, description: description.optional(), targeting_criteria: criteria }).strict();
@@ -56,7 +57,7 @@ export class LinkedInAudienceService {
       return { summary: `Create LinkedIn saved audience "${input.name}"`, changes: [`+ ${JSON.stringify(fields)}`], notes, coercions: [], budgetDeltas: [], targeting: { after: input.targeting_criteria }, execute: async () => {
         const resource = await this.client.create('adTargetTemplates', fields);
         try { const current = await this.get(op.accountId, resource); if (!this.matches(current.template, fields)) throw new Error('settings mismatch'); }
-        catch { throw new AdportError('PROVIDER_ERROR', 'linkedin: saved-audience creation readback unconfirmed; inspect the returned ID before any new create', { resource_ids: [resource] }); }
+        catch (error) { throw new AdportError('PROVIDER_ERROR', 'linkedin: saved-audience creation readback unconfirmed; inspect the returned ID before any new create', { ...causeOf(error), resource_ids: [resource] }); }
         return { applied: true, resourceIds: [resource] };
       } };
     }
@@ -70,7 +71,7 @@ export class LinkedInAudienceService {
     return { ...(update.targeting_criteria ? { targeting: { before: current.template.targetingCriteria, after: update.targeting_criteria } } : {}), summary: `Update LinkedIn saved audience "${current.template.name}"`, changes: [`~ Saved template fields ${JSON.stringify(fields)}. Supplied targeting criteria replaces the full definition; omitted fields are preserved.`], review: { provider: 'linkedin', accountId: op.accountId, kind: 'update', title: 'Update saved audience', subject: current.template.name, fields: Object.entries(fields).map(([field, after]) => ({ label: labels[field]!, ...(Object.hasOwn(observed, field) ? { before: observed[field] } : {}), after })), notices: notes }, notes, coercions: [], budgetDeltas: [], execute: async () => {
       await this.client.update(`adTargetTemplates/${input.template_id}`, fields);
       try { if (!this.matches((await this.get(op.accountId, input.template_id)).template, fields)) throw new Error('settings mismatch'); }
-      catch { throw new AdportError('PROVIDER_ERROR', 'linkedin: saved-audience update readback unconfirmed; reconcile before a new preview', { resource_ids: [input.template_id] }); }
+      catch (error) { throw new AdportError('PROVIDER_ERROR', 'linkedin: saved-audience update readback unconfirmed; reconcile before a new preview', { ...causeOf(error), resource_ids: [input.template_id] }); }
       return { applied: true, resourceIds: [input.template_id] };
     } };
   }

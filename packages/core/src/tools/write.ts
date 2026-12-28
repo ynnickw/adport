@@ -14,7 +14,7 @@ const TWO_STEP_NOTE =
   'Apply with IDENTICAL arguments and the ID from preview.';
 
 /** The fingerprint is only for the check when applying. */
-const shown = (op: WriteOperation, { fingerprint: _fingerprint, ...preview }: WritePreview) => ({ ...preview, review: reviewWrite(op, preview) });
+const shown = (op: WriteOperation, { fingerprint: _fingerprint, affectedAccountIds: _affected, ...preview }: WritePreview) => ({ ...preview, review: reviewWrite(op, preview) });
 
 /** A connection limited to some platforms only sees and edits project data for those platforms. */
 export const platforms = (ctx: ToolContext) => ctx.catalog?.selection.providers ?? null;

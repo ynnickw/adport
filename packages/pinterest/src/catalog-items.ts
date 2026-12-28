@@ -1,11 +1,11 @@
 import { z } from 'zod';
 import { AdportError, MAX_PROJECT_MEDIA_BYTES, asRecord as object, canonicalHash as hash, canonicalJson as canonical, type Creative, type MediaResolver, type WriteOperation } from '@adport/core';
-import type { PinterestAdsClient } from './client.js';
+import { PinterestRefusal, type PinterestAdsClient } from './client.js';
 import type { PinterestPlan } from './schemas.js';
 import type { PinterestCatalogService } from './catalogs.js';
 import { catalogType, groupHash } from './product-group-schemas.js';
 import { itemUpdateMask } from './catalog-item-attributes.js';
-import { catalogReadFailure, mediaScope, publicLocal } from './local-catalog-schemas.js';
+import { catalogReadFailure, mediaScope, publicLocal, readRows } from './local-catalog-schemas.js';
 import { attributeSchema, batchReference, itemBatchApply, itemContext, itemCopy, itemIdField, itemIdsField, itemNamedApply, itemOperation, itemRead, itemRequest, itemSelection, itemWriteOperations, sourceId } from './catalog-item-schemas.js';
 
 type Row = Record<string, unknown>;
@@ -37,12 +37,12 @@ export class PinterestCatalogItems {
   private async readSet(selection: Selection, type: Kind, ids: string[]): Promise<Current[]> {
     const result = await this.client.mutate('catalogs/items', 'POST', { country: selection.country, language: selection.language, filters: { catalog_id: selection.catalog_id, catalog_type: type, [itemIdsField[type]]: ids } }, z.object({ items: z.array(z.record(z.string(), z.json())).max(1000) }), this.params(selection.account_id)).catch(error => { throw catalogReadFailure(error); });
     const found = new Map<string, Current>();
-    for (const raw of result.items) {
+    readRows(() => { for (const raw of result.items) {
       const id = sourceId.parse(raw[itemIdField[type]]), errors = diagnostics(raw.errors), kind = raw.item_response_kind, family = type === 'RETAIL' ? 'retail' : type === 'HOTEL' ? 'hotel' : 'creative_assets';
       if (!ids.includes(id) || found.has(id) || raw.catalog_type !== type || raw.catalog_id !== undefined && raw.catalog_id !== selection.catalog_id || kind !== undefined && ![family + '_item', family + '_item_error'].includes(String(kind)) || errors.length && raw.attributes !== undefined || kind === family + '_item_error' && raw.attributes !== undefined) throw catalogReadFailure(undefined);
       const attrs = raw.attributes === undefined ? undefined : z.record(z.string(), z.json()).parse(raw.attributes), state = attrs ? 'PRESENT' : 'NATIVE_ITEM_ERROR';
       found.set(id, { id, state, attributes: attrs, pins: raw.pins === null ? null : raw.pins === undefined ? undefined : z.array(z.unknown()).max(11).parse(raw.pins), diagnostics: errors, diagnostic_hash: errors.length ? hash(raw.errors) : undefined });
-    }
+    } });
     return ids.map(id => found.get(id) ?? { id, state: 'NOT_RETURNED', diagnostics: [] });
   }
   private previewMedia(pins: unknown[] | null | undefined): Creative['media'] {
@@ -109,11 +109,11 @@ export class PinterestCatalogItems {
   async publicContext(value: unknown) { const result = await this.context(value);return { context_hash: result.context_hash, catalog_type: result.catalog.catalog_type, records: result.records, media: result.prepared.sources, changes: result.prepared.rows.map(row => ({ source_id: row.source_id, operation: row.operation, attributes: publicLocal(row.attributes), clear_fields: row.clear_fields })), notes }; }
   private batchRows(data: z.infer<typeof nativeBatch>, manifest: z.infer<typeof manifestRow>[]) {
     const seen = new Set<string>(), values = new Map<string, Row>();
-    for (const row of data.items ?? []) {
+    readRows(() => { for (const row of data.items ?? []) {
       const id = sourceId.parse(row[itemIdField[data.catalog_type]]);if (seen.has(id) || !manifest.some(value => value.source_id === id)) throw catalogReadFailure(undefined);seen.add(id);
       const status = z.enum(['SUCCESS', 'FAILURE', 'PROCESSING']).optional().parse(row.status), errors = diagnostics(row.errors), warnings = diagnostics(row.warnings);if (status === 'SUCCESS' && errors.length) throw catalogReadFailure(undefined);
       values.set(id, { id, source_id: id, status: status ?? 'UNCONFIRMED', errors, warnings });
-    }
+    } });
     return manifest.map(row => values.get(row.source_id) ?? { id: row.source_id, source_id: row.source_id, status: data.status === 'FAILED' ? 'BATCH_FAILED' : 'UNCONFIRMED', errors: [], warnings: [] });
   }
   private async verifiedReceipt(value: unknown) {
@@ -151,15 +151,16 @@ export class PinterestCatalogItems {
     const title = copy ? 'Update catalog item copy' : 'Submit catalog item batch';
     return { summary: `${title} · ${request.operations.length} items`, changes: before.prepared.rows.map(row => `${row.operation} ${row.source_id}`), coercions: [], budgetDeltas: [], notes,
       review: { provider: 'pinterest', accountId: op.accountId, kind: op.kind, title, subject: before.catalog.name, fields: [{ label: 'Catalog and market', after: { id: selection.catalog_id, type: before.catalog.catalog_type, country: selection.country, language: selection.language } }, ...before.prepared.rows.map(row => ({ label: row.source_id + ' · ' + row.operation, before: publicLocal(before.current.find(value => value.id === row.source_id)!.attributes) ?? 'Not confirmed by Pinterest. The item may already exist.', after: row.operation === 'DELETE' ? 'Remove across all data sources' : { attributes: publicLocal(row.attributes), clear_fields: row.clear_fields } })), ...(before.prepared.sources.length ? [{ label: 'Adport media', after: before.prepared.sources }] : [])], notices: [...notes, ...(request.media_assets.length ? ['Media links are minted only during approved apply and expire. Native retrieval may outlast the link; inspect batch/item errors before a new approval.'] : [])] },
-      execute: async () => { const fresh = await prepare();let id: string | undefined;try {
+      execute: async () => { const fresh = await prepare();let id: string | undefined, batch_receipt: string | undefined;
         const materialized = await this.materialize(request, fresh.catalog.catalog_type, true), manifest = this.manifest(fresh.catalog.catalog_type, materialized.rows, fresh.current);if (mediaScope(this.media) !== fresh.scope_id) throw new AdportError('PENDING_MISMATCH', 'Media scope changed before batch submission.');
+      try {
         const items = materialized.rows.map(row => ({ [itemIdField[fresh.catalog.catalog_type]]: row.source_id, operation: row.operation, ...(row.attributes !== undefined ? { attributes: row.attributes } : {}), ...(row.clear_fields?.length ? { update_mask: [...new Set([...Object.keys(row.attributes!), ...row.clear_fields])] } : {}), ...(row.last_updated_time !== undefined ? { last_updated_time: row.last_updated_time } : {}) }));
         const data = await this.client.mutate('catalogs/items/batch', 'POST', { catalog_id: selection.catalog_id, catalog_type: fresh.catalog.catalog_type, country: selection.country, language: selection.language, items }, nativeBatch, this.params(op.accountId));id = data.batch_id;
         if (!id || !data.status || data.catalog_type !== fresh.catalog.catalog_type || data.created_time === null) throw failure(undefined, id ? [id] : []);
-        const batch_receipt = this.client.catalogBatchReceipt({ ...selection, version: 'pinterest_items_v1', scope_id: fresh.scope_id, catalog_type: fresh.catalog.catalog_type, owner_context_hash: fresh.owner, batch_id: id, expires_at: Math.floor(Date.now() / 1000) + 30 * 86400, manifest, ...(materialized.expires ? { media_expires_at: materialized.expires } : {}) }), results = this.batchRows(data, manifest);
-        if (data.status === 'FAILED' || results.every(row => row.status === 'FAILURE')) throw failure(undefined, [id], { batch_receipt, item_results: results, native_status: data.status });
+        batch_receipt = this.client.catalogBatchReceipt({ ...selection, version: 'pinterest_items_v1', scope_id: fresh.scope_id, catalog_type: fresh.catalog.catalog_type, owner_context_hash: fresh.owner, batch_id: id, expires_at: Math.floor(Date.now() / 1000) + 30 * 86400, manifest, ...(materialized.expires ? { media_expires_at: materialized.expires } : {}) });const results = this.batchRows(data, manifest);
+        if (data.status === 'FAILED' || results.every(row => row.status === 'FAILURE')) throw failure(undefined, [id], { item_results: results, native_status: data.status });
         receipt = { status: 'ACCEPTED_FOR_PROCESSING', processed: false, native_status: data.status, batch_id: id, batch_receipt, records: results, native_item_count: results.filter(row => row.status !== 'UNCONFIRMED').length, source_items: manifest.length, configuration_verified: false, publication_verified: false, ...(materialized.expires ? { media_expires_at: materialized.expires } : {}), next_tool: 'pinterest_catalog_item_batch_status', next_arguments: { account_id: op.accountId, batch_receipt } };return [id];
-      } catch (error) { const details = error instanceof AdportError ? object(error.details) : {};throw failure(error, id ? [id] : Array.isArray(details.resource_ids) ? details.resource_ids as string[] : [], details.batch_receipt ? { batch_receipt: details.batch_receipt, item_results: details.item_results, native_status: details.native_status } : {}); }
+      } catch (error) { if (error instanceof PinterestRefusal) throw error.withoutMessage('private links');const details = error instanceof AdportError ? object(error.details) : {};throw failure(error, id ? [id] : Array.isArray(details.resource_ids) ? details.resource_ids as string[] : [], { ...(batch_receipt ? { batch_receipt } : {}), ...(details.item_results ? { item_results: details.item_results, native_status: details.native_status } : {}) }); }
       }, resultDetails: () => receipt, resultWarnings: () => notes };
   }
 }

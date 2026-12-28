@@ -1,5 +1,4 @@
 import { AdportError } from '@adport/core';
-import { xId } from './schemas.js';
 
 interface Page<T> { data: T[]; next_cursor?: string | null }
 
@@ -12,7 +11,7 @@ export function pageState(label: string, ids: string[], next: string | null | un
 /** Reads at most ten pages. A partial scan must never authorize a write. */
 export async function completeInventory<T extends { id: string }>(
   readPage: (cursor: { cursor?: string }) => Promise<Page<T>>,
-  options: { repeated: string; incomplete: string; refuse?: (row: T) => boolean; code?: 'INVALID_INPUT' },
+  options: { repeated: string; incomplete: string; refuse?: (row: T) => boolean },
 ): Promise<T[]> {
   const rows: T[] = [], ids = new Set<string>(), cursors = new Set<string>();
   let cursor: string | undefined;
@@ -28,13 +27,19 @@ export async function completeInventory<T extends { id: string }>(
     cursor = result.next_cursor;
     cursors.add(cursor);
   }
-  throw new AdportError(options.code ?? 'PROVIDER_ERROR', options.incomplete);
+  throw new AdportError('PROVIDER_ERROR', options.incomplete);
 }
 
 /** Resource IDs that a failed write still reported. */
 export function reportedIds(error: unknown): string[] {
   const ids = error instanceof AdportError ? (error.details as { resource_ids?: unknown } | null | undefined)?.resource_ids : undefined;
-  return Array.isArray(ids) ? ids.filter((id): id is string => xId.safeParse(id).success) : [];
+  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+}
+
+/** Details of a failed write. The known IDs come first, then those that the error reported. */
+export function failureDetails(error: unknown, known: string[]): Record<string, unknown> {
+  const details = error instanceof AdportError && error.details && typeof error.details === 'object' ? error.details : {};
+  return { ...details, resource_ids: [...new Set([...known, ...reportedIds(error)])] };
 }
 
 /** Unchanged parent budgets, so the policy caps still see the pools that a new association can spend. */

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AdportError, AuditLog, PendingStore, PolicyEngine, errorCode, isRefusedStatus, policySchema, trackWriteRequest } from '../src/index.js';
+import { AdportError, AuditLog, PendingStore, PolicyEngine, errorCode, isRefusedStatus, policySchema, trackWriteRequest, writeRefusal } from '../src/index.js';
 import type { ChangeSet, ChangeSetItem, WriteOperation } from '../src/index.js';
 import { MockProvider } from './fixtures/mock-provider.js';
 import { useTempHome } from './fixtures/temp-home.js';
@@ -37,6 +37,13 @@ describe('a change the platform refused', () => {
   it('stays refused when a second try of the same request is refused too', async () => {
     const { status } = await attempt(() => { trackWriteRequest()(['EDITED_LESS_THAN_30_SECONDS_AGO']); trackWriteRequest()(['TOO_MANY_REQUESTS']); });
     expect(status).toEqual({ state: 'used', outcome: 'REFUSED', reason: 'Too many requests' });
+  });
+
+  it('is known to the provider before its apply returns', async () => {
+    let seen: unknown[] = [];
+    await attempt(() => { const refuse = trackWriteRequest(); seen = [writeRefusal()]; refuse(['TOO_LOW']); seen.push(writeRefusal()); });
+    expect(seen).toEqual([undefined, { reason: 'Too low' }]);
+    expect(writeRefusal()).toBeUndefined();
   });
 
   it.each([

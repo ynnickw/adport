@@ -1,11 +1,11 @@
-import { AdportError, asRecord as object, creativeStatusAction, LocalMediaResolver, webUrl, type Creative, type MediaResolver, type MediaSource, type WriteGuard, type WriteOperation } from '@adport/core';
+import { AdportError, asRecord as object, canonicalJson, creativeStatusAction, LocalMediaResolver, webUrl, type Creative, type MediaResolver, type MediaSource, type WriteGuard, type WriteOperation } from '@adport/core';
 import { audienceNames, compareAudiences, describeAudience, unavailableNotice } from './audience-review.js';
 import { bidding, compareBidding } from './ad-sets.js';
-import { MetaGraphClient, normalizeAccountId, type Row } from './client.js';
+import { MetaGraphClient, normalizeAccountId, UPLOAD_TIMEOUT_MS, type Row } from './client.js';
 import { PAUSED_BY_POLICY, type WritePlan } from './plan.js';
 
 export const TARGETING_CATEGORIES = ['interests', 'behaviors', 'life_events', 'family_statuses', 'relationship_statuses', 'industries', 'income', 'education_statuses', 'education_schools', 'education_majors', 'work_employers', 'work_positions'] as const;
-export interface TargetingSearch {
+interface TargetingSearch {
   account_id: string; type: 'detailed' | 'browse' | 'suggestions' | 'adinterest' | 'adgeolocation' | 'adlocale'; query?: string;
   category?: typeof TARGETING_CATEGORIES[number]; related_to?: Array<{ type: string; id: string }>; country_code?: string; limit: number;
 }
@@ -71,7 +71,7 @@ export class MetaCreativeService {
   /** Meta's detailed targeting reference: targetingsearch, targetingbrowse and targetingsuggestions (at most 45). Checked and read live on 2026-12-23. */
   async searchTargeting(input: TargetingSearch): Promise<{ rows: Row[]; truncated: boolean }> {
     const edge = `act_${normalizeAccountId(input.account_id)}`, category: Record<string, string> = input.category ? { limit_type: input.category } : {};
-    const page = (rows: Row[], limit = input.limit) => ({ rows: rows.slice(0, limit), truncated: rows.length > limit });
+    const page = (rows: Row[]) => ({ rows: rows.slice(0, input.limit), truncated: rows.length > input.limit });
     const options = (rows: Row[]) => rows.map(({ raw_name: _duplicate, ...row }) => row);
     if (input.type === 'browse') {
       const words = input.query?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
@@ -79,11 +79,11 @@ export class MetaCreativeService {
       return page(rows.filter(row => { const found = [text(row.name), ...(Array.isArray(row.path) ? row.path : [])].join(' ').toLowerCase(); return words.every(word => found.includes(word)); }));
     }
     if (input.type === 'suggestions') {
-      const limit = Math.min(input.limit, 45);
-      return page(options(await this.client.getPaged<Row>(`${edge}/targetingsuggestions`, { targeting_list: JSON.stringify(input.related_to), limit: String(limit), ...category }, limit)), limit);
+      const asked = Math.min(input.limit + 1, 45);
+      return page(options(await this.client.getPaged<Row>(`${edge}/targetingsuggestions`, { targeting_list: JSON.stringify(input.related_to), limit: String(asked), ...category }, asked)));
     }
     if (input.type === 'detailed') return page(options(await this.client.getPaged<Row>(`${edge}/targetingsearch`, { q: input.query!, limit: String(input.limit + 1), ...category }, input.limit + 1)));
-    return page(await this.client.getPaged<Row>('search', { type: input.type, q: input.query!, limit: String(input.limit), ...(input.country_code ? { country_code: input.country_code } : {}) }, input.limit + 1));
+    return page(await this.client.getPaged<Row>('search', { type: input.type, q: input.query!, limit: String(input.limit + 1), ...(input.country_code ? { country_code: input.country_code } : {}) }, input.limit + 1));
   }
 
   async deliveryEstimate(input: { account_id: string; targeting_spec: Row; optimization_goal: string }) {
@@ -110,6 +110,7 @@ export class MetaCreativeService {
           { key: 'name', label: 'New creative name', type: 'text', value: `${text(content.name) || text(ad?.name) || 'Creative'} copy` },
           { key: 'headline', label: 'Headline', type: 'text', value: headline }, { key: 'message', label: 'Primary text', type: 'text', value: message },
           { key: 'description', label: 'Description', type: 'text', value: description }, { key: 'link', label: 'Destination URL', type: 'text', value: landing },
+          ...(text(content.url_tags) ? [{ key: 'url_tags', label: 'Added to the link', type: 'text' as const, value: text(content.url_tags) }] : []),
         ] });
     }
     return { id, provider: 'meta', account_id: account, name: text(ad?.name ?? content.name) || `Creative ${id}`, type: video.video_id || content.video_id ? 'VIDEO' : Array.isArray(link.child_attachments) ? 'CAROUSEL' : 'LINK',
@@ -136,7 +137,7 @@ export class MetaCreativeService {
         const pageId = story ? text(object(story).page_id) : text(p.object_story_id).split('_')[0];
         if (!pageId) throw new AdportError('INVALID_INPUT', 'Name the Facebook Page in object_story_spec.page_id.');
         await this.page(pageId);
-        const fields = { name: p.name, ...(story ? { object_story_spec: story } : { object_story_id: p.object_story_id }), ...(p.url_tags !== undefined ? { url_tags: p.url_tags } : {}) };
+        const fields = { name: p.name, ...(story ? { object_story_spec: story } : { object_story_id: p.object_story_id }), ...(p.url_tags ? { url_tags: p.url_tags } : {}) };
         return post(`act_${account}/adcreatives`, fields, `Create Meta creative "${p.name}"`, [`+ creative ${JSON.stringify(fields)}`, 'Existing ads and serving status are unchanged.']);
       }
       case 'meta_create_ad': {
@@ -179,9 +180,10 @@ export class MetaCreativeService {
         const title = text(current.name) || text(p.ad_set_id);
         const plan = post(text(p.ad_set_id), fields, `Update Meta ad set "${current.name ?? p.ad_set_id}"`, [`~ ${JSON.stringify(op.tool === 'meta_update_targeting' ? current.targeting : { bid_strategy: current.bid_strategy, bid_amount: current.bid_amount, bid_constraints: current.bid_constraints })} → ${JSON.stringify(fields)}`]);
         if (op.tool !== 'meta_update_targeting') return { ...plan, summary: `Change bidding of Meta ad set "${title}"`, review: { provider: 'meta', accountId: account, kind: 'update', title: 'Change bidding', subject: title, fields: compareBidding(current, p), notices: [] } };
-        const names = await audienceNames(this.client, account, [object(current.targeting), targeting]), notices = unavailableNotice(names);
+        const names = await audienceNames(this.client, account, [object(current.targeting), targeting]), notices = unavailableNotice(names, targeting);
         const changed = compareAudiences(describeAudience(object(current.targeting), names), describeAudience(targeting, names));
-        return { ...plan, notes: notices, review: { provider: 'meta', accountId: account, kind: 'update', title: 'Change audience', subject: title, fields: changed, notices: changed.length ? notices : [...notices, 'The new audience is the same as the current one.'] } };
+        const unchanged = canonicalJson(object(current.targeting)) === canonicalJson(targeting) ? 'The new audience is the same as the current one.' : 'The new audience reads the same as the current one, but its settings are not identical. Compare them in the technical details.';
+        return { ...plan, notes: notices, review: { provider: 'meta', accountId: account, kind: 'update', title: 'Change audience', subject: title, fields: changed, notices: changed.length ? notices : [...notices, unchanged] } };
       }
       case 'meta_create_pixel':
         return post(`act_${account}/adspixels`, { name: p.name }, `Create Meta pixel "${p.name}"`, ['+ Pixel container; no tracking code installed and no events sent.'], false);
@@ -192,7 +194,7 @@ export class MetaCreativeService {
         return { summary: `Upload Meta ${image ? 'image' : 'video'} ${file.name} (${file.bytes.byteLength} bytes)`, changes: [`+ ${file.contentType} sha256=${file.sha256}`, 'No ad is published.'], coercions: [], budgetDeltas: [], serverValidated: false,
           execute: async () => {
             if (image) {
-              const result = await this.client.post<{ images?: Record<string, { hash?: string }> }>(`act_${account}/adimages`, { bytes: Buffer.from(file.bytes).toString('base64') });
+              const result = await this.client.post<{ images?: Record<string, { hash?: string }> }>(`act_${account}/adimages`, { bytes: Buffer.from(file.bytes).toString('base64') }, UPLOAD_TIMEOUT_MS);
               return Object.values(result.images ?? {}).flatMap(value => value.hash ? [value.hash] : []);
             }
             const form = new FormData(); form.append('source', new Blob([file.bytes], { type: file.contentType }), file.name);

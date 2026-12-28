@@ -38,7 +38,7 @@ export function gscTools(provider: GscReader) {
   return [
     defineTool({ name: 'gsc_get_site', namespace: 'gsc', description: 'Read a selected Google Search Console property and its access level.',
       input: z.object({ account_id: searchConsoleSite }), annotations: { readOnly: true }, handler: i => provider.site(i.account_id) }),
-    defineTool({ name: 'gsc_search_analytics', namespace: 'gsc', description: 'Read organic Google Search clicks, impressions, CTR and average position. Dates use Pacific Time; results contain top rows and may omit anonymized queries.',
+    defineTool({ name: 'gsc_search_analytics', namespace: 'gsc', description: 'Read organic Google Search clicks, impressions, CTR and average position. Dates use Pacific Time. The newest days are included, and a note says when they can still change. Results contain top rows and may omit anonymized queries.',
       input: gscReportSchema, pagination: { cursorInput: 'start_row', cursorOutput: 'next_start_row' }, annotations: { readOnly: true }, handler: i => provider.searchAnalytics(i) }),
     defineTool({ name: 'gsc_sitemaps', namespace: 'gsc', description: 'Read submitted sitemap status, warnings and errors. Does not submit or change sitemaps.',
       input: z.object({ account_id: searchConsoleSite }), annotations: { readOnly: true }, handler: i => provider.sitemaps(i.account_id) }),

@@ -8,7 +8,7 @@ const BATCH = 10_000;
 const ADDRESS: readonly ListKey[] = ['first_name', 'last_name', 'zip', 'country'];
 /** Nobody's address. It lets Google check the access to a list without any customer data. */
 const NOBODY = { userIdentifiers: [{ emailAddress: '0'.repeat(64) }] };
-export const NEEDS_PERMISSION = 'Google customer lists need one more permission. In Adport Cloud, open Connections, choose "Manage" next to Google and then "Enable conversions and customer lists". On the command line, run "adport connect google --data-manager".';
+const NEEDS_PERMISSION = 'Google customer lists need one more permission. In Adport Cloud, open Connections, choose "Manage" next to Google and then "Enable conversions and customer lists". On the command line, run "adport connect google --data-manager".';
 const REASONS: Record<string, string> = {
   SERVICE_DISABLED: 'The Data Manager API is not enabled in the Google Cloud project of this connection. Enable it there, wait a few minutes and try again.',
   ACCESS_TOKEN_SCOPE_INSUFFICIENT: NEEDS_PERMISSION,

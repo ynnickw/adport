@@ -1,6 +1,6 @@
 import { AdportError, canonicalHash as digest, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteGuard, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
-import { MicrosoftNativeService, microsoftHash as hash, microsoftId as id, microsoftNativeId as nativeId, microsoftRows as rows, microsoftWireDate as nativeDate, type MicrosoftPlan, type MicrosoftRow as Row } from './native.js';
+import { MicrosoftNativeService, microsoftChosenStatus, microsoftFitsMicros, microsoftHash as hash, microsoftId as id, microsoftNativeId as nativeId, microsoftRows as rows, microsoftWireDate as nativeDate, type MicrosoftPlan, type MicrosoftRow as Row } from './native.js';
 import type { MicrosoftAdsProvider } from './provider.js';
 
 const name = z.string().min(1).max(128).refine(value => value.trim().length > 0, 'Name cannot be blank');
@@ -20,7 +20,7 @@ function calendarDate(value: unknown): string | undefined {
   if (row.Year === 0 && row.Month === 0 && row.Day === 0) return undefined;
   return date.parse(`${String(row.Year).padStart(4, '0')}-${String(row.Month).padStart(2, '0')}-${String(row.Day).padStart(2, '0')}`);
 }
-const micros = (value: unknown) => { if (typeof value !== 'number' || value <= 0 || !Number.isSafeInteger(Math.round(value * 1_000_000)) || Math.abs(value * 1_000_000 - Math.round(value * 1_000_000)) > 0.000001) throw new AdportError('PROVIDER_ERROR', 'microsoft: base campaign daily budget cannot be represented safely in micros'); return Math.round(value * 1_000_000); };
+const micros = (value: unknown) => { if (typeof value !== 'number' || value <= 0 || !microsoftFitsMicros(value)) throw new AdportError('PROVIDER_ERROR', 'microsoft: base campaign daily budget cannot be represented safely in micros'); return Math.round(value * 1_000_000); };
 export const MICROSOFT_EXPERIMENT_WRITES = new Set(['microsoft_create_experiment', 'microsoft_update_experiment', 'microsoft_end_experiment', 'microsoft_delete_experiment']);
 
 /** Native v13 experiments: Active is the required setup input, not an independently pausable branch status. */
@@ -127,7 +127,7 @@ export class MicrosoftExperimentService extends MicrosoftNativeService {
     if (op.tool === 'microsoft_create_experiment') {
       const input = create.parse(op.payload), context = await this.base(account, input.base_campaign_id, true); this.eligible(context);
       if (context.snapshot_hash !== input.expected_base_context_hash) throw new AdportError('PENDING_MISMATCH', 'microsoft: experiment base context changed; read fresh context and request a new preview');
-      if (guard.forcePausedCreation && context.base_campaign.Status !== 'Paused') throw new AdportError('POLICY_VIOLATION', 'microsoft: experiment campaign status is inherited; paused_creation requires a currently Paused base campaign');
+      if (guard.forcePausedCreation && microsoftChosenStatus(context.base_campaign.Status) !== 'Paused') throw new AdportError('POLICY_VIOLATION', 'microsoft: experiment campaign status is inherited; paused_creation requires a currently Paused base campaign');
       await this.unique(account, input.name);
       const start = input.start_date;
       if (context.active_experiments.length >= 10) throw new AdportError('INVALID_INPUT', 'microsoft: visible experiment inventory has reached the native ten-experiment limit for this base');
@@ -149,7 +149,7 @@ export class MicrosoftExperimentService extends MicrosoftNativeService {
         return this.confirmed([input.experiment_id, ...(branchId ? [branchId] : [])], async () => {
           if (!await this.removedAfterDelete(account, 'experiment', input.experiment_id) || branchId && !await this.removedAfterDelete(account, 'campaign', branchId, context.base_campaign.CampaignType)) return false;
           const base = await this.campaignById(account, baseId, context.base_campaign.CampaignType), active = await this.query(account, null), campaigns = rows(await this.campaigns(account));
-          return !!base && base.Status === context.base_campaign.Status && base.DailyBudget === context.base_campaign.DailyBudget && !active.some(value => nativeId(value.Id) === input.experiment_id) && !campaigns.some(value => value.Status !== 'Deleted' && (nativeId(value.Id) === branchId || optionalId(value.ExperimentId) === input.experiment_id));
+          return !!base && microsoftChosenStatus(base.Status) === microsoftChosenStatus(context.base_campaign.Status) && base.DailyBudget === context.base_campaign.DailyBudget && !active.some(value => nativeId(value.Id) === input.experiment_id) && !campaigns.some(value => value.Status !== 'Deleted' && (nativeId(value.Id) === branchId || optionalId(value.ExperimentId) === input.experiment_id));
         });
       } };
     }
@@ -169,7 +169,7 @@ export class MicrosoftExperimentService extends MicrosoftNativeService {
       fields = { Id: input.experiment_id, ...(edit.name !== undefined ? { Name: edit.name } : {}), ...(edit.start_date !== undefined ? { StartDate: nativeDate(edit.start_date) } : {}), ...(edit.end_date !== undefined ? { EndDate: edit.end_date === null ? { Day: 0, Month: 0, Year: 0 } : nativeDate(edit.end_date) } : {}), ...(edit.traffic_split_percent !== undefined ? { TrafficSplitPercent: edit.traffic_split_percent } : {}) };
       fieldChanges = Object.entries(fields).filter(([key]) => key !== 'Id').map(([field, value]) => ({ field, before: JSON.stringify(experiment[field] ?? null), after: JSON.stringify(value) }));
     }
-    return { summary: `${op.tool === 'microsoft_end_experiment' ? 'End' : 'Update'} Microsoft experiment "${String(experiment.Name)}"`, changes: [`~ ${JSON.stringify(fields)}`, 'Names are coupled to the experiment campaign; other branch settings, base status and the inherited total budget are preserved. Ending is irreversible and pauses the experiment campaign.'], fieldChanges, notes, coercions: [], budgetDeltas: this.budget(context), execute: async () => {
+    return { summary: `${op.tool === 'microsoft_end_experiment' ? 'End' : 'Update'} Microsoft experiment "${String(experiment.Name)}"`, changes: [`~ ${JSON.stringify(fields)}`, 'Names are coupled to the experiment campaign; other branch settings, base status and the inherited total budget are preserved. Ending is irreversible and pauses the experiment campaign.'], fieldChanges, notes, coercions: [], budgetDeltas: fields.TrafficSplitPercent === undefined ? [] : this.budget(context), execute: async () => {
       await this.request(account, 'Experiments', { Experiments: [fields] }, 'PUT');
       return this.confirmed([input.experiment_id], async () => { const after = await this.get(account, input.experiment_id); return Object.entries(fields).filter(([key]) => key !== 'Id').every(([key, value]) => key === 'EndDate' ? calendarDate(after.experiment.EndDate) === calendarDate(value) : key === 'StartDate' ? calendarDate(after.experiment.StartDate) === calendarDate(value) : after.experiment[key] === value) && after.base_context.base_campaign.Status === context.base_campaign.Status && after.base_context.base_campaign.DailyBudget === context.base_campaign.DailyBudget && (op.tool !== 'microsoft_end_experiment' || !after.experiment_campaign || after.experiment_campaign.Status === 'Paused'); });
     } };

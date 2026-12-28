@@ -321,13 +321,20 @@ describe('GoogleAdsProvider writes', () => {
     ['30 and 90 characters', {}, true],
     ['31 character headline', { headlines: ['x'.repeat(31), 'Two', 'Three'] }, false],
     ['91 character description', { descriptions: ['x'.repeat(91), 'Two'] }, false],
+    // Example of support.google.com/google-ads/answer/6167115: 31 characters with the code, 21 without it.
+    ['keyword insertion with a short default', { headlines: ["{KeyWord:Awesome Women's Shoes}", '{LOCATION(City):New York} running shoes', '{CUSTOMIZER.Lowest price:from 9 euros} today'] }, true],
+    ['keyword insertion with a long default', { headlines: [`{KeyWord:${'x'.repeat(31)}}`, 'Two', 'Three'] }, false],
+    // support.google.com/google-ads/answer/6371157: the display path takes the code too, up to 15 characters.
+    ['keyword insertion in the display path', { path1: '{KeyWord:Running Shoes}', path2: '' }, true],
+    ['16 character display path', { path1: 'x'.repeat(16) }, false],
     ['two headlines', { headlines: ['One', 'Two'] }, false],
     ['one description', { descriptions: ['One'] }, false],
     ['no URL', { final_urls: [] }, false],
   ])('checks RSA copy before any API call: %s', (_case, change, accepted) => {
-    const { input } = googleTools({} as GoogleAdsProvider).find(tool => tool.name === 'google_create_responsive_search_ad')!;
     const valid = { account_id: '1234567890', ad_group_id: '9', headlines: ['x'.repeat(30), 'Two', 'Three'], descriptions: ['x'.repeat(90), 'Two'], final_urls: ['https://example.com'] };
-    expect(input.safeParse({ ...valid, ...change }).success).toBe(accepted);
+    for (const [name, more] of [['google_create_responsive_search_ad', {}], ['google_update_responsive_search_ad', { ad_id: '3' }]] as const) {
+      expect(googleTools({} as GoogleAdsProvider).find(tool => tool.name === name)!.input.safeParse({ ...valid, ...more, ...change }).success).toBe(accepted);
+    }
   });
 
   it.each(['campaigns', 'adGroups', 'adGroupAds', 'assetGroups'])('does not let the local generic %s creation bypass paused policy', async service => {
@@ -352,7 +359,7 @@ describe('GoogleAdsProvider writes', () => {
       },
       { forcePausedCreation: true },
     );
-    expect(preview.budgetDeltas).toEqual([{ target: 'new campaign budget Native budget', toMicros: 7_500_000 }]);
+    expect(preview.budgetDeltas).toEqual([{ target: 'new campaign budget "Native budget"', toMicros: 7_500_000 }]);
     await expect(provider.previewWrite(
       {
         tool: 'google_api_create', provider: 'google', accountId: '1234567890', kind: 'create',
@@ -468,6 +475,21 @@ describe('GoogleAdsProvider bidding tools', () => {
     expect(body.operations[0]?.update.maximizeConversions.targetCpaMicros).toBe('5000000');
   });
 
+  // developers.google.com/google-ads/api/docs/client-libs/java/field-masks, read on 2026-12-28: a mask with only
+  // "maximize_conversions" fails with FIELD_HAS_SUBFIELDS. The mask names a subfield, and the campaign leaves it out.
+  it.each([
+    ['MANUAL_CPC', 'manual_cpc.enhanced_cpc_enabled', 'TARGET_SPEND → MANUAL_CPC'],
+    ['MAXIMIZE_CLICKS', 'target_spend.cpc_bid_ceiling_micros', 'TARGET_SPEND → MAXIMIZE_CLICKS (no ceiling)'],
+    ['MAXIMIZE_CONVERSIONS', 'maximize_conversions.target_cpa_micros', 'TARGET_SPEND → MAXIMIZE_CONVERSIONS (no target CPA)'],
+    ['MAXIMIZE_CONVERSION_VALUE', 'maximize_conversion_value.target_roas', 'TARGET_SPEND → MAXIMIZE_CONVERSION_VALUE (no target ROAS)'],
+  ])('switches to %s without a target', async (strategy, updateMask, shown) => {
+    const { impl, calls } = fakeFetch([tokenRoute, biddingLookup('TARGET_SPEND', '1200000'), { match: (url) => url.includes('campaigns:mutate'), reply: { results: [] } }]);
+    const provider = new GoogleAdsProvider(new GoogleAdsRestClient(CREDS, 'v25', impl));
+    const preview = await provider.previewWrite({ tool: 'google_set_bidding_strategy', provider: 'google', accountId: '5511000001', kind: 'update', payload: { campaign_id: '24030163641', strategy } }, { forcePausedCreation: true });
+    expect(JSON.parse(String(calls.at(-1)!.init.body)).operations).toEqual([{ update: { resourceName: 'customers/5511000001/campaigns/24030163641' }, updateMask }]);
+    expect([preview.summary, preview.changes[0]]).toEqual([expect.stringContaining(shown), expect.stringContaining(shown)]);
+  });
+
   it('rejects mismatched strategy targets client-side', async () => {
     const { impl } = fakeFetch([tokenRoute]);
     const provider = new GoogleAdsProvider(new GoogleAdsRestClient(CREDS, 'v25', impl));
@@ -522,6 +544,58 @@ describe('GoogleAdsProvider report', () => {
     expect((hierarchyCall.init.headers as Record<string, string>)['login-customer-id']).toBe('1111111111');
   });
 
+  const refused = { status: 403, reply: { error: { code: 403, status: 'PERMISSION_DENIED', message: 'The caller does not have permission' } } };
+  const managers = (clients: object[]) => [
+    tokenRoute,
+    { match: (url: string) => url.includes(':listAccessibleCustomers'), reply: { resourceNames: ['customers/1111111111'] } },
+    { match: (url: string, body: string) => url.includes('customers/1111111111/') && body.includes('FROM customer LIMIT 1'), reply: { results: [{ customer: { id: '1111111111', manager: true, status: 'ENABLED' } }] } },
+    { match: (url: string, body: string) => url.includes('customers/1111111111/') && body.includes('FROM customer_client'), reply: { results: clients.map((client) => ({ customerClient: { level: '1', ...client } })) } },
+  ];
+
+  it('lists the other accounts when a manager account below is cancelled or refused', async () => {
+    const { impl, calls } = fakeFetch([
+      ...managers([
+        { clientCustomer: 'customers/4444444444', manager: true, status: 'CANCELED' },
+        { clientCustomer: 'customers/5555555555', manager: true, status: 'ENABLED' },
+        { clientCustomer: 'customers/2222222222', manager: false, descriptiveName: 'Shop', currencyCode: 'EUR', status: 'ENABLED' },
+      ]),
+      { match: url => url.includes('customers/5555555555/'), ...refused },
+    ]);
+    const provider = new GoogleAdsProvider(new GoogleAdsRestClient(CREDS, 'v25', impl));
+    expect((await provider.listAccounts()).map((account) => account.id)).toEqual(['2222222222']);
+    expect(calls.some((call) => call.url.includes('4444444444'))).toBe(false);
+  });
+
+  it('reports the readable accounts and names the refused one', async () => {
+    const row = { campaign: { id: '77', name: 'Brand', status: 'ENABLED' }, metrics: { costMicros: '5000000' } };
+    const { impl, calls } = fakeFetch([
+      ...managers([
+        { clientCustomer: 'customers/2222222222', manager: false, status: 'ENABLED' },
+        { clientCustomer: 'customers/3333333333', manager: false, status: 'ENABLED' },
+        { clientCustomer: 'customers/4444444444', manager: false, status: 'CANCELED' },
+      ]),
+      { match: (url) => url.includes('customers/2222222222/'), reply: { results: [row] } },
+      { match: (url) => url.includes('customers/3333333333/'), ...refused },
+    ]);
+    const provider = new GoogleAdsProvider(new GoogleAdsRestClient(CREDS, 'v25', impl));
+    const query = { level: 'campaign' as const, metrics: ['spend' as const], dateRange: 'yesterday' as const };
+    expect(await provider.report(query)).toMatchObject({ rows: [{ accountId: '2222222222', metrics: { spend: 5 } }], errors: [{ missing: expect.stringContaining('3333333333'), reason: expect.stringContaining('403') }] });
+    expect(calls.some((call) => call.url.includes('4444444444'))).toBe(false);
+    for (const accountIds of [['3333333333'], ['3333333333', '3333333333']]) await expect(provider.report({ ...query, accountIds })).rejects.toThrow('403');
+  });
+
+  it('says when there are more rows than the limit', async () => {
+    const results = ['1', '2'].map((id) => ({ campaign: { id, name: id, status: 'ENABLED' }, metrics: {} }));
+    const { impl } = fakeFetch([tokenRoute, { match: (url) => url.includes('googleAds:search'), reply: { results } }]);
+    const provider = new GoogleAdsProvider(new GoogleAdsRestClient(CREDS, 'v25', impl));
+    const query = { accountIds: ['1234567890'], level: 'campaign' as const, metrics: ['clicks' as const], dateRange: 'yesterday' as const };
+    const cut = await provider.report({ ...query, limit: 1 }), whole = await provider.report({ ...query, limit: 2 });
+    expect([cut.rows.length, cut.truncated, whole.rows.length, whole.truncated]).toEqual([1, true, 2, undefined]);
+    const search = { customer_id: '1234567890', resource: 'campaign', fields: ['campaign.id'] };
+    expect(await provider.gaqlSearch({ ...search, limit: 1 })).toEqual({ rows: [results[0]], truncated: true });
+    expect(await provider.gaqlSearch({ ...search, limit: 2 })).toEqual({ rows: results });
+  });
+
   it('builds GAQL with date range and maps camelCase metrics', async () => {
     const { impl, calls } = fakeFetch([
       tokenRoute,
@@ -539,12 +613,14 @@ describe('GoogleAdsProvider report', () => {
     ]);
     const provider = new GoogleAdsProvider(new GoogleAdsRestClient(CREDS, 'v25', impl));
     const report = await provider.report({
-      accountIds: ['1234567890'],
+      accountIds: ['123-456-7890'],
       level: 'campaign',
       metrics: ['spend', 'clicks', 'ctr'],
       dateRange: { start: '2026-07-01', end: '2026-07-31' },
     });
-    expect(report.rows[0]?.metrics).toEqual({ spend: 5, clicks: 100, ctr: 5 });
+    expect(report.rows[0]).toMatchObject({ entity: { name: 'Brand', status: 'ENABLED' }, metrics: { spend: 5, clicks: 100, ctr: 5 } });
+    // The currency is looked up under the ID that listAccounts returns.
+    expect(report.rows[0]?.accountId).toBe('1234567890');
     const body = String(calls.find((c) => c.url.includes('googleAds:search'))?.init.body);
     expect(body).toContain("BETWEEN '2026-07-01' AND '2026-07-31'");
     expect(body).toContain('campaign.name');

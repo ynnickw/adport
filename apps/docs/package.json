@@ -10,6 +10,7 @@
     "test": "node --test test/*.test.mjs"
   },
   "devDependencies": {
+    "jsdom": "^31.3.0",
     "marked": "18.4.4"
   }
 }

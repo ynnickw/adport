@@ -15,7 +15,7 @@ const dmpSegment = z.looseObject({
   destinations: z.array(z.looseObject({ status: z.string().optional(), destinationSegmentId: z.string().optional(), audienceSize: size.optional() })).optional(),
 });
 type AdSegment = z.infer<typeof adSegment>;
-export type DmpSegment = z.infer<typeof dmpSegment>;
+type DmpSegment = z.infer<typeof dmpSegment>;
 const page = <T extends z.ZodType>(element: T) => z.looseObject({ elements: z.array(element), paging: z.looseObject({ total: z.number().int().optional() }).optional() });
 
 const LISTS = 'urn:li:adTargetingFacet:audienceMatchingSegments', VISITORS = 'urn:li:adTargetingFacet:dynamicSegments';
@@ -25,6 +25,7 @@ const TARGETABLE = ['BUILDING', 'UPDATING', 'READY', 'ARCHIVED'];
 const facetOf = (type: string) => type === 'RETARGETING' ? VISITORS : LISTS;
 export const people = (count: number) => `${count.toLocaleString('en')} ${count === 1 ? 'person' : 'people'}`;
 export const MINIMUM = 300;
+const LIMIT = 5000;
 
 const listed = z.object({
   name: z.string(), type: z.string(), status: z.string(), people: size.optional().describe('Approximate'),
@@ -38,27 +39,28 @@ const removal = z.object({ audience_id: id.describe('audience_id from linkedin_m
 export class LinkedInMatchedAudienceService {
   constructor(private readonly client: LinkedInAdsClient, private readonly provider: LinkedInAdsProvider) {}
 
-  private async all<T extends { id: string }>(path: string, element: z.ZodType<T>, finder: Record<string, RestliValue>): Promise<T[]> {
+  private async all<T extends { id: string }>(path: string, element: z.ZodType<T>, finder: Record<string, RestliValue>): Promise<{ values: T[]; complete: boolean }> {
     const found = new Map<string, T>();
     // An account can have 1,000 lists and more retargeting audiences. The answer does not always say how many there are.
-    for (let start = 0; start < 5000;) {
+    for (let start = 0; start < LIMIT;) {
       const { elements, paging } = await this.client.get(path, page(element), { ...finder, start, count: 100 }), known = found.size;
       for (const value of elements) found.set(value.id, value);
       start += elements.length;
-      if (found.size === known || paging?.total !== undefined && paging.total >= 0 && start >= paging.total) return [...found.values()];
+      if (found.size === known || paging?.total !== undefined && paging.total >= 0 && start >= paging.total) return { values: [...found.values()], complete: true };
     }
-    return [...found.values()];
+    return { values: [...found.values()], complete: false };
   }
 
   async list(account: string): Promise<z.infer<typeof listOutput>> {
-    const [segments, lists] = await Promise.all([
+    const [{ values: segments, complete }, lists] = await Promise.all([
       // LinkedIn's pages disagree on whether reading these needs only the ads permission.
       permitted(this.all('adSegments', adSegment, { q: 'accounts', accounts: [sponsoredAccountUrn(account)] }), 'rw_dmp_segments'),
       this.all('dmpSegments', dmpSegment, { q: 'account', account: sponsoredAccountUrn(account) }).catch((error: unknown) => { if (statusOf(error) === 403) return undefined; throw error; }),
     ]);
     if (segments.some(value => value.account !== undefined && value.account !== sponsoredAccountUrn(account))) throw new AdportError('PROVIDER_ERROR', 'LinkedIn answered with audiences of another ad account.');
-    const ids = new Map((lists ?? []).flatMap(value => (value.destinations ?? []).map(({ destinationSegmentId }) => [destinationSegmentId, value.id])));
+    const ids = new Map((lists?.values ?? []).flatMap(value => (value.destinations ?? []).map(({ destinationSegmentId }) => [destinationSegmentId, value.id])));
     const notes = [
+      ...(complete && lists?.complete !== false ? [] : [`Adport read only the first ${LIMIT.toLocaleString('en')} audiences or lists. An audience or audience_id that is missing here can still exist in LinkedIn.`]),
       ...(lists ? [] : ['This connection may not manage customer lists yet, so audience_id is missing. LinkedIn gives that permission (rw_dmp_segments) to an app after a review.']),
       ...(segments.some(value => value.status === 'EXPIRED') ? ['LinkedIn deletes the people in an audience that no campaign has used for 90 days, and shows it as Expired.'] : []),
     ];

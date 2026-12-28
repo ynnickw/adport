@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, type WriteOperation } from '@adport/core';
@@ -16,7 +16,7 @@ type Row = Record<string, any>;
 const dirs: string[] = [];afterEach(async () => { for (const d of dirs.splice(0)) await rm(d, { recursive: true, force: true }); });
 async function setup(mode: 'none' | 'read' | 'write' = 'write', delegate = true) {
   const dir = await mkdtemp(join(tmpdir(), 'adport-reddit-catalog-'));dirs.push(dir);const store = new FileRedditCatalogAccessStore(join(dir, 'grants'));if (mode !== 'none') await store.compareAndSet(resource, catalogGrant(resource).hash, mode);if (delegate) await store.compareAndSet(delegation, catalogGrant(delegation).hash, 'create');
-  const state = { catalogs: [{ id: C, business_id: B, name: 'Catalog <script>', default_currency: 'EUR', default_language: 'de', event_sources: [P], summary: { products_count: 10 }, created_at: 'volatile', unknown_private: 'PRIVATE-UNKNOWN' }] as Row[], pixels: [{ id: P, ad_account_id: A, script: 'PRIVATE-PIXEL-SCRIPT' }, { id: Q, ad_account_id: A }] as Row[], business: { id: B, name: 'Business QA', phone: 'PRIVATE-PHONE' }, failure: '', receiptId: NEW, mutations: 0 };
+  const state = { catalogs: [{ id: C, business_id: B, name: 'Catalog <script>', default_currency: 'EUR', default_language: 'de', event_sources: [P], summary: { products_count: 10 }, created_at: 'volatile', unknown_private: 'PRIVATE-UNKNOWN' }] as Row[], pixels: [{ id: P, ad_account_id: A, script: 'PRIVATE-PIXEL-SCRIPT' }, { id: Q, ad_account_id: A }] as Row[], business: { id: B, name: 'Business QA', phone: 'PRIVATE-PHONE' }, answer: {} as Row, failure: '', receiptId: NEW, mutations: 0 };
   const calls: Array<{ url: URL; init: RequestInit; body?: Row }> = [];
   const client = new RedditAdsClient({ clientId: 'inert-client', clientSecret: 'inert-secret', refreshToken: 'inert-refresh', userAgent: 'desktop:adport:qa (by /u/qa)' }, async (raw, init = {}) => {
     const url = new URL(String(raw));if (url.pathname === '/api/v1/access_token') return Response.json({ access_token: 'inert-access', expires_in: 3600 });const body = init.body ? JSON.parse(String(init.body)) : undefined;calls.push({ url, init, body });const ok = (data: unknown, status = 200) => Response.json({ data }, { status });
@@ -25,7 +25,7 @@ async function setup(mode: 'none' | 'read' | 'write' = 'write', delegate = true)
       if (url.pathname === '/api/v3/ad_accounts/' + A + '/pixels') return ok(state.pixels);
       if (url.pathname.startsWith('/api/v3/product_catalogs/')) {
         if (state.failure === 'readback' && state.mutations || state.failure === 'denied-absence' && !state.catalogs.length) return Response.json({ message: 'PRIVATE-BODY' }, { status: 403 });
-        const row = state.catalogs.find(row => row.id === url.pathname.split('/').at(-1));return row ? ok(row) : Response.json({ message: 'Not found' }, { status: 404 });
+        const row = state.catalogs.find(row => row.id === url.pathname.split('/').at(-1));return row ? ok({ ...row, ...state.answer }) : Response.json({ message: 'Not found' }, { status: 404 });
       }
     }
     if (['POST', 'PATCH', 'DELETE'].includes(init.method!)) {
@@ -59,7 +59,17 @@ describe('Reddit Business catalog scope and configuration', () => {
     const f = await setup(), first = (await f.provider.catalogs.get(scope)).catalog.configuration_hash;f.state.catalogs[0]!.summary.products_count = 99;f.state.catalogs[0]!.modified_at = 'changed';expect((await f.provider.catalogs.get(scope)).catalog.configuration_hash).toBe(first);f.state.catalogs[0]!.event_sources = [Q];expect((await f.provider.catalogs.get(scope)).catalog.configuration_hash).not.toBe(first);
   });
   it.each([{ business_id: OTHER }, { id: 'other' }])('rejects mismatched native scope/ID %j', async patch => {
-    const f = await setup();Object.assign(f.state.catalogs[0]!, patch);await expect(f.provider.catalogs.get(scope)).rejects.toThrow();expect(f.writes()).toHaveLength(0);
+    const f = await setup();f.state.answer = patch;await expect(f.provider.catalogs.get(scope)).rejects.toThrow('could not be verified');expect(f.writes()).toHaveLength(0);
+  });
+  it('takes over the lock of a process that was killed, but not a current one', async () => {
+    const f = await setup('write'), lock = join(f.dir, 'grants', catalogGrant(resource).hash + '.lock'), hash = (await f.store.get(resource)).hash;
+    await mkdir(lock);
+    await expect(f.store.compareAndSet(resource, hash, 'none')).rejects.toThrow('another local operation');
+    const old = new Date(Date.now() - 61_000);
+    await utimes(lock, old, old);
+    await f.store.compareAndSet(resource, hash, 'none');
+    expect(await f.store.get(resource)).toMatchObject({ mode: 'none' });
+    expect(await readdir(join(f.dir, 'grants'))).not.toContain(catalogGrant(resource).hash + '.lock');
   });
   it('keeps mutation previews unavailable under resource-read-only grants', async () => {
     const f = await setup('read'), args = await f.renameArgs();await expect(f.provider.previewWrite(f.op('reddit_rename_catalog', args), guard)).rejects.toThrow('write access');expect(f.writes()).toHaveLength(0);

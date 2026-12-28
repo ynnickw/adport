@@ -40,7 +40,7 @@ export class XTargetingService {
     return { items: page.data, truncated: Boolean(page.next_cursor), ...(page.next_cursor ? { next_cursor: page.next_cursor } : {}) };
   }
   async owned(account: string, resource: string) {
-    const { data } = await this.entities.client.request('GET', `accounts/${id.parse(account)}/targeting_criteria/${id.parse(resource)}`, z.object({ data: criterion }));
+    const { data } = await this.entities.client.request('GET', `accounts/${id.parse(account)}/targeting_criteria/${id.parse(resource)}`, z.object({ data: criterion }), { with_deleted: true });
     if (data.id !== resource) throw new AdportError('PROVIDER_ERROR', 'x: criterion ID mismatch');
     await this.entities.getLineItem(account, data.line_item_id);
     return data;
@@ -66,8 +66,9 @@ export class XTargetingService {
     if (type.startsWith('CUSTOM_AUDIENCE')) {
       const audience = await lookup('custom_audiences', row => row.id === value);
       if (audience.deleted !== false || audience.targetable !== true) throw new AdportError('INVALID_INPUT', 'x: audience is deleted or not targetable');
-    } else if (type.startsWith('CAMPAIGN_ENGAGEMENT')) await this.entities.getCampaign(account, id.parse(value));
-    else if (['USER_ENGAGEMENT', 'USER_ENGAGEMENT_LOOKALIKE', 'FOLLOWERS_OF_USER'].includes(type)) await lookup('promotable_users', row => row.user_id === value && row.promotable_user_type === 'FULL' && row.deleted === false);
+    } else if (type.startsWith('CAMPAIGN_ENGAGEMENT')) {
+      if ((await this.entities.getCampaign(account, id.parse(value))).deleted) throw new AdportError('INVALID_INPUT', 'x: the campaign whose engagement you want to target is deleted');
+    } else if (['USER_ENGAGEMENT', 'USER_ENGAGEMENT_LOOKALIKE', 'FOLLOWERS_OF_USER'].includes(type)) await lookup('promotable_users', row => row.user_id === value && row.promotable_user_type === 'FULL' && row.deleted === false);
     else if (type === 'APP_LIST') { if (input.operator_type !== 'NE') throw new AdportError('INVALID_INPUT', 'x: APP_LIST is exclusion-only (NE)'); const list = await lookup('app_lists', row => row.id === value); if (list.deleted === true) throw new AdportError('INVALID_INPUT', 'x: app list is deleted'); }
     else if (type === 'ENGAGEMENT_TYPE' && !['IMPRESSION', 'ENGAGEMENT'].includes(value)) throw new AdportError('INVALID_INPUT', 'x: ENGAGEMENT_TYPE must be IMPRESSION or ENGAGEMENT');
   }

@@ -52,6 +52,10 @@ describe('LinkedIn native planning reads', () => {
     expect(result.planning.notes.join(' ')).toContain('not universally a hard rejection');
     expect(calls.every(call => call.init.method === 'GET')).toBe(true);
   });
+  it.each([['SPONSORED_INMAILS', 'CPM', 'EUR per 1,000 sends'], ['TEXT_AD', 'CPM', 'EUR per 1,000 impressions'], ['TEXT_AD', 'CPC', 'EUR per click']] as const)('names what a %s %s bid pays for', async (campaign_type, bid_type, unit) => {
+    const { provider } = fixture(), result = await provider.planning.pricing({ ...pricingArgs, campaign_type, bid_type });
+    expect(result.planning.rows[0]).toMatchObject({ metric: 'Bid limits', unit });
+  });
   it('preserves exact sub-micro and oversized native decimals without rounding or inventing micros', async () => {
     const { provider } = fixture(call => call.url.pathname === '/rest/adBudgetPricing' ? { elements: [{ suggestedBid: { min: money('7.10000001'), max: money('9007199254740992.001'), default: money('7.12345678') } }] } : undefined);
     const result = await provider.planning.pricing(pricingArgs);

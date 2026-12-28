@@ -1,7 +1,7 @@
 import { AdportError, canonicalHash as hash, type Creative, type ReviewField, type WriteGuard, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import { completeInventory, existingPools, pageState, reportedIds } from './association-inventory.js';
-import type { XParams } from './client.js';
+import { isRefusedWrite, type XParams } from './client.js';
 import type { XCreativeService } from './creatives.js';
 import type { XAdsEntities } from './entities.js';
 import { equal, sourceConfig, type XPostService } from './posts.js';
@@ -38,7 +38,7 @@ export class XScheduledService {
     pageState('scheduled', result.data.map(row => row.id), result.next_cursor, typeof params.cursor === 'string' ? params.cursor : undefined);return result;
   }
   private async associations(account: string, scheduledId: string) {
-    const rows = await completeInventory(cursor => this.promotionPage(account, { count: 200, with_deleted: false, ...cursor }), { refuse: row => row.deleted, repeated: 'x: scheduled-ad inventory contains deleted/duplicate rows', incomplete: 'x: scheduled-ad inventory is incomplete; cannot prepare a safe mutation', code: 'INVALID_INPUT' });
+    const rows = await completeInventory(cursor => this.promotionPage(account, { count: 200, with_deleted: false, ...cursor }), { refuse: row => row.deleted, repeated: 'x: scheduled-ad inventory contains deleted/duplicate rows', incomplete: 'x: scheduled-ad inventory is incomplete; cannot prepare a safe mutation' });
     return rows.filter(row => row.scheduled_tweet_id === scheduledId).sort((a, b) => a.id.localeCompare(b.id));
   }
   async get(account: string, user: string, id: string) {
@@ -93,6 +93,7 @@ export class XScheduledService {
     return { context_hash: hash({ account, input, post, parent: parent.snapshot, existing }), post, parent: parent.snapshot, existing, notes: [...notices, 'Native scheduled associations have no status field or PUT pause. They can promote after publication when parent settings allow.'] };
   }
   private unconfirmed(error: unknown, ids: string[]): never {
+    if (isRefusedWrite(error)) throw error;
     throw new AdportError('PROVIDER_ERROR', 'x: scheduled write outcome was not confirmed. Reconcile known IDs and current inventory; do not replay the mutation.', { resource_ids: [...new Set([...ids, ...reportedIds(error)])] });
   }
   async plan(op: WriteOperation, guard: WriteGuard): Promise<WritePlan<string[] | WriteResult>> {

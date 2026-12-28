@@ -13,7 +13,7 @@ export function collectBudgets(value: unknown, isBudget: (key: string) => boolea
   if (!isRecord(value)) return [];
   return Object.entries(value).flatMap(([key, child]) => {
     const target = `${path}.${key}`;
-    const amount = isBudget(key) ? Number(child) : 0;
+    const amount = isBudget(key) && (typeof child === 'number' || typeof child === 'string') ? Number(child) : 0;
     const nested = collectBudgets(child, isBudget, microsPerUnit, target);
     return Number.isFinite(amount) && amount > 0 ? [{ target, toMicros: Math.round(amount * microsPerUnit) }, ...nested] : nested;
   });

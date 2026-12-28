@@ -255,6 +255,14 @@ describe('budgetKind', () => {
     expect(budgetKind({ target: 'campaign “Bid test” daily budget' })).toBe('daily');
     expect(budgetKind({ target: 'campaign "A "lifetime" club" daily budget' })).toBe('daily');
     expect(budgetKind({ target: 'ad group g1 bid' })).toBe('bid');
+    expect(budgetKind({ target: 'body.ad_groups[0].cpc_bid_micros' })).toBe('bid');
+    expect(budgetKind({ target: 'body.bidAmount' })).toBe('bid');
+  });
+
+  it('finds no bid in an ID, and trusts the kind that a platform names', () => {
+    expect(budgetKind({ target: 'line item 7bid8 daily_budget_amount_local_micro' })).toBe('daily');
+    expect(budgetKind({ target: 'campaign cmpn_a1Bid9 daily_spend_limit_micros' })).toBe('daily');
+    expect(budgetKind({ target: 'ad group g1 target CPA', kind: 'bid' })).toBe('bid');
   });
 
   it('handles a long name with unclosed quotes quickly', () => {

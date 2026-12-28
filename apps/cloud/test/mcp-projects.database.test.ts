@@ -122,7 +122,7 @@ describeDatabase('all-project MCP authorization and HTTP routing', () => {
     await db()`insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name, enabled)
       values (${second}, ${connectionId}, 'google', '1234567890', 'Second project Google account', true)`;
     expect(await call(all.accessToken, 'accounts_list', { project_id: second, provider: 'google' })).toMatchObject({ accounts: [{ id: '1234567890', name: 'Second project Google account' }] });
-    const search = vi.spyOn(GoogleAdsProvider.prototype, 'gaqlSearch').mockResolvedValue([{ campaign: { id: '1' } }]);
+    const search = vi.spyOn(GoogleAdsProvider.prototype, 'gaqlSearch').mockResolvedValue({ rows: [{ campaign: { id: '1' } }] });
     try {
       expect(await call(all.accessToken, 'google_gaql', { project_id: second, customer_id: '1234567890', resource: 'campaign', fields: ['campaign.id'] })).toMatchObject({ row_count: 1 });
       expect(await call(all.accessToken, 'google_gaql', { project_id: second, customer_id: '9999999999', resource: 'campaign', fields: ['campaign.id'] })).toMatchObject({ error: 'POLICY_VIOLATION' });

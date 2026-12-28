@@ -136,6 +136,37 @@ describe('LinkedIn lead form configuration', () => {
     const f = fixture(); await f.provider.applyWrite(op('linkedin_update_lead_form', { ...await reference(f.provider), clear_fields: ['legal_disclaimer'] }), guard);
     expect(data(mutations(f.calls)[0]!)).toEqual({ patch: { $set: { content: { ...content(), legalInfo: { privacyPolicyUrl: 'https://example.invalid/privacy', consents: [] } } } } });
   });
+  describe('an optional setting that is left out of a replaced question or consent', () => {
+    const full = () => ({ ...content(), questions: [{ ...content().questions[0], questionId: '6755260984438374491', responseEditable: true, responseRequired: true, textPrompt: localized('Your first name'), label: 'first', questionDetails: { textQuestionDetails: { maxResponseLength: 500 } } }], legalInfo: { ...content().legalInfo, consents: [{ id: 1, consent: localized('I agree'), checkRequired: false, label: 'agree' }] } });
+    const question = { name: 'firstName', question: localized('First name'), predefinedField: 'FIRST_NAME', textPrompt: localized('Your first name'), label: 'first', questionDetails: { textQuestionDetails: { maxResponseLength: 500 } } };
+    const { textPrompt: _prompt, ...noPrompt } = question, { label: _label, ...noLabel } = question;
+    const changes = [
+      ['a text prompt', { questions: [noPrompt] }], ['a question label', { questions: [noLabel] }],
+      ['a response length', { questions: [{ ...question, questionDetails: { textQuestionDetails: {} } }] }],
+      ['a consent label', { legalInfo: { consents: [{ id: 1, consent: localized('I agree'), checkRequired: false }] } }],
+    ] as const;
+    it.each(changes)('is removed on its own: %s', async (_name, change) => {
+      const f = fixture(); f.state.forms[0]!.content = full();
+      const operation = op('linkedin_update_lead_form', { ...await reference(f.provider), content: change });
+      expect((await f.provider.previewWrite(operation, guard)).review?.fields).toHaveLength(1);
+      expect(await f.provider.applyWrite(operation, guard)).toMatchObject({ applied: true });
+      const before = full(), { questionId: _id, ...unchanged } = before.questions[0]!;
+      const questions = 'questions' in change ? change.questions : [unchanged], legalInfo = { ...before.legalInfo, ...('legalInfo' in change ? change.legalInfo : {}) };
+      expect(data(mutations(f.calls)[0]!)).toEqual({ patch: { $set: { content: { ...before, questions, legalInfo } } } });
+    });
+    it.each(changes)('is not confirmed while LinkedIn still returns it: %s', async (_name, change) => {
+      const f = fixture(call => {
+        if (call.init.method !== 'POST') return undefined;
+        Object.assign(f.state.forms[0]!, { name: 'New name' }); return new Response(null, { status: 204 });
+      }); f.state.forms[0]!.content = full();
+      await expect(f.provider.applyWrite(op('linkedin_update_lead_form', { ...await reference(f.provider), name: 'New name', content: change }), guard)).rejects.toMatchObject({ details: { resource_ids: [FORM] } });
+      expect(mutations(f.calls)).toHaveLength(1);
+    });
+    it('does not count IDs and values that LinkedIn adds itself as a change', async () => {
+      const f = fixture(); f.state.forms[0]!.content = { ...full(), vendorContent: 'x', questions: [{ ...full().questions[0], questionDetails: { textQuestionDetails: { defaultResponse: '', maxResponseLength: 500 } }, vendorSetting: 'x' }] };
+      await expect(f.provider.previewWrite(op('linkedin_update_lead_form', { ...await reference(f.provider), content: { questions: [question] } }), guard)).rejects.toThrow('no supplied form settings would change');
+    });
+  });
   it('creates a previously absent thank-you record with a complete set instead of patching a missing record', async () => {
     const f = fixture(); delete (f.state.forms[0]!.content as Record<string, unknown>).postSubmissionInfo;
     await f.provider.applyWrite(op('linkedin_update_lead_form', { ...await reference(f.provider), content: { postSubmissionInfo: content().postSubmissionInfo } }), guard);

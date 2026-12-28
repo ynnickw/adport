@@ -165,7 +165,11 @@ describe('Meta Page reads', () => {
 
 describe('MetaAdsProvider.report', () => {
   it('queries act_<id>/insights with time_range and normalizes string metrics', async () => {
-    const { impl, calls } = fakeFetch([{ match: (url) => url.includes('/insights'), reply: insightsReply }]);
+    const { impl, calls } = fakeFetch([
+      { match: (url) => url.includes('/campaigns'), reply: { data: [{ id: '23851234567890123', effective_status: 'ACTIVE' }] } },
+      { match: (url) => url.includes('effective_status'), reply: { data: [] } },
+      { match: (url) => url.includes('/insights'), reply: insightsReply },
+    ]);
     const provider = new MetaAdsProvider(new MetaGraphClient(CREDS, 'v25.0', impl));
     const report = await provider.report({
       accountIds: ['426197654150180'],
@@ -174,7 +178,7 @@ describe('MetaAdsProvider.report', () => {
       dateRange: { start: '2026-07-29', end: '2026-08-04' },
     });
     const row = report.rows[0]!;
-    expect(row.entity).toEqual({ level: 'campaign', id: '23851234567890123', name: 'Prospecting DE' });
+    expect(row.entity).toEqual({ level: 'campaign', id: '23851234567890123', name: 'Prospecting DE', status: 'ACTIVE' });
     expect(row.metrics.spend).toBe(5339.5);
     expect(row.metrics.clicks).toBe(8123);
     expect(row.metrics.conversions).toBe(23); // omni_purchase only, not link_click
@@ -187,6 +191,39 @@ describe('MetaAdsProvider.report', () => {
     expect(url).toContain('level=campaign');
     expect(url).toContain('"since":"2026-07-29"');
     expect(url).toContain('"until":"2026-08-04"');
+  });
+
+  const query = { accountIds: ['1'], metrics: ['spend' as const], dateRange: { start: '2026-07-29', end: '2026-08-04' } };
+  /** Default results leave out archived and deleted objects, "Manage your ad object's status" in the Marketing API docs, read 2026-12-28. */
+  const objects = (level: 'campaign' | 'adset' | 'ad', refusal?: { status: number; code: number }) => fakeFetch([
+    { match: (url) => url.includes('/campaigns'), reply: { data: [{ id: '1', effective_status: 'PAUSED' }] } },
+    ...['ARCHIVED', 'DELETED'].map((status) => ({
+      match: (url: string) => decodeURIComponent(url).includes(`"field":"${level}.effective_status","operator":"IN","value":["${status}"]`),
+      ...(refusal && status === 'DELETED' ? { status: refusal.status, reply: { error: { message: 'Refused', code: refusal.code } } } : { reply: { data: status === 'DELETED' ? [{ [`${level}_id`]: '2', [`${level}_name`]: 'Old', spend: '40' }] : [] } }),
+    })),
+    { match: (url) => url.includes('/insights'), reply: { data: [{ [`${level}_id`]: '1', [`${level}_name`]: 'New', spend: '60' }] } },
+  ]);
+
+  it.each([['campaign', 'campaign'], ['ad_group', 'adset'], ['ad', 'ad']] as const)('includes the spend of deleted objects at level %s', async (level, native) => {
+    const report = await new MetaAdsProvider(new MetaGraphClient(CREDS, 'v25.0', objects(native).impl)).report({ ...query, level });
+    expect(report.rows.map(({ entity, metrics }) => [entity.id, entity.status, metrics.spend])).toEqual([['1', level === 'campaign' ? 'PAUSED' : undefined, 60], ['2', 'DELETED', 40]]);
+    expect(report.errors).toBeUndefined();
+  });
+
+  it.each([[400, 100], [403, 200]])('keeps the report and says what is missing when Meta refuses deleted objects with HTTP %s, code %s', async (status, code) => {
+    const report = await new MetaAdsProvider(new MetaGraphClient(CREDS, 'v25.0', objects('ad', { status, code }).impl)).report({ ...query, level: 'ad' });
+    expect(report).toMatchObject({ rows: [{ entity: { id: '1' } }], errors: [{ missing: 'Meta did not return the results of deleted ads in account 1. The totals can be too low.' }] });
+  });
+
+  it('says when there are more rows than the limit', async () => {
+    const { impl } = fakeFetch([{ match: (url) => url.includes('/insights'), reply: { data: [{ ad_id: '1' }, { ad_id: '2' }] } }]);
+    const provider = new MetaAdsProvider(new MetaGraphClient(CREDS, 'v25.0', impl));
+    const cut = await provider.report({ ...query, level: 'ad', limit: 1 }), whole = await provider.report({ ...query, level: 'ad', limit: 2 });
+    expect([cut.rows.length, cut.truncated, whole.rows.length, whole.truncated]).toEqual([1, true, 2, undefined]);
+    const insights = metaTools(provider).find((tool) => tool.name === 'meta_insights')!;
+    for (const [limit, truncated] of [[1, true], [2, false]] as const) {
+      expect(await insights.handler(insights.input.parse({ account_id: '1', level: 'ad', limit }) as never, {} as never)).toMatchObject({ row_count: limit, truncated });
+    }
   });
 });
 
@@ -280,23 +317,28 @@ describe('MetaAdsProvider writes', () => {
     expect(fetchImpl.mock.calls.some(([, init]) => new URLSearchParams(String(init?.body)).get('daily_budget') === '6000')).toBe(true);
   });
 
-  it('fails clearly when the object has no daily_budget', async () => {
-    const { impl } = fakeFetch([
-      { match: (url) => url.includes('/120210000000'), reply: { account_id: '426197654150180', name: 'CBO child adset', id: '120210000000' } },
+  it.each([
+    ['daily', {}],
+    ['daily', { daily_budget: '0', lifetime_budget: '30000' }],
+    ['lifetime', { daily_budget: '5000', lifetime_budget: '0' }],
+  ])('fails clearly when the object has no %s_budget: %j', async (kind, budgets) => {
+    const { impl, calls } = fakeFetch([
+      { match: (url) => url.includes('/120210000000'), reply: { account_id: '426197654150180', name: 'CBO child adset', id: '120210000000', ...budgets } },
     ]);
     const provider = new MetaAdsProvider(new MetaGraphClient(CREDS, 'v25.0', impl));
     await expect(
       provider.previewWrite(
         {
-          tool: 'meta_set_budget',
+          tool: kind === 'daily' ? 'meta_set_budget' : 'meta_set_lifetime_budget',
           provider: 'meta',
           accountId: '426197654150180',
           kind: 'update',
-          payload: { object_id: '120210000000', daily_budget_cents: 6000 },
+          payload: { object_id: '120210000000', [`${kind}_budget_cents`]: 6000 },
         },
         { forcePausedCreation: true },
       ),
-    ).rejects.toThrow(/no daily_budget/);
+    ).rejects.toThrow(`has no ${kind}_budget`);
+    expect(calls.every((call) => call.init.method === 'GET')).toBe(true);
   });
 
   it('creates an ad set with JSON-encoded targeting', async () => {

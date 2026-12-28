@@ -77,7 +77,7 @@ You can report on the account, campaigns, line items (ad groups) and ads.
 - **Conversions:** a report that only asks for these metrics fails with an explanation. Adport never shows them as zero. X's own conversion data is available [separately](x-measurement.md#read-conversion-data).
 - **Placements:** reports add up all placements on X.
 - **Dates:** days follow the ad account's time zone, and the start and end date are both included.
-- **Time zone changes:** Adport rejects dates before the account changed its time zone, because the old one is unknown. It also rejects time zones whose midnight is not on a full UTC hour.
+- **Time zone changes:** Adport rejects dates before the account changed its time zone, because the old one is unknown.
 - **Mixed currencies:** an account total is rejected if its campaigns use different currencies.
 - **Long periods:** more than seven days takes longer, because X prepares the data in parts of up to 30 days.
 

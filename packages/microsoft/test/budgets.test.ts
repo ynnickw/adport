@@ -38,6 +38,9 @@ describe('Microsoft shared daily budgets', () => {
     expect(tools.filter(value => /shared_budget|campaign_budget/.test(value.name))).toHaveLength(8);
     const create = tools.find(value => value.name === 'microsoft_create_shared_budget')!.input;
     expect(create.safeParse({ account_id: account, name: 'QA', amount: 1.000001 }).success).toBe(true);
+    // The product with a million is not exact: 16384279999.999998.
+    expect(create.safeParse({ account_id: account, name: 'QA', amount: 16384.28 }).success).toBe(true);
+    expect(create.safeParse({ account_id: account, name: 'QA', amount: 16384.2800001 }).success).toBe(false);
     for (const amount of [0, -1, 0.0000001, Number.MAX_SAFE_INTEGER, Infinity]) expect(create.safeParse({ account_id: account, name: 'QA', amount }).success).toBe(false);
     expect(tools.find(value => value.name === 'microsoft_assign_shared_budget')!.input.safeParse({ account_id: account, campaign_id: '9', budget_id: '100' }).success).toBe(false);
   });
@@ -113,6 +116,24 @@ describe('Microsoft shared daily budgets', () => {
     await f.provider.applyWrite(operation, guard);
     expect(writes(f.calls)[0]!.body).toEqual({ AccountId: account, Campaigns: [{ Id: '9', BudgetId: '0', DailyBudget: 1.05, BudgetType: 'DailyBudgetStandard' }] });
     expect(f.state.budgets[0]).toMatchObject({ Amount: 1, AssociationCount: 0 });
+  });
+
+  it.each<[string, string, boolean]>([
+    ['BudgetPaused', 'Active', true], ['Active', 'BudgetPaused', true], ['BudgetAndManualPaused', 'Paused', true], ['Paused', 'BudgetAndManualPaused', true],
+    ['BudgetPaused', 'Paused', false], ['BudgetAndManualPaused', 'Active', false],
+  ])('confirms a change after which Microsoft turned %s into %s: %s', async (before, after, confirmed) => {
+    for (const change of ['update', 'assign', 'unassign'] as const) {
+      const f = fixture((_call, calls) => { if (writes(calls).length) f.state.campaigns.forEach(value => { value.Status = after; }); return undefined; });
+      f.state.campaigns = [campaign('9', { Status: before, ...(change === 'assign' ? {} : { BudgetId: '100' }) }), campaign('10', { Status: before, BudgetId: '100' })];
+      f.state.budgets[0]!.AssociationCount = change === 'assign' ? 1 : 2;
+      const current = await f.provider.budgets.campaignBudget(account, '9'), { snapshot_hash } = await f.provider.budgets.get(account, '100');
+      const result = f.provider.applyWrite(change === 'update' ? op('microsoft_update_shared_budget', { budget_id: '100', expected_snapshot_hash: snapshot_hash, amount: 1.5 })
+        : change === 'assign' ? op('microsoft_assign_shared_budget', { campaign_id: '9', budget_id: '100', expected_campaign_hash: current.snapshot_hash, expected_budget_hash: snapshot_hash })
+          : op('microsoft_unassign_shared_budget', { campaign_id: '9', daily_budget: 1.05, expected_campaign_hash: current.snapshot_hash }), guard);
+      if (confirmed) expect((await result).applied).toBe(true);
+      else await expect(result).rejects.toThrow('readback was not confirmed');
+      expect(writes(f.calls)).toHaveLength(1);
+    }
   });
 
   it('binds the source pool membership when moving between pools', async () => {

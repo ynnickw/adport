@@ -2,9 +2,11 @@ import { AdportError, asRecord as record, creativeStatusAction, operationSummary
 import { z } from 'zod';
 import type { PinterestAdsClient } from './client.js';
 import { createAd, createGroup, updateAd, updateGroup } from './creative-tools.js';
-import { campaignSchema, pinterestId } from './schemas.js';
+import { campaignSchema, isSet, pinterestId, pruned, refusalText } from './schemas.js';
 
 type Row = Record<string, unknown>;
+const UPDATED = ['name', 'start_time', 'end_time', 'pin_id', 'destination_url', 'click_tracking_url', 'view_tracking_url'];
+const CBO_DATES = '! This campaign owns the budget (CBO), so Pinterest uses the campaign dates and can ignore these ad group dates. Set them with pinterest_set_campaign_schedule.';
 interface Page { account_id: string; page_size: number; bookmark?: string }
 const object = z.record(z.string(), z.unknown());
 const response = z.looseObject({ id: pinterestId, ad_account_id: pinterestId.optional() });
@@ -70,12 +72,14 @@ export class PinterestCreativeService {
   }
 
   private async batch(account: string, collection: string, method: 'POST' | 'PATCH', body: Row) {
-    const data = await this.client.mutate(`${this.base(account)}/${collection}`, method, [body], z.object({ items: z.array(z.object({ data: object.nullable().optional(), exceptions: z.array(z.unknown()).optional() })) }));
+    const data = await this.client.mutate(`${this.base(account)}/${collection}`, method, [body], z.object({ items: z.array(z.object({ data: object.nullable().optional(), exceptions: z.unknown().optional() })) }));
     const item = data.items[0], parsed = response.safeParse(item?.data);
     const ids = parsed.success ? [parsed.data.id] : [];
-    if (data.items.length !== 1 || !parsed.success || item?.exceptions?.length) throw new AdportError('PROVIDER_ERROR', 'pinterest: native batch item failed or returned incomplete data; reconcile before retrying', { resource_ids: ids });
+    if (data.items.length !== 1 || !parsed.success || isSet(item?.exceptions)) throw new AdportError('PROVIDER_ERROR', `pinterest: Pinterest did not confirm this change. ${refusalText(item?.exceptions)}`.trim(), { resource_ids: ids });
     if ((parsed.data.ad_account_id !== undefined && parsed.data.ad_account_id !== account) || (body.id && parsed.data.id !== body.id) || (body.status !== undefined && parsed.data.status !== body.status)) throw new AdportError('PROVIDER_ERROR', 'pinterest: mutation receipt ID/account/status mismatch; reconcile before retrying', { resource_ids: ids });
     if (['campaign_id', 'ad_group_id', 'budget_in_micro_currency', 'bid_in_micro_currency'].some(key => body[key] !== undefined && parsed.data[key] !== body[key])) throw new AdportError('PROVIDER_ERROR', 'pinterest: mutation receipt parent/money mismatch; read configuration before retrying', { resource_ids: ids });
+    const kept = body.id ? UPDATED.filter(key => body[key] !== undefined && parsed.data[key] !== body[key]) : [];
+    if (kept.length) throw new AdportError('PROVIDER_ERROR', `pinterest: Pinterest answered without the new ${kept.join(', ')}. Read the current settings before you try again.`, { resource_ids: ids });
     const goals = record(body.optimization_goal_metadata), returnedGoals = record(parsed.data.optimization_goal_metadata);
     for (const [key, field] of [['conversion_tag_v3_goal_metadata', 'cpa_goal_value_in_micro_currency'], ['scrollup_goal_metadata', 'scrollup_goal_value_in_micro_currency']]) {
       const expected = record(goals[key!])[field!], returned = record(returnedGoals[key!])[field!];
@@ -105,11 +109,11 @@ export class PinterestCreativeService {
         if (parent.is_campaign_budget_optimization && input.pacing_delivery_type !== 'STANDARD') throw new AdportError('INVALID_INPUT', 'pinterest: CBO permits only STANDARD pacing');
         if (input.budget_type === 'LIFETIME' && !input.end_time) throw new AdportError('INVALID_INPUT', 'pinterest: lifetime budgets require end_time');
         if (input.lifetime_frequency_cap && !input.end_time) throw new AdportError('INVALID_INPUT', 'pinterest: a frequency cap requires end_time');
-        if (parent.is_campaign_budget_optimization && (input.start_time || input.end_time)) notices.push('! This campaign owns the budget (CBO), so Pinterest uses the campaign dates and can ignore these ad group dates. Set them with pinterest_set_campaign_schedule.');
+        if (parent.is_campaign_budget_optimization && (input.start_time || input.end_time)) notices.push(CBO_DATES);
         checkTargeting(input.targeting_spec);
         await this.verifyOptimization(account, input.optimization_goal_metadata);
         body = { ...input, status: paused(input.status), ...(input.budget_in_micro_currency !== undefined ? { budget_type: input.budget_type ?? 'DAILY' } : {}) };
-        collection = 'ad_groups'; method = 'POST'; moneyDeltas(body, {}, `new ad group ${input.name}`, budgetDeltas); break;
+        collection = 'ad_groups'; method = 'POST'; moneyDeltas(body, {}, `new ad group "${input.name}"`, budgetDeltas); break;
       }
       case 'pinterest_create_ad': {
         const input = createAd.parse(p); await this.getEntity(account, 'ad_groups', input.ad_group_id);
@@ -117,15 +121,16 @@ export class PinterestCreativeService {
       }
       case 'pinterest_update_ad_group': {
         const input = updateGroup.parse(p), { ad_group_id, ...fields } = input, current = await this.getEntity(account, 'ad_groups', ad_group_id);
-        body = { id: ad_group_id, ...fields }; name = current.name;
-        if (fields.targeting_spec) { body.targeting_spec = { ...record(current.targeting_spec), ...fields.targeting_spec }; checkTargeting(body.targeting_spec); }
+        const { targeting_spec, ...unmerged } = fields;
+        body = { id: ad_group_id, ...unmerged, ...(targeting_spec ? targetingChange(record(pruned(current.targeting_spec)), targeting_spec) : {}) }; name = current.name;
         if (fields.optimization_goal_metadata) {
           await this.verifyOptimization(account, fields.optimization_goal_metadata);
-          const previous = record(current.optimization_goal_metadata), merged: Row = { ...previous, ...fields.optimization_goal_metadata };
+          const previous = record(pruned(current.optimization_goal_metadata)), merged: Row = { ...previous, ...fields.optimization_goal_metadata };
           for (const [key, value] of Object.entries(fields.optimization_goal_metadata)) merged[key] = { ...record(previous[key]), ...record(value) };
           body.optimization_goal_metadata = merged;
         }
         const effective = { ...current, ...body };
+        if ((fields.start_time || fields.end_time) && (await this.campaign(account, String(current.campaign_id))).is_campaign_budget_optimization) notices.push(CBO_DATES);
         if (effective.start_time && effective.end_time && Number(effective.end_time) <= Number(effective.start_time)) throw new AdportError('INVALID_INPUT', 'pinterest: end_time must follow start_time');
         moneyDeltas(body, current, `ad group ${ad_group_id}`, budgetDeltas); collection = 'ad_groups';
         rename = renameOnly(fields, { provider: 'pinterest', platform: 'Pinterest', label: 'ad group', id: ad_group_id, before: String(current.name ?? '') }); break;
@@ -162,6 +167,20 @@ export class PinterestCreativeService {
   }
 }
 
+/** Pinterest documents removing an age limit only as an operation, and refuses operations next to a targeting_spec. */
+function targetingChange(current: Row, change: Row): Row {
+  const ages = ['MINIMUM_AGE', 'MAXIMUM_AGE'], given = ages.some(key => change[key]);
+  const removed = given ? [] : ages.filter(key => change[key] === null || isSet(change.AGE_BUCKET) && current[key]);
+  const target: Row = { ...current, ...(given && current.AGE_BUCKET ? { AGE_BUCKET: [] } : {}), ...change };
+  for (const key of removed) delete target[key];
+  checkTargeting(target);
+  if (!removed.length) return { targeting_spec: target };
+  if (change.TARGETING_STRATEGY) throw new AdportError('INVALID_INPUT', 'pinterest: change TARGETING_STRATEGY and remove the age limits in two separate requests');
+  return { targeting_spec_operations: [
+    ...Object.entries(change).filter(([key]) => !ages.includes(key)).map(([field, values]) => ({ field, operation: 'SET', values })),
+    ...removed.map(field => ({ field, operation: 'SET', value: null })),
+  ] };
+}
 function checkTargeting(input: unknown) {
   if (!input) return;
   const target = record(input);
@@ -183,15 +202,15 @@ export function pinMedia(input: unknown, depth = 0): Creative['media'] {
   return result.slice(0, 10);
 }
 function moneyDeltas(next: Row, current: Row, target: string, deltas: WritePreview['budgetDeltas']) {
-  const amount = (label: string, value: unknown, old: unknown) => {
+  const amount = (label: string, value: unknown, old: unknown, kind?: 'bid') => {
     const parse = (input: unknown) => { const n = typeof input === 'number' ? input : typeof input === 'string' && /^\d+$/.test(input) ? Number(input) : NaN; if (!Number.isSafeInteger(n) || n < 0) throw new AdportError('PROVIDER_ERROR', `pinterest: invalid ${label} money value`); return n; };
     const to = parse(value);
-    if (old !== undefined && old !== null) deltas.push({ target: `${target} ${label}`, fromMicros: parse(old), toMicros: to });
-    else deltas.push({ target: `${target} ${label}`, toMicros: to });
+    if (old !== undefined && old !== null) deltas.push({ target: `${target} ${label}`, ...(kind ? { kind } : {}), fromMicros: parse(old), toMicros: to });
+    else deltas.push({ target: `${target} ${label}`, ...(kind ? { kind } : {}), toMicros: to });
   };
   const schedule = String(next.budget_type ?? current.budget_type ?? '').toLowerCase();
   if (next.budget_in_micro_currency !== undefined) amount(`${schedule} budget`.trim(), next.budget_in_micro_currency, current.budget_in_micro_currency);
   if (next.bid_in_micro_currency !== undefined) amount('bid_in_micro_currency', next.bid_in_micro_currency, current.bid_in_micro_currency);
   const goals = record(next.optimization_goal_metadata), previous = record(current.optimization_goal_metadata);
-  for (const [key, field] of [['conversion_tag_v3_goal_metadata', 'cpa_goal_value_in_micro_currency'], ['scrollup_goal_metadata', 'scrollup_goal_value_in_micro_currency']]) if (record(goals[key!])[field!] !== undefined) amount(field!, record(goals[key!])[field!], record(previous[key!])[field!]);
+  for (const [key, field] of [['conversion_tag_v3_goal_metadata', 'cpa_goal_value_in_micro_currency'], ['scrollup_goal_metadata', 'scrollup_goal_value_in_micro_currency']]) if (record(goals[key!])[field!] !== undefined) amount(field!, record(goals[key!])[field!], record(previous[key!])[field!], 'bid');
 }

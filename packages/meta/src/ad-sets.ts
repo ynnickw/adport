@@ -95,7 +95,7 @@ export class MetaAdSetService {
     if (promoted) fields.promoted_object = promoted;
     const [aim, names, zone] = await Promise.all([this.checkGoal(act, campaign, promoted, goal, payload), audienceNames(this.client, act, [targeting]),
       payload.start_time || payload.end_time ? accountTimeZone(this.client, act) : '']);
-    notes.push(...aim.notes, ...unavailableNotice(names));
+    notes.push(...aim.notes, ...unavailableNotice(names, targeting));
     if (bidStrategy !== undefined) fields.bid_strategy = bidStrategy;
     for (const key of ['bid_amount', 'bid_constraints', 'dsa_beneficiary', 'dsa_payor', 'destination_type', 'attribution_spec', 'start_time', 'end_time'] as const) {
       if (payload[key] !== undefined) fields[key] = payload[key];

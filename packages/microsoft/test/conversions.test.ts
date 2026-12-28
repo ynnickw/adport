@@ -88,6 +88,22 @@ describe('Microsoft conversion goal setup', () => {
     expect(f.state.goals[0]).toMatchObject({ ActionExpression: null, ActionOperator: null, CategoryExpression: null, CategoryOperator: null, LabelExpression: 'new-label', LabelOperator: 'Equals', Value: null, ValueOperator: null, ExcludeFromBidding: true });
   });
 
+  it.each([
+    [{ type: 'FixedValue', value: 20 }, { Type: 'FixedValue', Value: 10, CurrencyCode: 'EUR' }, { Type: 'FixedValue', Value: 20, CurrencyCode: 'EUR' }],
+    [{ type: 'VariableValue', currency: 'GBP' }, { Type: 'VariableValue', Value: 5, CurrencyCode: 'EUR' }, { Type: 'VariableValue', Value: 5, CurrencyCode: 'GBP' }],
+    [{ type: 'VariableValue' }, { Type: 'FixedValue', Value: 10, CurrencyCode: 'EUR' }, { Type: 'VariableValue', CurrencyCode: 'EUR' }],
+    [{ type: 'FixedValue', value: 20 }, { Type: 'NoValue', Value: null, CurrencyCode: null }, { Type: 'FixedValue', Value: 20 }],
+    [{ type: 'NoValue' }, { Type: 'FixedValue', Value: 10, CurrencyCode: 'EUR' }, { Type: 'NoValue' }],
+  ])('keeps the currency and default value that a revenue change leaves out %#', async (revenue, Revenue, sent) => {
+    const f = fixture(); f.state.goals.push(existing('OfflineConversion', { Revenue }));
+    const current = await f.provider.conversions.get(account, '100', 'OfflineConversion');
+    const operation = op('microsoft_update_conversion_goal', { goal_id: '100', goal_type: 'OfflineConversion', expected_snapshot_hash: current.snapshot_hash, revenue });
+    const change = (await f.provider.previewWrite(operation, guard)).fieldChanges!.find(item => item.field === 'Revenue')!;
+    expect(JSON.parse(change.after)).toEqual(sent);
+    await f.provider.applyWrite(operation, guard);
+    expect(writes(f.calls)[0]!.body).toEqual({ ConversionGoals: [{ Id: '100', Type: 'OfflineConversion', Revenue: sent }] });
+  });
+
   it('turns enhanced conversions on for an existing goal and confirms it on readback', async () => {
     const f = fixture(); f.state.goals.push(existing('Event', { ActionExpression: 'submit', ActionOperator: 'Equals', TagId: '200', IsEnhancedConversionsEnabled: false }));
     const current = await f.provider.conversions.get(account, '100', 'Event');

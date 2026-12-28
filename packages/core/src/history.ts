@@ -21,7 +21,7 @@ export type HistoryResult = z.infer<typeof historyOutput>;
 
 /** A time as people in the ad account read it, such as 2026-12-23 05:59. */
 export const historyTime = (at: number, timeZone: string): string => new Intl.DateTimeFormat('sv-SE', { timeZone, dateStyle: 'short', timeStyle: 'short' }).format(at);
-/** Midnight at the start of a day in a time zone. On a day whose midnight the clocks skip, it is an hour next to it. */
+/** The first moment of a day in a time zone. That is midnight unless the clocks skip it. */
 export const dayStart = (day: string, timeZone: string, plusDays = 0): number => fromLocalTime(new Date(Date.parse(`${day}T00:00:00Z`) + plusDays * DAY_MS).toISOString().slice(0, 19), timeZone);
 
 /**
@@ -86,6 +86,9 @@ function parts(path: string[], value: unknown, format: HistoryFormat): Part[] {
   return text ? [{ label: path.slice(1).map(label).join(' '), text }] : [];
 }
 
+/** Settings with a fixed choice come as constants such as LOWEST_COST. In any other field, people may have typed the capitals, for example a promo code. */
+const SETTING = /(?:^|_)(?:status|type|strategy|goal|objective|billing_event|call_to_action|mode|pacing|constraint|window|placements?|platforms?|genders?)$/;
+
 function plain(path: string[], value: unknown, { timeZone, currency, isMoney }: HistoryFormat): string {
   const name = path.at(-1)!;
   if (typeof value === 'boolean') return value ? 'yes' : 'no';
@@ -96,8 +99,7 @@ function plain(path: string[], value: unknown, { timeZone, currency, isMoney }: 
     const at = /^\d{13}$/.test(text) ? Number(text) : /^\d{4}-\d\d-\d\dT/.test(text) ? Date.parse(text) : NaN;
     if (!Number.isNaN(at)) return historyTime(at, timeZone);
   }
-  // Settings come as constants such as LOWEST_COST. Country codes and names written in capitals stay as they are.
-  return /^[A-Z][A-Z0-9_]{3,}$/.test(text) && !/name|title|headline|description|text/.test(name) ? `${text.charAt(0)}${text.slice(1).replaceAll('_', ' ').toLowerCase()}` : text;
+  return SETTING.test(name) && /^[A-Z][A-Z0-9_]{3,}$/.test(text) ? `${text.charAt(0)}${text.slice(1).replaceAll('_', ' ').toLowerCase()}` : text;
 }
 
 export const historyMoney = (micros: number, currency = ''): string => `${(micros / 1e6).toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 6, useGrouping: false })} ${currency}`.trim();

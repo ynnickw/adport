@@ -43,6 +43,8 @@ export interface RuleFinding {
 export interface RuleContext {
   provider: string;
   accountId: string;
+  /** Account currency; absent when the provider cannot supply it. */
+  currency?: string;
   /** Campaign-level normalized rows for this account over the range. */
   rows: ReportRow[];
   range: DateRange;

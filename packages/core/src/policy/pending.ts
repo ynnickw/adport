@@ -24,6 +24,9 @@ export interface ApprovalStatus {
   reason?: string;
 }
 
+/** These tools create a new object unless its ID is given, so two previews without it are two objects. */
+const CREATES_WITHOUT: Record<string, string> = { alert_save: 'alert_id', scheduled_report_save: 'schedule_id' };
+
 /**
  * Whether a later preview revises an earlier one: the same tool and object, and
  * one sets a subset of what the other sets. Lists and nested values can add to
@@ -32,6 +35,8 @@ export interface ApprovalStatus {
 export function replacesPreview(newer: WriteOperation, older: WriteOperation): boolean {
   if (newer.tool !== older.tool || newer.provider !== older.provider || newer.kind !== 'update' || older.kind !== 'update'
     || canonicalAccountId(newer.provider, newer.accountId) !== canonicalAccountId(older.provider, older.accountId)) return false;
+  const ownId = CREATES_WITHOUT[newer.tool];
+  if (ownId && newer.payload[ownId] === undefined) return false;
   const split = ({ payload }: WriteOperation) => {
     const entries = Object.entries(payload).filter(([, value]) => value !== undefined);
     return {

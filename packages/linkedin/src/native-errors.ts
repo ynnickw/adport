@@ -1,7 +1,10 @@
-import { asRecord as row } from '@adport/core';
+import { AdportError, asRecord as row } from '@adport/core';
 type Row = Record<string, unknown>;
 
 const FIELD = /^\/[A-Za-z][A-Za-z0-9_/.:[\]-]{0,255}$/;
+
+/** The cause of a failed step, for the details of the error that replaces it. Only our own errors have a text that is safe to repeat. */
+export const causeOf = (error: unknown): Row => error instanceof AdportError ? { ...row(error.details), reason: error.message } : {};
 
 /** Preserve the documented machine diagnostics, never free-form messages or input values. */
 export async function linkedinErrorDetails(response: Response, secrets: readonly (string | undefined)[], onBody?: (body: Row) => void): Promise<Row> {

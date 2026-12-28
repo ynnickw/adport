@@ -94,6 +94,11 @@ describe('Meta custom-conversion lifecycle', () => {
       await expect(provider.conversions.list({ account_id: account, limit: 2, cursor: 'again' })).rejects.toThrow('repeated');
     }
   });
+  it('lists its own conversions next to ones that other accounts share, and says how many are left out', async () => {
+    const { provider } = setup(() => ({ data: [initial, { ...initial, id: '702', account_id: '999' }] })), result = await provider.conversions.list({ account_id: account, limit: 50 });
+    expect(result).toMatchObject({ conversions: [{ id: conversionId }], records: [{ id: conversionId }], other_accounts_hidden: 1 });
+    expect(metaTools(provider).find(tool => tool.name === 'meta_list_custom_conversions')!.output!.parse(result)).toEqual(result);
+  });
   it('rejects mismatched IDs, unsafe numeric IDs and foreign shared conversions', async () => {
     for (const override of [{ id: '702' }, { id: 9007199254740992 }, { account_id: '999' }]) {
       const { provider } = setup(() => ({ ...initial, ...override }));await expect(provider.conversions.get(account, conversionId)).rejects.toThrow();
@@ -180,14 +185,14 @@ describe('Meta custom-conversion lifecycle', () => {
     const { provider } = setup(url => url.pathname.endsWith('/adsets') ? { data: [{ id: String(800 + page++), account_id: account }], paging: { next: 'https://graph.facebook.com/v25.0/act_1234/adsets?after=again' } } : undefined);
     await expect(provider.conversions.usage(account, conversionId)).rejects.toThrow('repeated');expect(page).toBe(2);
   });
-  it.each(['absent', 'archived'])('verifies native deletion as %s without promising historical erasure', async outcome => {
+  it.each(['absent', 'archived', 'absent next to a shared conversion'])('verifies native deletion as %s without promising historical erasure', async outcome => {
     let deleted = false;
     const { provider, writes } = setup((url, init) => {
       if (init.method === 'DELETE') { deleted = true;return { success: true }; }
-      if (deleted && url.pathname.endsWith('/customconversions')) return { data: outcome === 'absent' ? [] : [{ ...initial, is_archived: true }] };
+      if (deleted && url.pathname.endsWith('/customconversions')) return { data: outcome === 'absent' ? [] : [outcome === 'archived' ? { ...initial, is_archived: true } : { ...initial, id: '702', account_id: '999' }] };
     });
     const usage = await provider.conversions.usage(account, conversionId);
-    await expect(provider.applyWrite(operation('meta_delete_custom_conversion', { conversion_id: conversionId, expected_context_hash: usage.context_hash, acknowledge_shared_effects: true }, 'remove'), guard)).resolves.toMatchObject({ resourceIds: [conversionId], details: { deletion_readback: outcome === 'absent' ? 'ABSENT_FROM_COMPLETE_ACCOUNT_INVENTORY' : 'ARCHIVED', historical_reporting_may_be_retained: true } });
+    await expect(provider.applyWrite(operation('meta_delete_custom_conversion', { conversion_id: conversionId, expected_context_hash: usage.context_hash, acknowledge_shared_effects: true }, 'remove'), guard)).resolves.toMatchObject({ resourceIds: [conversionId], details: { deletion_readback: outcome === 'archived' ? 'ARCHIVED' : 'ABSENT_FROM_COMPLETE_ACCOUNT_INVENTORY', historical_reporting_may_be_retained: true } });
     expect(writes()).toHaveLength(1);expect(writes()[0]!.init).toMatchObject({ method: 'DELETE', body: undefined });
   });
   it('does not accept an ambiguous node 400 as deletion proof', async () => {

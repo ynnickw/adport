@@ -56,6 +56,8 @@ describe('Reddit catalog product views and pagination', () => {
   it('preserves next_url and exact resource scope for Load more instead of returning a capped complete inventory', async () => {
     const f = await fixture(), next = 'https://ads-api.reddit.com/api/v3/product_catalogs/' + C + '/product_sets?page.token=opaque';f.state.hook = url => url.pathname.endsWith('/product_sets') ? Response.json({ data: [f.state.sets[0]], pagination: { next_url: url.searchParams.has('page.token') ? null : next } }) : undefined;
     const first = await f.provider.catalogContent.sets(scope);expect(first).toMatchObject({ complete: false, truncated: true, next_cursor: next });expect((await f.provider.catalogContent.sets({ ...scope, cursor: first.next_cursor })).complete).toBe(true);expect(f.calls.at(-1)!.url.href).toBe(next);
+    f.state.hook = url => url.pathname.endsWith('/product_sets') ? Response.json({ data: Array.from({ length: 50 }, (_, index) => ({ ...f.state.sets[0], id: 'set_' + index })), pagination: { next_url: null } }) : undefined;
+    expect((await f.provider.catalogContent.sets({ ...scope, cursor: next })).product_sets).toHaveLength(50);await expect(f.provider.catalogContent.sets(scope)).rejects.toThrow('response shape');
     const before = f.calls.length;await expect(f.provider.catalogContent.sets({ ...scope, cursor: next.replace('/' + C + '/', '/foreign/') })).rejects.toThrow('scope');expect(f.calls).toHaveLength(before + 1);
   });
   it.each(['foreign', 'missing-parent', 'duplicate', 'wrong-selected-id', 'missing-pagination', 'non-list'])('refuses contradictory product evidence: %s', async mode => {

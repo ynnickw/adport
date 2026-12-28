@@ -96,7 +96,7 @@ describe('X current native v2 media upload and account registration', () => {
     await expect(provider.previewWrite(op('x_register_uploaded_media', { resource_receipt: error.details.resource_receipt, name: 'QA' }), guard)).rejects.toThrow('incomplete upload');
   });
   it.each(['id', 'key', 'size', 'failed'])('rejects a mismatched/failed finalize receipt: %s', async mode => {
-    const { provider, calls } = fixture(call => call.url.pathname.endsWith('/finalize') ? { data: { id: mode === 'id' ? '999' : ID, media_key: mode === 'key' ? '3_999' : KEY, size: mode === 'size' ? 3 : png.byteLength, processing_info: { state: mode === 'failed' ? 'failed' : 'succeeded' } } } : undefined), error = await provider.applyWrite(op('x_upload_media', upload), guard).catch(error => error); expect(error.details.resource_ids).toEqual([KEY]); expect(writeCalls(calls)).toHaveLength(4);
+    const { provider, calls } = fixture(call => call.url.pathname.endsWith('/finalize') ? { data: { id: mode === 'id' ? '999' : ID, media_key: mode === 'key' ? '3_999' : KEY, size: mode === 'size' ? 3 : png.byteLength, processing_info: { state: mode === 'failed' ? 'failed' : 'succeeded' } } } : undefined), error = await provider.applyWrite(op('x_upload_media', upload), guard).catch(error => error); expect(error.details.resource_ids).toEqual(mode === 'key' ? [KEY, '3_999'] : [KEY]); expect(writeCalls(calls)).toHaveLength(4);
   });
   it('retains registration IDs after a native readback mismatch and rejects non-404 ownership failures', async () => {
     let register = false;
@@ -111,5 +111,12 @@ describe('X current native v2 media upload and account registration', () => {
   it('uses shared exact pending tokens for checksum-bound uploads', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'x-media-')); dirs.push(directory); const { provider, calls } = fixture(), audit = new AuditLog(path.join(directory, 'audit')), engine = new PolicyEngine(DEFAULT_POLICY, new PendingStore(path.join(directory, 'pending')), audit), runtime = await createContext({ engine, providerModules: [{ provider, tools: xTools(provider) }] });
     const args = { account_id: A, ...upload }, pending = await runtime.registry.call('x_upload_media', args, runtime.ctx) as { pending_operation_id: string }; expect(writeCalls(calls)).toEqual([]); await expect(runtime.registry.call('x_upload_media', { ...args, expected_sha256: '0'.repeat(64), pending_operation_id: pending.pending_operation_id }, runtime.ctx)).rejects.toThrow('differs'); await runtime.registry.call('x_upload_media', { ...args, pending_operation_id: pending.pending_operation_id }, runtime.ctx); expect(writeCalls(calls)).toHaveLength(4);
+  });
+  it('names both IDs when X answers an upload or a registration with another ID', async () => {
+    const finalized = fixture(call => call.url.pathname.endsWith('/finalize') ? { data: { id: '999', media_key: '3_999' } } : undefined);
+    await expect(finalized.provider.applyWrite(op('x_upload_media', upload), guard)).rejects.toMatchObject({ details: { resource_ids: [KEY, '3_999'], resource_receipt: expect.any(String) } });
+    const registered = fixture(call => call.url.pathname.endsWith('/media_library') ? { data: { media_key: '3_999' } } : undefined);
+    const receipt = details(await registered.provider.applyWrite(op('x_upload_media', upload), guard)).resource_receipt;
+    await expect(registered.provider.applyWrite(op('x_register_uploaded_media', { resource_receipt: receipt, name: 'QA' }), guard)).rejects.toMatchObject({ details: { resource_ids: [KEY, '3_999'], resource_receipt: receipt } });
   });
 });

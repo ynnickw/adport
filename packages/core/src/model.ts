@@ -31,15 +31,18 @@ export function metricInputs(requested: MetricName[]): BaseMetric[] {
   });
 }
 
-/** Adds each ratio whose inputs are known. A zero denominator gives `whenZero`; without it the ratio stays absent. */
-export function addRatios(metrics: MetricValues, whenZero?: number): MetricValues {
+/** Adds each ratio that has known inputs and a denominator above zero. Any other ratio stays absent. */
+export function addRatios(metrics: MetricValues): MetricValues {
   for (const [metric, [numerator, denominator, factor]] of Object.entries(RATIOS)) {
     const top = metrics[numerator], bottom = metrics[denominator];
-    if (top === undefined || bottom === undefined) continue;
-    const value = bottom ? (top / bottom) * factor : whenZero;
-    if (value !== undefined) metrics[metric as MetricName] = value;
+    if (top !== undefined && bottom) metrics[metric as MetricName] = (top / bottom) * factor;
   }
   return metrics;
+}
+
+/** The requested metrics that are known. */
+export function pickMetrics(metrics: MetricValues, requested: MetricName[]): MetricValues {
+  return Object.fromEntries(requested.filter((metric) => metrics[metric] !== undefined).map((metric) => [metric, metrics[metric]]));
 }
 
 /** Rounds known metrics to two decimals and drops unknown ones. */
@@ -86,15 +89,29 @@ export interface ReportRow {
 export interface Report {
   rows: ReportRow[];
   truncated?: boolean;
+  /** What the report leaves out because the platform refused it, for example one of several accounts. */
+  errors?: ReportGap[];
+}
+
+export interface ReportGap {
+  /** What is missing, in a sentence without any text of the platform. */
+  missing: string;
+  /** The answer of the platform. */
+  reason?: string;
+}
+
+/** Providers read one row more than the limit, so that a full result is not mistaken for a cut one. */
+export function limitRows<T>(rows: T[], limit: number): { rows: T[]; truncated?: true } {
+  return rows.length > limit ? { rows: rows.slice(0, limit), truncated: true } : { rows };
 }
 
 function iso(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
-export function resolveDateRange(range: DateRange | DatePreset, now = new Date()): DateRange {
+export function resolveDateRange(range: DateRange | DatePreset, now = new Date(), timeZone = 'UTC'): DateRange {
   if (typeof range !== 'string') return range;
-  const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const today = new Date(new Intl.DateTimeFormat('sv-SE', { timeZone, dateStyle: 'short' }).format(now));
   const daysAgo = (n: number) => new Date(today.getTime() - n * 86_400_000);
   switch (range) {
     case 'today':
@@ -106,7 +123,7 @@ export function resolveDateRange(range: DateRange | DatePreset, now = new Date()
     case 'last_30_days':
       return { start: iso(daysAgo(30)), end: iso(daysAgo(1)) };
     case 'this_month':
-      return { start: iso(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))), end: iso(today) };
+      return { start: `${iso(today).slice(0, 7)}-01`, end: iso(today) };
   }
 }
 

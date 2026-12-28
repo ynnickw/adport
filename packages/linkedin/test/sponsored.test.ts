@@ -104,6 +104,11 @@ describe('LinkedIn sponsored content and native creative metadata', () => {
     expect(mutation(f.calls)).toEqual([]);
   });
 
+  it('creates the first ad of a campaign without a format', async () => {
+    const f = fixture(); delete f.state.campaign.format;
+    await f.provider.applyWrite(operation('linkedin_create_sponsored_ad', create({ type: 'IMAGE', image_id: I, title: 'Title' })), guard); expect(mutation(f.calls)).toHaveLength(1);
+  });
+
   it('validates CTA/destination and uses native enum labels without changing campaign money', async () => {
     const f = fixture(); f.state.campaign.objectiveType = 'WEBSITE_VISITS'; const payload = create({ type: 'IMAGE', image_id: I, title: 'Title' });
     await expect(f.provider.previewWrite(operation('linkedin_create_sponsored_ad', payload), guard)).rejects.toThrow('landing page');
@@ -278,13 +283,13 @@ describe('LinkedIn sponsored content and native creative metadata', () => {
     await expect(f.provider.applyWrite(operation('linkedin_create_sponsored_ad', create({ type: 'TEXT' })), guard)).rejects.toMatchObject({ details: { resource_ids: [NEW] } });
     expect(mutation(f.calls)).toHaveLength(1);
     const post = fixture(), before = await context(post); post.override(c => c.init.method === 'POST' ? new Response(null, { status: 204 }) : undefined);
-    await expect(post.provider.applyWrite(operation('linkedin_update_sponsored_post', { ...target(before), commentary: 'Unconfirmed' }, 'update'), guard)).rejects.toMatchObject({ details: { resource_ids: [P] } });
+    await expect(post.provider.applyWrite(operation('linkedin_update_sponsored_post', { ...target(before), commentary: 'Unconfirmed' }, 'update'), guard)).rejects.toMatchObject({ details: { resource_ids: [P], reason: expect.stringContaining('the post does not show the requested values') } });
     expect(mutation(post.calls)).toHaveLength(1);
   });
 
-  it.each(['denied','distribution','identity'] as const)('retains both IDs if the newly created post cannot be verified: %s', async reason => {
-    const f = fixture(); f.override(c => c.init.method === 'GET' && c.url.pathname.startsWith('/rest/posts/') ? reason === 'denied' ? Response.json({}, { status: 403 }) : reason === 'identity' ? { ...f.state.post, id: 'urn:li:ugcPost:999' } : { ...f.state.post, distribution: { feedDistribution: 'MAIN_FEED' } } : undefined);
-    await expect(f.provider.applyWrite(operation('linkedin_create_sponsored_ad', create({ type: 'TEXT' })), guard)).rejects.toMatchObject({ details: { resource_ids: [NEW,P] } });
+  it.each([['denied', 'HTTP 403'], ['distribution', 'dark post'], ['identity', 'different ID'], ['copy', 'does not show the requested text']] as const)('retains both IDs and says why if the newly created post cannot be verified: %s', async (reason, text) => {
+    const f = fixture(); f.override(c => c.init.method === 'GET' && c.url.pathname.startsWith('/rest/posts/') ? reason === 'denied' ? Response.json({}, { status: 403 }) : reason === 'identity' ? { ...f.state.post, id: 'urn:li:ugcPost:999' } : reason === 'copy' ? { ...f.state.post, commentary: 'Shortened' } : { ...f.state.post, distribution: { feedDistribution: 'MAIN_FEED' } } : undefined);
+    await expect(f.provider.applyWrite(operation('linkedin_create_sponsored_ad', create({ type: 'TEXT' })), guard)).rejects.toMatchObject({ details: { resource_ids: [NEW,P], reason: expect.stringContaining(text) } });
     expect(mutation(f.calls)).toHaveLength(1);
   });
 

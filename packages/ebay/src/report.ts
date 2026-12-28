@@ -1,4 +1,4 @@
-import { AdportError, fromLocalTime, type DateRange } from '@adport/core';
+import { AdportError, fromLocalTime, resolveDateRange, type DateRange } from '@adport/core';
 import type { EbayClient } from './client.js';
 import { EBAY_MARKETPLACES, reportTaskSchema, type EbayMarketplace } from './schemas.js';
 import { z } from 'zod';
@@ -8,7 +8,7 @@ import { z } from 'zod';
 // getReportTask and getReport entries of the Marketing API OpenAPI contract (v1.23.2).
 
 export type FundingModel = 'COST_PER_SALE' | 'COST_PER_CLICK';
-export type EbayMetric = 'impressions' | 'clicks' | 'ad_fees' | 'sales' | 'sale_amount';
+type EbayMetric = 'impressions' | 'clicks' | 'ad_fees' | 'sales' | 'sale_amount';
 /** Native metric keys per funding model; monetary CPC values use the listing-site (marketplace) currency. */
 export const REPORT_METRICS: Record<FundingModel, Record<EbayMetric, string>> = {
   COST_PER_SALE: { impressions: 'impressions', clicks: 'clicks', ad_fees: 'ad_fees', sales: 'sales', sale_amount: 'sale_amount' },
@@ -30,13 +30,14 @@ export function localTimestamp(date: string, time: string, timeZone: string): st
   return `${date}T${time}${sign}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`;
 }
 
-export function reportWindow(range: DateRange, marketplace: EbayMarketplace, now = new Date()) {
+/** Undefined while the first day has no full minute yet. Presets follow UTC, so their day can start before the one of the marketplace. */
+export function reportWindow(range: DateRange, marketplace: EbayMarketplace, now = new Date()): { dateFrom: string; dateTo: string } | undefined {
   const zone = EBAY_MARKETPLACES[marketplace].timezone;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(range.start) || !/^\d{4}-\d{2}-\d{2}$/.test(range.end) || range.start > range.end) {
     throw new AdportError('INVALID_INPUT', 'ebay: report dates must be an ordered YYYY-MM-DD range');
   }
   const dateFrom = localTimestamp(range.start, '00:00:00', zone);
-  if (Date.parse(dateFrom) >= now.getTime()) throw new AdportError('INVALID_INPUT', 'ebay: the report start date is in the future for this marketplace');
+  if (Date.parse(dateFrom) >= now.getTime() && range.start > resolveDateRange('today', now).end) throw new AdportError('INVALID_INPUT', 'ebay: the report start date is in the future for this marketplace');
   let dateTo = localTimestamp(range.end, '23:59:59', zone);
   // eBay rejects future timestamps (error 35103); clamp a window that ends today to the last full minute.
   if (Date.parse(dateTo) > now.getTime()) {
@@ -45,7 +46,7 @@ export function reportWindow(range: DateRange, marketplace: EbayMarketplace, now
     const part = (type: string) => local.find(entry => entry.type === type)!.value;
     dateTo = localTimestamp(`${part('year')}-${part('month')}-${part('day')}`, `${part('hour')}:${part('minute')}:00`, zone);
   }
-  return { dateFrom, dateTo };
+  return Date.parse(dateTo) > Date.parse(dateFrom) ? { dateFrom, dateTo } : undefined;
 }
 
 /** Request body for the campaign-level report of one funding model. */
@@ -117,12 +118,19 @@ export function parseCampaignReport(text: string, model: FundingModel): Map<stri
     const id = cells[idIndex]?.trim().replace(/^"(.*)"$/, '$1');
     if (!id) continue;
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new AdportError('PROVIDER_ERROR', 'ebay: the report contains an invalid campaign ID');
-    const entry = result.get(id) ?? { totals: {} };
+    const previous = result.get(id), entry = previous ?? { totals: {} };
     const name = nameIndex >= 0 ? cells[nameIndex]?.trim() : undefined;
     if (name && !entry.name) entry.name = name;
-    for (const [metric, key] of metrics) {
-      const value = cell(cells[at(key)], key);
-      if (value !== undefined) entry.totals[metric] = (entry.totals[metric] ?? 0) + value;
+    const values: CampaignTotals = Object.fromEntries(metrics.map(([metric, key]) => [metric, cell(cells[at(key)], key)]));
+    // eBay charges General fees only for attributed sales, so a day with 0 sales has none.
+    if (model === 'COST_PER_SALE' && values.sales === 0) {
+      values.ad_fees ??= 0;
+      values.sale_amount ??= 0;
+    }
+    for (const [metric] of metrics) {
+      const total = previous ? entry.totals[metric] : 0, value = values[metric];
+      // A metric that one day lacks stays missing, because a partial sum would look complete.
+      entry.totals[metric] = total === undefined || value === undefined ? undefined : total + value;
     }
     result.set(id, entry);
   }

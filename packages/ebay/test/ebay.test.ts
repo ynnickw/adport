@@ -7,7 +7,7 @@ import { createContext, CredentialStore } from '@adport/core';
 import { EbayClient, EBAY_CONSENT_SCOPES, EBAY_SCOPES, buildEbayAuthUrl, exchangeEbayCode, getEbayUserId, requestEbayApplicationToken } from '../src/client.js';
 import { EbayProvider } from '../src/provider.js';
 import { ebayTools } from '../src/tools.js';
-import { createEbayModule } from '../src/index.js';
+import { createEbayModule, resolveEbayConnection } from '../src/index.js';
 import { localTimestamp, parseCampaignReport, reportWindow } from '../src/report.js';
 
 // Synthetic fixtures shaped after eBay's official contracts, verified 2026-12 against
@@ -66,7 +66,7 @@ const json = (call: { init: RequestInit }) => JSON.parse(String(call.init.body))
 const form = (call: { init: RequestInit }) => Object.fromEntries(call.init.body as URLSearchParams);
 const guard = { forcePausedCreation: true };
 const dirs: string[] = [];
-afterEach(async () => { vi.unstubAllEnvs(); for (const dir of dirs.splice(0)) await rm(dir, { recursive: true }); });
+afterEach(async () => { vi.useRealTimers(); vi.unstubAllEnvs(); for (const dir of dirs.splice(0)) await rm(dir, { recursive: true }); });
 
 describe('eBay seller OAuth', () => {
   it('builds the consent URL with the RuName and space-separated scopes on the production and sandbox hosts', () => {
@@ -134,7 +134,7 @@ describe('eBay seller OAuth', () => {
   it('explains an expired or revoked refresh token without echoing secrets', async () => {
     const { provider } = fixture([{ method: 'POST', path: '/identity/v1/oauth2/token', reply: { status: 400, json: { error: 'invalid_grant', error_description: 'the provided authorization refresh token is invalid or was issued to another client' } } }]);
     const error = await provider.eligibility('EBAY_US').then(() => new Error('expected failure'), (e: Error) => e);
-    expect(error.message).toMatch(/invalid_grant.*adport connect ebay/);
+    expect(error.message).toMatch(/invalid_grant.*Connect eBay again/);
     expect(JSON.stringify(error)).not.toContain('refresh-secret');
   });
 
@@ -271,6 +271,14 @@ describe('eBay Promoted Listings reports', () => {
     expect(calls.some(call => call.url.pathname === '/sell/marketing/v1/ad_report/report-task-cps')).toBe(true);
   });
 
+  it('takes today from the time zone of each marketplace', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-27T03:00:00Z'), toFake: ['Date'] });
+    const { provider, calls } = fixture([campaignsRoute([general, german]), ...reportRoutes({ cps: gzip('') })], { marketplaces: ['EBAY_US', 'EBAY_DE'] });
+    await provider.report({ accountIds: ['EBAY_US', 'EBAY_DE'], level: 'campaign', metrics: ['spend'], dateRange: 'today' });
+    const tasks = calls.filter(call => call.init.method === 'POST' && call.url.pathname === '/sell/marketing/v1/ad_report_task');
+    expect(tasks.map(call => json(call).dateFrom)).toEqual(['2026-12-26T00:00:00-08:00', '2026-12-27T00:00:00+01:00']);
+  });
+
   it('keeps missing metrics absent instead of zero and sums account totals', async () => {
     const sparse = tsv([
       ['campaign_id', 'impressions', 'clicks', 'ad_fees', 'sales', 'sale_amount'],
@@ -279,9 +287,26 @@ describe('eBay Promoted Listings reports', () => {
     const { provider } = fixture([campaignsRoute([general]), ...reportRoutes({ cps: sparse })], { marketplaces: ['EBAY_US'] });
     const campaign = await provider.report({ accountIds: ['EBAY_US'], level: 'campaign', metrics: ['spend', 'impressions', 'clicks', 'ctr', 'cpc', 'conversions'], dateRange: { start: '2026-11-01', end: '2026-11-01' } });
     expect(campaign.rows[0]!.metrics).toEqual({ impressions: 100, clicks: 0, ctr: 0 });
+    const mixed = fixture([campaignsRoute([general, priority]), ...reportRoutes({ cps: sparse, cpc: cpcReport })], { marketplaces: ['EBAY_US'] });
+    const partial = await mixed.provider.report({ accountIds: ['EBAY_US'], level: 'account', metrics: ['spend', 'impressions', 'clicks', 'cpc', 'conversions'], dateRange: { start: '2026-11-01', end: '2026-11-01' } });
+    expect(partial.rows[0]!.metrics).toEqual({ impressions: 2100, clicks: 80 });
     const both = fixture([campaignsRoute([general, priority]), ...reportRoutes({ cps: cpsReport, cpc: cpcReport })], { marketplaces: ['EBAY_US'] });
     const account = await both.provider.report({ accountIds: ['EBAY_US'], level: 'account', metrics: ['spend', 'impressions', 'conversions'], dateRange: { start: '2026-11-01', end: '2026-11-02' } });
     expect(account.rows).toEqual([{ provider: 'ebay', accountId: 'EBAY_US', currency: 'USD', entity: { level: 'account', id: 'EBAY_US', name: 'eBay US' }, metrics: { spend: 52.5, impressions: 3500, conversions: 6 } }]);
+  });
+
+  it.each([['has a sale', '1'], ['does not say how many sales it had', '']])('leaves out the fees when one day lacks them and %s', async (_name, sales) => {
+    const cps = tsv([
+      ['campaign_id', 'day', 'impressions', 'clicks', 'ad_fees', 'sales', 'sale_amount'],
+      ['10001', '2026-11-01', '100', '5', '12.50', '2', '250.00'],
+      ['10001', '2026-11-02', '100', '5', '', sales, ''],
+      ['10001', '2026-11-03', '100', '5', '4.00', '1', '80.00'],
+    ]);
+    for (const level of ['campaign', 'account'] as const) {
+      const { provider } = fixture([campaignsRoute([general]), ...reportRoutes({ cps })], { marketplaces: ['EBAY_US'] });
+      const report = await provider.report({ accountIds: ['EBAY_US'], level, metrics: ['spend', 'clicks', 'conversion_value', 'cpc', 'roas'], dateRange: { start: '2026-11-01', end: '2026-11-03' } });
+      expect(report.rows[0]!.metrics).toEqual({ clicks: 15 });
+    }
   });
 
   it('returns no rows for an empty report or a marketplace without campaigns', async () => {
@@ -317,6 +342,17 @@ describe('eBay Promoted Listings reports', () => {
     const now = new Date('2026-12-03T15:30:00Z');
     expect(reportWindow({ start: '2026-12-01', end: '2026-12-03' }, 'EBAY_GB', now)).toEqual({ dateFrom: '2026-12-01T00:00:00+00:00', dateTo: '2026-12-03T15:29:00+00:00' });
     expect(() => reportWindow({ start: '2026-12-04', end: '2026-12-04' }, 'EBAY_GB', now)).toThrow(/future/);
+    expect(() => reportWindow({ start: '2026-12-04', end: '2026-12-04' }, 'EBAY_US', new Date('2026-12-03T05:00:00Z'))).toThrow(/future/);
+    const today = { start: '2026-12-03', end: '2026-12-03' };
+    expect(reportWindow(today, 'EBAY_US', new Date('2026-12-03T08:00:30Z'))).toBeUndefined();
+    expect(reportWindow(today, 'EBAY_US', new Date('2026-12-03T08:02:30Z'))).toEqual({ dateFrom: '2026-12-03T00:00:00-08:00', dateTo: '2026-12-03T00:01:00-08:00' });
+  });
+
+  it.each([['today', '2026-12-03T08:00:30Z'], ['this_month', '2026-12-01T08:00:30Z']] as const)('has no rows for %s in the first minute of the day in the marketplace', async (dateRange, now) => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(now) });
+    const { provider, calls } = fixture([campaignsRoute([general])], { marketplaces: ['EBAY_US'] });
+    expect(await provider.report({ accountIds: ['EBAY_US'], level: 'account', metrics: ['spend'], dateRange })).toEqual({ rows: [] });
+    expect(calls.some(call => call.init.method === 'POST' && call.url.pathname.includes('ad_report'))).toBe(false);
   });
 });
 
@@ -421,7 +457,9 @@ describe('eBay module wiring', () => {
     const store = new CredentialStore(dir);
     for (const name of ['EBAY_CLIENT_ID', 'EBAY_CLIENT_SECRET', 'EBAY_REFRESH_TOKEN', 'EBAY_ENVIRONMENT', 'EBAY_MARKETPLACE_IDS']) vi.stubEnv(name, '');
     expect(await createEbayModule(store)).toBeUndefined();
-    vi.stubEnv('EBAY_CLIENT_ID', 'env-app'); vi.stubEnv('EBAY_CLIENT_SECRET', 'env-cert'); vi.stubEnv('EBAY_REFRESH_TOKEN', 'env-refresh'); vi.stubEnv('EBAY_ENVIRONMENT', 'sandbox');
+    vi.stubEnv('EBAY_CLIENT_ID', 'env-app'); vi.stubEnv('EBAY_CLIENT_SECRET', 'env-cert'); vi.stubEnv('EBAY_REFRESH_TOKEN', 'env-refresh');
+    expect(await resolveEbayConnection(store)).toMatchObject({ clientId: 'env-app', environment: 'production' });
+    vi.stubEnv('EBAY_ENVIRONMENT', 'sandbox');
     const module = await createEbayModule(store);
     expect(module?.provider.id).toBe('ebay');
     const names = module!.tools.map(tool => tool.name);

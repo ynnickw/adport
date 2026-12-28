@@ -17,20 +17,29 @@ import { authorizeInBrowser } from './authorize.js';
 import { generatePkce, parseClientSecretJson } from './oauth.js';
 import { printLocalConnectionIntro, printLocalConnectionSaved } from './local.js';
 
-export interface ConnectGoogleOptions {
+interface ConnectGoogleOptions {
   openBrowser: boolean;
   dataManager?: boolean;
   io: ProgramIO;
 }
 
-export async function connectGoogle({ openBrowser, dataManager = false, io }: ConnectGoogleOptions): Promise<void> {
+export async function connectGoogle({ openBrowser, dataManager: requested = false, io }: ConnectGoogleOptions): Promise<void> {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   const store = new CredentialStore();
   try {
     printLocalConnectionIntro(io, 'Google Ads');
-    if (dataManager) {
+    const existing = await store.get('google');
+    const dataManager = requested || existing?.data.scopes?.split(' ').includes(GOOGLE_DATA_MANAGER_SCOPE) === true;
+    const scopes = [GOOGLE_ADS_SCOPE, ...(dataManager ? [GOOGLE_DATA_MANAGER_SCOPE] : [])];
+    if (requested) {
       io.out('Data Manager is explicitly requested: OAuth will also request the datamanager scope for conversion imports and customer lists.');
       io.out('Enable Data Manager API in the same Google Cloud project first. Existing grants are unchanged until you approve consent.');
+    } else if (dataManager) {
+      io.out('The stored connection includes Data Manager, so this sign-in asks for it again.');
+      io.out('To drop it, run `adport disconnect google` before you connect.');
+    } else if (existing && !existing.data.scopes) {
+      io.out('The stored connection does not say which permissions it has. If you import conversions');
+      io.out('or upload customer lists, stop here and run `adport connect google --data-manager`.');
     }
     io.out('Google may show "Google has not verified this app" for a private/unverified');
     io.out('OAuth project. The developer shown will be your project contact. That warning');
@@ -38,7 +47,6 @@ export async function connectGoogle({ openBrowser, dataManager = false, io }: Co
     io.out('');
     // Re-auth fast path: keep the stored OAuth client and
     // only redo the browser consent (covers expired/revoked refresh tokens).
-    const existing = await store.get('google');
     if (existing?.data.client_id && existing.data.client_secret) {
       const answer = (
         await rl.question(
@@ -53,7 +61,7 @@ export async function connectGoogle({ openBrowser, dataManager = false, io }: Co
           existing.data.client_secret,
           openBrowser,
           io,
-          dataManager,
+          scopes,
         );
         await verifyAndSave(
           {
@@ -64,7 +72,7 @@ export async function connectGoogle({ openBrowser, dataManager = false, io }: Co
           },
           store,
           io,
-          dataManager,
+          scopes,
         );
         return;
       }
@@ -83,7 +91,7 @@ export async function connectGoogle({ openBrowser, dataManager = false, io }: Co
     let creds: GoogleCredentials;
     if (imported) {
       creds = imported;
-      if (dataManager && (await new GoogleAdsRestClient(creds).dataManagerAccess()).scope_status !== 'GRANTED') creds.refreshToken = await runOAuthFlow(creds.clientId, creds.clientSecret, openBrowser, io, true);
+      if (dataManager && (await new GoogleAdsRestClient(creds).dataManagerAccess()).scope_status !== 'GRANTED') creds.refreshToken = await runOAuthFlow(creds.clientId, creds.clientSecret, openBrowser, io, scopes);
     } else {
       let clientId = '';
       let clientSecret = '';
@@ -108,11 +116,12 @@ export async function connectGoogle({ openBrowser, dataManager = false, io }: Co
       const loginCustomerId =
         (await rl.question('Manager (MCC) customer id for login-customer-id (Enter to skip): ')).trim() || undefined;
 
-      const refreshToken = await runOAuthFlow(clientId, clientSecret, openBrowser, io, dataManager);
+      const refreshToken = await runOAuthFlow(clientId, clientSecret, openBrowser, io, scopes);
       creds = { clientId, clientSecret, refreshToken, loginCustomerId };
     }
 
-    await verifyAndSave(creds, store, io, dataManager);
+    // The permissions of an imported token are only known if Data Manager was checked.
+    await verifyAndSave(creds, store, io, imported && !dataManager ? undefined : scopes);
   } finally {
     rl.close();
   }
@@ -123,13 +132,12 @@ async function runOAuthFlow(
   clientSecret: string,
   openBrowser: boolean,
   io: ProgramIO,
-  dataManager = false,
+  scopes: string[],
 ): Promise<string> {
   io.out('');
-  io.out(`Starting the OAuth flow (scopes: Google Ads${dataManager ? ' + Data Manager' : ''}). A browser window should open;`);
+  io.out(`Starting the OAuth flow (scopes: Google Ads${scopes.includes(GOOGLE_DATA_MANAGER_SCOPE) ? ' + Data Manager' : ''}). A browser window should open;`);
   io.out('sign in with the Google account that can access your ad accounts.');
   const pkce = generatePkce();
-  const scopes = [GOOGLE_ADS_SCOPE, ...(dataManager ? [GOOGLE_DATA_MANAGER_SCOPE] : [])];
   const { refreshToken } = await authorizeInBrowser({
     platform: 'Google',
     prompt: openBrowser
@@ -143,11 +151,11 @@ async function runOAuthFlow(
   return refreshToken;
 }
 
-async function verifyAndSave(creds: GoogleCredentials, store: CredentialStore, io: ProgramIO, dataManager = false): Promise<void> {
+async function verifyAndSave(creds: GoogleCredentials, store: CredentialStore, io: ProgramIO, scopes?: string[]): Promise<void> {
   io.out('Verifying access…');
   const client = new GoogleAdsRestClient(creds);
   const customers = await client.listAccessibleCustomers();
-  if (dataManager) {
+  if (scopes?.includes(GOOGLE_DATA_MANAGER_SCOPE)) {
     const access = await client.dataManagerAccess();
     if (access.scope_status === 'MISSING') throw new Error('Data Manager scope was not granted. The previous stored connection has been preserved.');
     io.out(`Data Manager OAuth scope: ${access.scope_status}. API enablement and native event eligibility are checked during validate-only previews.`);
@@ -160,6 +168,7 @@ async function verifyAndSave(creds: GoogleCredentials, store: CredentialStore, i
       client_secret: creds.clientSecret,
       refresh_token: creds.refreshToken,
       ...(creds.loginCustomerId ? { login_customer_id: creds.loginCustomerId } : {}),
+      ...(scopes ? { scopes: scopes.join(' ') } : {}),
     },
   });
   io.out('');

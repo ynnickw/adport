@@ -10,7 +10,7 @@ const source = z.object({
 
 export const acquisitionInput = source.extend({
   start_date: z.iso.date(), end_date: z.iso.date(),
-  goal_ids: z.array(z.string().min(1).max(200)).min(1).max(20)
+  goal_ids: z.array(z.string().min(1).max(406)).min(1).max(20)
     .refine(ids => new Set(ids).size === ids.length, 'Goal IDs must be unique.').optional()
     .describe('IDs from analytics_goals. Selects conversion counts. Sessions and revenue cover the whole acquisition group.'),
   landing_page: z.boolean().default(false).describe('Also group by session entry page.'),

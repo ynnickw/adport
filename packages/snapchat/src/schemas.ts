@@ -19,6 +19,7 @@ export const campaignSchema = z.looseObject({
   start_time: z.string().nullable().optional(), end_time: z.string().nullable().optional(),
 });
 export const adSquadSchema = z.looseObject({ id: snapchatId, name: z.string().nullable().optional(), end_time: z.string().nullable().optional() });
+export const entitySchema = z.looseObject({ id: snapchatId, name: z.string().nullable().optional(), status: z.string().optional() });
 export type SnapchatCampaign = z.infer<typeof campaignSchema>;
 export const statSchema = z.looseObject({
   id: snapchatId,

@@ -110,16 +110,16 @@ ${index ? `<meta name="description" content="${escapeHtml(description)}">
 <script src="/docs.js?v=${hash(script)}" defer></script>
 </head>
 <body${className ? ` class="${className}"` : ''}>
-<a class="skip" href="#content">Skip to content</a>
+<a class="skip" href="#site-content">Skip to content</a>
 <header class="top">
 <div class="bar">
-<button type="button" class="menu" aria-expanded="false" aria-controls="sidebar" aria-label="Browse the docs" hidden>${icon('list')}${icon('x')}</button>
+<button type="button" class="menu" aria-expanded="false" aria-controls="site-sidebar" aria-label="Browse the docs" hidden>${icon('list')}${icon('x')}</button>
 <a class="brand" href="/">adport<span class="dot" aria-hidden="true">.</span> <span class="docs">Docs</span></a>
 <div class="search" role="search" hidden>
 ${icon('magnifying-glass')}
-<input id="search" type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="results" aria-autocomplete="list">
+<input id="site-search" type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="site-results" aria-autocomplete="list">
 <kbd aria-hidden="true">/</kbd>
-<div class="results" hidden><ul id="results" role="listbox" aria-label="Search results"></ul><p role="status"></p></div>
+<div class="results" hidden><ul id="site-results" role="listbox" aria-label="Search results"></ul><p role="status"></p></div>
 </div>
 <nav class="links" aria-label="Adport">
 <a href="${website}">Website</a>
@@ -132,10 +132,10 @@ ${areaTabs(area)}
 </nav>
 </header>
 <div class="layout">
-<nav id="sidebar" class="sidebar" aria-label="${area ? escapeHtml(area.title) : 'Documentation'}">
+<nav id="site-sidebar" class="sidebar" aria-label="${area ? escapeHtml(area.title) : 'Documentation'}">
 ${area ? sidebar(area, slug) : areas.map(item => `<section><h2>${escapeHtml(item.title)}</h2><ul>${item.groups.flatMap(group => group.platforms ? [] : group.pages).map(entry => `<li>${pageLink(entry, slug, escapeHtml(entry.label))}</li>`).join('')}</ul></section>`).join('\n')}
 </nav>
-<main id="content">
+<main id="site-content">
 ${body}
 </main>
 ${toc}
@@ -252,7 +252,7 @@ write('404.html', document({
 const search = pages.flatMap(page => {
   const url = `/${page.slug}`;
   return `${page.lead}${page.html}`.split(/(?=<h[23] id=")/).map(part => {
-    const heading = part.match(/^<h[23] id="([^"]+)">(.*?)<\/h[23]>/s);
+    const heading = part.match(/^<h[23] id="([^"]+)"[^>]*>(.*?)<\/h[23]>/s);
     const text = plainText(heading ? part.slice(heading[0].length) : part.replace(/<ul class="(?:logo-grid|cards)">.*?<\/ul>/gs, ''));
     return { page: page.title, group: page.group.title, heading: heading ? plainText(heading[2]) : '', url: heading ? `${url}#${heading[1]}` : url, text };
   });

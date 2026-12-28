@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { AdportError, type ResourceSecretScope, type ResourceSecretStore, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
 import { z } from 'zod';
-import type { SpotifyAdsClient } from './client.js';
+import { httpStatus, isRefusal, type SpotifyAdsClient } from './client.js';
 import { spotifyId } from './schemas.js';
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
@@ -17,7 +17,7 @@ const nativeToken = z.object({ capi_auth_token_id: spotifyId, created_at: z.iso.
 const tokenList = z.object({ data: z.array(nativeToken).max(1000), paging: z.unknown().optional() }).refine(v => v.paging == null && new Set(v.data.map(t => t.capi_auth_token_id)).size === v.data.length, 'Invalid native credential inventory');
 const createdToken = z.object({ data: nativeToken.extend({ capi_auth_token: z.string().min(1).max(65536) }) });
 type NativeToken = z.infer<typeof nativeToken>;
-export interface AuthorizedCapiCredentialScope {
+interface AuthorizedCapiCredentialScope {
   account_id: string;
   business_id: string;
   dataset_id: string;
@@ -37,9 +37,9 @@ export class SpotifyCapiCredentials {
   private async safe<T>(call: () => Promise<T>, operation: string): Promise<T> {
     try { return await call(); }
     catch (error) {
-      const status = error instanceof AdportError && error.details && typeof error.details === 'object' && 'http_status' in error.details ? error.details.http_status : undefined;
+      const status = httpStatus(error);
       // Native errors may echo a CAPI secret that is unrelated to the OAuth token redactor.
-      throw new AdportError('PROVIDER_ERROR', `spotify: CAPI credential ${operation} failed; inspect credential metadata before any new mutation. No request was replayed.`, typeof status === 'number' ? { http_status: status } : undefined);
+      throw new AdportError('PROVIDER_ERROR', `spotify: CAPI credential ${operation} failed; inspect credential metadata before any new mutation. No request was replayed.`, status === undefined ? undefined : { http_status: status });
     }
   }
   private async tokens(scope: AuthorizedCapiCredentialScope) { return (await this.safe(() => this.client.get(this.path(scope), tokenList), 'inventory read')).data; }
@@ -58,8 +58,9 @@ export class SpotifyCapiCredentials {
     }
     throw new AdportError('INVALID_INPUT', 'Adport has no credential for sending events to this dataset. spotify_create_capi_credential creates one after your approval, and spotify_store_capi_credential uses one you already have.');
   }
-  private uncertain(scope: AuthorizedCapiCredentialScope, id: string | undefined, before: NativeToken[], operation: string): never {
-    throw new AdportError('PROVIDER_ERROR', `spotify: CAPI credential ${operation} is unconfirmed. Do not repeat it; read spotify_capi_credentials and reconcile the selected credential.`, { business_id: scope.business_id, dataset_id: scope.dataset_id, capi_connection_id: scope.capi_connection_id, ...(id ? { capi_auth_token_id: id, resource_ids: [id] } : {}), previous_credential_ids: this.metadata(before).map(t => t.capi_auth_token_id) });
+  private uncertain(scope: AuthorizedCapiCredentialScope, id: string | undefined, before: NativeToken[], operation: string, error: unknown): never {
+    const status = httpStatus(error);
+    throw new AdportError('PROVIDER_ERROR', `spotify: CAPI credential ${operation} is unconfirmed. Do not repeat it; read spotify_capi_credentials and reconcile the selected credential.`, { business_id: scope.business_id, dataset_id: scope.dataset_id, capi_connection_id: scope.capi_connection_id, ...(id ? { capi_auth_token_id: id, resource_ids: [id] } : {}), previous_credential_ids: this.metadata(before).map(t => t.capi_auth_token_id), ...(status === undefined ? {} : { http_status: status }) });
   }
   private async save(scope: AuthorizedCapiCredentialScope, token: NativeToken & { capi_auth_token: string }) {
     const store = this.vault(), key = this.key(scope, token.capi_auth_token_id);
@@ -104,8 +105,8 @@ export class SpotifyCapiCredentials {
           return { applied: true, resourceIds: [id!], details: { capi_auth_token_id: id, native_active: false, stored_in_adport: false } };
         } catch (error) {
           // No raw native response, secret value, storage exception or stack is exposed.
-          if (!nativeAcknowledged && error instanceof AdportError && error.details && typeof error.details === 'object' && 'http_status' in error.details && [400, 401, 403, 404, 409, 422].includes(Number(error.details.http_status))) throw error;
-          return this.uncertain(scope, createdId ?? id, before, creating ? 'creation/storage' : storing ? 'storage' : 'revocation/cleanup');
+          if (!nativeAcknowledged && isRefusal(error)) throw error;
+          return this.uncertain(scope, createdId ?? id, before, creating ? 'creation/storage' : storing ? 'storage' : 'revocation/cleanup', error);
         }
       } };
   }

@@ -23,20 +23,23 @@ function sample(schema: Schema): unknown {
 }
 
 const home = mkdtempSync(join(tmpdir(), 'adport-refused-reads-')), previous = process.env.ADPORT_HOME;
-let refused = 0;
+let refused = 0, noAnswer: (() => Response) | undefined;
 beforeAll(() => {
   process.env.ADPORT_HOME = home;
   // Clients keep the fetch they are created with. Sign-in works, everything else is refused.
-  vi.stubGlobal('fetch', async (input: string | URL | Request) => {
+  vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : input);
     if (/token/i.test(url.pathname)) return Response.json({ access_token: 'x', refresh_token: 'x', expires_in: 3600, token_type: 'bearer', scope: '' });
     refused++;
+    if (!init?.signal) throw new Error('This request has no time limit');
+    if (noAnswer) return noAnswer();
     return url.hostname === 'business-api.tiktok.com' ? Response.json({ code: 40001, message: 'No permission', request_id: 'qa' }) : Response.json({ message: 'No permission' }, { status: 403 });
   });
 });
 afterAll(() => { vi.unstubAllGlobals(); if (previous === undefined) delete process.env.ADPORT_HOME; else process.env.ADPORT_HOME = previous; rmSync(home, { recursive: true, force: true }); });
 
-it('never describes a refused read as an uncertain change, on any platform', async () => {
+/** Runs every read once that a sample input fits, and returns the platforms whose read failed and the errors that `isWrong` picks. */
+async function failedReads(isWrong: (error: Error) => boolean) {
   const { ctx, registry } = await createContext({ providerModules: providerModules() });
   // Shared tools call the same platform clients, so only each platform's own tools are listed here.
   const reads = registry.list().filter(tool => tool.annotations.readOnly && !['core', 'audit', 'campaigns'].includes(tool.namespace));
@@ -47,8 +50,23 @@ it('never describes a refused read as an uncertain change, on any platform', asy
     const before = refused, error = await tool.handler(parsed.data as never, ctx).then(() => undefined, (caught: Error) => caught);
     if (!error || refused === before) continue;
     checked.add(tool.namespace);
-    if (/unconfirmed|reconcile/i.test(error.message)) wrong.push(`${tool.name}: ${error.message}`);
+    if (isWrong(error)) wrong.push(`${tool.name}: ${error.message}`);
   }
-  expect(wrong).toEqual([]);
-  expect([...checked].sort(), 'every platform needs at least one refused read').toEqual([...new Set(reads.map(tool => tool.namespace))].sort());
+  expect([...checked].sort(), 'every platform needs at least one failed read').toEqual([...new Set(reads.map(tool => tool.namespace))].sort());
+  return wrong;
+}
+
+it('never describes a refused read as an uncertain change, on any platform', async () => {
+  expect(await failedReads(error => /unconfirmed|reconcile/i.test(error.message))).toEqual([]);
+});
+
+it.each<[string, () => Response]>([
+  ['cannot connect', () => { throw new TypeError('fetch failed'); }],
+  ['takes too long', () => { throw new DOMException('The operation timed out.', 'TimeoutError'); }],
+  ['breaks off', () => new Response(new ReadableStream({ start(stream) { stream.enqueue(new TextEncoder().encode('{"data":[')); }, pull(stream) { stream.error(new TypeError('terminated')); } }))],
+  ['gets a web page', () => new Response('<html>Sign in to this network</html>')],
+])('says on every platform that a read got no answer when it %s', async (_what, answer) => {
+  noAnswer = answer;
+  // Matomo runs on the user's own server, so its errors name the setting to check.
+  expect(await failedReads(error => !/Matomo/.test(error.message) && !/^[\w ]+ did not answer\. .* Try again in a few minutes\.$/.test(error.message))).toEqual([]);
 });

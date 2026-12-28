@@ -1,4 +1,4 @@
-import { AdportError, asRecord, isRefusedStatus, openReceipt, refreshGoogleToken, safeJson, signReceipt, trackWriteRequest } from '@adport/core';
+import { AdportError, asRecord, FILE_TIMEOUT_MS, isRefusedStatus, noAnswer, openReceipt, renewGoogleAccess, REQUEST_TIMEOUT_MS, safeJson, signReceipt, trackWriteRequest, unansweredBy } from '@adport/core';
 import { createHmac } from 'node:crypto';
 
 export const GOOGLE_DATA_MANAGER_SCOPE = 'https://www.googleapis.com/auth/datamanager';
@@ -19,7 +19,7 @@ export interface GoogleCredentials {
   loginCustomerIds?: Record<string, string>;
 }
 
-export interface SearchOptions {
+interface SearchOptions {
   /** Stop after this many rows. */
   maxRows?: number;
   /** Override the manager context for this search; null explicitly omits it. */
@@ -72,17 +72,7 @@ export class GoogleAdsRestClient {
     if (this.accessToken && this.accessToken.expiresAt > Date.now()) {
       return this.accessToken.token;
     }
-    const response = await refreshGoogleToken(this.credentials, this.fetchImpl);
-    if (!response.ok) {
-      const body = await response.text();
-      throw new AdportError(
-        'PROVIDER_ERROR',
-        `Google OAuth token refresh failed (${response.status}). Re-run \`adport connect google\` if the refresh token was revoked.`,
-        safeJson(body),
-      );
-    }
-    const data = (await response.json()) as { access_token: string; expires_in: number; scope?: string };
-    this.accessToken = { token: data.access_token, expiresAt: Date.now() + (data.expires_in - 60) * 1000, ...(typeof data.scope === 'string' ? { scopes: data.scope.split(/\s+/).filter(Boolean) } : {}) };
+    this.accessToken = await renewGoogleAccess('Google Ads', this.credentials, this.fetchImpl);
     return this.accessToken.token;
   }
 
@@ -137,9 +127,9 @@ export class GoogleAdsRestClient {
     const dryRun = input?.validateOnly === true || query.validateOnly === 'true', refuse = input && !dryRun ? trackWriteRequest() : undefined;
     try {
       response = await this.fetchImpl(url, { method: input ? 'POST' : 'GET', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...headers }, ...(input ? { body: JSON.stringify(input) } : {}), redirect: 'error', signal: AbortSignal.timeout(timeout) });
-    } catch { throw new AdportError('PROVIDER_ERROR', 'google: Data Manager response was not confirmed; the request was not retried. Reconcile an ingestion before sending it again.'); }
+    } catch { throw refuse ? new AdportError('PROVIDER_ERROR', 'google: Data Manager response was not confirmed; the request was not retried. Reconcile an ingestion before sending it again.') : noAnswer('Google Data Manager'); }
     let body: unknown;
-    try { body = await response.json(); } catch { throw new AdportError('PROVIDER_ERROR', 'google: invalid Data Manager response; do not assume ingestion or retry automatically'); }
+    try { body = await response.json(); } catch { throw refuse ? new AdportError('PROVIDER_ERROR', 'google: invalid Data Manager response; do not assume ingestion or retry automatically') : noAnswer('Google Data Manager'); }
     if (!response.ok) {
       const error = asRecord(asRecord(body).error), details = Array.isArray(error.details) ? error.details.map(asRecord) : [];
       // Native descriptions may echo identifiers. Keep only enum codes and field paths.
@@ -176,20 +166,23 @@ export class GoogleAdsRestClient {
     // Google also reads with POST. Only these methods change something, and only without validateOnly.
     const writes = /:(?:mutate|upload\w+|(?:end|schedule|promote|graduate)Experiment)$/.test(path)
       && (init.body as { validateOnly?: boolean } | undefined)?.validateOnly !== true;
-    const refuse = writes ? trackWriteRequest() : undefined;
+    const refuse = writes ? trackWriteRequest() : undefined, unanswered = unansweredBy('Google Ads', refuse);
     const response = await this.fetchImpl(`${API_BASE}/${this.version}/${path}`, {
       method: init.method,
       headers,
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
-    });
-    const raw = await response.text();
+      // Images and conversions are uploaded as JSON.
+      signal: AbortSignal.timeout(/\/assets:mutate$|:upload\w+$/.test(path) ? FILE_TIMEOUT_MS : REQUEST_TIMEOUT_MS),
+    }).catch(unanswered);
+    const raw = await response.text().catch(unanswered);
     if (!response.ok) {
       const error = new AdportError('PROVIDER_ERROR', formatGoogleAdsError(response.status, raw), safeJson(raw));
       const codes = googleErrorCodes(raw);
       if (codes && (isRefusedStatus(response.status) || isGoogleAdsRejection(error))) refuse?.(codes);
       throw error;
     }
-    return (raw ? JSON.parse(raw) : {}) as T;
+    if (!raw && refuse) return {} as T;
+    try { return JSON.parse(raw) as T; } catch (error) { return unanswered(error); }
   }
 
   async listAccessibleCustomers(): Promise<string[]> {

@@ -1,10 +1,11 @@
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AdportError, AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, type AdProvider, type CopyInto, type CopyLevel, type CopySource, type CopyTarget } from '../src/index.js';
+import { AdportError, AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, trackWriteRequest, type AdProvider, type CopyInto, type CopyLevel, type CopySource, type CopyTarget } from '../src/index.js';
 
 type Row = Record<string, unknown>;
+const folders: string[] = [];
 const object = (id: string, extra: Partial<CopySource> = {}): CopySource => ({ id, name: `Name ${id}`, active: true, settings: { from: id }, ...extra });
 
 async function setup(change: { target?: Partial<CopyTarget>; tree?: Record<string, Array<{ level: 'ad_group' | 'ad'; source: CopySource }>>; objects?: Record<string, CopySource>; currency?: string } = {}) {
@@ -17,6 +18,7 @@ async function setup(change: { target?: Partial<CopyTarget>; tree?: Record<strin
   const copies = vi.fn(() => target), refuse = async () => { throw new Error('native write'); };
   const provider: AdProvider = { id: 'reddit', capabilities: () => ({ serverDryRun: false }), listAccounts: async () => [], report: async () => ({ rows: [] }), previewWrite: refuse, applyWrite: refuse, copies, accountMetadata: async () => change.currency ? { currency: change.currency } : {} };
   const dir = await mkdtemp(path.join(tmpdir(), 'adport-copies-'));
+  folders.push(dir);
   const engine = new PolicyEngine(DEFAULT_POLICY, new PendingStore(path.join(dir, 'pending')), new AuditLog(path.join(dir, 'audit')));
   const runtime = await createContext({ engine, providerModules: [{ provider, tools: [] }] });
   const call = (tool: string, input: Row) => runtime.registry.call(tool, { provider: 'reddit', account_id: 'acc', ...input }, runtime.ctx) as Promise<Row & { preview: { changes: string[]; budgetDeltas: Row[]; review: { fields: Row[]; notices: string[]; title: string } }; result: { resourceIds: string[]; details: Row; warnings?: string[] } }>;
@@ -24,7 +26,10 @@ async function setup(change: { target?: Partial<CopyTarget>; tree?: Record<strin
 }
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-26T10:00:00Z') }); });
-afterEach(() => { vi.useRealTimers(); });
+afterEach(async () => {
+  vi.useRealTimers();
+  await Promise.all(folders.splice(0).map(dir => rm(dir, { recursive: true, force: true })));
+});
 
 describe('campaign_duplicate, ad_group_duplicate and ad_duplicate', () => {
   it('previews the whole copy, creates nothing before approval, then copies top down', async () => {
@@ -77,8 +82,8 @@ describe('campaign_duplicate, ad_group_duplicate and ad_duplicate', () => {
     await own.run('ad_group_duplicate', { ad_group_id: 'g1' });
     expect(own.create.mock.calls[0]![2]).toMatchObject({ start: '2027-01-01T00:00:00Z', end: null });
     own = await dated({ start: '2026-11-01T00:00:00Z', end: '2026-12-01T00:00:00Z' });
-    await expect(own.call('ad_group_duplicate', { ad_group_id: 'g1' })).rejects.toThrow('already ended');
-    await expect(own.call('ad_group_duplicate', { ad_group_id: 'g1', start_time: '2027-03-01T00:00:00Z', end_time: '2027-02-01T00:00:00Z' })).rejects.toThrow('end before it starts');
+    await expect(own.call('ad_group_duplicate', { ad_group_id: 'g1' })).rejects.toThrow('has already ended. Pass a later end_time for the copy.');
+    await expect(own.call('ad_group_duplicate', { ad_group_id: 'g1', start_time: '2027-03-01T00:00:00Z', end_time: '2027-02-01T00:00:00Z' })).rejects.toThrow('end before it starts. Pass a later end_time for the copy.');
     await own.run('ad_group_duplicate', { ad_group_id: 'g1', end_time: null });
     expect(own.create.mock.calls[0]![2]).toMatchObject({ end: null });
     await expect(own.call('ad_duplicate', { ad_id: 'a1', end_time: null })).rejects.toThrow('do not apply');
@@ -100,13 +105,33 @@ describe('campaign_duplicate, ad_group_duplicate and ad_duplicate', () => {
     expect(result.details.failed).toMatchObject([{ source_id: 'g1', message: 'Bid too low' }, { source_id: 'a1', message: 'Its ad group was not copied.' }]);
   });
 
-  it('goes on with the next ad group when three ads in a row are refused', async () => {
+  const refused = (message: string) => { trackWriteRequest()(['INVALID_REQUEST']); throw new AdportError('PROVIDER_ERROR', message); };
+  const sent = (message: string, details?: unknown) => { trackWriteRequest(); throw new AdportError('PROVIDER_ERROR', message, details); };
+  it.each<[string, () => never, number, string, boolean]>([
+    ['refuses every ad', () => refused('The ad was disapproved'), 4, 'The ad was disapproved', false],
+    ['limits the requests', () => refused('HTTP 429'), 3, 'HTTP 429', false],
+    ['limits the requests like Meta', () => refused('User request limit reached'), 3, 'User request limit reached', false],
+    ['limits the requests like TikTok', () => refused('TikTok API error 40016: Requests made too frequently.'), 3, 'TikTok API error 40016: Requests made too frequently.', false],
+    ['limits the requests like Microsoft', () => refused('117 CallRateExceeded'), 3, '117 CallRateExceeded', false],
+    ['gives no clear answer', () => sent('HTTP 200 without an ID'), 3, 'This copy may exist. HTTP 200 without an ID', true],
+    ['drops the connection', () => { trackWriteRequest(); throw new TypeError('fetch failed'); }, 3, 'This copy may exist. Reddit did not confirm it.', true],
+    ['created only a part', () => sent('Ad 7 was created without its link.', { resource_ids: ['7'] }), 3, 'Ad 7 was created without its link.', true],
+    ['fails before anything is sent', () => { throw new AdportError('PROVIDER_ERROR', 'The creative was not found'); }, 4, 'The creative was not found', false],
+  ])('stops the ads of an ad group only for a reason that concerns the next ad: the platform %s', async (_what, fail, tries, message, unclear) => {
     const ads = ['x1', 'x2', 'x3', 'x4'].map(id => ({ level: 'ad' as const, source: object(id) }));
     const own = await setup({ tree: { c1: [{ level: 'ad_group', source: object('g1') }, { level: 'ad_group', source: object('g2') }], g1: ads } });
-    own.create.mockImplementation(async level => { if (level === 'ad') throw new AdportError('PROVIDER_ERROR', 'Refused'); return 'n'; });
-    const { result } = await own.run('campaign_duplicate', { campaign_id: 'c1', name: 'Test' });
-    expect(own.create.mock.calls.map(([, source]) => source.id)).toEqual(['c1', 'g1', 'x1', 'x2', 'x3', 'g2']);
-    expect((result.details.failed as Row[]).at(-1)).toMatchObject({ source_id: 'x4', message: 'Skipped because three copies in a row failed.' });
+    own.create.mockImplementation(async level => { if (level === 'ad') fail(); trackWriteRequest(); return 'n'; });
+    const { result } = await own.run('campaign_duplicate', { campaign_id: 'c1', name: 'Test' }), failed = result.details.failed as Row[];
+    expect(own.create.mock.calls.map(([, source]) => source.id)).toEqual(['c1', 'g1', ...ads.slice(0, tries).map(ad => ad.source.id), 'g2']);
+    expect(failed.map(item => item.message)).toEqual([...Array<string>(tries).fill(message), ...Array<string>(4 - tries).fill('Skipped because three copies in a row failed.')]);
+    expect(result.warnings![0]!.includes(`${tries} of them may exist all the same, so check Reddit first.`)).toBe(unclear);
+  });
+
+  it('says what every bid is', async () => {
+    const own = await setup({ objects: { g1: object('g1', { parentId: 'c1', budgets: [{ kind: 'bid', label: 'target CPA', micros: 9_000_000 }, { kind: 'bid', micros: 1_000_000 }] }) } });
+    const { preview } = await own.call('ad_group_duplicate', { ad_group_id: 'g1', name: 'Copy' });
+    expect(preview.budgetDeltas).toEqual([{ target: 'new ad group "Copy" target CPA', kind: 'bid', toMicros: 9_000_000 }, { target: 'new ad group "Copy" bid', kind: 'bid', toMicros: 1_000_000 }]);
+    expect(preview.review.fields.filter(field => field.format === 'money').map(field => field.label)).toEqual(['Target CPA', 'Bid']);
   });
 
   it('lets the platform check dates before approval, and never calls something paused that cannot be', async () => {

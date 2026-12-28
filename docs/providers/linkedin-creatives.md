@@ -15,7 +15,7 @@ If LinkedIn does not allow Adport to read an image or detail, the ad is still li
 
 ## Create a text ad
 
-`linkedin_create_text_ad` creates a paused ad in a campaign of the type `TEXT_AD`. You must confirm that the advertiser is not political.
+`linkedin_create_text_ad` creates a paused ad, or a draft with `status: DRAFT`, in a campaign of the type `TEXT_AD`. You must confirm that the advertiser is not political.
 
 | Part | Limit |
 | --- | --- |
@@ -30,7 +30,7 @@ If LinkedIn does not allow Adport to read an image or detail, the ad is still li
 `linkedin_create_sponsored_ad` creates the ad and the post behind it. It supports text, image, video, document, article and carousel ads. For ads with a form, see [lead forms](linkedin-lead-forms.md#create-a-lead-ad).
 
 1. **Upload the media** first, and wait until LinkedIn reports it as `AVAILABLE`.
-2. **Choose the campaign.** Its format must match the ad, and your Company Page must be the one linked to the campaign.
+2. **Choose the campaign.** Its format must match the ad. It can also have no format, except for video and carousel ads. Your Company Page must be the one linked to the campaign.
 3. **Preview and approve the ad.** It is created paused.
 4. **Activate it** later with `linkedin_set_creative_status`.
 

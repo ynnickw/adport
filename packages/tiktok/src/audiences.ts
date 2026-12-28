@@ -14,7 +14,7 @@ const actions = z.object({
   action_scene: z.enum(['VIDEO_RELATED', 'CREATOR_RELATED', 'HASHTAG_RELATED']),
   video_user_actions: strings.min(1),
 }).strict().refine(value => value.video_user_actions.every(action => ({ VIDEO_RELATED: ['WATCHED_TO_END', 'LIKED', 'COMMENTED', 'SHARED'], CREATOR_RELATED: ['FOLLOWING', 'VIEW_HOMEPAGE'], HASHTAG_RELATED: ['VIEW_HASHTAG'] })[value.action_scene].includes(action)), 'Action values must match their action scene');
-export const savedAudienceCreate = z.object({
+const savedAudienceCreate = z.object({
   saved_audience_name: name, location_ids: ids.min(1), actions: z.array(actions).optional(),
   age_groups: strings.optional(), audience_ids: ids.optional(), excluded_audience_ids: ids.optional(),
   carrier_ids: ids.optional(), device_model_ids: ids.optional(), device_price_ranges: z.array(z.number().int().safe()).optional(),
@@ -24,8 +24,8 @@ export const savedAudienceCreate = z.object({
   network_types: strings.optional(), operating_systems: z.array(z.enum(['ANDROID', 'IOS'])).max(1).optional(),
 }).strict().refine(value => !(value.device_model_ids?.length && value.device_price_ranges?.length), 'Device model and device price targeting cannot be combined');
 const target = z.object({ saved_audience_id: id, expected_snapshot_hash: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
-export const savedAudienceDelete = z.object({ targets: z.array(target).min(1).max(100).refine(values => new Set(values.map(value => value.saved_audience_id)).size === values.length, 'Targets must be unique') }).strict();
-export const savedAudienceList = z.object({ account_id: id, saved_audience_ids: ids.min(1).max(100).optional(), page: z.number().int().positive().safe().default(1), page_size: z.number().int().positive().max(100).default(10) });
+const savedAudienceDelete = z.object({ targets: z.array(target).min(1).max(100).refine(values => new Set(values.map(value => value.saved_audience_id)).size === values.length, 'Targets must be unique') }).strict();
+const savedAudienceList = z.object({ account_id: id, saved_audience_ids: ids.min(1).max(100).optional(), page: z.number().int().positive().safe().default(1), page_size: z.number().int().positive().max(100).default(10) });
 const row = z.looseObject({ saved_audience_id: nativeId, saved_audience_name: z.string(), advertiser_id: nativeId.optional() });
 const pageInfo = z.looseObject({ page: z.number().int().positive().safe(), page_size: z.number().int().positive().max(100), total_number: z.number().int().nonnegative().safe().optional(), total_page: z.number().int().nonnegative().safe().optional() });
 const response = z.looseObject({ saved_audiences: z.array(row), page_info: pageInfo.optional() });

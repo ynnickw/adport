@@ -56,10 +56,11 @@ in a dedicated repository. Use that repository for changes and releases.
 Install [@adport/piece-adport](https://www.npmjs.com/package/@adport/piece-adport)
 from **Settings → My Pieces → Install Piece** on an instance supporting
 custom pieces. Choose **Get ad performance**, connect a read-only key and
-select a reporting period.
+select a reporting period. Check that `summary.complete` is true before you
+use the totals. `errors` names platforms that could not be read.
 
 To test from source, run `npm install` and `npm run build` in activepieces,
-then run `node --test test.mjs` from integrations.
+then run `node --test test.mjs` from integrations with Node 22.18 or later.
 
 ## Daily Discord digest
 
@@ -68,7 +69,8 @@ one authorized channel. Set DISCORD_CHANNEL_ID, DISCORD_BOT_TOKEN and
 ADPORT_API_KEY in a scheduler secret store. Schedule node integrations/discord/daily.mjs
 once per day after provider reporting settles. Each invocation posts once,
 including on reruns. The digest contains yesterday's currency totals and a
-link to review changes. No message content intent or incoming commands needed.
+link to review changes. It names platforms that could not be read. If no
+platform returns data, the job fails without a post. No message content intent or incoming commands needed.
 
 For a container scheduler, build from the integrations directory. The smoke
 test uses synthetic inputs with networking disabled and sends no messages.
@@ -92,8 +94,10 @@ once in its SQL editor. The table has row-level security and no client policies.
 Keep SUPABASE_SERVICE_ROLE_KEY (legacy service role JWT with broad project
 access) on the server. Set SUPABASE_URL, ADPORT_API_KEY and ADPORT_SOURCE
 (a unique stable label per Adport project). Schedule
-`node integrations/supabase/sync.mjs` daily. The script replaces the same
-source and date on retries. Warnings or partial results abort the sync.
+`node integrations/supabase/sync.mjs` daily. Each run writes the last three
+dates that have ended in every time zone and replaces rows that already exist.
+Late conversions and a missed run are therefore corrected. Warnings or partial
+results abort the sync.
 The stored account report includes identifiers and names. Restrict access
 and set retention to fit your data policy.
 

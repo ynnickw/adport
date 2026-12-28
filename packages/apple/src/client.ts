@@ -1,4 +1,4 @@
-import { AdportError, isRefusedStatus, safeJson, trackWriteRequest } from '@adport/core';
+import { AdportError, FILE_TIMEOUT_MS, isRefusedStatus, oauthAnswer, REQUEST_TIMEOUT_MS, safeJson, trackWriteRequest, unansweredBy } from '@adport/core';
 import { createClientSecret } from './jwt.js';
 
 export interface AppleCredentials {
@@ -53,26 +53,12 @@ export class AppleAdsClient {
           client_secret: clientSecret,
           scope: 'searchadsorg',
         });
-    const response = await this.fetchImpl(TOKEN_URL, {
+    const data = await oauthAnswer('Apple Ads', tokenParams.get('grant_type')!, this.fetchImpl(TOKEN_URL, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: tokenParams,
-    });
-    const raw = await response.text();
-    if (!response.ok) {
-      const { error } = (safeJson(raw) ?? {}) as { error?: unknown };
-      // The OAuth code tells a revoked grant (invalid_grant) from a rejected key (invalid_client).
-      const reason = typeof error === 'string' && /^[a-z_]+$/.test(error) ? `, ${error}` : '';
-      const advice = this.credentials.refreshToken && error === 'invalid_grant'
-        ? 'Apple ended this sign-in. Connect Apple Ads again.'
-        : 'Check the client identity, uploaded public key, and delegated account access.';
-      throw new AdportError(
-        'PROVIDER_ERROR',
-        `Apple Ads OAuth failed (HTTP ${response.status}${reason}). ${advice}`,
-        safeJson(raw),
-      );
-    }
-    const data = JSON.parse(raw) as { access_token: string; expires_in: number };
+      signal: AbortSignal.timeout(30_000),
+    }), 'Check the client identity, uploaded public key, and delegated account access.') as { access_token: string; expires_in: number };
     this.accessToken = { token: data.access_token, expiresAt: Date.now() + (data.expires_in - 60) * 1000 };
     return this.accessToken.token;
   }
@@ -88,7 +74,7 @@ export class AppleAdsClient {
       throw new AdportError('INVALID_INPUT', 'Apple Ads request cannot contain both JSON and multipart bodies');
     }
     // Apple reads lists and reports with POST to a path that ends in /query.
-    const refuse = method === 'GET' || /\/query$/.test(path) ? undefined : trackWriteRequest();
+    const refuse = method === 'GET' || /\/query$/.test(path) ? undefined : trackWriteRequest(), unanswered = unansweredBy('Apple Ads', refuse);
     const response = await this.fetchImpl(`${APPLE_ADS_BASE}/${path.replace(/^\//, '')}`, {
       method,
       headers: {
@@ -98,14 +84,16 @@ export class AppleAdsClient {
         ...(options.body !== undefined ? { 'content-type': 'application/json' } : {}),
       },
       body: options.form ?? (options.body === undefined ? undefined : JSON.stringify(options.body)),
-    });
-    const raw = await response.text();
+      signal: AbortSignal.timeout(options.form ? FILE_TIMEOUT_MS : REQUEST_TIMEOUT_MS),
+    }).catch(unanswered);
+    const raw = await response.text().catch(unanswered);
     if (!response.ok) {
       const codes = appleErrorCodes(raw);
       if (codes && isRefusedStatus(response.status)) refuse?.(codes);
       throw new AdportError('PROVIDER_ERROR', formatAppleError(response.status, raw), safeJson(raw));
     }
-    return (raw ? JSON.parse(raw) : { result: undefined }) as AppleEnvelope<T>;
+    if (!raw && refuse) return { result: undefined as T };
+    try { return JSON.parse(raw) as AppleEnvelope<T>; } catch (error) { return unanswered(error); }
   }
 }
 

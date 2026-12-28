@@ -1,11 +1,12 @@
 import { z } from 'zod';
 import { DATE_PRESETS, ENTITY_LEVELS, METRICS, type NormalizedQuery, type ReportRow } from '../model.js';
-import { selectConnectedProviders, type Account } from '../provider.js';
+import { selectConnectedProviders, selectReportingProviders, type Account } from '../provider.js';
 import { AdportError } from '../errors.js';
 import { defineTool, type AnyToolDefinition } from './registry.js';
 import { summarizeReport } from '../report-summary.js';
 import { accountsOutput, reportOutput } from './outputs.js';
-import { canonicalAccountId } from '../account-id.js';
+import { uniqueAccountIds } from '../account-id.js';
+import { reportErrors, routeAccounts, UNMATCHED_ACCOUNTS, withCurrency } from '../report-accounts.js';
 import { reportPeriods } from '../report-dates.js';
 
 export const dateRangeSchema = z.union([
@@ -65,46 +66,25 @@ export function builtinTools(): AnyToolDefinition[] {
       annotations: { readOnly: true, openWorld: false },
       async handler(input, ctx) {
         const periods = reportPeriods(input.date_range, input.granularity);
-        const providers = selectConnectedProviders(ctx.providers, input.provider)
-          .filter(provider => provider.capabilities().reporting !== false);
-        if (input.provider && !providers.length) throw new AdportError('INVALID_INPUT', 'This integration exposes configuration; use its native read tools.');
+        const providers = selectReportingProviders(ctx.providers, input.provider);
         const query: NormalizedQuery = {
-          accountIds: input.account_ids,
           level: input.level,
           metrics: input.metrics,
           dateRange: input.date_range,
           limit: input.limit,
         };
         const rows: ReportRow[] = [];
-        const errors: Array<{ provider: string; message: string; date?: string }> = [];
+        const errors: Array<{ provider: string; message: string; missing?: string; date?: string }> = [];
         const warnings: Array<{ provider: string; message: string }> = [];
-        const accountMetadata = new Map<string, Account[]>();
-        const routedIds = new Map<string, string[]>();
-        const failedDiscovery = new Set<string>();
-        if (input.account_ids && !input.provider) {
-          // Never fan out one provider's IDs to another provider. Resolve first,
-          // then retain the provider's own account-scope authorization on reads.
-          const matched = new Set<string>();
-          for (const provider of providers) {
-            try {
-              const accounts = (await provider.listAccounts()).filter((a) => a.provider === provider.id);
-              accountMetadata.set(provider.id, accounts);
-              const ids: string[] = [];
-              for (const requested of input.account_ids) {
-                const account = accounts.find((a) => canonicalAccountId(provider.id, requested) === canonicalAccountId(provider.id, a.id));
-                if (account) { matched.add(requested); ids.push(account.id); }
-              }
-              routedIds.set(provider.id, [...new Set(ids)]);
-            } catch (error) {
-              if (!input.continue_on_error) throw error;
-              failedDiscovery.add(provider.id);
-              errors.push({ provider: provider.id, message: error instanceof Error ? error.message : String(error) });
-            }
-          }
-          if (input.account_ids.some((id) => !matched.has(id))) {
-            const error = new AdportError('INVALID_INPUT', 'Some requested accounts could not be resolved in the connected providers. Use accounts_list and select available account IDs.');
+        const routed = input.account_ids && !input.provider ? await routeAccounts(providers, input.account_ids) : undefined;
+        if (routed) {
+          for (const [provider, error] of routed.failures) {
             if (!input.continue_on_error) throw error;
-            errors.push({ provider: 'core', message: error.message });
+            errors.push({ provider, message: error instanceof Error ? error.message : String(error) });
+          }
+          if (routed.unmatched) {
+            if (!input.continue_on_error) throw new AdportError('INVALID_INPUT', UNMATCHED_ACCOUNTS);
+            errors.push({ provider: 'core', message: UNMATCHED_ACCOUNTS });
           }
         }
         let providerTruncated = false;
@@ -114,22 +94,23 @@ export function builtinTools(): AnyToolDefinition[] {
         const width = input.continue_on_error && input.granularity === 'total' ? 3 : 1;
         const readProvider = async (provider: typeof providers[number]) => {
           const result = { rows: [] as ReportRow[], errors: [] as typeof errors, warnings: [] as typeof warnings };
-          if (failedDiscovery.has(provider.id)) return result;
-          const accountIds = routedIds.get(provider.id) ?? query.accountIds;
+          if (routed?.failures.has(provider.id)) return result;
+          const accountIds = routed?.ids.get(provider.id) ?? (input.account_ids && uniqueAccountIds(provider.id, input.account_ids));
           if (accountIds?.length === 0) return result;
           const providerRows: ReportRow[] = [];
           for (const period of periods) {
             try {
               const report = await provider.report({ ...query, accountIds, dateRange: input.granularity === 'day' ? period : query.dateRange });
               providerTruncated ||= report.truncated === true;
+              result.errors.push(...reportErrors(provider.id, report).map(error => ({ ...error, ...(input.granularity === 'day' ? { date: period.start } : {}) })));
               providerRows.push(...report.rows.map(row => input.granularity === 'day' ? { ...row, date: period.start } : row));
             } catch (error) {
               if (!input.continue_on_error) throw error;
               result.errors.push({ provider: provider.id, message: error instanceof Error ? error.message : String(error), ...(input.granularity === 'day' ? { date: period.start } : {}) });
             }
           }
-          let accounts: Account[] = accountMetadata.get(provider.id) ?? [];
-          if (!accountMetadata.has(provider.id) && providerRows.some((row) => !row.currency)) {
+          let accounts = routed?.accounts.get(provider.id) ?? [];
+          if (!routed && providerRows.some((row) => !row.currency)) {
             try {
               accounts = await provider.listAccounts();
             } catch {
@@ -137,11 +118,7 @@ export function builtinTools(): AnyToolDefinition[] {
               result.warnings.push({ provider: provider.id, message: 'Account currency lookup failed; unlabelled monetary values must remain separated by account.' });
             }
           }
-          const currencies = new Map(accounts.filter((a) => a.provider === provider.id).map((a) => [a.id, a.currency]));
-          result.rows.push(...providerRows.map((row) => {
-            const currency = row.currency || currencies.get(row.accountId);
-            return currency ? { ...row, currency } : row;
-          }));
+          result.rows.push(...withCurrency(providerRows, accounts));
           return result;
         };
         for (let index = 0; index < providers.length; index += width) {

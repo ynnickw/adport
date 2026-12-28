@@ -77,7 +77,7 @@ describe('X normalized reporting', () => {
   it('sums all placements and maps micros and link clicks, not engagement clicks', async () => {
     recent(); const { provider, calls } = setup();
     const result = await provider.report(query);
-    expect(result.rows[0]!.metrics).toEqual({ spend: 6, impressions: 3000, clicks: 60, ctr: 2, cpc: 0.1, cpm: 2 });
+    expect(result.rows[0]).toEqual({ provider: 'x', accountId: 'a1', currency: 'EUR', entity: { level: 'campaign', id: 'c1', name: 'Synthetic campaign', status: 'PAUSED' }, metrics: { spend: 6, impressions: 3000, clicks: 60, ctr: 2, cpc: 0.1, cpm: 2 } });
     const analytics = calls.filter(c => c.url.pathname.includes('/stats/'));
     expect(analytics.map(c => c.url.searchParams.get('placement'))).toEqual([...X_PLACEMENTS]);
     expect(analytics[0]!.url.searchParams.get('end_time')).toBe('2026-08-28T00:00:00.000Z');
@@ -87,8 +87,14 @@ describe('X normalized reporting', () => {
   it('aggregates campaign billing for account reports instead of querying unsupported ACCOUNT billing', async () => {
     recent(); const { provider, calls } = setup(({ url }) => url.pathname.endsWith('/campaigns') ? { data: [campaign, { ...campaign, id: 'c2' }] } : undefined);
     const result = await provider.report({ ...query, level: 'account', limit: 1 });
-    expect(result.rows).toHaveLength(1); expect(result.rows[0]!.metrics.spend).toBe(12);
+    expect(result.rows).toHaveLength(1); expect(result.rows[0]).toMatchObject({ currency: 'EUR', metrics: { spend: 12 } });
     expect(calls.filter(c => c.url.pathname.includes('/stats/')).every(c => c.url.searchParams.get('entity') === 'CAMPAIGN')).toBe(true);
+  });
+  it('takes today from the time zone of the ad account', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-28T01:00:00Z'), toFake: ['Date'] });
+    const { provider, calls } = setup(({ url }) => /\/\d+\/accounts\/a1$/.test(url.pathname) ? { data: { ...account, timezone: 'America/Los_Angeles' } } : undefined);
+    await provider.report({ ...query, dateRange: 'today' });
+    expect(calls.find(call => call.url.pathname.includes('/stats/'))!.url.searchParams.get('start_time')).toBe('2026-12-27T08:00:00.000Z');
   });
   it('refuses mixed-currency account totals', async () => {
     const { provider } = setup(({ url }) => url.pathname.endsWith('/campaigns') ? { data: [campaign, { ...campaign, id: 'c2', currency: 'USD' }] } : undefined);
@@ -97,9 +103,17 @@ describe('X normalized reporting', () => {
   it('handles DST local-midnight boundaries exactly', async () => {
     expect(new Date(xAccountMidnight('2026-03-29', 'Europe/Berlin')).toISOString()).toBe('2026-03-28T23:00:00.000Z');
     expect(new Date(xAccountMidnight('2026-03-30', 'Europe/Berlin')).toISOString()).toBe('2026-03-29T22:00:00.000Z');
-    expect(() => xAccountMidnight('2026-08-25', 'Asia/Kolkata')).toThrow('whole UTC hour');
     expect(() => xAccountMidnight('2026-02-30', 'UTC')).toThrow();
     expect(() => xAccountMidnight('2026-08-25', 'invalid')).toThrow('timezone');
+  });
+  it.each([['2026-09-06', 'America/Santiago', '2026-09-06T04:00:00.000Z'], ['2026-04-24', 'Africa/Cairo', '2026-04-23T22:00:00.000Z'], ['2026-03-29', 'Asia/Beirut', '2026-03-28T22:00:00.000Z']])('starts %s in %s when the clocks skip its midnight', (day, zone, start) => {
+    expect(new Date(xAccountMidnight(day, zone)).toISOString()).toBe(start);
+  });
+  it.each([['Asia/Kolkata', '+05:30'], ['Asia/Kathmandu', '+05:45'], ['America/St_Johns', '-02:30']])('asks for whole local days in %s, where midnight is not a whole hour in UTC', async (timezone, offset) => {
+    recent(); const { provider, calls } = setup(({ url }) => url.pathname === '/12/accounts/a1' ? { data: { ...account, timezone } } : undefined);
+    expect((await provider.report(query)).rows[0]!.metrics.spend).toBe(6);
+    const { searchParams } = calls.find(c => c.url.pathname.includes('/stats/'))!.url;
+    expect([searchParams.get('start_time'), searchParams.get('end_time')]).toEqual([`2026-08-25T00:00:00${offset}`, `2026-08-28T00:00:00${offset}`]);
   });
   it('does not relabel historical dates under a newer account timezone', async () => {
     const { provider } = setup(({ url }) => url.pathname.endsWith('/accounts/a1') ? { data: { ...account, timezone_switch_at: '2026-08-26T00:00:00Z' } } : undefined);
@@ -195,6 +209,22 @@ describe('X asynchronous analytics contracts', () => {
     await expect(analytics.totals('a1', p, true)).rejects.toThrow('still processing');
     expect((await analytics.totals('a1', p, true)).data).toHaveLength(1);
     expect(calls.filter(c => c.init.method === 'POST')).toHaveLength(1);
+  });
+  it.each([['a job whose file cannot be downloaded', 0], ['an unfinished job of 20 minutes ago', 20]])('starts a new job after %s', async (_name, minutes) => {
+    recent();
+    const p: XParams = { start_time: '2026-08-01T00:00:00Z', end_time: '2026-09-01T00:00:00Z', entity: 'CAMPAIGN', entity_ids: 'c1', granularity: 'TOTAL', metric_groups: 'ENGAGEMENT', placement: 'ALL_ON_TWITTER' };
+    let first = true;
+    const { analytics, calls } = setup(({ url }) => {
+      if (!first) return undefined;
+      if (url.hostname === 'ton.twimg.com') return new Response(null, { status: 403 });
+      if (minutes && url.searchParams.has('job_ids')) return { data: [{ ...p, entity_ids: ['c1'], metric_groups: ['ENGAGEMENT'], account_id: 'a1', id_str: '1120829647711653888', status: 'PROCESSING', url: null }] };
+      return undefined;
+    });
+    await expect(analytics.totals('a1', p, true)).rejects.toThrow('x: analytics');
+    first = false;
+    vi.setSystemTime(Date.now() + minutes * 60_000);
+    expect((await analytics.totals('a1', p, true)).data).toHaveLength(1);
+    expect(calls.filter(c => c.init.method === 'POST')).toHaveLength(2);
   });
   it.each(['https://evil.test/a.gz', 'http://ton.twimg.com/a.gz', 'https://ton.twimg.com/advertiser-api-async-analytics/stats_job_999.json.gz'])('rejects untrusted/mismatched download URL %s', async unsafe => {
     const { provider, calls } = setup(({ url }) => url.searchParams.has('job_ids') ? { data: [{ start_time: '2026-07-01T00:00:00Z', end_time: '2026-07-02T00:00:00Z', entity: 'CAMPAIGN', entity_ids: ['c1'], granularity: 'TOTAL', metric_groups: ['BILLING', 'ENGAGEMENT'], placement: 'ALL_ON_TWITTER', account_id: 'a1', id_str: '1120829647711653888', status: 'SUCCESS', url: unsafe }] } : undefined);

@@ -56,6 +56,21 @@ describe('eBay local connect wizard', () => {
     expect(await new CredentialStore().get('ebay')).toBeUndefined();
   });
 
+  it('does not mix the stored keyset with another one', async () => {
+    await new CredentialStore().set({ provider: 'ebay', source: 'byo', data: { client_id: 'old', client_secret: 'old-cert', refresh_token: 'working', ru_name: 'Old-runame', environment: 'production' } });
+    vi.stubEnv('EBAY_CLIENT_ID', 'Seller-App-SBX');
+    vi.stubEnv('EBAY_RU_NAME', 'Seller-Seller-App-SBX-runame');
+    vi.stubEnv('EBAY_ENVIRONMENT', 'sandbox');
+    answers('', '', '', '', accepted);
+    await connectEbay({ openBrowser: false, io });
+    expect(mocks.exchange).toHaveBeenCalledWith(expect.objectContaining({ clientId: 'Seller-App-SBX', clientSecret: 'synthetic-cert', ruName: 'Seller-Seller-App-SBX-runame', environment: 'sandbox' }));
+
+    vi.stubEnv('EBAY_CLIENT_SECRET', '');
+    answers('Another-App');
+    await expect(connectEbay({ openBrowser: false, io })).rejects.toThrow('EBAY_CLIENT_SECRET');
+    expect(mocks.exchange).toHaveBeenCalledOnce();
+  });
+
   it('never prompts for the client secret and keeps a working connection when the new grant is ineligible', async () => {
     const store = new CredentialStore();
     await store.set({ provider: 'ebay', source: 'byo', data: { client_id: 'old', client_secret: 'old-cert', refresh_token: 'working', ru_name: 'Old-runame', environment: 'production' } });

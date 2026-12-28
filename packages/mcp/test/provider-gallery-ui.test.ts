@@ -37,6 +37,18 @@ describe('scoped provider gallery controls', () => {
     f.document.querySelector<HTMLButtonElement>('[aria-label="Back to creatives"]')!.click();
     expect(f.document.querySelector('video')).toBe(player);expect(f.document.querySelector('[data-provider-gallery]')).toBe(grid);expect(player.currentTime).toBe(9);expect(grid.scrollTop).toBe(80);expect(f.document.querySelector<HTMLInputElement>('[data-field="0"]')!.value).toBe('Changed copy');expect(f.callTool).toHaveBeenCalledTimes(1);
   });
+  it('sends a cleared field but leaves out a field that was empty and stays empty', async () => {
+    const item = creative(), field = (key: string, value: string) => ({ key, label: key, type: 'text', value });
+    item.actions[0]!.fields = [field('title', 'Original title'), field('description', 'Original description'), field('alt_text', '')] as never;
+    const f = fixture(page([item]));
+    f.edit().click();
+    f.document.querySelector<HTMLInputElement>('[data-field="1"]')!.value = '';
+    f.submit();
+    await vi.waitFor(() => expect(f.callTool).toHaveBeenCalledTimes(1));
+    const request = f.callTool.mock.calls[0]![1];
+    expect(request).toMatchObject({ title: 'Original title', description: '' });
+    expect(request).not.toHaveProperty('alt_text');
+  });
   it('applies only through the existing review, then refreshes the originating page once and retains its player', async () => {
     const f = fixture();
     const player = f.document.querySelector('video')!;player.currentTime = 9;
@@ -108,6 +120,40 @@ describe('scoped provider gallery controls', () => {
     await vi.waitFor(() => expect(f.document.querySelector('.operation-status')?.textContent).toBe('Unconfirmed'), { timeout: 2500 });
     f.document.querySelector<HTMLButtonElement>('[aria-label="Back to creatives"]')!.click();await vi.waitFor(() => expect(f.document.querySelector('main')!.textContent).toContain('outside this page'));
     expect(f.document.querySelector('video')).toBe(player);expect(f.document.querySelectorAll('article')).toHaveLength(1);expect(f.document.querySelector('.creative-menu')).toBeNull();expect(f.callTool).toHaveBeenCalledTimes(3);
+  });
+  describe('in a host that can read the approval', () => {
+    /** The approval opens as `initial`. Applying from the card loses the reply but changes the approval to applied. */
+    const review = async (initial: string, remove = false) => {
+      const item = remove ? { ...creative(), actions: [{ ...creative().actions[0]!, fields: [] }] } : creative();
+      const f = fixture(page([item], undefined)), send = (data: object) => f.dom.window.dispatchEvent(new f.dom.window.MessageEvent('message', { source: f.dom.window.parent, data: { jsonrpc: '2.0', ...data } }));
+      let state = initial; Object.defineProperty(f.document, 'hidden', { value: false });
+      vi.spyOn(f.dom.window.parent, 'postMessage').mockImplementation(({ id, method }) => { if (method === 'resources/read') send({ id, result: { contents: [{ text: JSON.stringify({ state }) }] } }); });
+      send({ id: 1, result: { hostCapabilities: { serverResources: {} }, hostContext: {} } });
+      f.callTool.mockImplementation(async (tool, request) => {
+        if (tool === 'x_cards') return page(remove ? [] : [creative('card-1', 'Changed copy')], undefined, request);
+        if (request.pending_operation_id) { state = 'applied'; throw new Error('The reply was lost'); }
+        const value = preview(request); if (remove) Object.assign((value.structuredContent as any).preview.review, { kind: 'remove', fields: [{ label: 'Card', after: 'card-1' }] }); return value;
+      });
+      f.edit().click(); if (!remove) f.submit();
+      return { ...f, back: () => f.document.querySelector<HTMLButtonElement>('[aria-label="Back to creatives"]')! };
+    };
+    it.each([false, true])('reads the page again after a change whose reply was lost (removal: %s)', async remove => {
+      const f = await review('open', remove);
+      await vi.waitFor(() => expect(f.document.querySelector('[data-approve]')).not.toBeNull()); f.document.querySelector<HTMLButtonElement>('[data-approve]')!.click();
+      await vi.waitFor(() => expect(f.document.querySelector('.operation-status')?.textContent).toBe('Already approved')); f.back().click();
+      await vi.waitFor(() => expect(f.document.querySelector('.creative-copy strong')?.textContent).toBe(remove ? undefined : 'Changed copy'));
+      expect(f.document.querySelector('form')).toBeNull(); expect(f.document.querySelector('main')!.textContent).not.toContain('outside this page');
+    });
+    it.each([
+      ['applied', 'Approved', 'Changed copy'],
+      ['used', 'Approval used', 'Changed copy'],
+      ['replaced', 'Replaced by a newer preview', 'Original title'],
+    ])('leads back to the gallery once the approval is %s elsewhere', async (state, title, copy) => {
+      const f = await review(state);
+      await vi.waitFor(() => expect(f.document.querySelector('.line-text b')?.textContent).toBe(title)); f.back().click();
+      await vi.waitFor(() => expect(f.document.querySelector('.creative-copy strong')?.textContent).toBe(copy));
+      expect(f.document.querySelector('form') === null).toBe(copy === 'Changed copy');
+    });
   });
   it('updates a renamed player label without restarting it for a renewed URL', () => {
     const original = creative(), f = fixture(page([original]));

@@ -57,6 +57,18 @@ describe('PostHog client', () => {
     expect(() => new PostHogClient({ host: 'eu', personalApiKey: 'phx_test', projectIds: [] })).toThrow(expect.objectContaining({ code: 'INVALID_INPUT' }));
   });
 
+  it.each([[404, 'not_found', /no project 5 /], [403, 'permission_denied', /denied access to project 5:/]])('keeps the other projects when one answers HTTP %s, and fails when none is readable', async (status, code, message) => {
+    const refused = () => Response.json({ type: 'invalid_request', code, detail: 'Refused.' }, { status });
+    const { provider } = setup({ '/api/projects/2/': project(2), '/api/projects/5/': refused() }, { projectIds: ['2', '5'] });
+    expect(await provider.listAccounts()).toEqual([
+      { provider: 'posthog', id: '2', name: 'Brand 2', currency: 'EUR', timezone: 'Europe/Berlin' },
+      { provider: 'posthog', id: '5', name: '(details unavailable)', status: 'UNKNOWN' },
+    ]);
+    await expect(setup({ '/api/projects/5/': refused() }, { projectIds: ['5'] }).provider.listAccounts()).rejects.toMatchObject({ message: expect.stringMatching(message) });
+    const limited = setup({ '/api/projects/2/': project(2), '/api/projects/5/': Response.json({ code: 'throttled' }, { status: 429 }) }, { projectIds: ['2', '5'] });
+    await expect(limited.provider.listAccounts()).rejects.toMatchObject({ details: { reason: 'rate_limited' } });
+  });
+
   it('rejects settings returned for a different project', async () => {
     const { provider } = setup({ '/api/projects/2/': project(9) });
     await expect(provider.listAccounts()).rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
@@ -79,6 +91,8 @@ describe('PostHog client', () => {
     const fetchMock = vi.fn().mockRejectedValue(new TypeError('fetch failed'));
     const provider = new PostHogProvider(new PostHogClient({ host: 'us', personalApiKey: 'phx_test', projectIds: ['2'] }, fetchMock as typeof fetch));
     await expect(provider.listAccounts()).rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
+    fetchMock.mockResolvedValue({ ok: true, status: 200, text: vi.fn().mockRejectedValue(new DOMException('The operation timed out.', 'TimeoutError')) });
+    await expect(provider.listAccounts()).rejects.toMatchObject({ code: 'PROVIDER_ERROR', message: expect.stringMatching(/could not be reached/) });
     const op = { provider: 'posthog', accountId: '2', tool: 'made_up_write', kind: 'update' as const, payload: {} };
     await expect(provider.previewWrite(op)).rejects.toMatchObject({ code: 'POLICY_VIOLATION' });
     await expect(provider.applyWrite(op)).rejects.toMatchObject({ code: 'POLICY_VIOLATION' });
@@ -120,6 +134,16 @@ describe('PostHog goals', () => {
       'https://eu.posthog.com/api/projects/2/event_definitions/?event_type=event_custom&exclude_hidden=true&limit=500',
       'https://eu.posthog.com/api/projects/2/event_definitions/?event_type=event_custom&exclude_hidden=true&limit=500&offset=500',
     ]);
+  });
+
+  it('skips event names that cannot form a goal ID, in saved goals and in event definitions', async () => {
+    const { provider } = setup({ ...routes,
+      '/api/projects/2/': project(2, { marketing_analytics_config: { conversion_goals: [{ kind: 'EventsNode', event: 'saved\nname' }, { kind: 'EventsNode', event: 'trial_started' }] } }),
+      '/api/projects/2/actions/': { count: 0, results: [] },
+      '/api/projects/2/event_definitions/?event_type=event_custom&exclude_hidden=true&limit=500': { count: 2, next: null, results: [{ name: 'bad\nname' }, { name: 'x'.repeat(401) }, { name: 'purchase' }] },
+    });
+    expect((await provider.listAccounts()).map(account => account.id)).toEqual(['2']);
+    expect((await provider.listGoals('2')).map(goal => goal.id)).toEqual(['event:trial_started', 'event:purchase']);
   });
 
   it('refuses pagination links to another project or resource', async () => {

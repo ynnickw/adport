@@ -112,6 +112,13 @@ describe('OpenAI Ads guarded writes', () => {
     expect(JSON.parse(String(post.init.body))).toEqual({ name: 'New', status: 'paused', budget: { lifetime_spend_limit_micros: 10_000_000 }, start_time: 1796083200, targeting: { locations: { include: [{ id: '1000001' }] } } });
     expect((post.init.headers as Record<string, string>)['idempotency-key']).toMatch(/^[0-9a-f-]{36}$/);
   });
+  it('says when a campaign gets the default places of the account and returns them', async () => {
+    const targeting = { locations: { include: [{ id: '1000001', type: 'country', country_code: 'US' }] } }, { provider } = fixture([accountRoute, { method: 'POST', path: 'campaigns', reply: (_url: URL, init: RequestInit) => ({ id: 'cmpn_new', ...JSON.parse(String(init.body)), targeting }) }]);
+    const op = (extra: object) => ({ provider: 'openai', accountId: 'adacct_123', tool: 'openai_create_campaign', kind: 'create' as const, payload: { name: 'New', daily_spend_limit_micros: 10_000_000, ...extra } });
+    expect((await provider.previewWrite(op({}), guard)).notes).toEqual(['No places are set. OpenAI then uses the default places of the account.']);
+    expect((await provider.previewWrite(op({ target_countries: ['US'] }), guard)).notes).toBeUndefined();
+    expect(await provider.applyWrite(op({}), guard)).toEqual({ applied: true, resourceIds: ['cmpn_new'], details: { targeting } });
+  });
   it('requires a spend limit on creation', async () => {
     const { provider } = fixture([accountRoute]);
     await expect(provider.previewWrite({ provider: 'openai', accountId: 'adacct_123', tool: 'openai_create_campaign', kind: 'create', payload: { name: 'New' } }, guard)).rejects.toThrow();
@@ -256,11 +263,17 @@ describe('OpenAI Ads conversion reads', () => {
     const { provider, calls } = fixture([accountRoute, { path: 'conversions/events', reply: { object: 'list', data: [
       { data_source_id: 'src_1', event_type: 'registration_completed', custom_event_name: null, action_source: 'website', event_timestamp_ms: 1795996800000, received_at_ms: 1795996860000, api_channel: 'conversions_api', event_data_json: '{"user":{"email":"hashed"}}', user_data: { email: 'private' } },
     ] } }]);
-    const result = await tool(provider, 'openai_conversion_events').handler({ account_id: 'adacct_123', pixel_id: 'px_1', limit: 50 }, ctx) as { events: Array<Record<string, unknown>> };
+    const result = await tool(provider, 'openai_conversion_events').handler({ account_id: 'adacct_123', pixel_id: 'px_1', limit: 50 }, ctx) as { note: string; events: Array<Record<string, unknown>> };
+    expect(result.note).toContain('a sample of about the last 15 minutes');
     expect(calls.at(-1)!.url.search).toBe('?pid=px_1&limit=50');
     expect(result.events[0]).toMatchObject({ event_type: 'registration_completed', api_channel: 'conversions_api', received_at: '2026-11-30T00:01:00.000Z' });
     expect(result.events[0]).not.toHaveProperty('event_data_json');
     expect(result.events[0]).not.toHaveProperty('user_data');
+  });
+  it('explains a missing event stream', async () => {
+    const read = (status: number) => tool(fixture([accountRoute, { path: 'conversions/events', status, reply: { error: { message: 'Not found' } } }]).provider, 'openai_conversion_events').handler({ account_id: 'adacct_123', pixel_id: 'px_1', limit: 50 }, ctx);
+    await expect(read(404)).rejects.toMatchObject({ code: 'PROVIDER_ERROR', message: expect.stringContaining('has not enabled the event stream'), details: { http_status: 404 } });
+    await expect(read(403)).rejects.toThrow('openai: HTTP 403');
   });
   it('posts account-level conversion insights for an inclusive date range', async () => {
     const { provider, calls } = fixture([accountRoute, { method: 'POST', path: 'conversions/insights', reply: { object: 'list', count: 1, account_currency: 'USD', data: [{ entity_id: 'adacct_123', conversions: 12, click_through_conversions: 10, view_through_conversions: 2, order_created_attributed_sales: '120.5', order_created_attributed_sales_currency: 'USD' }] } }]);

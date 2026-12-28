@@ -75,10 +75,13 @@ describe('TikTok catalog source discovery and scope', () => {
     const filter = ['com.example.' + APP], filtered = await f.provider.catalogs.eventSources.apps({ ...scope, app_platform_ids: filter });expect(filtered.apps).toHaveLength(1);expect(JSON.parse(f.calls.at(-1)!.url.searchParams.get('app_platform_ids')!)).toEqual(filter);expect(f.calls.at(-1)!.url.searchParams.has('app_id')).toBe(false);
     f.state.apps[0]!.app_name = 'Changed';await expect(f.provider.catalogs.eventSources.apps({ ...scope, page_size: 1, cursor: result.next_cursor })).rejects.toThrow('first page');
   });
-  it('binds local cursors to catalog/advertiser/filter and rejects malformed cursors', async () => {
-    const f = await setup();f.addSelected();const page = await f.provider.catalogs.eventSources.list({ ...scope, page_size: 1 });for (const input of [{ ...scope, catalog_id: '333' }, scope]) { if (input.catalog_id !== C) f.state.parent.catalog_id = '333';else f.state.parent.catalog_id = C;await expect(f.provider.catalogs.eventSources.list({ ...input, cursor: input.catalog_id === C ? 'invalid' : page.next_cursor })).rejects.toThrow(); }
+  it('binds local cursors to the catalog and rejects malformed cursors', async () => {
+    const f = await setup(), other = { ...grantScope, resourceId: '333' };f.addSelected();await f.store.compareAndSet(other, catalogGrant(other).hash, 'read');
+    const page = await f.provider.catalogs.eventSources.list({ ...scope, page_size: 1 });await expect(f.provider.catalogs.eventSources.list({ ...scope, cursor: 'invalid' })).rejects.toThrow();
+    f.state.parent.catalog_id = '333';f.state.override = url => url.pathname.endsWith('/catalog/eventsource_bind/get/') ? { catalog_id: '333', event_sources: f.state.bindings } : undefined;
+    await expect(f.provider.catalogs.eventSources.list({ ...scope, catalog_id: '333', page_size: 1, cursor: page.next_cursor })).rejects.toThrow('Read the first page again');
   });
-  it.each([{ advertiser_id: '999' }, { app_id: 9007199254740992 }, { app_platform_id: '' }])('rejects foreign/unsafe app inventory fields: %j', async change => {
+  it.each([{ advertiser_id: '999' }, { app_id: -2 }, { app_platform_id: '' }])('rejects foreign/unsafe app inventory fields: %j', async change => {
     const f = await setup();Object.assign(f.state.apps[0]!, change);await expect(f.provider.catalogs.eventSources.apps(scope)).rejects.toThrow();
   });
   it('scrubs native provider error bodies on discovery', async () => {

@@ -1,4 +1,4 @@
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,6 +7,7 @@ import { SpotifyAdsClient, SPOTIFY_TOKEN_URL } from '../src/client.js';
 import { SpotifyAdsProvider } from '../src/provider.js';
 import { spotifyTools } from '../src/tools.js';
 
+const dirs: string[] = [];
 // Shapes from Spotify's v3 OpenAPI file (CampaignResponse, AdSetResponse, AdResponse and their create requests), read on 2026-12-26.
 type Row = Record<string, unknown>;
 const uuid = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -45,6 +46,7 @@ async function setup(change: { campaign?: Row; group?: Row; ad?: Row; other?: Ro
     return Response.json({ messages: ['not found'] }, { status: 404 });
   }) as unknown as typeof fetch;
   const provider = new SpotifyAdsProvider(new SpotifyAdsClient({ clientId: 'id', clientSecret: 'secret', refreshToken: 'refresh' }, fetchImpl)), dir = await mkdtemp(path.join(tmpdir(), 'adport-spotify-copies-'));
+  dirs.push(dir);
   const runtime = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(path.join(dir, 'pending')), new AuditLog(path.join(dir, 'audit'))), providerModules: [{ provider, tools: spotifyTools(provider) }] });
   const call = (tool: string, input: Row) => runtime.registry.call(tool, { provider: 'spotify', account_id: ACCOUNT, ...input }, runtime.ctx) as Promise<Row & { preview: { budgetDeltas: Row[]; review: { notices: string[] } }; result: { resourceIds: string[]; warnings?: string[] } }>;
   return { call, writes, run: async (tool: string, input: Row) => call(tool, { ...input, pending_operation_id: (await call(tool, input)).pending_operation_id }) };
@@ -58,13 +60,16 @@ const createdAd = { advertiser_name: 'Acme', tagline: 'Run', assets: { asset_id:
 const copy = { campaign_id: CAMPAIGN, name: 'Copy' };
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-26T10:00:00Z') }); });
-afterEach(() => { vi.useRealTimers(); });
+afterEach(async () => {
+  vi.useRealTimers();
+  await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })));
+});
 
 describe('copies on Spotify', () => {
   it('shows a campaign copy first and sends nothing', async () => {
     const own = await setup(), { preview } = await own.call('campaign_duplicate', copy);
     expect(own.writes).toEqual([]);
-    expect(preview.budgetDeltas).toEqual([{ target: 'copied ad set "Germany" daily budget', toMicros: 25_000_000, currency: 'EUR' }, { target: 'copied ad set "Germany" bid', toMicros: 10_000_000, currency: 'EUR' }]);
+    expect(preview.budgetDeltas).toEqual([{ target: 'copied ad set "Germany" daily budget', kind: 'daily', toMicros: 25_000_000, currency: 'EUR' }, { target: 'copied ad set "Germany" bid', kind: 'bid', toMicros: 10_000_000, currency: 'EUR' }]);
     expect(preview.review.notices).toEqual(expect.arrayContaining([expect.stringContaining('creates this one empty and pauses it')]));
   });
 

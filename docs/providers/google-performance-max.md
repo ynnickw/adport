@@ -40,6 +40,8 @@ You can write headlines, long headlines, descriptions and the business name dire
 
 `allow_final_url_expansion` is off by default. If you turn it on, Google can choose other landing pages and write matching text. Turning it off does not stop every kind of automatically created asset.
 
+If you set `location_ids`, the campaign reaches people who are in these places. Set `location_presence_only` to `false` to also reach people who are interested in them. The preview shows which of the two applies.
+
 To change locations, schedules or devices later, see [Targeting](google-targeting.md).
 
 ## Edit asset groups
@@ -110,7 +112,7 @@ The read tools return separate hashes. Pass the matching one as `expected_*_hash
 | `signals_snapshot_hash` | `expected_signals_hash` |
 | `listing_snapshot_hash` | `expected_listing_hash` |
 
-Adport rejects outdated hashes in the preview and at approval. They do not cover performance or every campaign setting. Google offers no lock, so someone else can still change the account at the same moment.
+Adport rejects outdated hashes in the preview and at approval. They do not cover performance, Google's ratings and reviews, or every campaign setting. Google offers no lock, so someone else can still change the account at the same moment.
 
 ### Product filter format
 

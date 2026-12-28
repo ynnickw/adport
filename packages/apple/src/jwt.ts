@@ -1,4 +1,5 @@
-import { createPrivateKey, sign } from 'node:crypto';
+import { createPrivateKey, sign, type KeyObject } from 'node:crypto';
+import { AdportError } from '@adport/core';
 
 export interface ClientSecretInput {
   /** SEARCHADS.<uuid> */
@@ -34,7 +35,12 @@ export function createClientSecret(input: ClientSecretInput, now = new Date()): 
     sub: input.clientId,
   };
   const signingInput = `${b64url(JSON.stringify(header))}.${b64url(JSON.stringify(payload))}`;
-  const key = createPrivateKey(input.privateKeyPem);
+  let key: KeyObject;
+  try {
+    key = createPrivateKey(input.privateKeyPem);
+  } catch {
+    throw new AdportError('PROVIDER_ERROR', 'The Apple Ads private key could not be read. Use the complete text of the private key file, from the BEGIN line to the END line.');
+  }
   // JWS ES256 requires the raw r||s signature form, not ASN.1/DER.
   const signature = sign('sha256', Buffer.from(signingInput), { key, dsaEncoding: 'ieee-p1363' });
   return `${signingInput}.${b64url(signature)}`;

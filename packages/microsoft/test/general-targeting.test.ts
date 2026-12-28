@@ -57,6 +57,11 @@ describe('Microsoft scoped general targeting', () => {
   it('binds every write to unchanged parent budgets, inheritance and target metadata', async () => {
     for (const field of ['DailyBudget', 'Status', 'Settings']) { const f = generalFixture(), args = await f.args({ action: 'add', targets: [schedule] });f.state.campaign[field] = field === 'DailyBudget' ? 2 : field === 'Status' ? 'Active' : [];await expect(f.provider.previewWrite(op(args), guard)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });expect(f.writes()).toEqual([]); }
   });
+  it.each(['BudgetPaused', 'BudgetAndManualPaused'])('changes the targeting of a campaign with the status %s', async Status => {
+    const f = generalFixture(); f.state.campaign.Status = Status;
+    await f.provider.applyWrite(op(await f.args({ action: 'add', targets: [{ type: 'Gender', gender: 'Female' }] }, campaignSelection)), { forcePausedCreation: false });
+    expect(f.writes()).toHaveLength(1);
+  });
   it('supports campaign scoped changes with exact wire identities and independently preserves other criteria', async () => {
     const f = generalFixture(), before = structuredClone(f.state.campaignCriteria);await f.provider.applyWrite(op(await f.args({ action: 'add', targets: [{ type: 'Gender', gender: 'Female' }] }, campaignSelection)), guard);expect(f.writes()[0]!.body.CampaignCriterions[0]).toMatchObject({ CampaignId: '9', Type: 'BiddableCampaignCriterion', Criterion: { Type: 'GenderCriterion', GenderType: 'Female' } });expect(f.state.campaignCriteria.slice(0, 3)).toEqual(before);
   });
@@ -80,6 +85,18 @@ describe('Microsoft scoped general targeting', () => {
   });
   it('retains acknowledged IDs and never retries on an accepted-but-unconfirmed readback', async () => {
     const f = generalFixture(call => call.path === 'AdGroupCriterions' && call.method === 'POST' ? { AdGroupCriterionIds: ['700'], NestedPartialErrors: [] } : undefined);await expect(f.provider.applyWrite(op(await f.args({ action: 'add', targets: [schedule] })), guard)).rejects.toMatchObject({ details: { resourceIds: ['700'] } });expect(f.writes()).toHaveLength(1);
+  });
+  it('passes on which target Microsoft refused and why', async () => {
+    const targets = ['72', '73'].map(location_id => ({ type: 'Location', location_id, exclude: true }));
+    const f = generalFixture(call => call.path === 'AdGroupCriterions' && call.method === 'POST' ? { AdGroupCriterionIds: ['700', null], NestedPartialErrors: [{ Index: 1, Code: 1043, ErrorCode: 'InvalidLocationId', Message: 'The location ID is invalid.' }] } : undefined);
+    await expect(f.provider.applyWrite(op(await f.args({ action: 'add', targets })), guard)).rejects.toMatchObject({ message: expect.stringContaining('1043 InvalidLocationId: The location ID is invalid.'), details: { resourceIds: ['700'], errors: [{ Index: 1 }] } });
+  });
+  // AddCampaignCriterions and DeleteCampaignCriterions take up to 100 items, the same operations for ad groups 1,000.
+  it('limits one change to what Microsoft takes per request', async () => {
+    const args = await generalFixture().args({}), many = (size: number) => Array.from({ length: size }, (_, index) => String(index + 1));
+    for (const change of [(ids: string[]) => ({ action: 'remove', criterion_ids: ids }), (ids: string[]) => ({ action: 'add', targets: ids.map(location_id => ({ type: 'Location', location_id, exclude: true })) })]) {
+      expect([[campaignSelection, 100], [campaignSelection, 101], [groupSelection, 1000], [groupSelection, 1001]].map(([target, size]) => targetingWrite.safeParse({ ...args, target, change: change(many(size as number)) }).success)).toEqual([true, false, true, false]);
+    }
   });
   it('rejects unsupported fields and incomplete device sets without silently discarding input', async () => {
     const f = generalFixture(), args = await f.args({ action: 'add', targets: devices });expect(targetingWrite.safeParse({ ...args, change: { action: 'add', targets: [{ type: 'Device', device_name: 'Smartphones' }] } }).success).toBe(false);expect(targetingWrite.safeParse({ ...args, change: { action: 'add', targets: [{ ...schedule, unsupported: true }] } }).success).toBe(false);expect(targetingWrite.safeParse({ ...args, acknowledge_delivery_effects: false }).success).toBe(false);

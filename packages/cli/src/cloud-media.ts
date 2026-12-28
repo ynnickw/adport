@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import { AdportError, LocalMediaResolver, MAX_PROJECT_MEDIA_BYTES, PROJECT_MEDIA_TYPES, type AdportErrorCode } from '@adport/core';
 import { z } from 'zod';
 
-export interface CloudOptions { cloudUrl: string; apiKeyEnv: string }
+interface CloudOptions { cloudUrl: string; apiKeyEnv: string }
 function cloud(options: CloudOptions) {
   const url = new URL(options.cloudUrl);
   if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))) || url.username || url.password || url.search || url.hash || url.pathname !== '/') throw new AdportError('INVALID_INPUT', 'Use the HTTPS origin of your Adport Cloud server.');

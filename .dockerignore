@@ -4,6 +4,8 @@
 .claude/
 .codex/
 .vercel/
+.local-test/
+.pnpm-store/
 private/
 worktrees/
 output/

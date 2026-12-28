@@ -5,6 +5,7 @@ import {
   AdportError,
   AuditLog,
   CredentialStore,
+  FileResourceSecretStore,
   TOOL_PROVIDERS,
   type AdportRuntime,
   type AnyToolDefinition,
@@ -25,12 +26,28 @@ function json(value: unknown): string {
   return JSON.stringify(value, null, 2);
 }
 
+/** The largest limit that the report tool accepts. */
+const MAX_REPORT_ROWS = 1000;
+type ProviderErrors = Array<{ provider: string; message: string }>;
+
+function showErrors(io: ProgramIO, errors: ProviderErrors): void {
+  for (const { provider, message } of errors) io.err(`! ${provider}: ${message}`);
+}
+
 function table(rows: Array<Record<string, unknown>>): string {
   if (rows.length === 0) return '(empty)';
-  const keys = Object.keys(rows[0]!);
+  const keys = [...new Set(rows.flatMap((row) => Object.keys(row)))];
   const widths = keys.map((k) => Math.max(k.length, ...rows.map((r) => String(r[k] ?? '').length)));
   const line = (values: string[]) => values.map((v, i) => v.padEnd(widths[i]!)).join('  ');
   return [line(keys), line(widths.map((w) => '-'.repeat(w))), ...rows.map((r) => line(keys.map((k) => String(r[k] ?? ''))))].join('\n');
+}
+
+function entryLimit(value: string): number {
+  const limit = Number(value);
+  if (!Number.isInteger(limit) || limit < 1) {
+    throw new AdportError('INVALID_INPUT', '--limit must be a positive integer');
+  }
+  return limit;
 }
 
 async function runtime(includeRawTools = false, catalog?: import('@adport/core').ToolSelection): Promise<AdportRuntime> {
@@ -157,7 +174,7 @@ export function buildProgram(io: ProgramIO = defaultIO): Command {
     .option('--level <level>', 'account | campaign | ad_group | ad', 'campaign')
     .option('--metrics <list>', 'Comma-separated metrics', 'spend,impressions,clicks,conversions')
     .option('--range <range>', 'Preset (last_7_days, ...) or START..END', 'last_7_days')
-    .option('--limit <n>', 'Max rows', '100')
+    .option('--limit <n>', `Max rows, up to ${MAX_REPORT_ROWS}`, '100')
     .option('--json', 'JSON output')
     .action(async (opts: { provider?: string; level: string; metrics: string; range: string; limit: string; json?: boolean }) => {
       const rt = await commandRuntime();
@@ -174,7 +191,12 @@ export function buildProgram(io: ProgramIO = defaultIO): Command {
           limit: Number(opts.limit),
         },
         rt.ctx,
-      )) as { rows: Array<{ provider: string; accountId: string; entity: { name: string; status?: string }; metrics: Record<string, number> }>; truncated: boolean };
+      )) as {
+        rows: Array<{ provider: string; accountId: string; currency?: string; entity: { name: string; status?: string }; metrics: Record<string, number> }>;
+        truncated: boolean;
+        errors: ProviderErrors;
+        warnings: ProviderErrors;
+      };
       if (opts.json) {
         io.out(json(result));
         return;
@@ -186,11 +208,17 @@ export function buildProgram(io: ProgramIO = defaultIO): Command {
             account: r.accountId,
             entity: r.entity.name,
             status: r.entity.status ?? '',
+            currency: r.currency ?? '',
             ...r.metrics,
           })),
         ),
       );
-      if (result.truncated) io.err('(truncated, raise --limit for more rows)');
+      showErrors(io, result.errors);
+      showErrors(io, result.warnings);
+      if (result.truncated) {
+        io.err(Number(opts.limit) < MAX_REPORT_ROWS ? '(truncated, raise --limit for more rows)'
+          : `(truncated at the maximum of ${MAX_REPORT_ROWS} rows. Use --provider, --level or --range to narrow the report)`);
+      }
     });
 
   program
@@ -201,6 +229,7 @@ export function buildProgram(io: ProgramIO = defaultIO): Command {
       io.out(json({ source: rt.policySource, policy: rt.ctx.engine.policy }));
     });
 
+  const damagedLine = (file: string, line: number) => io.err(`Line ${line} of ${file} is damaged and was left out. Repair or remove it in the file.`);
   const audit = program.command('audit').description('Inspect or extend the write-audit trail');
 
   audit
@@ -208,7 +237,7 @@ export function buildProgram(io: ProgramIO = defaultIO): Command {
     .description('Show recent write-audit entries')
     .option('--limit <n>', 'Max entries', '20')
     .action(async (opts: { limit: string }) => {
-      const entries = await new AuditLog().read(Number(opts.limit));
+      const entries = await new AuditLog().read(entryLimit(opts.limit), damagedLine);
       if (entries.length === 0) {
         io.out('No audit entries yet.');
         return;
@@ -222,14 +251,11 @@ export function buildProgram(io: ProgramIO = defaultIO): Command {
     .option('--limit <n>', 'Max entries', '10000')
     .option('--format <format>', 'jsonl | json', 'jsonl')
     .action(async (opts: { limit: string; format: string }) => {
-      const limit = Number(opts.limit);
-      if (!Number.isInteger(limit) || limit < 1) {
-        throw new AdportError('INVALID_INPUT', '--limit must be a positive integer');
-      }
+      const limit = entryLimit(opts.limit);
       if (opts.format !== 'jsonl' && opts.format !== 'json') {
         throw new AdportError('INVALID_INPUT', '--format must be jsonl or json');
       }
-      const entries = await new AuditLog().read(limit);
+      const entries = await new AuditLog().read(limit, damagedLine);
       io.out(opts.format === 'json' ? json(entries) : entries.map((e) => JSON.stringify(e)).join('\n'));
     });
 
@@ -247,8 +273,9 @@ export function buildProgram(io: ProgramIO = defaultIO): Command {
         'audit_run',
         { provider: opts.provider, date_range: dateRange },
         rt.ctx,
-      )) as { findings: Array<{ id: string; severity: string; title: string }>; counts: Record<string, number>; evaluatedAccounts: number };
+      )) as { findings: Array<{ id: string; severity: string; title: string }>; counts: Record<string, number>; evaluatedAccounts: number; errors: ProviderErrors };
       io.out(`Evaluated ${result.evaluatedAccounts} account(s): ${result.counts.critical} critical, ${result.counts.warn} warn, ${result.counts.info} info`);
+      showErrors(io, result.errors);
       for (const finding of result.findings) {
         io.out(`  [${finding.severity.toUpperCase()}] ${finding.id}\n    ${finding.title}`);
       }
@@ -305,12 +332,10 @@ export function buildProgram(io: ProgramIO = defaultIO): Command {
         return;
       }
       const removed = await new CredentialStore().delete(provider);
-      if (!removed) {
-        io.out(`No local ${provider} credentials were stored.`);
-        return;
-      }
-      io.out(`Removed local ${provider} credentials.`);
-      io.out('Provider-side access was not revoked. Revoke the token or key at the provider if needed.');
+      io.out(removed ? `Removed local ${provider} credentials.` : `No local ${provider} credentials were stored.`);
+      const conversionKeys = await new FileResourceSecretStore().deleteProvider(provider);
+      if (conversionKeys > 0) io.out(`Removed ${conversionKeys} local ${provider} conversions key(s).`);
+      if (removed || conversionKeys > 0) io.out('Provider-side access was not revoked. Revoke the token or key at the provider if needed.');
     });
 
   const recommendations = program.command('recommendations').description('Review and act on audit findings');

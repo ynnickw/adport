@@ -49,7 +49,10 @@ describe('TikTok hashed customer files', () => {
   });
   it('validates bounded receipts, explicit member actions and deletion acknowledgement', () => {
     expect(customerAudienceCreate.safeParse({ custom_audience_name: 'Name', upload_receipts: [] }).success).toBe(false);expect(customerAudienceCreate.safeParse({ custom_audience_name: 'Name', upload_receipts: Array.from({ length: 50 }, (_, i) => 'a'.repeat(80) + i) }).success).toBe(false);expect(customerAudienceCreate.safeParse({ custom_audience_name: 'Name', upload_receipts: ['a'.repeat(80)], audience_enhancement: true }).success).toBe(false);
-    expect(customerAudienceUpdate.safeParse({ custom_audience_id: CUSTOM_AUDIENCE, expected_snapshot_hash: 'a'.repeat(64), acknowledge_shared_effects: true, upload_receipts: ['a'.repeat(80)] }).success).toBe(false);expect(customAudiencesDelete.safeParse({ targets: [], acknowledge_shared_effects: true }).success).toBe(false);
+    expect(customerAudienceUpdate.safeParse({ custom_audience_id: CUSTOM_AUDIENCE, expected_snapshot_hash: 'a'.repeat(64), acknowledge_shared_effects: true, upload_receipts: ['a'.repeat(80)] }).success).toBe(false);
+    const deletion = { targets: [{ custom_audience_id: CUSTOM_AUDIENCE, expected_snapshot_hash: 'a'.repeat(64), confirm_name: 'Name' }], acknowledge_shared_effects: true, acknowledge_permanent_deletion: true };
+    expect(customAudiencesDelete.safeParse(deletion).success).toBe(true);
+    for (const change of [{ targets: [] }, { acknowledge_shared_effects: undefined }, { acknowledge_permanent_deletion: undefined }]) expect(customAudiencesDelete.safeParse({ ...deletion, ...change }).success).toBe(false);
   });
 });
 

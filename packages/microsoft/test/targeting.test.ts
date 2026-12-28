@@ -56,8 +56,14 @@ describe('Microsoft campaign targeting', () => {
   });
 
   it('blocks native Active-only target creation on an active campaign under paused_creation', async () => {
-    const f = fixture(); f.state.status = 'Active';
-    await expect(f.provider.previewWrite(op('microsoft_add_campaign_targets', { campaign_id: '9', targets: [{ type: 'Age', age_range: 'EighteenToTwentyFour' }] }, 'create'), guard)).rejects.toThrow('cannot be paused');
+    const f = fixture(); const add = op('microsoft_add_campaign_targets', { campaign_id: '9', targets: [{ type: 'Age', age_range: 'EighteenToTwentyFour' }] }, 'create');
+    for (const status of ['Active', 'BudgetPaused']) {
+      f.state.status = status;
+      await expect(f.provider.previewWrite(add, guard)).rejects.toThrow('cannot be paused');
+    }
+    // Paused by a person, and by Microsoft because the budget is used up.
+    f.state.status = 'BudgetAndManualPaused';
+    await expect(f.provider.previewWrite(add, guard)).resolves.toBeTruthy();
     expect(f.calls.some(value => value.path === 'CampaignCriterions')).toBe(false);
   });
 

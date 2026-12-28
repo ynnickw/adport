@@ -2,7 +2,7 @@ import { AdportError, canonicalHash as hash, canonicalJson as canonical, type Wr
 import { z } from 'zod';
 import type { TikTokClient } from './client.js';
 import { audienceNativeId } from './custom-audience-schemas.js';
-import { TikTokCustomAudiences, customAudienceConfiguration } from './custom-audiences.js';
+import { TikTokCustomAudiences, audienceOperationFailure, customAudienceConfiguration } from './custom-audiences.js';
 import { audienceSharesRead, audienceSharingContext, shareAudiences, unshareAudience } from './audience-sharing-schemas.js';
 import { nativeListComplete } from './pagination.js';
 
@@ -88,8 +88,7 @@ export class TikTokAudienceSharing {
         const after = await this.audiences.inspect(op.accountId, selection.custom_audience_ids);if (after.some(row => canonical(preserved(row)) !== canonical(preserved(current.audiences.find(before => before.audience_id === row.audience_id)!)))) throw invalid();
         return { applied: true, resourceIds: selection.custom_audience_ids, details: { state: share ? 'RECIPIENT_PAIRS_OBSERVED' : 'RECIPIENT_PAIR_ABSENT', outcomes, audience_configuration_preserved: true, audience_availability_verified: false, ads_changed: false, next_tool: 'tiktok_custom_audience_shares', next_arguments: { account_id: op.accountId, custom_audience_ids: selection.custom_audience_ids, shared_advertiser_ids: selection.shared_advertiser_ids } }, ...(share ? { warnings: ['Recipient pairs are present in the native sharing log. Audience targeting availability remains unverified; inspect native status before use.'] } : {}) };
       } catch (error) {
-        const details = error instanceof AdportError && error.details && typeof error.details === 'object' ? error.details as Record<string, unknown> : {};
-        throw new AdportError('PROVIDER_ERROR', 'Audience sharing outcome is unconfirmed. Reconcile every selected pair in the sharing log before a new preview. No mutation was retried.', { resourceIds: selection.custom_audience_ids, observed_pairs: outcomes, ...(Number.isSafeInteger(details.code) ? { native_code: details.code } : {}) });
+        throw audienceOperationFailure(error, selection.custom_audience_ids, 'Audience sharing outcome is unconfirmed. Reconcile every selected pair in the sharing log before a new preview. No mutation was retried.', { observed_pairs: outcomes });
       }
     } };
   }

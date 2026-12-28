@@ -2,7 +2,7 @@ import readline from 'node:readline/promises';
 import { AdportError, CredentialStore } from '@adport/core';
 import { SpotifyAdsClient, SpotifyAdsProvider, buildSpotifyAuthUrl, exchangeSpotifyCode } from '@adport/provider-spotify';
 import type { ProgramIO } from '../program.js';
-import { authorizeInBrowser, parseLocalRedirect } from './authorize.js';
+import { authorizeInBrowser, parseLocalRedirect, resolveOAuthApp } from './authorize.js';
 import { printLocalConnectionIntro, printLocalConnectionSaved } from './local.js';
 
 export async function connectSpotify(input: { openBrowser: boolean; io: ProgramIO }): Promise<void> {
@@ -13,8 +13,7 @@ export async function connectSpotify(input: { openBrowser: boolean; io: ProgramI
     input.io.out('Create your own app at developer.spotify.com/dashboard, select Ads API, and accept the Ads API terms in Ads Manager for that client ID.');
     input.io.out('Allowlisting can take one hour. Register http://127.0.0.1:53685/callback as the exact local redirect URI.');
     const existing = (await store.get('spotify'))?.data;
-    const clientId = (await rl.question('Client ID (Enter to reuse stored/environment): ')).trim() || existing?.client_id || process.env.SPOTIFY_CLIENT_ID || '';
-    const clientSecret = process.env.SPOTIFY_CLIENT_SECRET || existing?.client_secret || '';
+    const { clientId, clientSecret } = resolveOAuthApp('SPOTIFY', await rl.question('Client ID (Enter to reuse stored/environment): '), existing);
     if (!clientId || !clientSecret) {
       throw new AdportError('INVALID_INPUT', 'Set SPOTIFY_CLIENT_SECRET securely in your terminal environment and provide a client ID. Secrets are not requested through echoed terminal prompts.');
     }

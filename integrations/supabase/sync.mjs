@@ -14,10 +14,19 @@ if (
   throw Error(
     "Set a hosted Supabase project URL, server key and unique project source.",
   );
-const data = await report(ADPORT_API_KEY, "yesterday");
-const { start, end } = data.resolved_date_range;
-if (!data.summary.complete || data.warnings.length || !start || start !== end)
-  throw Error("Review incomplete report before syncing.");
+// A date has ended in every time zone 12 hours after it ends in UTC. Three dates
+// per run also pick up late data and a missed run.
+const synced_at = new Date().toISOString();
+const rows = [];
+for (const daysAgo of [3, 2, 1]) {
+  const day = new Date(Date.now() - (daysAgo * 24 + 12) * 3_600_000)
+    .toISOString()
+    .slice(0, 10);
+  const data = await report(ADPORT_API_KEY, { start: day, end: day });
+  if (!data.summary.complete || data.warnings.length)
+    throw Error("Review incomplete report for " + day + " before syncing.");
+  rows.push({ source: ADPORT_SOURCE, day, report: data, synced_at });
+}
 const response = await fetch(new URL("/rest/v1/adport_daily", url), {
   method: "POST",
   redirect: "error",
@@ -27,11 +36,6 @@ const response = await fetch(new URL("/rest/v1/adport_daily", url), {
     "Content-Type": "application/json",
     Prefer: "resolution=merge-duplicates,return=minimal",
   },
-  body: JSON.stringify({
-    source: ADPORT_SOURCE,
-    day: start,
-    report: data,
-    synced_at: new Date().toISOString(),
-  }),
+  body: JSON.stringify(rows),
 });
 if (!response.ok) throw Error("Supabase HTTP " + response.status);

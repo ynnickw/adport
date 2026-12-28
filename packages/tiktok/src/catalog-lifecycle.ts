@@ -1,7 +1,7 @@
 import { AdportError, canonicalHash as digest, canonicalJson as canonical, type WriteOperation, type WritePlan } from '@adport/core';
 import { z } from 'zod';
 import type { TikTokClient } from './client.js';
-import { catalogFailure, catalogId, catalogInput } from './catalog-schema.js';
+import { catalogFailure, catalogReadFailure, catalogId, catalogInput } from './catalog-schema.js';
 import { creationScope, requireCatalogCreationAccess, requireCatalogAccess, type TikTokCatalogAccessStore } from './catalog-access.js';
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/), region = z.string().regex(/^[A-Z]{2}$/), currency = z.string().regex(/^[A-Z]{3}$/);
@@ -20,14 +20,14 @@ type Scope = z.infer<typeof catalogInput>;
 type Catalog = { catalog_id: string; catalog_name: string; catalog_type: string; catalog_conf: Record<string, unknown>; bc_info: { bc_id: string; bc_name?: string } };
 type Parent = Catalog & { configuration_hash: string };
 const additional = (value: unknown) => canonical(z.array(z.object({ region_code: region, currency }).strict()).parse(value).sort((a, b) => a.region_code.localeCompare(b.region_code)));
-const failure = (error: unknown, message: string, ids?: string[]) => catalogFailure(error, `${message} Native bodies stay hidden; no write was retried.`, ids);
+const failure = (error: unknown, message: string, ids?: string[]) => catalogFailure(error, `${message} Native bodies stay hidden; no write was retried.`, ids && { resourceIds: ids });
 
 /** Create delegation covers only exact new receipts, never existing Business Center catalogs. */
 export class TikTokCatalogLifecycle {
   constructor(private readonly client: Pick<TikTokClient, 'get' | 'post'>, private readonly store: TikTokCatalogAccessStore | undefined, private readonly parent: (scope: Scope, write?: boolean) => Promise<Parent>, private readonly lookup: (scope: Scope) => Promise<Catalog | undefined>) {}
   async availableCountries(bcId: string) {
     catalogId.parse(bcId);let raw;
-    try { raw = await this.client.get('catalog/available_country/get', { bc_id: bcId }); } catch (error) { throw failure(error, 'Native catalog-region lookup failed. Check the exact Business Center and token.'); }
+    try { raw = await this.client.get('catalog/available_country/get', { bc_id: bcId }); } catch (error) { throw catalogReadFailure(error, 'Native catalog-region lookup failed. Check the exact Business Center and token. Native bodies stay hidden; no write was retried.'); }
     const parsed = z.object({ region_codes: z.array(region).max(500), bc_id: catalogId.optional() }).safeParse(raw);
     if (!parsed.success || parsed.data.bc_id !== undefined && parsed.data.bc_id !== bcId || new Set(parsed.data.region_codes).size !== parsed.data.region_codes.length) throw new AdportError('PROVIDER_ERROR', 'Catalog region response scope or shape could not be verified.');
     return parsed.data.region_codes.sort();

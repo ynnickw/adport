@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { TikTokClient } from './client.js';
 import type { TikTokCatalogFeeds } from './catalog-feeds.js';
 import type { TikTokCatalogProducts } from './catalog-products.js';
-import { catalogId, catalogInput, nativeId } from './catalog-schema.js';
+import { catalogFailure, catalogId, catalogInput, catalogReadFailure, nativeId } from './catalog-schema.js';
 import { catalogProductFields } from './catalog-product-contract.js';
 import { catalogProductKinds, parseProduct, productShape, productIdentityFields, productDeleteFields, type CatalogProductKind } from './catalog-product-shapes.js';
 
@@ -61,7 +61,7 @@ export class TikTokCatalogProductAuthoring {
   supports(tool: string) { return operationTools.includes(tool); }
   private async request(path: string, args: Row) {
     try { return await this.client.get(path, args, { jsonContentType: true }); }
-    catch { throw new AdportError('PROVIDER_ERROR', 'TikTok product configuration read failed. Verify native permissions and the selected catalog. Provider bodies and source URLs stay hidden; no request was retried.'); }
+    catch (error) { throw catalogReadFailure(error, 'TikTok product configuration read failed. Verify native permissions and the selected catalog. Provider bodies and source URLs stay hidden; no request was retried.'); }
   }
   private async feed(scope: z.infer<typeof selected>) {
     return (await this.feeds.list({ account_id: scope.account_id, bc_id: scope.bc_id, catalog_id: scope.catalog_id, feed_id: scope.feed_id })).feeds[0]!;
@@ -202,7 +202,7 @@ export class TikTokCatalogProductAuthoring {
         }
         let result: unknown;
         try { result = await this.client.post(`catalog/product/${remove ? 'delete' : upload ? 'upload' : 'update'}`, nativeBody); }
-        catch { throw new AdportError('PROVIDER_ERROR', 'TikTok product submission was not confirmed. Inspect native jobs before another preview; no request was retried.'); }
+        catch (error) { throw catalogFailure(error, 'TikTok product submission was not confirmed. Inspect native jobs before another preview; no request was retried.'); }
         const parsed = z.object({ feed_log_id: nativeId }).safeParse(result);
         if (!parsed.success) throw new AdportError('PROVIDER_ERROR', 'TikTok did not return a safe product task ID. Inspect native jobs before retrying; no request was replayed.');
         const job = parsed.data.feed_log_id;

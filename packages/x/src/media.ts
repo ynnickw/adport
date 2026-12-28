@@ -1,5 +1,6 @@
 import { AdportError, LocalMediaResolver, type MediaResolver, type WriteOperation, type WritePlan, type WriteResult, type WriteReview } from '@adport/core';
 import { z } from 'zod';
+import { failureDetails } from './association-inventory.js';
 import { mediaKey, snowflake } from './creative-tools.js';
 import { registerMedia, uploadMedia } from './media-tools.js';
 import type { XAdsProvider } from './provider.js';
@@ -22,7 +23,7 @@ export class XMediaService {
     if (!(await this.provider.creatives.users(account)).some(v => v.user_id === user && v.promotable_user_type === 'FULL' && !v.deleted)) throw new AdportError('INVALID_INPUT', 'x: upload author is not a current FULL promotable account user');
   }
   private checked(value: z.infer<typeof nativeMedia>, bound: Receipt) {
-    if (value.id !== bound.media_id || (value.media_key && value.media_key.split('_')[1] !== value.id) || (bound.media_key && value.media_key && bound.media_key !== value.media_key) || (value.size !== undefined && value.size !== bound.byte_length)) throw new AdportError('PROVIDER_ERROR', 'x: upload processing ID/key/size mismatch');
+    if (value.id !== bound.media_id || (value.media_key && value.media_key.split('_')[1] !== value.id) || (bound.media_key && value.media_key && bound.media_key !== value.media_key) || (value.size !== undefined && value.size !== bound.byte_length)) throw new AdportError('PROVIDER_ERROR', 'x: upload processing ID/key/size mismatch', { resource_ids: [value.media_key ?? value.id] });
     const updated = { ...bound, ...(value.media_key ? { media_key: value.media_key } : {}), ...(value.expires_after_secs ? { expires_at: Math.min(bound.expires_at, Math.floor(Date.now() / 1000) + value.expires_after_secs) } : {}) };
     return { native: value, bound: updated, state: value.processing_info?.state ?? 'succeeded', resource_receipt: this.provider.client.resourceReceipt(updated) };
   }
@@ -53,7 +54,7 @@ export class XMediaService {
           const result = this.checked(final, { ...bound, finalized: true }); bound = result.bound;
           if (result.state === 'failed') throw new Error('x: native media processing failed');
           return { applied: true, resourceIds: [bound.media_key ?? bound.media_id], details: { upload_id: bound.media_id, ...(bound.media_key ? { media_key: bound.media_key } : {}), status: result.state, resource_receipt: result.resource_receipt, expires_at: new Date(bound.expires_at * 1000).toISOString(), next_tool: result.state === 'succeeded' ? 'x_register_uploaded_media' : 'x_media_upload_status', note: 'Upload finalized; this does not register a library entry, publish a post or prove ad eligibility.' } };
-        } catch (error) { throw new AdportError('PROVIDER_ERROR', error instanceof Error ? error.message : 'x: upload failed; reconcile before retrying', { resource_ids: [bound.media_key ?? bound.media_id], resource_receipt: this.provider.client.resourceReceipt(bound), note: 'Upload was not replayed. Native incomplete bytes may remain until provider expiry.' }); }
+        } catch (error) { throw new AdportError('PROVIDER_ERROR', error instanceof Error ? error.message : 'x: upload failed; reconcile before retrying', { ...failureDetails(error, [bound.media_key ?? bound.media_id]), resource_receipt: this.provider.client.resourceReceipt(bound), note: 'Upload was not replayed. Native incomplete bytes may remain until provider expiry.' }); }
       }, { provider: 'x', accountId: account, kind: 'create', title: `Upload ${kind.toLowerCase()}`, subject: file.name, fields: [{ label: 'Type', after: file.contentType }, { label: 'Size', after: `${file.bytes.byteLength.toLocaleString('en-US')} bytes` }, { label: 'Author', after: input.as_user_id }, { label: 'SHA-256', after: file.sha256 }], notices: ['X validates on apply. An incomplete upload may remain until it expires.', 'Publishing and library registration are separate actions.'] });
     }
     if (op.tool !== 'x_register_uploaded_media') throw new AdportError('INVALID_INPUT', 'x: unsupported media operation');
@@ -68,11 +69,11 @@ export class XMediaService {
     return plan(`Register X upload ${key}`, [`Associate this approved ${bound.media_type} upload with account ${account}; SHA-256 ${bound.sha256}. ${JSON.stringify(fields)}`, 'No post publication or ad association. Native library and processing eligibility remain separate from campaign approval.'], async () => {
       try {
         const { data } = await this.provider.client.request('POST', `accounts/${account}/media_library`, z.object({ data: z.looseObject({ media_key: mediaKey }) }), fields);
-        if (data.media_key !== key) throw new Error('x: registered media key mismatch');
+        if (data.media_key !== key) throw new AdportError('PROVIDER_ERROR', 'x: registered media key mismatch', { resource_ids: [data.media_key] });
         const observed = await this.provider.creatives.media(account, key);
         if (observed.deleted || observed.media_type !== bound.media_type || Object.entries(fields).some(([field, value]) => observed[field] !== value)) throw new Error('x: registered media metadata readback mismatch');
         return { applied: true, resourceIds: [key], details: { status: observed.media_status, next_tool: 'x_get_media_library_item' } };
-      } catch (error) { throw new AdportError('PROVIDER_ERROR', error instanceof Error ? error.message : 'x: library registration failed; reconcile before retrying', { resource_ids: [key], resource_receipt: input.resource_receipt }); }
+      } catch (error) { throw new AdportError('PROVIDER_ERROR', error instanceof Error ? error.message : 'x: library registration failed; reconcile before retrying', { ...failureDetails(error, [key]), resource_receipt: input.resource_receipt }); }
     }, { provider: 'x', accountId: account, kind: 'create', title: 'Add media to X library', subject: input.name, fields: [{ label: 'Media', after: key }, ...(input.file_name === undefined ? [] : [{ label: 'File name', after: input.file_name }]), ...(input.title === undefined ? [] : [{ label: 'Title', after: input.title }]), ...(input.description === undefined ? [] : [{ label: 'Description', after: input.description }]), { label: 'SHA-256', after: bound.sha256 }], notices: ['Adds the approved upload to this account’s media library. Publishing is a separate action.'] });
   }
 }

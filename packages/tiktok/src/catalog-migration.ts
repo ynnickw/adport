@@ -3,7 +3,7 @@ import { AdportError, type WriteOperation, type WritePlan } from '@adport/core';
 import { z } from 'zod';
 import type { TikTokClient } from './client.js';
 import { migrationScope, requireCatalogMigrationAccess, type TikTokCatalogAccessStore } from './catalog-access.js';
-import { catalogHash, catalogInput } from './catalog-schema.js';
+import { catalogFailure, catalogHash, catalogInput, catalogReadFailure } from './catalog-schema.js';
 
 export const catalogMigration = catalogInput.omit({ account_id: true }).extend({
   expected_migration_access_hash: catalogHash, expected_destination_hash: catalogHash,
@@ -25,7 +25,7 @@ export class TikTokCatalogMigration {
   async destination(bcId: string) {
     let response: unknown;
     try { response = await this.client.get('bc/get', { bc_id: bcId, page: 1, page_size: 1 }); }
-    catch { throw new AdportError('PROVIDER_ERROR', 'TikTok destination Business Center lookup failed. Check the current token’s Business Center permission and exact ID. No transfer was submitted.'); }
+    catch (error) { throw catalogReadFailure(error, 'TikTok destination Business Center lookup failed. Check the current token’s Business Center permission and exact ID. No transfer was submitted.'); }
     const parsed = z.looseObject({
       list: z.array(z.looseObject({ bc_info: z.looseObject({ bc_id: z.string(), name: z.string().optional() }), user_role: z.string() })).length(1),
       page_info: z.looseObject({ page: z.literal(1), total_page: z.number().int().min(0).max(1), total_number: z.number().int().min(0).max(1).optional() }).optional(),
@@ -68,8 +68,7 @@ export class TikTokCatalogMigration {
           if (!await this.lookup(selection)) throw new Error('Destination catalog was not found');
           return [input.catalog_id];
         } catch (error) {
-          const details = error instanceof AdportError && error.details && typeof error.details === 'object' ? error.details as Record<string, unknown> : {};
-          throw new AdportError('PROVIDER_ERROR', 'Catalog transfer or destination readback is unconfirmed. Inspect the exact destination catalog before another transfer; no request was retried.', { resource_ids: [input.catalog_id], ...(Number.isInteger(details.code) ? { provider_code: details.code } : {}) });
+          throw catalogFailure(error, 'Catalog transfer or destination readback is unconfirmed. Inspect the exact destination catalog before another transfer; no request was retried.', { resource_ids: [input.catalog_id] });
         }
       },
     };

@@ -94,7 +94,7 @@ export const REPORT_CHART_SCRIPT = String.raw`
         const points=returned.slice(0,366);
         const unique=new Set(),dated=points.every(point=>reportDate(point.date)&&!unique.has(JSON.stringify([point.series||point.name,point.date]))&&unique.add(JSON.stringify([point.series||point.name,point.date])));
         const trend=options.mode!=='bars'&&dated&&!points.some(point=>point.range)&&new Set(points.map(point=>point.date)).size>1;
-        return {unit,points,trend,returned:returned.length,label:field?.label||human(key)};
+        return {unit,points,trend,returned:returned.length,seriesCount:new Set(returned.map(point=>point.series||point.name)).size,label:field?.label||human(key)};
       });
       const pretty=value=>String(value).replaceAll('_',' ');
       const html=models.map((model,index)=>{
@@ -133,7 +133,7 @@ export const REPORT_CHART_SCRIPT = String.raw`
             return '<path d="'+reportLinePath(sorted,x,y)+'" fill="none" stroke="'+colors[index]+'" stroke-width="2" stroke-dasharray="'+dashes[index]+'"/>'+sorted.filter(point=>available(point.value)).map(point=>'<circle cx="'+x(point.date)+'" cy="'+y(point.value)+'" r="3" fill="'+colors[index]+'" tabindex="0"><title>'+esc(pretty(name)+' · '+point.date+' · '+point.display)+'</title></circle>').join('');
           }).join('');
           const axis=value=>new Intl.NumberFormat(state.host.locale||'en',{notation:Math.abs(value)>=1000?'compact':'standard',maximumFractionDigits:3}).format(value);
-          element.innerHTML='<svg height="'+height+'" viewBox="0 0 '+width+' '+height+'" role="img" aria-label="'+esc(model.label+' over reported dates')+'"><line class="chart-grid" x1="'+left+'" x2="'+(width-right)+'" y1="'+(height-bottom)+'" y2="'+(height-bottom)+'"/><text x="'+(left-8)+'" y="'+(top+4)+'" text-anchor="end">'+esc(axis(max))+'</text><text x="'+(left-8)+'" y="'+(height-bottom)+'" text-anchor="end">'+esc(axis(min))+'</text>'+paths+labels+'</svg>'+(chosen.length>1?'<div class="report-legend">'+chosen.map(([name],index)=>'<span><i style="border-color:'+colors[index]+';border-top-style:'+(index?'dashed':'solid')+'"></i>'+esc(pretty(name))+'</span>').join('')+'</div>':'')+(series.size>3?'<p class="report-chart-foot">3 of '+series.size+' series · all series in Details</p>':'');
+          element.innerHTML='<svg height="'+height+'" viewBox="0 0 '+width+' '+height+'" role="img" aria-label="'+esc(model.label+' over reported dates')+'"><line class="chart-grid" x1="'+left+'" x2="'+(width-right)+'" y1="'+(height-bottom)+'" y2="'+(height-bottom)+'"/><text x="'+(left-8)+'" y="'+(top+4)+'" text-anchor="end">'+esc(axis(max))+'</text><text x="'+(left-8)+'" y="'+(height-bottom)+'" text-anchor="end">'+esc(axis(min))+'</text>'+paths+labels+'</svg>'+(chosen.length>1?'<div class="report-legend">'+chosen.map(([name],index)=>'<span><i style="border-color:'+colors[index]+';border-top-style:'+(index?'dashed':'solid')+'"></i>'+esc(pretty(name))+'</span>').join('')+'</div>':'')+(model.seriesCount>chosen.length?'<p class="report-chart-foot">'+chosen.length+' of '+model.seriesCount+' series · all series in Details</p>':'');
         });
         draw();if(typeof ResizeObserver!=='undefined'&&models.some(model=>model.trend)){trendResize=new ResizeObserver(draw);elements.forEach(element=>trendResize.observe(element));}
       }};

@@ -7,6 +7,8 @@ export interface PostHogProject {
   id: string; name: string; timezone?: string; currency?: string;
   revenue: { events: RevenueEvent[]; limitation?: string };
   configuredGoals: Array<AnalyticsGoal & PostHogGoal>;
+  /** Number of goals saved in PostHog, including those that Adport cannot count. */
+  savedGoals: number;
 }
 
 const MAX_GROUPS = 10_000;
@@ -18,7 +20,7 @@ const SESSION_FIELDS = { source: '$entry_utm_source', medium: '$entry_utm_medium
  * IDs, property names, currency) is a `{placeholder}` resolved by PostHog from
  * `values`; the query text contains only fixed identifiers and integers.
  */
-export function acquisitionQuery(site: PostHogProject, q: Pick<AcquisitionQuery, 'start_date' | 'end_date' | 'landing_page'>, goals: PostHogGoal[]) {
+function acquisitionQuery(site: PostHogProject, q: Pick<AcquisitionQuery, 'start_date' | 'end_date' | 'landing_page'>, goals: PostHogGoal[]) {
   const values: Record<string, HogQLValue> = { start_date: q.start_date, end_date: q.end_date };
   const dims: Array<keyof typeof SESSION_FIELDS> = [...DIMENSIONS, ...(q.landing_page ? ['landing_page' as const] : [])];
   const local = (column: string) => site.timezone ? `toDate(toTimeZone(${column}, {timezone}))` : `toDate(${column})`;
@@ -75,7 +77,9 @@ export async function readAcquisition(client: PostHogClient, site: PostHogProjec
   if (!/^\d{1,6}$/.test(cursor)) throw new AdportError('INVALID_INPUT', 'Invalid PostHog report cursor.');
   const offset = Number(cursor);
   const notes: string[] = [];
-  if (!goals.length) notes.push('This project has no saved conversion goals. Select Actions or custom events with goal_ids from analytics_goals to count conversions.');
+  const leftOut = selected ? 0 : site.savedGoals - site.configuredGoals.filter(saved => goals.some(goal => goal.id === saved.id)).length;
+  if (leftOut) notes.push(`Adport left out ${leftOut} of ${site.savedGoals} saved conversion goals. It cannot count goals with property filters, other counting than total, a data warehouse source or a deleted Action. Select Actions or custom events with goal_ids from analytics_goals to count other conversions.`);
+  else if (!goals.length) notes.push('This project has no saved conversion goals. Select Actions or custom events with goal_ids from analytics_goals to count conversions.');
   if (site.revenue.limitation) notes.push(site.revenue.limitation);
   const { query, values } = acquisitionQuery(site, q, goals);
   const result = await client.query(site.id, query, values, 'adport acquisition report');

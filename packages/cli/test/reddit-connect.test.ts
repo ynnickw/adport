@@ -35,3 +35,16 @@ it('keeps stored credentials if the renewed conversion permission is not confirm
   expect((await new CredentialStore().get('reddit'))?.data.refresh_token).toBe('old-grant');
   expect(mocks.accounts).not.toHaveBeenCalled();
 });
+it('asks for the secret of a new app instead of offering the stored one', async () => {
+  mocks.question.mockResolvedValueOnce('new-client');
+  const err = vi.fn();
+  try {
+    await connectReddit({ openBrowser: false, io: { out: vi.fn(), err } });
+    expect(process.exitCode).toBe(1);
+  } finally {
+    process.exitCode = undefined;
+  }
+  expect(mocks.question).toHaveBeenNthCalledWith(2, 'App secret: ');
+  expect(err).toHaveBeenCalledWith(expect.stringContaining('Missing'));
+  expect(mocks.exchange).not.toHaveBeenCalled();
+});

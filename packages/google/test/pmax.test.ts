@@ -73,6 +73,13 @@ describe('Performance Max atomic hierarchy', () => {
     expect(ops[1].campaignBudgetOperation.create).toMatchObject({ amountMicros: '2000000', explicitlyShared: false });
     expect(preview).toMatchObject({ serverValidated: true, budgetDeltas: [{ fromMicros: 0, toMicros: 2000000 }] }); expect(preview.coercions).toHaveLength(2);
   });
+  it.each([[undefined, 'PRESENCE', 'presence only'], [true, 'PRESENCE', 'presence only'], [false, 'PRESENCE_OR_INTEREST', 'presence or interest']])('shows who the locations reach when location_presence_only is %s', async (presence, sent, shown) => {
+    const f = fixture(), payload = { ...campaignInput(), location_ids: ['2250'], location_presence_only: presence };
+    const preview = await f.provider.previewWrite({ tool: 'google_create_performance_max_campaign', provider: 'google', accountId: account, kind: 'create', payload }, guard);
+    const campaign = mutations(f)[0]!.body.mutateOperations.find((value: Row) => value.campaignOperation).campaignOperation.create;
+    expect(campaign.geoTargetTypeSetting).toEqual({ positiveGeoTargetType: sent });
+    expect(preview.changes.join(' ')).toContain(`Locations 2250 (${shown})`);
+  });
   it('allows explicitly enabled creation only when paused policy permits and preserves value bidding', async () => {
     const f = fixture(), input = campaignInput(); input.bidding = { strategy: 'MAXIMIZE_CONVERSION_VALUE', target_roas: 2.5 } as any;
     await f.provider.previewWrite({ tool: 'google_create_performance_max_campaign', provider: 'google', accountId: account, kind: 'create', payload: input }, { forcePausedCreation: false });
@@ -202,6 +209,26 @@ describe('Performance Max creative editing and ownership', () => {
     expect(mutations(f)[0]!.body).toMatchObject({ validateOnly: true, partialFailure: false, mutateOperations: [{ assetGroupOperation: { update: { resourceName: groupName, status: 'PAUSED' }, updateMask: 'status' } }] });
     await expect(f.provider.previewWrite(await operation(f, 'google_set_asset_group_status', { status: 'ENABLED' }), guard)).rejects.toThrow('final URL');
     expect(mutations(f)).toHaveLength(1);
+  });
+  // developers.google.com/google-ads/api/performance-max/asset-requirements allows up to 15 videos in a group.
+  it.each([[6, true], [15, true], [16, false]])('edits a group with %i videos: %s', async (count, accepted) => {
+    const f = fixture();
+    for (let index = 0; index < count; index++) { const id = String(100 + index), asset = { resourceName: `${root}/assets/${id}`, id, type: 'YOUTUBE_VIDEO', youtubeVideoAsset: { youtubeVideoId: `video-${id}` } }; f.state.links.push({ assetGroupAsset: { resourceName: `${root}/assetGroupAssets/70~${id}~YOUTUBE_VIDEO`, assetGroup: groupName, asset: asset.resourceName, fieldType: 'YOUTUBE_VIDEO', status: 'ENABLED' }, asset }); }
+    const preview = f.provider.previewWrite(await operation(f, 'google_set_asset_group_status', { status: 'ENABLED' }), guard);
+    if (accepted) await expect(preview).resolves.toMatchObject({ serverValidated: true });
+    else await expect(preview).rejects.toThrow('YOUTUBE_VIDEO needs 0–15');
+  });
+  it.each([
+    ['google_set_asset_group_status', { status: 'PAUSED' }, (state: Row) => { state.group.adStrength = 'GOOD'; }],
+    ['google_set_asset_group_status', { status: 'PAUSED' }, (state: Row) => { state.group.primaryStatus = 'ELIGIBLE'; state.group.primaryStatusReasons = ['ASSET_GROUP_PAUSED']; }],
+    ['google_update_asset_group_copy', { headlines: ['First', 'Second', 'Third'] }, (state: Row) => { state.links[0].assetGroupAsset.policySummary = { approvalStatus: 'APPROVED' }; state.links[0].assetGroupAsset.primaryStatus = 'ELIGIBLE'; }],
+    ['google_remove_asset_group_signals', { signal_ids: ['77'] }, (state: Row) => { state.signals[0].approvalStatus = 'DISAPPROVED'; state.signals[0].disapprovalReasons = ['NOT_ALLOWED']; }],
+  ] as const)('applies %s when only the rating or review by Google changed', async (tool, extra, rate) => {
+    const f = fixture(); f.state.group.status = 'ENABLED'; f.state.signals = [{ resourceName: `${root}/assetGroupSignals/70~77`, assetGroup: groupName, searchTheme: { text: 'existing theme' } }];
+    const op = await operation(f, tool, extra); rate(f.state);
+    await expect(f.provider.previewWrite(op, guard)).resolves.toMatchObject({ serverValidated: true });
+    f.state.group.name = 'Renamed elsewhere';
+    await expect(f.provider.previewWrite(op, guard)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });
   });
   it('checks campaign brand edits separately and reports every affected group without changing serving status', async () => {
     const f = fixture(); f.state.campaign.brandGuidelinesEnabled = true;

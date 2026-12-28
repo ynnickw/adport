@@ -116,6 +116,16 @@ describe('Pinterest advertiser-owned catalogs and feeds', () => {
     privateAbsent(await provider.previewWrite(op('pinterest_update_feed', input, 'update'), guard)); expect(writes(calls)).toEqual([]);
     expect(await provider.applyWrite(op('pinterest_update_feed', input, 'update'), guard)).toMatchObject({ resourceIds: [F] }); expect(body(writes(calls)[0]!)).toEqual({ catalog_type: 'RETAIL', name: 'Renamed' });
   });
+  it('names the field of a feed source that is not a full address', async () => {
+    const { provider } = fixture(), input = await creation(provider), tool = pinterestTools(provider).find(item => item.name === 'pinterest_create_feed')!;
+    const result = tool.input.safeParse({ account_id: A, ...input, feed: { ...input.feed, location: 'example.com/feed.csv' } });
+    expect(result.error?.issues.map(issue => issue.path)).toContainEqual(['feed', 'location']);
+  });
+  it('lists an old value only for a setting that had one', async () => {
+    const { provider } = fixture(), input = { ...await bound(provider), changes: { name: 'Renamed', default_currency: 'EUR' } };
+    const { changes } = await provider.previewWrite(op('pinterest_update_feed', input, 'update'), guard);
+    expect(changes.map(change => change.replace(/^~ [^:]+: /, ''))).toEqual(['"QA feed" → "Renamed"', '"EUR"']);
+  });
   it('clears authentication explicitly and verifies native absence without echoing old values', async () => {
     let current: Record<string, unknown> = { ...feed };
     const { provider, calls } = fixture(c => {
@@ -135,8 +145,8 @@ describe('Pinterest advertiser-owned catalogs and feeds', () => {
   });
   it.each([400, 401, 409, 422, 500])('never retries a failed native feed write (%s) and removes source/auth echoes', async status => {
     const { provider, calls } = fixture(c => c.init.method === 'POST' ? Response.json({ code: 1, message: `Invalid ${source} ${auth.username} ${auth.password}` }, { status }) : undefined);
-    try { await provider.applyWrite(op('pinterest_create_feed', await creation(provider)), guard); throw new Error('Expected rejection'); }
-    catch (error) { privateAbsent({ message: (error as Error).message, details: (error as { details?: unknown }).details }); }
+    const error = await provider.applyWrite(op('pinterest_create_feed', await creation(provider)), guard).catch((reason: unknown) => reason) as Error & { details?: unknown };
+    expect(error).toMatchObject({ code: 'PROVIDER_ERROR', details: { http_status: status } }); privateAbsent({ message: error.message, details: error.details });
     expect(writes(calls)).toHaveLength(1);
   });
   it('reports unconfirmed readback with resource IDs, without replaying creation', async () => {
@@ -163,6 +173,11 @@ describe('Pinterest advertiser-owned catalogs and feeds', () => {
     await provider.previewWrite(op('pinterest_ingest_feed', input, 'update'), guard); expect(writes(calls)).toEqual([]);
     const value = await provider.applyWrite(op('pinterest_ingest_feed', input, 'update'), guard);
     expect(value.details).toMatchObject({ processed: status === 'COMPLETED', native_status: status, ingestion_id: R, feed_id: F, status: status === 'PROCESSING' ? 'ACCEPTED_FOR_PROCESSING' : status }); expect(writes(calls)).toHaveLength(1); expect(writes(calls)[0]!.init.body).toBeUndefined(); privateAbsent(value);
+  });
+  it('reads finished runs while a new run has no product counts yet', async () => {
+    const running = { ...result, id: C, status: 'PROCESSING', product_counts: null }, { provider } = fixture(call => call.url.pathname.endsWith('/processing_results') ? { items: [running, result] } : undefined);
+    expect((await provider.catalogs.results({ account_id: A, catalog_id: C, feed_id: F, page_size: 25 })).items).toMatchObject([{ status: 'PROCESSING', product_counts: null }, { status: 'COMPLETED', product_counts: { original: 1 } }]);
+    expect((await provider.catalogs.issues({ account_id: A, catalog_id: C, feed_id: F, processing_result_id: R, page_size: 5 })).items).toHaveLength(1);
   });
   it('verifies processing-result membership, applies mutually exclusive filters and redacts source diagnostics', async () => {
     const { provider, calls } = fixture(c => c.url.pathname.endsWith('/item_issues') ? { items: [{ item_number: 1, errors: { SOURCE: `Cannot read ${source} ${auth.password}` }, credentials: auth, location: source }] } : undefined);

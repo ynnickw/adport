@@ -21,14 +21,14 @@ export const targets = z.object({
   sensitive_topic_exclusions: z.object({ topics: z.array(z.object({ id: z.string().min(1), filter_option: z.enum(['STANDARD', 'LIMITED', 'PARTIAL', 'RESTRICTED']) }).strict()).optional(), filter_option: z.enum(['STANDARD', 'LIMITED', 'PARTIAL', 'RESTRICTED']).optional() }).strict().refine(v => Boolean(v.topics) !== Boolean(v.filter_option), 'Choose topics or a global filter').optional(),
   user_day_parts: z.array(z.object({ day_of_week: z.array(z.enum(['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'])), hour_of_day: z.array(z.object({ min: z.number().int().min(0).max(23), max: z.number().int().min(0).max(23) }).refine(v => v.max >= v.min)) }).strict()).optional(),
 }).strict();
-export const campaignPatch = z.object({ name: z.string().trim().min(2).max(200).optional(), purchase_order: z.string().min(2).max(45).optional(), delivery_goal_group: z.enum(['AWARENESS', 'WEBSITE_TRAFFIC', 'APP_PROMOTION', 'ENGAGEMENT_ON_SPOTIFY', 'LEAD_GEN', 'VIDEO_VIEWS']).optional(), status: z.enum(['PAUSED', 'ACTIVE', 'ARCHIVED']).optional() }).strict();
-export const groupPatch = z.object({
+const campaignPatch = z.object({ name: z.string().trim().min(2).max(200).optional(), purchase_order: z.string().min(2).max(45).optional(), delivery_goal_group: z.enum(['AWARENESS', 'WEBSITE_TRAFFIC', 'APP_PROMOTION', 'ENGAGEMENT_ON_SPOTIFY', 'LEAD_GEN', 'VIDEO_VIEWS']).optional(), status: z.enum(['PAUSED', 'ACTIVE', 'ARCHIVED']).optional() }).strict();
+const groupPatch = z.object({
   name: z.string().trim().min(2).max(200).optional(), start_time: z.iso.datetime().optional(), end_time: z.iso.datetime().optional(),
   budget: budgetSchema.optional(), bid_micro_amount: money.optional(), bid_strategy: bidStrategy.optional(), targets: targets.optional(),
   category: z.string().regex(/^ADV_\d+_\d+$/).optional(), asset_format: assetFormat.optional(), delivery_goal: deliveryGoal.optional(),
   pacing: z.enum(['PACING_ASAP', 'PACING_EVEN']).optional(), frequency_caps: frequencyCaps.optional(), dataset_id: spotifyId.optional(), mobile_app_id: spotifyId.optional(),
 }).strict();
-export const adPatch = z.object({
+const adPatch = z.object({
   name: z.string().trim().min(2).max(200).optional(), advertiser_name: z.string().min(1).max(200).optional(), tagline: z.string().min(1).max(200).optional(),
   assets: z.object({ asset_id: spotifyId.optional(), logo_asset_id: spotifyId.optional(), companion_asset_id: spotifyId.optional(), canvas_asset_id: spotifyId.optional() }).strict().optional(),
   asset_format: assetFormat.optional(), call_to_action: z.object({ key: z.enum(['APPLY_NOW', 'BOOK_NOW', 'BUY_NOW', 'BUY_TICKETS', 'CLICK_NOW', 'DOWNLOAD', 'FIND_STORES', 'GET_COUPON', 'GET_INFO', 'INSTALL_NOW', 'LEARN_MORE', 'LISTEN_NOW', 'MORE_INFO', 'ORDER_NOW', 'PRE_SAVE', 'SAVE_NOW', 'SHARE', 'SHOP_NOW', 'SIGN_UP', 'VISIT_PROFILE', 'VISIT_SITE', 'WATCH_NOW']).optional(), language: adLanguage.optional(), clickthrough_url: url.optional() }).strict().optional(),

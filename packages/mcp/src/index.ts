@@ -9,6 +9,7 @@ import {
   classifyTool,
   AdportError,
   CredentialStore,
+  canonicalAccountId,
   createContext,
   selectRuntimeCatalog,
   nextPageArguments,
@@ -347,7 +348,7 @@ function parseCsvEnum<T extends string>(raw: string | undefined, allowed: readon
       throw new AdportError('INVALID_INPUT', `Unknown ${label}: ${item}`);
     }
   }
-  return [...new Set(items)] as T[];
+  return items.length > 0 ? [...new Set(items)] as T[] : null;
 }
 
 export function parseStdioCatalogOptions(
@@ -410,7 +411,14 @@ export function createMcpServer({ runtime, catalog = { profile: 'full', provider
   ].filter(Boolean).join(' ') || undefined;
   const server = new McpServer(
     { name, version, ...(icons ? { icons } : {}) },
-    { instructions: serverInstructions, ...(dynamicToolsets ? { capabilities: { tools: { listChanged: true } } } : {}) },
+    {
+      instructions: serverInstructions,
+      ...(dynamicToolsets ? {
+        capabilities: { tools: { listChanged: true } },
+        // Every enabled or disabled tool reports a change. Clients need one message per call.
+        debouncedNotificationMethods: ['notifications/tools/list_changed'],
+      } : {}),
+    },
   );
   registerUiResources(server, uiDomain, uiResourceDomains, uiConnectDomains);
   registerApprovalState(server, approvalState);
@@ -490,7 +498,7 @@ export function createMcpServer({ runtime, catalog = { profile: 'full', provider
       const platform = toolProvider(tool, args);
       const descriptor = {
         ...(typeof platform === 'string' && PROVIDER_IDS.includes(platform as typeof PROVIDER_IDS[number]) ? { provider: platform } : {}),
-        ...(typeof args.account_id === 'string' ? { accountId: args.account_id } : {}),
+        ...(typeof args.account_id === 'string' ? { accountId: canonicalAccountId(String(platform), args.account_id) } : {}),
         ...(tool.pagination ? { pagination: { cursorInput: tool.pagination.cursorInput } } : {}),
       };
       if (scopeDenial) {

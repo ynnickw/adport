@@ -1,11 +1,10 @@
 import { AdportError, canonicalHash as digest, canonicalJson as canonical, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
 import { z } from 'zod';
-import { rejection } from './audiences.js';
 import type { XAdsEntities } from './entities.js';
-import { XAdsAnalytics, xAccountMidnight } from './analytics.js';
+import { XAdsAnalytics, xAccountMidnight, xReportTime } from './analytics.js';
 import { appTag, appTags, conversionStats, createTrackingTag, deleteTrackingTag, trackingTag, trackingTags, updateTrackingTag, webTag, webTags } from './measurement-tools.js';
 import { campaignSchema, lineItemSchema, promotedTweetSchema, xId as id } from './schemas.js';
-import type { XParams } from './client.js';
+import { isRefusedWrite, type XParams } from './client.js';
 
 type Row = Record<string, unknown>;
 const web = z.looseObject({ id, name: z.string(), type: z.string(), deleted: z.boolean() });
@@ -124,10 +123,9 @@ export class XMeasurementService {
     const title = `${create ? 'Associate' : remove ? 'Remove' : 'Update'} ${create ? params.tracking_tag_type === 'IMPRESSION_TAG' ? 'impression' : 'click' : current!.tracking_tag_type === 'IMPRESSION_TAG' ? 'impression' : 'click'} tracker`;
     const fields = [{ label: 'Ad group', after: line.name ?? line.id }, { label: 'Tracking URL', ...(current ? { before: current.tracking_tag_url } : {}), after: remove ? null : params.tracking_tag_url }];
     return { summary: `${title} · ${line.name ?? line.id}`, changes: [`${remove ? '-' : create ? '+' : '~'} ${JSON.stringify(params)}${current ? ` · tag ${current.id}` : ''}`], notes, coercions: [], budgetDeltas: [], review: { provider: 'x', accountId: account, kind: op.kind, title, subject: line.name ?? line.id, fields, notices: notes }, execute: async () => {
-      let resource = current?.id, accepted = false;
+      let resource = current?.id;
       try {
         const receipt = await this.entities.client.request(create ? 'POST' : remove ? 'DELETE' : 'PUT', `${this.base(account, 'tracking_tags')}${current ? `/${current.id}` : ''}`, z.looseObject({ data: z.looseObject({ id }), request }), params);
-        accepted = true;
         const expectedId = resource;resource = receipt.data.id;
         if (expectedId && resource !== expectedId) throw new Error('ID differs');
         this.scope(receipt, account, 'tracking_tags', resource);
@@ -136,7 +134,7 @@ export class XMeasurementService {
         if (Object.entries(expected).some(([key, value]) => canonical((actual as Row)[key]) !== canonical(value))) throw new Error('Configuration differs');
         return { applied: true, resourceIds: [resource] };
       } catch (error) {
-        if (!accepted && rejection(error)) throw error;
+        if (isRefusedWrite(error)) throw error;
         const details = error instanceof AdportError && error.details && typeof error.details === 'object' ? error.details as Row : {};
         const ids = [...new Set([current?.id, resource, ...(Array.isArray(details.resource_ids) ? details.resource_ids.filter(value => typeof value === 'string' && id.safeParse(value).success) as string[] : [])].filter((value): value is string => !!value))];
         throw new AdportError('PROVIDER_ERROR', 'x: tracking-tag mutation outcome unconfirmed; inspect the selected account before another write; do not replay automatically', { resource_ids: ids });
@@ -151,13 +149,13 @@ export class XMeasurementService {
       if (input.entity === 'CAMPAIGN') await this.entities.getCampaign(input.account_id, resource);
       else if (input.entity === 'LINE_ITEM') await this.entities.getLineItem(input.account_id, resource);
       else {
-        const { data } = await this.entities.client.request('GET', `accounts/${input.account_id}/promoted_tweets/${resource}`, z.object({ data: promotedTweetSchema }));
+        const { data } = await this.entities.client.request('GET', `accounts/${input.account_id}/promoted_tweets/${resource}`, z.object({ data: promotedTweetSchema }), { with_deleted: true });
         if (data.id !== resource) throw new AdportError('PROVIDER_ERROR', 'x: conversion entity ID mismatch');
         await this.entities.getLineItem(input.account_id, data.line_item_id);
       }
     }
     const asynchronous = end - start > 7 * day || end < Date.now() - 7 * day;
-    const result = await this.analytics.totals(input.account_id, { entity: input.entity, entity_ids: input.entity_ids.join(','), start_time: new Date(start).toISOString(), end_time: new Date(end).toISOString(), granularity: 'TOTAL', placement: input.placement, metric_groups: input.metric_group }, asynchronous);
+    const result = await this.analytics.totals(input.account_id, { entity: input.entity, entity_ids: input.entity_ids.join(','), start_time: xReportTime(start, account.timezone), end_time: xReportTime(end, account.timezone), granularity: 'TOTAL', placement: input.placement, metric_groups: input.metric_group }, asynchronous);
     const prefix = input.metric_group === 'WEB_CONVERSION' ? 'conversion_' : 'mobile_conversion_';
     const data = result.data.map(row => ({ ...row, id_data: row.id_data.map(value => ({ ...value, metrics: Object.fromEntries(Object.entries(value.metrics).filter(([key]) => key.startsWith(prefix))) })) }));
     return { ...result, data, records: data.map(value => ({ id: value.id, name: `${input.entity} ${value.id}`, metric_group: input.metric_group, placement: input.placement, native_metrics: value.id_data[0]!.metrics })), normalized: false, placement: input.placement, metric_group: input.metric_group, notes: ['Native conversion objects are preserved without summing event types, attribution buckets or order quantities. Sale-amount currency/units are not normalized to revenue, CPA or ROAS.', 'This report covers only the selected placement and provider attribution settings. It does not send events or change tracking configuration.'] };

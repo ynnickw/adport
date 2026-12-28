@@ -105,7 +105,7 @@ export class MicrosoftChildService extends MicrosoftNativeService {
       case 'microsoft_set_ad_group_schedule': {
         const campaign = object(await this.campaign(op.accountId, String(p.campaign_id)));
         if (campaign.UseCampaignLevelDates === true) throw new AdportError('INVALID_INPUT', 'microsoft: this campaign sets the dates for all its ad groups. Change them on the campaign in Microsoft Advertising.');
-        const group = await this.group(parent), start = p.start_date as string | undefined, end = p.end_date as string | null | undefined;
+        const group = await this.group(parent), start = p.start_date as string | undefined, wanted = p.end_date as string | null | undefined, end = wanted && wanted >= NO_END_DATE ? null : wanted;
         const fields = { ...(start ? { StartDate: wireDate(start) } : {}), ...(end === undefined ? {} : { EndDate: wireDate(end ?? NO_END_DATE) }) };
         const changes = scheduleChanges({
           provider: 'microsoft', entity: `ad group ${p.ad_group_id}`, active: group.Status === 'Active' || group.Status === 'Expired', ended: group.Status === 'Expired',

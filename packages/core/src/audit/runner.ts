@@ -1,5 +1,8 @@
-import { resolveDateRange, type DatePreset, type DateRange, type ReportRow } from '../model.js';
-import { selectConnectedProviders, type ProviderRegistry } from '../provider.js';
+import { uniqueAccountIds } from '../account-id.js';
+import { resolveDateRange, type DatePreset, type DateRange, type Report, type ReportRow } from '../model.js';
+import { selectReportingProviders, type Account, type AdProvider, type ProviderRegistry } from '../provider.js';
+import { AdportError } from '../errors.js';
+import { reportErrors, routeAccounts, UNMATCHED_ACCOUNTS, withCurrency } from '../report-accounts.js';
 import { corePerformancePack } from './packs/core-performance.js';
 import { FindingsStore, type FindingsRepository } from './store.js';
 import type { AuditFinding, RulePack } from './types.js';
@@ -19,6 +22,8 @@ export interface AuditRunResult {
   counts: { critical: number; warn: number; info: number };
   evaluatedAccounts: number;
   range: DateRange;
+  /** Platforms, or parts of them, that could not be checked. */
+  errors: Array<{ provider: string; message: string; missing?: string }>;
 }
 
 /**
@@ -35,20 +40,35 @@ export class AuditRunner {
   async run(options: AuditRunOptions = {}): Promise<AuditRunResult> {
     const range = resolveDateRange(options.dateRange ?? 'last_30_days');
     const packs = options.packs ?? [corePerformancePack];
-    const providers = selectConnectedProviders(this.providers, options.provider)
-      .filter(provider => provider.capabilities().reporting !== false);
+    const providers = selectReportingProviders(this.providers, options.provider);
+    const routed = options.accountIds && !options.provider ? await routeAccounts(providers, options.accountIds) : undefined;
+    if (routed?.unmatched && !routed.failures.size) throw new AdportError('INVALID_INPUT', UNMATCHED_ACCOUNTS);
+    const selected = providers.filter((provider) => routed?.ids.get(provider.id)?.length !== 0);
 
     const findings: AuditFinding[] = [];
+    const errors: AuditRunResult['errors'] = [];
+    const failures: unknown[] = [];
     let evaluatedAccounts = 0;
 
-    for (const provider of providers) {
-      const report = await provider.report({
-        accountIds: options.accountIds,
-        level: 'campaign',
-        metrics: ['spend', 'impressions', 'clicks', 'conversions', 'conversion_value', 'ctr', 'cpc', 'cpa', 'roas'],
-        dateRange: range,
-        limit: 1000,
-      });
+    for (const provider of selected) {
+      let report: Report;
+      try {
+        if (routed?.failures.has(provider.id)) throw routed.failures.get(provider.id);
+        report = await provider.report({
+          accountIds: routed?.ids.get(provider.id) ?? (options.accountIds && uniqueAccountIds(provider.id, options.accountIds)),
+          level: 'campaign',
+          metrics: ['spend', 'impressions', 'clicks', 'conversions', 'conversion_value', 'ctr', 'cpc', 'cpa', 'roas'],
+          dateRange: options.dateRange ?? 'last_30_days',
+          limit: 1000,
+        });
+      } catch (error) {
+        failures.push(error);
+        errors.push({ provider: provider.id, message: error instanceof Error ? error.message : String(error) });
+        continue;
+      }
+      errors.push(...reportErrors(provider.id, report));
+      if (report.truncated) errors.push({ provider: provider.id, message: 'There are too many campaigns for one audit, so some were not checked. Audit fewer accounts at a time.' });
+      report.rows = await labelCurrencies(provider, report.rows, routed?.accounts.get(provider.id));
       const byAccount = new Map<string, ReportRow[]>();
       for (const row of report.rows) {
         const rows = byAccount.get(row.accountId) ?? [];
@@ -62,7 +82,7 @@ export class AuditRunner {
         for (const pack of packs) {
           const config = { ...pack.defaults, ...options.configOverrides };
           for (const rule of pack.rules) {
-            for (const ruleFinding of rule.evaluate({ provider: provider.id, accountId, rows, range, actions, config })) {
+            for (const ruleFinding of rule.evaluate({ provider: provider.id, accountId, currency: rows[0]?.currency, rows, range, actions, config })) {
               const id = `${rule.id}:${provider.id}:${accountId}:${ruleFinding.entity.id}`;
               const existing = await this.store.get(id);
               // Respect earlier human decisions: don't reopen dismissed/applied findings.
@@ -92,6 +112,7 @@ export class AuditRunner {
         }
       }
     }
+    if (failures.length && failures.length === selected.length) throw failures[0];
 
     return {
       findings,
@@ -102,6 +123,13 @@ export class AuditRunner {
       },
       evaluatedAccounts,
       range,
+      errors,
     };
   }
+}
+
+/** Without a currency the amounts are still right, so a failed lookup does not stop the audit. */
+async function labelCurrencies(provider: AdProvider, rows: ReportRow[], accounts?: Account[]): Promise<ReportRow[]> {
+  if (rows.every((row) => row.currency)) return rows;
+  return withCurrency(rows, accounts ?? await provider.listAccounts().catch(() => []));
 }

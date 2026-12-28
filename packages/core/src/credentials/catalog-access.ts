@@ -55,11 +55,18 @@ export class FileCatalogAccessStore<S extends CatalogAccessScope, M extends stri
     }
     return rows;
   }
+  /** A change takes milliseconds. A lock that is older than a minute was left by a process that was killed. */
+  private async lock(scope: S, busy: string): Promise<string> {
+    const lock = path.join(this.dir, this.key(scope) + '.lock');
+    const createdAt = await fs.stat(lock).then(stat => stat.mtimeMs, () => undefined);
+    if (createdAt !== undefined && Date.now() - createdAt > 60_000) await fs.rmdir(lock).catch(() => undefined);
+    try { await fs.mkdir(lock, { mode: 0o700 }); } catch { throw new AdportError('POLICY_VIOLATION', busy); }
+    return lock;
+  }
   async adoptCreated(value: S, expectedCreationHash: string) {
     const scope = this.rules.scope.parse(value);if (scope.kind !== 'catalog') throw new AdportError('POLICY_VIOLATION', 'Only a new exact catalog can be adopted.');
     const parent = this.rules.creationScope(scope.accountId, scope.businessId);await fs.mkdir(this.dir, { recursive: true, mode: 0o700 });await fs.chmod(this.dir, 0o700);
-    const lock = path.join(this.dir, this.key(parent) + '.lock');
-    try { await fs.mkdir(lock, { mode: 0o700 }); } catch { throw new AdportError('POLICY_VIOLATION', 'Catalog creation access is changing. Reconcile the known catalog before retrying.'); }
+    const lock = await this.lock(parent, 'Catalog creation access is changing. Reconcile the known catalog before retrying.');
     try {
       const grant = await this.rules.requireCreation(this, parent, true);if (grant.hash !== expectedCreationHash) throw new AdportError('POLICY_VIOLATION', 'Creation delegation changed. The created catalog was not adopted.');
       return await this.compareAndSet(scope, this.rules.grant(scope).hash, 'write');
@@ -68,8 +75,7 @@ export class FileCatalogAccessStore<S extends CatalogAccessScope, M extends stri
   async compareAndSet(scope: S, expectedHash: string, mode: M | 'write') {
     this.rules.grant(scope, mode);if (!/^[a-f0-9]{64}$/.test(expectedHash)) throw new AdportError('INVALID_INPUT', 'Read the current catalog access hash first.');
     await fs.mkdir(this.dir, { recursive: true, mode: 0o700 });await fs.chmod(this.dir, 0o700);
-    const lock = path.join(this.dir, this.key(scope) + '.lock');
-    try { await fs.mkdir(lock, { mode: 0o700 }); } catch { throw new AdportError('POLICY_VIOLATION', 'Catalog access is being changed by another local operation. Inspect it before retrying.'); }
+    const lock = await this.lock(scope, 'Catalog access is being changed by another local operation. Read it again in a minute, then retry.');
     const temporary = path.join(this.dir, randomUUID() + '.tmp');
     try {
       const current = await this.get(scope);

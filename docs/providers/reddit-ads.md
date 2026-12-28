@@ -72,6 +72,7 @@ This connection is for advertising. It does not post comments, read communities 
 - **Shared campaign budgets** (Reddit calls this CBO) need a Pixel, `conversion_pixel_id`. You cannot switch a campaign between daily and lifetime budgets later.
 - **Active is not always running.** Reddit reports the status you set and the effective status. Compare both.
 - **If a tool is missing,** choose **Full** under **Tool access**. New connections start with a smaller set. See [connect an assistant](../connect-an-assistant.md#if-the-connection-fails).
+- **Days follow the ad account's time zone.** Reddit reads reports by the full hour. In a time zone with half hours, a day starts and ends 30 minutes early.
 - **Missing conversions stay empty.** Adport does not turn them into zero.
 
 ## Technical details

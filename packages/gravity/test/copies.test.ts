@@ -1,4 +1,4 @@
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,6 +7,7 @@ import { GravityClient } from '../src/client.js';
 import { GravityProvider } from '../src/provider.js';
 import { gravityTools } from '../src/tools.js';
 
+const dirs: string[] = [];
 // Shapes from https://docs.trygravity.com/api-reference/advertiser/campaigns.md and reports.md, read on 2026-12-26.
 type Row = Record<string, unknown>;
 const campaign = {
@@ -38,21 +39,39 @@ async function setup(change: { campaign?: Row; groups?: Row[]; ad?: Row; scopes?
     throw new Error(`Unexpected ${route}`);
   }) as unknown as typeof fetch;
   const provider = new GravityProvider(new GravityClient({ apiKey: 'k' }, fetchImpl), change.scopes), dir = await mkdtemp(path.join(tmpdir(), 'adport-gravity-copies-'));
+  dirs.push(dir);
   const runtime = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(path.join(dir, 'pending')), new AuditLog(path.join(dir, 'audit'))), providerModules: [{ provider, tools: gravityTools(provider) }] });
-  const call = (tool: string, input: Row) => runtime.registry.call(tool, { provider: 'gravity', account_id: 'adv', ...input }, runtime.ctx) as Promise<Row & { preview: { budgetDeltas: Row[]; review: { notices: string[] } }; result: { resourceIds: string[]; warnings?: string[] } }>;
+  const call = (tool: string, input: Row) => runtime.registry.call(tool, { provider: 'gravity', account_id: 'adv', ...input }, runtime.ctx) as Promise<Row & { preview: { changes: string[]; budgetDeltas: Row[]; review: { fields: Row[]; notices: string[] } }; result: { resourceIds: string[]; warnings?: string[] } }>;
   return { call, writes, run: async (tool: string, input: Row) => call(tool, { ...input, pending_operation_id: (await call(tool, input)).pending_operation_id }) };
 }
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-26T10:00:00Z') }); });
-afterEach(() => { vi.useRealTimers(); });
+afterEach(async () => {
+  vi.useRealTimers();
+  await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })));
+});
 
 describe('copies on Gravity', () => {
   it('shows a campaign copy first and sends nothing', async () => {
     const own = await setup(), { preview } = await own.call('campaign_duplicate', { campaign_id: 'c1', name: 'Copy' });
     expect(own.writes).toEqual([]);
-    expect(preview.budgetDeltas).toEqual([{ target: 'new campaign "Copy" daily budget', toMicros: 100_000_000, currency: 'USD' }, { target: 'copied ad group "Own" bid', toMicros: 1_500_000, currency: 'USD' }]);
+    expect(preview.budgetDeltas).toEqual([{ target: 'new campaign "Copy" daily budget', kind: 'daily', toMicros: 100_000_000, currency: 'USD' }, { target: 'copied ad group "Own" bid', kind: 'bid', toMicros: 1_500_000, currency: 'USD' }]);
     expect(preview.review.notices).toEqual(expect.arrayContaining([expect.stringContaining('"Gen" is always copied'), expect.stringContaining('not the existing ads')]));
     expect(preview.review.notices.join()).not.toContain('did not say');
+  });
+
+  it('shows every bid and the first ad group, also when nothing inside is copied', async () => {
+    const own = await setup({ campaign: { ...campaign, max_cpa: 20, max_cpm: 33, max_cpc: 5 }, groups: [{ ...generative, max_cpc: 7 }, manual] }), input = { campaign_id: 'c1', name: 'Copy', include: 'nothing' };
+    const { preview } = await own.call('campaign_duplicate', input), bids = [
+      { target: 'new campaign "Copy" highest cost per conversion', kind: 'bid', toMicros: 20_000_000, currency: 'USD' }, { target: 'new campaign "Copy" highest cost per 1,000 impressions', kind: 'bid', toMicros: 33_000_000, currency: 'USD' },
+      { target: 'new campaign "Copy" highest cost per click', kind: 'bid', toMicros: 5_000_000, currency: 'USD' }, { target: 'copied ad group "Gen" bid', kind: 'bid', toMicros: 7_000_000, currency: 'USD' },
+    ];
+    expect(preview.budgetDeltas.slice(1)).toEqual(bids);
+    expect(preview.changes).toContain('+ ad group "Gen" from g1, on');
+    expect(preview.review.fields).toEqual(expect.arrayContaining([{ label: 'Highest cost per click', after: 5_000_000, format: 'money', currency: 'USD' }, { label: 'Bid of "Gen"', after: 7_000_000, format: 'money', currency: 'USD' }, { label: 'Ad groups', after: '1' }]));
+    expect((await own.call('campaign_duplicate', { ...input, include: 'ads' })).preview.budgetDeltas.slice(1, 5)).toEqual(bids);
+    expect((await own.run('campaign_duplicate', input)).result.resourceIds).toEqual(['new', 'newg0']);
+    expect(own.writes[0]![2]).toMatchObject({ max_cpa: 20, max_cpm: 33, max_cpc: 5, ad_groups: [{ name: 'Gen', status: 'active', max_cpc: 7 }] });
   });
 
   it('creates the campaign paused with its first ad group, then the rest', async () => {

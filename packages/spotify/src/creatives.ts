@@ -1,4 +1,4 @@
-import { AdportError, asRecord as record, operationSummary, webUrl, type Creative, type MediaResolver, type MediaSource, type WriteGuard, type WriteOperation, type WritePlan, type WritePreview } from '@adport/core';
+import { AdportError, asRecord as record, operationSummary, webUrl, type Creative, type MediaResolver, type MediaSource, type WriteGuard, type WriteOperation, type WritePlan, type WritePreview, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import type { SpotifyAdsClient } from './client.js';
 import { assetResponse, createAd, createAsset, createGroup, draftMutation, draftResponse, publishDraft, updateAd, updateCampaign, updateGroup, uploadAsset } from './creative-schemas.js';
@@ -16,12 +16,12 @@ export class SpotifyCreativeService {
   constructor(private readonly client: SpotifyAdsClient, private readonly media: MediaResolver) {}
   private base(account: string) { return `ad_accounts/${spotifyId.parse(account)}`; }
 
-  async page(input: Page, path: string, key: string, params: Row = {}, response: z.ZodType<Row & { paging: z.infer<typeof paging> }> = z.looseObject({ paging })): Promise<Row & { truncated: boolean; next_offset?: number }> {
-    const data = await this.client.get(`${this.base(input.account_id)}/${path}`, response, query({ limit: input.limit, offset: input.offset, ...params }));
-    if (data.paging.offset !== input.offset) throw new AdportError('PROVIDER_ERROR', 'spotify: pagination offset mismatch');
-    const rows = z.array(draftResponse).parse(data[key]);
+  async page(input: Page, path: string, key: string, params: Row = {}, item: z.ZodType<Row> = draftResponse): Promise<Row & { truncated: boolean; next_offset?: number }> {
+    const data = await this.client.get(`${this.base(input.account_id)}/${path}`, z.looseObject({ paging, [key]: z.array(item) }), query({ limit: input.limit, offset: input.offset, ...params }));
+    const { offset, total_results: total } = data.paging as z.infer<typeof paging>, rows = data[key] as Row[];
+    if (offset !== input.offset) throw new AdportError('PROVIDER_ERROR', 'spotify: pagination offset mismatch');
     for (const row of rows) this.checkAccount(input.account_id, row);
-    const next = input.offset + rows.length, truncated = next < data.paging.total_results;
+    const next = input.offset + rows.length, truncated = next < total;
     if (truncated && !rows.length) throw new AdportError('PROVIDER_ERROR', 'spotify: pagination stalled');
     return { ...data, truncated, ...(truncated ? { next_offset: next } : {}) };
   }
@@ -65,7 +65,7 @@ export class SpotifyCreativeService {
   }
 
   async assets(input: Page & { asset_types?: string[]; asset_statuses?: string[]; name?: string }) {
-    const data = await this.page(input, 'assets', 'assets', { asset_types: input.asset_types, asset_statuses: input.asset_statuses, name: input.name }, z.looseObject({ paging, assets: z.array(assetResponse) }));
+    const data = await this.page(input, 'assets', 'assets', { asset_types: input.asset_types, asset_statuses: input.asset_statuses, name: input.name }, assetResponse);
     const assets = data.assets as Array<z.infer<typeof assetResponse>>;
     const creatives: Creative[] = assets.map(asset => ({ id: asset.id, provider: 'spotify', account_id: input.account_id, name: asset.name, type: asset.asset_type, status: asset.status, headlines: [], descriptions: [], landing_urls: [], media: mediaFor(asset), actions: [] }));
     return { ...data, creatives };
@@ -128,7 +128,7 @@ export class SpotifyCreativeService {
     throw new AdportError('PROVIDER_ERROR', 'spotify: draft hierarchy pagination did not terminate');
   }
 
-  async plan(op: WriteOperation, guard: WriteGuard): Promise<WritePlan> {
+  async plan(op: WriteOperation, guard: WriteGuard): Promise<WritePlan<string[] | WriteResult>> {
     const base = this.base(op.accountId), coercions: string[] = [], budgetDeltas: WritePreview['budgetDeltas'] = [];
     let path: string, body: Row, method: 'POST' | 'PATCH' = 'PATCH', expectedId: string | undefined, name: unknown;
     const payload = op.payload;
@@ -138,7 +138,7 @@ export class SpotifyCreativeService {
         await this.get(op.accountId, 'campaigns', input.campaign_id);
         body = input; path = `${base}/drafts/ad_sets`; method = 'POST';
         checkGroup(body);
-        monetaryDeltas(body, {}, `draft ad set ${input.name}`, budgetDeltas);
+        monetaryDeltas(body, {}, `draft ad set "${input.name}"`, budgetDeltas);
         break;
       }
       case 'spotify_create_draft_ad': {
@@ -168,7 +168,7 @@ export class SpotifyCreativeService {
         const input = draftMutation.parse(payload);
         await this.get(op.accountId, input.entity, input.draft_id, false);
         try {
-          await this.get(op.accountId, input.entity, input.draft_id);
+          await this.getOwned(op.accountId, input.entity, input.draft_id);
           throw new AdportError('INVALID_INPUT', 'spotify: a draft already exists. Read and edit it instead of overwriting pending changes.');
         } catch (error) { if (!isNotFound(error)) throw error; }
         path = `${base}/${input.entity}/${input.draft_id}/drafts`; method = 'POST'; expectedId = input.draft_id; body = {}; break;
@@ -222,7 +222,7 @@ export class SpotifyCreativeService {
     if ((data.ad_drafts as Row[]).length || data.truncated) throw new AdportError('INVALID_INPUT', 'spotify: delete draft ads before deleting their parent. Spotify can otherwise leave undeletable orphan ad drafts.');
   }
 
-  private async publish(op: WriteOperation, guard: WriteGuard): Promise<WritePlan> {
+  private async publish(op: WriteOperation, guard: WriteGuard): Promise<WritePlan<WriteResult>> {
     if (guard.forcePausedCreation) throw new AdportError('POLICY_VIOLATION', 'spotify: publication is blocked by paused_creation. The live PUBLISH endpoint activates even a PAUSED draft; Spotify cannot guarantee paused publication. Keep this hierarchy as a draft.');
     const input = publishDraft.parse(op.payload), account = op.accountId;
     if (!input.acknowledge_active_publication) throw new AdportError('INVALID_INPUT', 'spotify: publishing activates the campaign. Explicit acknowledge_active_publication=true is required.');
@@ -244,7 +244,8 @@ export class SpotifyCreativeService {
       const published = record(result.campaign);
       if (published.id !== campaign.id || (published.ad_account_id != null && published.ad_account_id !== account) || published.status !== 'ACTIVE') throw new AdportError('PROVIDER_ERROR', 'spotify: publish receipt does not confirm the expected campaign/account/status. Inspect before retrying.', { resource_ids: spotifyId.safeParse(published.id).success ? [published.id] : [], observed_status: published.status });
       if (published.ad_account_id == null) await this.verifyPublishedCampaign(account, campaign.id);
-      return [campaign.id];
+      const warnings = Array.isArray(result.warnings) ? result.warnings : [];
+      return { applied: true, resourceIds: [campaign.id], ...(warnings.length ? { details: { warnings }, warnings: [`The campaign is live, but Spotify reported ${warnings.length === 1 ? '1 problem' : `${warnings.length} problems`} with its ad sets or ads. The result lists what needs attention.`] } : {}) };
     } };
   }
 

@@ -20,16 +20,29 @@ const redact = text => text
   .replace(/\bsb_(secret|publishable)_[\w-]+/g, 'sb_$1_[redacted]')
   .replace(/(\w+:\/\/[^\s:/@]+:)[^\s@]+@/g, '$1[redacted]@')
   .replace(/\b((?:\w+_)?(?:key|secret|password|token)\b["']?\s*[:=]\s*)\S+/gi, '$1[redacted]');
-const command = (name, args, options = {}) => {
-  const result = spawnSync(name, args, { cwd: root, env: runtime, encoding: 'utf8', stdio: 'pipe', maxBuffer: 32 * 1024 * 1024, ...options });
-  if (result.status !== 0 || result.error) {
+// An interrupted run ends the current command and continues with the cleanup below.
+const interruption = new AbortController();
+const interrupted = interruption.signal;
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => interruption.abort(new Error('Interrupted by ' + signal + '.')));
+const command = async (name, args, options = {}) => {
+  interrupted.throwIfAborted();
+  const child = spawn(name, args, { cwd: root, env: runtime, stdio: ['ignore', 'pipe', 'pipe'], signal: interrupted, ...options });
+  let stdout = '';
+  let stderr = '';
+  let failure;
+  child.stdout?.setEncoding('utf8').on('data', text => { stdout += text; });
+  child.stderr?.setEncoding('utf8').on('data', text => { stderr += text; });
+  child.on('error', error => { failure = error; });
+  const [status, signal] = await new Promise(resolve => child.once('close', (...result) => resolve(result)));
+  interrupted.throwIfAborted();
+  if (status !== 0 || failure) {
     if (options.stdio !== 'inherit') {
-      const output = result.stderr?.slice(-3000) ?? '';
+      const output = stderr.slice(-3000);
       console.error(name === 'supabase' ? redact(output) : output);
     }
-    throw new Error(name + ' ' + args.slice(0, 2).join(' ') + ' failed (' + (result.status ?? result.error?.message) + ').');
+    throw new Error(name + ' ' + args.slice(0, 2).join(' ') + ' failed (' + (failure?.message ?? status ?? signal) + ').');
   }
-  return result.stdout;
+  return stdout;
 };
 const stopArgs = ['stop', '--workdir', scratch, '--project-id', project, '--no-backup'];
 let app;
@@ -52,16 +65,17 @@ try {
       writeFileSync(configPath, nextConfig);
       console.log('Starting isolated local stack ' + project + ' on API port ' + (base + 1) + '.');
     },
-    start: () => {
+    start: async () => {
       started = true;
-      command('supabase', start);
+      await command('supabase', start);
     },
-    stop: () => {
-      command('supabase', stopArgs);
+    stop: async () => {
+      await command('supabase', stopArgs);
       started = false;
     },
+    report: message => interrupted.aborted || console.error(message),
   });
-  const status = JSON.parse(command('supabase', ['status', '--workdir', scratch, '-o', 'json']));
+  const status = JSON.parse(await command('supabase', ['status', '--workdir', scratch, '-o', 'json']));
   const url = status.API_URL;
   const dbUrl = status.DB_URL;
   if (!url || !dbUrl || new URL(url).hostname !== '127.0.0.1' || new URL(dbUrl).hostname !== '127.0.0.1'
@@ -71,15 +85,15 @@ try {
   if (!publicKey || !secretKey) throw new Error('Local stack keys missing from status.');
   const port = await freePort();
   const baseUrl = 'http://127.0.0.1:' + port;
-  const fixtureDb = name => {
-    command('docker', ['exec', 'supabase_db_' + project, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c', 'CREATE DATABASE ' + name]);
+  const fixtureDb = async name => {
+    await command('docker', ['exec', 'supabase_db_' + project, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c', 'CREATE DATABASE ' + name]);
     const target = new URL(dbUrl);
     target.pathname = '/' + name;
     return target.href;
   };
-  const auditUrl = fixtureDb('adport_audit_fixture');
-  const redditUrl = fixtureDb('adport_reddit_catalog_scope_qa');
-  const tiktokUrl = fixtureDb('adport_catalog_scope_qa');
+  const auditUrl = await fixtureDb('adport_audit_fixture');
+  const redditUrl = await fixtureDb('adport_reddit_catalog_scope_qa');
+  const tiktokUrl = await fixtureDb('adport_catalog_scope_qa');
   const env = {
     ...runtime, NEXT_PUBLIC_SUPABASE_URL: url, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: publicKey,
     SUPABASE_SECRET_KEY: secretKey, SUPABASE_DB_URL: dbUrl, ADPORT_DB_ROLE: 'adport_backend',
@@ -90,11 +104,12 @@ try {
     ADPORT_REDDIT_CATALOG_DISPOSABLE_DB_URL: redditUrl, ADPORT_REDDIT_CATALOG_DISPOSABLE_DB: '1',
     ADPORT_CATALOG_DISPOSABLE_DB_URL: tiktokUrl, ADPORT_CATALOG_DISPOSABLE_DB: '1',
   };
-  command('pnpm', ['build:oss'], { env, stdio: 'inherit' });
-  command('pnpm', ['--filter', '@adport/cloud', 'build:standalone'], { env, stdio: 'inherit' });
+  await command('pnpm', ['build:oss'], { env, stdio: 'inherit' });
+  await command('pnpm', ['--filter', '@adport/cloud', 'build:standalone'], { env, stdio: 'inherit' });
   app = spawn(process.execPath, ['apps/cloud/.next/standalone/apps/cloud/server.js'], { cwd: root, env: { ...env, PORT: String(port), HOSTNAME: '127.0.0.1' }, stdio: 'inherit' });
   const deadline = Date.now() + 60_000;
   for (;;) {
+    interrupted.throwIfAborted();
     if (app.exitCode !== null) throw new Error('Cloud server exited before readiness.');
     try {
       const response = await fetch(baseUrl + '/api/v1/accounts', { signal: AbortSignal.timeout(2000) });
@@ -103,20 +118,20 @@ try {
     if (Date.now() > deadline) throw new Error('Cloud server did not become ready.');
     await new Promise(resolve => setTimeout(resolve, 500));
   }
-  command('pnpm', ['--filter', '@adport/cloud', 'exec', 'vitest', 'run', '--maxWorkers=1', 'database', 'integration'], { env, stdio: 'inherit' });
+  await command('pnpm', ['--filter', '@adport/cloud', 'exec', 'vitest', 'run', '--maxWorkers=1', 'database', 'integration'], { env, stdio: 'inherit' });
   if (process.argv.includes('--capacity')) {
     // Supabase CLI status omits the local Supavisor endpoint.
     const pool = new URL(dbUrl);
     pool.port = String(base + 9);
     pool.username += '.pooler-dev';
-    command('pnpm', ['--filter', '@adport/cloud', 'exec', 'vitest', 'run', '--maxWorkers=1', 'capacity.test.ts', 'monitoring.database.test.ts'], {
+    await command('pnpm', ['--filter', '@adport/cloud', 'exec', 'vitest', 'run', '--maxWorkers=1', 'capacity.test.ts', 'monitoring.database.test.ts'], {
       env: { ...env, ADPORT_CAPACITY: '1', ADPORT_LOCAL_POOL: pool.href, ADPORT_LOCAL_POOL_PORT: String(base + 9) }, stdio: 'inherit',
     });
   }
-  if (process.argv.includes('--restore-drill')) restoreDrill(command, project, (phase, database) => {
+  if (process.argv.includes('--restore-drill')) await restoreDrill(command, project, async (phase, database) => {
     const target = new URL(dbUrl);
     target.pathname = '/' + database;
-    command('pnpm', ['--filter', '@adport/cloud', 'exec', 'vitest', 'run', 'recovery-drill'], {
+    await command('pnpm', ['--filter', '@adport/cloud', 'exec', 'vitest', 'run', 'recovery-drill'], {
       env: { ...env, SUPABASE_DB_URL: target.href, ADPORT_DB_ROLE: 'postgres', ADPORT_RECOVERY_PHASE: phase }, stdio: 'inherit',
     });
   });

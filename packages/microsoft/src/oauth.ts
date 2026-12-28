@@ -44,6 +44,7 @@ export async function exchangeMicrosoftCode(
       code_verifier: input.codeVerifier,
     }),
     cache: 'no-store',
+    signal: AbortSignal.timeout(30_000),
   });
   const data = (await response.json().catch(() => ({}))) as { refresh_token?: string; error?: string; error_description?: string };
   if (!response.ok || !data.refresh_token) {

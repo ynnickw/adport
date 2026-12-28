@@ -24,6 +24,7 @@ function fixture() {
   const vault: ResourceSecretStore = {
     has: vi.fn(async scope => stored.has(resourceSecretKey(scope))), get: vi.fn(async scope => stored.get(resourceSecretKey(scope))),
     putIfAbsent: vi.fn(async (scope, value) => { const k = resourceSecretKey(scope);if (stored.has(k)) return false;stored.set(k, value);return true; }),
+    replace: vi.fn(async (scope, value) => { stored.set(resourceSecretKey(scope), value); }),
     delete: vi.fn(async scope => stored.delete(resourceSecretKey(scope))),
   };
   let tokens: ReturnType<typeof native>[] = [], shares = [A], capiDataset: string | null = D;
@@ -123,12 +124,12 @@ describe('private Spotify CAPI credential lifecycle', () => {
   it('treats a readback 403 after acknowledged creation as uncertainty, preserving the ID and stored secret', async () => {
     const f = fixture(), values = await input(f);f.readStatus(403);
     const error = await f.provider.applyWrite(operation(values), guard).catch(error => error);
-    expect(error.message).toContain('unconfirmed');expect(error.details.capi_auth_token_id).toBe(T);expect(f.stored.size).toBe(1);expect(mutations(f)).toHaveLength(1);
+    expect(error.message).toContain('unconfirmed');expect(error.details).toMatchObject({ capi_auth_token_id: T, http_status: 403 });expect(f.stored.size).toBe(1);expect(mutations(f)).toHaveLength(1);
   });
-  it('sanitizes secret-bearing native errors and refuses automatic retries', async () => {
-    const f = fixture(), values = await input(f);f.createStatus(400);
+  it.each([400, 429])('sanitizes secret-bearing native errors and refuses automatic retries after HTTP %i', async status => {
+    const f = fixture(), values = await input(f);f.createStatus(status);
     const error = await f.provider.applyWrite(operation(values), guard).catch(error => error);
-    expect(error.details).toEqual({ http_status: 400 });expect(JSON.stringify(error)).not.toContain(secret);expect(error.message).not.toContain(secret);expect(mutations(f)).toHaveLength(1);
+    expect(error.details).toEqual({ http_status: status });expect(JSON.stringify(error)).not.toContain(secret);expect(error.message).not.toContain(secret);expect(mutations(f)).toHaveLength(1);
   });
   it('reports a native 500 as uncertain rather than replaying token creation', async () => {
     const f = fixture(), values = await input(f);f.createStatus(500);

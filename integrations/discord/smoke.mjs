@@ -20,6 +20,7 @@ globalThis.fetch = async (url, options) => {
       rows: [{ account_id: "private-identifier" }],
       resolved_date_range: { start: "2026-01-01", end: "2026-01-01" },
       warnings: ["private-warning"],
+      errors: [{ provider: "meta", message: "private-error" }],
       summary: {
         complete: false,
         groups: [{ currency: "EUR", metrics: { spend: 10, roas: null } }],
@@ -32,7 +33,7 @@ globalThis.fetch = async (url, options) => {
   );
   assert.equal(options.headers.Authorization, "Bot fake-bot-token");
   assert.deepEqual(body.allowed_mentions, { parse: [] });
-  assert.match(body.content, /Partial report/);
+  assert.match(body.content, /Partial report. Could not read meta/);
   assert.match(body.content, /EUR 10.00 spent +· +ROAS N\/A/);
   assert.doesNotMatch(options.body, /private-|fake-/);
   assert.equal(

@@ -94,6 +94,12 @@ describe('Microsoft native campaign-copy experiments', () => {
     expect(f.state.experiments[0]!.TrafficSplitPercent).toBe(50);
   });
 
+  it('reports the base budget only for an update that changes its split', async () => {
+    const f = fixture(); f.ready(); f.base.DailyBudget = 16384.28;
+    expect((await f.provider.previewWrite(await selected(f, 'microsoft_update_experiment', { name: 'Reviewed name', end_date: '2026-11-20' }), guard)).budgetDeltas).toEqual([]);
+    expect((await f.provider.previewWrite(await selected(f, 'microsoft_update_experiment', { traffic_split_percent: 30 }), guard)).budgetDeltas).toMatchObject([{ fromMicros: 16_384_280_000, toMicros: 16_384_280_000 }]);
+  });
+
   it('requires Scheduled before changing start/split and preserves native calendar dates', async () => {
     const f = fixture(); f.ready();
     await f.provider.applyWrite(await selected(f, 'microsoft_update_experiment', { start_date: '2026-11-11', traffic_split_percent: 30 }), guard);
@@ -112,7 +118,7 @@ describe('Microsoft native campaign-copy experiments', () => {
 
   it('ends an experiment irreversibly with a native PUT and paused-branch readback while preserving the base', async () => {
     const f = fixture(); f.ready({ ExperimentStatus: 'Paused' });
-    const op = await selected(f, 'microsoft_end_experiment'), preview = await f.provider.previewWrite(op, guard); expect(preview.fieldChanges).toContainEqual({ field: 'Experiment status', before: 'Paused', after: 'Ended (cannot restart)' });
+    const op = await selected(f, 'microsoft_end_experiment'), preview = await f.provider.previewWrite(op, guard); expect(preview.budgetDeltas).toEqual([]); expect(preview.fieldChanges).toContainEqual({ field: 'Experiment status', before: 'Paused', after: 'Ended (cannot restart)' });
     await f.provider.applyWrite(op, guard); expect(writes(f)[0]).toMatchObject({ method: 'PUT', body: { Experiments: [{ Id: '900', ExperimentStatus: 'Ended' }] } });
     await expect(f.provider.previewWrite(await selected(f, 'microsoft_end_experiment'), guard)).rejects.toThrow('already ended');
   });

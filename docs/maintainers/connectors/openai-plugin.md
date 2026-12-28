@@ -79,7 +79,7 @@ These sanitized previews are generated from the exact production MCP App HTML, n
 
 Use fresh screenshots captured inside ChatGPT for the final portal upload. These deterministic images are the visual baseline for comparison and contain only synthetic reviewer data.
 
-Generated previews and icons are local build outputs and are not committed. Generate icons using the [icon export guide](icons.md). To inspect the current source in an actual browser without launching headless Chrome, run `node packages/mcp/scripts/render-submission-previews.mjs --prepare-only`, serve `packages/mcp/.submission-previews`, and open `report.html` (or `report.html?mobile=1&theme=dark`). These are explicitly synthetic iframe fixtures, not host execution evidence.
+Generated previews and icons are local build outputs and are not committed. Generate icons using the [icon export guide](icons.md). To inspect the current source in an actual browser without launching headless Chrome, run `pnpm --filter @adport/mcp render:submission-previews --prepare-only`, serve `packages/mcp/.submission-previews`, and open `report.html` (or `report.html?mobile=1&theme=dark`). These are explicitly synthetic iframe fixtures, not host execution evidence.
 
 ## Starter prompts
 

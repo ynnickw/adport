@@ -16,7 +16,7 @@ export function parseClientSecretJson(text: string): { clientId: string; clientS
   return { clientId: entry.client_id, clientSecret: entry.client_secret };
 }
 
-export interface LoopbackServer {
+interface LoopbackServer {
   redirectUri: string;
   /** Resolves with the authorization code once Google redirects back. */
   waitForCode: Promise<string>;
@@ -88,9 +88,12 @@ export function openInBrowser(url: string): void {
     process.platform === 'darwin'
       ? ['open', [url]]
       : process.platform === 'win32'
-        ? ['cmd', ['/c', 'start', '', url]]
+        ? ['cmd', ['/c', 'start', '""', `"${url}"`]] // unquoted, cmd ends the address at the first &
         : ['xdg-open', [url]];
-  spawn(cmd, args, { detached: true, stdio: 'ignore' }).unref();
+  const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsVerbatimArguments: true });
+  // Servers and containers often have no browser. The address was printed, so the sign-in can go on.
+  child.on('error', () => {});
+  child.unref();
 }
 
 function escapeHtml(value: string): string {

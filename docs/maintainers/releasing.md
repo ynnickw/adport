@@ -8,7 +8,7 @@ Use semantic versions: patches for compatible fixes, minor versions for features
 
 Public workspaces in `packages/` and the private root manifest stay in lockstep. Private applications keep their own versions and are never published. Internal runtime dependencies use `workspace:*`; pnpm replaces those ranges with exact versions when packing. Agent plugin manifests have their own version and review lifecycle.
 
-Stable packages publish to npm's `latest` tag. Prereleases publish to `next` and are marked as GitHub prereleases.
+Stable packages publish to npm's `latest` tag. If a package already has a newer version there, the older release gets the `previous` tag instead, so `latest` never moves back. Prereleases publish to `next` and are marked as GitHub prereleases.
 
 ## Prepare a release pull request
 
@@ -21,7 +21,7 @@ git switch -c release/0.6.2
 pnpm release:prepare 0.6.2
 ```
 
-The command updates the root and public workspace versions and creates `docs/releases/v0.6.2.md`. It does not commit, create a tag, or publish. Write release notes that describe user-visible changes, relevant PRs, upgrade steps, and known provider limits. Replace all template instructions before review.
+The command updates the root and public workspace versions and `server.json`, adds the release to `CHANGELOG.md`, and creates `docs/releases/v0.6.2.md`. It does not commit, create a tag, or publish. Write release notes that describe user-visible changes, relevant PRs, upgrade steps, and known provider limits. Replace all template instructions before review.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -31,7 +31,7 @@ pnpm build
 pnpm test
 pnpm typecheck
 pnpm check:packages
-git add package.json packages docs/releases/v0.6.2.md
+git add package.json server.json CHANGELOG.md packages docs/releases/v0.6.2.md
 git commit -s -m "chore: prepare v0.6.2"
 git push -u origin release/0.6.2
 ```

@@ -36,7 +36,7 @@ If the person responsible for your limits has decided to allow active launches:
 
 1. **Validate the draft** and note the current version.
 2. **Preview the publication** with `acknowledge_active_publication=true`. The preview shows the change to `ACTIVE` and the budgets.
-3. **Approve it.** The campaign goes live.
+3. **Approve it.** The campaign goes live. If Spotify reports problems with single ads, for example missing app measurement, the result lists them.
 
 Adport never turns the rule off to publish something.
 
@@ -87,6 +87,8 @@ These tools do not upload customer lists, and they do not add an audience to an 
 | `spotify_change_history` | Shows changes in the account in the last 180 days |
 | `spotify_create_report` | Requests a CSV export. This needs an approval |
 | `spotify_report_status` | Shows whether the export is ready, and its download link |
+
+An export contains campaigns, ad sets or ads of every status unless you choose some. Spotify has no status for paused or stopped ad sets and ads, so they can be missing. Export campaigns if the total has to be complete.
 
 Adport does not download the CSV file for you. A requested export is not finished yet, so check its status.
 

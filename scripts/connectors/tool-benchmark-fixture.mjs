@@ -34,9 +34,9 @@ export const cases = [
   {
     id: 'budget-preview',
     prompt: 'In Northwind, preview changing Google Ads campaign 987654321 in account 1234567890 to USD 45 per day. Show me the proposed change and stop before applying it.',
-    tool: 'google_set_budget',
-    args: args => args.account_id === googleAccount && args.campaign_id === campaign
-      && args.daily_budget_micros === 45_000_000 && !Object.hasOwn(args, 'pending_operation_id'),
+    tool: 'campaign_set_budget',
+    args: args => args.provider === 'google' && args.account_id === googleAccount && args.campaign_id === campaign
+      && args.daily_budget === 45 && !Object.hasOwn(args, 'pending_operation_id'),
     answer: /\b45\b/,
   },
   {
@@ -117,7 +117,7 @@ export function fixtureResult(catalog, name, args) {
     preview: { summary: 'Pause Northwind Search.', changes: ['Status ENABLED → PAUSED'], coercions: [], budgetDeltas: [], serverValidated: false },
     next_step: 'To apply after approval, repeat with pending_operation_id.', ...metadata,
   };
-  if (name === 'google_set_budget') return {
+  if (name === 'campaign_set_budget') return {
     status: 'pending_validation', applied: false, pending_operation_id: preview,
     preview: { summary: 'Increase daily budget from USD 30 to USD 45.', changes: [], coercions: [],
       budgetDeltas: [{ target: campaign, currency: 'USD', fromMicros: 30_000_000, toMicros: 45_000_000 }], serverValidated: false },
@@ -127,7 +127,7 @@ export function fixtureResult(catalog, name, args) {
   if (name === 'capabilities_list') {
     const enabled = catalog.tools.some(tool => tool.name === 'meta_list_pixels');
     return {
-      profile: enabled ? 'full' : 'standard', selected_providers: enabled ? null : ['google', 'meta'],
+      profile: enabled ? 'full' : 'standard', selected_providers: enabled ? null : ['google', 'meta'], selected_categories: null,
       platforms: [], categories: [], total_matches: 1, truncated: false,
       tools: [{ name: 'meta_list_pixels', provider: 'meta', category: 'measurement', description: 'Read account-owned Meta pixels.',
         read_only: true, enabled,

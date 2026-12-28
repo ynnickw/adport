@@ -10,6 +10,6 @@ Run **Check Ad Spend** to see today's ad spend and return on ad spend for the ac
 2. Open [Developer settings](https://app.adport.dev/dashboard/developer) and create a project key with read access only. Leave write access off.
 3. Paste the key into the extension's password preference.
 
-The command sends the key to app.adport.dev to request the report. It displays N/A when a metric is unavailable and flags partial reports. The **Review Changes** action opens the Adport dashboard, where you can inspect pending changes before deciding whether to apply them.
+The command sends the key to app.adport.dev to request the report. Today is the date on your computer, and the view shows it. The command displays N/A when a metric is unavailable and names platforms that could not be read. The **Review Changes** action opens the Adport dashboard, where you can inspect pending changes before deciding whether to apply them.
 
 See [privacy](https://adport.dev/privacy) and [support](https://adport.dev/support).

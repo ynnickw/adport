@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import OAuth from 'oauth-1.0a';
 import { z } from 'zod';
-import { AdportError, isRefusedStatus, openReceipt, signReceipt, statusCode, trackWriteRequest } from '@adport/core';
+import { AdportError, FILE_TIMEOUT_MS, isRefusedStatus, noAnswer, openReceipt, signReceipt, statusCode, trackWriteRequest } from '@adport/core';
 
 export const X_ADS_API_BASE = 'https://ads-api.x.com/12/';
 export interface XAdsCredentials {
@@ -11,7 +11,7 @@ export interface XAdsCredentials {
   accessTokenSecret: string;
 }
 export type XParams = Record<string, string | number | boolean>;
-export type XMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
+type XMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
 export function createXSigner(credentials: Pick<XAdsCredentials, 'consumerKey' | 'consumerSecret'>): OAuth {
   const oauth = new OAuth({
@@ -73,9 +73,9 @@ export class XAdsClient {
     const refuse = method === 'GET' ? undefined : trackWriteRequest();
     let response: Response;
     try {
-      response = await this.fetchImpl(url.href, { method, headers: { ...headers, accept: 'application/json', ...(jsonBody !== undefined ? { 'content-type': 'application/json' } : {}) }, ...(jsonBody !== undefined ? { body: JSON.stringify(jsonBody) } : {}), redirect: 'error', signal: AbortSignal.timeout(30_000) });
+      response = await this.fetchImpl(url.href, { method, headers: { ...headers, accept: 'application/json', ...(jsonBody !== undefined ? { 'content-type': 'application/json' } : {}) }, ...(jsonBody !== undefined ? { body: JSON.stringify(jsonBody) } : {}), redirect: 'error', signal: AbortSignal.timeout(path.endsWith('/append') ? FILE_TIMEOUT_MS : 30_000) });
     } catch {
-      throw new AdportError('PROVIDER_ERROR', `x: transport failed${method === 'GET' ? '' : '; write outcome unknown, inspect the account before retrying'}`);
+      throw refuse ? new AdportError('PROVIDER_ERROR', 'x: transport failed; write outcome unknown, inspect the account before retrying') : noAnswer('X');
     }
     if (!response.ok) {
       const codes = isRefusedStatus(response.status) ? xErrorCodes(await response.json().catch(() => undefined)) : undefined;
@@ -83,10 +83,10 @@ export class XAdsClient {
       const guidance = response.status === 403 ? 'Check Ads API app approval and this user’s ad-account permissions; reconnecting alone may not help.'
         : response.status === 401 ? 'Check OAuth 1.0a credentials, token permissions and the local clock. Regenerate user tokens after Ads API approval.'
         : response.status === 429 ? 'Rate limit reached; wait for the provider reset before retrying.' : 'Provider request failed.';
-      throw new AdportError('PROVIDER_ERROR', `x: HTTP ${response.status}. ${guidance}${method === 'GET' ? '' : ' The write was not retried.'}`, { http_status: response.status });
+      throw new AdportError('PROVIDER_ERROR', `x: HTTP ${response.status}. ${guidance}${method === 'GET' ? '' : ' The write was not retried.'}`, { http_status: response.status, ...(method !== 'GET' && isRefusedStatus(response.status) ? { write_refused: true } : {}) });
     }
     let body: unknown;
-    try { body = await response.json(); } catch { throw new AdportError('PROVIDER_ERROR', 'x: invalid JSON response'); }
+    try { body = await response.json(); } catch { throw refuse ? new AdportError('PROVIDER_ERROR', 'x: invalid JSON response') : noAnswer('X'); }
     const nonempty = (value: unknown) => Array.isArray(value) ? value.length > 0 : value && typeof value === 'object' ? Object.keys(value).length > 0 : typeof value === 'string' && value.length > 0;
     if (body && typeof body === 'object' && 'errors' in body && nonempty(body.errors)) {
       throw new AdportError('PROVIDER_ERROR', 'x: provider returned an error envelope', mutationReceipt(method, path, body));
@@ -123,6 +123,9 @@ export class XAdsClient {
     }
   }
 }
+
+/** X refused the write itself, so it changed nothing. An error of a check after an accepted write does not count. */
+export const isRefusedWrite = (error: unknown): boolean => error instanceof AdportError && (error.details as { write_refused?: boolean } | undefined)?.write_refused === true;
 
 /** The fixed codes of X's own error answer, never its messages. Undefined for any other body. The media API sends a title and no codes. */
 function xErrorCodes(body: unknown): unknown[] | undefined {

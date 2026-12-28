@@ -36,7 +36,7 @@ describe('Snapchat conversion events', () => {
     expect(preview).toMatchObject({ serverValidated: false, summary: 'Send 1 conversion event to Snapchat pixel "Shop"', review: { title: 'Send conversions' } });
     expect(shown(preview)).toEqual({ Events: '1 PURCHASE', 'Total value': '49.90 EUR', Happened: '22 Dec 2026, 14:30 (Europe/Berlin)', Where: 'Website', 'Matched by': 'Email, phone, customer ID, IP address, browser, ad click, browser ID' });
     expect(own.calls).toEqual([]);
-    await expect(own.provider.applyWrite(op, guard)).resolves.toEqual({ applied: true, resourceIds: ['pixel-1'], details: { event_source: 'web', event_source_id: 'pixel-1', events_sent: 1, events_received: 1 } });
+    await expect(own.provider.applyWrite(op, guard)).resolves.toEqual({ applied: true, resourceIds: ['pixel-1'], details: { event_source: 'web', event_source_id: 'pixel-1', events_sent: 1 } });
     // The hashes of the email and the phone number are the examples in Snapchat's parameter list.
     expect(own.calls).toEqual([{ url: 'https://tr.snapchat.com/v3/pixel-1/events?access_token=access', auth: undefined, body: { data: [{ event_name: 'PURCHASE', event_time: Date.UTC(2026, 11, 22, 13, 30), event_id: 'order-1', action_source: 'WEB', event_source_url: 'https://shop.example/thanks',
       user_data: { em: ['542d240129883c019e106e3b1b2d3f3cb3537c43c425364de8e951d5a3083345'], ph: ['dc008fda46e2e64002cf2f82a4906236282d431c4f75e5b60bfe79fc48546383'], external_id: sha('7'), sc_click_id: 'click', sc_cookie1: 'cookie', client_ip_address: '203.0.113.7', client_user_agent: 'Mozilla/5.0' },
@@ -56,14 +56,14 @@ describe('Snapchat conversion events', () => {
     const own = setup({ csv: 'order id,date,email,total\n1,2026-12-01,a@example.com,5.00\n2,2026-11-01,b@example.com,5.00\n3,2026-12-01,,5.00\n4,2026-12-01,c@example.com,\n' }), op = own.operation({ event_source_id: 'pixel-1', event_source: 'offline', ...file, defaults: { event_name: 'purchase', currency: 'EUR' }, test_event_code: 'try-1' }), preview = await own.provider.previewWrite(op, guard);
     expect(shown(preview)).toMatchObject({ Events: '1 PURCHASE', Where: 'Store, phone or email', 'Test code': 'try-1', 'Left out': '1 older than 28 days, which Snapchat does not count, 1 without a usable email or phone number, 1 without a value and currency, which Snapchat needs for purchases' });
     expect(preview.review).toMatchObject({ title: 'Test conversions', notices: ['Snapchat only checks these events. It does not count them.', expect.stringContaining('Adport hashes')] });
-    await expect(own.provider.applyWrite(op, guard)).resolves.toMatchObject({ details: { events_received: 1, test: true } });
+    await expect(own.provider.applyWrite(op, guard)).resolves.toMatchObject({ details: { events_sent: 1, test: true } });
     expect(own.calls[0]!.body).toMatchObject({ test_event_code: 'try-1', data: [{ action_source: 'OFFLINE', event_id: expect.stringMatching(/^adport-/) }] });
   });
 
   it('sends 2,000 events at a time and passes on what Snapchat says', async () => {
-    const csv = `email,date\n${Array.from({ length: 2001 }, (_, index) => `p${index}@example.com,2026-12-22`).join('\n')}`, invalid = { status: 'INVALID', reason: 'At least one of the events is invalid.', event_logs: [{ event: 1, status: 'INVALID', errors: { codes: ['517'], error_msgs: ['Bad time access'] } }] };
+    const csv = `email,date,order id\n,2026-12-20,A0\n${Array.from({ length: 2001 }, (_, index) => `p${index}@example.com,${index < 2000 ? '2026-12-22' : '2026-12-21T09:30:00Z'},A${index + 1}`).join('\n')}`, invalid = { status: 'INVALID', reason: 'At least one of the events is invalid.', event_logs: [{ event: 1, status: 'INVALID', errors: { codes: ['517'], error_msgs: ['Bad time access'] } }] };
     const own = setup({ csv, answers: [{ status: 200, body: { status: 'VALID' } }, { status: 400, body: invalid }] });
-    await expect(own.provider.applyWrite(own.operation({ event_source_id: 'pixel-1', event_source: 'offline', ...file, defaults: { event_name: 'SIGN_UP' } }), guard)).rejects.toThrow('Snapchat received 2,000 of 2,001 events, then stopped: snapchat: HTTP 400. At least one of the events is invalid. Event 1: Bad time [redacted]');
+    await expect(own.provider.applyWrite(own.operation({ event_source_id: 'pixel-1', event_source: 'offline', ...file, defaults: { event_name: 'SIGN_UP' } }), guard)).rejects.toThrow('Snapchat received 2,000 of 2,001 events, then stopped: snapchat: HTTP 400. At least one of the events is invalid. The SIGN_UP of 21 Dec 2026, 10:30, order A2001: Bad time [redacted]');
     expect(own.calls.map(call => (call.body.data as unknown[]).length)).toEqual([2000, 1]);
     const denied = setup({ answers: [{ status: 401, body: { status: 'INVALID', reason: 'Invalid access token' } }] });
     await expect(denied.provider.applyWrite(denied.operation({ ...target, events: [sale] }), guard)).rejects.toThrow('HTTP 401. Connect Snapchat again in Adport to allow sending conversions, with a login that can use this pixel. Invalid [redacted] token');

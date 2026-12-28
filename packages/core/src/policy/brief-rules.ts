@@ -42,8 +42,8 @@ const growth = ({ fromMicros, toMicros, additional }: BudgetDelta) => additional
 export const dailyBudgetChange = (deltas: readonly BudgetDelta[]): number =>
   deltas.reduce((sum, delta) => budgetKind(delta) === 'daily' ? sum + (growth(delta) ?? 0) : sum, 0);
 
-/** Tools whose text fields describe lists, labels or tracking. Nobody sees them in an ad. */
-const NOT_AD_TEXT = /audience|keyword|label|experiment|conversion|targeting|remarketing|uet_tag|location_group|board|product_group|signals|lookalike|ad_group$|adsquad/;
+/** Tools whose text fields describe lists, labels or tracking. Nobody sees them in an ad. Only Gravity keeps the brand name on the ad group. */
+const NOT_AD_TEXT = /audience|keyword|label|experiment|conversion|targeting|remarketing|uet_tag|location_group|board|product_group|signals|lookalike|(?<!gravity_create_)ad_group$|adsquad/;
 const TEXT_FIELD = /^(?:ad_?text|copy|commentary|message|body|bodies|captions?|(?:long_|short_)?headlines?|(?:link_)?descriptions?|description[12]|(?:sub_?)?titles?|texts?|callout_text|link_text|display_text|display_name|path[12]|header|values|tagline|cta|promo_?text|video_(?:title|description)|preview_headline|alt(?:ernative)?_text|brand_name|app_name|advertiser_name|product_(?:detail|highlight)|questions?|consents?|legal_?disclaimer)$/i;
 const NOT_TEXT = /(?:^|_)(?:ids?|urls?|link|hash|sha256|path|uri)$|^(?:predefinedField|signals|targeting\w*|url_custom_parameters)$/i;
 

@@ -87,7 +87,7 @@ describe('TikTok catalog product browsing', () => {
     const f = await fixture('read');
     if (fault === 'duplicate') f.state.products[1] = f.state.products[0]!;
     if (fault === 'wrong-parent') f.state.products[0]!.catalog_id = '999';
-    if (fault === 'unsafe-id') f.state.products[0]!.product_id = Number.MAX_SAFE_INTEGER + 1;
+    if (fault === 'unsafe-id') f.state.products[0]!.product_id = -2;
     if (fault === 'wrong-page') f.state.page!.page = 2;
     await expect(f.provider.catalogs.products.list(selection)).rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
   });

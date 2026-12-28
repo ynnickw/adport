@@ -7,8 +7,8 @@ import { profileNotices } from './profiles.js';
 import { adBody, chooseCallsToAction, closingCampaignNotice, createCallToActionPortfolio, filled, groupBody, isSmartPlus, needsCallToActionPortfolio, newRequestId, recommendedCallsToAction, smartPlusAds, targetingUpdate, updateStatus, type CallToAction, type CreativePayload } from './smart-plus.js';
 
 type Row = Record<string, unknown>;
-type PageInfo = { total_page?: number; total_number?: number };
-interface Page { account_id: string; page: number; page_size: number }
+export type PageInfo = { total_page?: number; total_number?: number };
+export interface Page { account_id: string; page: number; page_size: number }
 interface List { list?: Row[]; page_info?: PageInfo }
 
 /**
@@ -38,9 +38,9 @@ export class TikTokCreativeService {
     return { ad_groups: data.list ?? [], page_info: data.page_info, truncated: truncated(data, input) };
   }
 
-  async ads(input: Page & { ad_group_ids?: string[]; ad_ids?: string[] }) {
+  async ads(input: Page & { campaign_ids?: string[]; ad_group_ids?: string[]; ad_ids?: string[] }) {
     // ad_ids_v2 finds manual and Upgraded Smart+ ads. ad_ids would match the creatives inside a Smart+ ad instead.
-    const data = await this.client.get<List>('ad/get', { advertiser_id: input.account_id, filtering: { ...(input.ad_group_ids ? { adgroup_ids: input.ad_group_ids } : {}), ...(input.ad_ids ? { ad_ids_v2: input.ad_ids } : {}) }, page: input.page, page_size: input.page_size });
+    const data = await this.client.get<List>('ad/get', { advertiser_id: input.account_id, filtering: { ...(input.campaign_ids ? { campaign_ids: input.campaign_ids } : {}), ...(input.ad_group_ids ? { adgroup_ids: input.ad_group_ids } : {}), ...(input.ad_ids ? { ad_ids_v2: input.ad_ids } : {}) }, page: input.page, page_size: input.page_size });
     const rows = data.list ?? [], smartIds = [...new Set(rows.filter(isSmartPlus).map(smartPlusAdId))];
     const smart = new Map((await smartPlusAds(this.client, input.account_id, smartIds)).map(row => [String(row.smart_plus_ad_id), row]));
     const creatives: Creative[] = [...rows.filter(row => !isSmartPlus(row)), ...smartIds.map(id => ({ ...rows.find(row => isSmartPlus(row) && smartPlusAdId(row) === id)!, ...smart.get(id), ad_id: id }))].map((row: Row) => {
@@ -93,14 +93,17 @@ export class TikTokCreativeService {
     if (op.tool === 'tiktok_upload_image' || op.tool === 'tiktok_upload_video') return this.upload(op, op.tool.endsWith('_image') ? 'image' : 'video');
     switch (op.tool) {
       case 'tiktok_create_ad_group': {
-        const value = p as z.infer<typeof groupPayload>, [campaign] = await this.owned(op.accountId, 'campaign', [value.campaign_id]), smart = isSmartPlus(campaign!);
+        const value = p as z.infer<typeof groupPayload>, [campaign] = await this.owned(op.accountId, 'campaign', [value.campaign_id]), smart = isSmartPlus(campaign!), shared = campaign!.budget_optimize_on === true;
         const { targeting, targeting_optimization_mode, ...fields } = value;
-        if (!smart && (value.budget === undefined || !value.budget_mode || !value.pacing)) throw new AdportError('INVALID_INPUT', 'tiktok: budget, budget_mode and pacing are required in a manual campaign');
+        if (!smart && !shared && (value.budget === undefined || !value.budget_mode || !value.pacing)) throw new AdportError('INVALID_INPUT', 'tiktok: budget, budget_mode and pacing are required, because this campaign does not share its budget across ad groups');
         if (!smart && targeting_optimization_mode) throw new AdportError('INVALID_INPUT', 'tiktok: targeting_optimization_mode works only in Upgraded Smart+ campaigns');
         path = smart ? 'smart_plus/adgroup/create' : 'adgroup/create'; name = value.adgroup_name;
-        body = { ...(smart ? groupBody(value, campaign!, coercions) : { ...fields, ...targeting }), advertiser_id: op.accountId, operation_status: paused(value.operation_status, 'adgroup') };
+        // TikTok requires these fields and ignores them when the campaign shares its budget.
+        const ignored = !smart && shared ? [...value.budget === undefined ? [] : ['budget'], ...value.budget_mode ? ['budget_mode'] : [], ...value.pacing === 'PACING_MODE_FAST' ? ['pacing'] : []] : [];
+        if (ignored.length) coercions.push(`${ignored.join(', ')} not used: this campaign shares its budget across ad groups`);
+        body = { ...(smart ? groupBody(value, campaign!, coercions) : { ...fields, ...targeting, ...(shared ? { budget_mode: 'BUDGET_MODE_INFINITE', budget: 0, pacing: 'PACING_MODE_SMOOTH' } : {}) }), advertiser_id: op.accountId, operation_status: paused(value.operation_status, 'adgroup') };
         notes.push(...closingCampaignNotice(campaign!));
-        for (const field of ['budget', 'bid_price', 'conversion_bid_price'] as const) if (value[field] !== undefined) budgetDeltas.push({ target: `new ad group "${value.adgroup_name}" ${field === 'budget' ? budgetLabel(value.budget_mode) : field}`, toMicros: Math.round(value[field]! * 1_000_000) });
+        for (const field of ['budget', 'bid_price', 'conversion_bid_price'] as const) if (value[field] !== undefined && !(shared && field === 'budget')) budgetDeltas.push({ target: `new ad group "${value.adgroup_name}" ${field === 'budget' ? budgetLabel(value.budget_mode) : field}`, toMicros: Math.round(value[field]! * 1_000_000) });
         break;
       }
       case 'tiktok_create_ads': {
@@ -127,7 +130,7 @@ export class TikTokCreativeService {
         const [current] = await this.owned(op.accountId, entity, [id]);
         const name = String(current![`${entity}_name`] ?? id), children = { campaign: 'All its ad groups and ads are deleted too.', adgroup: 'All its ads are deleted too.', ad: undefined }[entity];
         return { summary: `Permanently delete TikTok ${label} "${name}"`, budgetDeltas, coercions,
-          changes: [`- ${label} ${id} "${name}" (${current!.operation_status ?? current!.secondary_status ?? 'status unknown'})`, ...(children ? [`! ${children}`] : []), '! TikTok cannot restore it. Reports leave out deleted items unless you filter for them.'],
+          changes: [`- ${label} ${id} "${name}" (${current!.operation_status ?? current!.secondary_status ?? 'status unknown'})`, ...(children ? [`! ${children}`] : []), '! TikTok cannot restore it. Reports keep its past results.'],
           execute: () => updateStatus(this.client, op.accountId, entity, [current!], 'DELETE') };
       }
       case 'tiktok_rename_campaign':
@@ -276,8 +279,11 @@ export class TikTokCreativeService {
     if (infos.length !== 1 || fromPost) throw new AdportError('INVALID_INPUT', `tiktok: this ad ${fromPost ? 'uses a TikTok post' : `has ${infos.length} creatives`}, so its media cannot be exchanged here; create a new ad or edit it in TikTok Ads Manager`);
     const media = await this.withCover(account, { video_id: change.video_id as string | undefined, image_ids: change.image_ids as string[] | undefined }), video = info!.ad_format === 'SINGLE_VIDEO';
     if (Boolean(media.video_id) && !video || video && media.image_ids!.length !== 1) throw new AdportError('INVALID_INPUT', `tiktok: this is a ${video ? 'video ad; image_ids takes one cover image' : 'carousel; change it with image_ids'}`);
-    // The profile is part of the creative and would be lost if it were left out.
-    const kept = Object.fromEntries(['ad_format', 'identity_type', 'identity_id', 'identity_authorized_bc_id', 'video_info', 'music_info'].filter(key => info![key] !== undefined && info![key] !== '0').map(key => [key, info![key]]));
+    // The profile, the label for AI-generated content, a smart thumbnail and the name of a carousel are part of the creative and would be lost if they were left out.
+    const labelled = info!.aigc_disclosure_type === 'SELF_DISCLOSURE';
+    const fields = ['ad_format', 'identity_type', 'identity_id', 'identity_authorized_bc_id', 'video_info', 'music_info', ...(labelled ? ['aigc_disclosure_type'] : []), ...(info!.thumbnail_mode === 'AUTOMATIC' ? ['thumbnail_mode'] : []), ...(video ? [] : ['material_name'])];
+    const kept = Object.fromEntries(fields.filter(key => filled(info![key]) && info![key] !== '0').map(key => [key, info![key]]));
+    if (labelled) notes.push('! The ad keeps its label for AI-generated content. If the new media is not AI-generated, turn the label off in TikTok Ads Manager.');
     return { ...body, creative_list: [{ creative_info: { ...kept, ...(media.video_id ? { video_info: { video_id: media.video_id } } : {}), image_info: media.image_ids!.map(web_uri => ({ web_uri })) } }] };
   }
 
@@ -293,7 +299,8 @@ export class TikTokCreativeService {
   }
 }
 
-function truncated(data: List, input: Page): boolean { return data.page_info?.total_page !== undefined ? input.page < data.page_info.total_page : data.page_info?.total_number !== undefined ? input.page * input.page_size < data.page_info.total_number : (data.list?.length ?? 0) >= input.page_size; }
+/** Whether more pages follow this one. */
+export function truncated(data: { list?: unknown[]; page_info?: PageInfo }, input: Omit<Page, 'account_id'>): boolean { return data.page_info?.total_page !== undefined ? input.page < data.page_info.total_page : data.page_info?.total_number !== undefined ? input.page * input.page_size < data.page_info.total_number : (data.list?.length ?? 0) >= input.page_size; }
 /** Rows of ad/get name the ad differently for whole ads and for the creatives inside them. */
 function smartPlusAdId(row: Row): string { return String(row.smart_plus_ad_id ?? row.ad_id_v2); }
 const list = (value: unknown): Row[] => Array.isArray(value) ? value as Row[] : [];

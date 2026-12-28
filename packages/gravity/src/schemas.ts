@@ -4,9 +4,9 @@ import { z } from 'zod';
 // Official Gravity advertiser Dashboard API contracts, reviewed 2026-11-27.
 // Source URLs and normalization decisions: docs/providers/gravity.md.
 export const gravityId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
-export const gravityStatus = z.enum(['active', 'paused']);
+const gravityStatus = z.enum(['active', 'paused']);
 /** Budgets are sent in dollars; micros must land on whole cents so the conversion is exact. */
-export const gravityBudgetMicros = z.number().int().min(10_000).max(1_000_000_000_000).refine(value => value % 10_000 === 0, 'Use whole cents (multiples of 10,000 micros)');
+const gravityBudgetMicros = z.number().int().min(10_000).max(1_000_000_000_000).refine(value => value % 10_000 === 0, 'Use whole cents (multiples of 10,000 micros)');
 const isoDateTime = z.iso.datetime({ offset: true });
 const money = z.number().finite().nullable().optional();
 const count = z.number().finite().nullable().optional();
@@ -50,7 +50,7 @@ export const adUnitMetricsSchema = z.looseObject({
 });
 export type GravityTotals = { [K in keyof typeof totals]?: number | null };
 
-export const conversionSchema = z.looseObject({
+const conversionSchema = z.looseObject({
   conversion_id: z.string(), event_type: z.string(), value_cents: z.number().int().nullable().optional(), currency: z.string().nullable().optional(),
   conversion_timestamp: z.string(), campaign_id: z.string().nullable().optional(), source: z.string().nullable().optional(),
   is_attributed: z.boolean().optional(), attribution_type: z.string().nullable().optional(),
@@ -128,9 +128,11 @@ export const createAdGroupSchema = z.object({
   brand_name: z.string().trim().min(1).max(500).optional(), landing_page: webUrl.optional(), image_url: webUrl.optional(),
   allowed_countries: countries.optional(), status: gravityStatus.default('paused'),
 }).strict().refine(input => input.group_type === 'manual' || Boolean(input.context), 'Generative groups require a target context');
+/** Characters Gravity takes in an authored ad. Read on 2026-12-28 in the campaign reference. */
+export const AD_LIMITS = { headline: 50, copy: 100, cta: 30 } as const;
 export const createAdSchema = z.object({
-  ad_group_id: gravityId, headline: z.string().trim().min(1).max(50), copy: z.string().trim().min(1).max(500),
-  cta: z.string().trim().min(1).max(80), landing_page: webUrl, image_url: webUrl.optional(),
+  ad_group_id: gravityId, headline: z.string().trim().min(1).max(AD_LIMITS.headline), copy: z.string().trim().min(1).max(AD_LIMITS.copy),
+  cta: z.string().trim().min(1).max(AD_LIMITS.cta), landing_page: webUrl, image_url: webUrl.optional(),
   name: z.string().trim().min(1).max(500).optional(), status: gravityStatus.default('paused'),
 }).strict();
 export const setCampaignScheduleSchema = z.object({

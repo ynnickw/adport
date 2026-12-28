@@ -1,6 +1,6 @@
 import { AdportError, canonicalHash as hash, canonicalJson as canonical, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
-import type { PinterestAdsClient } from './client.js';
+import { PinterestRefusal, type PinterestAdsClient } from './client.js';
 import type { PinterestCatalogService } from './catalogs.js';
 import { pinterestId, type PinterestPlan } from './schemas.js';
 import { catalogType, groupAction, groupChanges, groupContext, groupCreate, groupDelete, groupId, groupList, groupPaging, groupReference, groupUpdate, nativeGroup, productGroupFilterSchema } from './product-group-schemas.js';
@@ -21,7 +21,7 @@ const mismatch = () => new AdportError('PROVIDER_ERROR', 'pinterest: product gro
 const notes = ['Product group edits change matching products and can affect existing ads using the group. No ad is activated and no budget, bid or source item is changed.', 'Native catalog/Creative Assets eligibility remains authoritative. Local preview and configuration readback do not prove final matched inventory, product Pin publication or serving.', 'No atomic compare-and-set is available. No native write is automatically retried; reconcile known IDs after an uncertain result.'];
 const cursor = z.object({ selection: z.string().regex(/^[a-f0-9]{64}$/), native: z.string().min(1).max(4096) }).strict();
 const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
-const counts = z.discriminatedUnion('catalog_type', [z.object({ catalog_type: z.literal('RETAIL'), in_stock: count, out_of_stock: count, preorder: count, total: count, videos: count.optional() }).strict(), z.object({ catalog_type: z.literal('HOTEL'), total: count }).strict(), z.object({ catalog_type: z.literal('CREATIVE_ASSETS'), total: count, videos: count, images: count, app_links: count }).strict()]);
+const counts = z.discriminatedUnion('catalog_type', [z.object({ catalog_type: z.literal('RETAIL'), in_stock: count, out_of_stock: count, preorder: count, total: count, videos: count.optional(), images: count.optional() }), z.object({ catalog_type: z.literal('HOTEL'), total: count }), z.object({ catalog_type: z.literal('CREATIVE_ASSETS'), total: count, videos: count, images: count, app_links: count })]);
 const product = z.object({ catalog_type: catalogType, metadata: z.record(z.string(), z.json()), pin: z.record(z.string(), z.json()) });
 
 /** Pinterest-owned OpenAPI 5.28.0 at 51aca009, fetched 2026-11-06. */
@@ -111,7 +111,7 @@ export class PinterestProductGroups {
           receipt = { configuration_readback: 'VERIFIED', matched_inventory_verified: false, snapshot_hash: this.snapshot(op.accountId, actual), next_tool: 'pinterest_product_group_products', next_arguments: { account_id: op.accountId, catalog_id: input.catalog_id, product_group_id: id } };
         }
         return [id];
-      } catch (error) { const data = error instanceof AdportError && error.details && typeof error.details === 'object' ? error.details as Row : {}, returned = Array.isArray(data.resource_ids) ? data.resource_ids.filter((value): value is string => typeof value === 'string' && groupId.safeParse(value).success) : [];throw new AdportError('PROVIDER_ERROR', 'Pinterest product group mutation is unconfirmed. No write was retried; reconcile known IDs before another preview.', { resource_ids: [...new Set([...(id ? [id] : []), ...returned])], ...(typeof data.http_status === 'number' ? { http_status: data.http_status } : {}) }); }
+      } catch (error) { if (error instanceof PinterestRefusal) throw error;const data = error instanceof AdportError && error.details && typeof error.details === 'object' ? error.details as Row : {}, returned = Array.isArray(data.resource_ids) ? data.resource_ids.filter((value): value is string => typeof value === 'string' && groupId.safeParse(value).success) : [];throw new AdportError('PROVIDER_ERROR', 'Pinterest product group mutation is unconfirmed. No write was retried; reconcile known IDs before another preview.', { resource_ids: [...new Set([...(id ? [id] : []), ...returned])], ...(typeof data.http_status === 'number' ? { http_status: data.http_status } : {}) }); }
       }, resultDetails: () => receipt, resultWarnings: () => notes.slice(1) };
   }
 }

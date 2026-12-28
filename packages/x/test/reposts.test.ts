@@ -57,4 +57,21 @@ describe('X native repost promotion', () => {
     f.state.hook = call => call.url.pathname.endsWith('/promotable_users') && ++scans >= 3 ? { data: [...f.state.users, { ...f.state.users[1], id: 'newauthor', user_id: '123' }], next_cursor: null } : undefined;
     await expect(f.provider.applyWrite(op, guard)).rejects.toMatchObject({ details: { resource_ids: [], confirmed_source_copy_mappings: [], unattempted_source_ids: [REPOST_ID] } });expect(f.mutations()).toEqual([]);
   });
+  it('tells sources that X refused from sources that it may have copied', async () => {
+    const f = repostFixture(2), op = await f.operation(), refuse = () => Response.json({ errors: [{ code: 'INVALID_PARAMETER' }] }, { status: 400 });
+    f.state.hook = call => call.init.method === 'POST' ? refuse() : undefined;
+    await expect(f.provider.applyWrite(op, guard)).rejects.toThrow(/^x: HTTP 400/);
+    f.state.hook = call => call.init.method === 'POST' && call.url.searchParams.get('tweet_ids') === REPOST_ID ? refuse() : undefined;
+    await expect(f.provider.applyWrite(op, guard)).rejects.toMatchObject({ message: expect.stringContaining('not fully confirmed'), details: { source_outcomes: [{ source_tweet_id: REPOST_ID, state: 'REFUSED' }], confirmed_source_copy_mappings: [expect.any(Object)] } });
+  });
+  it.each([{ approval_status: 'PENDING' }, {}])('confirms every copy when X approves it between the receipt and the read', async receipt => {
+    const f = repostFixture(6), op = await f.operation();
+    f.state.hook = call => {
+      const id = call.url.pathname.split('/promoted_tweets/')[1], row = f.state.associations.find(row => row.id === id);
+      return row ? { data: { ...row, approval_status: 'ACCEPTED' } } : undefined;
+    };
+    f.state.receipt = receipt;
+    await expect(f.provider.applyWrite(op, guard)).resolves.toMatchObject({ applied: true });
+    expect(f.mutations()).toHaveLength(6);
+  });
 });

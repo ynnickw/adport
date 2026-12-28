@@ -1,38 +1,19 @@
 import { expect, it } from 'vitest';
-import { z } from 'zod';
 import { createContext, reviewAgainstRules, type AnyToolDefinition, type ProjectRules } from '@adport/core';
 import { providerModules } from './provider-fixtures.js';
+import { examples } from './tool-examples.js';
 
-type Schema = { type?: string | string[]; properties?: Record<string, Schema>; items?: Schema | Schema[]; anyOf?: Schema[]; oneOf?: Schema[]; allOf?: Schema[]; $ref?: string; enum?: unknown[]; const?: unknown; $defs?: Record<string, Schema>; additionalProperties?: Schema | boolean };
-
-/** One example per text field, with the word in this field only, so new fields are covered without a list to maintain. */
-function examples(schema: Schema, root: Schema, path: string[] = [], depth = 0): Array<{ path: string[]; value: unknown }> {
-  if (depth > 25) return [];
-  if (schema.$ref) return examples(schema.$ref.split('/').slice(1).reduce((value, key) => (value as Record<string, unknown>)[key], root as unknown) as Schema, root, path, depth + 1);
-  const found: Array<{ path: string[]; value: unknown }> = [];
-  const within = (key: string, child: Schema, wrap: (value: unknown) => unknown) =>
-    found.push(...examples(child, root, [...path, key], depth + 1).map(item => ({ path: item.path, value: wrap(item.value) })));
-  for (const option of [...schema.anyOf ?? [], ...schema.oneOf ?? [], ...schema.allOf ?? []]) found.push(...examples(option, root, path, depth + 1));
-  for (const [key, child] of Object.entries(schema.properties ?? {})) within(key, child, value => ({ [key]: value }));
-  if (typeof schema.additionalProperties === 'object') within('en', schema.additionalProperties, value => ({ en: value }));
-  if (schema.items) for (const child of [schema.items].flat()) found.push(...examples(child, root, path, depth + 1).map(item => ({ path: item.path, value: [item.value] })));
-  // Fixed choices such as a status are not free text.
-  if ([schema.type].flat().includes('string') && !schema.enum && schema.const === undefined) found.push({ path, value: 'forbidden' });
-  return found;
-}
 const rules: ProjectRules = { timeZone: 'UTC', blockedWords: ['forbidden'], campaignNamePattern: null, freezes: [], blockOverBudget: false, budgets: [], currencyOf: () => null };
-const fields = (tool: AnyToolDefinition) => {
-  const schema = z.toJSONSchema(tool.input, { io: 'input', unrepresentable: 'any' }) as Schema;
-  return examples(schema, schema).map(({ path, value }) => ({ path: path.join('.'), field: path.at(-1)!,
+const fields = (tool: AnyToolDefinition) =>
+  examples(tool, 'forbidden').map(({ path, value }) => ({ path: path.join('.'), field: path.at(-1)!,
     read: reviewAgainstRules([{ op: { provider: tool.namespace, accountId: '1', tool: tool.name, kind: 'create', payload: value as Record<string, unknown> }, preview: { summary: '', changes: [], coercions: [], budgetDeltas: [], serverValidated: true } }], rules, new Date()).violations.length > 0 }));
-};
 /** Identifiers, addresses and settings that nobody reads in an ad. */
 const TECHNICAL = /(?:^|_)(?:ids?|urls?|uris?|hash|token|cursor|sha256|type|status|time|date|at|key|code|currency|country|language|locale|timezone)$/;
 
 it('checks blocked words in every tool that writes text into ads', async () => {
   const { registry } = await createContext({ providerModules: providerModules() });
   const creative = registry.list().filter(tool => !tool.annotations.readOnly
-    && /(?:create|update|add|replace|set)_(?:\w+_)?(?:ads?|creatives?|assets?|posts?|sitelinks?|callouts?|snippets?|cards?|forms?|extensions?|pins?|promotions?)$/.test(tool.name));
+    && /(?:create|update|add|replace|set)_(?:\w+_)?(?:ads?|creatives?|assets?|posts?|sitelinks?|callouts?|snippets?|cards?|forms?|extensions?|pins?|promotions?)$|^gravity_create_ad_group$/.test(tool.name));
   expect(creative.length).toBeGreaterThan(40);
   // These only point to posts, media or store pages that already exist, or set status, dates and tracking.
   expect(creative.filter(tool => !fields(tool).some(item => item.read)).map(tool => tool.name).sort()).toMatchInlineSnapshot(`
@@ -65,9 +46,10 @@ it('checks blocked words in every tool that writes text into ads', async () => {
   expect([...unread].sort()).toMatchInlineSnapshot(`
     [
       "ad_name",
+      "allowed_countries",
       "author_organization",
       "call_to_action",
-      "click_url_query_parameters",
+      "context",
       "dsc_name",
       "file_path",
       "googleplay_deep_link",
@@ -80,6 +62,7 @@ it('checks blocked words in every tool that writes text into ads', async () => {
       "link",
       "media_keys",
       "name",
+      "negative_context",
       "privacyPolicyUrl",
       "source",
       "thumbnail",

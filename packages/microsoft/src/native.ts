@@ -15,6 +15,14 @@ export function microsoftNativeId(value: unknown): string {
   return parsed.data;
 }
 
+/** Compares the value itself: the product is not exact for amounts such as 16384.28. */
+export function microsoftFitsMicros(value: number): boolean {
+  const micros = Math.round(value * 1_000_000);
+  return Number.isSafeInteger(micros) && micros / 1_000_000 === value;
+}
+
+/** Microsoft adds and ends its own pause when a budget runs out or is raised. What somebody chose stays the same (CampaignStatus, read on 2026-12-28). */
+export const microsoftChosenStatus = (status: unknown): unknown => ({ BudgetPaused: 'Active', BudgetAndManualPaused: 'Paused' })[String(status)] ?? status;
 export const microsoftWireDate = (value: string) => { const [Year, Month, Day] = value.split('-').map(Number); return { Day, Month, Year }; };
 /** Microsoft answers with an object or a string, and writes "no end date" as a day in 2050. */
 export function microsoftReadDate(value: unknown): string | undefined {

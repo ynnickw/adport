@@ -7,8 +7,9 @@ synthetic runtimes and demo/mock tools before advertising any tools.
 Existing IDs in `ADPORT_SYNTHETIC_REVIEWER_ORGANIZATION_IDS` remain a denylist:
 their sessions return 403 without loading provider credentials or synthetic state.
 Keep those IDs configured until the old grants are retired; never repurpose a
-reviewer identity into an owner of real customer data. Stored historical state is
-retained, not deleted by this change.
+reviewer identity into an owner of real customer data. The table with
+the sample campaigns is dropped by `20261228180000_drop_unused_database_objects.sql`,
+which stops while the table still holds rows.
 
 Local, network-free test fixtures remain for automated regression tests only.
 Use the real owner's normal OAuth flow for production testing. An installed

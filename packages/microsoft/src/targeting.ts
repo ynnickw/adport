@@ -1,6 +1,6 @@
 import { AdportError, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteGuard, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
-import { MicrosoftNativeService, microsoftId as id, microsoftNativeId as nativeId, microsoftRow as row, microsoftRows as rows, type MicrosoftPlan, type MicrosoftRow as Row } from './native.js';
+import { MicrosoftNativeService, microsoftChosenStatus, microsoftId as id, microsoftNativeId as nativeId, microsoftRow as row, microsoftRows as rows, type MicrosoftPlan, type MicrosoftRow as Row } from './native.js';
 import type { MicrosoftAdsProvider } from './provider.js';
 
 import { criterionKind, criterionType, identityFields, add, reference, remove, bid, intentUpdate, nativeTarget } from './targeting-schemas.js';
@@ -50,7 +50,7 @@ export class MicrosoftTargetingService extends MicrosoftNativeService {
     if (op.provider !== 'microsoft' || !MICROSOFT_TARGETING_WRITES.has(op.tool) || op.kind !== expectedKind) throw new AdportError('INVALID_INPUT', 'microsoft: targeting operation kind mismatch');
     if (op.tool === 'microsoft_add_campaign_targets') {
       const input = add.parse(op.payload), campaign = await this.campaign(op.accountId, input.campaign_id), values = input.targets.map(value => nativeTarget({ CampaignId: input.campaign_id }, value));
-      if (guard.forcePausedCreation && campaign.Status !== 'Paused') throw new AdportError('POLICY_VIOLATION', 'microsoft: campaign targets are natively Active and cannot be paused; paused_creation requires a paused campaign');
+      if (guard.forcePausedCreation && microsoftChosenStatus(campaign.Status) !== 'Paused') throw new AdportError('POLICY_VIOLATION', 'microsoft: campaign targets are natively Active and cannot be paused; paused_creation requires a paused campaign');
       const seen = new Map<string, Set<string>>();
       for (const [index, value] of values.entries()) {
         const type = input.targets[index]!.type;

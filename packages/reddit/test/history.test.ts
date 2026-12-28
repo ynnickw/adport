@@ -37,6 +37,11 @@ it('names the person, the object and both values', async () => {
   expect(Object.keys(own.calls[0]!.body.data as Row)).toEqual(['start_time', 'end_time']);
 });
 
+it('makes settings readable and keeps codes that people typed', async () => {
+  const { changes } = await setup([[row('bid_strategy', 'BIDLESS', 'MANUAL_BIDDING'), row('promo_code', 'SPRING_10', 'SUMMERSALE')]]).run();
+  expect(changes).toMatchObject([{ before: 'bid strategy: Bidless; promo code: SPRING_10', after: 'bid strategy: Manual bidding; promo code: SUMMERSALE' }]);
+});
+
 it('puts settings that were saved together on one line', async () => {
   const { changes } = await setup([[
     row('configured_status', 'ACTIVE', 'PAUSED'), row('end_time', null, '2027-01-31T22:59:00Z'), row('configured_status', 'PAUSED', 'ACTIVE', { entity_id: '11', entity_name: null }, { fullname: null }),

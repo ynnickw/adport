@@ -9,8 +9,15 @@ export const PLANNING_UI = String.raw`
     }
 
     function planningBidRange(lowMicros,highMicros,currency) {
-      const low=planningAmount(lowMicros,currency,6);
-      const high=planningAmount(highMicros,currency,6);
+      return planningRange(planningAmount(lowMicros,currency,6),planningAmount(highMicros,currency,6));
+    }
+
+    function planningCountRange(low,high) {
+      const count=value=>reportNumber(value)===null?null:new Intl.NumberFormat(state.host.locale||'en').format(value);
+      return planningRange(count(low),count(high));
+    }
+
+    function planningRange(low,high) {
       if(low===high)return low;
       if(low===null)return 'High '+high;
       if(high===null)return 'Low '+low;
@@ -110,14 +117,31 @@ export const PLANNING_UI = String.raw`
           return {title:'Bid estimate',columns:[{key:'bid',label:'Estimated bid',numeric:true},{key:'model',label:'Cost model'}],rows,
             notes:planningCurrencyNotes(currency,rows,'bid')};
         }
+        if(tool==='spotify_audience_estimate' && arr(first.audience_forecast).length) {
+          const bid=object(first.bid_suggestion)?first.bid_suggestion:{},currency=currencyOf(bid);
+          const suggested=planningBidRange(bid.bid_estimate_min,bid.bid_estimate_max,currency);
+          const rows=workflowRows(first.audience_forecast).map(item=>({
+            period:workflowLabel(item.forecast_type),
+            reach:planningCountRange(item.estimated_reach_min,item.estimated_reach_max),
+            impressions:planningCountRange(item.estimated_impressions_min,item.estimated_impressions_max),
+            frequency:planningCountRange(item.estimated_frequency_min,item.estimated_frequency_max),
+            cpm:planningBidRange(item.estimated_cpm_min,item.estimated_cpm_max,currency)
+          }));
+          return {title:'Audience estimate',columns:[{key:'period',label:'Period'},{key:'reach',label:'Reach',numeric:true},
+            {key:'impressions',label:'Impressions',numeric:true},{key:'frequency',label:'Frequency',numeric:true},{key:'cpm',label:'CPM',numeric:true}],rows,
+            notes:[...planningCurrencyNotes(currency,[...rows,{cpm:suggested}],'cpm'),
+              ...(suggested===null?[]:['Suggested bid: '+[suggested,bid.cost_model].filter(workflowText).join(' ')+'.']),
+              ...(typeof first.likely_to_deliver_budget==='boolean'?['Spotify expects to spend '+(first.likely_to_deliver_budget?'most of this budget.':'only part of this budget.')]:[]),
+              'Estimates reflect the selected targeting and provider assumptions.']};
+        }
         let missingCurrency=false;
         const rows=values.flatMap((value,index)=>{
           const currency=currencyOf(value)||currencyOf(data);
           return dataFields(value)
-            .filter(field=>/audience|size|estimate|bound|minimum|maximum|lower|upper|reach|bid|impression|dau|mau|ready|status|currency/i.test(field.label)&&workflowText(field.after))
+            .filter(field=>/audience|size|estimate|bound|minimum|maximum|lower|upper|reach|bid|impression|dau|mau|ready|status|currency/i.test(field.label)&&(typeof field.after==='boolean'||workflowText(field.after)))
             .map(field=>{
               const monetary=/(^|\s)micros?$/i.test(field.label);
-              const shown=monetary?planningAmount(field.after,currency,6):field.after;
+              const shown=monetary?planningAmount(field.after,currency,6):typeof field.after==='boolean'?(field.after?'Yes':'No'):field.after;
               if(monetary && shown!==null && !currency)missingCurrency=true;
               return {estimate:(values.length>1?'Estimate '+(index+1)+' · ':'')+field.label,value:shown};
             });
@@ -125,7 +149,7 @@ export const PLANNING_UI = String.raw`
         if(!rows.length && values.length)return null;
         return {title:tool==='spotify_bid_estimate'?'Bid estimate':tool==='meta_delivery_estimate'?'Delivery estimates':'Audience estimate',
           columns:[{key:'estimate',label:'Native measure'},{key:'value',label:'Estimate'}],rows,
-          notes:[...(missingCurrency?[unavailableEstimateCurrency]:[]),'Estimates reflect the selected targeting and provider assumptions.']};
+          notes:[...(missingCurrency?[unavailableEstimateCurrency]:[]),...(values.some(value=>value.estimate_ready===false)?['Meta marked this estimate as not ready. Request it again later.']:[]),'Estimates reflect the selected targeting and provider assumptions.']};
       }
       return null;
     }

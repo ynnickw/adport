@@ -13,7 +13,11 @@ describe('CSV document validation', () => {
     ]);
     expect(read('a,b\n,""')).toEqual([['a', 'b'], ['', '']]);
   });
-  it.each(['', '\ufeff', 'a,b\n1', 'a\n1,2', 'a\n"unclosed', 'a\n"closed"oops', 'a\na"b', 'a\r1', 'a\n\x00', 'a\n' + 'x'.repeat(256 * 1024 + 1)])('rejects malformed or unbounded input %#', value => {
+  it('skips empty lines unless they are values of the only column', () => {
+    for (const text of ['a,b\n1,2\n\n', 'a,b\r\n\r\n1,2\r\n\r\n\r\n']) expect(read(text)).toEqual([['a', 'b'], ['1', '2']]);
+    expect(read('a\n\n1\n')).toEqual([['a'], [''], ['1']]);
+  });
+  it.each(['', '\ufeff', 'a,b\n1', 'a,b\n""\n', 'a\n1,2', 'a\n"unclosed', 'a\n"closed"oops', 'a\na"b', 'a\r1', 'a\n\x00', 'a\n' + 'x'.repeat(256 * 1024 + 1)])('rejects malformed or unbounded input %#', value => {
     expect(() => read(value)).toThrow('UTF-8 CSV');
   });
   it('rejects invalid UTF-8 and enforces bounded rows/columns without truncation', () => {
@@ -29,6 +33,10 @@ describe('CSV document validation', () => {
     expect(verifyMedia(value, 'kunden.csv', hash(value)).contentType).toBe('text/csv');
     expect(csvDelimiter(bytes('"a;b;c",d\n1,2'))).toBe(',');
     expect(csvDelimiter(bytes('email\na;b'))).toBe(',');
+  });
+  it('asks for UTF-8 when a file is UTF-16', () => {
+    const value = Buffer.from('\ufeffemail,phone\na@example.com,1', 'utf16le');
+    expect(() => verifyMedia(value, 'list.csv', hash(value), { contentTypes: ['text/csv'] })).toThrow('UTF-8 CSV');
   });
   it('requires explicit CSV intent and retains checksum/MIME restrictions after a rename', () => {
     const value = bytes('sku_id\r\n00012\r\n');

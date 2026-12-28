@@ -185,9 +185,10 @@ describe('Pinterest original assets without dashboard access', () => {
       if (call.url.pathname === '/v5/media') return { media_id: V, media_type: 'video', upload_url: uploadUrl, upload_parameters: parameters };
       if (call.url.href === uploadUrl) return new Response(null, { status: 204 });
     }, videoBytes);
-    const operation = op('pinterest_upload_video', { media_id: imageInput.media_id, expected_sha256: sha(videoBytes) });
+    const operation = op('pinterest_upload_video', { media_id: imageInput.media_id, expected_sha256: sha(videoBytes) }), timeout = vi.spyOn(AbortSignal, 'timeout');
     await provider.previewWrite(operation, guard); expect(writes(calls)).toEqual([]);
     expect((await provider.applyWrite(operation, guard)).resourceIds).toEqual([V]);
+    expect(timeout).toHaveBeenLastCalledWith(240_000); timeout.mockRestore();
     const [registration, transfer] = writes(calls); expect(registration!.url.search).toBe(''); expect(body(registration!)).toEqual({ media_type: 'video' });
     expect(transfer!.init.headers).toBeUndefined(); expect(transfer!.init.redirect).toBe('error');
     const form = transfer!.init.body as FormData; expect(form.get('policy')).toBe(parameters.policy); expect(Buffer.from(await (form.get('file') as File).arrayBuffer())).toEqual(videoBytes);
@@ -222,6 +223,12 @@ describe('Pinterest original assets without dashboard access', () => {
     await provider.applyWrite(op('pinterest_update_pin', { pin_id: P, expected_snapshot_hash: current.snapshot_hash, title: 'Renamed', alt_text: null }, 'update'), guard);
     expect(body(writes(calls)[0]!)).toEqual({ title: 'Renamed', alt_text: null }); expect(writes(calls)[0]!.url.searchParams.get('ad_account_id')).toBe(A);
   });
+  it('accepts a Pin and a board that come back without the text that was sent empty', async () => {
+    const { provider } = fixture(call => call.url.pathname === `/v5/boards/${B}` ? { ...emptyBoard, ...(call.init.method === 'PATCH' ? { description: null } : {}) } : call.init.method === 'PATCH' ? { ...pin, title: 'Renamed', description: null } : undefined);
+    const current = await provider.assets.getPin(A, P), currentBoard = await provider.assets.getBoard(A, B);
+    expect((await provider.applyWrite(op('pinterest_update_pin', { pin_id: P, expected_snapshot_hash: current.snapshot_hash, title: 'Renamed', description: '', alt_text: '' }, 'update'), guard)).resourceIds).toEqual([P]);
+    expect((await provider.applyWrite(op('pinterest_update_board', { board_id: B, expected_snapshot_hash: currentBoard.snapshot_hash, description: '' }, 'update'), guard)).resourceIds).toEqual([B]);
+  });
   it.each([{ is_owner: false }, { is_owner: undefined }, { has_been_promoted: true }, { has_been_promoted: undefined }])('rejects unowned/promoted/unknown usage %#', async override => {
     const { provider, calls } = fixture(call => call.url.pathname === `/v5/pins/${P}` ? { ...pin, ...override } : undefined);
     const current = await provider.assets.getPin(A, P);
@@ -238,6 +245,11 @@ describe('Pinterest original assets without dashboard access', () => {
   it('does not refresh/retry a native Pin mutation rejected with 401', async () => {
     const { provider, calls } = fixture(call => call.init.method === 'POST' ? new Response(null, { status: 401 }) : undefined);
     await expect(provider.applyWrite(op('pinterest_create_image_pin', imageInput), guard)).rejects.toThrow('HTTP 401'); expect(writes(calls)).toHaveLength(1); expect(calls.filter(c => c.url.href === PINTEREST_TOKEN_URL)).toHaveLength(1);
+  });
+  it('says why Pinterest refused to register a video', async () => {
+    const { provider, calls } = fixture(call => call.url.pathname === '/v5/media' ? Response.json({ code: 7, message: 'Too many uploads.' }, { status: 429 }) : undefined, videoBytes);
+    const error = await provider.applyWrite(op('pinterest_upload_video', { media_id: imageInput.media_id, expected_sha256: sha(videoBytes) }), guard).catch((reason: unknown) => reason);
+    expect(error).toMatchObject({ message: 'pinterest: HTTP 429.', details: { http_status: 429 } }); expect(writes(calls)).toHaveLength(1);
   });
   it('retains native IDs from incomplete registration and Pin receipts without exposing response values', async () => {
     const registration = fixture(call => call.url.pathname === '/v5/media' ? { media_id: V, media_type: 'video' } : undefined, videoBytes);

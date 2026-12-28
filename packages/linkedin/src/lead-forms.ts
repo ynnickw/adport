@@ -52,6 +52,24 @@ function requestedMatch(actual: unknown, expected: unknown, key = ''): boolean {
   if (object(expected)) return object(actual) && Object.entries(expected).every(([key, item]) => requestedMatch(actual[key], item, key));
   return same(actual, expected);
 }
+// Settings that an edit can leave out, with the value that LinkedIn then uses.
+const optional: Record<string, unknown> = {
+  description: undefined, legalDisclaimer: undefined, postSubmissionInfo: undefined, callToActionTarget: undefined,
+  textPrompt: undefined, predefinedField: undefined, questionSubmissionCriteria: undefined, label: undefined, defaultSelectedOption: undefined,
+  responseEditable: true, responseRequired: true, defaultResponse: '', maxResponseLength: 300,
+};
+/** Whether `actual` still holds a setting that `before` has and `wanted` leaves out. */
+function keepsDropped(actual: unknown, before: unknown, wanted: unknown): boolean {
+  if (Array.isArray(before)) {
+    const matching = (rows: unknown, row: Record<string, unknown>) => Array.isArray(rows) ? rows.find(item => object(item) && item.name === row.name && item.id === row.id) : undefined;
+    return before.some(row => object(row) && keepsDropped(matching(actual, row), row, matching(wanted, row)));
+  }
+  if (!object(before) || !object(wanted) || !object(actual)) return false;
+  return Object.entries(before).some(([key, value]) => {
+    if (Object.hasOwn(wanted, key)) return keepsDropped(actual[key], value, wanted[key]);
+    return Object.hasOwn(optional, key) && value !== optional[key] && same(actual[key], value);
+  });
+}
 function fieldsOf(current: unknown, requested: Record<string, unknown>): ReviewField[] {
   return Object.entries(requested).flatMap(([key, after]) => structural.has(key) && object(after) ? fieldsOf(object(current) ? current[key] : undefined, after) : [{ label: labels[key] ?? key, ...(object(current) && Object.hasOwn(current, key) ? { before: current[key] } : {}), after }]);
 }
@@ -140,14 +158,14 @@ export class LinkedInLeadFormService {
     const wanted = merge(current, requested), preferred = update.creation_locale ?? current.creationLocale;
     for (const path of removed) { let target = wanted; for (const key of path.slice(0, -1)) { target[key] = { ...(target[key] as Record<string, unknown>) }; target = target[key] as Record<string, unknown>; } delete target[path.at(-1)!]; }
     validateLocale(wanted.content, [preferred.language, preferred.country, preferred.variant].filter(Boolean).join('_'));
-    if (requestedMatch(current, requested) && !removed.length) throw new AdportError('INVALID_INPUT', 'linkedin: no supplied form settings would change');
+    if (requestedMatch(current, requested) && !keepsDropped(current, current, wanted)) throw new AdportError('INVALID_INPUT', 'linkedin: no supplied form settings would change');
     const set = Object.fromEntries(Object.keys(requested).map(key => [key, wanted[key]]));
     if (update.content || removed.length) set.content = wanted.content;
     const patch = { $set: { ...set, ...(set.content ? { content: wireContent(set.content) } : {}) } };
     if (Buffer.byteLength(JSON.stringify(patch)) > 256 * 1024) throw new AdportError('INVALID_INPUT', 'linkedin: merged form configuration exceeds 256 KiB');
     return { ...base, summary: `Update LinkedIn lead form "${current.name}"`, changes: [`~ ${JSON.stringify(patch)}`], review: { provider: 'linkedin', accountId: op.accountId, kind: 'update', title: 'Update lead form', subject: current.name, fields: review, notices: ['Supplied localized maps and question/consent/hidden-field arrays replace their previous values. Other settings remain unchanged.', 'Question/schema edits can require CRM field remapping. LinkedIn determines published edit eligibility; forms linked to InMail or Conversation Ads may reject edits.'] }, execute: async () => {
       await this.client.partialUpdate(`leadForms/${current.id}`, patch);
-      await verified('lead form', current.id, async () => { const value = await this.one(op.accountId, current.id); return value.state === current.state && requestedMatch(value, set) && removed.every(path => at(value, path) === undefined); });
+      await verified('lead form', current.id, async () => { const value = await this.one(op.accountId, current.id); return value.state === current.state && requestedMatch(value, set) && !keepsDropped(value, current, wanted) && removed.every(path => at(value, path) === undefined); });
       return { applied: true, resourceIds: [current.id] };
     } };
   }

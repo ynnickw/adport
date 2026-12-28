@@ -2,8 +2,9 @@ import { AdportError, asRecord as row, renameOnly, scheduleChanges, type WriteGu
 import { z } from 'zod';
 import { LinkedInAdsClient } from './client.js';
 import { groupCreate, isGeoFacet, setCampaignSchedule, targetingEntitiesInput, targetingUpdate, updateCampaign, updateGroup } from './management-tools.js';
+import { causeOf } from './native-errors.js';
 import { decimalToMicros, microsToDecimal, type LinkedInAdsProvider } from './provider.js';
-import { groupSchema, linkedinId as id, moneySchema, NON_DISCRIMINATION_NOTICE, NON_POLITICAL_CONSENT, sponsoredAccountUrn, targetingSchema } from './schemas.js';
+import { groupSchema, linkedinId as id, moneySchema, nativeTargetingSchema, NON_DISCRIMINATION_NOTICE, NON_POLITICAL_CONSENT, sponsoredAccountUrn } from './schemas.js';
 import type { Targeting } from './targeting.js';
 
 type Row = Record<string, unknown>;
@@ -13,6 +14,8 @@ const schedule = z.object({ start: z.number().int().positive().safe(), end: z.nu
 /** LinkedIn keeps dates as Unix milliseconds. */
 const epochs = (input: { start_time?: string; end_time?: string }) => ({ ...(input.start_time ? { start_time: Date.parse(input.start_time) } : {}), ...(input.end_time ? { end_time: Date.parse(input.end_time) } : {}) });
 const dates = (value: unknown) => { const { start, end } = row(value), iso = (time: unknown) => typeof time === 'number' ? new Date(time).toISOString() : undefined; return { start: iso(start), end: iso(end) }; };
+/** The dates of a new campaign or group in readable form. The request itself carries milliseconds. */
+export const newDates = (entity: string, runSchedule: unknown): string[] => scheduleChanges({ provider: 'linkedin', entity: `new ${entity}`, active: false, current: {}, change: dates(runSchedule) });
 
 export class LinkedInManagementService {
   constructor(private readonly client: LinkedInAdsClient, private readonly provider: LinkedInAdsProvider) {}
@@ -63,7 +66,7 @@ export class LinkedInManagementService {
   private async patch(account: string, entity: 'adCampaignGroups' | 'adCampaigns', resource: string, fields: Row, expected: Row): Promise<WriteResult> {
     await this.client.update(`adAccounts/${account}/${entity}/${resource}`, fields);
     try { const value = entity === 'adCampaignGroups' ? await this.group(account, resource) : await this.provider.getCampaign(account, resource); if (!matches(value, expected)) throw new Error('settings mismatch'); }
-    catch { throw new AdportError('PROVIDER_ERROR', 'linkedin: management update readback mismatch; reconcile before retrying', { resource_ids: [resource] }); }
+    catch (error) { throw new AdportError('PROVIDER_ERROR', 'linkedin: management update readback mismatch; reconcile before retrying', { ...causeOf(error), resource_ids: [resource] }); }
     return { applied: true, resourceIds: [resource] };
   }
   async plan(op: WriteOperation, guard: WriteGuard): Promise<Plan> {
@@ -74,19 +77,20 @@ export class LinkedInManagementService {
       const input = groupCreate.parse(p), owner = await this.provider.getAccount(account), status = guard.forcePausedCreation ? 'DRAFT' : input.status;
       if (status === 'ACTIVE' && !input.non_political_consent) throw new AdportError('INVALID_INPUT', `linkedin: active group creation requires explicit advertiser confirmation: ${NON_POLITICAL_CONSENT}`);
       const fields = { account: sponsoredAccountUrn(account), name: input.name, runSchedule: { start: input.start_time, ...(input.end_time ? { end: input.end_time } : {}) }, status, ...(input.total_budget_micros ? { totalBudget: { amount: microsToDecimal(input.total_budget_micros), currencyCode: owner.currency } } : {}) };
-      return plan('Create LinkedIn campaign group', [...(status === 'ACTIVE' ? [NON_DISCRIMINATION_NOTICE, `Advertiser confirmation: ${NON_POLITICAL_CONSENT}`] : []), `Native initial status ${status}; paused_creation uses non-serving DRAFT. ${JSON.stringify(fields)}`], async () => { const resource = await this.client.create(`adAccounts/${account}/adCampaignGroups`, fields); try { if (!matches(await this.group(account, resource), fields)) throw new Error('settings mismatch'); } catch { throw new AdportError('PROVIDER_ERROR', 'linkedin: created group readback mismatch; reconcile before retrying', { resource_ids: [resource] }); } return { applied: true, resourceIds: [resource] }; }, input.total_budget_micros ? [{ target: 'new campaign-group total cap', toMicros: input.total_budget_micros }] : [], input.status !== status ? ['status coerced to non-serving DRAFT by policy (paused_creation); native group creation does not accept PAUSED'] : []);
+      return plan('Create LinkedIn campaign group', [...(status === 'ACTIVE' ? [NON_DISCRIMINATION_NOTICE, `Advertiser confirmation: ${NON_POLITICAL_CONSENT}`] : []), ...newDates('campaign group', fields.runSchedule), `Native initial status ${status}; paused_creation uses non-serving DRAFT. ${JSON.stringify(fields)}`], async () => { const resource = await this.client.create(`adAccounts/${account}/adCampaignGroups`, fields); try { if (!matches(await this.group(account, resource), fields)) throw new Error('settings mismatch'); } catch (error) { throw new AdportError('PROVIDER_ERROR', 'linkedin: created group readback mismatch; reconcile before retrying', { ...causeOf(error), resource_ids: [resource] }); } return { applied: true, resourceIds: [resource] }; }, input.total_budget_micros ? [{ target: 'new campaign-group total cap', toMicros: input.total_budget_micros }] : [], input.status !== status ? ['status coerced to non-serving DRAFT by policy (paused_creation); native group creation does not accept PAUSED'] : []);
     }
     const isGroup = ['linkedin_update_campaign_group', 'linkedin_set_campaign_group_status', 'linkedin_set_campaign_group_budget', 'linkedin_delete_campaign_group'].includes(type), resource = id.parse(p[isGroup ? 'campaign_group_id' : 'campaign_id']), entity = isGroup ? 'adCampaignGroups' : 'adCampaigns';
     const current = isGroup ? await this.group(account, resource) : await this.provider.getCampaign(account, resource);
     if (terminal(current.status)) throw new AdportError('INVALID_INPUT', 'linkedin: resource is removed, canceled or pending deletion');
     if (remove) {
-      if (isGroup) { const children = (await this.provider.listCampaigns(account)).filter(value => value.campaignGroup === `urn:li:sponsoredCampaignGroup:${resource}` && value.status !== 'REMOVED'); if (children.length) throw new AdportError('INVALID_INPUT', 'linkedin: remove contained campaigns before deleting their group'); }
-      else {
-        const children = await this.provider.creatives.list({ account_id: account, campaign_ids: [resource], statuses: ['ACTIVE', 'PAUSED', 'DRAFT', 'ARCHIVED', 'CANCELED', 'PENDING_DELETION'], page_size: 1, include_media: false });
-        if (children.items.length || children.truncated) throw new AdportError('INVALID_INPUT', 'linkedin: remove contained creatives before deleting their campaign');
-      }
+      // LinkedIn changes nothing about a canceled child any more, so it cannot be cleaned up first.
+      const children = isGroup
+        ? { statuses: (await this.provider.listCampaigns(account)).filter(value => value.campaignGroup === `urn:li:sponsoredCampaignGroup:${resource}`).map(value => value.status), truncated: false }
+        : await this.provider.creatives.list({ account_id: account, campaign_ids: [resource], statuses: ['ACTIVE', 'PAUSED', 'DRAFT', 'ARCHIVED', 'PENDING_DELETION'], page_size: 100, include_media: false }).then(({ items, truncated }) => ({ statuses: items.map(value => value.intendedStatus), truncated }));
+      if (children.truncated || children.statuses.some(status => !terminal(status))) throw new AdportError('INVALID_INPUT', isGroup ? 'linkedin: remove contained campaigns before deleting their group' : 'linkedin: remove contained creatives before deleting their campaign');
+      if (children.statuses.includes('PENDING_DELETION')) throw new AdportError('INVALID_INPUT', `linkedin: LinkedIn is still deleting the ${isGroup ? 'campaigns in this group' : 'ads in this campaign'}. Wait until they are gone, then try again.`);
       const direct = current.status === 'DRAFT';
-      return plan(`${direct ? 'Delete' : 'Request deletion of'} LinkedIn ${isGroup ? 'campaign group' : 'campaign'} ${resource}`, [direct ? 'Native DELETE for an empty draft.' : 'Set status PENDING_DELETION; this requests removal and does not prove completion.'], async () => { if (direct) { await this.client.remove(`adAccounts/${account}/${entity}/${resource}`); return { applied: true, resourceIds: [resource], details: { deletion: 'DELETED' } }; } const result = await this.patch(account, entity, resource, { status: 'PENDING_DELETION' }, { status: 'PENDING_DELETION' }); return { ...result, details: { deletion: 'PENDING_DELETION' } }; });
+      return plan(`${direct ? 'Delete' : 'Request deletion of'} LinkedIn ${isGroup ? 'campaign group' : 'campaign'} ${resource}`, [direct ? 'Native DELETE of the draft.' : 'Set status PENDING_DELETION; this requests removal and does not prove completion.'], async () => { if (direct) { await this.client.remove(`adAccounts/${account}/${entity}/${resource}`); return { applied: true, resourceIds: [resource], details: { deletion: 'DELETED' } }; } const result = await this.patch(account, entity, resource, { status: 'PENDING_DELETION' }, { status: 'PENDING_DELETION' }); return { ...result, details: { deletion: 'PENDING_DELETION' } }; });
     }
     let fields: Row, money: WritePreview['budgetDeltas'] = [], notices: string[] = [], dated: string[] = [], audiences: Awaited<ReturnType<LinkedInAdsProvider['matchedAudiences']['describe']>> | undefined, targeting: Plan['targeting'];
     if (type === 'linkedin_update_campaign_group' || type === 'linkedin_update_campaign' || type === 'linkedin_set_campaign_schedule') {
@@ -108,12 +112,12 @@ export class LinkedInManagementService {
       if (previous.data.currencyCode !== (await this.provider.getAccount(account)).currency) throw new AdportError('INVALID_INPUT', 'linkedin: current money currency differs from the selected account');
       if (isGroup && !schedule.safeParse(current.runSchedule).data?.end) throw new AdportError('INVALID_INPUT', 'linkedin: group lifetime cap requires an existing end date');
       const target = z.number().int().positive().safe().parse(p[isGroup ? 'budget_micros' : 'bid_micros']);
-      fields = { [key]: { amount: microsToDecimal(target), currencyCode: previous.data.currencyCode } }; money = [{ target: `${entity}/${resource} ${key}`, fromMicros: decimalToMicros(previous.data.amount), toMicros: target }];
+      fields = { [key]: { amount: microsToDecimal(target), currencyCode: previous.data.currencyCode } }; money = [{ target: `${entity}/${resource} ${key}`, kind: isGroup ? 'total' : 'bid', fromMicros: decimalToMicros(previous.data.amount), toMicros: target }];
       if (!isGroup && current.campaignGroup) { const group = await this.group(account, String(current.campaignGroup).split(':').at(-1)!); if (row(group.budgetOptimization).budgetOptimizationStrategy === 'DYNAMIC') throw new AdportError('INVALID_INPUT', 'linkedin: campaign bid is managed by its dynamic campaign group'); }
     } else if (type === 'linkedin_update_targeting') {
       const input = targetingUpdate.parse(p); fields = {};
       if (input.targeting_criteria) {
-        const previous = targetingSchema.safeParse(current.targetingCriteria);
+        const previous = nativeTargetingSchema.safeParse(current.targetingCriteria);
         if (!previous.success) throw new AdportError('INVALID_INPUT', 'linkedin: current targeting is unsupported; refusing a partial reset');
         const merged = { ...previous.data, ...input.targeting_criteria }; validateTargeting(merged); audiences = await this.provider.matchedAudiences.describe(account, input.targeting_criteria); fields.targetingCriteria = merged; targeting = { before: previous.data, after: merged };
       }
@@ -128,14 +132,14 @@ export class LinkedInManagementService {
   }
 }
 
-export function validateTargeting(value: z.infer<typeof targetingSchema>) {
+export function validateTargeting(value: Targeting) {
   const keys = value.include.and.flatMap(clause => Object.keys(clause.or)), modern = ['urn:li:adTargetingFacet:locations', 'urn:li:adTargetingFacet:profileLocations'];
   if (value.include.and.some(clause => !Object.keys(clause.or).length) || !modern.some(key => keys.includes(key)) || modern.every(key => keys.includes(key))) throw new AdportError('INVALID_INPUT', 'linkedin: targeting needs non-empty clauses and exactly one modern geo facet');
   for (const clause of value.include.and) for (const [facet, values] of Object.entries(clause.or)) if (modern.includes(facet) && values.some(value => !/^urn:li:geo:[1-9]\d*$/.test(value))) throw new AdportError('INVALID_INPUT', 'linkedin: targeting requires modern urn:li:geo identifiers; legacy geo is no longer supported');
 }
 export async function verified(what: string, resource: string, check: () => Promise<boolean>) {
   try { if (!await check()) throw new Error('settings mismatch'); }
-  catch { throw new AdportError('PROVIDER_ERROR', `linkedin: ${what} write readback unconfirmed; reconcile returned resource ID before another approval`, { resource_ids: [resource] }); }
+  catch (error) { throw new AdportError('PROVIDER_ERROR', `linkedin: ${what} write readback unconfirmed; reconcile returned resource ID before another approval`, { ...causeOf(error), resource_ids: [resource] }); }
 }
 export function matches(actual: unknown, expected: unknown): boolean {
   if (Array.isArray(expected)) return Array.isArray(actual) && actual.length === expected.length && expected.every(value => actual.some(candidate => matches(candidate, value)));

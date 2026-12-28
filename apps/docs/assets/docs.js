@@ -1,7 +1,7 @@
 const $ = (selector, scope = document) => scope.querySelector(selector);
 
 const menu = $('.menu');
-const sidebar = $('#sidebar');
+const sidebar = $('#site-sidebar');
 const setMenu = open => {
   document.body.classList.toggle('menu-open', open);
   menu.setAttribute('aria-expanded', String(open));
@@ -69,7 +69,9 @@ try { const saved = localStorage.getItem('tab'); if (saved) showLabel(saved); } 
 
 // A link to a heading inside a closed tab or section opens it first.
 const reveal = () => {
-  const target = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+  let id;
+  try { id = decodeURIComponent(location.hash.slice(1)); } catch { return; }
+  const target = document.getElementById(id);
   if (!target) return;
   const panel = target.closest('[role="tabpanel"]');
   const section = target.closest('details');
@@ -93,9 +95,9 @@ if (tocLinks.size) {
 }
 
 const search = $('.search');
-const input = $('#search');
+const input = $('#site-search');
 const panel = $('.results');
-const list = $('#results');
+const list = $('#site-results');
 const status = $('[role="status"]', panel);
 let index;
 let selected = -1;
@@ -106,11 +108,13 @@ const load = () => index ??= fetch('/search.json')
   .then(entries => entries.map(entry => ({ ...entry, fields: [entry.page, entry.heading, entry.group, entry.text].map(value => value.toLowerCase()) })))
   .catch(error => { index = undefined; throw error; });
 
+const wordsOf = text => text.toLowerCase().split(/[^\p{L}\p{N}_]+/u).filter(Boolean);
+
 function score(entry, words) {
   const [page, heading, group, text] = entry.fields;
   let total = 0;
   for (const word of words) {
-    const starts = value => value.split(/[^\p{L}\p{N}_]+/u).some(part => part.startsWith(word));
+    const starts = value => wordsOf(value).some(part => part.startsWith(word));
     let points = 0;
     if (heading ? starts(heading) : starts(page)) points = 12;
     else if (starts(page)) points = 5;
@@ -157,8 +161,8 @@ function select(next) {
 
 async function update() {
   const query = input.value.trim();
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return close();
+  const words = wordsOf(query);
+  if (!words.length) { list.replaceChildren(); return close(); }
   let entries;
   try { entries = await load(); } catch {
     list.replaceChildren();
@@ -173,7 +177,7 @@ async function update() {
     .filter(({ entry }) => { const count = perPage.get(entry.page) ?? 0; perPage.set(entry.page, count + 1); return count < 3; })
     .slice(0, 12);
   list.replaceChildren(...found.map(({ entry }, position) => {
-    const option = Object.assign(document.createElement('li'), { id: `result-${position}` });
+    const option = Object.assign(document.createElement('li'), { id: `site-result-${position}` });
     option.setAttribute('role', 'option');
     option.setAttribute('aria-selected', 'false');
     const link = Object.assign(document.createElement('a'), { href: entry.url, tabIndex: -1 });
@@ -197,7 +201,7 @@ input.addEventListener('input', update);
 input.addEventListener('keydown', event => {
   if (event.key === 'ArrowDown') { event.preventDefault(); select(selected + 1); }
   else if (event.key === 'ArrowUp') { event.preventDefault(); select(selected - 1); }
-  else if (event.key === 'Enter') { event.preventDefault(); $('a', list.children[selected] ?? list)?.click(); }
+  else if (event.key === 'Enter') { event.preventDefault(); list.children[selected]?.firstElementChild.click(); }
   else if (event.key === 'Escape') { close(); input.blur(); }
 });
 document.addEventListener('pointerdown', event => { if (!search.contains(event.target)) close(); });

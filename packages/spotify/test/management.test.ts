@@ -50,6 +50,27 @@ describe('Spotify native audiences and exports', () => {
     await expect(provider.applyWrite(op('spotify_create_audience', { name: 'QA audience', subtype: 'WEB_EVENT', dataset_ids: [B], included_events: ['PURCHASE'], lookback_days: 30 }), guard)).rejects.toThrow('eligible');
     expect(writes(calls)).toEqual([]);
   });
+  it('accepts a dataset beyond the 50 eligible ones that Spotify lists only when it is shared with the account', async () => {
+    const audience = op('spotify_create_audience', { name: 'QA audience', subtype: 'WEB_EVENT', dataset_ids: [B], included_events: ['PURCHASE'], lookback_days: 30 }), eligible = Array.from({ length: 50 }, (_, index) => ({ id: `20000000-0000-4000-8000-${String(index).padStart(12, '0')}` }));
+    const account = (shared: unknown[]) => fixture(call => {
+      const path = call.url.pathname;
+      if (call.init.method === 'POST') return { id: C, name: 'QA audience', type: 'CUSTOM' };
+      if (path.endsWith('/audiences/datasets')) return { datasets: eligible, paging: { offset: 0, total_results: 60 } };
+      if (path.endsWith(`/ad_accounts/${A}/datasets`)) return { datasets: shared, paging: { offset: 0, total_results: shared.length } };
+      return { id: A, business_id: C };
+    });
+    const shared = account([{ id: B, name: 'Shop', shared_ad_accounts: [{ id: A }] }]);
+    await shared.provider.applyWrite(audience, guard);
+    expect(body(writes(shared.calls)[0]!)).toEqual({ ...audience.payload, audience_type: 'CUSTOM' });
+    const unknown = account([]);
+    await expect(unknown.provider.previewWrite(audience, guard)).rejects.toThrow('could not confirm that this dataset belongs');
+  });
+  it('filters eligible datasets natively and names the field when the answer has an unexpected shape', async () => {
+    const { provider, calls } = fixture(() => ({ datasets: [{ id: B }] }));
+    expect(await provider.management.eligibleDatasets({ account_id: A, limit: 5, q: 'shop' })).toEqual({ datasets: [{ id: B }], truncated: false });
+    expect(calls.at(-1)!.url.href).toBe(`https://api-partner.spotify.com/ads/v3/ad_accounts/${A}/audiences/datasets?limit=5&q=shop`);
+    await expect(fixture(() => ({})).provider.management.eligibleDatasets({ account_id: A, limit: 5 })).rejects.toMatchObject({ code: 'PROVIDER_ERROR', details: { response_issues: [{ path: ['datasets'] }] } });
+  });
   it('keeps existing seed ownership and native LOOKALIKE type in a new audience', async () => {
     const { provider, calls } = fixture(call => ({ id: call.init.method === 'GET' ? B : C, name: 'QA audience', type: call.init.method === 'GET' ? 'CUSTOM' : 'LOOKALIKE', ad_account_id: A }));
     await provider.applyWrite(op('spotify_create_lookalike_audience', { name: 'QA audience', seed_audience_id: B }), guard);
@@ -75,6 +96,11 @@ describe('Spotify native audiences and exports', () => {
     expect(result).toEqual({ rows: [{ stats: [{ field_type: 'CLICKS', field_value: 4 }] }] });
     expect(calls.at(-1)!.url.searchParams.getAll('fields')).toEqual(['CLICKS', 'PURCHASES']);
     expect(calls.at(-1)!.url.searchParams.getAll('entity_ids')).toEqual([B]); expect(calls.at(-1)!.url.searchParams.get('entity_ids_type')).toBe('AD_SET');
+    expect(calls.at(-1)!.url.searchParams.has('entity_status_type')).toBe(false);
+    // Spotify's API description requires entity_status_type next to statuses and takes only AD_SET here, read 2026-12-28.
+    await provider.management.insights({ account_id: A, ad_set_id: B, fields: ['CLICKS'], insight_dimension: 'PLATFORM', statuses: ['ACTIVE'] });
+    expect(calls.at(-1)!.url.searchParams.getAll('statuses')).toEqual(['ACTIVE']);
+    expect(calls.at(-1)!.url.searchParams.get('entity_status_type')).toBe('AD_SET');
   });
   it('previews an export without submitting a job and then uses native POST fields and receipt ID', async () => {
     const { provider, calls } = fixture(() => ({ id: B }));
@@ -83,6 +109,18 @@ describe('Spotify native audiences and exports', () => {
     expect(await provider.applyWrite(operation, guard)).toMatchObject({ resourceIds: [B] });
     expect(writes(calls)[0]!.url.pathname).toBe(`/ads/v3/ad_accounts/${A}/async_reports`);
     expect(body(writes(calls)[0]!)).toEqual(operation.payload);
+  });
+  it.each([
+    ['campaigns', ['AD_ACCOUNT_NAME', 'CAMPAIGN_NAME'], undefined, ['ACTIVE', 'COMPLETED', 'PAUSED', 'PENDING_APPROVAL', 'REJECTED', 'STOPPED']],
+    ['ad sets', ['AD_SET_NAME', 'CAMPAIGN_NAME'], undefined, ['ACTIVE', 'COMPLETED', 'PENDING_APPROVAL', 'REJECTED']],
+    ['ads', ['CAMPAIGN_NAME', 'AD_SET_NAME', 'AD_NAME'], undefined, ['ACTIVE', 'PENDING_APPROVAL', 'REJECTED']],
+    ['campaigns', ['CAMPAIGN_NAME'], ['COMPLETED'], ['COMPLETED']],
+  ])('exports %s with every status unless some are chosen: %j %j', async (level, dimensions, chosen, statuses) => {
+    const { provider, calls } = fixture(() => ({ id: B }));
+    const operation = op('spotify_create_report', { name: 'QA_export', granularity: 'LIFETIME', dimensions, metrics: ['SPEND'], ...(chosen ? { statuses: chosen } : {}) });
+    expect((await provider.previewWrite(operation, guard)).changes).toContain(`The export contains only ${level} with these statuses: ${statuses.join(', ')}.`);
+    await provider.applyWrite(operation, guard);
+    expect(body(writes(calls)[0]!)).toEqual({ ...operation.payload, statuses });
   });
   it('rejects incomplete daily dates, reversed ranges and dated insight exports', () => {
     const base = { name: 'QA_export', granularity: 'DAY', dimensions: ['AD_ACCOUNT_NAME'], metrics: ['SPEND'] };

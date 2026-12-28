@@ -39,6 +39,10 @@ Code refuses to read any other for a card. T3 Code cannot answer while a thread 
 so the card keeps asking until the preview expires. Hosts without `serverResources` keep
 the button until expiry; the server still rejects a second use.
 
+The card waits up to 5 minutes for a change it applied, which is as long as Adport Cloud can
+work on one request. When a host gives up earlier, the card reads the same resource with the same
+pauses and replaces Unconfirmed with the recorded outcome.
+
 ## Tool coverage
 
 The 2026-11-04 connected catalog is captured in
@@ -171,15 +175,15 @@ warnings remain visible. Currency and integer-micro precision are preserved.
 | Approval used from chat or the dashboard, or replaced by a newer preview | One line; no active approval |
 | Expired, policy blocked, incomplete, or read-only capability | No active approval |
 | Platform clearly refused the change, or it was never sent | Not applied, with the reason; no active approval |
-| Provider/transport failure or timeout | Read the approval state; Unconfirmed unless it shows the outcome |
+| Provider/transport failure or timeout | Read the approval state for up to 5 minutes; Unconfirmed until it shows the outcome |
 | Cancelled or result not delivered | Honest interrupted/missing-result state |
 
 Attempts are keyed to the pending token. A host echo cannot offer a second apply,
 and a late response cannot replace a newer preview. Host facts include resource
 receipts and project/account scope, but never a reusable pending token.
 
-The current resources are `ui://adport/insight-card-v54.html` and
-`ui://adport/summary-card-v54.html`. Previously published URIs remain available
+The current resources are `ui://adport/insight-card-v55.html` and
+`ui://adport/summary-card-v55.html`. Previously published URIs remain available
 for cached conversations. Existing creative resource domains keep their configured CSP; provider logos
 and scripts are embedded.
 

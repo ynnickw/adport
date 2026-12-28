@@ -95,7 +95,7 @@ A missing approval does not prove success. Check the resource on the platform an
 | Event | What it means |
 | --- | --- |
 | `applied` | The change is confirmed |
-| `note` with `details.phase` `apply_started` | The call to the platform was about to start |
+| `note` with `details.phase` `apply_started` | The call to the platform was about to start. If no result follows, the outcome is not confirmed |
 | `rejected` with `details.outcome` `REFUSED` | The platform refused the change, and nothing was changed. `details.reason` has the reason if the platform gave a code |
 | `note` with `details.phase` `apply_failed` | The outcome is not confirmed, or `NOT_STARTED` if nothing was sent. The entry says what is known |
 
@@ -120,7 +120,7 @@ Each entry contains:
 | `summary` | A readable description |
 | `details` | Further data, such as the IDs of created resources |
 
-`adport audit note` records a change you made outside Adport. `adport audit export` prints the log as JSONL or JSON and does not alter it.
+`adport audit note` records a change you made outside Adport. `adport audit export` prints the log as JSONL or JSON and does not alter it. If a crash or a full disk cut off a line, Adport leaves that line out and names it in a warning.
 
 > [!IMPORTANT]
 > Adport only adds to the local log, but the file is not protected against tampering. If you need signatures, fixed retention or central review, archive the exports in a controlled system.

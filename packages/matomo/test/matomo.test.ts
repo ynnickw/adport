@@ -115,6 +115,12 @@ describe('Matomo provider', () => {
     expect(error).toMatchObject({ code }); expect(String(error?.message)).not.toMatch(/test-token|Sign in|gateway/);
   });
 
+  it('names a lost, slow or too large answer instead of a wrong address', async () => {
+    const text = vi.fn().mockRejectedValue(new DOMException('The operation timed out.', 'TimeoutError'));
+    const client = new MatomoClient({ url: base, tokenAuth: 'test-token' }, vi.fn().mockResolvedValue({ ok: true, status: 200, text }));
+    await expect(client.call('Goals.getGoals')).rejects.toMatchObject({ code: 'PROVIDER_ERROR', message: expect.stringMatching(/broke off, timed out or was too large/) });
+  });
+
   it('wraps network failures and rejects every mutation', async () => {
     const fetchMock = vi.fn().mockRejectedValue(new TypeError('fetch failed: https://example.matomo.cloud/index.php'));
     const provider = new MatomoProvider(new MatomoClient({ url: base, tokenAuth: 'test-token' }, fetchMock as typeof fetch));

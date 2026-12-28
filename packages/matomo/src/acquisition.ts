@@ -158,18 +158,23 @@ async function groups(client: MatomoClient, params: Record<string, string>, site
       continue;
     }
     const [source, medium] = dimensions;
-    let children = zero;
-    const parent = measuresFor(pair);
+    let children = zero, named = measuresFor(pair);
     for (const child of table(pair.subtable ?? [])) {
-      if (summary(child) || typeof child.label !== 'string' || !child.label) continue;
       const m = measuresFor(child);
+      if (summary(child)) {
+        // The name archive still lists these campaigns, so they are counted there.
+        named = combine(named, m, -1);
+        if (hasData(m)) notes.add('Matomo grouped the smaller campaigns of a source and medium as Others. Their counts appear in rows without source and medium.');
+        continue;
+      }
+      if (typeof child.label !== 'string' || !child.label) continue;
       children = combine(children, m);
       namedChildren.set(child.label, combine(namedChildren.get(child.label) ?? zero, m));
       rows.push(row({ source, medium, campaign: child.label }, m, ids));
     }
-    const remainder = residual(parent, children, notes);
+    const remainder = residual(named, children, notes);
     if (hasData(remainder)) rows.push(row({ source, medium, campaign: null }, remainder, ids));
-    namedTotal = combine(namedTotal, parent);
+    namedTotal = combine(namedTotal, named);
   }
   for (const name of names) {
     if (summary(name) || typeof name.label !== 'string' || !name.label) continue;
@@ -188,8 +193,11 @@ async function landingPages(client: MatomoClient, params: Record<string, string>
   const paths = new Map<string, Landing>();
   for (const entry of entries) {
     if (summary(entry) || typeof entry.url !== 'string') { notes.add('Matomo omitted exact URLs for some archived entry pages.'); continue; }
-    const url = new URL(entry.url);
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) continue;
+    const url = URL.canParse(entry.url) ? new URL(entry.url) : undefined;
+    if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+      notes.add('Some entry pages were left out because their address is not a plain web address.');
+      continue;
+    }
     const path = url.origin + url.pathname;
     const page = paths.get(path) ?? { path, urls: new Set<string>(), visits: 0 };
     page.urls.add(entry.url);
@@ -198,6 +206,9 @@ async function landingPages(client: MatomoClient, params: Record<string, string>
   }
   return [...paths.values()].sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 }
+
+/** Matomo cuts a longer segment without an error, see SEGMENT_TRUNCATE_LIMIT in its core/Segment.php. */
+const maxSegmentBytes = 8192;
 
 export async function readAcquisition(client: MatomoClient, site: MatomoSite, q: AcquisitionQuery): Promise<AcquisitionReport> {
   const cursor = q.cursor ?? '0.0';
@@ -214,8 +225,12 @@ export async function readAcquisition(client: MatomoClient, site: MatomoSite, q:
   const pages = q.landing_page ? await landingPages(client, params, notes) : undefined;
   const page = pages?.[bucket];
   const rows: AcquisitionRow[] = [];
+  const nextPage = pages && bucket + 1 < pages.length ? `${bucket + 1}.0` : undefined;
   let next: string | undefined;
-  if (!pages || page) {
+  if (page && Buffer.byteLength([...page.urls].map(url => 'entryPageUrl==' + url).join(',')) > maxSegmentBytes) {
+    notes.add(`${page.path} was left out because it has too many address variants for one Matomo request. Choose a shorter date range to include it.`);
+    next = nextPage;
+  } else if (!pages || page) {
     const segment = page ? [...page.urls].map(url => 'entryPageUrl==' + encodeURIComponent(url)).join(',') : undefined;
     const result = await groups(client, { ...params, ...(segment ? { segment } : {}) }, site, plugin, q.goal_ids ?? [], notes);
     if (page && result.sessions !== page.visits) throw new AdportError('PROVIDER_ERROR', 'Matomo has no matching segmented archive for this entry page. Enable read-time segment archiving or run the report without landing_page.');
@@ -226,7 +241,7 @@ export async function readAcquisition(client: MatomoClient, site: MatomoSite, q:
     rows.push(...sorted.slice(offset, offset + q.limit));
     if (page) for (const r of rows) r.dimensions.landing_page = page.path;
     if (offset + rows.length < sorted.length) next = `${bucket}.${offset + rows.length}`;
-    else if (pages && bucket + 1 < pages.length) next = `${bucket + 1}.0`;
+    else next = nextPage;
   }
   return { rows, date_range: { start: q.start_date, end: q.end_date, timezone: site.timezone ?? null }, currency: site.currency ?? null,
     attribution: 'Matomo archived campaign parameters and native conversion attribution. Null dimensions include untagged or unresolved traffic.',

@@ -20,15 +20,32 @@ describe('browser-safe provider errors', () => {
   });
 
   it.each([
-    ['Apple Ads OAuth failed (HTTP 400, invalid_client). Check the client identity.', 'Apple Ads'],
-    ['spotify: OAuth refresh_token failed (HTTP 400)', 'Spotify Ads'],
-    ['pinterest: OAuth refresh_token failed (HTTP 400)', 'Pinterest Ads'],
+    ['Apple Ads OAuth refresh_token failed (HTTP 400, invalid_grant).', 'Apple Ads'],
+    ['Spotify OAuth refresh_token failed (HTTP 400).', 'Spotify Ads'],
+    ['Pinterest OAuth refresh_token failed (HTTP 400).', 'Pinterest Ads'],
   ])('asks for a new sign-in when a stored one is refused: %s', (raw, label) => {
-    expect(describeProviderError(new Error(raw))).toBe(`${label} rejected the stored grant (HTTP 400). It is invalid, expired, or revoked. Open Connections and re-authorize ${label}.`);
+    expect(describeProviderError(new AdportError('PROVIDER_ERROR', raw, { http_status: 400, sign_in_ended: true }))).toBe(`${label} rejected the stored grant (HTTP 400). It is invalid, expired, or revoked. Open Connections and re-authorize ${label}.`);
   });
 
-  it('keeps a temporary sign-in outage retryable', () => {
-    expect(describeProviderError(new Error('Apple Ads OAuth failed (HTTP 503). Check the client identity.'))).toContain('Retry in a moment');
+  it('does not ask for a new sign-in when the app secret is wrong', () => {
+    const error = new AdportError('PROVIDER_ERROR', 'Spotify OAuth refresh_token failed (HTTP 401, invalid_client).', { http_status: 401, sign_in_ended: false });
+    expect(describeProviderError(error, 'spotify')).toMatch(/^Spotify Ads request failed \(HTTP 401\)\./);
+  });
+
+  it.each([
+    ['apple', 'Apple Ads OAuth failed (HTTP 503). Check the client identity.'],
+    ['google', 'Google OAuth token refresh failed (503). Re-run `adport connect google` if the refresh token was revoked.'],
+    ['microsoft', 'Microsoft OAuth refresh failed (503). Public-client refresh tokens expire after ~90 days.'],
+    ['reddit', 'Reddit OAuth refresh failed (HTTP 503); re-authorize if the existing grant was revoked or expired'],
+    ['snapchat', 'snapchat: OAuth refresh failed (HTTP 503); re-authorize if the grant was revoked or expired'],
+    ['linkedin', 'linkedin: OAuth refresh_token failed (HTTP 503); reauthorize your own app if the grant expired'],
+  ])('keeps a temporary sign-in outage retryable: %s', (provider, raw) => {
+    expect(describeProviderError(new Error(raw), provider)).toContain('is temporarily unavailable. Retry in a moment.');
+    expect(describeProviderError(new Error(raw.replace('503', '400')), provider)).toContain('rejected the stored grant (HTTP 400)');
+  });
+
+  it.each([['ga4', 'Google Analytics 4'], ['gsc', 'Google Search Console'], ['gtm', 'Google Tag Manager']])('names the connected product, not another one from the text: %s', (provider, label) => {
+    expect(describeProviderError(new AdportError('PROVIDER_ERROR', 'Google API error (HTTP 403)'), provider)).toContain(`${label} denied this request (HTTP 403)`);
   });
 
   it('keeps generic provider failures generic', () => {
@@ -47,9 +64,13 @@ describe('browser-safe provider errors', () => {
   });
 });
 
-it.each([['OAuth refresh failed (HTTP 400)', 'authorization'], ['HTTP 403', 'permission'],
-  ['HTTP 429 token expired', 'rate_limit'], ['HTTP 503 invalid_grant', 'temporary'], ['unknown', 'unknown']])
-('returns a stable failure class in CLI and MCP JSON for %s', (message, kind) => {
-  expect(new AdportError('PROVIDER_ERROR', message).toJSON()).toMatchObject({ provider_failure: kind });
+it.each<[string, string, Record<string, unknown>?]>([['OAuth refresh failed (HTTP 400)', 'authorization'], ['HTTP 403', 'permission'],
+  ['HTTP 429 token expired', 'rate_limit'], ['HTTP 503 invalid_grant', 'temporary'], ['unknown', 'unknown'],
+  // Numbers next to a known status are IDs.
+  ['Ad group 429 not found', 'unknown', { status: 404 }], ['Campaign 503 is archived', 'unknown', { http_status: 400 }],
+  ['Campaign 429 failed (HTTP 403)', 'permission'], ['Account 401 is busy', 'rate_limit', { status: 429 }], ['Ad 403 failed', 'temporary', { http_status: 502 }],
+  ['Account 503 rejected the token', 'authorization', { http_status: 401 }]])
+('returns a stable failure class in CLI and MCP JSON for %s', (message, kind, details) => {
+  expect(new AdportError('PROVIDER_ERROR', message, details).toJSON()).toMatchObject({ provider_failure: kind });
   expect(new AdportError('POLICY_VIOLATION', message).toJSON()).not.toHaveProperty('provider_failure');
 });

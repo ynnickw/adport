@@ -1,7 +1,7 @@
 import { AdportError, type CopyInto, type CopyLevel, type CopySource, type CopyTarget } from '@adport/core';
 import type { TikTokClient } from './client.js';
 import { profileNotices, withoutNulls } from './profiles.js';
-import { closingCampaignNotice, isSmartPlus, newRequestId, usesTikTokProfile, type CreativePayload } from './smart-plus.js';
+import { AUTOMATIC_SUGGESTIONS, closingCampaignNotice, isSmartPlus, newRequestId, usesTikTokProfile, type CreativePayload } from './smart-plus.js';
 
 type Row = Record<string, unknown>;
 interface List { list?: Row[]; page_info?: { total_page?: number } }
@@ -104,7 +104,7 @@ function campaignSource(row: Row, smart: boolean): CopySource {
 const closes = (campaign: Row) => closingCampaignNotice(campaign).length > 0;
 
 /** With automatic targeting TikTok uses only these, and the others only as suggestions. It returns the ones it ignores too. */
-const AUTOMATIC = words('app_targeting_type location_ids zipcode_ids spc_audience_age languages operating_systems excluded_audience_ids audience_ids gender blocked_pangle_app_ids app_install_status'), SUGGESTED = words('age_groups interest_category_ids interest_keyword_ids');
+const AUTOMATIC = words('app_targeting_type location_ids zipcode_ids spc_audience_age languages operating_systems excluded_audience_ids audience_ids gender blocked_pangle_app_ids app_install_status');
 
 function groupSource(row: Row, smart: boolean, campaign: Row): CopySource {
   const name = String(row.adgroup_name), label = `ad group "${name}"`, lost = new Set<string>(), spec = (row.targeting_spec ?? {}) as Row, shared = campaign.budget_optimize_on === true, forever = row.schedule_type === 'SCHEDULE_FROM_NOW';
@@ -115,16 +115,16 @@ function groupSource(row: Row, smart: boolean, campaign: Row): CopySource {
   if (Array.isArray(settings.search_keywords)) settings.search_keywords = settings.search_keywords.map((item: Row) => item.keyword_bid_type === 'CUSTOM' ? item : without(item, 'keyword_bid'));
   if (smart) {
     const mode = String(row.targeting_optimization_mode ?? 'AUTOMATIC'), suggests = row.suggestion_audience_enabled === true, targeting = (settings.targeting_spec ?? {}) as Row;
-    settings = { ...settings, targeting_optimization_mode: mode, ...(mode === 'AUTOMATIC' ? { suggestion_audience_enabled: suggests } : {}), targeting_spec: mode === 'AUTOMATIC' ? Object.fromEntries(Object.entries(targeting).filter(([key]) => AUTOMATIC.includes(key) || key.startsWith('shopping_ads_') || key.endsWith('_custom_actions') || suggests && SUGGESTED.includes(key))) : without(targeting, 'spc_audience_age') };
+    settings = { ...settings, targeting_optimization_mode: mode, ...(mode === 'AUTOMATIC' ? { suggestion_audience_enabled: suggests } : {}), targeting_spec: mode === 'AUTOMATIC' ? Object.fromEntries(Object.entries(targeting).filter(([key]) => AUTOMATIC.includes(key) || key.startsWith('shopping_ads_') || key.endsWith('_custom_actions') || suggests && AUTOMATIC_SUGGESTIONS.includes(key))) : without(targeting, 'spc_audience_age') };
     if (shared) settings = without(settings, 'budget_mode', 'budget', 'budget_auto_adjust_strategy', 'scale_budget_setting', 'min_budget');
   }
   // TikTok requires both fields and ignores them when the campaign shares its budget.
   else if (shared) settings = { ...settings, budget_mode: row.budget_mode ?? 'BUDGET_MODE_INFINITE', budget: 0 };
-  const bids = [row.bid_price, row.conversion_bid_price, Math.max(0, ...((settings.search_keywords ?? []) as Row[]).map(item => Number(item.keyword_bid) || 0))].map(Number).filter(bid => bid > 0);
+  const bids = Object.entries({ bid: row.bid_price, 'conversion bid': row.conversion_bid_price, 'highest bid for keywords': Math.max(0, ...((settings.search_keywords ?? []) as Row[]).map(item => Number(item.keyword_bid) || 0)) });
   const time = (value: unknown) => typeof value === 'string' && value ? new Date(`${value.replace(' ', 'T')}Z`).toISOString() : undefined, start = time(row.schedule_start_time);
   return {
     id: String(row.adgroup_id), name, parentId: String(row.campaign_id), active: row.operation_status === 'ENABLE', settings,
-    budgets: [...(shared ? [] : budget(row)), ...bids.map(bid => ({ kind: 'bid' as const, micros: Math.round(bid * 1_000_000) }))],
+    budgets: [...(shared ? [] : budget(row)), ...bids.flatMap(([label, bid]) => Number(bid) > 0 ? [{ kind: 'bid' as const, label, micros: Math.round(Number(bid) * 1_000_000) }] : [])],
     schedule: { ...(start ? { start } : {}), end: forever ? null : time(row.schedule_end_time) ?? null },
     notices: [
       ...(shared ? [] : risingBudget(row, label)), ...(blank('saved_audience_id', row.saved_audience_id ?? spec.saved_audience_id) ? [] : [`The copy of ${label} gets the settings of its saved audience, but not the link to it.`]),
@@ -190,7 +190,7 @@ export function tiktokCopies(client: TikTokClient, currencyOf: (account: string)
       known.set(result, facts); return result;
     };
     const mine = (row: Row) => (row.advertiser_id === undefined || String(row.advertiser_id) === account) && row.operation_status !== 'DELETE' && !String(row.secondary_status ?? '').endsWith('_DELETE');
-    const page = async (path: string, filtering: Row, number = 1) => { const data = await client.get<List>(path, { advertiser_id: account, filtering, page: number, page_size: PAGE }, { longIds: true }); return { rows: (data.list ?? []).map(row => withoutNulls(row) as Row), pages: data.page_info?.total_page ?? 1 }; };
+    const page = async (path: string, filtering: Row, number = 1) => { const data = await client.get<List>(path, { advertiser_id: account, filtering, page: number, page_size: PAGE }); return { rows: (data.list ?? []).map(row => withoutNulls(row) as Row), pages: data.page_info?.total_page ?? 1 }; };
     const all = async (path: string, filtering: Row, limit: number) => {
       const rows: Row[] = [];
       for (let number = 1, pages = 1; number <= pages && rows.length < limit; number++) { const next = await page(path, filtering, number); pages = next.pages; rows.push(...next.rows.filter(mine)); }

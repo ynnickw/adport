@@ -2,14 +2,10 @@ import { AdportError, asRecord as record, batches, entityName, invalid, type Cop
 import { z } from 'zod';
 import type { PinterestAdsClient } from './client.js';
 import type { PinterestCreativeService } from './creatives.js';
-import { createCampaignSchema, pinterestId } from './schemas.js';
+import { createCampaignSchema, isSet, list, pinterestId, pruned, refusalText } from './schemas.js';
 
 type Row = Record<string, unknown>;
 type Budgets = NonNullable<CopySource['budgets']>;
-const list = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
-const isSet = (value: unknown) => value !== undefined && value !== null && value !== '' && !(Array.isArray(value) && !value.length) && !(typeof value === 'object' && !Object.keys(value).length);
-/** Pinterest returns unset fields as null, also inside objects, but does not take null for all of them. */
-const pruned = (value: unknown): unknown => Array.isArray(value) ? value.map(pruned) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, pruned(item)] as const).filter(([, item]) => isSet(item))) : value;
 const pick = (row: Row, keys: readonly string[]): Row => Object.fromEntries(keys.map(key => [key, pruned(row[key])] as const).filter(([, value]) => isSet(value)));
 const PATHS = { campaign: 'campaigns', ad_group: 'ad_groups', ad: 'ads' } as const, LABELS = { campaign: 'campaign', ad_group: 'ad group', ad: 'ad' } as const;
 
@@ -31,12 +27,11 @@ const COMMON = ['id', 'ad_account_id', 'name', 'status', 'start_time', 'end_time
 const GONE = ['ARCHIVED', 'DELETED_DRAFT'], KEYWORDS_PER_REQUEST = 100, PRODUCT_GROUPS_PER_REQUEST = 30;
 
 const micros = (value: unknown, key: string) => { const amount = isSet(value) ? Number(value) : 0; if (!Number.isSafeInteger(amount) || amount < 0) throw new AdportError('PROVIDER_ERROR', `pinterest: ${key} is not an amount in micros`); return amount; };
-const money = (kind: Budgets[number]['kind'], amount: number): Budgets => amount ? [{ kind, micros: amount }] : [];
+const money = (kind: Budgets[number]['kind'], amount: number, label?: string): Budgets => amount ? [{ kind, ...(label ? { label } : {}), micros: amount }] : [];
 /** Pinterest counts in Unix seconds, and 0 or -1 stands for none. */
 const iso = (seconds: unknown) => typeof seconds === 'number' && seconds > 0 ? new Date(seconds * 1000).toISOString() : undefined;
 const seconds = (time: string) => Math.floor(Date.parse(time) / 1000);
 const chosen = (value: unknown) => isSet(value) && String(value) !== '0';
-const reasons = (value: unknown) => list(value).flatMap(item => typeof item === 'string' ? [item] : [record(item).message, ...list(record(item).error_messages)]).filter(text => typeof text === 'string' && text).join(' ').slice(0, 500);
 
 export function pinterestCopies(client: PinterestAdsClient, creatives: PinterestCreativeService): (accountId: string) => CopyTarget {
   return accountId => {
@@ -88,8 +83,8 @@ export function pinterestCopies(client: PinterestAdsClient, creatives: Pinterest
           ...(words.length ? { keywords: words } : {}), ...(groups.length ? { product_groups: groups.map(group => pick(group, PRODUCT_GROUP)) } : {}),
         };
         budgets = [
-          ...money(row.budget_type === 'LIFETIME' ? 'total' : 'daily', budget), ...money('bid', bid), ...money('bid', micros(record(goals.conversion_tag_v3_goal_metadata).cpa_goal_value_in_micro_currency, 'the CPA goal')), ...money('bid', micros(record(goals.scrollup_goal_metadata).scrollup_goal_value_in_micro_currency, 'the scroll-up goal')),
-          ...groups.flatMap(group => money('bid', micros(group.bid_in_micro_currency, 'the bid of a product group'))),
+          ...money(row.budget_type === 'LIFETIME' ? 'total' : 'daily', budget), ...money('bid', bid), ...money('bid', micros(record(goals.conversion_tag_v3_goal_metadata).cpa_goal_value_in_micro_currency, 'the CPA goal'), 'CPA goal'), ...money('bid', micros(record(goals.scrollup_goal_metadata).scrollup_goal_value_in_micro_currency, 'the scroll-up goal'), 'scroll-up goal'),
+          ...money('bid', Math.max(0, ...groups.map(group => micros(group.bid_in_micro_currency, 'the bid of a product group'))), 'highest bid for product groups'),
         ];
         // With a campaign budget Pinterest follows the dates of the campaign, and most accounts cannot set others.
         dated = !shared || end !== null || 'lifetime_frequency_cap' in settings || Boolean(start && Date.parse(start) > Date.now());
@@ -118,7 +113,7 @@ export function pinterestCopies(client: PinterestAdsClient, creatives: Pinterest
         try {
           const answer = await client.mutate(`${base}/keywords`, 'POST', { parent_id: id, keywords: part }, z.object({ keywords: z.array(z.unknown()), errors: z.array(z.unknown()).nullish() }));
           done += answer.keywords.length;
-          if (isSet(answer.errors) || answer.keywords.length !== part.length) throw new AdportError('PROVIDER_ERROR', reasons(answer.errors));
+          if (isSet(answer.errors) || answer.keywords.length !== part.length) throw new AdportError('PROVIDER_ERROR', refusalText(answer.errors));
         } catch (error) { missing('keywords', done, words.length, error); }
       }
       done = 0;
@@ -126,7 +121,7 @@ export function pinterestCopies(client: PinterestAdsClient, creatives: Pinterest
         try {
           const answer = await client.mutate(`${base}/product_group_promotions`, 'POST', { ad_group_id: id, product_group_promotion: part }, z.object({ items: z.array(z.looseObject({ data: z.unknown().optional(), exceptions: z.unknown().optional() })) })), good = answer.items.filter(item => isSet(record(item.data).id) && !isSet(item.exceptions));
           done += good.length;
-          if (good.length !== part.length) throw new AdportError('PROVIDER_ERROR', reasons(answer.items.flatMap(item => item.exceptions ?? [])));
+          if (good.length !== part.length) throw new AdportError('PROVIDER_ERROR', refusalText(answer.items.flatMap(item => item.exceptions ?? [])));
         } catch (error) { missing('product groups', done, groups.length, error); }
       }
     };
@@ -179,7 +174,7 @@ export function pinterestCopies(client: PinterestAdsClient, creatives: Pinterest
         if (from.schedule && into.start) body.start_time = seconds(into.start);
         if (from.schedule && into.end) body.end_time = seconds(into.end);
         const { items } = await client.mutate(`${base}/${PATHS[level]}`, 'POST', [body], z.object({ items: z.array(z.looseObject({ data: z.unknown().optional(), exceptions: z.unknown().optional() })) }));
-        const row = record(items[0]?.data), id = pinterestId.safeParse(row.id), refused = reasons([items[0]?.exceptions ?? []].flat());
+        const row = record(items[0]?.data), id = pinterestId.safeParse(row.id), refused = refusalText(items[0]?.exceptions);
         if (items.length !== 1 || !id.success || isSet(items[0]?.exceptions)) throw new AdportError('PROVIDER_ERROR', `Pinterest did not create the ${LABELS[level]}.${refused ? ` ${refused}` : ''}`, { resource_ids: id.success ? [id.data] : [] });
         if (row.ad_account_id !== undefined && row.ad_account_id !== accountId || row.status !== body.status || parentKey && row[parentKey] !== into.parentId) throw new AdportError('PROVIDER_ERROR', `Pinterest did not confirm the new ${LABELS[level]} ${id.data}. Check it in Pinterest Ads Manager before you try again.`, { resource_ids: [id.data] });
         await attach(level, id.data, list(words), list(groups));
