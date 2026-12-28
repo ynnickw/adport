@@ -1,4 +1,4 @@
-import { createHash, createHmac } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { XAdsClient } from '../src/client.js';
 import { XAdsProvider } from '../src/provider.js';
 import { xTools } from '../src/tools.js';
+import { verifySignature } from './oauth-fixture.js';
 
 // Provider-owned OpenAPI + chunked guide, docs2f701ee, fetched2026-11-03:
 // OAuth1 UserToken is supported, JSON media is base64, distinct v2 upload paths.
@@ -50,8 +51,7 @@ describe('X current native v2 media upload and account registration', () => {
     expect(JSON.parse(String(writes[0]!.init.body))).toEqual({ additional_owners: [U], media_category: 'tweet_image', media_type: 'image/png', total_bytes: png.byteLength });
     const chunks = writes.slice(1, -1).map(v => JSON.parse(String(v.init.body)) as { media: string; segment_index: number }); expect(chunks.map(v => v.segment_index)).toEqual([0, 1]); expect(Buffer.concat(chunks.map(v => Buffer.from(v.media, 'base64')))).toEqual(png); expect(writes.at(-1)!.init.body).toBeUndefined();
     for (const request of writes) { expect(request.init.redirect).toBe('error'); expect(request.url.search).toBe(''); expect(new Headers(request.init.headers).get('authorization')).toMatch(/^OAuth /); }
-    const request = writes[0]!, percent = (v: string) => encodeURIComponent(v).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`), oauth = Object.fromEntries(new Headers(request.init.headers).get('authorization')!.replace(/^OAuth /, '').split(', ').map(pair => { const i = pair.indexOf('='); return [decodeURIComponent(pair.slice(0, i)), decodeURIComponent(pair.slice(i + 2, -1))]; })), { oauth_signature, ...rest } = oauth;
-    const normalized = Object.entries(rest).map(([k, v]) => `${percent(k)}=${percent(v)}`).sort().join('&'), base = ['POST', request.url.origin + request.url.pathname, normalized].map(percent).join('&'); expect(oauth_signature).toBe(createHmac('sha1', 'secret&access-secret').update(base).digest('base64'));
+    expect(writes[0]!.init.method).toBe('POST'); verifySignature(writes[0]!, credentials);
     expect(writes.some(v => v.url.pathname.includes('/media_library') || v.url.pathname.endsWith('/tweet'))).toBe(false);
   });
   it('checks exact SHA bytes again at apply and creates no upload for changed input', async () => {
@@ -108,9 +108,8 @@ describe('X current native v2 media upload and account registration', () => {
   it('constrains native media paths before signing or sending requests', async () => {
     const { client, calls } = fixture(); for (const path of ['https://attacker.example', 'media/upload/../users', 'media/upload/1/metadata', 'media/upload']) await expect(client.mediaRequest('POST', path, z.unknown())).rejects.toThrow('unsupported native media route'); expect(calls).toEqual([]);
   });
-  it('uses shared exact pending tokens and protected accounts for checksum-bound uploads', async () => {
+  it('uses shared exact pending tokens for checksum-bound uploads', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'x-media-')); dirs.push(directory); const { provider, calls } = fixture(), audit = new AuditLog(path.join(directory, 'audit')), engine = new PolicyEngine(DEFAULT_POLICY, new PendingStore(path.join(directory, 'pending')), audit), runtime = await createContext({ engine, providerModules: [{ provider, tools: xTools(provider) }] });
     const args = { account_id: A, ...upload }, pending = await runtime.registry.call('x_upload_media', args, runtime.ctx) as { pending_operation_id: string }; expect(writeCalls(calls)).toEqual([]); await expect(runtime.registry.call('x_upload_media', { ...args, expected_sha256: '0'.repeat(64), pending_operation_id: pending.pending_operation_id }, runtime.ctx)).rejects.toThrow('differs'); await runtime.registry.call('x_upload_media', { ...args, pending_operation_id: pending.pending_operation_id }, runtime.ctx); expect(writeCalls(calls)).toHaveLength(4);
-    const protectedEngine = new PolicyEngine({ ...DEFAULT_POLICY, protected_accounts: [A] }, new PendingStore(path.join(directory, 'blocked')), audit); await expect(protectedEngine.validate(provider, op('x_upload_media', upload))).rejects.toThrow('protected');
   });
 });

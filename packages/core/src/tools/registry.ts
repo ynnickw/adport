@@ -79,24 +79,9 @@ export function toolProvider(tool: Pick<AnyToolDefinition, 'namespace' | 'source
   return tool.sourceProviders && typeof input.provider === 'string' ? input.provider : tool.namespace;
 }
 
-export function defineTool<S extends z.ZodObject<z.ZodRawShape>>(def: {
-  name: string;
-  namespace: string;
-  /** Platforms served by a single shared tool. */
-  sourceProviders?: readonly ToolProvider[];
-  inputForProviders?: AnyToolDefinition['inputForProviders'];
-  description: string;
+export function defineTool<S extends z.ZodObject<z.ZodRawShape>>(def: Omit<AnyToolDefinition, 'input' | 'annotations' | 'handler'> & {
   input: S;
-  hosted?: AnyToolDefinition['hosted'];
-  standard?: AnyToolDefinition['standard'];
-  output?: z.ZodType;
   annotations?: ToolAnnotations;
-  presentation?: AnyToolDefinition['presentation'];
-  pagination?: AnyToolDefinition['pagination'];
-  fileInputs?: AnyToolDefinition['fileInputs'];
-  sensitiveInputs?: AnyToolDefinition['sensitiveInputs'];
-  additionalAccountInputs?: AnyToolDefinition['additionalAccountInputs'];
-  catalog?: ToolCatalogMetadata;
   handler: (input: z.infer<S>, ctx: ToolContext) => Promise<unknown>;
 }): AnyToolDefinition {
   for (const key of def.additionalAccountInputs ?? []) {

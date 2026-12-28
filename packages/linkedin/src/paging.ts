@@ -1,6 +1,9 @@
 import { AdportError } from '@adport/core';
+import { z } from 'zod';
 
 export interface LinkedInPaging { start: number; count: number; total?: number; links?: Array<{ rel: string; href?: string }> }
+
+export const paging = z.looseObject({ start: z.number().int().nonnegative().safe(), count: z.number().int().nonnegative().safe(), total: z.number().int().safe().optional(), links: z.array(z.looseObject({ rel: z.string(), href: z.string().optional() })).optional() });
 
 export function linkedinPageState<T>(result: { elements: T[]; paging?: LinkedInPaging }, start: number, count: number, resource: string) {
   const p = result.paging;

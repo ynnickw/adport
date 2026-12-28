@@ -1,14 +1,10 @@
-import { AdportError, defineTool, type AnyToolDefinition } from '@adport/core';
+import { AdportError, defineTool, landingUrl as url, type AnyToolDefinition } from '@adport/core';
 import { z } from 'zod';
 import { normalizeCustomerId } from './client.js';
 import type { GoogleAdsProvider } from './provider.js';
 
 const identifier = z.string().regex(/^\d+$/);
 const keywords = z.array(z.string().trim().min(1).max(500));
-const url = z.string().url().refine(value => {
-  const parsed = new URL(value);
-  return ['https:', 'http:'].includes(parsed.protocol) && !parsed.username && !parsed.password;
-}, 'Use an HTTP(S) URL without credentials');
 const targeting = {
   account_id: z.string(),
   language_id: identifier.optional(),

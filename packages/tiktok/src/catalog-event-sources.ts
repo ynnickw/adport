@@ -1,10 +1,9 @@
-import { createHash } from 'node:crypto';
-import { AdportError, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, canonicalHash as digest, canonicalJson as canonical, type WriteOperation, type WritePlan } from '@adport/core';
 import { z } from 'zod';
 import type { TikTokClient } from './client.js';
-import { catalogId, catalogInput } from './catalog-schema.js';
+import { catalogFailure, catalogId, catalogInput, nativeId } from './catalog-schema.js';
 
-const hash = z.string().regex(/^[a-f0-9]{64}$/), nativeId = z.union([catalogId, z.number().int().positive().safe()]).transform(String);
+const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const code = z.string().min(1).max(256).regex(/^[^\u0000-\u0020\u007f]+$/), text = z.string().max(4000);
 const selectedFields = { app_id: catalogId.optional(), pixel_code: code.optional() };
 const hasSource = (value: { app_id?: string | null; pixel_code?: string | null }) => !!(value.app_id || value.pixel_code);
@@ -16,17 +15,11 @@ export const catalogEventChange = catalogInput.omit({ account_id: true }).extend
 type Scope = z.infer<typeof catalogInput>;
 type Selector = { app_id?: string; pixel_code?: string };
 type Parent = { configuration_hash: string; can_write: boolean };
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<string[]> };
 type Member = { type: 'APP' | 'PIXEL'; id: string; name: string };
-const canonical = (value: unknown): string => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
-const digest = (value: unknown) => createHash('sha256').update(canonical(value)).digest('hex');
 const key = (value: Pick<Member, 'type' | 'id'>) => value.type + ':' + value.id;
 const identities = (rows: Member[]) => rows.map(({ type, id }) => ({ type, id })).sort((a, b) => key(a).localeCompare(key(b)));
 const invalid = () => new AdportError('PROVIDER_ERROR', 'TikTok catalog event-source scope, identifiers or response shape could not be verified.');
-const failure = (error: unknown, message: string, ids?: string[]) => {
-  const details = error instanceof AdportError && error.details && typeof error.details === 'object' ? error.details as Record<string, unknown> : {};
-  return new AdportError('PROVIDER_ERROR', message + ' Provider bodies stay hidden; no request was retried.', { ...(Number.isSafeInteger(details.code) ? { provider_code: details.code } : {}), ...(typeof details.request_id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(details.request_id) ? { request_id: details.request_id } : {}), ...(ids ? { resourceIds: ids } : {}) });
-};
+const failure = (error: unknown, message: string, ids?: string[]) => catalogFailure(error, `${message} Provider bodies stay hidden; no request was retried.`, ids);
 const nativeApp = z.object({ advertiser_id: nativeId, app_id: nativeId, app_name: text, app_platform_id: z.string().min(1).max(1000), platform: z.enum(['ANDROID', 'IOS']).optional(), package_name: text.optional(), self_attribution_enabled: z.boolean().optional(), skan_allowed: z.enum(['ALLOWED', 'NOT_ALLOWED']).optional(), advanced_dedicated_campaign_allowed: z.boolean().optional(), is_attribution_flex_enable: z.boolean().optional() });
 const matching = z.object({ email: z.boolean().optional(), phone_number: z.boolean().optional(), name: z.boolean().optional(), address: z.boolean().optional(), external_id: z.boolean().optional() });
 const nativePixel = z.object({ pixel_id: nativeId, pixel_code: code, pixel_name: text, advertiser_id: nativeId.optional(), asset_ownership: z.object({ asset_relation_status: z.string().nullable().optional(), ownership_status: z.boolean().optional(), owner_bc_id: nativeId.nullable().optional() }).optional(), advanced_matching_fields: matching.optional(), automatic_advanced_matching_fields: matching.optional(), enable_first_party_cookies: z.boolean().optional(), enable_expanded_data_sharing: z.boolean().optional() });
@@ -88,7 +81,7 @@ export class TikTokCatalogEventSources {
     const input = catalogEventContext.parse(value), scope = catalogInput.parse({ account_id: input.account_id, bc_id: input.bc_id, catalog_id: input.catalog_id }), current = await this.contextFor(scope, input, input.purpose);
     return { expected_catalog_hash: current.parent.configuration_hash, expected_bindings_hash: current.bindings.hash, expected_sources_hash: current.selected.hash, purpose: input.purpose, selected_sources: current.selected.sources, records: current.selected.sources.map(row => ({ id: key(row), name: row.name, type: row.type, source_id: row.id, change: input.purpose === 'bind' ? 'Bind to catalog' : 'Unbind from catalog' })), binding_count: current.bindings.rows.length, complete: true, truncated: false, notes: ['Selected sources were verified through the selected advertiser’s native app/Pixel endpoints. The catalog is a separately granted shared Business Center asset.', 'Binding changes can affect product/event matching, retargeting, measurement and existing catalog ads. No tracking is installed and no events are sent.', 'Snapshots are rechecked at apply; there is no native atomic cross-resource guarantee. Unselected binding identities must survive readback.'] };
   }
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan> {
     const bind = op.tool === 'tiktok_bind_catalog_event_sources';if (op.provider !== 'tiktok' || !(bind && op.kind === 'update' || op.tool === 'tiktok_unbind_catalog_event_sources' && op.kind === 'remove')) throw new AdportError('INVALID_INPUT', 'Unsupported catalog event-source operation or kind.');
     const input = catalogEventChange.parse(op.payload), scope = catalogInput.parse({ account_id: op.accountId, bc_id: input.bc_id, catalog_id: input.catalog_id }), purpose = bind ? 'bind' : 'unbind';
     const prepare = async () => { const current = await this.contextFor(scope, input, purpose, true);if (current.parent.configuration_hash !== input.expected_catalog_hash || current.bindings.hash !== input.expected_bindings_hash || current.selected.hash !== input.expected_sources_hash) throw new AdportError('PENDING_MISMATCH', 'Catalog, bindings or selected sources changed. Read context and request a new preview.');return current; };

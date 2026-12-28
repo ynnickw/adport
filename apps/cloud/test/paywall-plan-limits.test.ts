@@ -10,7 +10,7 @@ vi.mock('@/lib/auth/principal', async original => ({ ...await original<typeof im
 vi.mock('@/lib/runtime/runtime', () => ({ createTenantRuntime: mocks.runtime }));
 vi.mock('@/lib/billing/plans', async original => ({ ...await original<typeof import('@/lib/billing/plans')>(), applyPlanToPrincipal: mocks.applyPlan }));
 vi.mock('@/lib/mcp/oauth-repository', () => ({ listMcpProjects: mocks.projects }));
-vi.mock('@/lib/assistants/tool-catalog', () => ({ principalToolSelection: async () => ({ profile: 'full', providers: null }) }));
+vi.mock('@/lib/assistants/tool-catalog', () => ({ loadToolSelection: async () => ({ profile: 'full', providers: null }) }));
 
 import { setOrganizationAdAccountEnabled } from '@/lib/repository';
 import { requireEditingSeat } from '@/lib/organizations/member-capacity';
@@ -20,7 +20,7 @@ import { POST as callRestTool } from '@/app/api/v1/tools/[tool]/route';
 
 const actor = { userId: 'actor', organizationId: '11111111-1111-4111-8111-111111111111' };
 const paidProjectId = '22222222-2222-4222-8222-222222222222';
-const free: TenantPrincipal = { ...actor, role: 'owner', scopes: ['tools:read'], grantedScopes: ['tools:read', 'tools:write'], entitlement: { planId: 'free', planName: 'Free', writeAccess: true } };
+const free: TenantPrincipal = { ...actor, role: 'owner', scopes: ['tools:read'], grantedScopes: ['tools:read', 'tools:write'] };
 const account = { principal: free, provider: 'google' as const, accountId: 'private-account-id', enabled: true, maxActiveAccounts: 2, currentPlan: 'Free', recommendedPlan: 'pro' as const };
 const handler = vi.fn(async () => ({ ok: true }));
 const registry = new ToolRegistry();
@@ -40,14 +40,12 @@ beforeEach(() => {
     if (query.includes('select account_selection_id, status')) return [{ status: 'connected' }];
     if (query.includes('select enabled, name')) return [{ enabled: false, name: 'Private ad account' }];
     if (query.includes('organization_editing_member_count')) return [{ count: 1, existing: false }];
-    if (query.includes('select subscription.plan')) return [{ plan: 'free', status: 'active' }];
-    if (query.includes('select member.role')) return [{ role: 'owner' }];
     return [];
   });
   mocks.runtime.mockResolvedValue(runtime);
   mocks.principal.mockResolvedValue(free);
   mocks.projects.mockResolvedValue([{ id: paidProjectId, name: 'Paid', providers: [] }, { id: actor.organizationId, name: 'Free', providers: [] }]);
-  mocks.applyPlan.mockImplementation(async principal => ({ ...free, ...principal, scopes: ['tools:read'], role: 'owner', entitlement: free.entitlement }));
+  mocks.applyPlan.mockImplementation(async principal => ({ ...free, ...principal, scopes: ['tools:read'], role: 'owner' }));
 });
 
 describe('server-originated paywall events', () => {
@@ -79,13 +77,11 @@ describe('server-originated paywall events', () => {
   });
 
   it('keeps REST write rejections without executing the tool or treating permission failures as paywalls', async () => {
-    const request = () => new Request('https://app.adport.test/api/v1/tools/write_test', { method: 'POST', body: '{}' });
     const params = { params: Promise.resolve({ tool: 'write_test' }) };
-    const response = await callRestTool(request(), params);
+    const response = await callRestTool(new Request('https://app.adport.test/api/v1/tools/write_test', { method: 'POST', body: '{}' }), params);
     expect(response.status).toBe(403);
+    expect(await response.json()).not.toHaveProperty('planLimit');
     expect(handler).not.toHaveBeenCalled();
-    mocks.principal.mockResolvedValue({ ...free, grantedScopes: ['tools:read'] });
-    expect((await callRestTool(request(), params)).status).toBe(403);
     expect(mocks.capture).not.toHaveBeenCalled();
   });
 

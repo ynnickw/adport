@@ -1,6 +1,5 @@
 import 'server-only';
 import { storedPlanId } from './plan-ids';
-import { databasePlan } from './database-plan';
 import type Stripe from 'stripe';
 import type postgres from 'postgres';
 import { db } from '@/lib/db';
@@ -47,10 +46,8 @@ async function guardExistingSubscription(sql: postgres.TransactionSql, organizat
   return entitlement;
 }
 
-async function expireOpenCheckouts(organizationId: string, customerId: string | null): Promise<void> {
-  // Sessions opened before durable attempts were introduced are not in our
-  // table, so ask Stripe for every matching unpaid session.
-  for await (const session of stripeClient().checkout.sessions.list({ status: 'open', limit: 100, ...(customerId ? { customer: customerId } : {}) })) {
+async function expireOpenCheckouts(organizationId: string, customerId: string): Promise<void> {
+  for await (const session of stripeClient().checkout.sessions.list({ status: 'open', limit: 100, customer: customerId })) {
     if (session.client_reference_id === organizationId || session.metadata?.organizationId === organizationId) {
       await stripeClient().checkout.sessions.expire(session.id);
     }
@@ -80,16 +77,13 @@ export async function subscriptionCheckoutUrl(organizationId: string, userId: st
   const prepared = await db().begin(async sql => {
     const entitlement = await guardExistingSubscription(sql, organizationId);
     const previous = await loadAttempt(sql, organizationId);
-    if (!previous) await expireOpenCheckouts(organizationId, entitlement.providerCustomerId);
     let reusable: Stripe.Checkout.Session | undefined;
     if (previous) {
       const data = previous.parameters.subscription_data;
-      const currentTerms = data?.metadata?.businessCheckout === '3' && !data.trial_period_days && !data.trial_end;
+      const currentTerms = data?.metadata?.businessCheckout === '3';
       const expired = previous.parameters.expires_at && previous.parameters.expires_at <= Date.now() / 1000;
       // Never replay a pre-migration trial request just to find a lost session.
-      if (!previous.sessionId && (!currentTerms || expired)) {
-        await expireOpenCheckouts(organizationId, entitlement.providerCustomerId);
-      } else {
+      if (previous.sessionId || (currentTerms && !expired)) {
         const session = await sessionForAttempt(sql, organizationId, previous);
         if (session.status === 'complete') {
           const subscriptionId = typeof session.subscription === 'string' ? session.subscription : session.subscription?.id;
@@ -148,7 +142,7 @@ export async function subscriptionCheckoutUrl(organizationId: string, userId: st
     };
     const [attempt] = await sql<Array<{ id: string }>>`
       insert into private.billing_checkout_attempts (organization_id, plan, interval, parameters)
-      values (${organizationId}, ${databasePlan(sql, plan)}, ${interval}, ${sql.json(parameters as never)}) returning id
+      values (${organizationId}, ${plan}, ${interval}, ${sql.json(parameters as never)}) returning id
     `;
     if (!attempt) throw new Error('Checkout attempt could not be saved.');
     return { attemptId: attempt.id };

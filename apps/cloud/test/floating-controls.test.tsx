@@ -36,16 +36,11 @@ it('does not open the keyboard of a touch screen together with a panel', () => {
 });
 
 it('focuses a dialog on touch screens instead of its first button, and a control that asks for the focus', () => {
-  const close = HTMLDialogElement.prototype.close, showModal = HTMLDialogElement.prototype.showModal;
-  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
-  HTMLDialogElement.prototype.close = function () { this.open = false; };
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }));
-  try {
-    const { rerender } = render(<Dialog key="plain" title="Invite" onClose={() => {}}><Input aria-label="Email" /></Dialog>);
-    expect(document.activeElement).toBe(screen.getByRole('dialog', { name: 'Invite' }));
-    rerender(<Dialog key="marked" title="Remove" onClose={() => {}}><Button type="button" data-autofocus>Cancel</Button></Dialog>);
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
-  } finally { cleanup(); Object.assign(HTMLDialogElement.prototype, { close, showModal }); }
+  const { rerender } = render(<Dialog key="plain" title="Invite" onClose={() => {}}><Input aria-label="Email" /></Dialog>);
+  expect(document.activeElement).toBe(screen.getByRole('dialog', { name: 'Invite' }));
+  rerender(<Dialog key="marked" title="Remove" onClose={() => {}}><Button type="button" data-autofocus>Cancel</Button></Dialog>);
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
 });
 
 it('keeps the open filter in view when the row is wider than the screen', () => {

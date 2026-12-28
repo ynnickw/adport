@@ -1,6 +1,5 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
-import type { Database } from './database.types';
 import { REQUEST_PATH_HEADER } from '@/lib/auth/return-path';
 
 export async function updateSession(request: NextRequest) {
@@ -11,7 +10,7 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.next({ request: { headers } });
   };
   let response = next();
-  const supabase = createServerClient<Database>(
+  const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
     {

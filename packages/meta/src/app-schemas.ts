@@ -52,5 +52,4 @@ export const advertisableApplicationsOutput = z.object({
   truncated: z.boolean(),
 });
 
-export type AppPromotedObject = z.infer<typeof appPromotedObject>;
 export type AdSetPromotedObject = z.infer<typeof adSetPromotedObject>;

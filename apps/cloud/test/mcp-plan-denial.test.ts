@@ -9,12 +9,10 @@ const mocks = vi.hoisted(() => ({
   uiServer: vi.fn(),
   oauthClient: vi.fn(),
   membership: vi.fn(),
-  capture: vi.fn(),
 }));
 
-vi.mock('@/lib/assistants/tool-catalog', () => ({ principalToolSelection: async () => ({ profile: 'full', providers: null }) }));
+vi.mock('@/lib/assistants/tool-catalog', () => ({ loadToolSelection: async () => ({ profile: 'full', providers: null }) }));
 vi.mock('@/lib/db', () => ({ db: () => mocks.membership }));
-vi.mock('@/lib/product-analytics/product-analytics', () => ({ captureProductEvent: mocks.capture }));
 vi.mock('@/lib/auth/principal', () => ({ apiPrincipal: mocks.principal }));
 vi.mock('@/lib/runtime/runtime', () => ({ createTenantRuntime: mocks.runtime }));
 vi.mock('@/lib/mcp/projects', () => ({ routeMcpProjects: (runtime: unknown) => runtime }));
@@ -32,7 +30,6 @@ const freePrincipal: TenantPrincipal = {
   role: 'owner',
   scopes: ['tools:read'],
   grantedScopes: ['tools:read', 'tools:write'],
-  entitlement: { planId: 'free', planName: 'Free', writeAccess: true },
 };
 
 beforeEach(() => {
@@ -98,17 +95,6 @@ describe('hosted MCP entitlement explanation', () => {
   it('allows a Free editor to use the granted write scope without an upgrade', async () => {
     const options = await serverOptions({ ...freePrincipal, scopes: ['tools:read', 'tools:write'] });
     expect(options.scopes).toContain('tools:write');
-    expect(options.scopeDenials).toBeUndefined();
-    expect(mocks.capture).not.toHaveBeenCalled();
-  });
-
-  it('preserves entitled write access', async () => {
-    const options = await serverOptions({
-      ...freePrincipal,
-      scopes: ['tools:read', 'tools:write'],
-      entitlement: { planId: 'growth', planName: 'Premium', writeAccess: true },
-    });
-    expect(options.scopes).toEqual(['tools:read', 'tools:write']);
   });
 });
 

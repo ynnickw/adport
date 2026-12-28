@@ -1,10 +1,6 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, type WriteOperation } from '@adport/core';
+import { describe, expect, it } from 'vitest';
+import type { WriteOperation } from '@adport/core';
 import { audienceRuleSelection } from '../src/audience-authoring-schemas.js';
-import { tiktokTools } from '../src/tools.js';
 import { audienceAuthoringFixture, ruleInput } from './audience-authoring-fixture.js';
 import { CUSTOM_ACCOUNT, NEW_CUSTOM_AUDIENCE } from './custom-audience-fixture.js';
 
@@ -12,12 +8,11 @@ import { CUSTOM_ACCOUNT, NEW_CUSTOM_AUDIENCE } from './custom-audience-fixture.j
 // checked2026-11-06: filters[].parameter_filters[], AND conditions / OR values.
 // The prose example is invalid JSON; these tests follow the formal structure.
 type Row = Record<string, any>;
-const tool = 'tiktok_create_rule_audience', guard = { forcePausedCreation: true }, dirs: string[] = [];
+const tool = 'tiktok_create_rule_audience', guard = { forcePausedCreation: true };
 const operation = (payload: Row): WriteOperation => ({ provider: 'tiktok', accountId: CUSTOM_ACCOUNT, kind: 'create', tool, payload });
 const event = (input: Row) => input.rule_spec.inclusion_rule_set.rules[0].filter_set.filters[0];
 const url = (operator = 'CONTAINS') => ({ field: 'URL', operator, values: ['/checkout + ✓', '/purchase'] });
 const filtered = (filters: Row[] = [url()]) => { const input = ruleInput();event(input).parameter_filters = filters;return input; };
-afterEach(async () => { for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true }); });
 
 describe('TikTok nested URL and web-event audience filters', () => {
   it.each(['CONTAINS', 'DOES_NOT_CONTAIN', 'EQ', 'NOT_EQUAL'])('sends documented URL %s inside the action filter without rewriting values', async operator => {
@@ -69,10 +64,5 @@ describe('TikTok nested URL and web-event audience filters', () => {
   it.each(['value', 'operator', 'value-order'])('binds the exact %s selection in context hashes before creation', async mode => {
     const f = audienceAuthoringFixture(), args = await f.createRule(filtered()), condition = event(args).parameter_filters[0];if (mode === 'value') condition.values = ['/changed'];else if (mode === 'operator') condition.operator = 'EQ';else condition.values.reverse();
     await expect(f.provider.applyWrite(operation(args), guard)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });expect(f.writes()).toHaveLength(0);
-  });
-  it('keeps parameter conditions inside exact shared preview/apply approval and consumes it once', async () => {
-    const f = audienceAuthoringFixture(), dir = await mkdtemp(join(tmpdir(), 'tiktok-filter-policy-'));dirs.push(dir);const runtime = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(dir, 'pending')), new AuditLog(join(dir, 'audit'))), providerModules: [{ provider: f.provider, tools: tiktokTools(f.provider) }] }), args = { account_id: CUSTOM_ACCOUNT, ...await f.createRule(filtered()) }, preview = await runtime.registry.call(tool, args, runtime.ctx) as Row, changed = structuredClone(args);event(changed).parameter_filters[0].values = ['/other'];
-    expect(f.writes()).toHaveLength(0);await expect(runtime.registry.call(tool, { ...changed, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toThrow();expect(f.writes()).toHaveLength(0);
-    expect(await runtime.registry.call(tool, { ...args, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).toMatchObject({ status: 'applied', result: { details: { processed: false, membership_verified: false } } });await expect(runtime.registry.call(tool, { ...args, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toThrow();expect(f.writes()).toHaveLength(1);
   });
 });

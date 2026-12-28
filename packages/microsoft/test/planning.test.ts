@@ -1,21 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { MicrosoftAdsClient } from '../src/client.js';
 import { MicrosoftAdsProvider } from '../src/provider.js';
 import { microsoftTools } from '../src/tools.js';
+import { fakeMicrosoft, type Call, type Row } from './fake-microsoft.js';
 
 // MicrosoftDocs/Advertising@fdee2fcf: Ad Insight REST v13 and derived JSON types.
-type Row = Record<string, unknown>;
-type Call = { path: string; url: string; body: Row; init: RequestInit };
 const account = '777', target = { account_id: account, language: 'English', location_ids: ['190'], network: 'OwnedAndOperatedAndSyndicatedSearch' } as const;
 function fixture(override?: (call: Call) => unknown, sandbox = false) {
-  const calls: Call[] = [];
-  const client = new MicrosoftAdsClient({ developerToken: 'dev', clientId: 'client', refreshToken: 'refresh', sandbox }, undefined, async (input, init = {}) => {
-    const url = new URL(String(input));
-    if (url.hostname === 'login.microsoftonline.com') return Response.json({ access_token: 'token', expires_in: 3600 });
-    const call = { path: url.pathname.replace(/^.*\/v13\//, ''), url: String(input), body: JSON.parse(String(init.body ?? '{}')) as Row, init }; calls.push(call);
-    const custom = override?.(call); if (custom !== undefined) return custom instanceof Response ? custom : Response.json(custom);
-    if (call.path === 'User/Query') return Response.json({ User: { Id: '1' } });
-    if (call.path === 'Accounts/Search') return Response.json({ Accounts: [{ Id: account, ParentCustomerId: '9001', CurrencyCode: 'EUR' }] });
+  const { client, calls } = fakeMicrosoft({ accounts: () => [{ Id: account, ParentCustomerId: '9001', CurrencyCode: 'EUR' }], override, sandbox }, call => {
     if (call.path === 'KeywordIdeas/Query') return Response.json({ KeywordIdeas: [{ Keyword: 'ad tools', Competition: 'Medium', MonthlySearchCounts: ['100', '0', null], SuggestedBid: 1.25, AdGroupId: '-1' }] });
     if (call.path === 'KeywordTrafficEstimates/Query') return Response.json({ CampaignEstimates: [{ AdGroupEstimates: [{ KeywordEstimates: [{ Keyword: { Text: 'ad tools', MatchType: 'Phrase' }, Minimum: { AverageCpc: 0.5, Clicks: 5 }, Maximum: null }] }] }] });
     throw new Error(`Unexpected native path ${call.path}`);
@@ -36,6 +27,8 @@ describe('Microsoft read-only keyword planning', () => {
     expect(schema.safeParse({ ...input(), network: 'SyndicatedSearchOnly' }).success).toBe(false);
     expect(schema.safeParse({ ...input(), date_range: { start: '2026-02-30', end: '2026-03-01' } }).success).toBe(false);
     expect(schema.safeParse({ ...input(), date_range: { start: '2026-03-01', end: '2026-02-28' } }).success).toBe(false);
+    const estimate = planning.find(value => value.name === 'microsoft_keyword_traffic_estimates')!.input, keyword = (match_type: string) => ({ ...target, max_cpc: 1, keywords: [{ text: 'ad tools', match_type }] });
+    expect([keyword('Phrase'), keyword('Exact')].map(value => estimate.safeParse(value).success)).toEqual([true, false]);
   });
 
   it('uses the scoped AdInsight host and arrays of concrete search parameters', async () => {
@@ -82,11 +75,6 @@ describe('Microsoft read-only keyword planning', () => {
     expect(JSON.stringify(f.calls.at(-1)!.body)).not.toMatch(/CampaignId|AdGroupId|Status/); expect(output.rows[0]).toHaveProperty('AdGroupEstimates');
     expect(output).toMatchObject({ estimate_period: 'week', deprecated_metrics: ['AveragePosition'] }); expect(output.notes.join(' ')).toContain('2021-03-31');
     expect(f.calls.every(value => !/\/(CampaignManagement|Reporting)\//.test(value.url))).toBe(true);
-  });
-
-  it('rejects unsupported Exact traffic estimates before any native request', async () => {
-    const f = fixture(); await expect(f.provider.planning.trafficEstimates({ ...target, location_ids: [...target.location_ids], max_cpc: 1, keywords: [{ text: 'ad tools', match_type: 'Exact' }] } as never)).rejects.toThrow();
-    expect(f.calls).toEqual([]);
   });
 
   it('uses the native sandbox host and refuses unverifiable account scope', async () => {

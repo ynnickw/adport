@@ -1,17 +1,13 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { CredentialStore } from '@adport/core';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { useTempHome } from '../../core/test/fixtures/temp-home.js';
 import { assembleRuntime } from '../src/index.js';
 
-let home: string;
 beforeEach(async () => {
-  home = mkdtempSync(path.join(os.tmpdir(), 'adport-matomo-runtime-'));
-  vi.stubEnv('ADPORT_HOME', home); vi.stubEnv('ADPORT_DEMO', '');
+  useTempHome();
+  vi.stubEnv('ADPORT_DEMO', '');
   await new CredentialStore().set({ provider: 'meta', source: 'byo', data: { access_token: 'meta-test-token' } });
 });
-afterEach(() => { vi.unstubAllEnvs(); rmSync(home, { recursive: true, force: true }); });
 
 describe('runtime assembly with unusable Matomo credentials', () => {
   it('skips Matomo and still loads other providers when MATOMO_URL is http://matomo.internal', async () => {

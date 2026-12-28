@@ -2,7 +2,7 @@ import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { FileResourceSecretStore, resourceSecretKey, type ResourceSecretScope } from '../src/credentials/resources.js';
+import { FileResourceSecretStore, resourceSecretKey } from '../src/credentials/resources.js';
 
 const scope = { provider: 'spotify', accountId: 'account', businessId: 'business', resourceId: 'integration', credentialId: 'token' };
 const roots: string[] = [];

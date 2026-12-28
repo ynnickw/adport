@@ -1,10 +1,9 @@
-import { creativesOutput, defineTool, guardedWriteTool, mediaSourceFields, type AnyToolDefinition } from '@adport/core';
+import { creativesOutput, defineTool, guardedWriteTool, mediaSourceFields, landingUrl as href, type AnyToolDefinition } from '@adport/core';
 import { z } from 'zod';
 import type { LinkedInAdsProvider } from './provider.js';
 import { linkedinId, NON_POLITICAL_CONSENT } from './schemas.js';
 
 export const creativeUrn = z.string().regex(/^urn:li:sponsoredCreative:[1-9]\d*$/), imageUrn = z.string().regex(/^urn:li:image:[A-Za-z0-9_-]+$/);
-const href = z.string().url().refine(value => { const url = new URL(value); return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password; }, 'Use an HTTP(S) URL without embedded credentials');
 const name = z.string().trim().min(1).max(200), headline = z.string().min(1).max(25), description = z.string().min(1).max(75);
 export const textAd = z.object({ headline, description, landingPage: href, image: imageUrn.optional() }).strict();
 export const createText = z.object({ campaign_id: linkedinId, name: name.optional(), headline, description, landing_page: href, image: imageUrn.optional(), status: z.enum(['PAUSED', 'ACTIVE', 'DRAFT']).default('PAUSED'), non_political_consent: z.literal(true).describe(NON_POLITICAL_CONSENT) });

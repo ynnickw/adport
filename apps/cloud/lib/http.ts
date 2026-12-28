@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { AdportError } from '@adport/core';
 import { PlanLimitError } from './billing/plan-limit';
+import { env } from './env';
 
 export class HttpError extends Error {
   constructor(message: string, readonly status: number) {
@@ -57,4 +58,25 @@ export function clientAddress(request: Request): string {
 
 export function noStoreJson(body: unknown, status = 200): NextResponse {
   return NextResponse.json(body, { status, headers: { 'cache-control': 'no-store' } });
+}
+
+/** The whole body, or undefined above maxBytes. Counts the bytes read, because the sender controls Content-Length. */
+export async function readLimited(stream: ReadableStream<Uint8Array>, maxBytes: number) {
+  const reader = stream.getReader(), chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) { await reader.cancel(); return undefined; }
+      chunks.push(value);
+    }
+  } finally { reader.releaseLock(); }
+  return Buffer.concat(chunks);
+}
+
+/** Cookie-authenticated writes accept only requests from the dashboard's own origin. */
+export function isSameOrigin(request: Request): boolean {
+  return request.headers.get('origin') === new URL(env().ADPORT_CLOUD_BASE_URL).origin;
 }

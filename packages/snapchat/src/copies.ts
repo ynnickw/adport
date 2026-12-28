@@ -1,4 +1,4 @@
-import { AdportError, entityName, type CopyInto, type CopyLevel, type CopySource, type CopyTarget } from '@adport/core';
+import { AdportError, asRecord as record, canonicalJson, entityName, invalid, type CopyInto, type CopyLevel, type CopySource, type CopyTarget } from '@adport/core';
 import { z } from 'zod';
 import type { SnapchatAdsClient } from './client.js';
 import type { SnapchatCreativeService } from './creatives.js';
@@ -6,8 +6,6 @@ import { snapchatId } from './schemas.js';
 
 type Row = Record<string, unknown>;
 const rowSchema = z.looseObject({ id: snapchatId });
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
-const record = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 const isSet = (value: unknown) => value !== undefined && value !== null && value !== '' && !(Array.isArray(value) && !value.length) && !(typeof value === 'object' && !Object.keys(value).length);
 const pick = (row: Row, keys: readonly string[]): Row => Object.fromEntries(keys.filter(key => isSet(row[key])).map(key => [key, row[key]]));
 const PLURAL = { campaign: 'campaigns', ad_group: 'adsquads', ad: 'ads' } as const, SINGULAR = { campaign: 'campaign', ad_group: 'adsquad', ad: 'ad' } as const;
@@ -34,8 +32,7 @@ const budget = (row: Row, key: string, kind: 'daily' | 'total' | 'bid') => { con
 /** Snap takes tracking URLs as text and returns them as objects. */
 const urls = (value: unknown) => Array.isArray(value) ? value.map(item => typeof item === 'string' ? item : String(record(item).tracking_url ?? '')).filter(Boolean) : [];
 const smart = (campaign: Row) => campaign.pacing_level === 'CAMPAIGN', lifetime = (campaign: Row) => smart(campaign) && micros(campaign, 'lifetime_spend_cap_micro') > 0;
-const equal = (left: unknown, right: unknown): boolean => JSON.stringify(sorted(left ?? null)) === JSON.stringify(sorted(right ?? null));
-const sorted = (value: unknown): unknown => Array.isArray(value) ? value.map(sorted) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : 1).map(([key, item]) => [key, sorted(item)])) : value;
+const equal = (left: unknown, right: unknown): boolean => canonicalJson(left ?? null) === canonicalJson(right ?? null);
 
 export function snapchatCopies(client: SnapchatAdsClient, creatives: SnapchatCreativeService): (accountId: string) => CopyTarget {
   return accountId => {

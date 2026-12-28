@@ -1,9 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdportError } from '../src/errors.js';
 import { AuditLog } from '../src/policy/audit.js';
 import { PolicyEngine, hashOperation } from '../src/policy/engine.js';
@@ -11,6 +10,7 @@ import { PendingStore, replacesPreview } from '../src/policy/pending.js';
 import { approvesInDashboard, loadPolicy, policySchema, requiresDashboardApproval } from '../src/policy/policy.js';
 import type { WriteOperation } from '../src/provider.js';
 import { MockProvider } from './fixtures/mock-provider.js';
+import { useTempHome } from './fixtures/temp-home.js';
 
 let home: string;
 let provider: MockProvider;
@@ -35,15 +35,9 @@ function budgetOp(campaignId: string, micros: number): WriteOperation {
 }
 
 beforeEach(() => {
-  home = mkdtempSync(path.join(os.tmpdir(), 'adport-test-'));
-  process.env.ADPORT_HOME = home;
+  home = useTempHome();
   provider = new MockProvider();
   engine = makeEngine();
-});
-
-afterEach(() => {
-  delete process.env.ADPORT_HOME;
-  rmSync(home, { recursive: true, force: true });
 });
 
 it.each([
@@ -394,14 +388,6 @@ describe('PolicyEngine.apply', () => {
     const { pendingOperationId } = await engine.validate(provider, op);
     engine = makeEngine({ protected_accounts: ['other-2', 'other-1', 'other-1'] });
     expect((await engine.apply(provider, op, pendingOperationId)).result.applied).toBe(true);
-  });
-
-  it('requires a fresh preview for tokens issued before policy binding', async () => {
-    const op = budgetOp('c1', 12_000_000);
-    const { pendingOperationId } = await engine.validate(provider, op);
-    const stored = (await pending.get(pendingOperationId))!;
-    await pending.put({ ...stored, opHash: hashOperation(op) });
-    await expect(engine.apply(provider, op, pendingOperationId)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });
   });
 
   it('rejects approvals from the previous apply protocol before any native execution', async () => {

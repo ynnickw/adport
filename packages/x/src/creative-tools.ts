@@ -6,6 +6,17 @@ import { xId } from './schemas.js';
 export const snowflake = z.string().regex(/^[1-9]\d{0,24}$/);
 export const mediaKey = z.string().regex(/^\d+_[1-9]\d{0,24}$/);
 export const cardUri = z.string().regex(/^card:\/\/[1-9]\d{0,24}$/);
+export const safeUrl = (value: unknown, allowed: (url: URL) => boolean) => {
+  if (typeof value !== 'string') return undefined;
+  try {
+    const url = new URL(value);
+    return !url.username && !url.password && allowed(url) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+};
+export const isHttps = (url: URL) => url.protocol === 'https:' && !url.port;
+export const isCdn = (url: URL) => isHttps(url) && ['pbs.twimg.com', 'video.twimg.com', 'ton.twimg.com'].includes(url.hostname);
 const text = z.string().max(10_000).describe('Native weighted-length/content validation happens on apply; local preview is not server validation.');
 const mediaKeys = z.array(mediaKey).max(4).refine(v => new Set(v).size === v.length, 'Use unique media keys');
 const draftFields = { text: text.optional(), name: z.string().min(1).max(80).optional(), media_keys: mediaKeys.optional(), card_uri: cardUri.nullable().optional() };

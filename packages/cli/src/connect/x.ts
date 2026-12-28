@@ -3,7 +3,7 @@ import { XAdsClient, XAdsProvider, xCredentialsFromData, xEnvironmentData } from
 import type { ProgramIO } from '../program.js';
 import { printLocalConnectionIntro, printLocalConnectionSaved } from './local.js';
 
-export async function connectX(input: { openBrowser: boolean; io: ProgramIO }): Promise<void> {
+export async function connectX(input: { io: ProgramIO }): Promise<void> {
   printLocalConnectionIntro(input.io, 'X Ads');
   input.io.out('Use your own Ads API-approved X developer app. General X API access is not Ads API approval. Regenerate user access tokens after approval.');
   input.io.out('This local flow imports OAuth 1.0a credentials from your environment; no shared Cloud OAuth or echoed secret prompts are used.');

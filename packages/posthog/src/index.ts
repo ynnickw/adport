@@ -24,7 +24,5 @@ export async function resolvePostHogCredentials(store: CredentialStore): Promise
 export async function createPostHogModule(store: CredentialStore): Promise<ProviderModule | undefined> {
   const credentials = await resolvePostHogCredentials(store);
   if (!credentials) return undefined;
-  let client: PostHogClient;
-  try { client = new PostHogClient(credentials); } catch { return undefined; }
-  return { provider: new PostHogProvider(client), tools: [] };
+  return { provider: new PostHogProvider(new PostHogClient(credentials)), tools: [] };
 }

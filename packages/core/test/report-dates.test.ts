@@ -1,15 +1,11 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createContext } from '../src/context.js';
 import { reportPeriods } from '../src/report-dates.js';
 import type { AdProvider } from '../src/provider.js';
 import type { NormalizedQuery } from '../src/model.js';
+import { useTempHome } from './fixtures/temp-home.js';
 
-let home: string;
-beforeEach(() => { home = mkdtempSync(join(tmpdir(), 'adport-daily-report-')); process.env.ADPORT_HOME = home; });
-afterEach(() => { delete process.env.ADPORT_HOME; rmSync(home, { recursive: true, force: true }); });
+beforeEach(() => { useTempHome(); });
 
 function provider(report: AdProvider['report']): AdProvider {
   return { id: 'test', capabilities: () => ({ serverDryRun: false }),

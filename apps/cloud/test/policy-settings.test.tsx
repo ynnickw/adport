@@ -5,10 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_POLICY, policySchema } from '@adport/core';
 import { PolicyForm } from '@/app/dashboard/policies/policy-form';
 import { createPolicySettingsDraft, policySettingsInput } from '@/lib/dashboard/policy-settings';
-import { OnboardingFlow } from '@/app/onboarding/onboarding-flow';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
-vi.mock('@/components/assistants/assistant-connect', () => ({ AssistantConnect: () => <div>Assistant setup fixture</div>, AssistantPicker: () => <div /> }));
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -79,8 +77,6 @@ describe('optional policy settings', () => {
   });
 
   it('reviews account choices locally and applies them only when the policy is saved', async () => {
-    HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
-    HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
     const fetch = vi.fn().mockResolvedValue(Response.json({}));
     vi.stubGlobal('fetch', fetch);
     render(<PolicyForm organizationId="project" canAdminister policy={{ ...DEFAULT_POLICY, protected_accounts: ['readonly'] }} writeAccess accounts={accounts} />);
@@ -177,16 +173,5 @@ describe('number settings', () => {
     expect(screen.getByRole('spinbutton', { name: 'Largest budget change (%)' })).toHaveProperty('disabled', true);
     expect(screen.getByRole('button', { name: 'Increase Largest budget change' })).toHaveProperty('disabled', true);
     expect(screen.getByRole('button', { name: 'Decrease Largest budget change' })).toHaveProperty('disabled', true);
-  });
-});
-
-describe('onboarding safety summary', () => {
-
-  it('keeps assistant setup focused without the safety banner', () => {
-    const html = renderToStaticMarkup(<OnboardingFlow projectName="Client" setupKind="first_project" organizationId="project" canManage initialStep="agent" initialAgent={null} baseUrl="https://app.adport.test" providers={[]} connections={[]} accounts={[]} maxActiveAccounts={3} organizationActiveCount={0} returnTo="/dashboard/agents" />);
-    expect(html).toContain('Assistant setup fixture');
-    expect(html).not.toContain('Preview required for every ad change');
-    expect(html).not.toContain('Project safeguards');
-    expect(html).not.toContain('Safety settings');
   });
 });

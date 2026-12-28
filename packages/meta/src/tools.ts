@@ -35,6 +35,39 @@ const specialAdCategorySchema = z.enum([
   'FINANCIAL_PRODUCTS_SERVICES',
 ]);
 
+export const createCampaignPayload = z.object({
+  name: z.string().min(1),
+  objective: objectiveSchema.default('OUTCOME_TRAFFIC'),
+  status: statusSchema.optional(),
+  is_skadnetwork_attribution: z.boolean().optional().describe('iOS SKAdNetwork campaign; requires APP_PROMOTION, the Meta application ID and its store URL at creation'),
+  promoted_object: appPromotedObject.optional(),
+  special_ad_categories: z.array(specialAdCategorySchema).default([]),
+  daily_budget_cents: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe('Minor currency units (cents for EUR/USD) for a campaign-level CBO budget'),
+  is_adset_budget_sharing_enabled: z
+    .boolean()
+    .optional()
+    .describe('For campaigns without a campaign budget: allow eligible ad sets to share up to 20% of their daily budgets; defaults to false'),
+}).superRefine((value, ctx) => {
+  if (value.is_skadnetwork_attribution && (value.objective !== 'OUTCOME_APP_PROMOTION' || !value.promoted_object?.object_store_url)) {
+    ctx.addIssue({ code: 'custom', path: ['promoted_object'], message: 'SKAdNetwork requires OUTCOME_APP_PROMOTION, promoted_object.application_id and object_store_url at campaign creation' });
+  }
+  if (value.promoted_object && value.objective !== 'OUTCOME_APP_PROMOTION') {
+    ctx.addIssue({ code: 'custom', path: ['objective'], message: 'The typed application binding requires OUTCOME_APP_PROMOTION' });
+  }
+  if (value.daily_budget_cents !== undefined && value.is_adset_budget_sharing_enabled !== undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['is_adset_budget_sharing_enabled'],
+      message: 'Only set is_adset_budget_sharing_enabled when daily_budget_cents is omitted',
+    });
+  }
+});
+
 export function metaTools(provider: MetaAdsProvider): AnyToolDefinition[] {
   return [
     ...metaCreativeTools(provider),
@@ -157,38 +190,7 @@ export function metaTools(provider: MetaAdsProvider): AnyToolDefinition[] {
         'For SKAdNetwork, provide the Meta application ID and store URL in promoted_object. The workspace may require paused creation. This creates the campaign record only.',
       provider: 'meta',
       kind: 'create',
-      payload: z.object({
-        name: z.string().min(1),
-        objective: objectiveSchema.default('OUTCOME_TRAFFIC'),
-        status: statusSchema.optional(),
-        is_skadnetwork_attribution: z.boolean().optional().describe('iOS SKAdNetwork campaign; requires APP_PROMOTION, the Meta application ID and its store URL at creation'),
-        promoted_object: appPromotedObject.optional(),
-        special_ad_categories: z.array(specialAdCategorySchema).default([]),
-        daily_budget_cents: z
-          .number()
-          .int()
-          .positive()
-          .optional()
-          .describe('Minor currency units (cents for EUR/USD) for a campaign-level CBO budget'),
-        is_adset_budget_sharing_enabled: z
-          .boolean()
-          .optional()
-          .describe('For campaigns without a campaign budget: allow eligible ad sets to share up to 20% of their daily budgets; defaults to false'),
-      }).superRefine((value, ctx) => {
-        if (value.is_skadnetwork_attribution && (value.objective !== 'OUTCOME_APP_PROMOTION' || !value.promoted_object?.object_store_url)) {
-          ctx.addIssue({ code: 'custom', path: ['promoted_object'], message: 'SKAdNetwork requires OUTCOME_APP_PROMOTION, promoted_object.application_id and object_store_url at campaign creation' });
-        }
-        if (value.promoted_object && value.objective !== 'OUTCOME_APP_PROMOTION') {
-          ctx.addIssue({ code: 'custom', path: ['objective'], message: 'The typed application binding requires OUTCOME_APP_PROMOTION' });
-        }
-        if (value.daily_budget_cents !== undefined && value.is_adset_budget_sharing_enabled !== undefined) {
-          ctx.addIssue({
-            code: 'custom',
-            path: ['is_adset_budget_sharing_enabled'],
-            message: 'Only set is_adset_budget_sharing_enabled when daily_budget_cents is omitted',
-          });
-        }
-      }),
+      payload: createCampaignPayload,
     }),
     guardedWriteTool({
       name: 'meta_set_campaign_status',

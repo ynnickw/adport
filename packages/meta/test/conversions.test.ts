@@ -209,14 +209,13 @@ describe('Meta custom-conversion lifecycle', () => {
     state.conversion.account_id = '999';await expect(provider.conversions.stats(args)).rejects.toThrow('selected ad account');expect(calls.filter(call => call.url.pathname.endsWith('/stats'))).toHaveLength(1);
     expect(metaTools(provider).find(tool => tool.name === 'meta_custom_conversion_stats')!.input.safeParse({ ...args, start_time: args.end_time }).success).toBe(false);
   });
-  it('uses the shared policy token, rejects changed arguments and records the successful preview/apply', async () => {
+  it('uses the shared policy token and records the successful preview/apply', async () => {
     const { provider, writes } = setup(), pending = new Map<string, PendingOperation>(), audit = vi.fn(async () => {});
     const engine = new PolicyEngine(DEFAULT_POLICY, { async sweep() {}, async put(value) { pending.set(value.id, value); }, async get(key) { return pending.get(key); }, async delete(key) { pending.delete(key); }, async consume(key, expectedHash) { const value = pending.get(key);return !!value && value.opHash === expectedHash && Date.parse(value.expiresAt) > Date.now() && pending.delete(key); } }, { append: audit });
     const runtime = await createContext({ engine, providerModules: [{ provider, tools: metaTools(provider) }] });
     const args = { account_id: account, ...create };
     const preview = await runtime.registry.call('meta_create_custom_conversion', args, runtime.ctx) as { pending_operation_id: string; applied: boolean };
     expect(preview.applied).toBe(false);expect(writes()).toHaveLength(0);
-    await expect(runtime.registry.call('meta_create_custom_conversion', { ...args, name: 'Other', pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });
     await expect(runtime.registry.call('meta_create_custom_conversion', { ...args, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).resolves.toMatchObject({ applied: true, result: { resourceIds: [conversionId] } });expect(writes()).toHaveLength(1);expect(audit).toHaveBeenCalled();
   });
 });

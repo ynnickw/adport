@@ -1,24 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_POLICY, PolicyEngine, type PendingOperation, type WriteOperation } from '@adport/core';
-import { MicrosoftAdsClient } from '../src/client.js';
-import { MICROSOFT_CAMPAIGN_TYPES, MicrosoftAdsProvider } from '../src/provider.js';
+import { DEFAULT_POLICY, PolicyEngine, type PendingOperation } from '@adport/core';
+import { MicrosoftAdsProvider } from '../src/provider.js';
 import { microsoftTools } from '../src/tools.js';
+import { fakeMicrosoft, op, type Call, type Row } from './fake-microsoft.js';
 
 // REST wire contracts: MicrosoftDocs/Advertising@fdee2fcf, checked 2026-11-03.
-type Row = Record<string, unknown>;
-type Call = { path: string; method: string; body: Row; headers: RequestInit['headers'] };
 const account = '777', guard = { forcePausedCreation: true };
 const pool = (Id = '100', extra: Row = {}): Row => ({ Id, Name: `Pool ${Id}`, Amount: 1, BudgetType: 'DailyBudgetStandard', AssociationCount: 0, ...extra });
 const campaign = (Id = '9', extra: Row = {}): Row => ({ Id, Name: `Campaign ${Id}`, CampaignType: 'Search', SubType: null, ExperimentId: null, Status: 'Paused', DailyBudget: 1, BudgetType: 'DailyBudgetStandard', BudgetId: null, ...extra });
 function fixture(override?: (call: Call, calls: Call[]) => unknown) {
-  const calls: Call[] = [], state = { budgets: [pool()] as Row[], campaigns: [campaign()] as Row[] };
-  const client = new MicrosoftAdsClient({ developerToken: 'dev', clientId: 'client', refreshToken: 'refresh' }, undefined, async (input, init = {}) => {
-    const url = new URL(String(input));
-    if (url.hostname === 'login.microsoftonline.com') return Response.json({ access_token: 'token', expires_in: 3600 });
-    const call = { path: url.pathname.replace(/^.*\/v13\//, ''), method: init.method ?? 'POST', body: JSON.parse(String(init.body ?? '{}')) as Row, headers: init.headers }; calls.push(call);
-    const custom = override?.(call, calls); if (custom !== undefined) return custom instanceof Response ? custom : Response.json(custom);
-    if (call.path === 'User/Query') return Response.json({ User: { Id: '1' } });
-    if (call.path === 'Accounts/Search') return Response.json({ Accounts: [{ Id: account, ParentCustomerId: '9001', CurrencyCode: 'EUR' }] });
+  const state = { budgets: [pool()] as Row[], campaigns: [campaign()] as Row[] };
+  const { client, calls } = fakeMicrosoft({ accounts: () => [{ Id: account, ParentCustomerId: '9001', CurrencyCode: 'EUR' }], override }, call => {
     if (call.path === 'Campaigns/QueryByAccountId') return Response.json({ Campaigns: state.campaigns });
     if (call.path === 'Budgets/QueryByIds') return Response.json({ Budgets: state.budgets, PartialErrors: [] });
     if (call.path === 'Budgets') {
@@ -38,7 +30,6 @@ function fixture(override?: (call: Call, calls: Call[]) => unknown) {
   });
   return { provider: new MicrosoftAdsProvider(client), state, calls };
 }
-const op = (tool: string, payload: Row, kind: WriteOperation['kind'] = 'update'): WriteOperation => ({ tool, provider: 'microsoft', accountId: account, payload, kind });
 const writes = (calls: Call[]) => calls.filter(value => ['Campaigns', 'Budgets'].includes(value.path));
 
 describe('Microsoft shared daily budgets', () => {
@@ -55,8 +46,7 @@ describe('Microsoft shared daily budgets', () => {
     const f = fixture(); f.state.campaigns.push(campaign('10', { CampaignType: 'Audience', BudgetId: '100' })); f.state.budgets[0]!.AssociationCount = 1;
     expect(await f.provider.budgets.get(account, '100')).toMatchObject({ currency: 'EUR', members: [{ Id: '10', CampaignType: 'Audience' }], membership_complete: true });
     expect(f.calls.find(value => value.path === 'Budgets/QueryByIds')!).toMatchObject({ body: { BudgetIds: null }, headers: { CustomerAccountId: account, CustomerId: '9001', DeveloperToken: 'dev' } });
-    expect(f.calls.find(value => value.path === 'Campaigns/QueryByAccountId')!.body).toEqual({ AccountId: account, CampaignType: MICROSOFT_CAMPAIGN_TYPES, ReturnAdditionalFields: null });
-    expect(MICROSOFT_CAMPAIGN_TYPES.split(', ')).toHaveLength(8);
+    expect(f.calls.find(value => value.path === 'Campaigns/QueryByAccountId')!.body).toEqual({ AccountId: account, CampaignType: 'App, Audience, DynamicSearchAds, Hotel, ObjectiveBased, PerformanceMax, Search, Shopping', ReturnAdditionalFields: null });
   });
 
   it('paginates long budget IDs without precision loss', async () => {

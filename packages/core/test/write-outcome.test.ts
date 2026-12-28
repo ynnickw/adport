@@ -1,22 +1,19 @@
-import { promises as fs } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdportError, AuditLog, PendingStore, PolicyEngine, errorCode, isRefusedStatus, policySchema, trackWriteRequest } from '../src/index.js';
 import type { ChangeSet, ChangeSetItem, WriteOperation } from '../src/index.js';
 import { MockProvider } from './fixtures/mock-provider.js';
+import { useTempHome } from './fixtures/temp-home.js';
 
-let home: string, provider: MockProvider, audit: AuditLog, engine: PolicyEngine;
+let provider: MockProvider, audit: AuditLog, engine: PolicyEngine;
 const pause = (id: string): WriteOperation => ({ tool: 'mock_set_campaign_status', provider: 'mock', accountId: id === 'c3' ? 'mock-2' : 'mock-1', kind: 'update', payload: { campaign_id: id, status: 'PAUSED' } });
 const failure = () => new AdportError('PROVIDER_ERROR', 'Platform said: private-value is too late.', { error: { code: 'X' } });
 
-beforeEach(async () => {
-  home = await fs.mkdtemp(path.join(os.tmpdir(), 'adport-outcome-'));
-  vi.stubEnv('ADPORT_HOME', home);
+beforeEach(() => {
+  useTempHome();
   provider = new MockProvider(); audit = new AuditLog();
   engine = new PolicyEngine(policySchema.parse({}), new PendingStore(), audit);
 });
-afterEach(async () => { vi.unstubAllEnvs(); vi.restoreAllMocks(); await fs.rm(home, { recursive: true, force: true }); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 /** Apply one change whose provider sends the given requests and then fails. */
 async function attempt(send: () => void | Promise<void>) {

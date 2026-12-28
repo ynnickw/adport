@@ -1,16 +1,14 @@
-import { AdportError, LocalMediaResolver, operationSummary, renameOnly, type Creative, type MediaResolver, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, LocalMediaResolver, asRecord as record, mapBounded, operationSummary, renameOnly, webUrl, type Creative, type MediaResolver, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import { SnapchatAdsClient, snapchatUploadPath } from './client.js';
-import { createAd, createCreative, createGroup, targeting, updateAd, updateCreative, updateGroup, uploadMedia } from './creative-tools.js';
-import { snapchatId as id, snapchatMicros as micros } from './schemas.js';
+import { bidStrategy, createAd, createCreative, createGroup, createMedia, deleteEntity, targeting, updateAd, updateCreative, updateGroup, uploadMedia } from './creative-tools.js';
+import { snapchatId as id, snapchatMicros as micros, snapchatStatus as status } from './schemas.js';
 
 type Row = Record<string, unknown>;
 type Entity = 'campaigns' | 'adsquads' | 'ads' | 'creatives' | 'media';
 export interface SnapchatPlan extends Omit<WritePreview, 'serverValidated'> { execute: () => Promise<WriteResult> }
 const rowSchema = z.looseObject({ id }), singular = { campaigns: 'campaign', adsquads: 'adsquad', ads: 'ad', creatives: 'creative', media: 'media' } as const;
-const record = (v: unknown): Row => v && typeof v === 'object' && !Array.isArray(v) ? v as Row : {};
 const nonempty = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
-const safeUrl = (v: unknown) => { if (!nonempty(v)) return undefined; try { const u = new URL(v); return u.protocol === 'https:' && !u.username && !u.password ? v : undefined; } catch { return undefined; } };
 const moneyFields = ['daily_budget_micro', 'lifetime_budget_micro', 'bid_micro'] as const;
 const formats: Record<string, string> = { SNAP_AD: 'SNAP_AD', APP_INSTALL: 'APP_INSTALL', REMOTE_WEBPAGE: 'WEB_VIEW', DEEP_LINK: 'DEEP_LINK', STORY: 'COMPOSITE', AD_TO_LENS: 'AD_TO_LENS', AD_TO_CALL: 'AD_TO_CALL', AD_TO_MESSAGE: 'AD_TO_MESSAGE', LENS: 'LENS', LENS_WEB_VIEW: 'LENS_WEB_VIEW', LENS_APP_INSTALL: 'LENS_APP_INSTALL', LENS_DEEP_LINK: 'LENS_DEEP_LINK', COLLECTION: 'COLLECTION', LEAD_GENERATION: 'LEAD_GENERATION', REMINDER: 'REMINDER' };
 const ctas: Record<string, string[]> = {
@@ -82,21 +80,17 @@ export class SnapchatCreativeService {
   }
   async gallery(input: { account_id: string; limit: number; cursor?: string }) {
     const data = await this.page(input, 'creatives'), warnings: Array<{ provider: string; message: string }> = data.warnings.map(message => ({ provider: 'snapchat', message }));
-    const mediaIds = [...new Set(data.items.flatMap(row => [row.top_snap_media_id, record(row.preview_properties).preview_media_id, record(row.app_install_properties).icon_media_id, record(row.deep_link_properties).icon_media_id]).filter(nonempty))];
+    const mediaIds = [...new Set(data.items.flatMap(row => [row.top_snap_media_id, record(row.preview_properties).preview_media_id]).filter(nonempty))];
     const media = new Map<string, Row>();
-    let cursor = 0;
-    await Promise.all(Array.from({ length: Math.min(4, mediaIds.length) }, async () => {
-      while (cursor < mediaIds.length) {
-        const value = mediaIds[cursor++]!;
-        try { media.set(value, await this.owned(input.account_id, 'media', value)); }
-        catch (error) { warnings.push({ provider: 'snapchat', message: `Media ${value} unavailable: ${error instanceof Error ? error.message : 'provider read failed'}` }); }
-      }
-    }));
+    await mapBounded(mediaIds, 4, async value => {
+      try { media.set(value, await this.owned(input.account_id, 'media', value)); }
+      catch (error) { warnings.push({ provider: 'snapchat', message: `Media ${value} unavailable: ${error instanceof Error ? error.message : 'provider read failed'}` }); }
+    });
     const creatives: Creative[] = data.items.map(row => {
       const native = media.get(String(row.top_snap_media_id)) ?? media.get(String(record(row.preview_properties).preview_media_id));
-      const url = ['IMAGE', 'VIDEO'].includes(String(native?.type)) ? safeUrl(native?.download_link) : undefined, type = native?.type === 'VIDEO' ? 'video' : 'image';
+      const url = ['IMAGE', 'VIDEO'].includes(String(native?.type)) ? webUrl(native?.download_link, true) : undefined, type = native?.type === 'VIDEO' ? 'video' : 'image';
       const editable = row.type !== 'PREVIEW' && row.type !== 'COMPOSITE';
-      return { id: row.id, provider: 'snapchat', account_id: input.account_id, name: String(row.name ?? row.id), type: String(row.type ?? 'CREATIVE'), ...(nonempty(row.review_status) ? { status: row.review_status } : {}), headlines: nonempty(row.headline) ? [row.headline] : nonempty(record(row.preview_properties).preview_headline) ? [String(record(row.preview_properties).preview_headline)] : [], descriptions: nonempty(row.brand_name) ? [row.brand_name] : [], landing_urls: [safeUrl(record(row.web_view_properties).url), safeUrl(record(row.deep_link_properties).web_view_fallback_url)].filter(nonempty), media: url ? [{ type, url }] : [], actions: editable ? [{ label: 'Edit shared creative (all linked ads)', tool: 'snapchat_update_creative', arguments: { account_id: input.account_id, creative_id: row.id }, fields: [{ key: 'name', label: 'Creative name', type: 'text', value: String(row.name ?? ''), max_length: 375 }, ...(nonempty(row.headline) ? [{ key: 'headline', label: 'Headline', type: 'text' as const, value: row.headline, max_length: 34 }] : []), ...(nonempty(row.brand_name) ? [{ key: 'brand_name', label: 'Brand override', type: 'text' as const, value: row.brand_name, max_length: 32 }] : [])] }] : [] };
+      return { id: row.id, provider: 'snapchat', account_id: input.account_id, name: String(row.name ?? row.id), type: String(row.type ?? 'CREATIVE'), ...(nonempty(row.review_status) ? { status: row.review_status } : {}), headlines: nonempty(row.headline) ? [row.headline] : nonempty(record(row.preview_properties).preview_headline) ? [String(record(row.preview_properties).preview_headline)] : [], descriptions: nonempty(row.brand_name) ? [row.brand_name] : [], landing_urls: [webUrl(record(row.web_view_properties).url, true), webUrl(record(row.deep_link_properties).web_view_fallback_url, true)].filter(nonempty), media: url ? [{ type, url }] : [], actions: editable ? [{ label: 'Edit shared creative (all linked ads)', tool: 'snapchat_update_creative', arguments: { account_id: input.account_id, creative_id: row.id }, fields: [{ key: 'name', label: 'Creative name', type: 'text', value: String(row.name ?? ''), max_length: 375 }, ...(nonempty(row.headline) ? [{ key: 'headline', label: 'Headline', type: 'text' as const, value: row.headline, max_length: 34 }] : []), ...(nonempty(row.brand_name) ? [{ key: 'brand_name', label: 'Brand override', type: 'text' as const, value: row.brand_name, max_length: 32 }] : [])] }] : [] };
     });
     return { ...data, creatives, warnings };
   }
@@ -158,7 +152,7 @@ export class SnapchatCreativeService {
       }
       case 'snapchat_set_adsquad_bidding': {
         const nativeId = id.parse(p.ad_squad_id); current = await this.owned(account, 'adsquads', nativeId);
-        fields = { ...(p.bid_strategy !== undefined ? { bid_strategy: z.enum(['AUTO_BID', 'LOWEST_COST_WITH_MAX_BID', 'TARGET_COST']).parse(p.bid_strategy) } : {}), ...(p.bid_micros !== undefined ? { bid_micro: micros.positive().parse(p.bid_micros) } : {}) };
+        fields = { ...(p.bid_strategy !== undefined ? { bid_strategy: bidStrategy.parse(p.bid_strategy) } : {}), ...(p.bid_micros !== undefined ? { bid_micro: micros.positive().parse(p.bid_micros) } : {}) };
         if ((fields.bid_strategy ?? current.bid_strategy) !== 'AUTO_BID' && !(fields.bid_micro ?? current.bid_micro)) throw new AdportError('INVALID_INPUT', 'snapchat: selected strategy requires a monetary bid');
         entity = 'adsquads'; path = `campaigns/${current.campaign_id}/adsquads/${nativeId}`; expected = { id: nativeId, campaign_id: current.campaign_id }; break;
       }
@@ -171,7 +165,7 @@ export class SnapchatCreativeService {
       case 'snapchat_set_ad_status':
       case 'snapchat_set_adsquad_status': {
         entity = op.tool === 'snapchat_set_ad_status' ? 'ads' : 'adsquads'; const nativeId = id.parse(p[entity === 'ads' ? 'ad_id' : 'ad_squad_id']); current = await this.owned(account, entity, nativeId);
-        fields = { status: z.enum(['ACTIVE', 'PAUSED']).parse(p.status) }; path = entity === 'ads' ? `adsquads/${current.ad_squad_id}/ads/${nativeId}` : `campaigns/${current.campaign_id}/adsquads/${nativeId}`;
+        fields = { status: status.parse(p.status) }; path = entity === 'ads' ? `adsquads/${current.ad_squad_id}/ads/${nativeId}` : `campaigns/${current.campaign_id}/adsquads/${nativeId}`;
         expected = { id: nativeId, [entity === 'ads' ? 'ad_squad_id' : 'campaign_id']: current[entity === 'ads' ? 'ad_squad_id' : 'campaign_id'] }; break;
       }
       case 'snapchat_create_creative': {
@@ -197,7 +191,7 @@ export class SnapchatCreativeService {
         fields = { ...input, ...(profile_id ? { profile_properties: { profile_id } } : {}) }; entity = 'creatives'; path = `adaccounts/${account}/creatives/${creative_id}`; expected = { id: creative_id }; break;
       }
       case 'snapchat_create_media': {
-        fields = { ...z.object({ name: z.string().min(1).max(375), type: z.enum(['IMAGE', 'VIDEO']), ai_content_source: z.literal('USER_AI_GEN').optional() }).parse(p), ad_account_id: account };
+        fields = { ...createMedia.parse(p), ad_account_id: account };
         entity = 'media'; path = `adaccounts/${account}/media`; method = 'POST'; expected = { type: fields.type, media_status: 'PENDING_UPLOAD' }; break;
       }
       case 'snapchat_upload_media': {
@@ -224,7 +218,7 @@ export class SnapchatCreativeService {
         } };
       }
       case 'snapchat_delete_entity': {
-        const input = z.object({ entity: z.enum(['campaigns', 'adsquads', 'ads']), resource_id: id }).parse(p), found = await this.owned(account, input.entity, input.resource_id), label = { campaigns: 'campaign', adsquads: 'ad squad', ads: 'ad' }[input.entity], inside = { campaigns: ' Its ad squads and ads go with it.', adsquads: ' Its ads go with it.', ads: '' }[input.entity];
+        const input = deleteEntity.parse(p), found = await this.owned(account, input.entity, input.resource_id), label = { campaigns: 'campaign', adsquads: 'ad squad', ads: 'ad' }[input.entity], inside = { campaigns: ' Its ad squads and ads go with it.', adsquads: ' Its ads go with it.', ads: '' }[input.entity];
         return { summary: `Permanently delete Snapchat ${label} "${String(found.name ?? input.resource_id)}"`, changes: [`- ${label} ${input.resource_id}.${inside} This cannot be undone.`], coercions, budgetDeltas, execute: async () => { const data = await this.client.request(`${input.entity}/${input.resource_id}`, 'DELETE', z.looseObject({ [input.entity]: z.array(z.unknown()) })); if ((data[input.entity] as unknown[]).length) throw new AdportError('PROVIDER_ERROR', 'snapchat: unexpected delete receipt; reconcile entity before retrying', { resource_ids: [input.resource_id] }); return { applied: true, resourceIds: [input.resource_id] }; } };
       }
       default: throw new AdportError('INVALID_INPUT', `snapchat: unsupported write ${op.tool}`);

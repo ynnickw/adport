@@ -26,7 +26,7 @@ function setup(options: { adSets?: Record<string, Row>; ads?: Row[]; images?: Ro
     if (path === `act_${account}/advideos`) return Response.json({ data: options.videos ?? [video('70')] });
     if (path === 'me/accounts') return Response.json({ data: [] });
     if (/^9\d{3}$/.test(path)) return Response.json({ id: path, creative: { id: `4${path}` } });
-    if (/^3\d$/.test(path)) return Response.json({ id: path, account_id: account, name: `Set ${path}`, status: 'PAUSED', campaign: { id: '20', name: 'Spring', status: 'ACTIVE', objective: 'OUTCOME_SALES' }, ...options.adSets?.[path] });
+    if (/^3\d$/.test(path)) return Response.json({ id: path, account_id: account, name: `Set ${path}`, status: 'PAUSED', campaign_id: '20', campaign: { id: '20', name: 'Spring', status: 'ACTIVE', objective: 'OUTCOME_SALES' }, ...options.adSets?.[path] });
     throw new Error(`Unexpected call ${call.method} ${path}`);
   }) as typeof fetch), options.selected && new Set(options.selected));
   const tools = metaTools(provider), tool = (name: string) => tools.find(item => item.name === name)!;
@@ -140,7 +140,7 @@ describe('creating many Meta ads with one approval', () => {
     ['An ad set is listed twice', { ad_set_ids: ['30', '30'] }, {}],
     ['An image or video is listed twice', { media: [{ image_hash: 'a' }, { image_hash: 'a' }] }, {}],
     ['does not belong to the selected ad account', {}, { adSets: { 30: { account_id: '9' } } }],
-    ['is archived', {}, { adSets: { 30: { status: 'ARCHIVED' } } }],
+    ['"Set 30" is already archived', {}, { adSets: { 30: { status: 'ARCHIVED' } } }],
     ['older dynamic creative', {}, { adSets: { 30: { is_dynamic_creative: true } } }],
     ['Image z is not in the library', { media: [{ image_hash: 'z' }] }, {}],
     ['Video 71 is not in the library', { media: [{ video_id: '71' }] }, {}],

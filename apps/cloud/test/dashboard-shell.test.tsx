@@ -17,7 +17,6 @@ afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
-  vi.clearAllMocks();
 });
 
 it('keeps account settings, the source offer and sign-out accessible in the sidebar', async () => {

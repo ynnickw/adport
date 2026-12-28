@@ -1,28 +1,18 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { verifyMedia, type WriteOperation } from '@adport/core';
-import { MicrosoftAdsClient } from '../src/client.js';
 import { MicrosoftAdsProvider } from '../src/provider.js';
+import { fakeMicrosoft, type Row } from './fake-microsoft.js';
 
 // REST contracts: MicrosoftDocs/Advertising@fdee2fcf and BingAds Python SDK@4b6fb31c.
 // CSV flags, Text additional field and nested association arrays also live-verified.
-type Row = Record<string, unknown>;
 const account = '777', guard = { forcePausedCreation: true };
 const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1]);
 const sha = createHash('sha256').update(bytes).digest('hex');
 const image = (Id = '42'): Row => ({ Id, MediaType: 'GenericImage', Text: 'Actual alt text', Representations: [{ Type: 'ImageMediaRepresentation', Url: 'https://www.bing.com/th?id=test-image', Width: 640, Height: 640 }] });
 function fixture(override?: (path: string, body: Row, method: string) => unknown, sourceBytes = bytes) {
-  const calls: Array<{ path: string; body: Row; init: RequestInit }> = [];
   const state = { images: [image()], uses: [] as Row[] };
-  const client = new MicrosoftAdsClient({ developerToken: 'dev', clientId: 'client', refreshToken: 'refresh' }, undefined, async (input, init = {}) => {
-    const url = new URL(String(input));
-    if (url.hostname === 'login.microsoftonline.com') return Response.json({ access_token: 'token', expires_in: 3600 });
-    const path = url.pathname.replace(/^.*\/v13\//, ''), body = JSON.parse(String(init.body ?? '{}')) as Row, method = init.method ?? 'POST';
-    calls.push({ path, body, init });
-    const custom = override?.(path, body, method);
-    if (custom !== undefined) return custom instanceof Response ? custom : Response.json(custom);
-    if (path === 'User/Query') return Response.json({ User: { Id: '1' } });
-    if (path === 'Accounts/Search') return Response.json({ Accounts: [{ Id: account, ParentCustomerId: '9001' }] });
+  const { client, calls } = fakeMicrosoft({ override: ({ path, body, method }) => override?.(path, body, method) }, ({ path, body, method }) => {
     if (path === 'MediaMetaData/QueryByAccountId') {
       const page = body.PageInfo as { Index: number; Size: number };
       return Response.json({ MediaMetaData: state.images.slice(page.Index * page.Size, (page.Index + 1) * page.Size) });
@@ -67,7 +57,7 @@ describe('Microsoft account image library', () => {
   });
 
   it('fails closed for unsafe IDs, missing metadata and stalled account-library pages', async () => {
-    await expect(fixture(path => path === 'MediaMetaData/QueryByAccountId' ? { MediaMetaData: [{ Id: 9007199254740992 }] } : undefined).provider.images.list({ account_id: account, page_index: 0, page_size: 1 })).rejects.toThrow('unsafe native media ID');
+    await expect(fixture(path => path === 'MediaMetaData/QueryByAccountId' ? { MediaMetaData: [{ Id: 9007199254740992 }] } : undefined).provider.images.list({ account_id: account, page_index: 0, page_size: 1 })).rejects.toThrow('unsafe native resource ID');
     const missing = fixture(path => path === 'MediaMetaData/QueryByAccountId' ? {} : undefined);
     await expect(missing.provider.images.list({ account_id: account, page_index: 0, page_size: 1 })).rejects.toThrow('metadata was not returned');
     const repeated = fixture(path => path === 'MediaMetaData/QueryByAccountId' ? { MediaMetaData: Array.from({ length: 1000 }, (_, i) => image(String(i + 1))) } : undefined);
@@ -94,6 +84,11 @@ describe('Microsoft account image library', () => {
     const tooLarge = fixture(undefined, large);
     await expect(tooLarge.provider.previewWrite(operation('microsoft_upload_image', { file_path: '/tmp/qa.png', expected_sha256: createHash('sha256').update(large).digest('hex') }), guard)).rejects.toThrow();
     expect(tooLarge.calls).toEqual([]);
+  });
+
+  it('keeps the created IDs when Microsoft answers an upload with partial errors', async () => {
+    const { provider } = fixture(path => path === 'Media' ? { MediaIds: ['43', null], PartialErrors: [{ Index: 1, Code: 123, Message: 'Rejected' }] } : undefined);
+    await expect(provider.applyWrite(operation('microsoft_upload_image', { file_path: '/tmp/qa.png', expected_sha256: sha }), guard)).rejects.toMatchObject({ details: { resourceIds: ['43'] } });
   });
 
   it('preserves created IDs when upload readback fails and never retries the mutation', async () => {

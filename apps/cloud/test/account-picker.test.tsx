@@ -16,7 +16,6 @@ vi.mock('@/lib/connections/assistant-access', () => ({ assistantAccess: async ()
 vi.mock('@/lib/repository', () => ({ listOrganizationAdAccounts: mocks.inventory, listConnections: mocks.connections }));
 vi.mock('@/lib/billing/plans', () => ({ getOrganizationEntitlement: async () => ({ plan: { maxActiveAccounts: 3 } }) }));
 vi.mock('@/lib/billing/usage', async original => ({ ...await original<typeof import('@/lib/billing/usage')>(), getOrganizationUsage: async () => ({ enabledAccounts: 2, editingMembers: 1, projects: 1, viewers: 0 }) }));
-vi.mock('@/app/dashboard/agents/agent-setup-guide', () => ({ AgentSetupGuide: () => null }));
 
 const accounts: AccountAccessItem[] = OAUTH_PROVIDERS.map((provider, index) => ({
   provider, accountId: `${provider}-id`, name: `${provider} unique account`, currency: 'EUR', status: 'available', enabled: index < 2,
@@ -78,14 +77,6 @@ describe('provider-specific account picker', () => {
     expect(html).not.toContain('Google Ads');
   });
 
-  it('ignores invalid provider parameters', async () => {
-    const html = renderToStaticMarkup(await AccountsPage({ searchParams: Promise.resolve({ select_provider: 'unknown' }) }));
-    for (const account of accounts) {
-      if (usesAdAccountSlot(account.provider)) expect(html).toContain(account.name);
-      else expect(html).not.toContain(account.name);
-    }
-  });
-
   it('keeps read-only access read-only', () => {
     const html = renderToStaticMarkup(<AccountAccessManager organizationId="org" accounts={accounts} canManage={false} maxActiveAccounts={3} providerFilter="google" />);
     expect(html).toContain('google unique account');
@@ -93,14 +84,14 @@ describe('provider-specific account picker', () => {
   });
 
   it.each(['google', 'tiktok', undefined])('scopes onboarding after authorizing %s', (connectedProvider) => {
-    const html = renderToStaticMarkup(<OnboardingFlow projectName="Test project" setupKind="first_project" organizationId="org" canManage initialStep="accounts" initialAgent={null} baseUrl="https://app.adport.test" connectedProvider={connectedProvider} providers={[]} connections={[]} accounts={accounts} maxActiveAccounts={3} organizationActiveCount={2} returnTo="/dashboard" />);
+    const html = renderToStaticMarkup(<OnboardingFlow projectName="Test project" setupKind="first_project" organizationId="org" projectSwitcher={null} initialStep="accounts" initialAgent={null} baseUrl="https://app.adport.test" connectedProvider={connectedProvider} providers={[]} connections={[]} accounts={accounts} maxActiveAccounts={3} organizationActiveCount={2} returnTo="/dashboard" />);
     for (const account of accounts) {
       if (!connectedProvider || account.provider === connectedProvider) expect(html).toContain(account.name);
       else expect(html).not.toContain(account.name);
     }
   });
   it('keeps pending selection inside the setup step without exposing access switches yet', () => {
-    const html = renderToStaticMarkup(<OnboardingFlow projectName="Client project" setupKind="new_project" organizationId="org" canManage initialStep="accounts" initialAgent={null} baseUrl="https://app.adport.test" providers={[]} connections={[]} accounts={accounts} maxActiveAccounts={3} organizationActiveCount={2} returnTo="/dashboard/agents" pendingSelection={{ id: 'selection', provider: 'google', accounts: [{ provider: 'google', id: 'candidate', name: 'New client account' }] }} />);
+    const html = renderToStaticMarkup(<OnboardingFlow projectName="Client project" setupKind="new_project" organizationId="org" projectSwitcher={null} initialStep="accounts" initialAgent={null} baseUrl="https://app.adport.test" providers={[]} connections={[]} accounts={accounts} maxActiveAccounts={3} organizationActiveCount={2} returnTo="/dashboard/agents" pendingSelection={{ id: 'selection', provider: 'google', accounts: [{ provider: 'google', id: 'candidate', name: 'New client account' }] }} />);
     expect(html).toContain('New client account');
     expect(html).toContain('Choose your Google Ads accounts.');
     expect(html).toContain('Review changes');

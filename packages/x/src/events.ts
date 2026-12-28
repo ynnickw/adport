@@ -1,9 +1,8 @@
-import { AdportError, BROWSER_DATA, collectConversions, conversionIdentity, conversionIds, conversionInput, conversionPreview, conversionText, guardedWriteTool, knownTimeZone, sendConversions, type AnyToolDefinition, type Conversion, type ConversionPayload, type ConversionPlatform, type MediaResolver, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, BROWSER_DATA, collectConversions, conversionIdentity, conversionIds, conversionInput, conversionPreview, conversionText, guardedWriteTool, knownTimeZone, sendConversions, type AnyToolDefinition, type Conversion, type ConversionPayload, type ConversionPlatform, type MediaResolver, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import type { XAdsEntities } from './entities.js';
 import { xId } from './schemas.js';
 
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<WriteResult> };
 const platform: ConversionPlatform = {
   id: 'x', label: 'X', batch: 500, hashed: ['email', 'phone'], phone: digits => `+${digits}`,
   plain: { ...BROWSER_DATA, twclid: conversionText('ad click', 'twclid', 'Click ID from the page address') },
@@ -21,11 +20,9 @@ function finder(tags: readonly Tag[]): (value: string) => Tag | undefined {
   return value => tags.find(row => row.id === value) ?? only(tags.filter(row => simple(row.name) === simple(value))) ?? only(tags.filter(row => simple(row.type) === simple(value)));
 }
 
-function problem(find: (value: string) => Tag | undefined, now: number, { name, at, value, currency, customer }: Conversion): string | undefined {
-  if (at > now + 60_000) return 'in the future';
+function problem(find: (value: string) => Tag | undefined, { name, customer }: Conversion): string | undefined {
   if (!find(name)) return `with an event that does not match exactly one event of this account (${name})`;
   if (!(customer.email || customer.phone || customer.twclid || (customer.ip_address && customer.user_agent))) return 'without an email, phone or click ID, or an IP address with browser';
-  if (value !== undefined && !currency) return 'with a value but no currency';
   return undefined;
 }
 
@@ -42,14 +39,14 @@ function wire({ at, value, currency, content_ids, content_type, url, customer: {
 export class XEventService {
   constructor(private readonly entities: XAdsEntities, private readonly media: MediaResolver) {}
 
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan<WriteResult>> {
     const payload = op.payload as unknown as Input, accountId = op.accountId, pixelId = payload.event_source_id, now = Date.now(), { client } = this.entities;
     const account = await this.entities.getAccount(accountId), timeZone = knownTimeZone(account.timezone), tags = (await client.list(`accounts/${accountId}/web_event_tags`, tag)).filter(row => !row.deleted), find = finder(tags);
     if (!tags.length) throw new AdportError('INVALID_INPUT', 'This account has no website events yet. Create one in Events Manager in X Ads first.');
     // The card shows the name people know. Two events can share it, so then the ID stays.
     const names = (value: string) => { const row = find(value); return row ? find(row.name) === row ? row.name : row.id : value; }, { defaults, events: given } = payload;
     const collected = await collectConversions({ ...platform, names }, { ...payload, ...(defaults?.event_name ? { defaults: { ...defaults, event_name: names(defaults.event_name) } } : {}), ...(given ? { events: given.map(event => ({ ...event, event_name: names(event.event_name) })) } : {}) },
-      { media: this.media, timeZone, now, problem: event => problem(find, now, event) }), { found } = collected;
+      { media: this.media, timeZone, now, problem: event => problem(find, event) }), { found } = collected;
     const ids = conversionIds(found, conversionIdentity), events = found.map((event, index) => wire(event, find(event.name)!.id, ids[index]!));
     return {
       ...conversionPreview(platform, { account: accountId, sourceId: pixelId, source: pixelId, timeZone, collected, settings: `; event IDs ${[...new Set(found.map(event => find(event.name)!.id))].join(', ')}` }),

@@ -3,9 +3,10 @@ import { notFound } from 'next/navigation';
 import { DashboardPageHeader } from '@/components/ui/ui';
 import { requireDashboardTenant } from '@/lib/auth/dashboard-tenant';
 import { sessionPrincipal } from '@/lib/auth/principal';
-import { ProjectMediaLibrary, MAX_MEDIA_BYTES, MEDIA_TYPES } from '@/lib/media/media';
+import { ProjectMediaLibrary } from '@/lib/media/media';
 import { env } from '@/lib/env';
 import { listConnections } from '@/lib/repository';
+import { MAX_PROJECT_MEDIA_BYTES, PROJECT_MEDIA_TYPES } from '@adport/core';
 import { MEDIA_PLATFORMS } from '@adport/core/media-platforms';
 import { AssetLibrary } from './asset-library';
 import { LIBRARY_PAGE_SIZE } from './library-constants';
@@ -27,6 +28,6 @@ async function AssetsPage({ searchParams }: { searchParams: Promise<{ project_id
   return <main className="page">
     <DashboardPageHeader title="Creative library" />
     <AssetLibrary key={project.id} projectId={project.id} projectName={project.name} connectedPlatforms={connectedPlatforms} initialAssets={result.assets} truncated={result.truncated} initialCursor={result.next_cursor}
-      canUpload={principal.scopes.includes('tools:write')} maxBytes={MAX_MEDIA_BYTES} acceptedTypes={[...MEDIA_TYPES]} storageOrigin={new URL(env().NEXT_PUBLIC_SUPABASE_URL).origin} />
+      canUpload={principal.scopes.includes('tools:write')} maxBytes={MAX_PROJECT_MEDIA_BYTES} acceptedTypes={[...PROJECT_MEDIA_TYPES]} storageOrigin={new URL(env().NEXT_PUBLIC_SUPABASE_URL).origin} />
   </main>;
 }

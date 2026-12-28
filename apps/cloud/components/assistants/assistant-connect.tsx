@@ -123,10 +123,10 @@ export function AssistantConnect({ baseUrl, projectName, initialAgent = 'chatgpt
   </section>;
 }
 
-export function ConnectAssistantButton({ baseUrl, projectName, initialAgent, listings, canManageAccounts }: {
-  baseUrl: string; projectName: string; initialAgent?: string; listings?: AssistantListings; canManageAccounts: boolean;
+export function ConnectAssistantButton({ baseUrl, projectName, listings, canManageAccounts }: {
+  baseUrl: string; projectName: string; listings?: AssistantListings; canManageAccounts: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const router = useRouter();
-  return <><Button type="button" className="button" onClick={() => setOpen(true)}>Connect assistant</Button>{open ? <Dialog title="Connect an assistant" className="connect-assistant-dialog" onClose={() => { setOpen(false); router.refresh(); }}><AssistantConnect baseUrl={baseUrl} projectName={projectName} initialAgent={initialAgent} listings={listings} canManageAccounts={canManageAccounts} /></Dialog> : null}</>;
+  return <><Button type="button" className="button" onClick={() => setOpen(true)}>Connect assistant</Button>{open ? <Dialog title="Connect an assistant" className="connect-assistant-dialog" onClose={() => { setOpen(false); router.refresh(); }}><AssistantConnect baseUrl={baseUrl} projectName={projectName} listings={listings} canManageAccounts={canManageAccounts} /></Dialog> : null}</>;
 }

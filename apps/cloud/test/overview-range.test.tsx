@@ -12,8 +12,6 @@ beforeEach(() => {
   requests.length = 0;
   window.history.replaceState(null, '', '/dashboard');
   vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => new Promise<Response>(resolve => requests.push({ url, init, resolve }))));
-  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
-  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
   Element.prototype.scrollIntoView = vi.fn();
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -24,7 +22,7 @@ function report(name: string, spend: number) {
 }
 
 it('applies dates to the report and ignores an older response after changing range again', async () => {
-  render(<LiveData organizationId="fixture" connected />);
+  render(<LiveData organizationId="fixture" />);
   await waitFor(() => expect(requests).toHaveLength(1));
   await act(async () => requests[0]!.resolve(report('Initial campaign', 7)));
   expect(await screen.findByText('Initial campaign')).toBeTruthy();
@@ -52,7 +50,7 @@ it('applies dates to the report and ignores an older response after changing ran
 });
 
 it('keeps draft dates local until Apply and leaves the report unchanged on Cancel', async () => {
-  render(<LiveData organizationId="fixture" connected />);
+  render(<LiveData organizationId="fixture" />);
   fireEvent.click(screen.getByRole('button', { name: 'Date range: Last 7 days' }));
   fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-01-01' } });
   fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-01-31' } });
@@ -230,7 +228,7 @@ it('copies the API tool search configuration with a placeholder for the key', as
 it('stops a stuck overview request and lets the user retry without displaying late results', async () => {
   vi.useFakeTimers();
   try {
-    render(<LiveData organizationId="fixture" connected />);
+    render(<LiveData organizationId="fixture" />);
     await act(() => vi.advanceTimersByTimeAsync(25_000));
     expect(requests[0]?.init?.signal?.aborted).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Retry report' }));
@@ -246,7 +244,7 @@ it('stops a stuck overview request and lets the user retry without displaying la
 });
 
 it('shows the current report before comparing it, and discards a previous period after the range changes', async () => {
-  render(<LiveData organizationId="fixture" connected />);
+  render(<LiveData organizationId="fixture" />);
   const current = await report('Current', 40).json();
   const resolved_range = { start: '2026-01-01', end: '2026-01-07' };
   await act(async () => requests[0]!.resolve(Response.json({ ...current, resolved_range })));

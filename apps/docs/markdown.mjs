@@ -183,7 +183,6 @@ export function linkResolver({ source, pages, aliases, repository }) {
     if (/^[a-z][a-z\d+.-]*:|^\/\//i.test(href)) return null;
     const [path, anchor = ''] = href.split('#');
     const file = path ? posix.normalize(posix.join(posix.dirname(source), decodeURIComponent(path))) : source;
-    if (aliases[`${file}#${anchor}`]) return aliases[`${file}#${anchor}`];
     const page = pages.find(item => item.source === file);
     if (!page) return aliases[file] ?? `${repository}/blob/main/${file}${anchor ? `#${anchor}` : ''}`;
     if (!anchor || anchor === page.rootId) return `/${page.slug}`;

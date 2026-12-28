@@ -1,23 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { WriteOperation } from '@adport/core';
-import { MicrosoftAdsClient } from '../src/client.js';
 import { MicrosoftAdsProvider } from '../src/provider.js';
 import { microsoftTools } from '../src/tools.js';
+import { fakeMicrosoft, type Call, type Row } from './fake-microsoft.js';
 
 // MicrosoftDocs/Advertising@fdee2fcf; native campaign empty envelope live-verified2026-11-03.
-type Row = Record<string, unknown>;
-type Call = { path: string; body: Row; init: RequestInit };
 const account = '777', guard = { forcePausedCreation: true }, campaign = { type: 'Campaign', campaign_id: '9' } as const, group = { type: 'AdGroup', campaign_id: '9', ad_group_id: '10' } as const;
 const keyword = (Id = '100', Text = 'existing excluded phrase', MatchType = 'Phrase'): Row => ({ Id, Text, MatchType });
 function fixture(override?: (path: string, body: Row, method: string, calls: Call[]) => unknown) {
-  const calls: Call[] = [], state = { keywords: { '9': [] as Row[], '10': [] as Row[] }, campaignStatus: 'Active' };
-  const client = new MicrosoftAdsClient({ developerToken: 'dev', clientId: 'client', refreshToken: 'refresh' }, undefined, async (input, init = {}) => {
-    const url = new URL(String(input));
-    if (url.hostname === 'login.microsoftonline.com') return Response.json({ access_token: 'token', expires_in: 3600 });
-    const path = url.pathname.replace(/^.*\/v13\//, ''), body = JSON.parse(String(init.body ?? '{}')) as Row, method = init.method ?? 'POST'; calls.push({ path, body, init });
-    const custom = override?.(path, body, method, calls); if (custom !== undefined) return custom instanceof Response ? custom : Response.json(custom);
-    if (path === 'User/Query') return Response.json({ User: { Id: '1' } });
-    if (path === 'Accounts/Search') return Response.json({ Accounts: [{ Id: account, ParentCustomerId: '9001' }] });
+  const state = { keywords: { '9': [] as Row[], '10': [] as Row[] }, campaignStatus: 'Active' };
+  const { client, calls } = fakeMicrosoft({ override: ({ path, body, method }, calls) => override?.(path, body, method, calls) }, ({ path, body, method }) => {
     if (path === 'Campaigns/QueryByAccountId') return Response.json({ Campaigns: [{ Id: '9', Name: 'Owned campaign', Status: state.campaignStatus }] });
     if (path === 'AdGroups/QueryByIds') return Response.json({ AdGroups: (body.AdGroupIds as string[]).includes('10') ? [{ Id: '10', Status: 'Active' }] : [] });
     if (path === 'NegativeKeywords/QueryByEntityIds') return Response.json({ PartialErrors: null, EntityNegativeKeywords: [{ EntityId: (body.EntityIds as string[])[0], EntityType: body.EntityType, NegativeKeywords: state.keywords[(body.EntityIds as Array<keyof typeof state.keywords>)[0]!] }] });

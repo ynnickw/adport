@@ -1,11 +1,10 @@
 import { createHash } from 'node:crypto';
-import { AdportError, NOT_A_CUSTOMER_LIST, listColumn, type CustomerListTarget, type CustomerListTransfer, type ListKey } from '@adport/core';
+import { NOT_A_CUSTOMER_LIST, invalid, listColumn, type CustomerListTarget, type CustomerListTransfer, type ListKey } from '@adport/core';
 import { z } from 'zod';
 import type { TikTokClient } from './client.js';
 import { audienceId, audienceNativeId } from './custom-audience-schemas.js';
 import type { TikTokCustomAudiences } from './custom-audiences.js';
 
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
 /** Audiences made from one kind of data only take that kind. New ones can hold all of them. */
 const TYPES: Record<string, readonly ListKey[]> = {
   MULTIPLE_TYPES: ['email', 'phone', 'mobile_ad_id'], EMAIL_SHA256: ['email'], PHONE_SHA256: ['phone'], FIRST_SHA256: ['mobile_ad_id'], IDFA_SHA256: ['mobile_ad_id'], GAID_SHA256: ['mobile_ad_id'],

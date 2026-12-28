@@ -1,9 +1,8 @@
 import { z } from 'zod';
-import { microsoftId } from './native.js';
+import { microsoftId, microsoftHash as hash } from './native.js';
 
 // Preserve Microsoft's dateTime precision (100ns) rather than truncating identities to JS milliseconds.
 export const offlineTime = z.iso.datetime().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?Z$/, 'Use a UTC timestamp with seconds and at most seven fractional digits');
-const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const identifier = z.string().min(1).max(512).regex(/^[^\s\x00-\x1f\x7f]+$/);
 const currency = z.string().regex(/^[A-Z]{3}$/);
 const identity = z.object({

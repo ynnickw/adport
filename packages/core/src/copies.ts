@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { AdportError } from './errors.js';
+import { AdportError, invalid } from './errors.js';
 import { canonicalize } from './policy/engine.js';
 import type { WriteOperation, WritePreview, WriteResult } from './provider.js';
 import type { ReviewField } from './tools/review.js';
@@ -58,7 +58,6 @@ export interface CopyRequest {
 
 /** One approval must stay reviewable, and hosted requests end after five minutes. */
 const MAX_COPIES = 50, FINISH_WITHIN_MS = 180_000;
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const count = (size: number, label: string) => `${size} ${label}${size === 1 ? '' : 's'}`;
 const BUDGETS = { daily: 'daily budget', total: 'total budget', bid: 'bid' } as const;

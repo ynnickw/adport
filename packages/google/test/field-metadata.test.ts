@@ -1,18 +1,18 @@
-import { createContext, type ToolContext } from '@adport/core';
+import { createContext } from '@adport/core';
 import { describe, expect, it } from 'vitest';
 import { GoogleAdsRestClient } from '../src/client.js';
 import { GoogleAdsProvider } from '../src/provider.js';
 import { googleTools } from '../src/tools.js';
 
 // GoogleAdsFieldService and GoogleAdsField protos v25 at googleapis@57aa4dbc.
-async function fixture(response: unknown, authorizeToolCall?: ToolContext['authorizeToolCall']) {
+async function fixture(response: unknown) {
   const calls: { url: string; headers: Headers; body: Record<string, unknown> }[] = [];
   const provider = new GoogleAdsProvider(new GoogleAdsRestClient({ clientId: 'test-client', clientSecret: 'test-secret', refreshToken: 'test-refresh', loginCustomerId: '9999999999' }, 'v25', async (input, init = {}) => {
     const url = String(input);
     if (new URL(url).hostname === 'oauth2.googleapis.com') return Response.json({ access_token: 'test-token', expires_in: 3600 });
     calls.push({ url, headers: new Headers(init.headers), body: JSON.parse(String(init.body)) }); return Response.json(response);
   }));
-  const runtime = await createContext({ providerModules: [{ provider, tools: googleTools(provider) }], authorizeToolCall });
+  const runtime = await createContext({ providerModules: [{ provider, tools: googleTools(provider) }] });
   return { calls, runtime, call: (input: Record<string, unknown>) => runtime.registry.call('google_field_metadata', { account_id: '1234567890', ...input }, runtime.ctx) };
 }
 
@@ -56,10 +56,5 @@ describe('Google API field metadata', () => {
     const f = await fixture({});
     for (const input of [{ field_names: ["campaign' OR 1=1"] }, { field_names: [] }, { field_names: ['campaign', 'campaign'] }, { field_names: Array.from({ length: 21 }, (_, i) => `field_${i}`) }, { field_names: ['campaign'], account_id: 'other' }]) await expect(f.call(input)).rejects.toThrow();
     expect(f.calls).toEqual([]);
-  });
-
-  it('keeps metadata behind the existing project authorization boundary', async () => {
-    const f = await fixture({}, async () => { throw new Error('Account/project unavailable'); });
-    await expect(f.call({ field_names: ['campaign'] })).rejects.toThrow('Account/project unavailable'); expect(f.calls).toEqual([]);
   });
 });

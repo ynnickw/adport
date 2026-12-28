@@ -1,23 +1,17 @@
-import { createHash } from 'node:crypto';
-import { AdportError, type Creative, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, asRecord as row, canonicalHash as hash, type Creative, type WriteGuard, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import { LinkedInAdsClient } from './client.js';
 import { creativeUrn } from './creative-tools.js';
 import { decodeCommentary, encodeCommentary } from './little.js';
 import type { LinkedInAdsProvider } from './provider.js';
-import { accountUrn, linkedinId, NON_DISCRIMINATION_NOTICE, NON_POLITICAL_CONSENT } from './schemas.js';
-import { archiveSponsoredPost, createReference, createSponsored, deleteSponsoredPost, LINKEDIN_SPONSORED_WRITES, organizationUrn, postCta, postSelection, postUrn, updateSponsoredPost } from './sponsored-tools.js';
+import { accountUrn, linkedinId, NON_DISCRIMINATION_NOTICE, NON_POLITICAL_CONSENT, postUrn, sponsoredAccountUrn } from './schemas.js';
+import { archiveSponsoredPost, createReference, createSponsored, deleteSponsoredPost, LINKEDIN_SPONSORED_WRITES, organizationUrn, postCta, postSelection, updateSponsoredPost } from './sponsored-tools.js';
 
 type Row = Record<string, unknown>;
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<WriteResult> };
-const row = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
-const aurn = (account: string) => `urn:li:sponsoredAccount:${linkedinId.parse(account)}`;
 const nativeCreative = z.looseObject({ id: creativeUrn, account: accountUrn, campaign: z.string().regex(/^urn:li:sponsoredCampaign:[1-9]\d*$/), intendedStatus: z.string(), content: z.record(z.string(), z.unknown()).optional(), metadata: z.looseObject({ adFormat: z.string().optional(), adHeadline: z.string().optional(), adIntroductionText: z.string().transform(decodeCommentary).optional(), adLine: z.string().optional(), assetURL: z.string().optional(), landingPage: z.string().optional() }).optional() });
 type CreativeMetadata = z.output<typeof nativeCreative> & { primary_media?: { type: 'image' | 'video'; url: string }; preview_warning?: string };
 const nativePost = z.looseObject({ id: postUrn, author: organizationUrn, commentary: z.string().transform(decodeCommentary), lifecycleState: z.string(), distribution: z.looseObject({ feedDistribution: z.string(), thirdPartyDistributionChannels: z.array(z.string()).optional() }), content: z.record(z.string(), z.unknown()).optional() });
 type Post = z.output<typeof nativePost>;
-const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, child]) => [key, canonical(child)])) : value;
-const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(canonical(value)) ?? 'undefined').digest('hex');
 const reference = (value: unknown) => { const content = row(value); return postUrn.parse(content.reference ?? row(content.documentAd).reference ?? row(content.standardUpdateAd).reference ?? row(content.videoAd).reference); };
 const url = (value: unknown, media = false) => { if (typeof value !== 'string') return undefined; try { const parsed = new URL(value); return !parsed.username && !parsed.password && (media ? parsed.protocol === 'https:' && (parsed.hostname === 'licdn.com' || parsed.hostname.endsWith('.licdn.com')) : ['https:', 'http:'].includes(parsed.protocol)) ? value : undefined; } catch { return undefined; } };
 const formats = { TEXT: 'STANDARD_UPDATE', IMAGE: 'STANDARD_UPDATE', ARTICLE: 'STANDARD_UPDATE', VIDEO: 'SINGLE_VIDEO', DOCUMENT: 'SPONSORED_UPDATE_NATIVE_DOCUMENT', CAROUSEL: 'CAROUSEL' } as const;
@@ -32,7 +26,7 @@ export class LinkedInSponsoredService {
   async metadata(account: string, resource: string): Promise<CreativeMetadata> {
     linkedinId.parse(account); creativeUrn.parse(resource);
     const value = await this.client.creativeMetadata(`adAccounts/${account}/creatives/${encodeURIComponent(resource)}`, nativeCreative);
-    if (value.id !== resource || value.account !== aurn(account)) throw new AdportError('INVALID_INPUT', 'linkedin: creative metadata account/ID mismatch');
+    if (value.id !== resource || value.account !== sponsoredAccountUrn(account)) throw new AdportError('INVALID_INPUT', 'linkedin: creative metadata account/ID mismatch');
     await this.provider.getCampaign(account, value.campaign.split(':').at(-1)!);
     if (value.metadata?.assetURL) {
       const visual = url(value.metadata.assetURL, true);
@@ -67,7 +61,7 @@ export class LinkedInSponsoredService {
     let token: string | undefined;
     for (let page = 0; page < 100; page++) {
       const result = await this.client.get(`adAccounts/${linkedinId.parse(account)}/creatives`, z.looseObject({ elements: z.array(nativeCreative), metadata: z.object({ nextPageToken: z.string().optional() }).optional() }), { q: 'criteria', contentReferences: [postUrn.parse(post)], intendedStatuses: ['ACTIVE', 'PAUSED', 'DRAFT', 'ARCHIVED', 'CANCELED', 'PENDING_DELETION', 'REMOVED'], sortOrder: 'ASCENDING', pageSize: 100, ...(token ? { pageToken: token } : {}) });
-      if (result.elements.length > 100 || result.elements.some(value => value.account !== aurn(account) || reference(value.content) !== post || ids.has(value.id)) || new Set(result.elements.map(value => value.id)).size !== result.elements.length) throw new AdportError('PROVIDER_ERROR', 'linkedin: post associations account/reference/page mismatch');
+      if (result.elements.length > 100 || result.elements.some(value => value.account !== sponsoredAccountUrn(account) || reference(value.content) !== post || ids.has(value.id)) || new Set(result.elements.map(value => value.id)).size !== result.elements.length) throw new AdportError('PROVIDER_ERROR', 'linkedin: post associations account/reference/page mismatch');
       items.push(...result.elements); result.elements.forEach(value => ids.add(value.id));
       const next = result.metadata?.nextPageToken;
       if (!next) return items.sort((a, b) => a.id.localeCompare(b.id));
@@ -87,7 +81,7 @@ export class LinkedInSponsoredService {
   }
 
   private ownDarkPost(account: string, post: Post, author: string) {
-    if (post.author !== author || row(post.adContext).dscAdAccount !== aurn(account) || post.distribution.feedDistribution !== 'NONE' || post.distribution.thirdPartyDistributionChannels?.length) throw new AdportError('INVALID_INPUT', 'linkedin: mutations require a selected-account dark post with the verified organization author and no organic/external distribution');
+    if (post.author !== author || row(post.adContext).dscAdAccount !== sponsoredAccountUrn(account) || post.distribution.feedDistribution !== 'NONE' || post.distribution.thirdPartyDistributionChannels?.length) throw new AdportError('INVALID_INPUT', 'linkedin: mutations require a selected-account dark post with the verified organization author and no organic/external distribution');
   }
 
   private async organization(account: string, author: string, campaignId?: string) {
@@ -104,11 +98,11 @@ export class LinkedInSponsoredService {
       resource = reference(source.content); author = organizationUrn.parse(campaign.associatedEntity); campaignId = String(campaign.id);
     } else { resource = input.post_id!; author = input.author_organization!; campaignId = input.campaign_id; await this.organization(account, author, campaignId); }
     const post = await this.readPost(resource);
-    if (post.id !== resource || post.author !== author || row(post.adContext).dscAdAccount !== undefined && row(post.adContext).dscAdAccount !== aurn(account)) throw new AdportError('INVALID_INPUT', 'linkedin: post ID/author/advertiser mismatch');
+    if (post.id !== resource || post.author !== author || row(post.adContext).dscAdAccount !== undefined && row(post.adContext).dscAdAccount !== sponsoredAccountUrn(account)) throw new AdportError('INVALID_INPUT', 'linkedin: post ID/author/advertiser mismatch');
     if (!input.creative_id) this.ownDarkPost(account, post, author);
     const associations = await this.associations(account, resource), associationFacts = associations.map(value => ({ id: value.id, campaign: value.campaign, intendedStatus: value.intendedStatus, content: value.content }));
     const hashes = { post_snapshot_hash: hash(post), associations_snapshot_hash: hash(associationFacts) };
-    const owned = row(post.adContext).dscAdAccount === aurn(account) && post.distribution.feedDistribution === 'NONE' && !post.distribution.thirdPartyDistributionChannels?.length;
+    const owned = row(post.adContext).dscAdAccount === sponsoredAccountUrn(account) && post.distribution.feedDistribution === 'NONE' && !post.distribution.thirdPartyDistributionChannels?.length;
     const media: Creative['media'] = [], content = row(post.content), primary = row(content.media), article = row(content.article), carousel = row(content.carousel);
     if (Array.isArray(carousel.cards) && carousel.cards.length > 10) throw new AdportError('PROVIDER_ERROR', 'linkedin: native carousel exceeds the supported ten-card contract');
     const entries = [primary, ...(article.thumbnail ? [{ id: article.thumbnail, title: article.title }] : []), ...(Array.isArray(carousel.cards) ? carousel.cards.map(value => row(row(value).media)) : [])].filter(value => typeof value.id === 'string');
@@ -145,10 +139,10 @@ export class LinkedInSponsoredService {
     if (['REMOVED', 'CANCELED', 'PENDING_DELETION', 'ARCHIVED'].includes(String(campaign.status))) throw new AdportError('INVALID_INPUT', 'linkedin: parent campaign is archived, removed, canceled or pending deletion');
   }
 
-  async plan(op: WriteOperation, guard: WriteGuard): Promise<Plan> {
+  async plan(op: WriteOperation, guard: WriteGuard): Promise<WritePlan<WriteResult>> {
     const account = linkedinId.parse(op.accountId), create = ['linkedin_create_sponsored_ad', 'linkedin_create_reference_ad'].includes(op.tool);
     if (op.provider !== 'linkedin' || !LINKEDIN_SPONSORED_WRITES.has(op.tool) || op.kind !== (create ? 'create' : op.tool === 'linkedin_delete_sponsored_post' ? 'remove' : 'update')) throw new AdportError('INVALID_INPUT', 'linkedin: invalid sponsored content operation kind');
-    const plan = (summary: string, changes: string[], execute: () => Promise<WriteResult>, coercions: string[] = []): Plan => ({ summary, changes, execute, coercions, budgetDeltas: [] });
+    const plan = (summary: string, changes: string[], execute: () => Promise<WriteResult>, coercions: string[] = []): WritePlan<WriteResult> => ({ summary, changes, execute, coercions, budgetDeltas: [] });
     if (create) {
       const input = op.tool === 'linkedin_create_sponsored_ad' ? createSponsored.parse(op.payload) : createReference.parse(op.payload), campaign = await this.provider.getCampaign(account, input.campaign_id);
       const status = guard.forcePausedCreation && input.status === 'ACTIVE' ? 'PAUSED' : input.status;
@@ -171,7 +165,7 @@ export class LinkedInSponsoredService {
         if (content.type === 'VIDEO') { const video = await this.provider.media.libraryVideo(account, content.video_id); if (video.status !== 'AVAILABLE' || video.owner !== input.author_organization) throw new AdportError('INVALID_INPUT', 'linkedin: video must be AVAILABLE and owned by the author organization'); }
         if (content.type === 'DOCUMENT' && (await this.provider.media.document(account, content.document_id)).status !== 'AVAILABLE') throw new AdportError('INVALID_INPUT', 'linkedin: document is not AVAILABLE');
         const nativeContent = content.type === 'TEXT' ? undefined : content.type === 'ARTICLE' ? { article: { source: content.source, title: content.title, ...(content.description !== undefined ? { description: content.description } : {}), ...(content.thumbnail ? { thumbnail: content.thumbnail } : {}) } } : content.type === 'CAROUSEL' ? { carousel: { cards: content.cards.map(card => ({ media: { id: card.image_id, title: card.title, ...(card.alt_text !== undefined ? { altText: card.alt_text } : {}) }, landingPage: card.landing_page })) } } : { media: { id: content.type === 'IMAGE' ? content.image_id : content.type === 'VIDEO' ? content.video_id : content.document_id, title: content.title, ...('alt_text' in content && content.alt_text !== undefined ? { altText: content.alt_text } : {}) } };
-        const post = { author: input.author_organization, commentary: encodeCommentary(input.commentary), visibility: 'PUBLIC', lifecycleState: 'PUBLISHED', distribution: { feedDistribution: 'NONE', targetEntities: [], thirdPartyDistributionChannels: [] }, isReshareDisabledByAuthor: true, adContext: { dscAdAccount: aurn(account), dscStatus: 'ACTIVE' }, ...(nativeContent ? { content: nativeContent } : {}), ...(input.landing_page ? { contentLandingPage: input.landing_page } : {}), ...(input.call_to_action ? { contentCallToActionLabel: input.call_to_action } : {}) };
+        const post = { author: input.author_organization, commentary: encodeCommentary(input.commentary), visibility: 'PUBLIC', lifecycleState: 'PUBLISHED', distribution: { feedDistribution: 'NONE', targetEntities: [], thirdPartyDistributionChannels: [] }, isReshareDisabledByAuthor: true, adContext: { dscAdAccount: sponsoredAccountUrn(account), dscStatus: 'ACTIVE' }, ...(nativeContent ? { content: nativeContent } : {}), ...(input.landing_page ? { contentLandingPage: input.landing_page } : {}), ...(input.call_to_action ? { contentCallToActionLabel: input.call_to_action } : {}) };
         inlinePost = post;
         fields = { creative: { campaign: `urn:li:sponsoredCampaign:${input.campaign_id}`, intendedStatus: status, name: input.name, ...(formCta ? { leadgenCallToAction: formCta } : {}), inlineContent: { post } } };
       } else {
@@ -192,23 +186,20 @@ export class LinkedInSponsoredService {
       return plan(`Create LinkedIn ${inline ? 'sponsored ad and dark post' : 'post-reference ad'} “${input.name}”`, [NON_DISCRIMINATION_NOTICE, `Advertiser confirmation: ${NON_POLITICAL_CONSENT}`, ...(inline ? [`Native dark post uses lifecycle PUBLISHED and visibility PUBLIC; anyone with a direct URL may view it. feedDistribution NONE and disabled resharing prevent organic feed distribution. The creative starts ${status}. Native Page permissions still apply.`] : ['Reuses an existing account creative’s post. Does not publish or edit another post.']), previewJson(fields)], async () => {
         let resource: string;
         try {
-          if (inline && formCta) {
+          if (formCta) {
             if (documentToCheck) await this.provider.leadCreatives.assertUnusedDocument(account, documentToCheck);
             await this.provider.leadCreatives.createBinding(account, await this.provider.getCampaign(account, input.campaign_id), input.lead_form!, leadContentFormat!);
+            if ('source_creative_id' in input && this.provider.leadCreatives.sourceHash(await this.provider.creatives.owned(account, input.source_creative_id)) !== input.lead_form!.expected_source_hash) throw new AdportError('PENDING_MISMATCH', 'linkedin: source changed before creative creation');
           }
           // A known post URN permits the documented documentAd.reference/gated
           // fields without guessing their shape on createInline's union.
           if (inline && formCta && documentToCheck && input.lead_form?.gated_preview_page_count !== undefined) {
             postId = await this.client.createPost(inlinePost);
             const base = fields.creative as Row;
-            const content = documentToCheck ? { documentAd: { reference: postId, ...(input.lead_form?.gated_preview_page_count !== undefined ? { gatedLeadgenPreviewPageCount: input.lead_form.gated_preview_page_count } : {}) } } : { reference: postId };
+            const content = { documentAd: { reference: postId, gatedLeadgenPreviewPageCount: input.lead_form.gated_preview_page_count } };
             const { inlineContent: _post, ...creative } = base;
             resource = await this.client.createCreative(`adAccounts/${account}/creatives`, { ...creative, content });
           } else {
-            if (formCta) {
-              await this.provider.leadCreatives.createBinding(account, await this.provider.getCampaign(account, input.campaign_id), input.lead_form!, leadContentFormat!);
-              if ('source_creative_id' in input && this.provider.leadCreatives.sourceHash(await this.provider.creatives.owned(account, input.source_creative_id)) !== input.lead_form!.expected_source_hash) throw new AdportError('PENDING_MISMATCH', 'linkedin: source changed before creative creation');
-            }
             resource = await this.client.createCreative(`adAccounts/${account}/creatives`, fields, inline ? { action: 'createInline' } : {});
           }
         } catch (error) {

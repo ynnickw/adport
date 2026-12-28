@@ -1,12 +1,11 @@
 import 'server-only';
 import type postgres from 'postgres';
-import { AdportError, type AlertSaveInput, type AlertView, type AlertWindow, type MetricName, type ReportFrequency, type ScheduledReportSaveInput, type ScheduledReportView } from '@adport/core';
+import { AdportError, canonicalAccountId, type AlertSaveInput, type AlertView, type AlertWindow, type MetricName, type ReportFrequency, type ScheduledReportSaveInput, type ScheduledReportView } from '@adport/core';
 import { db } from '@/lib/db';
 import { HttpError } from '@/lib/http';
 import { getDashboardEntitlement, getOrganizationUsage } from '../billing/usage';
-import { canWriteOnPlan, getOrganizationEntitlement, recommendedUpgradePlan, type PlanDefinition } from '../billing/plans';
-import { PlanLimitError } from '../billing/plan-limit';
-import { canonicalAccountId } from '../connections/account-scope';
+import { canWriteOnPlan, getOrganizationEntitlement, type PlanDefinition } from '../billing/plans';
+import { PlanLimitError, recommendUpgradePlan } from '../billing/plan-limit';
 import { providerLabel, usesAdAccountSlot } from '../connections/providers';
 import { emailReady } from '../email/send';
 import { lockProjectOrganization } from '../organizations/member-capacity';
@@ -87,7 +86,7 @@ async function requireCapacity(kind: 'alerts' | 'scheduled_reports', principal: 
   if (used < max) return;
   const noun = kind === 'alerts' ? 'active alert' : 'active scheduled report';
   const error = new PlanLimitError({ kind, currentPlan: plan.name, projectId: principal.organizationId,
-    recommendedPlan: recommendedUpgradePlan(plan.id, kind === 'alerts' ? { alerts: used + 1 } : { scheduledReports: used + 1 }),
+    recommendedPlan: recommendUpgradePlan(plan.id, kind === 'alerts' ? { alerts: used + 1 } : { scheduledReports: used + 1 }),
     message: `${plan.name} includes ${max} ${noun}${max === 1 ? '' : 's'} across the organization. Pause one, or compare plans to add more.` });
   capturePlanLimitReached(principal, error.details, principal.apiKeyId ? 'api' : principal.oauthTokenId ? 'mcp' : 'dashboard');
   throw error;

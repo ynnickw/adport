@@ -12,6 +12,6 @@ Exports are written to ignored `artifacts/connectors/icons/`; the SVG remains th
 node apps/cloud/scripts/render-submission-icons.mjs
 ```
 
-The script uses the Sharp renderer included with the installed Next.js package
+The script uses the Sharp renderer installed with the Cloud app
 and validates dimensions, PNG format, and alpha. Inspect both rendered files
 before upload. These files do not by themselves prove the portal upload saved.

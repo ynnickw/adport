@@ -1,15 +1,9 @@
 'use client';
 
-import { useState } from 'react';
 import { createOrganizationAction } from '@/app/dashboard/projects/actions';
-import { Button, Input } from '../ui/controls';
+import { Input } from '../ui/controls';
 import { Dialog } from '../ui/dialog';
 import { WorkspaceForm } from './workspace-form';
-
-export function NewOrganizationButton() {
-  const [open, setOpen] = useState(false);
-  return <><Button type="button" className="button secondary small" onClick={() => setOpen(true)}>New organization</Button>{open ? <NewOrganizationDialog onClose={() => setOpen(false)} /> : null}</>;
-}
 
 export function NewOrganizationDialog({ onClose }: { onClose: () => void }) {
   return <Dialog title="New organization" onClose={onClose}>

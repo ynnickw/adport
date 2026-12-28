@@ -1,5 +1,5 @@
 import type { DateRange, MonthProgress, ReportFrequency } from '@adport/core';
-import type { compareAccounts, compareCurrencies } from '../dashboard/comparison';
+import { percentChange, type compareAccounts, type compareCurrencies } from '../dashboard/comparison';
 import { escapeEmailHtml as escape, renderEmail } from '../email/layout';
 import { dailyTarget, longDate, money, monthName, type Pace } from '../brief/options';
 import { providerLabel } from '../connections/providers';
@@ -10,8 +10,7 @@ export interface MonitoringMessage { projectInitial?: string; subject: string; h
 export interface MessageLinks { manage: string; unsubscribe?: string }
 
 const oneLine = (value: string) => value.replace(/\s+/g, ' ').trim();
-const date = (value: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(value + 'T00:00:00Z'));
-export const formatRange = (range: DateRange) => range.start === range.end ? date(range.start) : `${date(range.start)} to ${date(range.end)}`;
+export const formatRange = (range: DateRange) => range.start === range.end ? longDate(range.start) : `${longDate(range.start)} to ${longDate(range.end)}`;
 
 type Block = string[] | { html: string; lines: string[] };
 const providerMark = (provider: string) => /^[a-z0-9_]+$/.test(provider) ? `<!--logo:provider-${provider}-->` : '';
@@ -158,8 +157,6 @@ export function budgetFailingMessage(input: { projectName: string; reason: strin
 
 export interface ReportAccountResult { provider: string; accountId: string; name: string; error?: string }
 
-const number = (value: number) => new Intl.NumberFormat('en', { maximumFractionDigits: 1 }).format(value);
-
 export function reportMessage(input: {
   name: string; projectName: string; frequency: ReportFrequency; timeZone: string; periods: { before: DateRange; after: DateRange };
   totals?: ReturnType<typeof compareCurrencies>; groups: ReturnType<typeof compareAccounts>; accounts: ReportAccountResult[]; ongoing: Array<{ provider: string; name: string }>; links: MessageLinks;
@@ -198,8 +195,7 @@ export function reportMessage(input: {
       const now = current[key], before = previous[key], money = key === 'spend' || key === 'cpa';
       const format = (value: number | null) => formatMetric(key, value, currency);
       // A percentage between amounts is only valid in one known currency.
-      const change = now !== null && before !== null && before > 0 && (!money || currency) ? (now / before - 1) * 100 : null;
-      const delta = change === null ? null : `${change > 0 ? '+' : ''}${number(change)}%`;
+      const delta = money && !currency ? null : percentChange(now, before);
       return {
         text: `${METRIC_LABELS[key]}: ${format(now)} (before: ${format(before)}${delta ? `, ${delta}` : ''})`,
         html: `<tr><th scope="row" align="left" style="font-weight:normal">${escape(metricShortName(key))}</th><td><strong>${escape(format(now))}</strong></td><td>${escape(format(before))}</td><td>${delta ?? 'N/A'}</td></tr>`,

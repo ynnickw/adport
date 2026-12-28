@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { AdportError } from './errors.js';
+import { AdportError, invalid } from './errors.js';
 import type { MediaResolver, MediaSource } from './media.js';
-import { LIST_HEADERS, LIST_KEYS, PERSON_LABELS, count, hashed, isHash, normalized, personProblem, readTable, reasons, type ListKey } from './people.js';
+import { LIST_HEADERS, LIST_KEYS, PERSON_LABELS, count, hashed, isHash, normalized, personProblem, readTable, reasons, showNumber, type ListKey } from './people.js';
 import type { WriteOperation, WritePreview, WriteResult } from './provider.js';
 import type { ReviewField } from './tools/review.js';
 
@@ -65,8 +65,6 @@ export interface ListReview { fields?: ReviewField[]; notices?: string[] }
 
 export const NOT_A_CUSTOMER_LIST = 'People can only be added to a customer list. This audience is built from other data.';
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
-const number = (value: number) => value.toLocaleString('en');
 const labels = (keys: readonly ListKey[]) => keys.map(key => PERSON_LABELS[key]);
 const either = (words: string[]) => words.length > 1 ? `${words.slice(0, -1).join(', ')} or ${words.at(-1)}` : words.join('');
 const sentence = (words: string[]) => { const all = words.join(', '); return all.charAt(0).toUpperCase() + all.slice(1); };
@@ -150,7 +148,7 @@ export async function planCustomerList(target: CustomerListTarget, op: WriteOper
   const list = prepare(target, allowed, given, unused), total = list.people.length;
   if (!total) invalid(`Nobody in the list can be used${list.skipped.size ? `: ${reasons(list.skipped)}` : ''}.${allowed.includes('phone') && !input.phone_country_code ? ' If phone numbers have no country code, pass phone_country_code.' : ''}`);
 
-  const name = newAudience?.name ?? (current?.name || input.audience_id!), everyone = `${number(total)} ${total === 1 ? 'person' : 'people'}`;
+  const name = newAudience?.name ?? (current?.name || input.audience_id!), everyone = `${showNumber(total)} ${total === 1 ? 'person' : 'people'}`;
   const digest = createHash('sha256').update(JSON.stringify(list.people.map(person => list.keys.map(key => person[key] ?? '')))).digest('hex');
   const fields: ReviewField[] = [
     ...(newAudience ? [{ label: 'New audience', after: name }] : []),
@@ -171,7 +169,7 @@ export async function planCustomerList(target: CustomerListTarget, op: WriteOper
       title: { add: 'Add people to audience', remove: 'Remove people from audience', replace: 'Replace people in audience' }[action],
       notices: [
         ...(action === 'replace' ? ['Everyone who is not in this list is removed from the audience.'] : []), ...current?.notices ?? [], ...extra.notices ?? [],
-        ...(action !== 'remove' && target.minimum && total < target.minimum && (newAudience || action === 'replace') ? [`${platform} shows ads to a list once it matches at least ${number(target.minimum)} people. This one is shorter.`] : []),
+        ...(action !== 'remove' && target.minimum && total < target.minimum && (newAudience || action === 'replace') ? [`${platform} shows ads to a list once it matches at least ${showNumber(target.minimum)} people. This one is shorter.`] : []),
         `Adport hashes ${readable.length ? `everything except the ${either(readable)}` : 'the data'} before it goes to ${platform}. You need the right to use it for ads.`,
         `${platform} needs ${target.processing ?? 'some time'} to update the audience.`,
       ],
@@ -189,8 +187,8 @@ export async function planCustomerList(target: CustomerListTarget, op: WriteOper
         details: { audience_id: progress.audienceId, people_sent: total, ...(progress.received === undefined ? {} : { entries_received: progress.received }), ...(progress.unusable ? { entries_not_read: progress.unusable } : {}), ...progress.details },
         warnings: [
           ...progress.warnings ?? [],
-          ...(progress.unusable ? [`${platform} could not read ${number(progress.unusable)} of the entries.`] : []),
-          ...(missing > 0 ? [`${platform} confirmed ${number(progress.received!)} of ${number(progress.total)} entries.`] : []),
+          ...(progress.unusable ? [`${platform} could not read ${showNumber(progress.unusable)} of the entries.`] : []),
+          ...(missing > 0 ? [`${platform} confirmed ${showNumber(progress.received!)} of ${showNumber(progress.total)} entries.`] : []),
         ],
       };
     },
@@ -203,5 +201,5 @@ function interrupted(platform: string, { action, newAudience, progress }: Custom
     ? 'The audience can still hold the people from before. Send the whole list again.'
     : `The audience now holds only the people sent so far. Send the whole list again once ${platform} has finished updating it.`
     : `${newAudience && audienceId ? `The audience was created. Send the same list again with audience_id ${audienceId}.` : newAudience ? 'No new audience was confirmed. Check your audiences before you send the list again.' : 'You can send the same list again.'} Nobody is counted twice.`;
-  return new AdportError('PROVIDER_ERROR', `${platform} took ${sent ? `${number(sent)} of ${number(total)} entries, then stopped` : 'none of the people'}: ${reason}\n  ${next}`, { ...(audienceId ? { resourceIds: [audienceId] } : {}), entries_sent: sent });
+  return new AdportError('PROVIDER_ERROR', `${platform} took ${sent ? `${showNumber(sent)} of ${showNumber(total)} entries, then stopped` : 'none of the people'}: ${reason}\n  ${next}`, { ...(audienceId ? { resourceIds: [audienceId] } : {}), entries_sent: sent });
 }

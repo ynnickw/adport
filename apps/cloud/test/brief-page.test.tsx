@@ -24,8 +24,6 @@ const button = (name: string | RegExp) => screen.getByRole('button', { name }) a
 const choose = (label: string | RegExp, option: string | RegExp, index = 0) => { fireEvent.click(screen.getAllByRole('combobox', { name: label })[index]!); fireEvent.click(screen.getByRole('option', { name: option })); };
 
 beforeEach(() => {
-  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
-  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) { this.open = false; };
   fetchMock.mockReset().mockImplementation(async () => Response.json({ message: 'Saved.' })); refresh.mockReset();
   vi.stubGlobal('fetch', fetchMock);
 });

@@ -18,7 +18,6 @@ beforeEach(() => {
     if (query.includes('insert into private.billing_events')) { const id = String(values[0]); if (seen.has(id)) return []; seen.add(id); return [{ eventId: id }]; }
     if (query.includes('select default_project_id from public.organization_groups')) return [{ defaultProjectId: 'current-default-project' }];
     if (query.includes('select billing_provider, plan, status')) return [{ billingProvider: 'stripe', plan: 'pro', status, providerCustomerId: 'cus_test', providerSubscriptionId: 'sub_test' }];
-    if (query.includes('select status')) return [{ status }];
     if (query.includes('update public.organization_subscriptions')) status = String(values[1]);
     return [];
   });

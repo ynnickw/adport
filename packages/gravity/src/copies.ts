@@ -1,4 +1,4 @@
-import { AdportError, type CopySource, type CopyTarget } from '@adport/core';
+import { AdportError, invalid, type CopySource, type CopyTarget } from '@adport/core';
 import { z } from 'zod';
 import type { GravityClient } from './client.js';
 import { adGroupSchema, adSchema, campaignSchema, gravityId, type GravityAdGroup, type GravityCampaign } from './schemas.js';
@@ -16,7 +16,6 @@ const MAY_BE_HIDDEN: Record<string, string> = { geo_targets: 'regions', english_
 const NAME_LIMITS = { campaign: 255, ad_group: 500, ad: 500 } as const;
 const AD_LIMITS = { headline: 50, copy: 100, cta: 30 } as const;
 
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
 const micros = (dollars: number) => Math.round(dollars * 1_000_000);
 const isSet = (value: unknown) => value !== undefined && value !== null && value !== '' && !(Array.isArray(value) && !value.length);
 const pick = (row: Row, keys: readonly string[]) => Object.fromEntries(keys.filter(key => isSet(row[key]) && !(/^max_/.test(key) && row[key] === 0)).map(key => [key, row[key]]));

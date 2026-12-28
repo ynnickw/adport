@@ -1,15 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { createClient } from '@supabase/supabase-js';
 import postgres from 'postgres';
-import { beforeAll, afterAll, describe, expect, it } from 'vitest';
+import { beforeAll, afterAll, expect, it } from 'vitest';
 import { resourceSecretKey } from '@adport/core';
 import { PostgresResourceSecretStore } from '@/lib/connections/resource-credentials';
 import { resolveMembership } from '@/lib/repository';
 import { closeDbForTests, db } from '@/lib/db';
+import { admin, createTestUser, describeDatabase } from './fixtures/supabase';
 
-const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
 describeDatabase('private resource credential database boundary', () => {
-  const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
   const projects: string[] = [], users: string[] = [];
   const scope = { provider: 'spotify', accountId: randomUUID(), businessId: randomUUID(), resourceId: randomUUID(), credentialId: randomUUID() };
   let sql: ReturnType<typeof postgres>, owner: PostgresResourceSecretStore, other: PostgresResourceSecretStore;
@@ -17,9 +15,8 @@ describeDatabase('private resource credential database boundary', () => {
     if (!['localhost', '127.0.0.1'].includes(new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).hostname) || !['localhost', '127.0.0.1'].includes(new URL(process.env.SUPABASE_DB_URL!).hostname)) throw new Error('Resource credential tests require local Supabase.');
     sql = postgres(process.env.SUPABASE_DB_URL!, { max: 1, prepare: false });
     for (let index = 0; index < 2; index++) {
-      const result = await admin.auth.admin.createUser({ email: `resource-vault-${randomUUID()}@example.test`, password: 'Local-Resource-Fixture-Passw0rd!', email_confirm: true });
-      if (result.error || !result.data.user) throw result.error ?? new Error('Fixture user creation failed');
-      users.push(result.data.user.id);projects.push((await resolveMembership(result.data.user.id)).organizationId);
+      const { id } = await createTestUser('resource-vault');
+      users.push(id);projects.push((await resolveMembership(id)).organizationId);
     }
     const store = (index: number) => new PostgresResourceSecretStore({ organizationId: projects[index]!, userId: users[index]!, role: 'owner', scopes: ['tools:read', 'tools:write'] }, 'spotify', new Set([scope.accountId]));
     owner = store(0);other = store(1);

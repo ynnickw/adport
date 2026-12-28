@@ -1,12 +1,12 @@
 import { apiPrincipal, requireScope } from '@/lib/auth/principal';
 import { createTenantRuntime } from '@/lib/runtime/runtime';
 import { noStoreJson, toolError } from '@/lib/http';
-import { principalToolSelection } from '@/lib/assistants/tool-catalog';
+import { loadToolSelection } from '@/lib/assistants/tool-catalog';
 
 export async function POST(request: Request, { params }: { params: Promise<{ tool: string }> }) {
   try {
     const principal = await apiPrincipal(request);
-    const catalog = await principalToolSelection(principal);
+    const catalog = await loadToolSelection(principal);
     const runtime = await createTenantRuntime(principal, { surface: 'api', catalog });
     const { tool } = await params;
     const definition = runtime.registry.get(tool);

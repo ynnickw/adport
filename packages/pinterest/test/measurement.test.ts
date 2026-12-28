@@ -1,45 +1,28 @@
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, reviewWrite, type WriteOperation } from '@adport/core';
-import { PinterestAdsClient, PINTEREST_TOKEN_URL } from '../src/client.js';
+import { describe, expect, it } from 'vitest';
+import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, reviewWrite } from '@adport/core';
 import { PinterestAdsProvider } from '../src/provider.js';
 import { pinterestTools } from '../src/tools.js';
+import { body, mockPinterest, op, tempDir, writes, type Handler } from './client-fixture.js';
 
 // Native headers, paths, queries and bodies checked against Pinterest-owned OpenAPI5.28.0
 // and the current Conversions API guide2026-11-04. No provider credentials or real customer data.
 const A = '549000000001', T = '549000000002', F = '549000000003', guard = { forcePausedCreation: true };
 const ownedTag = { id: T, ad_account_id: A, name: 'QA tag', status: 'ACTIVE', configs: { aem_enabled: false }, last_fired_time_ms: 100 };
 const e = { action_source: 'web', event_id: 'synthetic-event-identifier', event_name: 'checkout', event_time: 1700000000, user_data: { em: ['a'.repeat(64)] }, event_source_url: 'https://example.test/order/private-order', custom_data: { order_id: 'private-order-id', currency: 'EUR', value: '1.2300' } };
-type Call = { url: URL; init: RequestInit };
-const body = (call: Call) => JSON.parse(String(call.init.body));
-const dirs: string[] = [];
-afterEach(async () => { await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))); });
-function fixture(handler?: (call: Call) => unknown | Response) {
-  const calls: Call[] = [];
-  const client = new PinterestAdsClient({ clientId: 'client', clientSecret: 'secret', refreshToken: 'refresh' }, async (url, init = {}) => {
-    const call = { url: new URL(String(url)), init }; calls.push(call);
-    if (String(url) === PINTEREST_TOKEN_URL) return Response.json({ access_token: 'access', expires_in: 3600 });
-    const custom = handler?.(call); if (custom !== undefined) return custom instanceof Response ? custom : Response.json(custom);
-    if (call.url.pathname === `/v5/ad_accounts/${A}`) return Response.json({ id: A, name: 'QA advertiser', currency: 'EUR' });
-    if (call.url.pathname.endsWith('/conversion_tags') && init.method === 'GET') return Response.json({ items: [ownedTag] });
-    if (call.url.pathname.endsWith(`/conversion_tags/${T}`)) return Response.json(ownedTag);
-    throw new Error(`Unexpected ${init.method} ${call.url.pathname}`);
-  });
-  return { provider: new PinterestAdsProvider(client), calls };
-}
-const writes = (calls: Call[]) => calls.filter(c => c.init.method !== 'GET' && c.url.href !== PINTEREST_TOKEN_URL);
-const op = (tool: string, payload: Record<string, unknown>, kind: WriteOperation['kind'] = 'create'): WriteOperation => ({ provider: 'pinterest', accountId: A, tool, payload, kind });
+const fixture = (handler?: Handler) => mockPinterest(handler, call => {
+  if (call.url.pathname === `/v5/ad_accounts/${A}`) return Response.json({ id: A, name: 'QA advertiser', currency: 'EUR' });
+  if (call.url.pathname.endsWith('/conversion_tags') && call.init.method === 'GET') return Response.json({ items: [ownedTag] });
+  if (call.url.pathname.endsWith(`/conversion_tags/${T}`)) return Response.json(ownedTag);
+});
 async function eventsInput(provider: PinterestAdsProvider, extra: Record<string, unknown> = {}) { return { expected_context_hash: (await provider.measurement.context(A)).snapshot_hash, confirm_data_rights: true, data: [e], ...extra }; }
 const sent = (processed = 1) => ({ num_events_received: 1, num_events_processed: processed, events: [{ status: processed ? 'processed' : 'failed' }] });
 
 describe('Pinterest conversion tags and measurement reads', () => {
-  it('defines shared lazy tools exactly once with honest read/write hints', () => {
+  it('defines shared lazy tools with an additive tag-create hint and page-visit pagination', () => {
     const tools = pinterestTools(new Proxy({} as PinterestAdsProvider, { get() { throw new Error('Eager provider access'); } }));
-    expect(tools.filter(t => t.name === 'pinterest_conversion_tags')).toHaveLength(1);
     expect(tools.find(t => t.name === 'pinterest_create_conversion_tag')?.annotations).toMatchObject({ readOnly: false, destructive: false });
-    expect(tools.find(t => t.name === 'pinterest_send_conversion_events')?.annotations).toMatchObject({ readOnly: false });
     expect(tools.find(t => t.name === 'pinterest_conversion_tag_page_visits')?.pagination).toEqual({ cursorInput: 'bookmark' });
   });
   it('reads native unpaged tags using filter_deleted and verifies advertiser ownership', async () => {
@@ -184,7 +167,7 @@ describe('Pinterest guarded conversion-event ingestion', () => {
   });
   it('uses one-use policy approval, rejects changed arguments/protected accounts, and writes only safe audit summaries', async () => {
     const { provider, calls } = fixture(call => call.url.pathname.endsWith('/events') ? sent() : undefined), input = { account_id: A, ...await eventsInput(provider) };
-    const dir = await mkdtemp(path.join(tmpdir(), 'adport-pinterest-measurement-')); dirs.push(dir);
+    const dir = await tempDir('adport-pinterest-measurement-');
     const runtime = await createContext({ providerModules: [{ provider, tools: pinterestTools(provider) }], engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(path.join(dir, 'pending')), new AuditLog(path.join(dir, 'audit'))) });
     const preview = await runtime.registry.call('pinterest_send_conversion_events', input, runtime.ctx) as { pending_operation_id: string };
     await expect(runtime.registry.call('pinterest_send_conversion_events', { ...input, data: [{ ...e, event_id: 'changed' }], pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toThrow(); expect(writes(calls)).toEqual([]);

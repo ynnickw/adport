@@ -1,20 +1,10 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuditRunner, FindingsStore } from '@adport/core';
 import { createMockContext } from './fixtures/mock-provider.js';
-
-let home: string;
+import { useTempHome } from './fixtures/temp-home.js';
 
 beforeEach(() => {
-  home = mkdtempSync(path.join(os.tmpdir(), 'adport-audit-test-'));
-  process.env.ADPORT_HOME = home;
-});
-
-afterEach(() => {
-  delete process.env.ADPORT_HOME;
-  rmSync(home, { recursive: true, force: true });
+  useTempHome();
 });
 
 describe('AuditRunner + core-performance pack', () => {

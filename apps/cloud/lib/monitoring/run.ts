@@ -1,10 +1,9 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
-import type { DateRange, MetricName, Report, ReportRow } from '@adport/core';
+import { canonicalAccountId, type DateRange, type MetricName, type Report, type ReportRow } from '@adport/core';
 import { db } from '@/lib/db';
 import { getOrganizationEntitlement } from '../billing/plans';
 import { checkNextBudgets, type BudgetResult } from '../brief/run';
-import { canonicalAccountId } from '../connections/account-scope';
 import { compareCurrencies, compareAccounts } from '../dashboard/comparison';
 import { manageUrl, unsubscribeUrl } from './links';
 import { alertMessage, failingMessage, reportMessage, type ReportAccountResult } from './messages';

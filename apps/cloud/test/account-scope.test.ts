@@ -54,6 +54,12 @@ describe('AccountScopedProvider', () => {
       .rejects.toMatchObject({ code: 'POLICY_VIOLATION' });
     expect(raw.previewWrite).not.toHaveBeenCalled();
   });
+  it('accepts every spelling of an active account that the policy engine accepts, and no other account', async () => {
+    const scoped = new AccountScopedProvider(provider(), new Set(['1234567890']));
+    const read = (accountId: string) => scoped.report({ accountIds: [accountId], level: 'campaign', metrics: ['spend'], dateRange: 'last_7_days' });
+    for (const spelling of ['123-456-7890', 'customers/1234567890', ' 1234567890 ']) await expect(read(spelling)).resolves.toBeDefined();
+    await expect(read('customers/9999999999')).rejects.toMatchObject({ code: 'POLICY_VIOLATION' });
+  });
   it('preserves reads but rejects previews and applies involving a reporting-only account', async () => {
     const raw = provider();
     const scoped = new AccountScopedProvider(raw, new Set(['1234567890', '9999999999']), [], ['1234567890']);

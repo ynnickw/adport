@@ -5,10 +5,6 @@ import OverviewPage from '@/app/dashboard/page';
 vi.mock('@/lib/auth/dashboard-tenant', () => ({ requireDashboardTenant: async () => ({
   role: 'owner', organizationId: 'project', userId: 'owner', organizationName: 'Northstar',
 }) }));
-vi.mock('@/lib/assistants/synthetic-reviewer', () => ({ isSyntheticReviewer: () => false }));
-vi.mock('@/components/assistants/synthetic-reviewer', () => ({ SyntheticReviewer: () => null }));
-vi.mock('@/components/dashboard/dashboard-navigation', () => ({ DashboardLink: 'a' }));
-vi.mock('@/components/connections/pending-account-selections', () => ({ PendingAccountSelections: () => null }));
 vi.mock('@/app/dashboard/live-data', () => ({ LiveData: ({ children }: { children: React.ReactNode }) => children }));
 vi.mock('@/lib/assistants/assistant-connection', () => ({
   getAssistantConnectionStatus: async () => ({ authorized: true, verified: true, clientName: 'Claude', providers: ['google'], lastReadAt: new Date(Date.now() - 300000).toISOString() }),

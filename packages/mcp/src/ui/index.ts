@@ -1,3 +1,4 @@
+import { PROVIDER_LABELS } from '@adport/core/tool-catalog';
 import { ACQUISITION_UI } from './acquisition-ui.js';
 import { COMPACT_LINE_STYLES, COMPACT_LINE_UI } from './compact-line-ui.js';
 import { MEDIA_LIBRARY_UI, MEDIA_LIBRARY_STYLES } from './media-library-ui.js';
@@ -44,29 +45,7 @@ export const ADPORT_UI_RESOURCE_DOMAINS = [
 
 export type AdportView = 'accounts' | 'report' | 'operation' | 'insights' | 'creatives' | 'planning' | 'data' | 'records' | 'receipt';
 
-const providerNames: Record<string, string> = {
-  ga4: 'Google Analytics 4',
-  gsc: 'Google Search Console',
-  matomo: 'Matomo',
-  posthog: 'PostHog',
-  gtm: 'Google Tag Manager',
-  google: 'Google Ads',
-  meta: 'Meta Ads',
-  tiktok: 'TikTok Ads',
-  apple: 'Apple Ads',
-  microsoft: 'Microsoft Advertising',
-  reddit: 'Reddit Ads',
-  snapchat: 'Snapchat Ads',
-  spotify: 'Spotify Ads',
-  pinterest: 'Pinterest Ads',
-  linkedin: 'LinkedIn Ads',
-  x: 'X Ads',
-  openai: 'OpenAI Ads',
-  gravity: 'Gravity',
-  ebay: 'eBay Ads',
-  mock: 'Demo',
-  demo: 'Synthetic demo',
-};
+const providerNames: Record<string, string> = { ...PROVIDER_LABELS, mock: 'Demo', demo: 'Synthetic demo' };
 
 export function viewForTool(name: string, readOnly: boolean): AdportView {
   if (name === 'accounts_list') return 'accounts';
@@ -114,16 +93,13 @@ export function toolTitle(name: string): string {
 
 export function toolInvocationLabels(view: AdportView): { invoking: string; invoked: string } {
   switch (view) {
-    case 'accounts': return { invoking: 'Loading ad accounts…', invoked: 'Ad accounts ready' };
     case 'report': return { invoking: 'Analyzing performance…', invoked: 'Performance ready' };
     // Descriptor labels cover both preview and apply; the card shows the actual result.
     case 'operation': return { invoking: 'Processing change…', invoked: 'Change result ready' };
     case 'insights': return { invoking: 'Reviewing opportunities…', invoked: 'Opportunities ready' };
     case 'creatives': return { invoking: 'Loading creatives…', invoked: 'Creatives ready' };
     case 'planning': return { invoking: 'Loading planning estimates…', invoked: 'Planning estimates ready' };
-    case 'records': return { invoking: 'Loading records…', invoked: 'Records ready' };
-    case 'receipt': return { invoking: 'Checking processing…', invoked: 'Processing status ready' };
-    case 'data': return { invoking: 'Loading data…', invoked: 'Data ready' };
+    default: return { invoking: 'Loading data…', invoked: 'Data ready' };
   }
 }
 
@@ -235,13 +211,6 @@ export const ADPORT_UI_HTML = String.raw`<!doctype html>
     .pill.warn { color:var(--amber); background:color-mix(in srgb,var(--amber) 11%,transparent) }
     .pill.danger { color:var(--red); background:color-mix(in srgb,var(--red) 10%,transparent) }
     .pill.neutral { color:var(--muted); background:var(--soft) }
-    .operation-name { margin:2px 0 16px; font-size:14px; line-height:1.4; font-weight:600; overflow-wrap:anywhere }
-    .comparison { width:100%; border-collapse:collapse; table-layout:fixed; margin-bottom:12px }
-    .comparison th { padding:0 8px 8px; color:var(--muted); font-size:10px; font-weight:500; text-align:left }
-    .comparison td { border-top:1px solid var(--line); padding:12px 8px; font-size:14px; overflow-wrap:anywhere }
-    .comparison td:first-child { color:var(--muted); font-size:11px }
-    .comparison td:last-child { font-weight:600 }
-    .comparison .changed { color:var(--orange) }
     .planning-scroll { max-height:440px; overflow:auto; margin-bottom:12px }
     .planning-table { width:100%; border-collapse:collapse; font-size:11px }
     .planning-table thead th { position:sticky; top:0; background:var(--paper); padding:8px; text-align:left; color:var(--muted) }
@@ -250,7 +219,6 @@ export const ADPORT_UI_HTML = String.raw`<!doctype html>
     .planning-pages { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px }
     .planning-pages button { cursor:pointer; padding:7px 10px; border:1px solid var(--line); border-radius:9px; color:var(--ink); background:var(--paper) }
     .planning-pages button:disabled { cursor:default; opacity:.45 }
-    .adjustment { margin:8px 0; color:var(--amber); font-size:11px; line-height:1.4 }
     .approval { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:12px 0 }
     .approve { cursor:pointer; min-width:145px; padding:11px 19px 10px; border:0; border-radius:999px; background:var(--orange); color:#1d1d1f; font-size:13px; font-weight:750 }
     .approve:disabled { cursor:default; opacity:.55 }
@@ -325,7 +293,6 @@ export const ADPORT_UI_HTML = String.raw`<!doctype html>
     .operation-details p { margin:8px 0; overflow-wrap:anywhere }
     .operation-details .review-fields { margin:14px 0 }
     pre { font:11px/1.5 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; margin:12px 0 0 }
-    .data-record { padding:12px 0; border-top:1px solid var(--line) }
     @media (max-width:420px) {
       .review-field { grid-template-columns:1fr; gap:5px }
       .change-list li { grid-template-columns:1fr }

@@ -1,9 +1,7 @@
-import { AdportError, NOT_A_CUSTOMER_LIST, batches, type CustomerListTarget, type ListKey, type ListedPerson } from '@adport/core';
+import { AdportError, NOT_A_CUSTOMER_LIST, batches, invalid, type CustomerListTarget, type ListKey, type ListedPerson } from '@adport/core';
 import type { GoogleAudiences } from './audiences.js';
-import { normalizeCustomerId, type GoogleAdsRestClient } from './client.js';
+import { normalizeCustomerId, type GoogleAdsRestClient, type Row } from './client.js';
 
-type Row = Record<string, unknown>;
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
 /** Google takes this many people in one request. */
 const BATCH = 10_000;
 /** Google matches a name only together with the postal code and the country. */

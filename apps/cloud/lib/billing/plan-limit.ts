@@ -1,13 +1,13 @@
 import catalog from './plan-catalog.json';
+import { PLAN_IDS } from './plan-ids';
 
 export const PLAN_LIMIT_KINDS = ['active_accounts', 'members', 'alerts', 'scheduled_reports'] as const;
 export type PlanLimitKind = (typeof PLAN_LIMIT_KINDS)[number];
 export const UPGRADE_PLAN_IDS = ['pro', 'growth', 'business', 'enterprise'] as const;
 export type UpgradePlanId = (typeof UPGRADE_PLAN_IDS)[number];
-const PLAN_ORDER = ['free', ...UPGRADE_PLAN_IDS] as const;
 
 export function isPlanUpgrade(current: keyof typeof catalog, target: UpgradePlanId): boolean {
-  return PLAN_ORDER.indexOf(target) > PLAN_ORDER.indexOf(current);
+  return PLAN_IDS.indexOf(target) > PLAN_IDS.indexOf(current);
 }
 
 export const PLAN_LIMIT_TITLES: Record<PlanLimitKind, string> = {
@@ -22,15 +22,13 @@ export interface PlanLimitDetails {
   currentPlan: string;
   recommendedPlan: UpgradePlanId;
   message: string;
-  upgradeUrl?: string;
-  canManageBilling?: boolean;
   projectId?: string;
 }
 
 export interface PlanRequirements { activeAccounts?: number; members?: number; alerts?: number; scheduledReports?: number; }
 
 export function recommendUpgradePlan(current: keyof typeof catalog, required?: PlanRequirements): UpgradePlanId {
-  const candidates = PLAN_ORDER.slice(PLAN_ORDER.indexOf(current) + 1) as UpgradePlanId[];
+  const candidates = PLAN_IDS.slice(PLAN_IDS.indexOf(current) + 1) as UpgradePlanId[];
   return candidates.find(id => {
     const plan = catalog[id];
     return (!required?.activeAccounts || plan.maxActiveAccounts === null || plan.maxActiveAccounts >= required.activeAccounts)
@@ -54,7 +52,7 @@ export class PlanLimitError extends Error {
   readonly code = 'PLAN_LIMIT';
   readonly status = 402;
 
-  constructor(readonly details: Omit<PlanLimitDetails, 'message'> & { message: string }) {
+  constructor(readonly details: PlanLimitDetails) {
     super(details.message);
     this.name = 'PlanLimitError';
   }

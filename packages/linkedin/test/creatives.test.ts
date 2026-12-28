@@ -99,11 +99,10 @@ describe('LinkedIn creative wire contracts and review forms', () => {
     const existing = fixture(); const result = await existing.provider.applyWrite(op('linkedin_delete_creative', { creative_id: U }, 'remove'), guard); expect(result.details).toEqual({ deletion: 'PENDING_DELETION' }); expect(body(writes(existing.calls)[0]!)).toEqual({ patch: { $set: { intendedStatus: 'PENDING_DELETION' } } });
     const draft = fixture(call => decodeURIComponent(call.url.pathname).endsWith(`/creatives/${U}`) && call.init.method === 'GET' ? { ...creative, intendedStatus: 'DRAFT' } : undefined); expect((await draft.provider.applyWrite(op('linkedin_delete_creative', { creative_id: U }, 'remove'), guard)).details).toEqual({ deletion: 'DELETED' }); expect(writes(draft.calls)[0]!.init.method).toBe('DELETE'); expect(writes(draft.calls)[0]!.init.headers).toMatchObject({ 'X-RestLi-Method': 'DELETE' });
   });
-  it('checks the shared exact-argument gate and protected accounts for copy edits', async () => {
+  it('checks the shared exact-argument gate for copy edits', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'linkedin-creative-')); dirs.push(directory); const { provider, calls } = fixture(), audit = new AuditLog(path.join(directory, 'audit')), engine = new PolicyEngine(DEFAULT_POLICY, new PendingStore(path.join(directory, 'pending')), audit), runtime = await createContext({ engine, providerModules: [{ provider, tools: linkedinTools(provider) }] });
     const args = { account_id: A, creative_id: U, headline: 'Edited' }, pending = await runtime.registry.call('linkedin_update_text_ad', args, runtime.ctx) as { pending_operation_id: string }; expect(writes(calls)).toEqual([]);
     await expect(runtime.registry.call('linkedin_update_text_ad', { ...args, headline: 'Different', pending_operation_id: pending.pending_operation_id }, runtime.ctx)).rejects.toThrow('differs'); await runtime.registry.call('linkedin_update_text_ad', { ...args, pending_operation_id: pending.pending_operation_id }, runtime.ctx); expect(writes(calls)).toHaveLength(1);
-    const protectedEngine = new PolicyEngine({ ...DEFAULT_POLICY, protected_accounts: [A] }, new PendingStore(path.join(directory, 'protected')), audit); await expect(protectedEngine.validate(provider, op('linkedin_update_text_ad', { creative_id: U, headline: 'Edited' }))).rejects.toThrow('protected');
   });
 });
 

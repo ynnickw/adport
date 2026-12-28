@@ -1,5 +1,3 @@
-import type { PlanId } from './billing/plan-ids';
-
 export interface TenantPrincipal {
   organizationId: string;
   userId?: string;
@@ -15,11 +13,6 @@ export interface TenantPrincipal {
   role?: 'owner' | 'admin' | 'member' | 'viewer';
   /** Scopes granted to the credential before dynamic plan and role checks. */
   grantedScopes?: string[];
-  entitlement?: {
-    planId: PlanId;
-    planName: string;
-    writeAccess: boolean;
-  };
   scopes: string[];
 }
 
@@ -32,8 +25,6 @@ export interface TenantPrincipal {
  */
 export interface StoredGoogleCredential {
   refreshToken: string;
-  /** Legacy single-manager setting retained for old encrypted records. */
-  loginCustomerId?: string;
   /** Manager customer id keyed by the operating client customer id. */
   loginCustomerIds?: Record<string, string>;
 }
@@ -86,6 +77,18 @@ export interface HostedOAuthGrant {
 }
 
 export interface MatomoApplication { url: string; clientId: string; clientSecret: string }
+
+/** Optional choices of one OAuth flow. Each applies to a single provider. */
+export interface OAuthGrantOptions {
+  matomoApplication?: MatomoApplication;
+  posthogRegion?: 'us' | 'eu';
+  gravityAccess?: 'read' | 'write' | 'spend';
+  googleDataManager?: boolean;
+  redditConversions?: boolean;
+  pinterestPinManagement?: boolean;
+  pinterestSecretPins?: boolean;
+  pinterestCatalogManagement?: boolean;
+}
 
 export interface ProviderCredentialMap {
   gravity: { apiKey: string } | (HostedOAuthGrant & { scopes: string[] });

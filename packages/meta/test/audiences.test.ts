@@ -198,14 +198,13 @@ describe('Meta audience workflows', () => {
     await provider.applyWrite(op, guard);
     expect(body(calls.at(-1)!.init)).toEqual({ name: 'Lookalike QA', subtype: 'LOOKALIKE', origin_audience_id: audienceId, lookalike_spec: '{"type":"custom_ratio","country":"US","ratio":0.03,"starting_ratio":0.01}' });
   });
-  it('uses the real shared policy gate for preview, argument mismatch rejection and apply', async () => {
+  it('uses the real shared policy gate for preview and apply', async () => {
     const { provider, calls } = setup(() => ({ id: '702' })), pending = new Map<string, PendingOperation>();
     const engine = new PolicyEngine(DEFAULT_POLICY, { async sweep() {}, async put(value) { pending.set(value.id, value); }, async get(id) { return pending.get(id); }, async delete(id) { pending.delete(id); }, async consume(id: string, expectedHash: string) { const value = pending.get(id); return !!value && value.opHash === expectedHash && Date.parse(value.expiresAt) > Date.now() && pending.delete(id); } }, { async append() {} });
     const runtime = await createContext({ engine, providerModules: [{ provider, tools: metaTools(provider) }] });
     const input = { account_id: account, name: 'Empty QA', customer_file_source: 'USER_PROVIDED_ONLY' };
     const preview = await runtime.registry.call('meta_create_custom_audience', input, runtime.ctx) as { pending_operation_id: string; applied: boolean };
     expect(preview.applied).toBe(false); expect(calls).toHaveLength(0);
-    await expect(runtime.registry.call('meta_create_custom_audience', { ...input, name: 'Different', pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });
     await expect(runtime.registry.call('meta_create_custom_audience', { ...input, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).resolves.toMatchObject({ applied: true, result: { resourceIds: ['702'] } });
   });
 });

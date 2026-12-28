@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { WriteOperation } from '@adport/core';
-import { SnapchatAdsClient, SNAPCHAT_TOKEN_URL } from '../src/client.js';
-import { SnapchatAdsProvider } from '../src/provider.js';
-import { snapchatTools } from '../src/tools.js';
+import { body as json, envelope, guard, mockSnapchat, op, writes, type Call, type Handler } from './client-fixture.js';
 
 // Current official customer-list, website/mobile/ad/profile engagement, lookalike,
 // Snap Pixel, audience_size_v2 and custom-conversion examples reviewed2026-11-03.
@@ -11,33 +8,14 @@ const segment = { id: SEG, ad_account_id: A, name: 'QA audience', description: '
 const pixel = { id: PIXEL, ad_account_id: A, name: 'QA Pixel' };
 const custom = { id: 'conversion-1', event_source: { id: PIXEL, type: 'PIXEL' }, name: 'QA conversion', event_type: 'PURCHASE', rules: [{ key: 'CUSTOMER_STATUS', values: ['new'], operator: 'I_EQUAL_TO' }] };
 const group = { id: G, campaign_id: C, status: 'PAUSED', event_sources: { future_source: ['existing'] } };
-const guard = { forcePausedCreation: true };
-type Call = { url: URL; init: RequestInit };
-const json = (call: Call) => JSON.parse(String(call.init.body));
-const envelope = (plural: string, singular: string, rows: unknown[]) => ({ request_status: 'SUCCESS', [plural]: rows.map(row => ({ sub_request_status: 'SUCCESS', [singular]: row })) });
-const writes = (calls: Call[]) => calls.filter(call => call.init.method !== 'GET' && call.url.href !== SNAPCHAT_TOKEN_URL);
-const op = (tool: string, payload: Record<string, unknown>, kind: WriteOperation['kind'] = 'update'): WriteOperation => ({ provider: 'snapchat', accountId: A, tool, kind, payload });
-function fixture(handler?: (call: Call) => unknown) {
-  const calls: Call[] = [];
-  const client = new SnapchatAdsClient({ clientId: 'client', clientSecret: 'secret', refreshToken: 'refresh' }, async (url, init = {}) => {
-    const call = { url: new URL(String(url)), init }; calls.push(call);
-    if (String(url) === SNAPCHAT_TOKEN_URL) return Response.json({ access_token: 'access', expires_in: 3600 });
-    const custom = handler?.(call); if (custom !== undefined) return custom instanceof Response ? custom : Response.json(custom);
-    if (init.method === 'GET') {
-      const defaults: Record<string, unknown> = {
-        [`/v1/adaccounts/${A}/pixels`]: envelope('pixels', 'pixel', [pixel]),
-        [`/v1/adaccounts/${A}/segments`]: envelope('segments', 'segment', [segment]),
-        [`/v1/segments/${SEG}`]: envelope('segments', 'segment', [segment]),
-        [`/v1/adsquads/${G}`]: envelope('adsquads', 'adsquad', [group]),
-        [`/v1/campaigns/${C}`]: envelope('campaigns', 'campaign', [{ id: C, ad_account_id: A, status: 'PAUSED' }]),
-        [`/v1/adaccounts/${A}/sharing_policies`]: { request_status: 'SUCCESS', sharing_policies: [{ sharing_policy_id: 'policy-1', source: { resource_id: call.url.searchParams.get('shared_resource_types') === 'mobile_apps' ? APP : PROFILE, resource_type: call.url.searchParams.get('shared_resource_types') } }] },
-      };
-      if (defaults[call.url.pathname]) return Response.json(defaults[call.url.pathname]);
-    }
-    throw new Error(`Unexpected request ${init.method} ${call.url.href}`);
-  });
-  return { provider: new SnapchatAdsProvider(client), calls };
-}
+const fixture = (handler?: Handler) => mockSnapchat(handler, call => ({
+  [`/v1/adaccounts/${A}/pixels`]: envelope('pixels', 'pixel', [pixel]),
+  [`/v1/adaccounts/${A}/segments`]: envelope('segments', 'segment', [segment]),
+  [`/v1/segments/${SEG}`]: envelope('segments', 'segment', [segment]),
+  [`/v1/adsquads/${G}`]: envelope('adsquads', 'adsquad', [group]),
+  [`/v1/campaigns/${C}`]: envelope('campaigns', 'campaign', [{ id: C, ad_account_id: A, status: 'PAUSED' }]),
+  [`/v1/adaccounts/${A}/sharing_policies`]: { request_status: 'SUCCESS', sharing_policies: [{ sharing_policy_id: 'policy-1', source: { resource_id: call.url.searchParams.get('shared_resource_types') === 'mobile_apps' ? APP : PROFILE, resource_type: call.url.searchParams.get('shared_resource_types') } }] },
+}));
 const segmentCreate = (call: Call) => call.init.method === 'POST' && call.url.pathname.endsWith('/segments') ? envelope('segments', 'segment', [{ id: SEG, ...json(call).segments[0] }]) : undefined;
 
 describe('Snapchat audience configuration and ownership', () => {

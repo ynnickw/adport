@@ -11,6 +11,27 @@ export function isTrackingSource(id: string): boolean {
   return isAnalyticsProvider(id) || id === 'gsc' || id === 'gtm';
 }
 export type ToolProvider = (typeof TOOL_PROVIDERS)[number];
+export const PROVIDER_LABELS: Record<ToolProvider, string> = {
+  openai: 'OpenAI Ads',
+  gravity: 'Gravity',
+  ebay: 'eBay Ads',
+  matomo: 'Matomo',
+  posthog: 'PostHog',
+  ga4: 'Google Analytics 4',
+  gsc: 'Google Search Console',
+  gtm: 'Google Tag Manager',
+  google: 'Google Ads',
+  meta: 'Meta Ads',
+  tiktok: 'TikTok Ads',
+  apple: 'Apple Ads',
+  microsoft: 'Microsoft Advertising',
+  reddit: 'Reddit Ads',
+  snapchat: 'Snapchat Ads',
+  spotify: 'Spotify Ads',
+  pinterest: 'Pinterest Ads',
+  linkedin: 'LinkedIn Ads',
+  x: 'X Ads',
+};
 export type ToolProfile = 'standard' | 'reporting' | 'full';
 export const TOOL_CATEGORIES = {
   core: 'Projects and accounts', reporting: 'Performance and reporting', campaigns: 'Campaigns and budgets',
@@ -29,7 +50,7 @@ export interface ToolSelection {
   providers: readonly ToolProvider[] | null;
   /**
    * Optional category selection:
-   * - `reporting`: extra read-only categories beyond core + reporting + campaigns_list.
+   * - `reporting`: extra read-only categories beyond core + reporting + the shared inventory lists.
    * - `standard`: specialist categories to unlock alongside Standard tools.
    * - `full`: when non-null, restricts Full tools to core + these categories.
    */
@@ -53,22 +74,20 @@ const STANDARD_TOOLS = new Set([
   'pinterest_boards', 'pinterest_get_board', 'pinterest_get_media_upload', 'pinterest_create_image_pin', 'pinterest_create_video_pin',
   'linkedin_media_context', 'linkedin_get_image', 'linkedin_get_library_image', 'linkedin_get_library_video', 'linkedin_get_document', 'linkedin_upload_document',
   'x_authenticated_user_access', 'x_media_library', 'x_get_media_library_item', 'x_upload_media', 'x_media_upload_status', 'x_register_uploaded_media',
-  'google_gaql', 'google_create_campaign', 'google_set_bid_ceiling',
-  'google_set_bidding_strategy', 'google_create_ad_group', 'google_add_keywords',
+  'google_gaql', 'google_set_bid_ceiling',
+  'google_set_bidding_strategy', 'google_add_keywords',
   'google_set_keyword_status', 'google_remove_keywords', 'google_create_responsive_search_ad',
   'google_add_campaign_negative_keywords',
-  'meta_get_campaign', 'meta_insights',
-  'meta_list_pages', 'meta_advertisable_applications', 'meta_create_campaign', 'meta_create_ad_set', 'meta_create_ad', 'meta_create_link_creative',
-  'meta_list_creatives', 'meta_list_images', 'meta_list_videos', 'meta_upload_image', 'meta_upload_video',
-  'meta_set_ad_set_bidding', 'meta_update_ad', 'meta_update_targeting', 'meta_search_targeting', 'meta_list_pixels',
+  'meta_list_pages', 'meta_advertisable_applications', 'meta_create_link_creative',
+  'meta_set_ad_set_bidding', 'meta_update_ad', 'meta_update_targeting', 'meta_list_pixels',
   'meta_delete_campaign', 'meta_delete_ad_set', 'meta_delete_ad',
   'apple_keywords', 'apple_negative_keywords', 'apple_creatives',
-  'apple_product_pages', 'apple_create_campaign', 'apple_create_ad_group', 'apple_create_keywords',
-  'apple_create_negative_keywords', 'apple_create_creative', 'apple_create_ad',
-  'apple_set_bid', 'apple_set_campaign_schedule', 'apple_set_ad_group_schedule',
+  'apple_product_pages', 'apple_create_keywords',
+  'apple_create_negative_keywords',
+  'apple_set_bid',
 ]);
 
-const COMMON_OPERATIONS = /^(?:list_campaigns|get_campaign|campaigns|report|insights|list_ad_sets|get_ad_set|list_ad_groups|ad_groups|get_ad|list_creatives|get_creative|list_images|list_videos|list_funding_instruments|list_campaign_groups|create_campaign|create_campaign_draft|create_ad_set|create_ad_set_draft|create_ad_group|create_ad|create_ad_draft|create_creative|create_creative_draft|set_campaign_status|set_campaign_schedule|set_ad_group_schedule|set_ad_set_schedule|set_line_item_schedule|set_budget|set_ad_set_delivery|search_targeting|upload_image|upload_video)$/;
+const COMMON_OPERATIONS = /^(?:list_campaigns|get_campaign|campaigns|report|insights|list_ad_sets|get_ad_set|ad_groups|get_ad|list_creatives|get_creative|list_images|list_videos|list_funding_instruments|list_campaign_groups|create_campaign|create_campaign_draft|create_ad_set|create_ad_group|create_ad|create_creative|set_campaign_status|set_campaign_schedule|set_ad_group_schedule|set_ad_set_schedule|set_line_item_schedule|set_budget|set_ad_set_delivery|search_targeting|upload_image|upload_video)$/;
 
 const REPORTING_INVENTORY_TOOLS = new Set(['campaigns_list', 'ad_groups_list', 'ads_list']);
 

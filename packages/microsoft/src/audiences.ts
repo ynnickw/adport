@@ -1,7 +1,6 @@
-import { createHash } from 'node:crypto';
-import { AdportError, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation } from '@adport/core';
+import { AdportError, canonicalHash, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
-import { MicrosoftNativeService, microsoftId as id, microsoftNativeId as nativeId, microsoftRow as row, microsoftRows as rows, type MicrosoftPlan, type MicrosoftRow as Row } from './native.js';
+import { MicrosoftNativeService, microsoftId as id, microsoftNativeId as nativeId, microsoftRow as row, microsoftRows as rows, microsoftHash as hash, type MicrosoftPlan, type MicrosoftRow as Row } from './native.js';
 import type { MicrosoftAdsProvider } from './provider.js';
 
 export const microsoftAudienceType = z.enum(['RemarketingList', 'Custom', 'InMarket', 'Product', 'SimilarRemarketingList', 'CombinedList', 'CustomerList', 'ImpressionBasedRemarketingList', 'CustomSegment']);
@@ -9,7 +8,6 @@ const audienceType = microsoftAudienceType;
 const standardTypes = audienceType.options.filter(value => value !== 'CustomSegment');
 const name = z.string().min(1).max(128).refine(value => value.trim().length > 0, 'Name cannot be blank');
 const description = z.string().max(1024);
-const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const stringOperator = z.enum(['Equals', 'Contains', 'BeginsWith', 'EndsWith', 'NotEquals', 'DoesNotContain', 'DoesNotBeginWith', 'DoesNotEndWith']);
 const numberOperator = z.enum(['Equals', 'GreaterThan', 'LessThan', 'GreaterThanEqualTo', 'LessThanEqualTo', 'NotEquals']);
 const groups = z.array(z.object({ items: z.array(z.object({ operand: z.enum(['Url', 'ReferrerUrl']), operator: stringOperator, value: z.string().min(1) })).min(1).max(100) })).min(1).max(100);
@@ -28,7 +26,6 @@ const removal = reference.extend({ audience_type: ownType.default('RemarketingLi
 const update = reference.extend({ name: name.optional(), description: description.optional(), membership_duration_days: z.number().int().min(1).max(180).optional(), tag_id: id.optional(), rule: rule.optional() }).refine(value => Object.entries(value).some(([key, value]) => !['audience_id', 'expected_snapshot_hash'].includes(key) && value !== undefined), 'Supply an editable field');
 const view = z.object({ account_id: id, audience: z.record(z.string(), z.unknown()), shared: z.boolean(), snapshot_hash: hash });
 const notes = ['Remarketing lists have no independent pause state. Creation is account-scoped and unattached; it does not install UET, send events or upload customer records.', 'Omitted rules and tag settings are preserved. Supplying a rule replaces its entire condition set. Conjunctive means OR within each group, AND across groups; Disjunctive means AND within each group, OR across groups.', 'Audience changes can affect existing targeting and exclusions in the selected account. Configuration hashes detect drift before submission; Microsoft has no atomic compare-and-set. Customer scope and sharing changes are not exposed.'];
-function canonical(value: unknown): unknown { return Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => [key, canonical(value)])) : value; }
 function matches(actual: unknown, expected: unknown): boolean {
   if (expected === null || expected === undefined) return actual === null || actual === undefined;
   if (Array.isArray(expected)) return Array.isArray(actual) && actual.length === expected.length && expected.every((value, index) => matches(actual[index], value));
@@ -74,7 +71,7 @@ export class MicrosoftAudienceService extends MicrosoftNativeService {
   private snapshot(account: string, value: Row) {
     const { SearchSize: _search, AudienceNetworkSize: _network, SupportedCampaignTypes: _supported, ...configuration } = value;
     const { CustomerShare: _sharing, ...audience } = value;
-    return { account_id: account, audience, shared: this.shared(value), snapshot_hash: createHash('sha256').update(JSON.stringify(canonical({ account, configuration }))).digest('hex') };
+    return { account_id: account, audience, shared: this.shared(value), snapshot_hash: canonicalHash({ account, configuration }) };
   }
 
   async list(input: { account_id: string; audience_types: z.infer<typeof audienceType>[]; after_audience_id?: string; limit: number }) {

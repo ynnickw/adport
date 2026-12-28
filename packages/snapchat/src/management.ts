@@ -1,15 +1,13 @@
 import { createHash } from 'node:crypto';
-import { AdportError, operationSummary, type WriteGuard, type WriteOperation, type WriteResult } from '@adport/core';
+import { AdportError, asRecord as record, operationSummary, type WriteOperation, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import { SnapchatAdsClient } from './client.js';
 import { SnapchatCreativeService, type SnapchatPlan } from './creatives.js';
-import { audienceUpdate, audienceUsers, conversionCreate, customerAudience, engagementAudience, lookalike, measurementUpdate, mobileAudience, profileAudience, websiteAudience } from './management-tools.js';
+import { audienceUpdate, audienceUsers, conversionCreate, conversionSource, customerAudience, engagementAudience, lookalike, measurementUpdate, mobileAudience, profileAudience, websiteAudience } from './management-tools.js';
 import { snapchatId as id } from './schemas.js';
 
 type Row = Record<string, unknown>;
 const rowSchema = z.looseObject({ id });
-const record = (v: unknown): Row => v && typeof v === 'object' && !Array.isArray(v) ? v as Row : {};
-const sourceType = z.enum(['PIXEL', 'MOBILE_APP']);
 function matches(actual: unknown, expected: unknown): boolean {
   if (Array.isArray(expected)) return Array.isArray(actual) && actual.length === expected.length && expected.every((value, index) => matches(actual[index], value));
   if (expected && typeof expected === 'object') return actual !== null && typeof actual === 'object' && !Array.isArray(actual) && Object.entries(expected).every(([key, value]) => matches((actual as Row)[key], value));
@@ -72,7 +70,7 @@ export class SnapchatManagementService {
   private submitUsers(segment: string, remove: boolean, schema: string, hashes: string[]) {
     return this.client.mutation(`segments/${segment}/users`, remove ? 'DELETE' : 'POST', { users: [{ ...(remove ? { id: segment } : {}), schema: [schema], data: hashes.map(value => [value]) }] }, 'users', 'user', z.object({ number_uploaded_users: z.number().int().nonnegative() }));
   }
-  async plan(op: WriteOperation, _guard: WriteGuard): Promise<SnapchatPlan> {
+  async plan(op: WriteOperation): Promise<SnapchatPlan> {
     const account = id.parse(op.accountId), p = op.payload, expectedKind = op.tool.startsWith('snapchat_create_') ? 'create' : /snapchat_(?:delete|remove|clear)_/.test(op.tool) ? 'remove' : 'update';
     if (op.provider !== 'snapchat' || op.kind !== expectedKind) throw new AdportError('INVALID_INPUT', 'snapchat: provider or write kind mismatch');
     let body: Row = {}, path = `adaccounts/${account}/segments`, method: 'POST' | 'PUT' | 'PATCH' = 'POST', plural = 'segments', singular = 'segment', expected: Row = {}, name: unknown;
@@ -154,7 +152,7 @@ export class SnapchatManagementService {
       case 'snapchat_delete_custom_conversion': {
         const conversion = id.parse(p.custom_conversion_id), rows = await this.client.collection(`custom_conversions/${conversion}`, 'custom_conversions', 'custom_conversion', rowSchema), current = rows[0];
         if (rows.length !== 1 || current?.id !== conversion) throw new AdportError('PROVIDER_ERROR', 'snapchat: custom conversion ID mismatch');
-        const source = record(current.event_source); await this.source(account, sourceType.parse(source.type), id.parse(source.id), true);
+        const source = record(current.event_source); await this.source(account, conversionSource.source_type.parse(source.type), id.parse(source.id), true);
         return this.deletion(`custom_conversions/${conversion}`, 'custom_conversions', conversion, 'Permanently delete this source’s custom conversion definition. Reporting and optimization referencing it may be affected.');
       }
       default: throw new AdportError('INVALID_INPUT', `snapchat: unsupported write ${op.tool}`);

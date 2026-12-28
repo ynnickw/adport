@@ -87,10 +87,6 @@ export const OPERATION_UI_SCRIPT = String.raw`
     function operationHeader(title,subject,provider) {
       return '<div class="operation-heading">'+(provider?logo(provider):'')+'<div><h2>'+esc(title)+'</h2>'+(subject?'<p>'+esc(subject)+'</p>':'')+'</div></div>';
     }
-    function samePreviewArguments(left,right) {
-      const stable=value=>Array.isArray(value)?value.map(stable):object(value)?Object.fromEntries(Object.keys(value).sort().map(key=>[key,stable(value[key])])):value;
-      return JSON.stringify(stable(left))===JSON.stringify(stable(right));
-    }
     function connectionRecovery(data,args,meta) {
       const recovery=data.details?.connection_recovery,project=args.project_id || meta.context?.project_id;
       if(data.error!=='NOT_CONNECTED' || data.details?.apply_state!=='NOT_STARTED' || !object(recovery)
@@ -109,7 +105,7 @@ export const OPERATION_UI_SCRIPT = String.raw`
         if(result?.isError || value.error) throw new Error(value.message || 'The connection is not ready. Finish account selection before refreshing again.');
         if(value.applied!==false || value.status!=='pending_validation' || typeof value.pending_operation_id!=='string'
           || value.pending_operation_id===pending || meta?.tool!==tool || meta.context?.project_id!==attempt.recovery.project_id
-          || !samePreviewArguments(meta.approval?.arguments,previewArgs)) throw new Error('The fresh preview could not be matched to this operation. Ask your assistant for a new preview.');
+          || galleryStable(meta.approval?.arguments)!==galleryStable(previewArgs)) throw new Error('The fresh preview could not be matched to this operation. Ask your assistant for a new preview.');
         if(pendingOf(state.result)===pending) acceptResult(result,true);
       } catch(error) {
         attempt.message=error?.message || 'The preview could not be refreshed. No apply was requested.';

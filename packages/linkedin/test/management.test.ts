@@ -115,7 +115,7 @@ describe('LinkedIn targeting, metadata and monetary updates', () => {
     { include: { and: [{ or: { 'urn:li:adTargetingFacet:locations': ['urn:li:geo:1'], 'urn:li:adTargetingFacet:profileLocations': ['urn:li:geo:1'] } }] } },
     { include: { and: [{ or: { 'urn:li:adTargetingFacet:locations': ['urn:li:country:de'] } }] } },
   ])('rejects invalid geo and facet edits before mutation', async targeting_criteria => {
-    const { provider, calls } = fixture(); await expect(provider.previewWrite(op('linkedin_update_targeting', { campaign_id: C, targeting_criteria }), guard)).rejects.toThrow(); expect(writes(calls)).toEqual([]);
+    const { provider, calls } = fixture(); await expect(provider.previewWrite(op('linkedin_update_targeting', { campaign_id: C, targeting_criteria }), guard)).rejects.toThrow(/modern (geo facet|urn:li:geo identifiers)/); expect(writes(calls)).toEqual([]);
   });
   it('refuses unsupported current targeting instead of silently dropping unknown fields', async () => {
     const { provider, calls } = fixture(call => call.url.pathname.endsWith(`/adCampaigns/${C}`) ? { ...campaign, targetingCriteria: { ...targeting, future_native_dimension: true } } : undefined);

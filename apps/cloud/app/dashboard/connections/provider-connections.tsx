@@ -77,15 +77,11 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
   const sourcesOnly = oauthProviders.every(provider => !usesAdAccountSlot(provider.id));
   const revision = settings ? connections.filter(c => !needsAttention(c)).map(c => c.provider + c.connectedAt + JSON.stringify(c.accountCounts)).join(',') : '';
   const { health, retry, lastRead } = useConnectionHealth(organizationId, sourcesOnly ? 'analytics' : 'advertising', revision);
-  const visibleProviders = oauthProviders.filter(provider => provider.available || find(provider.id))
+  const visibleProviders = oauthProviders.filter(provider => provider.available || byProvider.get(provider.id))
     .sort((a, b) => Number(!usesAdAccountSlot(a.id)) - Number(!usesAdAccountSlot(b.id)) || connectionRank(a.id) - connectionRank(b.id));
 
-  function find(provider: string): ConnectionView | undefined {
-    return byProvider.get(provider);
-  }
-
   function connectionRank(provider: string): number {
-    const connection = find(provider);
+    const connection = byProvider.get(provider);
     if (!connection) return 4;
     if (needsAttention(connection)) return 0;
     if (!settings) return 1;
@@ -107,8 +103,9 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
       if (!response.ok) {
         setNotice({ message: result.error ?? `Unable to disconnect ${label}. Please retry.`, error: true });
       } else {
-        if (result.sharedLogin) setNotice({ message: `${label} removed from this project. ${label} still allows Adport, because another connection may use the same login. If none does, remove Adport in your ${label} account settings.` });
-        else if (result.providerRevocationRequired) setNotice({ message: `${label} removed. Revoke Adport's access in your ${label} account settings as well.` });
+        const platform = label.replace(/ (Ads|Advertising)$/, '');
+        if (result.sharedLogin) setNotice({ message: `${label} removed from this project. ${platform} still allows Adport, because another connection may use the same login. If none does, remove Adport in your ${platform} account settings.` });
+        else if (result.providerRevocationRequired) setNotice({ message: `${label} removed. Revoke Adport's access in your ${platform} account settings as well.` });
         else toast(`${label} disconnected.`);
         router.refresh();
       }
@@ -130,10 +127,10 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
       {notice ? <Notice tone={notice.error ? 'error' : 'info'}>{notice.message}</Notice> : null}
       {!visibleProviders.length ? <div className="card"><div className="empty"><h2>Platform connections are temporarily unavailable</h2><p>{canManage ? 'You can finish setup now and connect your accounts later. Contact support if this continues.' : 'Ask your organization owner or an admin to connect an ad platform.'}</p></div></div> : <>
       <div className="connection-list">
-      {visibleProviders.length ? <div className="connection-list-heading" aria-hidden="true"><span>Platform</span><span>Status</span><span>{sourcesOnly ? 'Sources' : 'Accounts'}</span><span>Actions</span></div> : null}
+      <div className="connection-list-heading" aria-hidden="true"><span>Platform</span><span>Status</span><span>{sourcesOnly ? 'Sources' : 'Accounts'}</span><span>Actions</span></div>
       <ul className="connection-rows" role="list">
       {visibleProviders.map((provider, index) => {
-        const connection = find(provider.id);
+        const connection = byProvider.get(provider.id);
         const platform = providerLabel(provider.id);
         const resources = providerResourceName(provider.id);
         const ready = Boolean(connection && !needsAttention(connection));
@@ -167,7 +164,7 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
                 }
               }}>{actionLabel}</a>
             : <OAuthPopupLink platform={platform} resourceProvider={provider.id} projectName={projectName} className="button secondary" label={`Connect ${platform}`} href={authorizationHref}>Connect</OAuthPopupLink> : null;
-        const mainAction = !canManage ? null : resumeHref
+        const mainAction = resumeHref
           ? <Link className="button" href={resumeHref}>{connection?.pendingReconnectId ? 'Continue setup' : `Choose ${resources}`}</Link>
           : healthy && settings && check !== 'limited' ? <Link className="button secondary" href={providerAccountsPath(provider.id)}>View {resources}</Link> : connect;
         return (
@@ -175,7 +172,7 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
           {visibleProviders.some(item => !usesAdAccountSlot(item.id)) && visibleProviders.some(item => usesAdAccountSlot(item.id))
             && (index === 0 || usesAdAccountSlot(visibleProviders[index - 1]!.id) !== usesAdAccountSlot(provider.id))
             ? <li className="connection-category-heading"><h3>{usesAdAccountSlot(provider.id) ? 'Ad platforms' : 'Analytics & tracking'}</h3></li> : null}
-          <li className="connection-row" data-connected={Boolean(connection)} id={'platform-' + provider.id} key={provider.id} aria-label={providerLabel(provider.id)}>
+          <li className="connection-row" data-connected={Boolean(connection)} id={'platform-' + provider.id} aria-label={providerLabel(provider.id)}>
             <Provider name={provider.id} />
             <div className="connection-status">
               <span className={`status ${live?.tone ?? (connection?.status === 'error' ? 'critical' : connection ? ready ? '' : 'warn' : 'neutral')}`}>
@@ -206,12 +203,12 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
                   {retryable ? <Link className="button secondary" href={providerAccountsPath(provider.id)}>View {resources}</Link> : null}
                   {ready && connection.pendingReconnectId ? <Link className="button secondary" href={pendingSelectionPath(connection.pendingReconnectId, provider.id)}>Finish reconnecting</Link> : null}
                   {healthy && check !== 'limited' ? connect : null}
-                  {provider.id === 'google' && provider.available && connection?.status === 'connected' && !connection.accountSelectionId && !connection.dataManagerEnabled && variant === 'settings' ? <OAuthPopupLink platform={platform} projectName={projectName} className="button secondary" label="Authorize Google conversion imports and customer lists with additional Data Manager permission" href={`${startHref}&data_manager=1${returnQuery}`}>Enable conversions and customer lists</OAuthPopupLink> : null}
-                  {provider.id === 'reddit' && provider.available && connection?.status === 'connected' && !connection.accountSelectionId && !connection.redditConversionsEnabled && variant === 'settings' ? <OAuthPopupLink platform={platform} projectName={projectName} className="button secondary" label="Authorize Reddit conversion events with the additional adsconversions permission" href={`${startHref}&conversions=1${returnQuery}`}>Enable conversion events</OAuthPopupLink> : null}
-                  {provider.id === 'pinterest' && provider.available && connection && !connection.accountSelectionId && !connection.pinManagementEnabled && !connection.secretPinsEnabled && variant === 'settings' ? <OAuthPopupLink platform={platform} projectName={projectName} className="button secondary" label="Authorize Pinterest public board, Pin and media management with additional permissions" href={`${startHref}&pin_management=1${returnQuery}`}>Enable Pin management</OAuthPopupLink> : null}
-                  {provider.id === 'pinterest' && provider.available && connection?.pinManagementEnabled && !connection.accountSelectionId && !connection.secretPinsEnabled && variant === 'settings' ? <OAuthPopupLink platform={platform} projectName={projectName} className="button secondary" label="Authorize Pinterest secret board and Pin management with four additional private-content permissions" href={`${startHref}&secret_pins=1${returnQuery}`}>Enable secret Pin management</OAuthPopupLink> : null}
-                  {provider.id === 'pinterest' && provider.available && connection?.status === 'connected' && !connection.accountSelectionId && !connection.catalogManagementEnabled && variant === 'settings' ? <OAuthPopupLink platform={platform} projectName={projectName} className="button secondary" label="Authorize Pinterest catalogs and feeds with two additional catalog permissions" href={`${startHref}&catalog_management=1${returnQuery}`}>Enable catalogs</OAuthPopupLink> : null}
-                  <Button className="button secondary small" aria-label={`Disconnect ${platform}`} type="button" pending={busy === provider.id} pendingLabel="Disconnecting…" onClick={() => { close(); void disconnect(provider.id, shortLabel(provider.id)); }}>Disconnect</Button>
+                  {provider.id === 'google' && provider.available && connection?.status === 'connected' && !connection.accountSelectionId && !connection.dataManagerEnabled ? <OAuthPopupLink platform={platform} projectName={projectName} className="button secondary" label="Authorize Google conversion imports and customer lists with additional Data Manager permission" href={`${startHref}&data_manager=1${returnQuery}`}>Enable conversions and customer lists</OAuthPopupLink> : null}
+                  {provider.id === 'reddit' && provider.available && connection?.status === 'connected' && !connection.accountSelectionId && !connection.redditConversionsEnabled ? <OAuthPopupLink platform={platform} projectName={projectName} className="button secondary" label="Authorize Reddit conversion events with the additional adsconversions permission" href={`${startHref}&conversions=1${returnQuery}`}>Enable conversion events</OAuthPopupLink> : null}
+                  {provider.id === 'pinterest' && provider.available && connection && !connection.accountSelectionId && !connection.pinManagementEnabled && !connection.secretPinsEnabled ? <OAuthPopupLink platform={platform} projectName={projectName} className="button secondary" label="Authorize Pinterest public board, Pin and media management with additional permissions" href={`${startHref}&pin_management=1${returnQuery}`}>Enable Pin management</OAuthPopupLink> : null}
+                  {provider.id === 'pinterest' && provider.available && connection?.pinManagementEnabled && !connection.accountSelectionId && !connection.secretPinsEnabled ? <OAuthPopupLink platform={platform} projectName={projectName} className="button secondary" label="Authorize Pinterest secret board and Pin management with four additional private-content permissions" href={`${startHref}&secret_pins=1${returnQuery}`}>Enable secret Pin management</OAuthPopupLink> : null}
+                  {provider.id === 'pinterest' && provider.available && connection?.status === 'connected' && !connection.accountSelectionId && !connection.catalogManagementEnabled ? <OAuthPopupLink platform={platform} projectName={projectName} className="button secondary" label="Authorize Pinterest catalogs and feeds with two additional catalog permissions" href={`${startHref}&catalog_management=1${returnQuery}`}>Enable catalogs</OAuthPopupLink> : null}
+                  <Button className="button secondary small" aria-label={`Disconnect ${platform}`} type="button" pending={busy === provider.id} pendingLabel="Disconnecting…" onClick={() => { close(); void disconnect(provider.id, platform); }}>Disconnect</Button>
               </>}
             </ActionPopover> : null}
             </div>
@@ -231,8 +228,4 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
 function accountSummary(provider: string, label: string | null): string {
   const count = label?.match(/^(\d+) (?:accessible|added) .+ account\(s\)$/)?.[1];
   return count ? `${count} ${providerResourceName(provider, Number(count))}` : label ?? '';
-}
-
-function shortLabel(provider: string): string {
-  return { gravity: 'Gravity', ebay: 'eBay', matomo: 'Matomo', posthog: 'PostHog', ga4: 'Google Analytics 4', gsc: 'Google Search Console', gtm: 'Google Tag Manager', google: 'Google Ads', meta: 'Meta', tiktok: 'TikTok', microsoft: 'Microsoft', reddit: 'Reddit', apple: 'Apple Ads', snapchat: 'Snapchat', spotify: 'Spotify', pinterest: 'Pinterest', linkedin: 'LinkedIn', x: 'X Ads' }[provider] ?? provider;
 }

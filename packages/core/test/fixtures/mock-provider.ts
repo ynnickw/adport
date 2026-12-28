@@ -32,7 +32,7 @@ export function createMockContext(options: CreateContextOptions = {}) {
 interface MockCampaign {
   id: string;
   name: string;
-  status: 'ENABLED' | 'PAUSED' | 'REMOVED';
+  status: 'ENABLED' | 'PAUSED';
   dailyBudgetMicros: number;
 }
 
@@ -66,10 +66,7 @@ function seedAccounts(): MockAccount[] {
   ];
 }
 
-/**
- * In-memory provider for tests, demos, and trying adport without credentials.
- * Deterministic: same inputs always produce the same report numbers.
- */
+/** In-memory provider. Deterministic: same inputs always produce the same report numbers. */
 export class MockProvider implements AdProvider {
   readonly id = 'mock';
   private accounts: MockAccount[] = seedAccounts();
@@ -102,7 +99,6 @@ export class MockProvider implements AdProvider {
     for (const account of this.accounts) {
       if (query.accountIds && !query.accountIds.includes(account.id)) continue;
       for (const [index, campaign] of account.campaigns.entries()) {
-        if (campaign.status === 'REMOVED') continue;
         rows.push({
           provider: this.id,
           accountId: account.id,
@@ -195,21 +191,6 @@ export class MockProvider implements AdProvider {
           },
           apply: () => {
             campaign.status = payload.status;
-            return { applied: true, resourceIds: [campaign.id] };
-          },
-        };
-      }
-      case 'mock_remove_campaign': {
-        const payload = op.payload as { campaign_id: string };
-        const campaign = this.campaign(op.accountId, payload.campaign_id);
-        return {
-          preview: {
-            ...base,
-            summary: `PERMANENTLY remove campaign "${campaign.name}"`,
-            changes: [`- campaign ${campaign.id} "${campaign.name}"`],
-          },
-          apply: () => {
-            campaign.status = 'REMOVED';
             return { applied: true, resourceIds: [campaign.id] };
           },
         };

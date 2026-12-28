@@ -54,7 +54,6 @@ export type EbayCampaign = z.infer<typeof campaignSchema>;
 export const campaignPageSchema = z.looseObject({
   campaigns: z.array(campaignSchema).optional(),
   total: z.number().int().nonnegative().optional(),
-  offset: z.number().int().nonnegative().optional(),
   next: z.string().optional(),
 });
 
@@ -70,7 +69,6 @@ export const adSchema = z.looseObject({
 export const adPageSchema = z.looseObject({
   ads: z.array(adSchema).optional(),
   total: z.number().int().nonnegative().optional(),
-  offset: z.number().int().nonnegative().optional(),
   next: z.string().optional(),
 });
 
@@ -83,7 +81,6 @@ export const adStatusResponseSchema = z.looseObject({
 });
 
 export const reportTaskSchema = z.looseObject({
-  reportTaskId: z.string().optional(),
   reportTaskStatus: z.string(),
   reportTaskStatusMessage: z.string().nullish(),
   reportId: z.string().nullish(),

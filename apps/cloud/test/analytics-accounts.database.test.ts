@@ -6,11 +6,12 @@ import { resetEnvForTests } from '@/lib/env';
 import { saveAccountSelection, stageAccountSelection } from '@/lib/connections/account-selection';
 import { applyOrganizationPlanLimits } from '@/lib/billing/billing';
 import { getOrganizationUsage } from '@/lib/billing/usage';
-import { createProject, listOrganizationProjects, organizationActiveAccounts } from '@/lib/organizations/workspaces';
+import { createProject, listOrganizationProjects } from '@/lib/organizations/workspaces';
 import { disconnectHostedConnection, hostedAccessToken, microsoftGrant } from '@/lib/connections/hosted-grant';
 import { getOrganizationEntitlement } from '@/lib/billing/plans';
-import { listOrganizationAdAccounts, loadProviderCredential, setOrganizationAdAccountEnabled, syncDiscoveredAccounts, upsertProviderConnection } from '@/lib/repository';
+import { listOrganizationAdAccounts, loadEnabledAccountIds, loadProviderCredential, setOrganizationAdAccountEnabled } from '@/lib/repository';
 import type { TenantPrincipal } from '@/lib/types';
+import { connectProvider } from './connect-provider';
 import { isLocalAdportTestDatabase } from './local-adport-database';
 
 const databaseUrl = process.env.ADPORT_SELECTION_TEST_DATABASE_URL;
@@ -30,7 +31,7 @@ suite('analytics accounts do not consume advertising capacity', () => {
     const [membership] = await admin`select organization_id from public.organization_memberships where user_id = ${userId}`;
     principal = { organizationId: membership!.organization_id, userId, role: 'owner', scopes: [] };
     sibling = await createProject(userId, principal.organizationId, 'Analytics sibling');
-    const connectionId = await upsertProviderConnection({ organizationId: principal.organizationId, userId, provider: 'google', credential: { refreshToken: 'local-fixture' } });
+    const connectionId = await connectProvider({ organizationId: principal.organizationId, userId, provider: 'google', credential: { refreshToken: 'local-fixture' } });
     for (let i = 0; i < 5; i++) await db()`insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name, enabled)
       values (${principal.organizationId}, ${connectionId}, 'google', ${String(i)}, 'Local advertising fixture', ${i < 2})`;
   });
@@ -43,18 +44,17 @@ suite('analytics accounts do not consume advertising capacity', () => {
     await closeDbForTests(); await admin?.end();
   });
 
-  it.each(['gtm', 'ga4', 'gsc', 'matomo', 'posthog'] as const)('allows %s selection, activation and discovery at the full ad limit', async provider => {
+  it.each(['gtm', 'ga4', 'gsc', 'matomo', 'posthog'] as const)('allows %s selection and activation at the full ad limit', async provider => {
     const selectionId = randomUUID();
-    const connectionId = await upsertProviderConnection({ organizationId: principal.organizationId, userId, provider, credential: provider === 'matomo' ? { url: 'https://analytics.example.test', tokenAuth: 'local-matomo-fixture' } : provider === 'posthog' ? { region: 'eu' as const, projectIds: ['101', '102'], scopes: ['project:read'], grantId: 'local-posthog-grant', accessToken: 'local-posthog-access', refreshToken: 'local-posthog-refresh', expiresAt: 4102444800 } : { refreshToken: 'local-analytics-fixture' }, selectionId });
+    const credential = provider === 'matomo' ? { url: 'https://analytics.example.test', tokenAuth: 'local-matomo-fixture' } : provider === 'posthog' ? { region: 'eu' as const, projectIds: ['101', '102'], scopes: ['project:read'], grantId: 'local-posthog-grant', accessToken: 'local-posthog-access', refreshToken: 'local-posthog-refresh', expiresAt: 4102444800 } : { refreshToken: 'local-analytics-fixture' };
     const ids = provider === 'gsc' ? ['sc-domain:example.test', 'https://example.test/'] : ['101', '102'];
     const accounts = ids.map(id => ({ provider, id, name: 'Local analytics fixture' }));
-    await stageAccountSelection({ principal, id: selectionId, connectionId, provider, accounts, returnPath: '/dashboard/analytics' });
+    await stageAccountSelection({ principal, id: selectionId, provider, accounts, previous: undefined, grant: { credential, scopes: [] }, returnPath: '/dashboard/analytics' });
     const saved = await saveAccountSelection(principal, selectionId, accounts.map(account => account.id), undefined, { maxActiveAccounts: 2, currentPlan: 'Free', currentPlanId: 'free' });
-    expect(saved.returnPath).toContain('/dashboard/analytics?');
+    expect(saved.returnPath).toBe('/dashboard/analytics');
     const toggle = (enabled: boolean) => setOrganizationAdAccountEnabled({ principal, provider, accountId: ids[0]!, enabled, maxActiveAccounts: 2, currentPlan: 'Free', recommendedPlan: 'pro' });
     await toggle(false); await toggle(true);
-    expect(await syncDiscoveredAccounts({ organizationId: principal.organizationId, connectionId, provider, accounts, maxActiveAccounts: 2 })).toHaveLength(2);
-    expect(await organizationActiveAccounts(principal.organizationId)).toBe(2);
+    expect((await loadEnabledAccountIds(principal.organizationId))[provider]).toEqual(new Set(ids));
     expect(await getOrganizationUsage(principal.organizationId)).toMatchObject({ enabledAccounts: 2 });
     expect((await listOrganizationProjects(userId, principal.organizationId)).find(project => project.id === principal.organizationId)?.enabledAccounts).toBe(2);
     await expect(setOrganizationAdAccountEnabled({ principal, provider: 'google', accountId: '3', enabled: true, maxActiveAccounts: 2, currentPlan: 'Free', recommendedPlan: 'pro' })).rejects.toMatchObject({ code: 'PLAN_LIMIT' });
@@ -63,19 +63,19 @@ suite('analytics accounts do not consume advertising capacity', () => {
 
   it('requires an available advertising slot to enable a Gravity advertiser', async () => {
     const selectionId = randomUUID(), provider = 'gravity' as const;
-    const connectionId = await upsertProviderConnection({ organizationId: principal.organizationId, userId, provider, credential: { apiKey: 'local-fixture' }, selectionId });
     const account = { provider, id: 'fixture-advertiser', name: 'Local advertiser' };
-    await stageAccountSelection({ principal, id: selectionId, connectionId, provider, accounts: [account], returnPath: '/dashboard/connections' });
+    await stageAccountSelection({ principal, id: selectionId, provider, accounts: [account], previous: undefined,
+      grant: { credential: { apiKey: 'local-fixture' }, scopes: [] }, returnPath: '/dashboard/connections' });
     const limit = { maxActiveAccounts: 2, currentPlan: 'Free', currentPlanId: 'free' } as const;
     await expect(saveAccountSelection(principal, selectionId, [account.id], undefined, limit)).rejects.toMatchObject({ code: 'PLAN_LIMIT' });
-    expect(await organizationActiveAccounts(principal.organizationId)).toBe(2);
+    expect(await getOrganizationUsage(principal.organizationId)).toMatchObject({ enabledAccounts: 2 });
     await saveAccountSelection(principal, selectionId, [account.id]);
     await expect(admin`update public.organization_ad_accounts set enabled = true where organization_id = ${principal.organizationId} and provider = 'gravity'`).rejects.toThrow('Organization active account limit');
   });
 
   it('preserves analytics on downgrade across projects while limiting only advertising accounts', async () => {
     for (const provider of ['gtm', 'ga4', 'gsc', 'matomo'] as const) {
-      const connectionId = await upsertProviderConnection({ organizationId: sibling, userId, provider, credential: provider === 'matomo' ? { url: 'https://sibling.example.test', tokenAuth: 'local-matomo-fixture' } : { refreshToken: 'local-sibling-fixture' } });
+      const connectionId = await connectProvider({ organizationId: sibling, userId, provider, credential: provider === 'matomo' ? { url: 'https://sibling.example.test', tokenAuth: 'local-matomo-fixture' } : { refreshToken: 'local-sibling-fixture' } });
       await admin`insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name, enabled)
         values (${sibling}, ${connectionId}, ${provider}, ${provider === 'gsc' ? 'sc-domain:sibling.test' : '103'}, 'Sibling analytics', true)`;
     }
@@ -86,14 +86,13 @@ suite('analytics accounts do not consume advertising capacity', () => {
       count(*) filter (where provider in ('gtm', 'ga4', 'gsc', 'matomo') and enabled)::int as analytics from public.organization_ad_accounts
       where organization_id in (${principal.organizationId}, ${sibling})`;
     expect(counts).toMatchObject({ ads: 2, analytics: 12 });
-    expect(await organizationActiveAccounts(sibling)).toBe(2);
     expect(await getOrganizationUsage(sibling)).toMatchObject({ enabledAccounts: 2 });
   });
 
   it('keeps a legacy third slot for reporting across projects, including after downgrade', async () => {
     const group = principal.organizationId;
     await admin`insert into private.legacy_free_reporting (organization_group_id) values (${group})`;
-    const connectionId = await upsertProviderConnection({ organizationId: sibling, userId, provider: 'google', credential: { refreshToken: 'local-fixture' } });
+    const connectionId = await connectProvider({ organizationId: sibling, userId, provider: 'google', credential: { refreshToken: 'local-fixture' } });
     await admin`insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name, enabled)
       values (${sibling}, ${connectionId}, 'google', 'legacy', 'Legacy fixture', true)`;
     const legacy = async () => (await listOrganizationAdAccounts(sibling)).find(row => row.accountId === 'legacy');
@@ -107,23 +106,9 @@ suite('analytics accounts do not consume advertising capacity', () => {
     expect((await legacy())?.reportingOnly).toBe(false);
   });
 
-  it('clears site grants when a Matomo instance changes and preserves them for token rotation', async () => {
-    const connect = (url: string, tokenAuth: string) => upsertProviderConnection({ organizationId: sibling, userId,
-      provider: 'matomo', credential: { url, tokenAuth }, selectionId: randomUUID() });
-    const sites = () => admin`select account_id, enabled from public.organization_ad_accounts
-      where organization_id = ${sibling} and provider = 'matomo' and account_id = '51'`;
-    const connectionId = await connect('https://sibling.example.test', 'first');
-    await admin`insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name, enabled)
-      values (${sibling}, ${connectionId}, 'matomo', '51', 'Selected site', true)`;
-    await connect('https://sibling.example.test', 'rotated');
-    expect(await sites()).toHaveLength(1);
-    await connect('https://another.example.test', 'other-instance');
-    expect(await sites()).toHaveLength(0);
-  });
-
   it('disconnects the rotated grant and preserves a replacement when an old disconnect arrives late', async () => {
     const grant = { url: 'https://analytics.example.test', clientId: 'client', clientSecret: 'local-secret', grantId: randomUUID(), accessToken: 'old', refreshToken: 'old-refresh', expiresAt: 1 };
-    const connect = (credential: typeof grant) => upsertProviderConnection({ organizationId: sibling, userId, provider: 'matomo', credential });
+    const connect = (credential: typeof grant) => connectProvider({ organizationId: sibling, userId, provider: 'matomo', credential });
     const connectionId = await connect(grant);
     const before = { ...grant, connectionId };
     const token = hostedAccessToken(sibling, 'matomo', before, async () => ({ accessToken: 'new', refreshToken: 'new-refresh', expiresAt: Date.now() / 1000 + 3600 }));
@@ -141,7 +126,7 @@ suite('analytics accounts do not consume advertising capacity', () => {
 
   it('serializes Microsoft refresh across runtimes and refuses a replaced grant', async () => {
     const legacy = { refreshToken: 'initial', clientId: 'fixture' };
-    const connect = (credential: typeof legacy) => upsertProviderConnection({ organizationId: sibling, userId, provider: 'microsoft', credential });
+    const connect = (credential: typeof legacy) => connectProvider({ organizationId: sibling, userId, provider: 'microsoft', credential });
     const connectionId = await connect(legacy);
     let exchanges = 0;
     const runtime = () => hostedAccessToken(sibling, 'microsoft', { ...microsoftGrant(legacy), connectionId }, async token => {

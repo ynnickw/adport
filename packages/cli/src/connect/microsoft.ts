@@ -1,21 +1,18 @@
 import readline from 'node:readline/promises';
 import { CredentialStore } from '@adport/core';
-import { MicrosoftAdsClient, MicrosoftAdsProvider, SANDBOX_DEVELOPER_TOKEN } from '@adport/provider-microsoft';
-import type { ProgramIO } from '../program.js';
 import {
   buildMicrosoftAuthUrl,
   exchangeMicrosoftCode,
-  generateOAuthState,
-  generatePkce,
-  openInBrowser,
-  startLoopbackServer,
-} from './oauth.js';
+  MicrosoftAdsClient,
+  MicrosoftAdsProvider,
+  MSADS_SCOPE,
+  SANDBOX_DEVELOPER_TOKEN,
+} from '@adport/provider-microsoft';
+import type { ProgramIO } from '../program.js';
+import { authorizeInBrowser } from './authorize.js';
+import { generatePkce } from './oauth.js';
 import { printLocalConnectionIntro, printLocalConnectionSaved } from './local.js';
 
-/**
- * Microsoft Advertising is the friendliest setup of all providers: the dev
- * token is self-serve (no review), and the sandbox has a public universal token.
- */
 export async function connectMicrosoft({ openBrowser, io }: { openBrowser: boolean; io: ProgramIO }): Promise<void> {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   const store = new CredentialStore();
@@ -46,27 +43,22 @@ export async function connectMicrosoft({ openBrowser, io }: { openBrowser: boole
     io.out('');
     io.out('Starting the Microsoft sign-in (PKCE, no client secret)…');
     const pkce = generatePkce();
-    const state = generateOAuthState();
-    const loopback = await startLoopbackServer('localhost', state);
-    const authUrl = buildMicrosoftAuthUrl(clientId, loopback.redirectUri, pkce.challenge, state);
-    if (openBrowser) {
-      openInBrowser(authUrl);
-      io.out(`If the browser did not open, visit:\n  ${authUrl}`);
-    } else {
-      io.out(`Open this URL in a browser on this machine:\n  ${authUrl}`);
-    }
-    let refreshToken: string;
-    try {
-      const code = await loopback.waitForCode;
-      ({ refreshToken } = await exchangeMicrosoftCode({
+    const { refreshToken } = await authorizeInBrowser({
+      platform: 'Microsoft',
+      prompt: openBrowser ? 'If the browser did not open, visit' : 'Open this URL in a browser on this machine',
+      openBrowser,
+      io,
+      redirect: { hostname: 'localhost' },
+      authUrl: (state, redirectUri) => buildMicrosoftAuthUrl({
         clientId,
-        code,
-        redirectUri: loopback.redirectUri,
-        codeVerifier: pkce.verifier,
-      }));
-    } finally {
-      loopback.close();
-    }
+        redirectUri,
+        codeChallenge: pkce.challenge,
+        state,
+        prompt: 'login',
+        scope: `openid profile ${MSADS_SCOPE}`,
+      }),
+      exchange: (code, redirectUri) => exchangeMicrosoftCode({ clientId, code, redirectUri, codeVerifier: pkce.verifier }),
+    });
 
     io.out('Verifying access…');
     const provider = new MicrosoftAdsProvider(

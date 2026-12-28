@@ -1,4 +1,4 @@
-import { AdportError, knownTimeZone, showTime, type ReviewField } from '@adport/core';
+import { invalid, knownTimeZone, showTime, type ReviewField } from '@adport/core';
 import { z } from 'zod';
 import type { MetaGraphClient } from './client.js';
 
@@ -7,7 +7,6 @@ export const time = z.iso.datetime({ offset: true });
 export interface Schedule { start_time?: string; end_time?: string | null }
 
 const DAY_MS = 86_400_000;
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
 
 /** Rules Meta applies to every ad set. Copies have no dry run at Meta, so they are checked here. */
 export function checkSchedule({ start_time, end_time }: Schedule, lifetimeBudget: boolean, now = Date.now()): void {

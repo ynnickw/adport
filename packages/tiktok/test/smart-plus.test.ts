@@ -54,7 +54,7 @@ describe('TikTok Upgraded Smart+ campaigns', () => {
   });
   it('keeps the other objectives on the regular endpoint and checks options that belong to Smart+', async () => {
     const { provider, posts, op } = fixture({ 'campaign/create': { campaign_id: '9' } }), create = (input: Row) => op('tiktok_create_campaign', { campaign_name: 'New', budget: 50, ...input }, 'create');
-    await provider.applyWrite(create({ objective_type: 'TRAFFIC' }), guard);
+    expect(await provider.applyWrite(create({ objective_type: 'TRAFFIC' }), guard)).toEqual({ applied: true, resourceIds: ['9'] });
     expect(posts()).toEqual([['campaign/create', { advertiser_id: '1', campaign_name: 'New', objective_type: 'TRAFFIC', budget_mode: 'BUDGET_MODE_DAY', budget: 50, operation_status: 'DISABLE' }]]);
     expect(() => create({ objective_type: 'PRODUCT_SALES' })).toThrow();
     expect(() => create({ objective_type: 'APP_PROMOTION' })).toThrow('app_promotion_type is required');
@@ -73,6 +73,11 @@ describe('TikTok Upgraded Smart+ campaigns', () => {
       ['smart_plus/campaign/status/update', { advertiser_id: '1', campaign_ids: ['3'], operation_status: 'ENABLE' }],
       ['smart_plus/campaign/status/update', { advertiser_id: '1', campaign_ids: ['3'], operation_status: 'DELETE' }],
     ]);
+  });
+  it('changes the budget of a manual campaign through the regular endpoint, also when TikTok leaves out the advertiser', async () => {
+    const { provider, posts, op } = fixture({ 'campaign/get': { list: [{ ...campaign, advertiser_id: undefined, campaign_automation_type: 'MANUAL', budget_mode: 'BUDGET_MODE_DAY', budget: 40 }] } });
+    await provider.applyWrite(op('tiktok_set_budget', { campaign_id: '3', budget: 60 }), guard);
+    expect(posts()).toEqual([['campaign/update', { advertiser_id: '1', campaign_id: '3', budget: 60 }]]);
   });
   it('reports the items TikTok refused although it answered with success', async () => {
     const list = ['3', '4', '5'].map(campaign_id => ({ ...campaign, campaign_id, ...(campaign_id === '5' ? { campaign_automation_type: 'MANUAL' } : {}) }));

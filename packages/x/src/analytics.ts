@@ -1,8 +1,9 @@
 import { gunzipSync } from 'node:zlib';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
-import { AdportError } from '@adport/core';
+import { AdportError, dayStart, historyTime } from '@adport/core';
 import { XAdsClient, type XParams } from './client.js';
+import { readLimited } from './limited-body.js';
 import { xId } from './schemas.js';
 
 export const X_PLACEMENTS = ['ALL_ON_TWITTER', 'SPOTLIGHT', 'TREND'] as const;
@@ -80,22 +81,14 @@ export class XAdsAnalytics {
     try { response = await this.fetchImpl(url.href, { redirect: 'error', signal: AbortSignal.timeout(30_000) }); }
     catch { throw new AdportError('PROVIDER_ERROR', 'x: analytics download transport failed'); }
     if (!response.ok || !response.body) throw new AdportError('PROVIDER_ERROR', 'x: analytics download failed');
-    const reader = response.body.getReader(), chunks: Uint8Array[] = []; let size = 0;
     try {
-      while (true) {
-        const { done, value } = await reader.read(); if (done) break;
-        size += value.byteLength;
-        if (size > MAX_FILE_BYTES) { await reader.cancel(); throw new Error('size'); }
-        chunks.push(value);
-      }
-      const compressed = Buffer.concat(chunks);
+      const compressed = await readLimited(response.body, MAX_FILE_BYTES);
       // fetch may already decompress HTTP Content-Encoding, unlike a raw .gz file.
       const bytes = compressed[0] === 0x1f && compressed[1] === 0x8b ? gunzipSync(compressed, { maxOutputLength: MAX_FILE_BYTES }) : compressed;
       const parsed = statsSchema.safeParse(JSON.parse(bytes.toString('utf8')));
       if (!parsed.success) throw new Error('schema');
       return parsed.data;
     } catch { throw new AdportError('PROVIDER_ERROR', 'x: invalid or oversized analytics download'); }
-    finally { reader.releaseLock(); }
   }
 }
 function matches(data: Stats['request']['params'], params: XParams): boolean {
@@ -115,21 +108,12 @@ function validateStats(data: Stats, params: XParams, accountId: string): Stats {
   return data;
 }
 
-export function xAccountMidnight(date: string, timezone: string): number {
+export function xAccountMidnight(date: string, timezone: string, plusDays = 0): number {
   z.iso.date().parse(date);
-  const target = Date.parse(`${date}T00:00:00Z`);
-  let format: Intl.DateTimeFormat;
-  try { format = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }); }
+  let value: number;
+  try { value = dayStart(date, timezone, plusDays); }
   catch { throw new AdportError('PROVIDER_ERROR', 'x: invalid account timezone'); }
-  let value = target;
-  for (let i = 0; i < 5; i++) {
-    const parts = Object.fromEntries(format.formatToParts(new Date(value)).map(p => [p.type, p.value]));
-    const rendered = Date.parse(`${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}Z`);
-    if (rendered === target) {
-      if (value % 3_600_000 !== 0) throw new AdportError('INVALID_INPUT', 'x: account-local midnight is not a whole UTC hour; the API cannot represent this exact date boundary');
-      return value;
-    }
-    value += target - rendered;
-  }
-  throw new AdportError('INVALID_INPUT', 'x: no midnight exists for this account-local report date');
+  if (!historyTime(value, timezone).endsWith(' 00:00')) throw new AdportError('INVALID_INPUT', 'x: no midnight exists for this account-local report date');
+  if (value % 3_600_000 !== 0) throw new AdportError('INVALID_INPUT', 'x: account-local midnight is not a whole UTC hour; the API cannot represent this exact date boundary');
+  return value;
 }

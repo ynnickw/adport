@@ -6,10 +6,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ question: vi.fn(), exchange: vi.fn(), accounts: vi.fn() }));
 vi.mock('node:readline/promises', () => ({ default: { createInterface: () => ({ question: mocks.question, close: vi.fn() }) } }));
-vi.mock('@adport/provider-reddit', () => ({ RedditAdsClient: class {}, RedditAdsProvider: class { listAccounts = mocks.accounts; } }));
+vi.mock('@adport/provider-reddit', async () => ({ ...await vi.importActual('@adport/provider-reddit'), exchangeRedditCode: mocks.exchange, RedditAdsClient: class {}, RedditAdsProvider: class { listAccounts = mocks.accounts; } }));
 vi.mock('../src/connect/oauth.js', async () => ({
   ...await vi.importActual('../src/connect/oauth.js'),
-  exchangeRedditCode: mocks.exchange,
   startLoopbackServer: async () => ({ waitForCode: Promise.resolve('code'), close: vi.fn() }),
 }));
 import { connectReddit } from '../src/connect/reddit.js';

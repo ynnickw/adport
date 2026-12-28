@@ -1,4 +1,4 @@
-import { AdportError, type CopyInto, type CopySource, type CopyTarget } from '@adport/core';
+import { AdportError, invalid, type CopyInto, type CopySource, type CopyTarget } from '@adport/core';
 import { z } from 'zod';
 import type { XParams } from './client.js';
 import { nativeDirectMedia } from './direct-media-schemas.js';
@@ -10,7 +10,6 @@ import { campaignSchema, lineItemSchema, promotedTweetSchema, xId } from './sche
 
 type Row = Record<string, unknown>;
 type Line = z.infer<typeof lineItemSchema>;
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
 /** X takes this many criteria in one batch and this many line item IDs in one filter. */
 const CRITERIA = 500, LINES = 200;
 const LABELS = { campaign: 'campaign', ad_group: 'line item', ad: 'ad' } as const;

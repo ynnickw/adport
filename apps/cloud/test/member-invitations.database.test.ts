@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { closeDbForTests, db } from '@/lib/db';
+import { admin, describeDatabase } from './fixtures/supabase';
 import { acceptMemberInvitation, cancelMemberInvitation, listPendingInvitations, previewMemberInvitation, sendMemberInvitation } from '@/lib/organizations/member-invitations';
 import { resolveMembership } from '@/lib/repository';
 import { changeDefaultProject, createProject, listProjectAccess, saveOrganizationMember } from '@/lib/organizations/workspaces';
@@ -9,9 +10,7 @@ import { changeDefaultProject, createProject, listProjectAccess, saveOrganizatio
 const send = vi.hoisted(() => vi.fn(async (_email: string, _token: string, userId: string | null) => userId!));
 vi.mock('@/lib/organizations/invitation-email', () => ({ sendMemberInvitationEmail: send }));
 
-const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
 describeDatabase('member invitation acceptance', () => {
-  const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false } });
   const users: Array<{ userId: string; email: string }> = [];
   let targetId: string;
   const target = () => ({ scope: 'organization' as const, targetId });

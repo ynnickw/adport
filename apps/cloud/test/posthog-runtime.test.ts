@@ -1,22 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { DEFAULT_POLICY } from '@adport/core';
 import { createTenantRuntime } from '@/lib/runtime/runtime';
 
 const mocks = vi.hoisted(() => ({ credentials: vi.fn() }));
-vi.mock('@/lib/repository', () => {
-  const repository = {
-    getOrganizationPolicy: async () => DEFAULT_POLICY,
-    loadProviderCredentials: mocks.credentials,
-    listOrganizationAdAccounts: async () => [{ provider: 'posthog', accountId: '2', name: 'Selected project', enabled: true }],
-    loadEnabledAccountIds: async () => ({ posthog: new Set(['2']) }),
-    PostgresAuditStore: class {}, PostgresPendingStore: class {}, PostgresFindingsStore: class {},
-  };
-  return { ...repository, loadProviderRuntimeState: async () => ({
-    credentials: await repository.loadProviderCredentials(),
-    enabledAccountIds: await repository.loadEnabledAccountIds(),
-    inventory: await repository.listOrganizationAdAccounts(),
-  }) };
-});
+vi.mock('@/lib/repository', async () => (await import('./fixtures/runtime-repository')).runtimeRepository(
+  [{ provider: 'posthog', accountId: '2', name: 'Selected project', enabled: true }],
+  mocks.credentials,
+));
 const principal = { organizationId: 'project', scopes: ['tools:read'] };
 const grant = { region: 'eu', projectIds: ['2', '3'], scopes: ['project:read'], grantId: 'g', accessToken: 'pha_access', refreshToken: 'phr_refresh',
   expiresAt: Math.floor(Date.now() / 1000) + 3600, connectionId: 'connection' };

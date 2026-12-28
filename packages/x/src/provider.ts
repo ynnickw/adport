@@ -1,6 +1,6 @@
 import { writePlanFor } from '@adport/core';
 import { z } from 'zod';
-import { AdportError, LocalMediaResolver, resolveDateRange, type AdProvider, type CopyTarget, type CustomerListTarget, type MediaResolver, type MetricName, type NormalizedQuery, type Report, type ReportRow, type StandardActions, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, addRatios, LocalMediaResolver, resolveDateRange, type AdProvider, type CopyTarget, type CustomerListTarget, type MediaResolver, type MetricName, type NormalizedQuery, type Report, type ReportRow, type StandardActions, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
 import { XAdsClient } from './client.js';
 import { XAdsEntities } from './entities.js';
 import { XAdsAnalytics, X_PLACEMENTS, xAccountMidnight } from './analytics.js';
@@ -81,8 +81,7 @@ export class XAdsProvider extends XAdsEntities implements AdProvider {
     for (const accountId of accounts) {
       const account = await this.getAccount(accountId);
       const start = xAccountMidnight(range.start, account.timezone);
-      const endDate = new Date(Date.parse(`${range.end}T00:00:00Z`) + DAY).toISOString().slice(0, 10);
-      const end = xAccountMidnight(endDate, account.timezone);
+      const end = xAccountMidnight(range.end, account.timezone, 1);
       if (account.timezone_switch_at && (!Number.isFinite(Date.parse(account.timezone_switch_at)) || start < Date.parse(account.timezone_switch_at))) throw new AdportError('INVALID_INPUT', 'x: requested dates predate the account timezone switch; its previous reporting timezone is unknown');
       let entities = await this.reportEntities(accountId, query.level);
       if (query.level === 'account' && new Set(entities.map(e => e.currency)).size > 1) throw new AdportError('PROVIDER_ERROR', 'x: cannot aggregate campaigns with different currencies into one account total');
@@ -140,13 +139,10 @@ export class XAdsProvider extends XAdsEntities implements AdProvider {
       ...tweets.map(t => ({ ...t, type: 'PROMOTED_TWEET', name: `Promoted post ${t.tweet_id}` })),
       ...media.map(t => ({ ...t, type: 'MEDIA_CREATIVE', name: `Media creative ${t.account_media_id}` })),
       ...promoted.map(t => ({ ...t, type: 'PROMOTED_ACCOUNT', name: `Promoted account ${t.user_id}` })),
-    ].filter(t => {
-      if (!lookup.has(t.line_item_id)) throw new AdportError('PROVIDER_ERROR', 'x: ad references an unknown line item');
-      return lookup.get(t.line_item_id)!.entity_status !== 'DRAFT';
-    }).map(t => {
+    ].flatMap(t => {
       const parent = lookup.get(t.line_item_id);
-      if (!parent) throw new AdportError('PROVIDER_ERROR', 'x: ad references an unknown or draft line item');
-      return { id: t.id, name: t.name, status: t.entity_status, currency: parent.currency, type: t.type };
+      if (!parent) throw new AdportError('PROVIDER_ERROR', 'x: ad references an unknown line item');
+      return parent.entity_status === 'DRAFT' ? [] : [{ id: t.id, name: t.name, status: t.entity_status, currency: parent.currency, type: t.type }];
     });
   }
 }
@@ -161,7 +157,6 @@ function add(previous: Metrics | undefined, next: Metrics): Metrics {
   return sum;
 }
 function normalize(values: Metrics, requested: MetricName[]) {
-  const all: Partial<Record<MetricName, number>> = { ...values };
-  for (const [metric, [numerator, denominator, factor]] of Object.entries(DERIVED)) if (values[numerator] !== undefined && values[denominator] !== undefined) all[metric as MetricName] = values[denominator] ? values[numerator]! / values[denominator]! * factor : 0;
+  const all = addRatios({ ...values }, 0);
   return Object.fromEntries(requested.filter(m => all[m] !== undefined).map(m => [m, all[m]]));
 }

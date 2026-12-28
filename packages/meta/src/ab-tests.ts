@@ -1,17 +1,13 @@
-import { AdportError, defineTool, guardedWriteTool, showTime, type AnyToolDefinition, type ReviewField, type WriteOperation } from '@adport/core';
+import { AdportError, asRecord as object, defineTool, guardedWriteTool, invalid, showTime, type AnyToolDefinition, type ReviewField, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
 import { readable } from './audience-review.js';
-import { MetaGraphClient, normalizeAccountId } from './client.js';
+import { MetaGraphClient, normalizeAccountId, text, type Row } from './client.js';
 import { CENTS_TO_MICROS, type WritePlan } from './plan.js';
 import type { MetaAdsProvider } from './provider.js';
 import { accountTimeZone, time } from './schedule.js';
 
-type Row = Record<string, unknown>;
 type Level = 'campaign' | 'ad_set' | 'ad';
-const text = (value: unknown): string => typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '';
-const object = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 const rows = (value: unknown): Row[] => (Array.isArray(value) ? value : Array.isArray(object(value).data) ? object(value).data as unknown[] : []).map(object);
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
 
 const LEVELS = {
   campaign: { label: 'campaign', payload: 'campaign_ids', cell: 'campaigns', max: 5 },

@@ -1,19 +1,13 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import type { Client } from '@modelcontextprotocol/client';
 import { CredentialStore } from '@adport/core';
 import { MetaAdsProvider, MetaGraphClient, metaTools } from '@adport/provider-meta';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { assembleRuntime, createMcpServer, parseStdioCatalogOptions } from '../src/index.js';
-import { testClient } from './test-client.js';
-
-/**
- * Full-stack E2E: credential store → assembleRuntime → MCP server → MCP client,
- * with fetch mocked to return doc-faithful Meta Marketing API responses
- * (graph.facebook.com v26.0 shapes, verified against the live reference docs).
- */
-
+import { connect } from './widget-harness.js';
+/** * Full-stack E2E: credential store → assembleRuntime → MCP server → MCP client, * with fetch mocked to return doc-faithful Meta Marketing API responses * (graph.facebook.com v26.0 shapes, verified against the live reference docs). */
 let home: string;
 let client: Client;
 let graphCalls: Array<{ url: string; body: string }>;
@@ -90,13 +84,10 @@ beforeEach(async () => {
 
   const runtime = await assembleRuntime({ includeRawTools: true });
   const server = createMcpServer({ runtime, includeRawTools: true });
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  client = testClient('e2e-client');
-  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  client = await connect(server);
 });
 
 afterEach(async () => {
-  await client.close();
   vi.unstubAllGlobals();
   delete process.env.ADPORT_HOME;
   delete process.env.ADPORT_DEMO;
@@ -218,34 +209,28 @@ describe('Meta E2E over MCP with doc-faithful Graph mocks', () => {
   it('preserves the hosted write preview and widget approval with compact discovery', async () => {
     const runtime = await assembleRuntime();
     const server = createMcpServer({ runtime, productionOnly: true });
-    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-    const hostedClient = testClient('hosted-e2e-client');
-    try {
-      await Promise.all([server.connect(serverTransport), hostedClient.connect(clientTransport)]);
-      await hostedClient.listTools();
-      const args = {
-        account_id: '426197654150180', name: 'August Sale', objective: 'OUTCOME_SALES', status: 'ACTIVE',
-      };
-      const result = await hostedClient.callTool({ name: 'meta_create_campaign', arguments: args });
+    const hostedClient = await connect(server);
+    await hostedClient.listTools();
+    const args = {
+      account_id: '426197654150180', name: 'August Sale', objective: 'OUTCOME_SALES', status: 'ACTIVE',
+    };
+    const result = await hostedClient.callTool({ name: 'meta_create_campaign', arguments: args });
 
-      expect(result.isError).toBeFalsy();
-      expect(result.structuredContent).toMatchObject({
-        status: 'pending_validation',
-        applied: false,
-        pending_operation_id: expect.any(String),
-        preview: {
-          summary: expect.any(String),
-          serverValidated: true,
-          coercions: ['status coerced to PAUSED by policy (paused_creation)'],
-        },
-        _adport: { tool: 'meta_create_campaign', view: 'operation', approval: { arguments: args } },
-      });
-      const writes = graphCalls.filter((call) => call.body);
-      expect(writes).toHaveLength(1);
-      expect(new URLSearchParams(writes[0]?.body).get('execution_options')).toBe('["validate_only"]');
-    } finally {
-      await hostedClient.close();
-    }
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchObject({
+      status: 'pending_validation',
+      applied: false,
+      pending_operation_id: expect.any(String),
+      preview: {
+        summary: expect.any(String),
+        serverValidated: true,
+        coercions: ['status coerced to PAUSED by policy (paused_creation)'],
+      },
+      _adport: { tool: 'meta_create_campaign', view: 'operation', approval: { arguments: args } },
+    });
+    const writes = graphCalls.filter((call) => call.body);
+    expect(writes).toHaveLength(1);
+    expect(new URLSearchParams(writes[0]?.body).get('execution_options')).toBe('["validate_only"]');
   });
 
   it('runs the full two-step campaign creation: validate_only dry run, then apply', async () => {

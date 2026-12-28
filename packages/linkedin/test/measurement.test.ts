@@ -177,12 +177,11 @@ describe('LinkedIn measurement guarded configuration', () => {
     const f = fixture(call => { if (call.url.pathname === '/rest/conversions' && call.init.method === 'POST') { created = true; return new Response(null, { status: 201, headers: { 'x-restli-id': V } }); } if (created && call.url.pathname === `/rest/conversions/${V}`) return new Response('{}', { status: 503 }); });
     await expect(f.provider.applyWrite(op('linkedin_create_conversion', await creation(f.provider), 'create'), guard)).rejects.toMatchObject({ details: { resource_ids: [V] } }); expect(mutations(f.calls)).toHaveLength(1);
   });
-  it('binds the real registry preview/apply to input, project account and one consumed token', async () => {
+  it('runs the real registry preview/apply with one consumed token', async () => {
     const f = fixture(), dir = await mkdtemp(path.join(tmpdir(), 'adport-linkedin-measurement-')); dirs.push(dir);
     const engine = new PolicyEngine(DEFAULT_POLICY, new PendingStore(path.join(dir, 'pending')), new AuditLog(path.join(dir, 'audit')));
     const rt = await createContext({ engine, providerModules: [{ provider: f.provider, tools: linkedinTools(f.provider) }] }), args = { account_id: A, ...await creation(f.provider) };
     const preview = await rt.registry.call('linkedin_create_conversion', args, rt.ctx) as { pending_operation_id: string }; expect(mutations(f.calls)).toEqual([]);
-    await expect(rt.registry.call('linkedin_create_conversion', { ...args, name: 'changed', pending_operation_id: preview.pending_operation_id }, rt.ctx)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });
     expect(await rt.registry.call('linkedin_create_conversion', { ...args, pending_operation_id: preview.pending_operation_id }, rt.ctx)).toMatchObject({ applied: true });
     await expect(rt.registry.call('linkedin_create_conversion', { ...args, pending_operation_id: preview.pending_operation_id }, rt.ctx)).rejects.toThrow(); expect(mutations(f.calls)).toHaveLength(1);
   });

@@ -1,22 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { fakeFetch } from '../../core/test/fixtures/fake-fetch.js';
 import { RedditAdsClient } from '../src/client.js';
 import { REDDIT_MICROS, RedditAdsProvider } from '../src/provider.js';
-
-type FetchCall = { url: string; init: RequestInit };
-
-function fakeFetch(routes: Array<{ match: (url: string, body: string, method: string) => boolean; reply: unknown; status?: number }>) {
-  const calls: FetchCall[] = [];
-  const impl = vi.fn(async (url: string | URL, init?: RequestInit) => {
-    const call = { url: String(url), init: init ?? {} };
-    calls.push(call);
-    const body = String(init?.body ?? '');
-    const method = String(init?.method ?? 'GET');
-    const route = routes.find((candidate) => candidate.match(call.url, body, method));
-    if (!route) throw new Error(`Unmatched fetch: ${method} ${call.url}\n${body}`);
-    return new Response(JSON.stringify(route.reply), { status: route.status ?? 200 });
-  });
-  return { impl: impl as unknown as typeof fetch, calls };
-}
 
 const TOKEN_ROUTE = {
   match: (url: string) => url === 'https://www.reddit.com/api/v1/access_token',
@@ -61,6 +46,28 @@ describe('RedditAdsClient', () => {
     expect(api.init.headers).toMatchObject({ authorization: 'Bearer reddit-at', 'user-agent': CREDS.userAgent });
   });
 
+  it('single-flights refresh, persists rotation and keeps a token without a stated lifetime for an hour', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const { impl, calls } = fakeFetch([
+        { ...TOKEN_ROUTE, reply: { access_token: 'reddit-at', refresh_token: 'rotated' } },
+        { match: (url) => url.endsWith('/me/businesses'), reply: { data: [], pagination: {} } },
+      ]);
+      const persist = vi.fn();
+      const client = new RedditAdsClient({ ...CREDS, onRefreshToken: persist }, impl);
+      const refreshes = () => calls.filter((call) => call.url === 'https://www.reddit.com/api/v1/access_token').map((call) => new URLSearchParams(String(call.init.body)).get('refresh_token'));
+      await Promise.all([client.get('me/businesses'), client.get('me/businesses')]);
+      vi.advanceTimersByTime(58 * 60_000);
+      await client.get('me/businesses');
+      expect(refreshes()).toEqual(['reddit-refresh']);
+      vi.advanceTimersByTime(2 * 60_000);
+      await client.get('me/businesses');
+      expect(refreshes()).toEqual(['reddit-refresh', 'rotated']);
+      expect(persist.mock.calls).toEqual([['rotated']]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('RedditAdsProvider reads', () => {

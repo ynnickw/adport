@@ -1,4 +1,4 @@
-import { AdportError, isRefusedStatus, trackWriteRequest } from '@adport/core';
+import { AdportError, isRefusedStatus, safeJson, trackWriteRequest } from '@adport/core';
 import { createClientSecret } from './jwt.js';
 
 export interface AppleCredentials {
@@ -109,14 +109,6 @@ export class AppleAdsClient {
   }
 }
 
-function safeJson(raw: string): unknown {
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return raw;
-  }
-}
-
 /** The specific codes if Apple sent any. Undefined unless the whole request failed: a bulk answer can carry results and an error. */
 function appleErrorCodes(raw: string): unknown[] | undefined {
   const { error, result } = (safeJson(raw) ?? {}) as Partial<AppleEnvelope<unknown>>;
@@ -127,9 +119,7 @@ function appleErrorCodes(raw: string): unknown[] | undefined {
 
 /** v1 error shape: {"error":{"code","message","details":[{"code","message"}]}}. */
 export function formatAppleError(status: number, raw: string): string {
-  const parsed = safeJson(raw) as {
-    error?: { code?: string; message?: string; details?: Array<{ code?: string; message?: string }> };
-  };
+  const parsed = safeJson(raw) as Partial<AppleEnvelope<unknown>> | null;
   const head = `Apple Ads API error (HTTP ${status})`;
   const error = parsed?.error;
   if (!error) return head;

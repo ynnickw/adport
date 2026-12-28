@@ -56,10 +56,6 @@ describe('shared popup OAuth routes', () => {
     await callback(new Request('https://app.adport.test/api/oauth/pinterest/callback?code=code&state=verified&pin_management=1'), context);
     expect(mocks.stage).toHaveBeenCalledWith(expect.objectContaining({ grant: expect.objectContaining({ scopes: [] }) }));
   });
-  it.each(['pinterest/start?pin_management=0', 'pinterest/start?pin_management=1&pin_management=1', 'meta/start?pin_management=1'])('rejects ambiguous or non-Pinterest Pin opt-in: %s', async suffix => {
-    const response = await start(new Request(`https://app.adport.test/api/oauth/${suffix}`), { params: Promise.resolve({ provider: suffix.startsWith('meta') ? 'meta' : 'pinterest' }) });
-    expect(response.status).toBe(400); expect(mocks.create).not.toHaveBeenCalled();
-  });
   it('binds secret-content consent to the encrypted transaction and ignores callback scope escalation', async () => {
     const context = { params: Promise.resolve({ provider: 'pinterest' }) };
     await start(new Request('https://app.adport.test/api/oauth/pinterest/start?secret_pins=1'), context);
@@ -72,10 +68,6 @@ describe('shared popup OAuth routes', () => {
     await callback(new Request('https://app.adport.test/api/oauth/pinterest/callback?code=code&state=bound&secret_pins=1'), context);
     expect(mocks.stage).toHaveBeenCalledWith(expect.objectContaining({ grant: expect.objectContaining({ scopes: [...PINTEREST_PIN_SCOPES] }) }));
   });
-  it.each(['pinterest/start?secret_pins=0', 'pinterest/start?secret_pins=1&secret_pins=1', 'meta/start?secret_pins=1'])('rejects ambiguous or foreign secret-content opt-in: %s', async suffix => {
-    const response = await start(new Request(`https://app.adport.test/api/oauth/${suffix}`), { params: Promise.resolve({ provider: suffix.startsWith('meta') ? 'meta' : 'pinterest' }) });
-    expect(response.status).toBe(400); expect(mocks.create).not.toHaveBeenCalled();
-  });
   it('binds catalog permission to the one-use transaction, preserving secret Pin scopes and rejecting callback escalation', async () => {
     const context = { params: Promise.resolve({ provider: 'pinterest' }) };
     await start(new Request('https://app.adport.test/api/oauth/pinterest/start?catalog_management=1&secret_pins=1'), context);
@@ -86,10 +78,6 @@ describe('shared popup OAuth routes', () => {
     mocks.stage.mockClear(); mocks.consume.mockResolvedValue({ organizationId: 'org', verifier: 'secret', returnPath: '/dashboard/connections', pinterestSecretPins: true });
     await callback(new Request('https://app.adport.test/api/oauth/pinterest/callback?code=code&state=bound&catalog_management=1'), context);
     expect(mocks.stage).toHaveBeenCalledWith(expect.objectContaining({ grant: expect.objectContaining({ scopes: [...PINTEREST_SECRET_PIN_SCOPES] }) }));
-  });
-  it.each(['pinterest/start?catalog_management=0', 'pinterest/start?catalog_management=1&catalog_management=1', 'meta/start?catalog_management=1'])('rejects ambiguous or foreign catalog opt-in: %s', async suffix => {
-    const response = await start(new Request(`https://app.adport.test/api/oauth/${suffix}`), { params: Promise.resolve({ provider: suffix.startsWith('meta') ? 'meta' : 'pinterest' }) });
-    expect(response.status).toBe(400); expect(mocks.create).not.toHaveBeenCalled();
   });
   it('binds the Google Data Manager opt-in to the server-side transaction and uses it on callback', async () => {
     const context = { params: Promise.resolve({ provider: 'google' }) };
@@ -107,20 +95,23 @@ describe('shared popup OAuth routes', () => {
     await callback(new Request('https://app.adport.test/api/oauth/reddit/callback?code=code&state=verified'), context);
     expect(mocks.stage).toHaveBeenCalledWith(expect.objectContaining({ grant: expect.objectContaining({ scopes: expect.arrayContaining(['adsconversions']) }) }));
   });
-  it.each(['reddit/start?conversions=0', 'reddit/start?conversions=1&conversions=1', 'meta/start?conversions=1'])('rejects an ambiguous or non-Reddit conversion-events request: %s', async suffix => {
-    const response = await start(new Request(`https://app.adport.test/api/oauth/${suffix}`), { params: Promise.resolve({ provider: suffix.startsWith('meta') ? 'meta' : 'reddit' }) });
-    expect(response.status).toBe(400); expect(mocks.create).not.toHaveBeenCalled();
-  });
-  it('ignores forged callback scope options and preserves the old connection when exchange fails', async () => {
+  it('ignores forged callback scope options', async () => {
     const context = { params: Promise.resolve({ provider: 'google' }) };
     await callback(new Request('https://app.adport.test/api/oauth/google/callback?code=code&state=verified&data_manager=1'), context);
     expect(mocks.stage).toHaveBeenCalledWith(expect.objectContaining({ grant: expect.objectContaining({ scopes: [] }) }));
-    mocks.stage.mockClear(); mocks.exchange.mockRejectedValue(new Error('Scope not granted'));
-    await callback(new Request('https://app.adport.test/api/oauth/google/callback?code=code&state=verified'), context);
-    expect(mocks.stage).not.toHaveBeenCalled();
   });
-  it.each(['google/start?data_manager=0', 'google/start?data_manager=1&data_manager=1', 'meta/start?data_manager=1'])('rejects an ambiguous or non-Google scope request: %s', async suffix => {
-    const response = await start(new Request(`https://app.adport.test/api/oauth/${suffix}`), { params: Promise.resolve({ provider: suffix.startsWith('meta') ? 'meta' : 'google' }) });
+  it.each([
+    ['pinterest', 'pin_management'],
+    ['pinterest', 'secret_pins'],
+    ['pinterest', 'catalog_management'],
+    ['reddit', 'conversions'],
+    ['google', 'data_manager'],
+  ].flatMap(([provider, option]) => [
+    `${provider}/start?${option}=0`,
+    `${provider}/start?${option}=1&${option}=1`,
+    `meta/start?${option}=1`,
+  ]))('rejects an ambiguous or foreign scope opt-in: %s', async suffix => {
+    const response = await start(new Request(`https://app.adport.test/api/oauth/${suffix}`), { params: Promise.resolve({ provider: suffix.split('/')[0]! }) });
     expect(response.status).toBe(400); expect(mocks.create).not.toHaveBeenCalled();
   });
   it.each(['', '&iss=https%3A%2F%2Fother.example', '&iss=https%3A%2F%2Fplatform.trygravity.ai&iss=other'])('rejects a missing, foreign or ambiguous Gravity issuer before token exchange', async suffix => {

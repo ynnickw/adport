@@ -1,4 +1,4 @@
-import { AdportError, creativeStatusAction, type Creative, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, asRecord as object, creativeStatusAction, type Creative, type WriteOperation, type WritePreview } from '@adport/core';
 import type { AppleAdsClient } from './client.js';
 
 type ObjectData = Record<string, unknown>;
@@ -17,6 +17,13 @@ interface NativeCreative {
 }
 export interface AppleNativePlan {
   summary: string; changes: string[]; coercions: string[]; budgetDeltas: WritePreview['budgetDeltas']; execute: () => Promise<string[]>;
+}
+
+/** Reads a resource before a write and refuses it when it is deleted or belongs to another ad account. */
+export async function owned<T extends { id?: unknown; adAccountId?: unknown; deleted?: unknown; systemStatus?: unknown } = ObjectData>(client: AppleAdsClient, accountId: string, collection: string, id: string, label = 'resource'): Promise<T> {
+  const { result } = await client.request<T | undefined>('GET', `${collection}/${id}`, { adAccountId: accountId });
+  if (!result || result.deleted || result.systemStatus === 'DELETED' || String(result.id) !== id || (result.adAccountId != null && String(result.adAccountId) !== accountId)) throw new AdportError('INVALID_INPUT', `This ${label} was not found in the selected ad account, or it was deleted.`);
+  return result;
 }
 
 /** Wire contracts: Apple's official v1 Node SDK, e81717d1 (checked 2026-11-03). */
@@ -118,19 +125,13 @@ export class AppleNativeService {
     return { ...response, creatives, truncated: !input.resource_id && (total === undefined ? values.length >= input.limit : input.offset + values.length < total) };
   }
 
-  private async owned(accountId: string, collection: string, id: string): Promise<ObjectData> {
-    const { result } = await this.client.request<ObjectData>('GET', `${collection}/${id}`, { adAccountId: accountId });
-    if (!result || result.deleted || result.systemStatus === 'DELETED' || String(result.id) !== id || (result.adAccountId !== undefined && String(result.adAccountId) !== accountId)) throw new AdportError('INVALID_INPUT', 'apple: resource was not found in the selected ad account');
-    return result;
-  }
-
   async plan(op: WriteOperation): Promise<AppleNativePlan> {
     const p = op.payload as ObjectData;
     const collection = op.tool === 'apple_update_ad' ? 'ads' : ['apple_update_creative', 'apple_update_brand_creative_copy'].includes(op.tool) ? 'creatives' : op.tool === 'apple_set_search_match' ? 'adgroups' : collections[String(p.resource_type)];
     if (!collection) throw new AdportError('INVALID_INPUT', 'apple: unsupported resource type');
     const id = String(p.resource_id ?? p.ad_id ?? p.creative_id ?? p.ad_group_id);
     if (!/^[A-Za-z0-9-]+$/.test(id)) throw new AdportError('INVALID_INPUT', 'apple: invalid resource ID');
-    const current = await this.owned(op.accountId, collection, id);
+    const current = await owned(this.client, op.accountId, collection, id);
     let body: ObjectData;
     switch (op.tool) {
       case 'apple_update_targeting': body = { targeting: p.targeting }; break;
@@ -148,7 +149,7 @@ export class AppleNativeService {
       case 'apple_delete_resource':
         if (collection === 'creatives' && current.creativeType === 'DEFAULT_PRODUCT_PAGE') throw new AdportError('INVALID_INPUT', 'apple: default product-page creatives cannot be deleted; reuse the existing creative or rename it');
         if (collection === 'ads' && current.creativeId !== undefined) {
-          const creative = await this.owned(op.accountId, 'creatives', String(current.creativeId));
+          const creative = await owned(this.client, op.accountId, 'creatives', String(current.creativeId));
           if (creative.creativeType === 'DEFAULT_PRODUCT_PAGE') throw new AdportError('INVALID_INPUT', 'apple: ads linked to default product-page creatives cannot be deleted individually; pause the ad or remove its parent ad group');
         }
         body = {}; break;
@@ -167,7 +168,6 @@ export class AppleNativeService {
 }
 
 const collections: Record<string, string> = { campaign: 'campaigns', ad_group: 'adgroups', ad: 'ads', creative: 'creatives', keyword: 'keywords', negative_keyword: 'negative-keywords', asset: 'assets', location_group: 'location-groups' };
-function object(value: unknown): Record<string, unknown> { return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}; }
 function safeDestination(value: unknown): string[] {
   try { const url = new URL(String(value)); return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? [url.toString()] : []; } catch { return []; }
 }

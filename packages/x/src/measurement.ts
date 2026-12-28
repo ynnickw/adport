@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
-import { AdportError, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, canonicalHash as digest, canonicalJson as canonical, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
 import { z } from 'zod';
+import { rejection } from './audiences.js';
 import type { XAdsEntities } from './entities.js';
 import { XAdsAnalytics, xAccountMidnight } from './analytics.js';
 import { appTag, appTags, conversionStats, createTrackingTag, deleteTrackingTag, trackingTag, trackingTags, updateTrackingTag, webTag, webTags } from './measurement-tools.js';
@@ -8,20 +8,17 @@ import { campaignSchema, lineItemSchema, promotedTweetSchema, xId as id } from '
 import type { XParams } from './client.js';
 
 type Row = Record<string, unknown>;
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<WriteResult> };
 const web = z.looseObject({ id, name: z.string(), type: z.string(), deleted: z.boolean() });
 type Web = z.infer<typeof web>;
 const app = z.looseObject({ id, app_store_identifier: z.string(), os_type: z.string(), conversion_type: z.string(), post_view_attribution_window: z.number().int().nonnegative(), post_engagement_attribution_window: z.number().int().nonnegative(), deleted: z.boolean() });
 const tracking = z.looseObject({ id, line_item_id: id, tracking_tag_type: z.string(), tracking_tag_url: z.string(), deleted: z.boolean() });
 type Tracking = z.infer<typeof tracking>;
 const request = z.object({ params: z.record(z.string(), z.unknown()).optional() }).optional();
-const canonical = (value: unknown): string => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
 const configuration = (value: Tracking) => Object.fromEntries(Object.entries(value).filter(([key]) => !['created_at', 'updated_at', 'configuration_hash'].includes(key)));
-const snapshot = (account: string, value: Tracking) => createHash('sha256').update(canonical({ account_id: account, configuration: configuration(value) })).digest('hex');
-const webSnapshot = (account: string, value: Web) => createHash('sha256').update(canonical({ account_id: account, configuration: Object.fromEntries(['id', 'name', 'type', 'retargeting_enabled', 'click_window', 'view_through_window', 'deleted'].filter(key => value[key] !== undefined).map(key => [key, value[key]])) })).digest('hex');
+const snapshot = (account: string, value: Tracking) => digest({ account_id: account, configuration: configuration(value) });
+const webSnapshot = (account: string, value: Web) => digest({ account_id: account, configuration: Object.fromEntries(['id', 'name', 'type', 'retargeting_enabled', 'click_window', 'view_through_window', 'deleted'].filter(key => value[key] !== undefined).map(key => [key, value[key]])) });
 const day = 86_400_000;
 const notes = ['Local preview only; X has no server dry run or conditional update for this workflow.', 'Measurement on active ads may change immediately. No events are sent by this tool, no ads are activated and no budget or bid is changed.', 'No automatic write retry. Reconcile known IDs after an uncertain result.'];
-const rejection = (error: unknown) => error instanceof AdportError && error.details !== null && typeof error.details === 'object' && 'http_status' in error.details && [401, 403, 429].includes(Number(error.details.http_status));
 
 /** Provider-owned v12 tracking/app references and MCP route map, commit 4e8f626. */
 export class XMeasurementService {
@@ -112,7 +109,7 @@ export class XMeasurementService {
   private trackingRecord(value: Tracking) {
     return { id: value.id, name: value.tracking_tag_type === 'IMPRESSION_TAG' ? 'Impression tracker' : value.tracking_tag_type === 'CLICK_TRACKER' ? 'Click tracker' : value.tracking_tag_type, status: value.deleted ? 'Deleted' : 'Associated', line_item_id: value.line_item_id, tracking_url: value.tracking_tag_url };
   }
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan<WriteResult>> {
     const create = op.tool === 'x_create_tracking_tag', remove = op.tool === 'x_delete_tracking_tag';
     if (op.provider !== 'x' || op.kind !== (create ? 'create' : remove ? 'remove' : 'update')) throw new AdportError('INVALID_INPUT', 'x: tracking-tag provider/operation kind mismatch');
     const account = id.parse(op.accountId);
@@ -148,7 +145,7 @@ export class XMeasurementService {
   }
   async conversions(value: unknown) {
     const input = conversionStats.parse(value), account = await this.entities.getAccount(input.account_id);
-    const start = xAccountMidnight(input.start_date, account.timezone), endDate = new Date(Date.parse(`${input.end_date}T00:00:00Z`) + day).toISOString().slice(0, 10), end = xAccountMidnight(endDate, account.timezone);
+    const start = xAccountMidnight(input.start_date, account.timezone), end = xAccountMidnight(input.end_date, account.timezone, 1);
     if (account.timezone_switch_at && (!Number.isFinite(Date.parse(account.timezone_switch_at)) || start < Date.parse(account.timezone_switch_at))) throw new AdportError('INVALID_INPUT', 'x: requested dates predate the account timezone switch; previous reporting timezone is unknown');
     for (const resource of input.entity_ids) {
       if (input.entity === 'CAMPAIGN') await this.entities.getCampaign(input.account_id, resource);

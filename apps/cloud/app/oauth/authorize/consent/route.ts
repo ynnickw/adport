@@ -27,9 +27,8 @@ export async function POST(request: Request) {
       const selection = toolSelectionFromForm(form);
       const projectId = form.get('project_id');
       const mode = z.enum(['organizations', 'project']).nullable().parse(form.get('access_scope'));
-      const legacyOrganization = mode === null && typeof projectId === 'string' && projectId.startsWith('all:') ? projectId.slice(4) : undefined;
-      if (mode === 'organizations' || legacyOrganization) {
-        const requested = z.array(uuid).min(1, 'Select at least one organization.').parse(legacyOrganization ? [legacyOrganization] : form.getAll('organization_ids'));
+      if (mode === 'organizations') {
+        const requested = z.array(uuid).min(1, 'Select at least one organization.').parse(form.getAll('organization_ids'));
         const organizationIds = [...new Set(requested)];
         const session = await sessionPrincipal();
         const projects = await listProjectAccess(session.userId!);

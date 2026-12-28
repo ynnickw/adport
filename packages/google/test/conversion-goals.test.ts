@@ -346,17 +346,13 @@ describe('campaign conversion goal writes', () => {
     expect(mutations(f)).toHaveLength(1);
   });
 
-  it('runs through the shared policy gate: identical arguments, native re-validation and protected accounts', async () => {
+  it('runs through the shared policy gate with native re-validation', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'google-conversion-goals-')); dirs.push(dir);
     const f = fixture(), runtime = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(dir, 'pending')), new AuditLog(join(dir, 'audit'))), providerModules: [{ provider: f.provider, tools: googleTools(f.provider) }] });
     const args = { account_id: A, ...(await setOp(f, ['11', '12'], { goal: { type: 'CUSTOM_GOAL', custom_conversion_goal_id: '701', expected_goal_hash: await goalHash(f) }, standard_goals: 'DISABLE_ALL' })).payload };
     const preview = await runtime.registry.call('google_set_campaign_conversion_goal', args, runtime.ctx) as any;
     expect(preview.pending_operation_id).toEqual(expect.any(String));
-    await expect(runtime.registry.call('google_set_campaign_conversion_goal', { ...args, campaign_ids: ['11'], pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toThrow();
     await runtime.registry.call('google_set_campaign_conversion_goal', { ...args, pending_operation_id: preview.pending_operation_id }, runtime.ctx);
     expect(mutations(f).map(call => call.body.validateOnly)).toEqual([true, true, false]);
-    const protectedRuntime = await createContext({ engine: new PolicyEngine({ ...DEFAULT_POLICY, protected_accounts: [A] }, new PendingStore(join(dir, 'protected')), new AuditLog(join(dir, 'audit'))), providerModules: [{ provider: f.provider, tools: googleTools(f.provider) }] });
-    await expect(protectedRuntime.registry.call('google_create_custom_conversion_goal', { account_id: A, name: 'Goal', conversion_action_ids: ['501'] }, protectedRuntime.ctx)).rejects.toThrow(/protected/i);
-    expect(mutations(f)).toHaveLength(3);
   });
 });

@@ -1,22 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
+import { fakeFetch } from '../../core/test/fixtures/fake-fetch.js';
 import { GoogleAdsRestClient, formatGoogleAdsError, normalizeCustomerId } from '../src/client.js';
 import { googleTools } from '../src/tools.js';
 import { GoogleAdsProvider } from '../src/provider.js';
-
-type FetchCall = { url: string; init: RequestInit };
-
-function fakeFetch(routes: Array<{ match: (url: string, body: string) => boolean; reply: unknown; status?: number }>) {
-  const calls: FetchCall[] = [];
-  const impl = vi.fn(async (url: string | URL, init?: RequestInit) => {
-    const urlStr = String(url);
-    const body = typeof init?.body === 'string' ? init.body : String(init?.body ?? '');
-    calls.push({ url: urlStr, init: init ?? {} });
-    const route = routes.find((r) => r.match(urlStr, body));
-    if (!route) throw new Error(`Unmatched fetch: ${urlStr}\n${body}`);
-    return new Response(JSON.stringify(route.reply), { status: route.status ?? 200 });
-  });
-  return { impl: impl as unknown as typeof fetch, calls };
-}
 
 const CREDS = {
   clientId: 'client-id',
@@ -112,6 +98,8 @@ describe('GoogleAdsRestClient', () => {
 
     const tokenCalls = calls.filter((c) => c.url.includes('oauth2'));
     expect(tokenCalls).toHaveLength(1); // cached
+    expect(tokenCalls[0]!.init).toMatchObject({ redirect: 'error', signal: expect.any(AbortSignal) });
+    expect(Object.fromEntries(new URLSearchParams(String(tokenCalls[0]!.init.body)))).toEqual({ client_id: 'client-id', client_secret: 'client-secret', refresh_token: 'refresh-token', grant_type: 'refresh_token' });
     const apiCall = calls.find((c) => c.url.includes(':listAccessibleCustomers'));
     const headers = apiCall?.init.headers as Record<string, string>;
     expect(headers.authorization).toBe('Bearer access-token');
@@ -122,26 +110,8 @@ describe('GoogleAdsRestClient', () => {
     expect(searchHeaders['developer-token']).toBeUndefined();
   });
 
-  it('omits partialFailure for customer manager link mutations', async () => {
-    const { impl, calls } = fakeFetch([
-      tokenRoute,
-      { match: (url) => url.includes('customerManagerLinks:mutate'), reply: { results: [] } },
-    ]);
-    const client = new GoogleAdsRestClient(CREDS, 'v25', impl);
-    await client.mutate(
-      '1234567890',
-      'customerManagerLinks',
-      [{ update: { resourceName: 'customers/1234567890/customerManagerLinks/1~2', status: 'ACTIVE' }, updateMask: 'status' }],
-      { validateOnly: true },
-    );
-    const body = JSON.parse(String(calls.find((call) => call.url.includes('customerManagerLinks:mutate'))!.init.body));
-    expect(body).toEqual({
-      operations: [{ update: { resourceName: 'customers/1234567890/customerManagerLinks/1~2', status: 'ACTIVE' }, updateMask: 'status' }],
-      validateOnly: true,
-    });
-  });
-
   it.each([
+    { service: 'customerManagerLinks', operation: { update: { resourceName: 'customers/1234567890/customerManagerLinks/1~2', status: 'ACTIVE' }, updateMask: 'status' } },
     { service: 'customConversionGoals', operation: { remove: 'customers/1234567890/customConversionGoals/1' } },
     { service: 'campaignConversionGoals', operation: { update: { resourceName: 'customers/1234567890/campaignConversionGoals/11~PURCHASE~WEBSITE', biddable: true }, updateMask: 'biddable' } },
     { service: 'customerConversionGoals', operation: { update: { resourceName: 'customers/1234567890/customerConversionGoals/PURCHASE~WEBSITE', biddable: true }, updateMask: 'biddable' } },
@@ -347,48 +317,20 @@ describe('GoogleAdsProvider writes', () => {
     expect(preview.budgetDeltas[0]?.toMicros).toBe(3_000_000);
   });
 
-  it('rejects an invalid RSA client-side before any API call', async () => {
-    const { impl, calls } = fakeFetch([tokenRoute]);
-    const provider = new GoogleAdsProvider(new GoogleAdsRestClient(CREDS, 'v25', impl));
-    await expect(
-      provider.previewWrite(
-        {
-          tool: 'google_create_responsive_search_ad',
-          provider: 'google',
-          accountId: '1234567890',
-          kind: 'create',
-          payload: {
-            ad_group_id: '9',
-            headlines: ['one', 'two'],
-            descriptions: ['a'],
-            final_urls: [],
-          },
-        },
-        { forcePausedCreation: true },
-      ),
-    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
-    expect(calls.filter((c) => c.url.includes(':mutate'))).toHaveLength(0);
+  it.each([
+    ['30 and 90 characters', {}, true],
+    ['31 character headline', { headlines: ['x'.repeat(31), 'Two', 'Three'] }, false],
+    ['91 character description', { descriptions: ['x'.repeat(91), 'Two'] }, false],
+    ['two headlines', { headlines: ['One', 'Two'] }, false],
+    ['one description', { descriptions: ['One'] }, false],
+    ['no URL', { final_urls: [] }, false],
+  ])('checks RSA copy before any API call: %s', (_case, change, accepted) => {
+    const { input } = googleTools({} as GoogleAdsProvider).find(tool => tool.name === 'google_create_responsive_search_ad')!;
+    const valid = { account_id: '1234567890', ad_group_id: '9', headlines: ['x'.repeat(30), 'Two', 'Three'], descriptions: ['x'.repeat(90), 'Two'], final_urls: ['https://example.com'] };
+    expect(input.safeParse({ ...valid, ...change }).success).toBe(accepted);
   });
 
-  it('server-validates generic creates and forces campaign status to PAUSED', async () => {
-    const { impl, calls } = fakeFetch([
-      tokenRoute,
-      { match: (url) => url.includes('campaigns:mutate'), reply: { results: [] } },
-    ]);
-    const provider = new GoogleAdsProvider(new GoogleAdsRestClient(CREDS, 'v25', impl));
-    const preview = await provider.previewWrite(
-      {
-        tool: 'google_api_create', provider: 'google', accountId: '1234567890', kind: 'create',
-        payload: { service: 'campaigns', creates: [{ name: 'Native surface', status: 'ENABLED' }] },
-      },
-      { forcePausedCreation: true },
-    );
-    expect(preview.coercions).toHaveLength(1);
-    const body = JSON.parse(String(calls.find((call) => call.url.includes('campaigns:mutate'))!.init.body));
-    expect(body.validateOnly).toBe(true);
-    expect(body.operations[0].create.status).toBe('PAUSED');
-  });
-  it.each(['adGroups', 'adGroupAds', 'assetGroups'])('does not let the local generic %s creation bypass paused policy', async service => {
+  it.each(['campaigns', 'adGroups', 'adGroupAds', 'assetGroups'])('does not let the local generic %s creation bypass paused policy', async service => {
     const { impl, calls } = fakeFetch([tokenRoute, { match: url => url.endsWith(`/${service}:mutate`), reply: {} }]);
     const provider = new GoogleAdsProvider(new GoogleAdsRestClient(CREDS, 'v25', impl));
     const preview = await provider.previewWrite({ tool: 'google_api_create', provider: 'google', accountId: '1234567890', kind: 'create', payload: { service, creates: [{ status: 'ENABLED' }] } }, { forcePausedCreation: true });

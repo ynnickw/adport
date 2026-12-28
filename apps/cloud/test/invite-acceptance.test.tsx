@@ -26,8 +26,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('passwordless invitation acceptance', () => {
-  it('lets an existing email user join without creating or changing a password', async () => {
-    mocks.getUser.mockResolvedValue({ data: { user: { email: 'member@example.test', app_metadata: { provider: 'email' } } }, error: null });
+  it('lets an existing user join without creating or changing a password', async () => {
     const { container } = render(<StrictMode><InviteAcceptance projectId={projectId} /></StrictMode>);
     const join = await screen.findByRole('button', { name: 'Join project' });
     expect(container.querySelector('input[type="password"]')).toBeNull();

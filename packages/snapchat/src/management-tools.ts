@@ -1,5 +1,6 @@
-import { defineTool, guardedWriteTool, type AnyToolDefinition } from '@adport/core';
+import type { AnyToolDefinition } from '@adport/core';
 import { z } from 'zod';
+import { account, page, read, write } from './creative-tools.js';
 import type { SnapchatAdsProvider } from './provider.js';
 import { snapchatId as id } from './schemas.js';
 
@@ -21,9 +22,6 @@ export const conversionCreate = z.object({ ...common, ...conversionSource, event
 export const measurementUpdate = z.object({ ad_squad_id: id, pixel_id: id.optional(), mobile_app_id: id.optional() }).refine(v => Boolean(v.pixel_id || v.mobile_app_id), 'Provide an existing measurement source');
 
 export function snapchatManagementTools(provider: SnapchatAdsProvider): AnyToolDefinition[] {
-  const account = { account_id: id }, page = { limit: z.number().int().min(1).max(1000).default(50), cursor: z.string().min(1).optional() };
-  const read = <T extends z.ZodRawShape>(name: string, description: string, input: z.ZodObject<T>, handler: (input: z.output<z.ZodObject<T>>) => Promise<unknown>) => defineTool({ name, namespace: 'snapchat', description, input, annotations: { readOnly: true }, handler });
-  const write = (name: string, description: string, payload: z.ZodObject, kind: 'create' | 'update' | 'remove' = 'update') => guardedWriteTool({ name, namespace: 'snapchat', provider: 'snapchat', description, payload, kind });
   return [
     read('snapchat_audiences', 'Read selected-account audience segment metadata and readiness; does not retrieve individual users.', z.object({ ...account, ...page }), v => provider.management.audiences(v)),
     read('snapchat_get_audience', 'Read an account-owned audience by ID, including native seed/specification and readiness fields.', z.object({ ...account, segment_id: id }), v => provider.management.audience(v.account_id, v.segment_id)),

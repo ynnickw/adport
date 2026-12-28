@@ -1,20 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { createClient } from '@supabase/supabase-js';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { db, closeDbForTests } from '@/lib/db';
+import { admin, createTestUser, describeDatabase } from './fixtures/supabase';
 import { resolveMembership } from '@/lib/repository';
 import { createProject } from '@/lib/organizations/workspaces';
 import { analyticsPreference, setAnalyticsPreference, deliverProductEvent } from '@/lib/product-analytics/product-analytics';
 
-const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
-const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
-
 describeDatabase('analytics consent with real database permissions', () => {
   let userId: string; let projectId: string; let clientProjectId: string;
   beforeAll(async () => {
-    const { data, error } = await admin.auth.admin.createUser({ email: `analytics-${randomUUID()}@example.test`, password: 'Local-Analytics-Test-0nly!', email_confirm: true });
-    if (error || !data.user) throw error ?? new Error('Could not create local test user');
-    userId = data.user.id; projectId = (await resolveMembership(userId)).organizationId;
+    userId = (await createTestUser('analytics')).id; projectId = (await resolveMembership(userId)).organizationId;
     clientProjectId = await createProject(userId, projectId, 'Local analytics client');
   });
   afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });

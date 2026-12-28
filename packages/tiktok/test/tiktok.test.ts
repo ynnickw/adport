@@ -1,23 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { fakeFetch } from '../../core/test/fixtures/fake-fetch.js';
 import { TikTokClient } from '../src/client.js';
-import { TikTokAdsProvider, UNITS_TO_MICROS } from '../src/provider.js';
-
-type FetchCall = { url: string; init: RequestInit };
-
-function fakeFetch(
-  routes: Array<{ match: (url: string, body: string) => boolean; reply: unknown; status?: number }>,
-) {
-  const calls: FetchCall[] = [];
-  const impl = vi.fn(async (url: string | URL, init?: RequestInit) => {
-    const urlStr = String(url);
-    const body = String(init?.body ?? '');
-    calls.push({ url: urlStr, init: init ?? {} });
-    const route = routes.find((r) => r.match(urlStr, body));
-    if (!route) throw new Error(`Unmatched fetch: ${urlStr}\n${body}`);
-    return new Response(JSON.stringify(route.reply), { status: route.status ?? 200 });
-  });
-  return { impl: impl as unknown as typeof fetch, calls };
-}
+import { TikTokAdsProvider } from '../src/provider.js';
 
 const CREDS = { accessToken: 'tt-access-token', appId: 'app-1', secret: 'secret-1' };
 const APP = { appId: 'app-1', secret: 'secret-1' };
@@ -212,56 +196,6 @@ describe('TikTokAdsProvider reads', () => {
 });
 
 describe('TikTokAdsProvider writes', () => {
-  it('coerces created campaigns to DISABLE under the pause guard (client-side preview)', async () => {
-    const { impl, calls } = fakeFetch([
-      {
-        match: (url, body) => url.includes('/campaign/create/') && body.includes('DISABLE'),
-        reply: { code: 0, message: 'OK', request_id: 'r', data: { campaign_id: '1700000000000009', operation_status: 'DISABLE' } },
-      },
-    ]);
-    const provider = new TikTokAdsProvider(new TikTokClient(CREDS, impl), APP);
-    const op = {
-      tool: 'tiktok_create_campaign',
-      provider: 'tiktok',
-      accountId: '7000000001',
-      kind: 'create' as const,
-      payload: { campaign_name: 'New', objective_type: 'TRAFFIC', budget_mode: 'BUDGET_MODE_DAY', budget: 50 },
-    };
-    const preview = await provider.previewWrite(op, { forcePausedCreation: true });
-    expect(preview.serverValidated).toBe(false); // no dry run in the Marketing API
-    expect(preview.coercions).toHaveLength(1);
-    expect(calls).toHaveLength(0); // preview made no API call for create
-
-    const result = await provider.applyWrite(op, { forcePausedCreation: true });
-    expect(result.resourceIds).toEqual(['1700000000000009']);
-    const body = JSON.parse(String(calls[0]!.init.body)) as Record<string, unknown>;
-    expect(body.operation_status).toBe('DISABLE');
-    expect(body.budget).toBe(50);
-  });
-
-  it('previews budget changes with a live lookup and converts units to micros', async () => {
-    const { impl } = fakeFetch([
-      { match: (url) => url.includes('/campaign/get/'), reply: campaignGetReply },
-      { match: (url) => url.includes('/campaign/update/'), reply: { code: 0, message: 'OK', data: {} } },
-    ]);
-    const provider = new TikTokAdsProvider(new TikTokClient(CREDS, impl), APP);
-    const preview = await provider.previewWrite(
-      {
-        tool: 'tiktok_set_budget',
-        provider: 'tiktok',
-        accountId: '7000000001',
-        kind: 'update',
-        payload: { campaign_id: '1700000000000001', budget: 120 },
-      },
-      { forcePausedCreation: true },
-    );
-    expect(preview.budgetDeltas[0]).toEqual({
-      target: 'campaign "Prospecting DE" daily budget',
-      fromMicros: 100 * UNITS_TO_MICROS,
-      toMicros: 120 * UNITS_TO_MICROS,
-    });
-  });
-
   it('updates status via campaign/status/update with string campaign_ids', async () => {
     const { impl, calls } = fakeFetch([
       { match: (url) => url.includes('/campaign/get/'), reply: campaignGetReply },

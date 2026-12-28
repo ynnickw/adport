@@ -1,4 +1,4 @@
-import type { BriefBudgetView, BudgetPace, MonthProgress } from '@adport/core';
+import type { BudgetPace, MonthProgress } from '@adport/core';
 
 // Browser-safe rules and labels shared by the dashboard, emails and tool previews.
 /** A forecast is never exact, so small differences do not count. */
@@ -29,5 +29,3 @@ export const money = (value: number, currency: string) => {
 };
 export const longDate = (value: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${value}T00:00:00Z`));
 export const monthName = (month: string) => new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`));
-export const sameScope = (a: Pick<BriefBudgetView, 'provider' | 'ad_account_id' | 'currency'>, b: Pick<BriefBudgetView, 'provider' | 'ad_account_id' | 'currency'>) =>
-  a.provider === b.provider && a.ad_account_id === b.ad_account_id && a.currency === b.currency;

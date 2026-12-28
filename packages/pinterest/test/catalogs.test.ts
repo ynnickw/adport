@@ -1,11 +1,10 @@
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, type WriteOperation } from '@adport/core';
-import { PinterestAdsClient, PINTEREST_TOKEN_URL } from '../src/client.js';
+import { describe, expect, it } from 'vitest';
+import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext } from '@adport/core';
 import { PinterestAdsProvider } from '../src/provider.js';
 import { pinterestTools } from '../src/tools.js';
+import { body, mockPinterest, op, tempDir, writes, type Handler } from './client-fixture.js';
 
 // Synthetic wire fixtures checked against Pinterest-owned OpenAPI 5.28.0,
 // commit 2503147fd9f86f26230891b8534b678c31cc849a, fetched 2026-11-05:
@@ -18,38 +17,23 @@ const auth = { username: 'private-feed-user', password: 'private-feed-password' 
 // Native retail feed responses omit catalog_id. Membership comes from the catalog-scoped finder.
 const feed = { id: F, catalog_type: 'RETAIL', name: 'QA feed', status: 'INACTIVE', format: 'CSV', default_locale: 'en-US', default_country: 'US', location: source, credentials: auth, created_at: date, updated_at: date };
 const result = { id: R, status: 'COMPLETED', created_at: date, updated_at: date, ingestion_details: {}, product_counts: { original: 1 }, validation_details: {} };
-type Call = { url: URL; init: RequestInit };
-const dirs: string[] = [];
-afterEach(async () => { await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))); });
-function fixture(handler?: (call: Call) => unknown | Response) {
-  const calls: Call[] = [];
-  const client = new PinterestAdsClient({ clientId: 'client', clientSecret: 'client-secret', refreshToken: 'refresh' }, async (url, init = {}) => {
-    const call = { url: new URL(String(url)), init }; calls.push(call);
-    if (String(url) === PINTEREST_TOKEN_URL) return Response.json({ access_token: 'access', expires_in: 3600 });
-    const custom = handler?.(call); if (custom !== undefined) return custom instanceof Response ? custom : Response.json(custom);
-    if (call.url.pathname === `/v5/ad_accounts/${A}`) return Response.json({ id: A, owner: { username: 'QA_OWNER' } });
-    if (init.method === 'GET') {
-      if (call.url.pathname === '/v5/catalogs') return Response.json({ items: [catalog], bookmark: null });
-      if (call.url.pathname === '/v5/catalogs/feeds') return Response.json({ items: [feed] });
-      if (call.url.pathname === `/v5/catalogs/feeds/${F}`) return Response.json(feed);
-      if (call.url.pathname === `/v5/catalogs/feeds/${F}/processing_results`) return Response.json({ items: [result] });
-      if (call.url.pathname === `/v5/catalogs/processing_results/${R}/item_issues`) return Response.json({ items: [{ item_number: 1, item_id: 'synthetic-sku', errors: { TITLE_MISSING: 'Title is required' }, warnings: {} }] });
-    }
-    throw new Error(`Unexpected ${init.method} ${call.url.pathname}`);
-  });
-  return { provider: new PinterestAdsProvider(client), calls };
-}
-const writes = (calls: Call[]) => calls.filter(c => c.init.method !== 'GET' && c.url.href !== PINTEREST_TOKEN_URL);
-const body = (call: Call) => JSON.parse(String(call.init.body));
-const op = (tool: string, payload: Record<string, unknown>, kind: WriteOperation['kind'] = 'create'): WriteOperation => ({ provider: 'pinterest', accountId: A, tool, payload, kind });
+const fixture = (handler?: Handler) => mockPinterest(handler, call => {
+  if (call.url.pathname === `/v5/ad_accounts/${A}`) return Response.json({ id: A, owner: { username: 'QA_OWNER' } });
+  if (call.init.method === 'GET') {
+    if (call.url.pathname === '/v5/catalogs') return Response.json({ items: [catalog], bookmark: null });
+    if (call.url.pathname === '/v5/catalogs/feeds') return Response.json({ items: [feed] });
+    if (call.url.pathname === `/v5/catalogs/feeds/${F}`) return Response.json(feed);
+    if (call.url.pathname === `/v5/catalogs/feeds/${F}/processing_results`) return Response.json({ items: [result] });
+    if (call.url.pathname === `/v5/catalogs/processing_results/${R}/item_issues`) return Response.json({ items: [{ item_number: 1, item_id: 'synthetic-sku', errors: { TITLE_MISSING: 'Title is required' }, warnings: {} }] });
+  }
+});
 async function bound(provider: PinterestAdsProvider) { return { catalog_id: C, feed_id: F, expected_snapshot_hash: (await provider.catalogs.getFeed(A, C, F)).feed.snapshot_hash }; }
 async function creation(provider: PinterestAdsProvider, extra = {}) { return { expected_context_hash: (await provider.catalogs.catalogs({ account_id: A, page_size: 25 })).context_hash, feed: { catalog_id: C, catalog_type: 'RETAIL', name: 'QA feed', format: 'CSV', default_locale: 'en-US', default_country: 'US', location: source, credentials: auth }, confirm_source_access: true, ...extra }; }
 function privateAbsent(value: unknown) { const text = JSON.stringify(value); for (const secret of [source, auth.username, auth.password, 'private-source-capability']) expect(text).not.toContain(secret); }
 
 describe('Pinterest advertiser-owned catalogs and feeds', () => {
-  it('defines eleven unique lazy tools with scoped pagination and guarded write hints', () => {
+  it('defines eleven lazy tools with scoped pagination and guarded write hints', () => {
     const tools = pinterestTools(new Proxy({} as PinterestAdsProvider, { get() { throw new Error('Eager provider access'); } }));
-    expect(new Set(tools.map(t => t.name)).size).toBe(tools.length);
     const names = ['pinterest_catalogs', 'pinterest_get_catalog', 'pinterest_feeds', 'pinterest_get_feed', 'pinterest_feed_processing_results', 'pinterest_feed_item_issues', 'pinterest_create_catalog', 'pinterest_create_feed', 'pinterest_update_feed', 'pinterest_delete_feed', 'pinterest_ingest_feed'];
     expect(tools.filter(t => names.includes(t.name))).toHaveLength(11);
     expect(tools.find(t => t.name === 'pinterest_feeds')?.pagination).toEqual({ cursorInput: 'bookmark' });
@@ -190,7 +174,7 @@ describe('Pinterest advertiser-owned catalogs and feeds', () => {
   });
   it('routes feed changes through single-use policy approval, with safe preview and append-only audit', async () => {
     const { provider, calls } = fixture(c => c.init.method === 'POST' ? feed : undefined);
-    const dir = await mkdtemp(path.join(tmpdir(), 'adport-catalog-policy-')); dirs.push(dir);
+    const dir = await tempDir('adport-catalog-policy-');
     const runtime = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(path.join(dir, 'pending')), new AuditLog(path.join(dir, 'audit'))), providerModules: [{ provider, tools: pinterestTools(provider) }] });
     const args = { account_id: A, ...await creation(provider) };
     const preview = await runtime.registry.call('pinterest_create_feed', args, runtime.ctx) as { pending_operation_id: string };

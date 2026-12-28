@@ -9,6 +9,8 @@ import { MEDIA_PLATFORMS } from './media-platforms.js';
 import { csvDelimiter, csvRows } from './csv.js';
 export { MEDIA_PLATFORMS } from './media-platforms.js';
 
+// Compatible with the default Supabase global upload limit. Local provider
+// uploads may accept larger files; each provider still enforces its own limit.
 export const MAX_PROJECT_MEDIA_BYTES = 50 * 1024 * 1024;
 export const MAX_INLINE_MEDIA_BYTES = 1024 * 1024;
 export const MEDIA_UPLOAD_PART_BYTES = MAX_INLINE_MEDIA_BYTES;
@@ -149,11 +151,10 @@ export class LocalMediaResolver implements MediaResolver {
   }
 
   private async load(filePath: string, limit?: number): Promise<Uint8Array<ArrayBuffer>> {
-    const source = { file_path: filePath };
     const maxBytes = limit ?? 100 * 1024 * 1024;
-    const original = await lstat(source.file_path);
+    const original = await lstat(filePath);
     if (!original.isFile() || original.isSymbolicLink()) throw new AdportError('INVALID_INPUT', 'Media must be a regular file, not a symbolic link.');
-    const file = await open(source.file_path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const file = await open(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
     try {
       const stat = await file.stat();
       if (stat.dev !== original.dev || stat.ino !== original.ino) throw new AdportError('INVALID_INPUT', 'Media changed while it was being opened. Prepare a new preview.');

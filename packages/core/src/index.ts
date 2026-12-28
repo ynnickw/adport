@@ -1,15 +1,22 @@
-export { AdportError, providerFailure, type ProviderFailure, type AdportErrorCode } from './errors.js';
-export { creativeSchema, creativesOutput, creativeActionSchema, creativeFieldSchema, creativeStatusAction, type Creative, type CreativeAction } from './creatives.js';
+export { AdportError, invalid, providerFailure, type ProviderFailure, type AdportErrorCode } from './errors.js';
+export { canonicalAccountId } from './account-id.js';
+export { creativeSchema, creativesOutput, creativeActionSchema, creativeFieldSchema, creativeStatusAction, landingUrl, webUrl, type Creative, type CreativeAction } from './creatives.js';
 export { LocalMediaResolver, mediaSourceFields, mediaContentType, mediaAssetSchema, verifyMedia, mediaUploadMetadataSchema, mediaWriteSchemas, mediaListSchema, mediaPlatformSchema, MEDIA_PLATFORMS, hostFileSchema, MAX_PROJECT_MEDIA_BYTES, MAX_INLINE_MEDIA_BYTES, MEDIA_UPLOAD_PART_BYTES, PROJECT_MEDIA_TYPES, type HostFile, type ManagedMediaLibrary, type MediaAsset, type MediaListInput, type MediaLibrary, type MediaSource, type MediaResolver, type VerifiedMedia } from './media.js';
 export { MEDIA_UPLOAD_TOOLS, MEDIA_PREPARATION_TOOLS } from './tools/media-distribution.js';
+export { mapBounded } from './concurrency.js';
 export { csvDelimiter, csvRows } from './csv.js';
+export { asRecord, isRecord, safeJson } from './json.js';
 export { adportHome } from './paths.js';
+export { trimSlashes } from './native-path.js';
 export {
   METRICS,
   ENTITY_LEVELS,
   DATE_PRESETS,
+  addRatios,
+  metricInputs,
   resolveDateRange,
   rangeDayCount,
+  roundMetrics,
   type MetricName,
   type EntityLevel,
   type DatePreset,
@@ -32,6 +39,7 @@ export {
   type WriteGuard,
   type WriteKind,
   type WriteOperation,
+  type WritePlan,
   type WritePreview,
   type WriteResult,
 } from './provider.js';
@@ -49,12 +57,14 @@ export { FindingsStore, type FindingsRepository } from './audit/store.js';
 export { AuditRunner, type AuditRunOptions, type AuditRunResult } from './audit/runner.js';
 export { auditTools } from './audit/tools.js';
 export { CredentialStore, type CredentialRecord, type CredentialSource } from './credentials/store.js';
+export { GOOGLE_TOKEN_URL, OAuthGrant, oauthTokenSchema, refreshGoogleToken, requestOAuthToken, resolveOAuthCredentials, type OAuthCredentials, type OAuthToken } from './credentials/oauth.js';
 export { FileResourceSecretStore, resourceSecretKey, type ResourceSecretScope, type ResourceSecretStore } from './credentials/resources.js';
+export { FileCatalogAccessStore, type CatalogAccessGrant, type CatalogAccessRules, type CatalogAccessScope } from './credentials/catalog-access.js';
 export { policySchema, loadPolicy, DEFAULT_POLICY, approvableInDashboard, approvesInDashboard, requiresDashboardApproval, type Policy, type LoadedPolicy } from './policy/policy.js';
 export { PendingStore, replacesPreview, type ApprovalState, type ApprovalStatus, type PendingOperation, type PendingOperationStore } from './policy/pending.js';
 export { errorCode, isRefusedStatus, statusCode, trackWriteRequest } from './policy/write-outcome.js';
 export { AuditLog, type AuditEntry, type AuditEntryStore } from './policy/audit.js';
-export { PolicyEngine, hashOperation, type ApplyOutcome, type ChangeReview, type ChangeReviewer, type ValidationOutcome } from './policy/engine.js';
+export { PolicyEngine, canonicalHash, canonicalJson, hashOperation, type ApplyOutcome, type ChangeReview, type ChangeReviewer, type ValidationOutcome } from './policy/engine.js';
 export { type ChangeSet, type ChangeSetItem } from './policy/change-set.js';
 export { MAX_BULK_CHANGES } from './tools/bulk.js';
 export { CUSTOMER_LIST_PROVIDERS, type CustomerListProvider } from './tools/customer-lists.js';
@@ -77,6 +87,7 @@ export {
 } from './tools/registry.js';
 export { gtmTools, gtmWriteSchemas, GTM_SCOPES, type GtmReader } from './tools/gtm.js';
 export { guardedWriteTool } from './tools/write.js';
+export { collectBudgets, collectIds, hasField } from './native-body.js';
 export * from './monitoring.js';
 export { monitoringTools } from './tools/monitoring.js';
 export * from './brief.js';
@@ -88,6 +99,7 @@ export { TOOL_PROVIDERS, ANALYTICS_PROVIDERS, TOOL_CATEGORIES, TOOL_CATEGORY_IDS
 export { fieldLabel, operationSummary, reviewWrite, type ReviewField, type WriteReview } from './tools/review.js';
 export { earlierEnds, scheduleChanges, type DeliveryDates } from './schedule.js';
 export { entityName, renameOnly, renamePreview } from './rename.js';
+export { openReceipt, signReceipt } from './receipts.js';
 export { planningViewSchema, type PlanningView } from './planning.js';
 export { builtinTools } from './tools/builtin.js';
 export { withProjectRouting, type AgentProject, type ProjectRouter } from './tools/projects.js';

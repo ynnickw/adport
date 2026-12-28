@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { CheckoutStatus } from '@/app/dashboard/billing/checkout-status';
 import { Dialog } from '@/components/ui/dialog';
 import { SupportWidget } from '@/components/support/support-widget';
@@ -10,10 +10,6 @@ import { ToastProvider, useToast } from '@/components/ui/toast';
 const { router } = vi.hoisted(() => ({ router: { refresh: vi.fn() } }));
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
 
-beforeEach(() => {
-  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
-  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
-});
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
 const notifications = () => screen.getByRole('status', { name: 'Notifications' });

@@ -4,7 +4,6 @@ export const APPLE_REPORT_UI_STYLES = String.raw`
     .apple-report-metrics dt { display:block; margin:0 0 3px; font-size:10px }
     .apple-report-metrics dd { font-size:12px; font-variant-numeric:tabular-nums }
     .apple-report-total { padding:12px 0 0 }
-    .apple-report-total > strong { font-size:11px }
     .apple-report-dimensions { margin:4px 0 0; color:var(--muted); font-size:10px; overflow-wrap:anywhere }
     .apple-report-periods { margin:10px 0 0; padding-top:8px }
     .apple-report-periods summary { font-size:10px }

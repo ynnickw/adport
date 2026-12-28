@@ -1,23 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { DEFAULT_POLICY } from '@adport/core';
 import { createTenantRuntime } from '@/lib/runtime/runtime';
 
 const mocks = vi.hoisted(() => ({ credentials: vi.fn(), request: vi.fn() }));
 vi.mock('undici', async importOriginal => ({ ...await importOriginal<typeof import('undici')>(), fetch: mocks.request }));
-vi.mock('@/lib/repository', () => {
-  const repository = {
-    getOrganizationPolicy: async () => DEFAULT_POLICY,
-    loadProviderCredentials: mocks.credentials,
-    listOrganizationAdAccounts: async () => [{ provider: 'matomo', accountId: '1', name: 'Selected site', enabled: true }],
-    loadEnabledAccountIds: async () => ({ matomo: new Set(['1']) }),
-    PostgresAuditStore: class {}, PostgresPendingStore: class {}, PostgresFindingsStore: class {},
-  };
-  return { ...repository, loadProviderRuntimeState: async () => ({
-    credentials: await repository.loadProviderCredentials(),
-    enabledAccountIds: await repository.loadEnabledAccountIds(),
-    inventory: await repository.listOrganizationAdAccounts(),
-  }) };
-});
+vi.mock('@/lib/repository', async () => (await import('./fixtures/runtime-repository')).runtimeRepository(
+  [{ provider: 'matomo', accountId: '1', name: 'Selected site', enabled: true }],
+  mocks.credentials,
+));
 const principal = { organizationId: 'project', scopes: ['tools:read'] };
 afterEach(() => vi.clearAllMocks());
 

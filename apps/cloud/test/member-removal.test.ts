@@ -30,12 +30,6 @@ describe('project member removal', () => {
     expect(removeOrganizationMember).toHaveBeenCalledWith(principal, userId);
   });
 
-  it('preserves the existing query-parameter request', async () => {
-    const response = await DELETE(new Request(`https://app.adport.test/api/members?organization_id=${organizationId}&user_id=${userId}`, { method: 'DELETE' }));
-    expect(response.status).toBe(200);
-    expect(removeOrganizationMember).toHaveBeenCalledWith(principal, userId);
-  });
-
   it('rejects an invalid target before resolving access or removing anyone', async () => {
     const response = await DELETE(new Request('https://app.adport.test/api/members', {
       method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ organizationId, userId: 'invalid' }),

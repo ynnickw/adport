@@ -1,23 +1,19 @@
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { AdportError, defineTool, guardedWriteTool, type AnyToolDefinition, type ReviewField, type WriteGuard, type WriteOperation } from '@adport/core';
+import { AdportError, canonicalHash as digest, defineTool, guardedWriteTool, type AnyToolDefinition, type ReviewField, type WriteGuard, type WriteOperation } from '@adport/core';
 import { MicrosoftNativeService, microsoftNativeId as nativeId, microsoftRow as row, microsoftRows as rows, type MicrosoftPlan, type MicrosoftRow as Row } from './native.js';
-import { criterionType, minutes, nativeTarget } from './targeting-schemas.js';
+import { criterionKind as kind, criterionType, identityFields, minutes, nativeTarget } from './targeting-schemas.js';
 import { targetSelection, targetingRead, targetingWrite } from './general-targeting-schemas.js';
 import type { MicrosoftAdsProvider } from './provider.js';
 
 type Target = z.infer<typeof targetSelection>;
 type Kind = z.infer<typeof criterionType>;
 const BOUND = 20_000;
-const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonical(item)])) : value;
-const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(canonical(value)) ?? 'undefined').digest('hex');
 const same = (a: unknown, b: unknown) => digest(a) === digest(b);
 /** With the first target of a campaign or ad group, Microsoft itself adds a target setting without restrictions and the default location intent. */
 const withoutDefaultSetting = (value: Row | undefined) => value && { ...value, Settings: rows(value.Settings).filter(setting => setting.Type !== 'TargetSetting' || rows(setting.Details).some(detail => detail.TargetAndBid !== false)) };
 const isDefaultIntent = (value: Row) => kind(value) === 'LocationIntent' && row(value.Criterion).IntentOption === 'PeopleInOrSearchingForOrViewingPages';
 const pick = (value: Row, fields: string[]) => Object.fromEntries(fields.filter(field => Object.hasOwn(value, field)).map(field => [field, value[field]]));
 const optionalRow = (value: unknown): Row => value === undefined || value === null ? {} : row(value);
-const kind = (value: Row) => criterionType.parse(String(row(value.Criterion).Type).replace(/Criterion$/, ''));
 const entityId = (target: Target) => target.type === 'Campaign' ? target.campaign_id : target.ad_group_id;
 const geo = (value: Row) => ['Location', 'Radius'].includes(kind(value));
 function title(value: Row): string {
@@ -32,8 +28,7 @@ function title(value: Row): string {
   return `${text('Day')} ${time(false)}–${time(true)}`;
 }
 const identity = (value: Row) => {
-  const fields: Record<Kind, string[]> = { Age: ['AgeRange'], Gender: ['GenderType'], Device: ['DeviceName'], DayTime: ['Day', 'FromHour', 'FromMinute', 'ToHour', 'ToMinute'], Location: ['LocationId'], LocationIntent: [], Radius: ['LatitudeDegrees', 'LongitudeDegrees', 'Radius', 'RadiusUnit'] };
-  const criterion = row(value.Criterion);return digest({ type: kind(value), fields: fields[kind(value)].map(field => String(criterion[field] ?? '')) });
+  const criterion = row(value.Criterion);return digest({ type: kind(value), fields: identityFields[kind(value)].map(field => String(criterion[field] ?? '')) });
 };
 const notices = ['Ad-group criteria override campaign criteria of the same type. Locations, negative locations and radii form one geo family: any ad-group geo criterion disables inheritance of ALL campaign geo criteria. Location intent alone does not change the geo source.', 'Device and schedule criteria override rather than combine with campaign settings. Removing the last ad-group criterion can restore inherited targeting; adding the first can broaden or narrow delivery.', 'BidMultiplier carries whole percentage points, not a ratio or currency micros. Automated bidding can treat it as a signal. Location intent has no bid. Criteria have native Active status without an independent pause.', 'A configuration hash detects observed changes before submission, not concurrent changes during a native request. Reads and preservation checks cover these seven criterion families and selected parent/account configuration, not every native targeting feature.'];
 export const MICROSOFT_GENERAL_TARGETING_WRITES = new Set(['microsoft_update_targeting']);
@@ -146,10 +141,10 @@ export class MicrosoftGeneralTargetingService extends MicrosoftNativeService {
         try {
           const result = await this.request(op.accountId, path, body, method), acknowledged = result[`${prefix}CriterionIds`];
           if (Array.isArray(acknowledged)) for (const id of acknowledged) try { known.add(nativeId(id)); } catch { /* Retain the other acknowledged IDs. */ }
-          const createdIds = method === 'POST' ? rowsOfIds(acknowledged) : [];
+          const createdIds = method === 'POST' && Array.isArray(acknowledged) ? acknowledged.map(nativeId) : [];
           if (method === 'POST' && (createdIds.length !== creates.length || new Set(createdIds).size !== createdIds.length || createdIds.some(id => before.ownCriteria.some(value => nativeId(value.Id) === id)))) throw new Error('Creation receipt mismatch');
-          const after = await this.context(op.accountId, input.target), expectedCampaign = { ...before.campaign, ...(prefix === 'Campaign' && clock !== undefined ? { AdScheduleUseSearcherTimeZone: clock } : {}) }, expectedGroup = before.group ? { ...before.group, ...(prefix === 'AdGroup' && clock !== undefined ? { AdScheduleUseSearcherTimeZone: clock } : {}) } : undefined;
-          if (!same(after.account, before.account) || !same(withoutDefaultSetting(after.campaign), withoutDefaultSetting(expectedCampaign)) || !same(withoutDefaultSetting(after.group), withoutDefaultSetting(expectedGroup)) || prefix === 'AdGroup' && !same(after.campaignCriteria, before.campaignCriteria)) throw new Error('Parent preservation mismatch');
+          const after = await this.context(op.accountId, input.target);
+          if (!same(after.account, before.account) || !same(withoutDefaultSetting(after.campaign), withoutDefaultSetting(projected.campaign)) || !same(withoutDefaultSetting(after.group), withoutDefaultSetting(projected.group)) || prefix === 'AdGroup' && !same(after.campaignCriteria, before.campaignCriteria)) throw new Error('Parent preservation mismatch');
           const expectedIds = new Set([...before.ownCriteria.filter(value => !removed.includes(nativeId(value.Id))).map(value => nativeId(value.Id)), ...createdIds]);
           const added = after.ownCriteria.filter(value => !expectedIds.has(nativeId(value.Id))), byMicrosoft = creates.length > 0 && !before.ownCriteria.some(value => kind(value) === 'LocationIntent') && added.length === 1 && isDefaultIntent(added[0]!);
           if (added.length && !byMicrosoft || after.ownCriteria.length - added.length !== expectedIds.size) throw new Error('Criterion inventory mismatch');
@@ -171,13 +166,11 @@ export class MicrosoftGeneralTargetingService extends MicrosoftNativeService {
     const devices = values.filter(value => kind(value) === 'Device');
     if (touched.has('Device') && devices.length && (devices.length !== 3 || !['Computers', 'Smartphones', 'Tablets'].every(name => devices.some(value => row(value.Criterion).DeviceName === name)) || devices.some(value => !String(value.Type).startsWith('Biddable') || optionalRow(value.CriterionBid).Type !== 'BidMultiplier' || typeof optionalRow(value.CriterionBid).Multiplier !== 'number') || devices.every(value => optionalRow(value.CriterionBid).Multiplier === -100))) throw new AdportError('INVALID_INPUT', 'microsoft: targeting requires a complete supported three-device set with at least one device included');
     const schedule = values.filter(value => kind(value) === 'DayTime').map(value => row(value.Criterion));
-    if (touched.has('DayTime') && schedule.length > 49) throw new AdportError('INVALID_INPUT', 'microsoft: maximum49weekly schedules');
     const number = (value: Row, end: boolean) => { const hour = value[end ? 'ToHour' : 'FromHour'], minute = value[end ? 'ToMinute' : 'FromMinute'];if (typeof hour !== 'number' || !Number.isInteger(hour) || typeof minute !== 'string' || !Object.hasOwn(minutes, minute)) throw new AdportError('PROVIDER_ERROR', 'microsoft: native schedule interval is incomplete');return hour * 60 + minutes[minute as keyof typeof minutes]; };
     if (touched.has('DayTime')) for (const day of new Set(schedule.map(value => value.Day))) { const entries = schedule.filter(value => value.Day === day).sort((a, b) => number(a, false) - number(b, false));if (entries.length > 7 || entries.some((value, index) => number(value, true) <= number(value, false) || index > 0 && number(value, false) < number(entries[index - 1]!, true))) throw new AdportError('INVALID_INPUT', 'microsoft: schedules must not overlap or exceed seven per day'); }
     if (touched.has('Location') && values.filter(value => kind(value) === 'Location').length > 10_000) throw new AdportError('INVALID_INPUT', 'microsoft: combined included/excluded locations exceed10000');
   }
 }
-function rowsOfIds(value: unknown): string[] { if (!Array.isArray(value)) return [];return value.map(nativeId); }
 function contains(actual: Row, expected: Row): boolean { return Object.entries(expected).every(([key, value]) => value && typeof value === 'object' && !Array.isArray(value) ? actual[key] && typeof actual[key] === 'object' && contains(row(actual[key]), row(value)) : key === 'Type' ? String(actual[key]).replace(/Criterion$/, '') === String(value).replace(/Criterion$/, '') : String(actual[key]) === String(value)); }
 export function microsoftGeneralTargetingTools(provider: MicrosoftAdsProvider): AnyToolDefinition[] {
   const catalog = { category: 'audiences' as const, exposure: 'specialist' as const };

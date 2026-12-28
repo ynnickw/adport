@@ -1,13 +1,10 @@
-import { AdportError, csvRows, MAX_PROJECT_MEDIA_BYTES, verifyMedia, type Creative, type MediaResolver, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, csvRows, MAX_PROJECT_MEDIA_BYTES, type Creative, type MediaResolver, type WriteOperation, type WritePlan } from '@adport/core';
 import { z } from 'zod';
 import type { TikTokClient } from './client.js';
 import type { TikTokCatalogFeeds } from './catalog-feeds.js';
-import { catalogId, catalogInput } from './catalog-schema.js';
+import { catalogHash, catalogId, catalogInput, count, nativeId } from './catalog-schema.js';
 import { nativeListComplete } from './pagination.js';
 
-const count = z.number().int().nonnegative().safe();
-const nativeId = z.union([catalogId, z.number().int().positive().safe()]).transform(String);
-const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const uniqueIds = z.array(catalogId).min(1).max(1000).refine(values => new Set(values).size === values.length, 'IDs must be unique');
 export const catalogProductList = catalogInput.extend({
   product_ids: uniqueIds.optional(), sku_ids: z.array(z.string().min(1).max(100)).min(1).max(1000).refine(values => new Set(values).size === values.length, 'SKU IDs must be unique').optional(),
@@ -16,12 +13,11 @@ export const catalogProductList = catalogInput.extend({
   .refine(value => value.page * value.page_size <= 10_000, 'TikTok only exposes the first 10,000 matching products');
 export const catalogProductLog = catalogInput.extend({ feed_id: catalogId, feed_log_id: catalogId }).strict();
 export const catalogFileImport = catalogInput.omit({ account_id: true }).extend({
-  feed_id: catalogId, media_id: z.string().uuid(), expected_sha256: hash,
-  expected_catalog_hash: hash, expected_feed_hash: hash, update_mode: z.enum(['INCREMENTAL', 'OVERWRITE']),
+  feed_id: catalogId, media_id: z.string().uuid(), expected_sha256: catalogHash,
+  expected_catalog_hash: catalogHash, expected_feed_hash: catalogHash, update_mode: z.enum(['INCREMENTAL', 'OVERWRITE']),
   acknowledge_shared_effects: z.literal(true), acknowledge_async_processing: z.literal(true), acknowledge_overwrite: z.literal(true).optional(),
 }).strict().refine(value => value.update_mode !== 'OVERWRITE' || value.acknowledge_overwrite === true, 'OVERWRITE can delete products missing from the CSV; explicitly acknowledge it');
 type Selection = z.infer<typeof catalogInput>;
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<string[]> };
 const product = z.object({
   product_id: nativeId, catalog_id: nativeId.optional(), bc_id: nativeId.optional(),
   sku_id: z.string().max(100).optional(), hotel_id: z.string().max(512).optional(), flight_id: z.string().max(512).optional(), destination_id: z.string().max(512).optional(),
@@ -78,9 +74,7 @@ export class TikTokCatalogProducts {
     };
   }
   private async selectedFeed(scope: Selection, feedId: string) {
-    const result = await this.feeds.list({ ...scope, feed_id: feedId });
-    if (result.feeds.length !== 1 || result.feeds[0]!.feed_id !== feedId) throw invalid();
-    return result.feeds[0]!;
+    return (await this.feeds.list({ ...scope, feed_id: feedId })).feeds[0]!;
   }
   async log(value: unknown) {
     const input = catalogProductLog.parse(value), scope = catalogInput.parse({ account_id: input.account_id, bc_id: input.bc_id, catalog_id: input.catalog_id });
@@ -108,7 +102,7 @@ export class TikTokCatalogProducts {
       notes: ['Counts and processing state are native; missing counts remain unavailable. SUCCESS does not establish ad eligibility or delivery.', 'The native reference labels update_mode as numeric but documents string enum values. Numeric codes are retained without an invented mapping and cannot verify the approved import mode.', 'Diagnostic field/count groups are bounded to 50 per severity. Native download links, free-form error text and product samples are omitted to keep file capabilities private.'],
     };
   }
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan> {
     if (op.provider !== 'tiktok' || op.tool !== 'tiktok_import_catalog_file' || op.kind !== 'update') throw new AdportError('INVALID_INPUT', 'Unsupported TikTok product import operation.');
     const input = catalogFileImport.parse(op.payload), scope = catalogInput.parse({ account_id: op.accountId, bc_id: input.bc_id, catalog_id: input.catalog_id });
     const media = this.media, providerUrl = media?.providerUrl?.bind(media);
@@ -117,8 +111,7 @@ export class TikTokCatalogProducts {
       const parent = await this.authorizeParent(scope, true), feed = await this.selectedFeed(scope, input.feed_id);
       if (parent.configuration_hash !== input.expected_catalog_hash || feed.configuration_hash !== input.expected_feed_hash) throw new AdportError('INVALID_INPUT', 'Catalog or feed configuration changed. Read and preview the import again.');
       if (!['DATA_FEED', 'COUNTRY_FEED'].includes(feed.feed_type)) throw new AdportError('INVALID_INPUT', 'Read a feed with a known native DATA_FEED or COUNTRY_FEED type before importing.');
-      const source = await media.read(input, { maxBytes: MAX_PROJECT_MEDIA_BYTES, contentTypes: ['text/csv'] });
-      const file = verifyMedia(source.bytes, source.name, input.expected_sha256, { maxBytes: MAX_PROJECT_MEDIA_BYTES, contentTypes: ['text/csv'] });
+      const file = await media.read(input, { maxBytes: MAX_PROJECT_MEDIA_BYTES, contentTypes: ['text/csv'] });
       const rows = csvRows(file.bytes), first = rows.next();let rowCount = 0;
       if (first.done) throw new AdportError('INVALID_INPUT', 'The catalog CSV needs a header and at least one product row.');
       const header = first.value;

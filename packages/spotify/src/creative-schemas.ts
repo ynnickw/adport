@@ -1,10 +1,9 @@
-import { mediaSourceFields } from '@adport/core';
+import { mediaSourceFields, landingUrl as url } from '@adport/core';
 import { z } from 'zod';
 import { budgetSchema, spotifyId } from './schemas.js';
 
 const strings = z.array(z.string().min(1)).max(1000);
 const money = z.number().int().nonnegative().safe();
-const url = z.string().url().refine(value => { const u = new URL(value); return ['https:', 'http:'].includes(u.protocol) && !u.username && !u.password; }, 'Use an HTTP(S) destination without embedded credentials');
 export const assetType = z.enum(['AUDIO', 'IMAGE', 'VIDEO']);
 export const assetFormat = z.enum(['AUDIO', 'IMAGE', 'VIDEO', 'MULTI', 'CATALOG']);
 const adLanguage = z.enum(['ARABIC', 'ARABIC_EGYPT', 'BULGARIAN', 'CHINESE', 'CHINESE_HK', 'CHINESE_TAIWAN', 'CROATIAN', 'CZECH', 'DANISH', 'DUTCH', 'ENGLISH', 'FINNISH', 'FRENCH', 'FRENCH_CANADA', 'GERMAN', 'GREEK', 'HEBREW', 'HUNGARIAN', 'INDONESIAN', 'ITALIAN', 'JAPANESE', 'KOREAN', 'NORWEGIAN', 'POLISH', 'PORTUGUESE', 'PORTUGUESE_PORTUGAL', 'ROMANIAN', 'RUSSIAN', 'SLOVAK', 'SPANISH', 'SPANISH_ARGENTINA', 'SPANISH_LATAM_CARIBBEAN', 'SPANISH_MEXICO', 'SWEDISH', 'THAI', 'TURKISH', 'UKRAINIAN', 'VIETNAMESE']);

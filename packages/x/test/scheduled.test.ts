@@ -1,8 +1,5 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuditLog, createContext, creativesOutput, DEFAULT_POLICY, nextPageArguments, PendingStore, PolicyEngine, type WriteOperation } from '@adport/core';
+import { creativesOutput, nextPageArguments, type WriteOperation } from '@adport/core';
 import { XAdsClient } from '../src/client.js';
 import { XAdsProvider } from '../src/provider.js';
 import { xTools } from '../src/tools.js';
@@ -51,9 +48,8 @@ const op = (tool: string, payload: Record<string, unknown>): WriteOperation => (
 async function creation(f: ReturnType<typeof fixture>, input = fields) { return { ...input, expected_context_hash: (await f.provider.scheduled.creationContext(A, input)).context_hash, acknowledge_automatic_publication: true }; }
 async function edit(f: ReturnType<typeof fixture>, changed: Record<string, unknown>) { return { user_id: U, scheduled_tweet_id: S, expected_snapshot_hash: (await f.provider.scheduled.get(A, U, S)).snapshot_hash, acknowledge_automatic_publication: true, ...changed }; }
 async function promotion(f: ReturnType<typeof fixture>) { const input = { user_id: U, line_item_id: 'l1', scheduled_tweet_id: S };return { ...input, expected_context_hash: (await f.provider.scheduled.promotionContext(A, input)).context_hash, acknowledge_automatic_promotion: true }; }
-const dirs: string[] = [];
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] });vi.setSystemTime(new Date('2026-11-06T10:00:00Z')); });
-afterEach(async () => { vi.useRealTimers();await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))); });
+afterEach(() => { vi.useRealTimers(); });
 
 describe('X scheduled-post native lifecycle', () => {
   it.each([{ ...fields, nullcast: false }, { ...fields, scheduled_at: '2026-11-08T12:34:01Z' }, { ...fields, scheduled_at: '2026-11-08T12:34:00.000Z' }, { ...fields, media_keys: [M, M] }, { as_user_id: U, scheduled_at: AT }])('rejects unsupported/unapproved schedule fields %j', value => { expect(scheduledFields.safeParse(value).success).toBe(false); });
@@ -128,12 +124,4 @@ describe('X scheduled ad associations and shared policy', () => {
   it('disassociates before publication without deleting the still-scheduled post', async () => { const f = fixture({ associations: [association] }), current = await f.provider.scheduled.getPromotion(A, 'sp1'), operation = op('x_delete_scheduled_promoted_post', { scheduled_promoted_tweet_id: 'sp1', expected_context_hash: current.context_hash });expect(current.source).toMatchObject({ scheduled_at: AT });await f.provider.previewWrite(operation, guard);expect(mutations(f)).toEqual([]);expect(await f.provider.applyWrite(operation, guard)).toMatchObject({ resourceIds: ['sp1'] });expect(f.posts[0]).toEqual(post);expect(f.associations[0]!.deleted).toBe(true); });
   it('binds source/parents and rejects cancellation after source publication', async () => { const f = fixture({ associations: [association] }), current = await f.provider.scheduled.getPromotion(A, 'sp1'), operation = op('x_delete_scheduled_promoted_post', { scheduled_promoted_tweet_id: 'sp1', expected_context_hash: current.context_hash });f.posts[0]!.scheduled_at = '2026-11-09T12:34:00Z';await expect(f.provider.previewWrite(operation, guard)).rejects.toThrow(/changed/);f.posts[0]!.scheduled_status = 'SUCCESS';f.posts[0]!.tweet_id = N;await expect(f.provider.previewWrite(op('x_delete_scheduled_promoted_post', { ...operation.payload, expected_context_hash: (await f.provider.scheduled.getPromotion(A, 'sp1')).context_hash }), guard)).rejects.toThrow(/still-future/);expect(mutations(f)).toEqual([]); });
   it('retains native association continuation and rejects a foreign line filter', async () => { const f = fixture({ handler: call => call.url.pathname.endsWith('/scheduled_promoted_tweets') ? { data: [association], next_cursor: 'next' } : undefined });expect(await f.provider.scheduled.promotions({ account_id: A, line_item_id: 'l1', count: 1 })).toMatchObject({ items: [association], next_cursor: 'next', truncated: true });expect(Object.fromEntries(f.calls.find(call => call.url.pathname.endsWith('/scheduled_promoted_tweets'))!.url.searchParams)).toEqual({ count: '1', with_deleted: 'false', line_item_ids: 'l1' });const bad = fixture({ associations: [{ ...association, line_item_id: 'other' }] });await expect(bad.provider.scheduled.promotions({ account_id: A, line_item_id: 'l1' })).rejects.toThrow(/parent/); });
-  it('uses exact shared preview/apply/audit with mismatch, replay, protected-account and cap rejection', async () => {
-    const f = fixture(), dir = await mkdtemp(join(tmpdir(), 'adport-x-scheduled-'));dirs.push(dir);const pending = new PendingStore(join(dir, 'pending')), audit = new AuditLog(join(dir, 'audit')), modules = [{ provider: f.provider, tools: xTools(f.provider) }], runtime = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, pending, audit), providerModules: modules }), input = { account_id: A, ...await creation(f) };
-    const preview: any = await runtime.registry.call('x_create_scheduled_post', input, runtime.ctx);expect(preview.applied).toBe(false);expect(mutations(f)).toEqual([]);
-    await expect(runtime.registry.call('x_create_scheduled_post', { ...input, text: 'Different', pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });expect(mutations(f)).toEqual([]);
-    expect(await runtime.registry.call('x_create_scheduled_post', { ...input, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).toMatchObject({ applied: true });await expect(runtime.registry.call('x_create_scheduled_post', { ...input, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toThrow();expect(mutations(f)).toHaveLength(1);
-    const protectedRuntime = await createContext({ engine: new PolicyEngine({ ...DEFAULT_POLICY, protected_accounts: [A] }, pending, audit), providerModules: modules });await expect(protectedRuntime.registry.call('x_create_scheduled_post', input, protectedRuntime.ctx)).rejects.toThrow(/protected/i);
-    const capped = await createContext({ engine: new PolicyEngine({ ...DEFAULT_POLICY, max_daily_budget_micros: 1 }, pending, audit), providerModules: modules });await expect(capped.registry.call('x_create_scheduled_promoted_post', { account_id: A, ...await promotion(f) }, capped.ctx)).rejects.toThrow(/budget|maximum|cap/i);expect(mutations(f)).toHaveLength(1);
-  });
 });

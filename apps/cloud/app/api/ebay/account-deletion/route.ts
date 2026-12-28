@@ -11,6 +11,7 @@ import {
   verifyEbayNotification,
 } from '@/lib/connections/platforms/ebay-account-deletion';
 import { env } from '@/lib/env';
+import { readLimited } from '@/lib/http';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -29,21 +30,6 @@ export function GET(request: Request): Response {
     { headers: { 'cache-control': 'no-store' } });
 }
 
-async function readBody(request: Request): Promise<string | undefined> {
-  const reader = request.body?.getReader();
-  if (!reader) return '';
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > MAX_BODY_BYTES) { await reader.cancel(); return undefined; }
-    chunks.push(value);
-  }
-  return Buffer.concat(chunks).toString('utf8');
-}
-
 /**
  * Marketplace account deletion notices. Verified notices for sellers with an Adport eBay grant delete that grant;
  * every other verified notice (eBay sends each deletion app-wide) is acknowledged without side effects.
@@ -53,8 +39,9 @@ export async function POST(request: Request): Promise<Response> {
   if (!env().EBAY_DELETION_VERIFICATION_TOKEN || !ebayNotificationApp()) return status(404);
   let stage = 'body';
   try {
-    const body = await readBody(request);
-    if (body === undefined) return status(413);
+    const bytes = request.body ? await readLimited(request.body, MAX_BODY_BYTES) : Buffer.alloc(0);
+    if (!bytes) return status(413);
+    const body = bytes.toString('utf8');
     stage = 'verification';
     if (!await verifyEbayNotification(body, request.headers.get('x-ebay-signature'))) return status(412);
     stage = 'parse';

@@ -1,5 +1,7 @@
-import { isTrackingSource } from '@adport/core/tool-catalog';
+import { isTrackingSource, PROVIDER_LABELS } from '@adport/core/tool-catalog';
 import type { CloudProvider } from '../types';
+
+export { PROVIDER_LABELS };
 
 export type ProviderCategory = 'advertising' | 'analytics';
 
@@ -24,28 +26,6 @@ export function providerAccountsPath(provider: string): string {
 export function providerConnectionsPath(provider: string): string {
   return `${usesAdAccountSlot(provider) ? '/dashboard/connections' : '/dashboard/analytics'}#platform-${encodeURIComponent(provider)}`;
 }
-
-export const PROVIDER_LABELS: Record<CloudProvider, string> = {
-  openai: 'OpenAI Ads',
-  gravity: 'Gravity',
-  ebay: 'eBay Ads',
-  matomo: 'Matomo',
-  posthog: 'PostHog',
-  ga4: 'Google Analytics 4',
-  gsc: 'Google Search Console',
-  gtm: 'Google Tag Manager',
-  google: 'Google Ads',
-  meta: 'Meta Ads',
-  tiktok: 'TikTok Ads',
-  apple: 'Apple Ads',
-  microsoft: 'Microsoft Advertising',
-  reddit: 'Reddit Ads',
-  snapchat: 'Snapchat Ads',
-  spotify: 'Spotify Ads',
-  pinterest: 'Pinterest Ads',
-  linkedin: 'LinkedIn Ads',
-  x: 'X Ads',
-};
 
 /** False for Adport's own records, such as project files, alerts and changes that span several platforms. */
 export function isAdPlatform(name: string): boolean {

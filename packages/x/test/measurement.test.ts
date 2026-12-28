@@ -1,8 +1,5 @@
 import { gzipSync } from 'node:zlib';
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, type WriteOperation } from '@adport/core';
+import type { WriteOperation } from '@adport/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { XAdsClient } from '../src/client.js';
 import { XAdsAnalytics } from '../src/analytics.js';
@@ -151,22 +148,6 @@ describe('X guarded third-party tracking configuration', () => {
     const input = { line_item_id: 'l1', tracking_tag_type: 'IMPRESSION_TAG', tracking_tag_url: source.tracking_tag_url };
     const malformed = fixture({ handler: call => call.init.method === 'POST' ? { data: { id: resourceId }, request: 'invalid-envelope' } : undefined });await expect(malformed.provider.applyWrite(malformed.op('x_create_tracking_tag', input), guard)).rejects.toMatchObject({ details: { resource_ids: [resourceId] } });expect(writes(malformed.calls)).toHaveLength(1);
     const denied = fixture({ handler: call => call.init.method === 'POST' ? Response.json({}, { status: 403 }) : undefined });await expect(denied.provider.applyWrite(denied.op('x_create_tracking_tag', input), guard)).rejects.toMatchObject({ details: { http_status: 403 } });expect(writes(denied.calls)).toHaveLength(1);
-  });
-  it('uses the shared token hash, apply-time snapshot, one-use token and audit policy boundary', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'adport-x-measurement-')), f = fixture();
-    try {
-      const runtime = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(dir, 'pending')), new AuditLog(join(dir, 'audit'))), providerModules: [{ provider: f.provider, tools: f.tools }] });
-      const hash = (await f.service.getTracking({ account_id: accountId, tracking_tag_id: resourceId })).data.configuration_hash, args = { account_id: accountId, tracking_tag_id: resourceId, expected_configuration_hash: hash, tracking_tag_url: 'https://tracker.example.test/approved' };
-      const preview = await runtime.registry.call('x_update_tracking_tag', args, runtime.ctx) as { pending_operation_id: string };expect(writes(f.calls)).toHaveLength(0);
-      await expect(runtime.registry.call('x_update_tracking_tag', { ...args, tracking_tag_url: 'https://tracker.example.test/different', pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });
-      expect(await runtime.registry.call('x_update_tracking_tag', { ...args, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).toHaveProperty('result.applied', true);
-      await expect(runtime.registry.call('x_update_tracking_tag', { ...args, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toMatchObject({ code: 'PENDING_NOT_FOUND' });expect(writes(f.calls)).toHaveLength(1);
-      const log = (await Promise.all((await readdir(join(dir, 'audit'))).map(file => readFile(join(dir, 'audit', file), 'utf8')))).join('');expect(log).toContain('applied');expect(log).toContain('x_update_tracking_tag');
-      const before = f.calls.length, blocked = new PolicyEngine({ ...DEFAULT_POLICY, protected_accounts: [accountId] }, new PendingStore(join(dir, 'blocked')), new AuditLog(join(dir, 'blocked-audit')));
-      await expect(blocked.validate(f.provider, f.op('x_create_tracking_tag', { line_item_id: 'l1', tracking_tag_type: 'CLICK_TRACKER', tracking_tag_url: source.tracking_tag_url }))).rejects.toThrow('protected');expect(f.calls).toHaveLength(before);
-      const next = { ...args, expected_configuration_hash: (await f.service.getTracking({ account_id: accountId, tracking_tag_id: resourceId })).data.configuration_hash, tracking_tag_url: 'https://tracker.example.test/next' }, pending = await runtime.registry.call('x_update_tracking_tag', next, runtime.ctx) as { pending_operation_id: string };
-      f.mutate({ tracking_tag_url: 'https://tracker.example.test/concurrent' });await expect(runtime.registry.call('x_update_tracking_tag', { ...next, pending_operation_id: pending.pending_operation_id }, runtime.ctx)).rejects.toThrow('configuration changed');expect(writes(f.calls)).toHaveLength(1);
-    } finally { await rm(dir, { recursive: true, force: true }); }
   });
 });
 

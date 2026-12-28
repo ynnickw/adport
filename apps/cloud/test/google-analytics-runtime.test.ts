@@ -1,22 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_POLICY } from '@adport/core';
 import { createTenantRuntime } from '@/lib/runtime/runtime';
 import { resetEnvForTests } from '@/lib/env';
 
-vi.mock('@/lib/repository', () => {
-  const repository = {
-    getOrganizationPolicy: async () => DEFAULT_POLICY,
-    loadEnabledAccountIds: async () => ({ ga4: new Set(['123']), gsc: new Set(['sc-domain:example.com']) }),
-    listOrganizationAdAccounts: async () => [{ provider: 'ga4', accountId: '123', name: 'Selected website' }, { provider: 'gsc', accountId: 'sc-domain:example.com', name: 'Selected site' }],
-    loadProviderCredentials: async () => ({ ga4: { refreshToken: 'ga4-grant', connectionId: 'ga4-connection' }, gsc: { refreshToken: 'gsc-grant', connectionId: 'gsc-connection' } }),
-    PostgresAuditStore: class {}, PostgresPendingStore: class {}, PostgresFindingsStore: class {},
-  };
-  return { ...repository, loadProviderRuntimeState: async () => ({
-    credentials: await repository.loadProviderCredentials(),
-    enabledAccountIds: await repository.loadEnabledAccountIds(),
-    inventory: await repository.listOrganizationAdAccounts(),
-  }) };
-});
+vi.mock('@/lib/repository', async () => (await import('./fixtures/runtime-repository')).runtimeRepository(
+  [{ provider: 'ga4', accountId: '123', name: 'Selected website' }, { provider: 'gsc', accountId: 'sc-domain:example.com', name: 'Selected site' }],
+  async () => ({ ga4: { refreshToken: 'ga4-grant', connectionId: 'ga4-connection' }, gsc: { refreshToken: 'gsc-grant', connectionId: 'gsc-connection' } }),
+));
 beforeEach(() => {
   vi.stubEnv('GOOGLE_ANALYTICS_CLIENT_ID', 'analytics-client.apps.googleusercontent.com');
   vi.stubEnv('GOOGLE_ANALYTICS_CLIENT_SECRET', 'analytics-secret'); resetEnvForTests();

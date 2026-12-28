@@ -5,8 +5,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import { createClient } from '@/lib/supabase/server';
-import { verifiedUser } from '@/lib/auth/saml';
+import { requireProfileUser } from '@/lib/auth/profile';
 import { PROJECT_COOKIE } from '@/lib/auth/principal';
 import { resolveMembership, enforceRateLimit } from '@/lib/repository';
 import { changeDefaultProject, createOrganization, createProject, updateProject, renameCompany, saveOrganizationMember, removeCompanyMember, leaveCompany } from '@/lib/organizations/workspaces';
@@ -20,12 +19,6 @@ export interface WorkspaceActionState { error?: string; success?: string; planLi
 const uuid = z.string().uuid();
 const name = z.string().trim().min(1).max(120);
 
-async function userId(): Promise<string> {
-  const { data, error } = await verifiedUser(await createClient());
-  if (error || !data.user) throw new HttpError('Sign in to continue.', 401);
-  return data.user.id;
-}
-
 async function setProject(id: string): Promise<void> {
   (await cookies()).set(PROJECT_COOKIE, id, {
     httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/', maxAge: 60 * 60 * 24 * 90,
@@ -35,7 +28,7 @@ async function setProject(id: string): Promise<void> {
 async function mutation(work: (actor: string) => Promise<void | string>): Promise<WorkspaceActionState> {
   let success: void | string;
   try {
-    const actor = await userId();
+    const actor = await requireProfileUser();
     if (!await enforceRateLimit(`workspace:${actor}`, 30)) throw new HttpError('Too many changes. Please try again in a minute.', 429);
     success = await work(actor);
   } catch (error) {
@@ -53,7 +46,7 @@ async function mutation(work: (actor: string) => Promise<void | string>): Promis
 
 export async function selectProjectAction(form: FormData): Promise<void> {
   const id = uuid.parse(form.get('projectId'));
-  await resolveMembership(await userId(), id);
+  await resolveMembership(await requireProfileUser(), id);
   await setProject(id);
   redirect(safeReturnPath(form.get('return_to')));
 }

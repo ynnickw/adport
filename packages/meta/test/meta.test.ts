@@ -3,28 +3,19 @@ import os from 'node:os';
 import path from 'node:path';
 import { createContext } from '@adport/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeFetch as fakeRoutes } from '../../core/test/fixtures/fake-fetch.js';
 import { MetaGraphClient, formatMetaError, normalizeAccountId } from '../src/client.js';
 import { CENTS_TO_MICROS, MetaAdsProvider } from '../src/provider.js';
 import { metaTools } from '../src/tools.js';
 
-type FetchCall = { url: string; init: RequestInit };
-
-function fakeFetch(
-  routes: Array<{ match: (url: string, body: string) => boolean; reply: unknown | (() => unknown); status?: number }>,
-) {
-  const calls: FetchCall[] = [];
-  const impl = vi.fn(async (url: string | URL, init?: RequestInit) => {
-    const urlStr = String(url);
-    const body = String(init?.body ?? '');
+function fakeFetch(routes: Parameters<typeof fakeRoutes>[0]) {
+  const { impl, calls } = fakeRoutes(routes);
+  const withCurrency: typeof fetch = async (url, init) => {
     // Every preview with money reads the currency of the account. It is not part of what these tests count.
-    if (urlStr.endsWith('?fields=currency')) return Response.json({ currency: 'EUR' });
-    calls.push({ url: urlStr, init: init ?? {} });
-    const route = routes.find((r) => r.match(urlStr, body));
-    if (!route) throw new Error(`Unmatched fetch: ${urlStr}\n${body}`);
-    const reply = typeof route.reply === 'function' ? (route.reply as () => unknown)() : route.reply;
-    return new Response(JSON.stringify(reply), { status: route.status ?? 200 });
-  });
-  return { impl: impl as unknown as typeof fetch, calls };
+    if (String(url).endsWith('?fields=currency')) return Response.json({ currency: 'EUR' });
+    return impl(url, init);
+  };
+  return { impl: withCurrency, calls };
 }
 
 const CREDS = { accessToken: 'EAAJB-test-token' };
@@ -238,54 +229,24 @@ describe('MetaAdsProvider writes', () => {
     expect(body.get('execution_options')).toBe('["validate_only"]');
   });
 
-  it('supports explicit ad set budget sharing for campaigns without a campaign budget', async () => {
+  it.each([
+    { payload: { is_adset_budget_sharing_enabled: true }, sharing: 'true', budget: null },
+    { payload: { daily_budget_cents: 5000 }, sharing: null, budget: '5000' },
+  ])('sends either ad set budget sharing or a campaign budget for $payload', async ({ payload, sharing, budget }) => {
     const { impl, calls } = fakeFetch([
       { match: (url) => url.includes('/campaigns'), reply: { success: true } },
     ]);
     const provider = new MetaAdsProvider(new MetaGraphClient(CREDS, 'v25.0', impl));
     await provider.previewWrite(
       {
-        tool: 'meta_create_campaign',
-        provider: 'meta',
-        accountId: '426197654150180',
-        kind: 'create',
-        payload: {
-          name: 'Shared ad set budgets',
-          objective: 'OUTCOME_TRAFFIC',
-          special_ad_categories: [],
-          is_adset_budget_sharing_enabled: true,
-        },
+        tool: 'meta_create_campaign', provider: 'meta', accountId: '426197654150180', kind: 'create',
+        payload: { name: 'Budget owner', objective: 'OUTCOME_TRAFFIC', special_ad_categories: [], ...payload },
       },
       { forcePausedCreation: true },
     );
     const body = new URLSearchParams(String(calls[0]!.init.body));
-    expect(body.get('is_adset_budget_sharing_enabled')).toBe('true');
-    expect(body.get('daily_budget')).toBeNull();
-  });
-
-  it('omits ad set budget sharing when the campaign owns the budget', async () => {
-    const { impl, calls } = fakeFetch([
-      { match: (url) => url.includes('/campaigns'), reply: { success: true } },
-    ]);
-    const provider = new MetaAdsProvider(new MetaGraphClient(CREDS, 'v25.0', impl));
-    await provider.previewWrite(
-      {
-        tool: 'meta_create_campaign',
-        provider: 'meta',
-        accountId: '426197654150180',
-        kind: 'create',
-        payload: {
-          name: 'Campaign budget',
-          objective: 'OUTCOME_TRAFFIC',
-          special_ad_categories: [],
-          daily_budget_cents: 5000,
-        },
-      },
-      { forcePausedCreation: true },
-    );
-    const body = new URLSearchParams(String(calls[0]!.init.body));
-    expect(body.get('daily_budget')).toBe('5000');
-    expect(body.get('is_adset_budget_sharing_enabled')).toBeNull();
+    expect(body.get('is_adset_budget_sharing_enabled')).toBe(sharing);
+    expect(body.get('daily_budget')).toBe(budget);
   });
 
   it('applies campaign creation without execution_options and returns the new id', async () => {
@@ -309,12 +270,14 @@ describe('MetaAdsProvider writes', () => {
   });
 
   // Meta counts these currencies in whole units, so 6000 is ¥6,000 and not ¥60.
-  it.each([['JPY', 100], ['HUF', 100], ['USD', 1]])('checks limits against the real amount in %s', async (currency, scale) => {
-    const provider = new MetaAdsProvider(new MetaGraphClient(CREDS, 'v26.0', (async (url: string | URL | Request, init?: RequestInit) => Response.json(String(url).endsWith('?fields=currency') ? { currency }
-      : init?.method === 'POST' ? { success: true } : { account_id: '426197654150180', name: 'Tokyo', daily_budget: '5000', id: '120210000000' })) as typeof fetch));
+  it.each([['EUR', 1], ['JPY', 100], ['HUF', 100], ['USD', 1]])('checks limits against the real amount in %s', async (currency, scale) => {
+    const fetchImpl = vi.fn(async (url: string | URL | Request, init?: RequestInit) => Response.json(String(url).endsWith('?fields=currency') ? { currency }
+      : init?.method === 'POST' ? { success: true } : { account_id: '426197654150180', name: 'Tokyo', daily_budget: '5000', id: '120210000000' }));
+    const provider = new MetaAdsProvider(new MetaGraphClient(CREDS, 'v26.0', fetchImpl));
     const preview = await provider.previewWrite({ tool: 'meta_set_budget', provider: 'meta', accountId: '426197654150180', kind: 'update', payload: { object_id: '120210000000', daily_budget_cents: 6000 } }, { forcePausedCreation: true });
     expect(preview.budgetDeltas).toEqual([{ target: '"Tokyo" daily budget', fromMicros: 5000 * CENTS_TO_MICROS * scale, toMicros: 6000 * CENTS_TO_MICROS * scale, currency }]);
     expect(preview.summary).toBe(`Change "Tokyo" daily budget ${50 * scale} → ${60 * scale} ${currency}`);
+    expect(fetchImpl.mock.calls.some(([, init]) => new URLSearchParams(String(init?.body)).get('daily_budget') === '6000')).toBe(true);
   });
 
   it('fails clearly when the object has no daily_budget', async () => {
@@ -494,7 +457,7 @@ describe('MetaAdsProvider writes', () => {
 
   it('checks object ownership and does not delete during client-side preview', async () => {
     const { impl, calls } = fakeFetch([
-      { match: (url) => url.includes('/123?fields=account_id'), reply: { account_id: '426197654150180' } },
+      { match: (url) => url.includes('/123?fields=id%2Caccount_id'), reply: { id: '123', account_id: '426197654150180' } },
       { match: (url) => url.endsWith('/123'), reply: { success: true } },
     ]);
     const provider = new MetaAdsProvider(new MetaGraphClient(CREDS, 'v25.0', impl));
@@ -511,7 +474,7 @@ describe('MetaAdsProvider writes', () => {
 
   it('rejects cross-account updates, budget updates and deletions through the generic update tool', async () => {
     const { impl } = fakeFetch([
-      { match: (url) => url.includes('/123?fields=account_id'), reply: { account_id: '999' } },
+      { match: (url) => url.includes('/123?fields=id%2Caccount_id'), reply: { id: '123', account_id: '999' } },
     ]);
     const provider = new MetaAdsProvider(new MetaGraphClient(CREDS, 'v25.0', impl));
     await expect(provider.previewWrite({

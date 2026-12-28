@@ -35,11 +35,8 @@ export const groupDefinition = z.object({
   confirm_all_products: z.literal(true).optional(),
 }).strict().superRefine((value, ctx) => {
   if (value.mode === 'FEED' ? value.catalog_type !== 'RETAIL' || !value.feed_id || value.country !== undefined || value.locale !== undefined : value.feed_id !== undefined || value.catalog_type !== 'RETAIL' && (value.country !== undefined || value.locale !== undefined)) ctx.addIssue({ code: 'custom', message: 'FEED mode requires RETAIL and feed_id without country/locale; CATALOG mode forbids feed_id and supports country/locale only for RETAIL' });
-  validateGroupFilters(value.catalog_type, value.filters, value.confirm_all_products, ctx);
+  if (!productGroupFilterSchema(value.catalog_type, value.catalog_type !== 'RETAIL' && value.confirm_all_products === true).safeParse(value.filters).success) ctx.addIssue({ code: 'custom', message: 'Invalid native filter shape, field, enum or bound. Call pinterest_product_group_filter_schema; empty non-retail filters require confirm_all_products.' });
 });
-export function validateGroupFilters(type: z.infer<typeof catalogType>, filters: z.infer<typeof groupFilters>, all: boolean | undefined, ctx: z.RefinementCtx) {
-  if (!productGroupFilterSchema(type, type !== 'RETAIL' && all === true).safeParse(filters).success) ctx.addIssue({ code: 'custom', message: 'Invalid native filter shape, field, enum or bound. Call pinterest_product_group_filter_schema; empty non-retail filters require confirm_all_products.' });
-}
 export const groupChanges = z.object({ name: text.optional(), description: z.string().max(10_000).nullable().optional(), filters: groupFilters.optional(), country: z.enum(filterEnums.Country).optional(), locale: z.enum(filterEnums.CatalogsLocale).optional(), confirm_all_products: z.literal(true).optional() }).strict().refine(value => Object.keys(value).some(key => key !== 'confirm_all_products'), 'Supply at least one setting');
 const selection = { catalog_id: groupId }, reference = { ...selection, product_group_id: groupId };
 export const groupCreate = z.object({ ...selection, expected_context_hash: groupHash, definition: groupDefinition }).strict();

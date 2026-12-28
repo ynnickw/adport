@@ -1,12 +1,9 @@
-import { AdportError, guardedWriteTool, type AnyToolDefinition, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, asRecord as record, guardedWriteTool, landingUrl, type AnyToolDefinition, type WriteOperation, type WritePreview } from '@adport/core';
 import { z } from 'zod';
-import { GoogleAdsRestClient, normalizeCustomerId } from './client.js';
+import { GoogleAdsRestClient, normalizeCustomerId, type Row } from './client.js';
 
-type Row = Record<string, unknown>;
 interface Plan extends Omit<WritePreview, 'serverValidated'> { execute(validateOnly: boolean): Promise<string[]> }
 const id = z.string().regex(/^[1-9]\d*$/);
-/** Same rule as ad and asset final URLs: absolute http(s) without embedded credentials. */
-const landingUrl = z.string().url().refine(value => { try { const parsed = new URL(value); return ['https:', 'http:'].includes(parsed.protocol) && !parsed.username && !parsed.password; } catch { return false; } }, 'Use an http(s) URL without credentials');
 // Schemas stay compact for the hosted publisher metadata budget; Google checks lengths in the validate_only dry run.
 const urlList = z.array(landingUrl);
 /** Optional AdGroupCriterion URL fields accepted when creating keywords. */
@@ -30,7 +27,6 @@ const urlUpdate = z.object({
 const updatePayload = z.object({ keywords: z.array(urlUpdate).min(1).max(MAX_UPDATES) })
   .refine(value => new Set(value.keywords.map(k => `${k.ad_group_id}~${k.criterion_id}`)).size === value.keywords.length, 'Each keyword may appear once');
 const keywordFields = ['resource_name', 'criterion_id', 'type', 'status', 'negative', 'keyword.text', 'keyword.match_type', ...URL_KEYS].map(field => `ad_group_criterion.${field}`);
-const record = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 const show = (value: unknown) => Array.isArray(value) ? (value.length ? value.join(', ') : '(none)') : typeof value === 'string' && value ? value : '(none)';
 
 export const GOOGLE_KEYWORD_WRITES = new Set(['google_update_keyword_urls']);

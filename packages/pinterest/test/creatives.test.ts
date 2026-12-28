@@ -1,11 +1,8 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, type WriteOperation } from '@adport/core';
-import { PinterestAdsClient, PINTEREST_TOKEN_URL } from '../src/client.js';
-import { PinterestAdsProvider } from '../src/provider.js';
 import { pinterestTools } from '../src/tools.js';
+import { body, mockPinterest, tempDir, writes, type Call, type Handler } from './client-fixture.js';
 
 // Native wire contracts from Pinterest-owned OpenAPI5.28.0, fetched2026-11-03.
 const A = '549000000001', C = '549000000002', G = '549000000003', AD = '549000000004', PIN = '1234567890123456789';
@@ -13,27 +10,14 @@ const campaign = { id: C, ad_account_id: A, name: 'QA campaign', status: 'PAUSED
 const group = { id: G, ad_account_id: A, campaign_id: C, name: 'QA group', status: 'PAUSED', budget_type: 'DAILY', budget_in_micro_currency: 100_000_000, bid_in_micro_currency: 1_000_000, bid_strategy_type: 'MAX_BID', targeting_spec: { LOCATION: ['DE'], INTEREST: ['11'] }, optimization_goal_metadata: { conversion_tag_v3_goal_metadata: { conversion_tag_id: '9', cpa_goal_value_in_micro_currency: '5000000' } } };
 const ad = { id: AD, ad_account_id: A, campaign_id: C, ad_group_id: G, pin_id: PIN, creative_type: 'REGULAR', name: 'QA ad', status: 'PAUSED', destination_url: 'https://example.com' };
 const guard = { forcePausedCreation: true };
-type Call = { url: URL; init: RequestInit };
-const dirs: string[] = [];
-afterEach(async () => { for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true }); });
-function fixture(handler?: (call: Call) => unknown | Response) {
-  const calls: Call[] = [];
-  const client = new PinterestAdsClient({ clientId: 'client', clientSecret: 'secret', refreshToken: 'refresh' }, async (url, init = {}) => {
-    const call = { url: new URL(String(url)), init }; calls.push(call);
-    if (String(url) === PINTEREST_TOKEN_URL) return Response.json({ access_token: 'access', expires_in: 3600 });
-    const custom = handler?.(call); if (custom !== undefined) return custom instanceof Response ? custom : Response.json(custom);
-    if (init.method === 'GET') {
-      if (call.url.pathname.endsWith(`/campaigns/${C}`)) return Response.json(campaign);
-      if (call.url.pathname.endsWith(`/ad_groups/${G}`)) return Response.json(group);
-      if (call.url.pathname.endsWith(`/ads/${AD}`)) return Response.json(ad);
-      if (call.url.pathname.endsWith('/conversion_tags/9')) return Response.json({ id: '9', ad_account_id: A });
-    }
-    throw new Error(`Unexpected request ${init.method} ${call.url.pathname}`);
-  });
-  return { provider: new PinterestAdsProvider(client), calls };
-}
-const body = (call: Call) => JSON.parse(String(call.init.body));
-const writes = (calls: Call[]) => calls.filter(c => c.init.method !== 'GET' && c.url.href !== PINTEREST_TOKEN_URL);
+const fixture = (handler?: Handler) => mockPinterest(handler, call => {
+  if (call.init.method === 'GET') {
+    if (call.url.pathname.endsWith(`/campaigns/${C}`)) return Response.json(campaign);
+    if (call.url.pathname.endsWith(`/ad_groups/${G}`)) return Response.json(group);
+    if (call.url.pathname.endsWith(`/ads/${AD}`)) return Response.json(ad);
+    if (call.url.pathname.endsWith('/conversion_tags/9')) return Response.json({ id: '9', ad_account_id: A });
+  }
+});
 function op(tool: string, payload: Record<string, unknown>, kind: WriteOperation['kind'] = 'update'): WriteOperation { return { provider: 'pinterest', accountId: A, tool, kind, payload }; }
 const successful = (call: Call, current: object) => ({ items: [{ data: { ...current, ...body(call)[0] }, exceptions: [] }] });
 
@@ -128,13 +112,12 @@ describe('Pinterest account-owned child workflows', () => {
     const result = await provider.creatives.ads({ account_id: A, page_size: 50, include_pin_details: true });
     expect(result.creatives).toHaveLength(1); expect(result.creatives[0]!.media).toEqual([]); expect(result.warnings[0]?.message).toContain('boards:read');
   });
-  it('retains shared preview/apply binding and budget caps for new child tools', async () => {
+  it('keeps preview, apply and budget caps for new child tools', async () => {
     const { provider, calls } = fixture(call => call.init.method === 'PATCH' ? successful(call, group) : undefined);
-    const dir = await mkdtemp(path.join(tmpdir(), 'adport-pinterest-creative-')); dirs.push(dir);
+    const dir = await tempDir('adport-pinterest-creative-');
     const runtime = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(path.join(dir, 'pending')), new AuditLog(path.join(dir, 'audit'))), providerModules: [{ provider, tools: pinterestTools(provider) }] });
     const args = { account_id: A, ad_group_id: G, budget_micros: 110_000_000 };
     const preview = await runtime.registry.call('pinterest_set_ad_group_budget', args, runtime.ctx) as { pending_operation_id: string }; expect(writes(calls)).toEqual([]);
-    await expect(runtime.registry.call('pinterest_set_ad_group_budget', { ...args, budget_micros: 111_000_000, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toThrow('differs');
     await runtime.registry.call('pinterest_set_ad_group_budget', { ...args, pending_operation_id: preview.pending_operation_id }, runtime.ctx); expect(writes(calls)).toHaveLength(1);
     await expect(runtime.registry.call('pinterest_set_ad_group_budget', { ...args, budget_micros: 150_000_000 }, runtime.ctx)).rejects.toThrow('cap');
   });

@@ -1,9 +1,9 @@
-import { randomUUID } from 'node:crypto';
-import { createClient } from '@supabase/supabase-js';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { db, closeDbForTests } from '@/lib/db';
+import { createTestUser, deleteTestUsers, describeDatabase } from './fixtures/supabase';
 import { createOrganization, createProject, saveOrganizationMember, removeCompanyMember, updateProject } from '@/lib/organizations/workspaces';
-import { resolveMembership, upsertGoogleConnection } from '@/lib/repository';
+import { resolveMembership } from '@/lib/repository';
+import { connectProvider } from './connect-provider';
 import { registerMcpOAuthClient, createMcpAuthorizationCode, exchangeMcpAuthorizationCode, exchangeMcpRefreshToken, authenticateMcpOAuthAccessToken, listMcpOAuthGrants, listMcpProjects } from '@/lib/mcp/oauth-repository';
 import { apiPrincipal } from '@/lib/auth/principal';
 import { getAssistantConnectionStatus } from '@/lib/assistants/assistant-connection';
@@ -15,10 +15,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { removeOrganizationMember } from '@/lib/organizations/tenant-admin';
 import { loadToolSelection, saveToolSelection } from '@/lib/assistants/tool-catalog';
 
-const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
-
 describeDatabase('all-project MCP authorization and HTTP routing', () => {
-  const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
   const users: string[] = [];
   let owner: string, viewer: string, company: string, second: string, separate: string, clientId: string;
   let all: Awaited<ReturnType<typeof exchangeMcpAuthorizationCode>>;
@@ -48,11 +45,7 @@ describeDatabase('all-project MCP authorization and HTTP routing', () => {
   }
 
   beforeAll(async () => {
-    for (const label of ['owner', 'viewer']) {
-      const created = await admin.auth.admin.createUser({ email: `mcp-projects-${label}-${randomUUID()}@example.test`, password: 'Local-Projects-Test-Passw0rd!', email_confirm: true });
-      if (created.error || !created.data.user) throw created.error ?? new Error('User creation failed');
-      users.push(created.data.user.id);
-    }
+    for (const label of ['owner', 'viewer']) users.push((await createTestUser(`mcp-projects-${label}`)).id);
     [owner, viewer] = users as [string, string];
     company = (await resolveMembership(owner)).organizationId;
     await db()`update public.organization_subscriptions set plan = 'business', status = 'active' where organization_id = ${company}`;
@@ -70,11 +63,7 @@ describeDatabase('all-project MCP authorization and HTTP routing', () => {
   afterAll(async () => {
     vi.unstubAllEnvs(); resetEnvForTests();
     if (clientId) await db()`delete from private.mcp_oauth_clients where client_id = ${clientId}`;
-    if (users.length) {
-      await db()`delete from public.organizations where created_by in ${db()(users)} and id <> organization_group_id`;
-      await db()`delete from public.organizations where created_by in ${db()(users)}`;
-      for (const user of users) await admin.auth.admin.deleteUser(user);
-    }
+    await deleteTestUsers(users);
     await closeDbForTests();
   });
 
@@ -129,7 +118,7 @@ describeDatabase('all-project MCP authorization and HTTP routing', () => {
     const before = await rpc(all.accessToken, 'tools/list');
     expect(before.tools.some((tool: { name: string }) => tool.name === 'google_gaql')).toBe(true);
     expect(await call(all.accessToken, 'accounts_list', { project_id: second, provider: 'google' })).toMatchObject({ error: 'NOT_CONNECTED' });
-    const connectionId = await upsertGoogleConnection({ organizationId: second, userId: owner, refreshToken: 'local-not-a-real-token', accessibleCustomerIds: ['1234567890'] });
+    const connectionId = await connectProvider({ organizationId: second, userId: owner, provider: 'google', credential: { refreshToken: 'local-not-a-real-token' } });
     await db()`insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name, enabled)
       values (${second}, ${connectionId}, 'google', '1234567890', 'Second project Google account', true)`;
     expect(await call(all.accessToken, 'accounts_list', { project_id: second, provider: 'google' })).toMatchObject({ accounts: [{ id: '1234567890', name: 'Second project Google account' }] });

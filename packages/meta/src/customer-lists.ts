@@ -1,11 +1,6 @@
 import { randomInt } from 'node:crypto';
-import { AdportError, LIST_KEYS, NOT_A_CUSTOMER_LIST, batches, type CustomerListTarget, type CustomerListTransfer, type ListKey } from '@adport/core';
-import { normalizeAccountId, type MetaGraphClient } from './client.js';
-
-type Row = Record<string, unknown>;
-const object = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
-const number = (value: number) => value.toLocaleString('en');
+import { AdportError, LIST_KEYS, NOT_A_CUSTOMER_LIST, asRecord as object, batches, invalid, showNumber, type CustomerListTarget, type CustomerListTransfer, type ListKey } from '@adport/core';
+import { normalizeAccountId, type MetaGraphClient, type Row } from './client.js';
 
 /** Meta takes this many people in one request. */
 const BATCH = 10_000;
@@ -35,7 +30,7 @@ export function metaCustomerLists(client: MetaGraphClient, read: (account: strin
         if (status === REPLACING) invalid('Meta is still replacing the people in this audience. Nobody can be added or removed until it is done. Try again later.');
         if (action === 'replace' && status === UPDATING) invalid('Meta is still updating this audience and cannot replace it until it is done. Try again later. You can add or remove people now.');
         if (action === 'replace' && audience.is_value_based === true) invalid('This audience also holds customer values, which this tool cannot replace. Add or remove people instead.');
-        return { name: String(audience.name ?? ''), ...(size > 0 ? { size: upper <= SMALLEST_SIZE ? `${number(SMALLEST_SIZE)} or fewer` : upper > size ? `About ${number(size)} to ${number(upper)}` : `About ${number(size)}` } : {}) };
+        return { name: String(audience.name ?? ''), ...(size > 0 ? { size: upper <= SMALLEST_SIZE ? `${showNumber(SMALLEST_SIZE)} or fewer` : upper > size ? `About ${showNumber(size)} to ${showNumber(upper)}` : `About ${showNumber(size)}` } : {}) };
       },
       async send(transfer) {
         const { progress } = transfer;

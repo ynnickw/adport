@@ -9,7 +9,7 @@ import { useConfirm } from '../ui/use-confirm';
 import { PlanLimitModal } from '../billing/plan-limit-modal';
 import type { PlanLimitDetails } from '@/lib/billing/plan-limit';
 
-export function WorkspaceForm({ action, children, label = 'Save changes', danger = false, secondary = false, disabled = false, pendingLabel = 'Saving…', confirmation, successMessage, resetOnSuccess = false }: {
+export function WorkspaceForm({ action, children, label = 'Save changes', danger = false, secondary = false, disabled = false, pendingLabel = 'Saving…', confirmation, resetOnSuccess = false }: {
   action: (state: WorkspaceActionState, form: FormData) => Promise<WorkspaceActionState>;
   children: React.ReactNode;
   label?: string;
@@ -18,7 +18,6 @@ export function WorkspaceForm({ action, children, label = 'Save changes', danger
   disabled?: boolean;
   pendingLabel?: string;
   confirmation?: { title: string; description: string; confirmLabel: string };
-  successMessage?: string;
   resetOnSuccess?: boolean;
 }) {
   const [confirm, confirmationDialog] = useConfirm();
@@ -29,8 +28,8 @@ export function WorkspaceForm({ action, children, label = 'Save changes', danger
   useEffect(() => {
     if (!state.success) return;
     if (resetOnSuccess) form.current?.reset();
-    toast(successMessage ?? state.success);
-  }, [state, resetOnSuccess, successMessage, toast]);
+    toast(state.success);
+  }, [state, resetOnSuccess, toast]);
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending || disabled) return;

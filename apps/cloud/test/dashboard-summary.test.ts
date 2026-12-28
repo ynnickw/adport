@@ -1,9 +1,8 @@
-import { beforeEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ principal: vi.fn(), report: vi.fn() }));
 vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.principal }));
 vi.mock('@/lib/runtime/reads', () => ({ readReport: mocks.report }));
 import { GET } from '@/app/api/dashboard/summary/route';
-beforeEach(() => vi.clearAllMocks());
 
 it('preserves registry currency groups, unavailable metrics and partial-result status for the dashboard', async () => {
   const principal = { organizationId: 'client-project', scopes: ['tools:read'] };

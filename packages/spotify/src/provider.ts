@@ -1,10 +1,10 @@
-import { writePlanFor } from '@adport/core';
 import { z } from 'zod';
 import {
   renamePreview, scheduleChanges,
-  AdportError, LocalMediaResolver, resolveDateRange, type Account, type AdProvider, type MediaResolver, type MetricName,
+  AdportError, addRatios, LocalMediaResolver, metricInputs, resolveDateRange, type Account, type AdProvider, type MediaResolver, type MetricName,
   type NormalizedQuery, type Report, type ReportRow, type StandardActions, type CopyTarget,
-  type WriteGuard, type WriteOperation, type WritePreview, type WriteResult, type ResourceSecretStore,
+  type WriteGuard, type WriteOperation, type WritePlan, type WritePreview, type WriteResult, type ResourceSecretStore,
+  writePlanFor,
 } from '@adport/core';
 import { SpotifyAdsClient } from './client.js';
 import { spotifyCopies } from './copies.js';
@@ -20,13 +20,8 @@ import {
   setStatusSchema, spotifyId,
 } from './schemas.js';
 
-interface Plan extends Omit<WritePreview, 'serverValidated'> { execute: () => Promise<string[] | WriteResult> }
 const LEVEL = { account: 'AD_ACCOUNT', campaign: 'CAMPAIGN', ad_group: 'AD_SET', ad: 'AD' } as const;
 const FIELDS = { spend: 'SPEND', impressions: 'IMPRESSIONS', clicks: 'CLICKS', conversions: 'PURCHASES', conversion_value: 'REVENUE' } as const;
-const DERIVED = {
-  ctr: ['clicks', 'impressions', 100], cpc: ['spend', 'clicks', 1], cpm: ['spend', 'impressions', 1000],
-  cpa: ['spend', 'conversions', 1], roas: ['conversion_value', 'spend', 1],
-} as const;
 
 export class SpotifyAdsProvider implements AdProvider {
   readonly id = 'spotify';
@@ -90,11 +85,7 @@ export class SpotifyAdsProvider implements AdProvider {
     if (days < 0 || days > 90) throw new AdportError('INVALID_INPUT', 'spotify: report end must be on/after start and within 90 days');
     const limit = query.limit ?? 1000;
     if (!Number.isSafeInteger(limit) || limit < 1) throw new AdportError('INVALID_INPUT', 'spotify: report limit must be a positive integer');
-    const fields = new Set<string>();
-    for (const metric of query.metrics) {
-      if (metric in FIELDS) fields.add(FIELDS[metric as keyof typeof FIELDS]);
-      else if (metric in DERIVED) for (const dependency of DERIVED[metric as keyof typeof DERIVED].slice(0, 2)) fields.add(FIELDS[dependency as keyof typeof FIELDS]);
-    }
+    const fields = new Set(metricInputs(query.metrics).map(metric => FIELDS[metric]));
     if (!fields.size) throw new AdportError('INVALID_INPUT', 'spotify: report requires at least one supported metric');
     const accountIds = [...new Set(query.accountIds ?? (await this.listAccounts()).map(a => a.id))];
     const rows: ReportRow[] = [];
@@ -134,7 +125,7 @@ export class SpotifyAdsProvider implements AdProvider {
     return Array.isArray(result) ? { applied: true, resourceIds: result } : result;
   }
 
-  private async plan(op: WriteOperation, guard: WriteGuard): Promise<Plan> {
+  private async plan(op: WriteOperation, guard: WriteGuard): Promise<WritePlan<string[] | WriteResult>> {
     const accountId = spotifyId.parse(op.accountId);
     const base = `ad_accounts/${accountId}`;
     if (op.provider !== this.id) throw new AdportError('INVALID_INPUT', 'spotify: provider mismatch');
@@ -245,8 +236,6 @@ function normalize(stats: Array<{ field_type: string; field_value: number }>, re
     // Suppressed conversion counts (-5) and missing metrics are not zero.
     if (value !== undefined && value >= 0) mapped[metric as MetricName] = value;
   }
-  for (const [metric, [numerator, denominator, factor]] of Object.entries(DERIVED)) {
-    if (mapped[numerator] !== undefined && mapped[denominator] !== undefined) mapped[metric as MetricName] = mapped[denominator] ? mapped[numerator]! / mapped[denominator]! * factor : 0;
-  }
+  addRatios(mapped, 0);
   return Object.fromEntries(requested.filter(metric => mapped[metric] !== undefined).map(metric => [metric, mapped[metric]]));
 }

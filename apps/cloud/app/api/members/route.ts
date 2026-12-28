@@ -5,10 +5,9 @@ import {
   listOrganizationMembers,
   removeOrganizationMember,
 } from '@/lib/organizations/tenant-admin';
-import { apiError, HttpError, noStoreJson } from '@/lib/http';
+import { apiError, HttpError, isSameOrigin, noStoreJson } from '@/lib/http';
 import { sendMemberInvitation } from '@/lib/organizations/member-invitations';
 import { enforceRateLimit } from '@/lib/repository';
-import { env } from '@/lib/env';
 
 const roleSchema = z.enum(['admin', 'member', 'viewer']);
 const inviteSchema = z.object({ organizationId: z.string().uuid(), email: z.string().trim().email().max(320), role: roleSchema });
@@ -27,7 +26,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    if (request.headers.get('origin') !== new URL(env().ADPORT_CLOUD_BASE_URL).origin) throw new HttpError('Invalid request origin.', 403);
+    if (!isSameOrigin(request)) throw new HttpError('Invalid request origin.', 403);
     const input = inviteSchema.parse(await request.json());
     const principal = await sessionPrincipal(input.organizationId);
     if (!principal.userId) throw new HttpError('Sign in to send an invitation.', 401);
@@ -54,10 +53,7 @@ export async function PATCH(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    const url = new URL(request.url);
-    const input = removeSchema.parse(url.searchParams.has('organization_id') || url.searchParams.has('user_id')
-      ? { organizationId: url.searchParams.get('organization_id'), userId: url.searchParams.get('user_id') }
-      : await request.json());
+    const input = removeSchema.parse(await request.json());
     const principal = await sessionPrincipal(input.organizationId);
     await removeOrganizationMember(principal, input.userId);
     return noStoreJson({ removed: true });

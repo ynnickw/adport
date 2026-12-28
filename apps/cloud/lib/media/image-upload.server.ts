@@ -1,6 +1,6 @@
 import 'server-only';
 import sharp, { type Sharp } from 'sharp';
-import { HttpError } from '@/lib/http';
+import { HttpError, readLimited } from '@/lib/http';
 import { IMAGE_UPLOAD_FORMATS } from '@/lib/media/image-upload';
 
 function sizeError(maxBytes: number) {
@@ -12,23 +12,10 @@ export async function readImageUploadForm(request: Request, maxBytes: number): P
   if (!contentType.startsWith('multipart/form-data;') || !request.body) throw new HttpError('Choose an image to upload.', 400);
   const limit = maxBytes + 65_536;
   if (Number(request.headers.get('content-length')) > limit) throw new HttpError(sizeError(maxBytes), 413);
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
+  const bytes = await readLimited(request.body, limit);
+  if (!bytes) throw new HttpError(sizeError(maxBytes), 413);
   try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > limit) {
-        await reader.cancel();
-        throw new HttpError(sizeError(maxBytes), 413);
-      }
-      chunks.push(value);
-    }
-  } finally { reader.releaseLock(); }
-  try {
-    return await new Response(Buffer.concat(chunks), { headers: { 'content-type': contentType } }).formData();
+    return await new Response(bytes, { headers: { 'content-type': contentType } }).formData();
   } catch { throw new HttpError('The upload could not be read. Please try again.', 400); }
 }
 

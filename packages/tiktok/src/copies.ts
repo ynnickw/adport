@@ -1,7 +1,7 @@
 import { AdportError, type CopyInto, type CopyLevel, type CopySource, type CopyTarget } from '@adport/core';
 import type { TikTokClient } from './client.js';
 import { profileNotices, withoutNulls } from './profiles.js';
-import { closingCampaignNotice, isSmartPlus, newRequestId, type CreativePayload } from './smart-plus.js';
+import { closingCampaignNotice, isSmartPlus, newRequestId, usesTikTokProfile, type CreativePayload } from './smart-plus.js';
 
 type Row = Record<string, unknown>;
 interface List { list?: Row[]; page_info?: { total_page?: number } }
@@ -133,8 +133,6 @@ function groupSource(row: Row, smart: boolean, campaign: Row): CopySource {
   };
 }
 
-const profile = (identity: unknown) => ['TT_USER', 'BC_AUTH_TT', 'AUTH_CODE'].includes(String(identity));
-
 function adSource(row: Row): CopySource {
   const name = String(row.ad_name || row.ad_id), label = `ad "${name}"`, lost = new Set<string>(), product = ['catalog_id', 'store_id', 'item_group_ids', 'showcase_products', 'product_set_id'].some(key => used(key, row[key]));
   if (row.is_aco === true) invalid(`${label} is an automated ad, whose parts TikTok does not return, so Adport cannot copy it. Copy it in TikTok Ads Manager, or leave out the ads.`);
@@ -144,7 +142,7 @@ function adSource(row: Row): CopySource {
   const named = (key: string) => Array.isArray(row[key]) ? { [key]: row[key].map((item: Row) => ({ key: item.key ?? item.field, value: item.value })) } : {};
   let settings = settled(take({ ...row, ...named('utm_params'), ...named('deeplink_utm_params') }, AD, key => DERIVED.has(key) || DERIVED_AT.ad!.has(key), lost));
   if (settings.tiktok_item_id) settings = without(settings, 'video_id', 'image_ids', 'ad_text', 'ad_texts', 'music_id', 'dark_post_status'); // The post brings its own.
-  if (profile(settings.identity_type)) { if (row.promotional_music_disabled === false) settings.promotional_music_disabled = false; else settings = without(settings, 'item_duet_status', 'item_stitch_status'); }
+  if (usesTikTokProfile(settings)) { if (row.promotional_music_disabled === false) settings.promotional_music_disabled = false; else settings = without(settings, 'item_duet_status', 'item_stitch_status'); }
   else settings = without(settings, 'promotional_music_disabled', 'item_duet_status', 'item_stitch_status', 'dark_post_status');
   if (settings.call_to_action_id) settings = without(settings, 'call_to_action');
   if (!settings.deeplink) settings = without(settings, 'deeplink_type');

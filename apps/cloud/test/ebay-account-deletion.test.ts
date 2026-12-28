@@ -109,7 +109,7 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); resetEnvForTests(); });
 
 describe('eBay endpoint challenge', () => {
-  it('answers with JSON, no byte order mark, against the configured endpoint URL', async () => {
+  it('answers with the known vector of challengeCode + verificationToken + endpoint as JSON without a byte order mark', async () => {
     const response = GET(new Request(`${ENDPOINT}?challenge_code=a8628072-3d33-4a8c-9ed6-3b6c4c7b8e4f`));
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toBe('application/json');

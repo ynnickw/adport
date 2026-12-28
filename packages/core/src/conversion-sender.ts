@@ -35,6 +35,13 @@ export function conversionNames(names: readonly string[], others: Record<string,
   return value => known.get(simple(value)) ?? value;
 }
 
+/** Events come from one place: a file with its hash, or a short list. */
+export function fileOrEvents(raw: unknown, context: z.RefinementCtx): void {
+  const value = raw as { media_id?: string; file_path?: string; expected_sha256?: string; events?: unknown[] }, issue = (message: string) => context.addIssue({ code: 'custom', message });
+  if (Number(Boolean(value.media_id)) + Number(Boolean(value.file_path)) + Number(Boolean(value.events)) !== 1) issue('Pass one of media_id, file_path or events');
+  if (fromFile(value) && !value.expected_sha256) issue('A file needs expected_sha256');
+}
+
 /** Fields of the tool. The platform adds where the events go. */
 export function conversionInput<S extends z.ZodRawShape>(platform: ConversionPlatform, shape: S) {
   const name = text(50).transform(platform.names).describe(platform.namesHelp), keys = [...CONVERSION_KEYS, ...platform.hashed, ...Object.keys(platform.plain)];
@@ -48,11 +55,7 @@ export function conversionInput<S extends z.ZodRawShape>(platform: ConversionPla
     defaults: z.object({ event_name: name.optional(), currency: currencyField.optional() }).strict().optional().describe('For a file, where a row has no value of its own'),
     phone_country_code: countryCodeField,
     events: z.array(z.object({ event_name: name, event_id: text(100).optional().describe('The same ID your pixel sends for this event, so it counts once'), customer, ...conversionFields, event_source_url: z.url({ protocol: /^https?$/ }).optional().describe('Page address, for website events') }).strict()).min(1).max(platform.batch).optional().describe('Only for a few events. Prefer a file'),
-  }).superRefine((raw, context) => {
-    const value = raw as { media_id?: string; file_path?: string; expected_sha256?: string; events?: unknown[] }, issue = (message: string) => context.addIssue({ code: 'custom', message });
-    if (Number(Boolean(value.media_id)) + Number(Boolean(value.file_path)) + Number(Boolean(value.events)) !== 1) issue('Pass one of media_id, file_path or events');
-    if (fromFile(value) && !value.expected_sha256) issue('A file needs expected_sha256');
-  });
+  }).superRefine(fileOrEvents);
 }
 export interface ConversionPayload {
   media_id?: string; file_path?: string; expected_sha256?: string; columns?: Record<string, string>; defaults?: { event_name?: string; currency?: string }; phone_country_code?: string;
@@ -60,10 +63,22 @@ export interface ConversionPayload {
 }
 export interface CollectedConversions { found: Conversion[]; skipped: Map<string, number>; unused: string[] }
 
+const CURRENCIES = new Set(Intl.supportedValuesOf('currency'));
+/** Why an event cannot be sent, on any platform. The platform's own `problem` goes before the currency checks, because it can say more about them. */
+function anyProblem(event: Conversion, now: number, problem: (event: Conversion) => string | undefined): string | undefined {
+  if (event.at > now + 60_000) return 'in the future';
+  const own = problem(event);
+  if (own) return own;
+  // Some platforms read an amount without a currency as US dollars.
+  if (event.value !== undefined && !event.currency) return 'with a value but no currency';
+  if (event.currency && !CURRENCIES.has(event.currency)) return `in a currency that does not exist (${event.currency})`;
+  return undefined;
+}
+
 /** `problem` says why the platform would refuse an event. In a file such rows are left out and counted, in a short list they stop the request. */
 export async function collectConversions(platform: ConversionPlatform, payload: ConversionPayload, { media, timeZone, now, problem }: { media: MediaResolver; timeZone: string; now: number; problem: (event: Conversion) => string | undefined }): Promise<CollectedConversions> {
   if (payload.events) return { skipped: new Map(), unused: [], found: payload.events.map(({ event_name, event_time, event_id, event_source_url, customer, ...rest }, index) => {
-    const event: Conversion = { ...rest, name: event_name, at: Date.parse(event_time), id: event_id, url: event_source_url, customer: Object.fromEntries(Object.entries(customer).filter((entry): entry is [string, string] => entry[1] !== undefined)) }, wrong = problem(event);
+    const event: Conversion = { ...rest, name: event_name, at: Date.parse(event_time), id: event_id, url: event_source_url, customer: Object.fromEntries(Object.entries(customer).filter((entry): entry is [string, string] => entry[1] !== undefined)) }, wrong = anyProblem(event, now, problem);
     if (wrong) throw new AdportError('INVALID_INPUT', `Event ${index + 1} (${event.name}) is ${wrong}.`);
     return event;
   }) };
@@ -77,7 +92,7 @@ export async function collectConversions(platform: ConversionPlatform, payload: 
   };
   const finish = (event: Omit<Conversion, 'customer'>, cell: (key: string) => string): Conversion | string => {
     const result = { ...event, customer: Object.fromEntries(keys.map(key => [key, usable(key, cell(key))]).filter((entry): entry is [string, string] => Boolean(entry[1]))) };
-    return problem(result) ?? result;
+    return anyProblem(result, now, problem) ?? result;
   };
   return { ...readConversions<string, Conversion>(table, { timeZone, now, defaults: payload.defaults, name: platform.names, finish }), unused: table.unused };
 }

@@ -1,27 +1,14 @@
 import { briefGetSchema, briefNoteAddSchema, briefNoteDeleteSchema, briefOutput, briefRulesSaveSchema, briefSaveSchema, type BriefService } from '../brief.js';
 import { AdportError } from '../errors.js';
-import type { AdProvider } from '../provider.js';
 import { defineTool, type AnyToolDefinition, type ToolContext } from './registry.js';
-import { guardedWriteTool } from './write.js';
+import { guardedWriteTool, platforms, serviceTarget } from './write.js';
 
 function service(ctx: ToolContext): BriefService {
   if (!ctx.brief) throw new AdportError('NOT_CONNECTED', 'The project brief needs a hosted Adport project.');
   return ctx.brief;
 }
-/** A connection limited to some platforms only sees and edits goals and budgets for those platforms. */
-const platforms = (ctx: ToolContext) => ctx.catalog?.selection.providers ?? null;
 
-function target(ctx: ToolContext) {
-  const brief = service(ctx), selected = platforms(ctx);
-  const provider: AdProvider = {
-    id: 'brief', capabilities: () => ({ serverDryRun: false }), listAccounts: async () => [],
-    report: async () => { throw new AdportError('INVALID_INPUT', 'Use the report tool for performance data.'); },
-    previewWrite: op => brief.previewWrite(op, selected), applyWrite: op => brief.applyWrite(op, selected),
-  };
-  return { provider, accountId: brief.scopeId };
-}
-
-const shared = { namespace: 'core', provider: 'brief', openWorld: false, contextTarget: target,
+const shared = { namespace: 'core', provider: 'brief', openWorld: false, contextTarget: (ctx: ToolContext) => serviceTarget('brief', service(ctx), ctx),
   catalog: { category: 'core', exposure: 'standard' } } as const;
 
 /** Registered only by hosts that store projects. */

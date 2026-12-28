@@ -4,9 +4,8 @@ import { z } from 'zod';
 import type { TenantPrincipal } from '@/lib/types';
 import { HttpError } from '@/lib/http';
 
-const mocks = vi.hoisted(() => ({ principal: vi.fn(), membership: vi.fn(), call: vi.fn(), get: vi.fn() }));
-vi.mock('@/lib/assistants/tool-catalog', () => ({ principalToolSelection: async () => ({ profile: 'full', providers: null }) }));
-vi.mock('@/lib/db', () => ({ db: () => mocks.membership }));
+const mocks = vi.hoisted(() => ({ principal: vi.fn(), call: vi.fn(), get: vi.fn() }));
+vi.mock('@/lib/assistants/tool-catalog', () => ({ loadToolSelection: async () => ({ profile: 'full', providers: null }) }));
 vi.mock('@/lib/auth/principal', () => ({
   apiPrincipal: mocks.principal,
   requireScope: (principal: TenantPrincipal, scope: string) => { if (!principal.scopes.includes(scope as never)) throw new HttpError('Missing required scope.', 403); },
@@ -14,17 +13,16 @@ vi.mock('@/lib/auth/principal', () => ({
 vi.mock('@/lib/runtime/runtime', () => ({ createTenantRuntime: async () => ({ registry: { get: mocks.get, call: mocks.call }, ctx: {} }) }));
 import { POST } from '@/app/api/v1/tools/[tool]/route';
 
-const principal: TenantPrincipal = { organizationId: 'project', userId: 'user', role: 'owner', scopes: ['tools:read'], grantedScopes: ['tools:read', 'tools:write'], entitlement: { planId: 'free', planName: 'Free', writeAccess: true } };
+const principal: TenantPrincipal = { organizationId: 'project', userId: 'user', role: 'owner', scopes: ['tools:read'], grantedScopes: ['tools:read', 'tools:write'] };
 const invoke = () => POST(new Request('https://app.adport.test/api/v1/tools/campaign_pause', { method: 'POST', body: '{}' }), { params: Promise.resolve({ tool: 'campaign_pause' }) });
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.principal.mockResolvedValue(principal);
-  mocks.membership.mockResolvedValue([{ role: 'owner' }]);
   mocks.get.mockReturnValue({ annotations: { readOnly: false } });
   mocks.call.mockResolvedValue({ preview: true });
 });
 
-describe('REST write entitlement denial', () => {
+describe('REST tool scopes', () => {
   it('runs a Free editor’s authorized request through the tool registry', async () => {
     mocks.principal.mockResolvedValue({ ...principal, scopes: ['tools:read', 'tools:write'] });
     const response = await invoke();
@@ -38,7 +36,7 @@ describe('REST write entitlement denial', () => {
     expect(response.status).toBe(403);
     expect(mocks.call).not.toHaveBeenCalled();
   });
-  it('keeps reads available on Free', async () => {
+  it('keeps reads available with the read scope', async () => {
     mocks.get.mockReturnValue({ annotations: { readOnly: true } });
     expect((await invoke()).status).toBe(200);
     expect(mocks.call).toHaveBeenCalledOnce();

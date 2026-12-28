@@ -1,8 +1,7 @@
-import { AdportError, NOT_A_CUSTOMER_LIST, batches, type CustomerListTarget, type ListKey } from '@adport/core';
+import { NOT_A_CUSTOMER_LIST, batches, invalid, type CustomerListTarget, type ListKey } from '@adport/core';
 import type { XAudienceService } from './audiences.js';
 import { xId } from './schemas.js';
 
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
 /** X takes this many people in one request, and either all of them or none. */
 const BATCH = 2500;
 const FIELDS: Partial<Record<ListKey, string>> = { email: 'email', phone: 'phone_number', mobile_ad_id: 'device_id', x_handle: 'handle' };

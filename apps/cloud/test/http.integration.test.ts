@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-import { createClient } from '@supabase/supabase-js';
 import { Client, UnauthorizedError, StreamableHTTPClientTransport, type OAuthClientProvider } from '@modelcontextprotocol/client';
 import type {
   OAuthClientInformationMixed,
@@ -13,6 +11,7 @@ import {
   getMcpOAuthClient,
 } from '@/lib/mcp/oauth-repository';
 import { closeDbForTests, db } from '@/lib/db';
+import { admin, createTestUser } from './fixtures/supabase';
 import { saveToolSelection } from '@/lib/assistants/tool-catalog';
 import {
   mcpResourceUrl,
@@ -50,11 +49,6 @@ class TestOAuthProvider implements OAuthClientProvider {
 }
 
 describeHttp('running cloud server', () => {
-  const admin = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SECRET_KEY!,
-    { auth: { persistSession: false, autoRefreshToken: false } },
-  );
   let userId: string;
   let organizationId: string;
   let apiKey: string;
@@ -62,14 +56,7 @@ describeHttp('running cloud server', () => {
   const oauthClientIds = new Set<string>();
 
   beforeAll(async () => {
-    const email = `http-${randomUUID()}@example.test`;
-    const created = await admin.auth.admin.createUser({
-      email,
-      password: 'Local-HTTP-Passw0rd!',
-      email_confirm: true,
-    });
-    if (created.error || !created.data.user) throw created.error ?? new Error('User creation failed');
-    userId = created.data.user.id;
+    userId = (await createTestUser('http')).id;
     organizationId = (await resolveMembership(userId)).organizationId;
     const createdKey = await createApiKey({
       organizationId,

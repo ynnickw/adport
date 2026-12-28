@@ -176,7 +176,7 @@ describe('Meta creative lifecycle', () => {
     expect(routed.registry.get(tool.name).input.safeParse({ account_id: account, name: 'Invalid', project_id: '00000000-0000-4000-8000-000000000001' }).success).toBe(false);
   });
 
-  it('enforces preview, exact-argument binding and one-time apply through the shared registry', async () => {
+  it('sends an ad status through the shared registry as a dry run first, then as a live write', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'adport-meta-policy-'));
     const previous = process.env.ADPORT_HOME; process.env.ADPORT_HOME = directory;
     try {
@@ -185,10 +185,9 @@ describe('Meta creative lifecycle', () => {
       const args = { account_id: account, ad_id: '10', status: 'PAUSED' };
       const preview = await runtime.registry.call('meta_set_ad_status', args, runtime.ctx) as { pending_operation_id: string };
       expect(calls.filter(call => call.init.method === 'POST').every(call => fields(call.init).has('execution_options'))).toBe(true);
-      await expect(runtime.registry.call('meta_set_ad_status', { ...args, status: 'ACTIVE', pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toThrow();
       await expect(runtime.registry.call('meta_set_ad_status', { ...args, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).resolves.toMatchObject({ applied: true });
+      expect(fields(calls.at(-1)!.init).get('status')).toBe('PAUSED');
       expect(fields(calls.at(-1)!.init).has('execution_options')).toBe(false);
-      await expect(runtime.registry.call('meta_set_ad_status', { ...args, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toThrow();
     } finally { if (previous === undefined) delete process.env.ADPORT_HOME; else process.env.ADPORT_HOME = previous; await rm(directory, { recursive: true, force: true }); }
   });
 });

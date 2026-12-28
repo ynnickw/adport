@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
-import { AdportError, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, canonicalHash, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import type { LinkedInAdsClient } from './client.js';
+import { linkedinPageState, paging } from './paging.js';
 import type { LinkedInAdsProvider } from './provider.js';
-import { accountUrn, linkedinId as id, NON_DISCRIMINATION_NOTICE, targetingSchema } from './schemas.js';
+import { accountUrn, linkedinId as id, NON_DISCRIMINATION_NOTICE, sponsoredAccountUrn, targetingSchema } from './schemas.js';
 import type { Targeting } from './targeting.js';
 
 type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<WriteResult>; targeting?: { before?: Targeting; after: Targeting } };
@@ -11,7 +11,6 @@ const hash = z.string().regex(/^[a-f0-9]{64}$/), name = z.string().trim().min(1)
 const nativeId = z.union([id, z.number().int().positive().safe()]).transform(String);
 const stamp = z.looseObject({ time: z.number().int().nonnegative().safe(), actor: z.string().optional() });
 const template = z.looseObject({ id: nativeId, account: accountUrn, name: z.string(), description: z.string().optional(), targetingCriteria: targetingSchema, approximateMemberCount: z.number().int().nonnegative().safe().optional(), created: stamp.optional(), lastModified: stamp.optional() });
-const paging = z.looseObject({ start: z.number().int().nonnegative().safe(), count: z.number().int().nonnegative().safe(), total: z.number().int().nonnegative().safe().optional(), links: z.array(z.looseObject({ rel: z.string() })).optional() });
 const listInput = z.object({ account_id: id, start: z.number().int().nonnegative().safe().default(0), count: z.number().int().min(1).max(100).default(50), sort_field: z.enum(['ID', 'NAME']).default('ID'), sort_order: z.enum(['ASCENDING', 'DESCENDING']).default('ASCENDING') }).strict();
 const criteria = targetingSchema.refine(value => value.include.and.every(clause => Object.keys(clause.or).length > 0) && (!value.exclude || Object.keys(value.exclude.or).length > 0), 'Use nonempty targeting clauses');
 const createInput = z.object({ expected_account_hash: hash, name, description: description.optional(), targeting_criteria: criteria }).strict();
@@ -19,7 +18,7 @@ const reference = { template_id: id, expected_snapshot_hash: hash };
 const updateInput = z.object({ ...reference, name: name.optional(), description: description.optional(), targeting_criteria: criteria.optional() }).strict().refine(value => value.name !== undefined || value.description !== undefined || value.targeting_criteria !== undefined, 'Supply an editable template field');
 const deleteInput = z.object(reference).strict();
 const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonical(item)])) : value;
-const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(canonical(value)) ?? 'undefined').digest('hex');
+const digest = (value: unknown) => canonicalHash(canonical(value));
 const snapshot = (value: z.infer<typeof template>) => digest({ id: value.id, account: value.account, name: value.name, description: value.description ?? null, targetingCriteria: value.targetingCriteria, modified: value.lastModified?.time ?? null });
 const writes = new Set(['linkedin_create_saved_audience', 'linkedin_update_saved_audience', 'linkedin_delete_saved_audience']);
 
@@ -32,17 +31,15 @@ export class LinkedInAudienceService {
     return { account_id: account, account_snapshot_hash: digest({ id: value.id, currency: value.currency, status: value.status }), account: value };
   }
   private owned(account: string, value: z.infer<typeof template>, selected?: string) {
-    if (value.account !== `urn:li:sponsoredAccount:${account}` || selected !== undefined && value.id !== selected) throw new AdportError('PROVIDER_ERROR', 'linkedin: saved-audience advertiser/ID mismatch');
+    if (value.account !== sponsoredAccountUrn(account) || selected !== undefined && value.id !== selected) throw new AdportError('PROVIDER_ERROR', 'linkedin: saved-audience advertiser/ID mismatch');
     return { ...value, snapshot_hash: snapshot(value) };
   }
   async list(raw: z.input<typeof listInput>) {
     const input = listInput.parse(raw), context = await this.account(input.account_id);
-    const result = await this.client.get('adTargetTemplates', z.looseObject({ elements: z.array(template), paging: paging.optional() }), { q: 'account', account: `urn:li:sponsoredAccount:${input.account_id}`, sortField: input.sort_field, sortOrder: input.sort_order, start: input.start, count: input.count });
-    if (result.elements.length > input.count || result.paging && (result.paging.start !== input.start || result.paging.count > input.count || result.paging.count < result.elements.length) || !result.paging && input.start > 0 || new Set(result.elements.map(row => row.id)).size !== result.elements.length) throw new AdportError('PROVIDER_ERROR', 'linkedin: saved-audience pagination returned an inconsistent offset, size or duplicate identity');
-    const next = Boolean(result.paging?.links?.some(link => link.rel === 'next')) || (result.paging?.total !== undefined ? input.start + result.elements.length < result.paging.total : result.elements.length === input.count);
-    if (next && !result.elements.length || result.paging?.total !== undefined && result.elements.length && input.start + result.elements.length > result.paging.total) throw new AdportError('PROVIDER_ERROR', 'linkedin: saved-audience pagination did not advance or contradicted its total');
-    const complete = result.paging ? input.start === 0 && !next : null;
-    return { ...context, ...result, elements: result.elements.map(row => this.owned(input.account_id, row)), truncated: next, complete, ...(next && result.paging ? { next_start: input.start + input.count } : {}), notes: [NON_DISCRIMINATION_NOTICE, 'Saved templates are targeting definitions. Applying criteria to a campaign uses its separate guarded update.', ...(!result.paging ? ['The native response omitted paging metadata; collection completeness is unknown and no continuation is invented.'] : [])] };
+    const result = await this.client.get('adTargetTemplates', z.looseObject({ elements: z.array(template), paging: paging.optional() }), { q: 'account', account: sponsoredAccountUrn(input.account_id), sortField: input.sort_field, sortOrder: input.sort_order, start: input.start, count: input.count });
+    if (new Set(result.elements.map(row => row.id)).size !== result.elements.length) throw new AdportError('PROVIDER_ERROR', 'linkedin: saved-audience pagination returned a duplicate identity');
+    const state = linkedinPageState(result, input.start, input.count, 'adTargetTemplates');
+    return { ...context, ...result, elements: result.elements.map(row => this.owned(input.account_id, row)), ...state, notes: [NON_DISCRIMINATION_NOTICE, 'Saved templates are targeting definitions. Applying criteria to a campaign uses its separate guarded update.', ...(state.notes ?? [])] };
   }
   async get(account: string, templateId: string) {
     const context = await this.account(account), value = await this.client.get(`adTargetTemplates/${id.parse(templateId)}`, template);
@@ -55,7 +52,7 @@ export class LinkedInAudienceService {
     if (create) {
       const input = createInput.parse(op.payload), context = await this.account(op.accountId);
       if (input.expected_account_hash !== context.account_snapshot_hash) throw new AdportError('INVALID_INPUT', 'linkedin: advertiser settings changed; read saved audiences again before a new preview');
-      const fields = { account: `urn:li:sponsoredAccount:${op.accountId}`, name: input.name, ...(input.description !== undefined ? { description: input.description } : {}), targetingCriteria: input.targeting_criteria };
+      const fields = { account: sponsoredAccountUrn(op.accountId), name: input.name, ...(input.description !== undefined ? { description: input.description } : {}), targetingCriteria: input.targeting_criteria };
       return { summary: `Create LinkedIn saved audience "${input.name}"`, changes: [`+ ${JSON.stringify(fields)}`], notes, coercions: [], budgetDeltas: [], targeting: { after: input.targeting_criteria }, execute: async () => {
         const resource = await this.client.create('adTargetTemplates', fields);
         try { const current = await this.get(op.accountId, resource); if (!this.matches(current.template, fields)) throw new Error('settings mismatch'); }

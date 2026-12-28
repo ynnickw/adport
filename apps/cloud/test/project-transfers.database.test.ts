@@ -1,19 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it } from 'vitest';
 import { closeDbForTests, db } from '@/lib/db';
+import { admin, describeDatabase } from './fixtures/supabase';
 import { mcpResourceUrl, pkceChallenge } from '@/lib/mcp/oauth';
-import { stageAccountSelection } from '@/lib/connections/account-selection';
+import { getConnectionRevision, stageAccountSelection } from '@/lib/connections/account-selection';
 import { authenticateMcpOAuthAccessToken, createMcpAuthorizationCode, exchangeMcpAuthorizationCode, exchangeMcpRefreshToken, listMcpProjects, registerMcpOAuthClient } from '@/lib/mcp/oauth-repository';
 import { getOrganizationEntitlement } from '@/lib/billing/plans';
 import { transferProject } from '@/lib/organizations/project-transfers';
-import { authenticateApiKey, createApiKey, loadEnabledAccountIds, loadGoogleCredential, resolveMembership, upsertGoogleConnection, upsertProviderConnection } from '@/lib/repository';
+import { authenticateApiKey, createApiKey, loadEnabledAccountIds, loadProviderCredential, resolveMembership } from '@/lib/repository';
 import { changeDefaultProject, createOrganization, createProject, saveOrganizationMember, updateProject } from '@/lib/organizations/workspaces';
-
-const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
+import { connectProvider } from './connect-provider';
 
 describeDatabase('project transfers between organizations', () => {
-  const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false } });
   const users: string[] = [];
   const emails: string[] = [];
   const password = 'Local-Project-Transfer-Fixture-123!';
@@ -23,8 +22,8 @@ describeDatabase('project transfers between organizations', () => {
   let source: string, destination: string, freeDestination: string, clientId: string;
 
   async function addEnabledAccounts(projectId: string, count: number) {
-    const connectionId = await upsertGoogleConnection({ organizationId: projectId, userId: owner,
-      refreshToken: 'synthetic-project-transfer-fixture', accessibleCustomerIds: [] });
+    const connectionId = await connectProvider({ organizationId: projectId, userId: owner,
+      provider: 'google', credential: { refreshToken: 'synthetic-project-transfer-fixture' } });
     for (let index = 0; index < count; index++) await db()`
       insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name, enabled)
       values (${projectId}, ${connectionId}, 'google', ${String(index + 1)}, 'Transfer fixture account', true)`;
@@ -160,12 +159,12 @@ describeDatabase('project transfers between organizations', () => {
     const projectId = await createProject(owner, source, 'Client launch');
     const connectionId = await addEnabledAccounts(projectId, 1);
     const selectionId = randomUUID();
-    const pendingConnectionId = await upsertProviderConnection({ organizationId: projectId, userId: owner, provider: 'meta',
-      credential: { accessToken: 'synthetic-pending-grant' }, selectionId });
-    await db()`insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name, enabled)
-      values (${projectId}, ${pendingConnectionId}, 'meta', 'act_1', 'Previous enabled account', true)`;
     await stageAccountSelection({ principal: { userId: owner, organizationId: projectId, role: 'owner', scopes: [] },
-      id: selectionId, connectionId: pendingConnectionId, provider: 'meta', accounts: [], returnPath: '/dashboard/accounts' });
+      id: selectionId, provider: 'meta', accounts: [], previous: undefined,
+      grant: { credential: { accessToken: 'synthetic-pending-grant' }, scopes: [] }, returnPath: '/dashboard/accounts' });
+    const pendingConnection = await getConnectionRevision(projectId, 'meta');
+    await db()`insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name, enabled)
+      values (${projectId}, ${pendingConnection!.id}, 'meta', 'act_1', 'Previous enabled account', true)`;
     await db()`insert into public.organization_memberships (organization_id, user_id, role) values (${projectId}, ${viewer}, 'viewer')`;
     const key = await createApiKey({ organizationId: projectId, userId: sourceOnly, name: 'Source key', scopes: ['tools:read'] });
     const legacy = await exchange(await authorizationCode(projectId));
@@ -190,13 +189,14 @@ describeDatabase('project transfers between organizations', () => {
     expect((await resolveMembership(destinationOwner, projectId)).role).toBe('owner');
     await expect(resolveMembership(sourceOnly, projectId)).rejects.toThrow('access');
     await expect(resolveMembership(viewer, projectId)).rejects.toThrow('access');
-    expect((await loadGoogleCredential(projectId))?.connectionId).toBe(connectionId);
+    expect((await loadProviderCredential(projectId, 'google'))?.connectionId).toBe(connectionId);
     expect(await loadEnabledAccountIds(projectId)).toEqual({ google: new Set(['1']) });
     expect(await db()`select id from private.provider_account_selections where id = ${selectionId}`).toHaveLength(0);
     expect(await authenticateApiKey(key.key)).toBeUndefined();
     await expect(createApiKey({ organizationId: projectId, userId: sourceOnly, name: 'Old access', scopes: ['tools:read'] })).rejects.toThrow('access');
-    await expect(upsertGoogleConnection({ organizationId: projectId, userId: sourceOnly,
-      refreshToken: 'synthetic-invalid-after-transfer', accessibleCustomerIds: [] })).rejects.toThrow('access');
+    await expect(stageAccountSelection({ principal: { userId: sourceOnly, organizationId: projectId, role: 'owner', scopes: [] },
+      id: randomUUID(), provider: 'google', accounts: [], previous: await getConnectionRevision(projectId, 'google'),
+      grant: { credential: { refreshToken: 'synthetic-invalid-after-transfer' }, scopes: [] }, returnPath: '/dashboard/accounts' })).rejects.toThrow('access to this organization');
     expect(await authenticateMcpOAuthAccessToken(legacy.accessToken)).toBeUndefined();
     await expect(exchangeMcpRefreshToken({ clientId, refreshToken: legacy.refreshToken, resource: mcpResourceUrl() })).rejects.toThrow('revoked');
     await expect(exchange(unusedCode)).rejects.toThrow('already used');

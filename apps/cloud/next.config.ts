@@ -30,7 +30,6 @@ const config: NextConfig = {
   outputFileTracingRoot: path.join(import.meta.dirname, '../..'),
   outputFileTracingIncludes: {
     '/api/media/cover': ['./.pdf-renderer/**/*'],
-    '/*': ['../../node_modules/.pnpm/@swc+helpers@0.5.23/node_modules/@swc/helpers/**/*'],
   },
   poweredByHeader: false,
   experimental: {

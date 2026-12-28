@@ -29,8 +29,6 @@ vi.mock('@/app/dashboard/projects/actions', () => ({
 
 beforeEach(() => {
   vi.resetAllMocks();
-  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
-  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
   mocks.auth.mockResolvedValue({ data: { user: { id: 'self' } } });
   mocks.projects.mockResolvedValue([]);
   mocks.leave.mockResolvedValue({ error: 'The last organization owner cannot leave.' });

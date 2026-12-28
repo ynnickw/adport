@@ -74,7 +74,7 @@ export const requireDashboardTenant = cache(async (): Promise<DashboardTenant> =
     email: auth.user.email ?? '',
     organizationId: membership.organizationId,
     organizationName: membership.organizationName,
-    role: membership.role as DashboardTenant['role'],
+    role: membership.role,
     onboardingStep: membership.onboardingStep,
     onboardingCompletedAt: membership.onboardingCompletedAt,
     onboardingSkippedAt: membership.onboardingSkippedAt,

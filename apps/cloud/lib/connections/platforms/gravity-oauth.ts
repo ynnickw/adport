@@ -36,8 +36,8 @@ export async function refreshGravity(refreshToken: string, scopes: string[]) {
 
 export function gravityOAuth(access: GravityAccess = 'read'): OAuthAdapter<'gravity'> {
   const scopes = access === 'spend' ? ['read', 'write', 'spend'] : access === 'write' ? ['read', 'write'] : ['read'];
-  return { provider: 'gravity', flowLabel: 'Gravity advertiser OAuth', pkce: true, codeParam: 'code', scopes,
-    configured: () => true, manualRevocationUrl: 'https://app.trygravity.com',
+  return { codeParam: 'code', scopes,
+    configured: () => true,
     authorizationUrl({ state, challenge }) {
       const client = gravityClientMetadata();
       const url = new URL('/oauth/authorize', GRAVITY_ISSUER);

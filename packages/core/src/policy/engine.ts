@@ -46,6 +46,10 @@ export function canonicalize(value: unknown): unknown {
   return value;
 }
 
+export const canonicalJson = (value: unknown): string => JSON.stringify(canonicalize(value));
+/** Providers hash what they read, so an apply can tell that the state changed since the preview. Missing state hashes too. */
+export const canonicalHash = (value: unknown): string => createHash('sha256').update(canonicalJson(value) ?? 'undefined').digest('hex');
+
 export function hashOperation(op: WriteOperation, policy?: Policy): string {
   // Who approves is checked when the approval is used, so changing it alone does not invalidate a preview.
   const { require_dashboard_approval: _dashboardApproval, dashboard_approvers: _approvers, ...basePolicy } = policy ?? {};
@@ -270,13 +274,13 @@ export class PolicyEngine {
     const statuses = outcomes.map((outcome, index) => refusals.has(index) ? 'refused' as const : outcome.status);
     const counts = { applied: 0, failed: 0, refused: 0, not_attempted: 0 };
     for (const status of statuses) counts[status]++;
-    const resourceIds = [...new Set(outcomes.flatMap(outcome => outcome.resourceIds ?? []))];
+    const resourceIds = [...new Set(outcomes.flatMap(outcome => outcome.value?.resourceIds ?? []))];
     const warnings = [
       ...(counts.failed ? [`${counts.failed} of ${total} changes were not confirmed. Check their current state before trying again.`] : []),
       ...(counts.refused ? [`The platform refused ${counts.refused} of ${total} changes. Those changed nothing.`] : []),
       ...(counts.not_attempted ? [`${counts.not_attempted} of ${total} changes were not started.`] : []),
       ...(auditLost ? ['Some results could not be recorded in the audit log.'] : []),
-      ...new Set(outcomes.flatMap(outcome => outcome.warnings ?? [])),
+      ...new Set(outcomes.flatMap(outcome => outcome.value?.warnings ?? [])),
     ];
     const details = { counts, changes: outcomes.map((outcome, index) => describeOutcome(set.items[index]!, index, outcome, statuses[index]!)) };
     const identity = { provider: op.provider, tool: op.tool, accountId: op.accountId, pendingId };

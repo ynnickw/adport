@@ -13,7 +13,7 @@ const active = { ...grant, lastUsedAt: grant.createdAt };
 const showConnections = () => render(<AssistantConnections organizationId="project" currentUserId="owner" initialGrants={[grant]} initialCheckedAt={time} />);
 const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
-beforeEach(() => { HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); }; HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); }; vi.useFakeTimers(); vi.setSystemTime(time); vi.spyOn(document, 'hidden', 'get').mockReturnValue(false); });
+beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(time); vi.spyOn(document, 'hidden', 'get').mockReturnValue(false); });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 it('refreshes a waiting connection only while visible and stops after it is used', async () => {

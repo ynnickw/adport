@@ -1,4 +1,4 @@
-import { AdportError, type AdProvider, type Account, type AnalyticsGoal, type AcquisitionQuery, type AcquisitionReport,
+import { AdportError, isRecord as object, type AdProvider, type Account, type AnalyticsGoal, type AcquisitionQuery, type AcquisitionReport,
   type NormalizedQuery, type Report, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
 import type { PostHogClient } from './client.js';
 import { readAcquisition, type PostHogGoal, type PostHogProject, type RevenueEvent } from './acquisition.js';
@@ -7,7 +7,6 @@ import { readAcquisition, type PostHogGoal, type PostHogProject, type RevenueEve
 export const POSTHOG_READ_SCOPES = ['project:read', 'action:read', 'event_definition:read', 'query:read'] as const;
 
 type Row = Record<string, unknown>;
-const object = (v: unknown): v is Row => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Stable goal IDs: `action:<id>` for Actions and `event:<name>` for custom events. */
 export function posthogGoalId(value: string): PostHogGoal {
@@ -78,7 +77,6 @@ export class PostHogProvider implements AdProvider {
   async listAccounts(): Promise<Account[]> {
     return (await this.client.projects()).map(raw => {
       const id = String(raw.id);
-      if (!/^[1-9]\d{0,15}$/.test(id)) throw new AdportError('PROVIDER_ERROR', 'PostHog returned an invalid project ID.');
       const { name, timezone, currency } = project(raw, id);
       return { provider: this.id, id, name, ...(currency ? { currency } : {}), ...(timezone ? { timezone } : {}) };
     });

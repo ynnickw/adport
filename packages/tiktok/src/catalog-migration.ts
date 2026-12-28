@@ -1,18 +1,16 @@
 import { createHash } from 'node:crypto';
-import { AdportError, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, type WriteOperation, type WritePlan } from '@adport/core';
 import { z } from 'zod';
 import type { TikTokClient } from './client.js';
 import { migrationScope, requireCatalogMigrationAccess, type TikTokCatalogAccessStore } from './catalog-access.js';
-import { catalogInput } from './catalog-schema.js';
+import { catalogHash, catalogInput } from './catalog-schema.js';
 
-const hash = z.string().regex(/^[a-f0-9]{64}$/);
 export const catalogMigration = catalogInput.omit({ account_id: true }).extend({
-  expected_migration_access_hash: hash, expected_destination_hash: hash,
+  expected_migration_access_hash: catalogHash, expected_destination_hash: catalogHash,
   confirm_catalog_id: z.string(), acknowledge_shared_effects: z.literal(true),
   acknowledge_source_ownership_not_independently_verified: z.literal(true),
 }).strict().refine(input => input.confirm_catalog_id === input.catalog_id, 'Confirm the exact source catalog ID');
 type Scope = z.infer<typeof catalogInput>;
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<string[]> };
 const notes = [
   'Source ownership is attested by the project owner, not independently verified by an Adport source lookup. TikTok enforces source-advertiser ownership when applying the transfer.',
   'The destination Business Center Admin role is read from TikTok at preview and apply. The source catalog must not already be present there.',
@@ -46,7 +44,7 @@ export class TikTokCatalogMigration {
       records: [{ id: input.catalog_id, name: 'Catalog transfer', source_advertiser_id: input.account_id, destination_business_center_id: input.bc_id, source_ownership: 'Owner attested', destination_role: destination.user_role }], notes: [...notes] };
   }
 
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan> {
     if (op.provider !== 'tiktok' || op.tool !== 'tiktok_migrate_catalog' || op.kind !== 'update') throw new AdportError('INVALID_INPUT', 'Unsupported catalog migration operation.');
     const input = catalogMigration.parse(op.payload), selection = { account_id: op.accountId, bc_id: input.bc_id, catalog_id: input.catalog_id };
     const prepare = async () => {

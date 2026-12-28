@@ -1,6 +1,6 @@
-import { createHmac } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { requestXToken, exchangeXToken, buildXAuthorizationUrl, revokeXToken } from '../src/oauth.js';
+import { verifySignature } from './oauth-fixture.js';
 
 // Official X OAuth 1.0a guide and API-reference examples, reviewed 2026-08-31:
 // https://docs.x.com/fundamentals/authentication/oauth-1-0a/obtaining-user-access-tokens
@@ -10,17 +10,10 @@ const request = { requestToken: 'request-token', requestTokenSecret: 'temporary+
 const grant = { accessToken: 'user-token', accessTokenSecret: 'user-secret' };
 const callback = 'https://app.adport.test/api/oauth/x/callback';
 const form = (extra = '') => `oauth_token=request-token&oauth_token_secret=temporary-secret${extra}`;
-const percent = (value: string) => encodeURIComponent(value).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 
 function verify(init: RequestInit, url: string, tokenSecret = '') {
   const header = new Headers(init.headers).get('authorization')!;
-  const auth = Object.fromEntries(header.slice('OAuth '.length).split(/,\s*/).map(pair => {
-    const [key, ...value] = pair.split('='); return [decodeURIComponent(key!), decodeURIComponent(value.join('=').slice(1, -1))];
-  }));
-  const { oauth_signature: signature, ...fields } = auth;
-  const normalized = Object.entries(fields).map(([key, value]) => `${percent(key)}=${percent(value)}`).sort().join('&');
-  const base = ['POST', url, normalized].map(percent).join('&');
-  expect(signature).toBe(createHmac('sha1', `${percent(app.consumerSecret)}&${percent(tokenSecret)}`).update(base).digest('base64'));
+  const fields = verifySignature({ url: new URL(url), init }, { consumerSecret: app.consumerSecret, accessTokenSecret: tokenSecret });
   expect(fields.oauth_nonce).toMatch(/^[a-f0-9]{48}$/);
   expect(init.method).toBe('POST'); expect(init.body).toBeUndefined(); expect(init.redirect).toBe('error');
   expect(header).not.toContain(app.consumerSecret); expect(header).not.toContain(request.requestTokenSecret);

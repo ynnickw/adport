@@ -1,4 +1,4 @@
-import { AdportError, defineTool, type AnyToolDefinition } from '@adport/core';
+import { AdportError, defineTool, historyChange, type AnyToolDefinition } from '@adport/core';
 import { z } from 'zod';
 import type { MicrosoftAdsProvider } from './provider.js';
 
@@ -26,10 +26,7 @@ const input = z.object({
   limit: z.number().int().min(1).max(200).default(50),
   cursor: z.string().max(100).optional(),
 }).refine(value => !(value.campaign_id && value.ad_group_id), 'Choose campaign_id or ad_group_id');
-const change = z.object({
-  time: z.string(), by: z.string(), with: z.string().optional(), change: z.string(), object: z.string(), id: z.string().optional(), name: z.string().optional(),
-  campaign: z.string().optional(), ad_group: z.string().optional(), before: z.string().optional(), after: z.string().optional(),
-});
+const change = historyChange.extend({ object: z.string(), campaign: z.string().optional(), ad_group: z.string().optional() });
 type Change = z.infer<typeof change>;
 const output = z.object({ changes: z.array(change), time_zone: z.string().optional(), since: z.string(), until: z.string(), truncated: z.boolean(), next_cursor: z.string().optional() });
 export type MicrosoftHistoryQuery = z.infer<typeof input>;

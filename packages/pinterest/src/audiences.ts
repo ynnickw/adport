@@ -1,15 +1,13 @@
-import { createHash } from 'node:crypto';
-import { AdportError, creativesOutput, defineTool, guardedWriteTool, type AnyToolDefinition, type Creative, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, asRecord as object, canonicalHash, creativesOutput, defineTool, guardedWriteTool, landingUrl, type AnyToolDefinition, type Creative, type WriteOperation, type WritePlan, type WritePreview } from '@adport/core';
 import { z } from 'zod';
 import type { PinterestAdsClient } from './client.js';
 import type { PinterestAdsProvider } from './provider.js';
 import { pinterestId as id } from './schemas.js';
 
 type Row = Record<string, unknown>;
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute: () => Promise<string[]> };
 const hash = z.string().regex(/^[a-f0-9]{64}$/), name = z.string().trim().min(1).max(255), description = z.string().max(1000).nullable();
 const ids = z.array(id).min(1).max(100).refine(v => new Set(v).size === v.length, 'Use unique IDs');
-const href = z.string().url().max(2048).refine(value => { const u = new URL(value); return ['http:', 'https:'].includes(u.protocol) && !u.username && !u.password; }, 'Use an HTTP(S) URL without credentials');
+const href = landingUrl.max(2048);
 const domain = z.string().max(253).regex(/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}$/);
 const customer = z.object({ audience_type: z.literal('CUSTOMER_LIST'), customer_list_id: id, expected_source_hash: hash }).strict();
 const visitor = z.object({ audience_type: z.literal('VISITOR'), visitor_source_ids: ids, retention_days: z.number().int().min(1).max(540), prefill: z.boolean(), event: z.string().min(1).max(100).optional(), event_source: z.array(z.enum(['web', 'mobile', 'offline'])).min(1).max(3).optional(), ingestion_source: z.array(z.enum(['tag', 'mmp', 'file_upload', 'conversions_api'])).min(1).max(4).optional(), url: z.array(href).min(1).max(100).optional() }).strict();
@@ -28,13 +26,12 @@ const records = z.array(hash).min(1).max(10_000).refine(v => new Set(v).size ===
 const createList = z.object({ name, list_type: z.enum(['EMAIL', 'IDFA', 'MAID']).default('EMAIL'), is_nca: z.boolean().default(false), records_sha256: records, confirm_data_rights: z.literal(true) }).strict();
 const updateRecords = z.object({ customer_list_id: id, expected_snapshot_hash: hash, operation_type: z.enum(['ADD', 'REMOVE']), records_sha256: records, confirm_data_rights: z.literal(true) }).strict();
 const writes = new Map<string, WriteOperation['kind']>([['pinterest_create_audience', 'create'], ['pinterest_update_audience', 'update'], ['pinterest_replace_audience_rule', 'update'], ['pinterest_remove_audience', 'remove'], ['pinterest_create_customer_list', 'create'], ['pinterest_update_customer_list_records', 'update']]);
-const object = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 function canonical(value: unknown): unknown {
   if (typeof value === 'number' && Number.isInteger(value) && !Number.isSafeInteger(value)) throw new AdportError('PROVIDER_ERROR', 'pinterest: unsafe native identifier or counter in audience configuration');
   if (Array.isArray(value)) return value.map(canonical);
   return value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonical(item)])) : value;
 }
-const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
+const digest = (value: unknown) => canonicalHash(canonical(value));
 const audienceSnapshot = (value: z.infer<typeof audience>) => digest(Object.fromEntries(['id', 'ad_account_id', 'name', 'description', 'audience_type', 'rule', 'is_nca'].map(key => [key, value[key] ?? null])));
 const listSnapshot = (value: z.infer<typeof customerList>) => digest(Object.fromEntries((['id', 'ad_account_id', 'name', 'is_nca', 'updated_time', 'num_batches', 'num_uploaded_user_records', 'num_removed_user_records'] as const).map(key => [key, value[key] ?? null])));
 function normalizeRule(value: unknown): Row {
@@ -189,18 +186,18 @@ export class PinterestAudienceService {
     const body = { ad_account_id: account, name, audience_type: 'CUSTOMER_LIST', rule: { customer_list_id: list } };
     return (await this.receipt(account, undefined, body, await this.client.mutate(`${this.base(account)}/audiences`, 'POST', body, audience)))[0]!;
   }
-  private planWrite(summary: string, changes: string[], execute: Plan['execute'], fieldChanges?: WritePreview['fieldChanges']): Plan {
+  private planWrite(summary: string, changes: string[], execute: WritePlan['execute'], fieldChanges?: WritePreview['fieldChanges']): WritePlan {
     return { summary, changes, coercions: [], budgetDeltas: [], ...(fieldChanges ? { fieldChanges } : {}), notes: ['Local preview only; Pinterest has no server dry-run for these audience writes.', 'Native source eligibility, processing and minimum matching sizes remain authoritative. No ad attachment, budget, delivery, tracking installation or event submission is performed.'], execute };
   }
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan> {
     if (op.provider !== 'pinterest' || writes.get(op.tool) !== op.kind) throw new AdportError('INVALID_INPUT', 'pinterest: invalid audience operation');
     const account = id.parse(op.accountId);
     if (op.tool === 'pinterest_create_customer_list' || op.tool === 'pinterest_update_customer_list_records') {
       const create = op.tool === 'pinterest_create_customer_list', input = create ? createList.parse(op.payload) : updateRecords.parse(op.payload);
       let resource: string | undefined;
       if ('customer_list_id' in input) { resource = input.customer_list_id; const current = await this.getCustomerList(account, resource); if (current.snapshot_hash !== input.expected_snapshot_hash) throw new AdportError('PENDING_MISMATCH', 'pinterest: customer-list batches or metadata changed; read it again'); }
-      const recordsDigest = digest(input.records_sha256), body = create ? { name: createList.parse(input).name, list_type: createList.parse(input).list_type, is_nca: createList.parse(input).is_nca, records: input.records_sha256.join(',') } : { operation_type: updateRecords.parse(input).operation_type, records: input.records_sha256.join(',') };
-      return this.planWrite(`${create ? 'Create' : 'Update'} Pinterest customer list`, [`${input.records_sha256.length} unique SHA-256 identifiers; batch digest ${recordsDigest}. Identifiers are not included in this preview.`, create ? `New ${createList.parse(input).list_type} list “${createList.parse(input).name}”; expanded matching is_nca=${createList.parse(input).is_nca}.` : `${updateRecords.parse(input).operation_type} membership records on ${resource}.`, 'Native processing is asynchronous. This does not confirm matched users; read customer-list status.'], async () => {
+      const recordsDigest = digest(input.records_sha256), body = 'list_type' in input ? { name: input.name, list_type: input.list_type, is_nca: input.is_nca, records: input.records_sha256.join(',') } : { operation_type: input.operation_type, records: input.records_sha256.join(',') };
+      return this.planWrite(`${create ? 'Create' : 'Update'} Pinterest customer list`, [`${input.records_sha256.length} unique SHA-256 identifiers; batch digest ${recordsDigest}. Identifiers are not included in this preview.`, 'list_type' in input ? `New ${input.list_type} list “${input.name}”; expanded matching is_nca=${input.is_nca}.` : `${input.operation_type} membership records on ${resource}.`, 'Native processing is asynchronous. This does not confirm matched users; read customer-list status.'], async () => {
         return [await this.saveRecords(account, resource, body)];
       });
     }
@@ -217,16 +214,15 @@ export class PinterestAudienceService {
     const replacement = op.tool === 'pinterest_replace_audience_rule', input = replacement ? replaceRule.parse(op.payload) : updateAudience.parse(op.payload), current = replacement ? await this.usage(account, input.audience_id) : await this.get(account, input.audience_id);
     if (current.snapshot_hash !== input.expected_snapshot_hash) throw new AdportError('PENDING_MISMATCH', 'pinterest: audience copy/configuration changed; read it again');
     const body: Row = { operation_type: 'UPDATE' }, changes: NonNullable<WritePreview['fieldChanges']> = [];
-    if (replacement) {
-      const value = replaceRule.parse(input), context = current as Awaited<ReturnType<PinterestAudienceService['usage']>>;
-      if (context.context_hash !== value.expected_context_hash || !context.scan_complete) throw new AdportError('PENDING_MISMATCH', 'pinterest: audience usage changed or is incomplete; read it again');
+    if ('definition' in input) {
+      const context = current as Awaited<ReturnType<PinterestAudienceService['usage']>>;
+      if (context.context_hash !== input.expected_context_hash || !context.scan_complete) throw new AdportError('PENDING_MISMATCH', 'pinterest: audience usage changed or is incomplete; read it again');
       if (context.shared_accounts.length) throw new AdportError('INVALID_INPUT', 'pinterest: shared audience rules cannot be replaced through this workflow');
-      if (value.definition.audience_type !== current.audience.audience_type) throw new AdportError('INVALID_INPUT', 'pinterest: rule replacement must preserve audience type');
-      if (value.definition.audience_type === 'ACTALIKE' && value.definition.seeds.some(seed => seed.audience_id === input.audience_id || context.references.some(ref => ref.kind === 'derived_audience' && ref.id === seed.audience_id))) throw new AdportError('INVALID_INPUT', 'pinterest: an audience cannot use itself or a direct derived audience as a seed');
-      body.rule = await this.rule(account, value.definition); changes.push({ field: 'Rule', before: JSON.stringify(current.audience.rule ?? null), after: JSON.stringify(body.rule) });
+      if (input.definition.audience_type !== current.audience.audience_type) throw new AdportError('INVALID_INPUT', 'pinterest: rule replacement must preserve audience type');
+      if (input.definition.audience_type === 'ACTALIKE' && input.definition.seeds.some(seed => seed.audience_id === input.audience_id || context.references.some(ref => ref.kind === 'derived_audience' && ref.id === seed.audience_id))) throw new AdportError('INVALID_INPUT', 'pinterest: an audience cannot use itself or a direct derived audience as a seed');
+      body.rule = await this.rule(account, input.definition); changes.push({ field: 'Rule', before: JSON.stringify(current.audience.rule ?? null), after: JSON.stringify(body.rule) });
     } else {
-      const value = updateAudience.parse(input);
-      for (const key of ['name', 'description'] as const) if (value[key] !== undefined) { body[key] = value[key]; if ((current.audience[key] ?? null) !== value[key]) changes.push({ field: key === 'name' ? 'Name' : 'Description', before: String(current.audience[key] ?? '(not set)'), after: String(value[key] ?? '(cleared)') }); }
+      for (const key of ['name', 'description'] as const) if (input[key] !== undefined) { body[key] = input[key]; if ((current.audience[key] ?? null) !== input[key]) changes.push({ field: key === 'name' ? 'Name' : 'Description', before: String(current.audience[key] ?? '(not set)'), after: String(input[key] ?? '(cleared)') }); }
     }
     return this.planWrite(`Edit Pinterest audience “${current.audience.name ?? input.audience_id}”`, [replacement ? 'Replaces the complete definition and can affect every visible linked ad group. Usage is rechecked; source type and sharing are preserved.' : 'Only supplied copy fields change. Rules, membership sources and delivery are preserved.', JSON.stringify(body)], async () => this.receipt(account, input.audience_id, body, await this.client.mutate(`${this.base(account)}/audiences/${input.audience_id}`, 'PATCH', body, audience), current.audience), changes);
   }

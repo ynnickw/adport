@@ -1,18 +1,14 @@
-import { createHash } from 'node:crypto';
-import { AdportError, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, canonicalHash as hash, type WriteOperation, type WritePlan } from '@adport/core';
 import { z } from 'zod';
 import { accountMediaUsage, deleteAccountMedia } from './account-media-schemas.js';
+import { reportedIds } from './association-inventory.js';
 import { nativeAccountMedia, nativeDirectMedia } from './direct-media-schemas.js';
-import type { XDirectMediaService } from './direct-media.js';
+import { associationConfiguration, configuration, type XDirectMediaService } from './direct-media.js';
 import type { XAdsEntities } from './entities.js';
 import { xId } from './schemas.js';
 
 type Association = z.infer<typeof nativeDirectMedia>;
 const page = z.object({ data: z.array(nativeDirectMedia).max(1000), next_cursor: z.string().nullable().optional() });
-const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonical(item)])) : value;
-const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
-const configuration = (row: Record<string, unknown>) => Object.fromEntries(Object.entries(row).filter(([key]) => !['created_at', 'updated_at', 'account_id', 'configuration_hash'].includes(key)));
-const reference = (row: Association) => ({ id: row.id, line_item_id: row.line_item_id, account_media_id: row.account_media_id, creative_type: row.creative_type, landing_url: row.landing_url ?? null, entity_status: row.entity_status, deleted: row.deleted });
 
 /** Native v12 Account Media DELETE and account-wide media_creatives GET, refreshed2026-11-06. */
 export class XAccountMediaService {
@@ -35,7 +31,7 @@ export class XAccountMediaService {
   }
   private async context(account: string, id: string) {
     xId.parse(account);xId.parse(id);
-    const asset = await this.media.getAsset(account, id), inventory = await this.references(account, id), references = inventory.references.map(reference), active = references.filter(row => !row.deleted);
+    const asset = await this.media.getAsset(account, id), inventory = await this.references(account, id), references = inventory.references.map(associationConfiguration), active = references.filter(row => !row.deleted);
     const context_hash = hash({ account_id: account, source: configuration(asset), references }), can_delete = !asset.deleted && active.length === 0, creative = this.media.assetCard(account, asset);
     if (can_delete) creative.actions = [{ label: 'Delete asset', tool: 'x_delete_account_media', arguments: { account_id: account, account_media_id: id, expected_context_hash: context_hash, acknowledge_source_deletion: true }, fields: [] }];
     const notes = ['Account Media is a native source asset, distinct from media-library keys, upload receipts and Adport project files.', 'Detach every non-deleted media_creative reference before source deletion, including references under deleted or paused parents. Each disassociation has its own preview/apply approval.', 'The complete bounded account-wide association scan is a snapshot, not an atomic native lock. Reconcile unknown outcomes; no mutation is retried.'];
@@ -47,7 +43,7 @@ export class XAccountMediaService {
     const end = input.reference_offset + input.reference_limit;
     return { ...context, references: context.references.slice(input.reference_offset, end), reference_total: context.references.length, reference_offset: input.reference_offset, usage_complete: true, references_truncated: end < context.references.length, ...(end < context.references.length ? { next_reference_offset: end } : {}) };
   }
-  async plan(op: WriteOperation): Promise<Omit<WritePreview, 'serverValidated'> & { execute(): Promise<string[]> }> {
+  async plan(op: WriteOperation): Promise<WritePlan> {
     if (op.provider !== 'x' || op.kind !== 'remove' || op.tool !== 'x_delete_account_media') throw new AdportError('INVALID_INPUT', 'x: unsupported Account Media source operation');
     const account = xId.parse(op.accountId), input = deleteAccountMedia.parse(op.payload), context = await this.context(account, input.account_media_id);
     if (context.asset.deleted || context.context_hash !== input.expected_context_hash) throw new AdportError('PENDING_MISMATCH', 'x: Account Media source or usage changed; inspect usage and preview again');
@@ -63,8 +59,7 @@ export class XAccountMediaService {
         if (hash(configuration(after.asset)) !== hash(configuration(row)) || hash(after.references) !== hash(context.references)) throw new Error('Source deletion readback or references differ');
         return [context.asset.id];
       } catch (error) {
-        const prior = error instanceof AdportError && error.details && typeof error.details === 'object' && 'resource_ids' in error.details && Array.isArray(error.details.resource_ids) ? error.details.resource_ids.filter((id): id is string => typeof id === 'string' && xId.safeParse(id).success) : [];
-        throw new AdportError('PROVIDER_ERROR', 'x: Account Media source deletion was not confirmed. Inspect the known source ID and association inventory before another mutation; no DELETE was retried.', { resource_ids: [...new Set([...known, ...prior])] });
+        throw new AdportError('PROVIDER_ERROR', 'x: Account Media source deletion was not confirmed. Inspect the known source ID and association inventory before another mutation; no DELETE was retried.', { resource_ids: [...new Set([...known, ...reportedIds(error)])] });
       }
     } };
   }

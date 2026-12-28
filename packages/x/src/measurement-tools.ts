@@ -1,7 +1,7 @@
-import { defineTool, guardedWriteTool, type AnyToolDefinition } from '@adport/core';
+import { defineTool, guardedWriteTool, webUrl, type AnyToolDefinition } from '@adport/core';
 import { z } from 'zod';
 import type { XAdsProvider } from './provider.js';
-import { xId as id } from './schemas.js';
+import { sha256Hex as hash, xId as id } from './schemas.js';
 import { X_PLACEMENTS } from './analytics.js';
 
 const ids = z.array(id).min(1).max(200).refine(value => new Set(value).size === value.length, 'Use unique IDs');
@@ -12,8 +12,7 @@ export const trackingTags = z.object({ ...page, tracking_tag_ids: ids.optional()
 export const webTag = z.object({ account_id: id, web_event_tag_id: id, with_deleted: page.with_deleted }).strict();
 export const appTag = z.object({ account_id: id, app_event_tag_id: id, with_deleted: page.with_deleted }).strict();
 export const trackingTag = z.object({ account_id: id, tracking_tag_id: id, with_deleted: page.with_deleted }).strict();
-const hash = z.string().regex(/^[a-f0-9]{64}$/);
-const url = z.url({ protocol: /^https$/ }).max(8192).refine(value => { const parsed = new URL(value); return !parsed.username && !parsed.password && !parsed.hash; }, 'Use an HTTPS tracking URL without credentials or a fragment');
+const url = z.url({ protocol: /^https$/ }).max(8192).refine(value => webUrl(value, true) && !new URL(value).hash, 'Use an HTTPS tracking URL without credentials or a fragment');
 export const createTrackingTag = z.object({ line_item_id: id, tracking_tag_type: z.enum(['IMPRESSION_TAG', 'CLICK_TRACKER']), tracking_tag_url: url }).strict();
 export const updateTrackingTag = z.object({ tracking_tag_id: id, expected_configuration_hash: hash, tracking_tag_url: url }).strict();
 export const deleteTrackingTag = z.object({ tracking_tag_id: id, expected_configuration_hash: hash }).strict();

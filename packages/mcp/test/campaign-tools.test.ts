@@ -2,11 +2,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, selectRuntimeCatalog, withProjectRouting, type AdProvider } from '@adport/core';
-import { InMemoryTransport } from '@modelcontextprotocol/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { providerModules } from './provider-fixtures.js';
 import { createMcpServer } from '../src/index.js';
-import { testClient } from './test-client.js';
+import { connect } from './widget-harness.js';
 
 const preview = { summary: 'Campaign status', changes: [], coercions: [], budgetDeltas: [], serverValidated: false };
 const campaignCases = [
@@ -100,33 +99,25 @@ it('keeps a hosted approval tied to its project and echoes the approval argument
     resolve: async id => projects.get(id)!,
   });
   const server = createMcpServer({ runtime: routed, productionOnly: true });
-  const client = testClient('campaign-test');
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  await server.connect(serverTransport);
-  try {
-    await client.connect(clientTransport);
-    await client.listTools();
-    const name = 'campaign_set_status';
-    const args = { project_id: first, provider: 'meta', account_id: '1234567890', campaign_id: '1234', status: 'paused' };
-    const result = await client.callTool({ name, arguments: args });
-    expect(result.isError).toBeFalsy();
-    expect(result.structuredContent).toMatchObject({
-      applied: false,
-      _adport: { provider: 'meta', accountId: args.account_id, approval: { arguments: args } },
-    });
-    const pending = (result.structuredContent as { pending_operation_id?: string } | undefined)?.pending_operation_id;
-    expect(typeof pending).toBe('string');
-    const rejected = await client.callTool({ name, arguments: { ...args, project_id: second, pending_operation_id: pending } });
-    expect(rejected.isError).toBe(true);
-    expect(other).not.toHaveBeenCalled();
-    expect(apply).not.toHaveBeenCalled();
-    const confirmed = await client.callTool({ name, arguments: { ...args, pending_operation_id: pending } });
-    expect(confirmed.structuredContent).toMatchObject({ applied: true });
-    expect(apply).toHaveBeenCalledTimes(1);
-  } finally {
-    await client.close();
-    await server.close();
-  }
+  const client = await connect(server);
+  await client.listTools();
+  const name = 'campaign_set_status';
+  const args = { project_id: first, provider: 'meta', account_id: '1234567890', campaign_id: '1234', status: 'paused' };
+  const result = await client.callTool({ name, arguments: args });
+  expect(result.isError).toBeFalsy();
+  expect(result.structuredContent).toMatchObject({
+    applied: false,
+    _adport: { provider: 'meta', accountId: args.account_id, approval: { arguments: args } },
+  });
+  const pending = (result.structuredContent as { pending_operation_id?: string } | undefined)?.pending_operation_id;
+  expect(typeof pending).toBe('string');
+  const rejected = await client.callTool({ name, arguments: { ...args, project_id: second, pending_operation_id: pending } });
+  expect(rejected.isError).toBe(true);
+  expect(other).not.toHaveBeenCalled();
+  expect(apply).not.toHaveBeenCalled();
+  const confirmed = await client.callTool({ name, arguments: { ...args, pending_operation_id: pending } });
+  expect(confirmed.structuredContent).toMatchObject({ applied: true });
+  expect(apply).toHaveBeenCalledTimes(1);
 });
 
 it('normalizes campaign inventory through the scoped native reads, including GAQL and native IDs', async () => {
@@ -151,41 +142,6 @@ it('normalizes campaign inventory through the scoped native reads, including GAQ
   await expect(context.registry.call('campaigns_list', { ...input, provider: 'meta' }, context.ctx)).resolves.toMatchObject({
     campaigns: [{ id: '3', name: 'Meta', status: 'ACTIVE' }], truncated: false,
   });
-});
-
-const budgetCases = [
-  ['apple', 'campaign_id', 'daily_budget', 50, {}],
-  ['ebay', 'campaign_id', 'budget_micros', 50_000_000, {}],
-  ['google', 'campaign_id', 'daily_budget_micros', 50_000_000, {}],
-  ['gravity', 'campaign_id', 'budget_micros', 50_000_000, { field: 'daily_budget' }],
-  ['linkedin', 'campaign_id', 'budget_micros', 50_000_000, { budget_type: 'DAILY' }],
-  ['meta', 'object_id', 'daily_budget_cents', 5000, {}],
-  ['microsoft', 'campaign_id', 'daily_budget', 50, {}],
-  ['openai', 'campaign_id', 'budget_micros', 50_000_000, { field: 'daily_spend_limit_micros' }],
-  ['pinterest', 'campaign_id', 'budget_micros', 50_000_000, {}],
-  ['reddit', 'campaign_id', 'budget_micros', 50_000_000, { budget_type: 'DAILY_SPEND' }],
-  ['snapchat', 'campaign_id', 'budget_micros', 50_000_000, { field: 'daily_budget_micro' }],
-  ['tiktok', 'campaign_id', 'budget', 50, {}],
-  ['x', 'campaign_id', 'budget_micros', 50_000_000, { budget_type: 'DAILY' }],
-] as const;
-
-it.each(budgetCases)('translates shared campaign_set_budget into the real %s budget schema before preview', async (provider, idField, amountField, converted, extra) => {
-  const context = await runtime();
-  const selected = selectRuntimeCatalog(context, { profile: 'standard', providers: [provider] });
-  const adapter = context.ctx.providers.get(provider);
-  const call = vi.spyOn(adapter, 'previewWrite').mockResolvedValue(preview);
-  const apply = vi.spyOn(adapter, 'applyWrite');
-  const id = '1234567890';
-  if (provider === 'meta') vi.spyOn(adapter, 'listAccounts').mockResolvedValue([{ provider: 'meta', id, name: 'EUR', currency: 'EUR' }]);
-  await expect(selected.registry.call('campaign_set_budget', {
-    provider, account_id: id, campaign_id: id, daily_budget: 50,
-  }, selected.ctx)).resolves.toMatchObject({ status: 'pending_validation' });
-  expect(call).toHaveBeenLastCalledWith(expect.objectContaining({
-    tool: provider + '_set_budget',
-    accountId: id,
-    payload: { [idField]: id, [amountField]: converted, ...extra },
-  }), expect.any(Object));
-  expect(apply).not.toHaveBeenCalled();
 });
 
 it('rejects sub-cent precision on cent/whole-cent providers and binds budget approvals strictly', async () => {
@@ -265,34 +221,6 @@ it('applies the rules of each platform to shared renames', async () => {
   await expect(rename({ provider: 'ebay', name: 'two\nlines' })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
   await expect(context.registry.call('ad_group_rename', { provider: 'microsoft', account_id: '1234567890', ad_group_id: '1', name: 'New' }, context.ctx)).rejects.toThrow('requires campaign_id');
   for (const call of calls) expect(call).not.toHaveBeenCalled();
-});
-
-const totalBudgetCases = [
-  ['gravity', 'campaign_id', 'budget_micros', 75_000_000, { field: 'total_budget' }],
-  ['linkedin', 'campaign_id', 'budget_micros', 75_000_000, { budget_type: 'TOTAL' }],
-  ['openai', 'campaign_id', 'budget_micros', 75_000_000, { field: 'lifetime_spend_limit_micros' }],
-  ['reddit', 'campaign_id', 'budget_micros', 75_000_000, { budget_type: 'LIFETIME_SPEND' }],
-  ['snapchat', 'campaign_id', 'budget_micros', 75_000_000, { field: 'lifetime_spend_cap_micro' }],
-  ['x', 'campaign_id', 'budget_micros', 75_000_000, { budget_type: 'TOTAL' }],
-] as const;
-
-it.each(totalBudgetCases)('translates shared campaign_set_budget total_budget into the real %s schema before preview', async (provider, idField, amountField, converted, extra) => {
-  const context = await runtime();
-  const selected = selectRuntimeCatalog(context, { profile: 'full', providers: [provider] });
-  expect(selected.registry.list().map(t => t.name)).not.toContain(provider + '_set_budget');
-  const adapter = context.ctx.providers.get(provider);
-  const call = vi.spyOn(adapter, 'previewWrite').mockResolvedValue(preview);
-  const apply = vi.spyOn(adapter, 'applyWrite');
-  const id = '1234567890';
-  await expect(selected.registry.call('campaign_set_budget', {
-    provider, account_id: id, campaign_id: id, total_budget: 75,
-  }, selected.ctx)).resolves.toMatchObject({ status: 'pending_validation' });
-  expect(call).toHaveBeenLastCalledWith(expect.objectContaining({
-    tool: provider + '_set_budget',
-    accountId: id,
-    payload: { [idField]: id, [amountField]: converted, ...extra },
-  }), expect.any(Object));
-  expect(apply).not.toHaveBeenCalled();
 });
 
 it('validates daily_budget vs total_budget exclusivity, rejects unsupported total budgets, and binds total vs daily approvals', async () => {
@@ -389,23 +317,42 @@ it('refuses Meta shared budgets when the account currency has no cent minor unit
   expect(full.registry.list().map(t => t.name)).toEqual(expect.arrayContaining(['campaign_set_budget', 'ad_group_set_budget', 'meta_set_budget', 'meta_set_lifetime_budget', 'meta_list_ads']));
 });
 
-const adGroupBudgetCases = [
-  ['meta', 'meta_set_budget', 'object_id', 'daily_budget_cents', 2550, {}, { daily_budget: 25.5 }],
-  ['meta', 'meta_set_lifetime_budget', 'object_id', 'lifetime_budget_cents', 50000, {}, { total_budget: 500 }],
-  ['pinterest', 'pinterest_set_ad_group_budget', 'ad_group_id', 'budget_micros', 30_000_000, {}, { daily_budget: 30 }],
-  ['reddit', 'reddit_set_ad_group_budget', 'ad_group_id', 'budget_micros', 40_000_000, {}, { total_budget: 40 }],
-  ['snapchat', 'snapchat_set_adsquad_budget', 'ad_squad_id', 'budget_micros', 20_000_000, {}, { daily_budget: 20 }],
-  ['spotify', 'spotify_set_budget', 'ad_set_id', 'budget_micros', 15_000_000, {}, { total_budget: 15 }],
-  ['tiktok', 'tiktok_set_ad_group_budget', 'ad_group_id', 'budget', 50, {}, { daily_budget: 50 }],
-  ['x', 'x_set_line_item_budget', 'line_item_id', 'budget_micros', 12_000_000, { budget_type: 'DAILY' }, { daily_budget: 12 }],
-  ['x', 'x_set_line_item_budget', 'line_item_id', 'budget_micros', 90_000_000, { budget_type: 'TOTAL' }, { total_budget: 90 }],
+const budgetCases = [
+  ['campaign', 'standard', 'apple', 'apple_set_budget', 'campaign_id', 'daily_budget', 50, {}, { daily_budget: 50 }],
+  ['campaign', 'standard', 'ebay', 'ebay_set_budget', 'campaign_id', 'budget_micros', 50_000_000, {}, { daily_budget: 50 }],
+  ['campaign', 'standard', 'google', 'google_set_budget', 'campaign_id', 'daily_budget_micros', 50_000_000, {}, { daily_budget: 50 }],
+  ['campaign', 'standard', 'gravity', 'gravity_set_budget', 'campaign_id', 'budget_micros', 50_000_000, { field: 'daily_budget' }, { daily_budget: 50 }],
+  ['campaign', 'standard', 'linkedin', 'linkedin_set_budget', 'campaign_id', 'budget_micros', 50_000_000, { budget_type: 'DAILY' }, { daily_budget: 50 }],
+  ['campaign', 'standard', 'meta', 'meta_set_budget', 'object_id', 'daily_budget_cents', 5000, {}, { daily_budget: 50 }],
+  ['campaign', 'standard', 'microsoft', 'microsoft_set_budget', 'campaign_id', 'daily_budget', 50, {}, { daily_budget: 50 }],
+  ['campaign', 'standard', 'openai', 'openai_set_budget', 'campaign_id', 'budget_micros', 50_000_000, { field: 'daily_spend_limit_micros' }, { daily_budget: 50 }],
+  ['campaign', 'standard', 'pinterest', 'pinterest_set_budget', 'campaign_id', 'budget_micros', 50_000_000, {}, { daily_budget: 50 }],
+  ['campaign', 'standard', 'reddit', 'reddit_set_budget', 'campaign_id', 'budget_micros', 50_000_000, { budget_type: 'DAILY_SPEND' }, { daily_budget: 50 }],
+  ['campaign', 'standard', 'snapchat', 'snapchat_set_budget', 'campaign_id', 'budget_micros', 50_000_000, { field: 'daily_budget_micro' }, { daily_budget: 50 }],
+  ['campaign', 'standard', 'tiktok', 'tiktok_set_budget', 'campaign_id', 'budget', 50, {}, { daily_budget: 50 }],
+  ['campaign', 'standard', 'x', 'x_set_budget', 'campaign_id', 'budget_micros', 50_000_000, { budget_type: 'DAILY' }, { daily_budget: 50 }],
+  ['campaign', 'full', 'gravity', 'gravity_set_budget', 'campaign_id', 'budget_micros', 75_000_000, { field: 'total_budget' }, { total_budget: 75 }],
+  ['campaign', 'full', 'linkedin', 'linkedin_set_budget', 'campaign_id', 'budget_micros', 75_000_000, { budget_type: 'TOTAL' }, { total_budget: 75 }],
+  ['campaign', 'full', 'openai', 'openai_set_budget', 'campaign_id', 'budget_micros', 75_000_000, { field: 'lifetime_spend_limit_micros' }, { total_budget: 75 }],
+  ['campaign', 'full', 'reddit', 'reddit_set_budget', 'campaign_id', 'budget_micros', 75_000_000, { budget_type: 'LIFETIME_SPEND' }, { total_budget: 75 }],
+  ['campaign', 'full', 'snapchat', 'snapchat_set_budget', 'campaign_id', 'budget_micros', 75_000_000, { field: 'lifetime_spend_cap_micro' }, { total_budget: 75 }],
+  ['campaign', 'full', 'x', 'x_set_budget', 'campaign_id', 'budget_micros', 75_000_000, { budget_type: 'TOTAL' }, { total_budget: 75 }],
+  ['ad_group', 'standard', 'meta', 'meta_set_budget', 'object_id', 'daily_budget_cents', 2550, {}, { daily_budget: 25.5 }],
+  ['ad_group', 'standard', 'meta', 'meta_set_lifetime_budget', 'object_id', 'lifetime_budget_cents', 50000, {}, { total_budget: 500 }],
+  ['ad_group', 'standard', 'pinterest', 'pinterest_set_ad_group_budget', 'ad_group_id', 'budget_micros', 30_000_000, {}, { daily_budget: 30 }],
+  ['ad_group', 'standard', 'reddit', 'reddit_set_ad_group_budget', 'ad_group_id', 'budget_micros', 40_000_000, {}, { total_budget: 40 }],
+  ['ad_group', 'standard', 'snapchat', 'snapchat_set_adsquad_budget', 'ad_squad_id', 'budget_micros', 20_000_000, {}, { daily_budget: 20 }],
+  ['ad_group', 'standard', 'spotify', 'spotify_set_budget', 'ad_set_id', 'budget_micros', 15_000_000, {}, { total_budget: 15 }],
+  ['ad_group', 'standard', 'tiktok', 'tiktok_set_ad_group_budget', 'ad_group_id', 'budget', 50, {}, { daily_budget: 50 }],
+  ['ad_group', 'standard', 'x', 'x_set_line_item_budget', 'line_item_id', 'budget_micros', 12_000_000, { budget_type: 'DAILY' }, { daily_budget: 12 }],
+  ['ad_group', 'standard', 'x', 'x_set_line_item_budget', 'line_item_id', 'budget_micros', 90_000_000, { budget_type: 'TOTAL' }, { total_budget: 90 }],
 ] as const;
 
-it.each(adGroupBudgetCases)('translates shared ad_group_set_budget into %s (%s) before preview', async (provider, nativeTool, idField, amountField, converted, extra, budgetInput) => {
+it.each(budgetCases)('translates a shared %s budget (%s profile) on %s into %s before preview', async (level, profile, provider, nativeTool, idField, amountField, converted, extra, budgetInput) => {
   const context = await runtime();
-  const selected = selectRuntimeCatalog(context, { profile: 'standard', providers: [provider] });
+  const selected = selectRuntimeCatalog(context, { profile, providers: [provider] });
   const names = selected.registry.list().map(t => t.name);
-  expect(names).toContain('ad_group_set_budget');
+  expect(names).toContain(`${level}_set_budget`);
   expect(names).not.toContain(nativeTool);
   const adapter = context.ctx.providers.get(provider);
   if (provider === 'meta') {
@@ -414,8 +361,8 @@ it.each(adGroupBudgetCases)('translates shared ad_group_set_budget into %s (%s) 
   const call = vi.spyOn(adapter, 'previewWrite').mockResolvedValue(preview);
   const apply = vi.spyOn(adapter, 'applyWrite');
   const id = provider === 'spotify' ? '11111111-1111-4111-8111-111111111111' : '1234567890';
-  await expect(selected.registry.call('ad_group_set_budget', {
-    provider, account_id: id, ad_group_id: id, ...budgetInput,
+  await expect(selected.registry.call(`${level}_set_budget`, {
+    provider, account_id: id, [`${level}_id`]: id, ...budgetInput,
   }, selected.ctx)).resolves.toMatchObject({ status: 'pending_validation' });
   expect(call).toHaveBeenLastCalledWith(expect.objectContaining({
     tool: nativeTool,
@@ -445,88 +392,57 @@ it('binds ad_group_set_budget approvals and enforces Meta cent currency checks',
   }, context.ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT', message: expect.stringContaining('meta_set_lifetime_budget') });
 });
 
-const adGroupStatusCases = [
-  ['apple', 'apple_set_ad_group_status', 'ad_group_id', 'status', 'ENABLED', 'PAUSED', false],
-  ['google', 'google_set_ad_group_status', 'ad_group_id', 'status', 'ENABLED', 'PAUSED', false],
-  ['gravity', 'gravity_set_ad_group_status', 'ad_group_id', 'status', 'active', 'paused', false],
-  ['meta', 'meta_set_ad_set_status', 'ad_set_id', 'status', 'ACTIVE', 'PAUSED', false],
-  ['microsoft', 'microsoft_set_ad_group_status', 'ad_group_id', 'status', 'Active', 'Paused', true],
-  ['openai', 'openai_set_ad_group_status', 'ad_group_id', 'status', 'active', 'paused', false],
-  ['pinterest', 'pinterest_set_ad_group_status', 'ad_group_id', 'status', 'ACTIVE', 'PAUSED', false],
-  ['reddit', 'reddit_set_ad_group_status', 'ad_group_id', 'configured_status', 'ACTIVE', 'PAUSED', false],
-  ['snapchat', 'snapchat_set_adsquad_status', 'ad_squad_id', 'status', 'ACTIVE', 'PAUSED', false],
-  ['tiktok', 'tiktok_set_ad_group_status', 'ad_group_ids', 'operation_status', 'ENABLE', 'DISABLE', false],
-  ['spotify', 'spotify_set_ad_set_delivery', 'ad_set_id', 'delivery', 'ON', 'OFF', false],
-  ['x', 'x_set_line_item_status', 'line_item_id', 'status', 'ACTIVE', 'PAUSED', false],
+const statusCases = [
+  ['ad_group', 'apple', 'apple_set_ad_group_status', 'ad_group_id', 'status', 'ENABLED', 'PAUSED', null],
+  ['ad_group', 'google', 'google_set_ad_group_status', 'ad_group_id', 'status', 'ENABLED', 'PAUSED', null],
+  ['ad_group', 'gravity', 'gravity_set_ad_group_status', 'ad_group_id', 'status', 'active', 'paused', null],
+  ['ad_group', 'meta', 'meta_set_ad_set_status', 'ad_set_id', 'status', 'ACTIVE', 'PAUSED', null],
+  ['ad_group', 'microsoft', 'microsoft_set_ad_group_status', 'ad_group_id', 'status', 'Active', 'Paused', 'campaign_id'],
+  ['ad_group', 'openai', 'openai_set_ad_group_status', 'ad_group_id', 'status', 'active', 'paused', null],
+  ['ad_group', 'pinterest', 'pinterest_set_ad_group_status', 'ad_group_id', 'status', 'ACTIVE', 'PAUSED', null],
+  ['ad_group', 'reddit', 'reddit_set_ad_group_status', 'ad_group_id', 'configured_status', 'ACTIVE', 'PAUSED', null],
+  ['ad_group', 'snapchat', 'snapchat_set_adsquad_status', 'ad_squad_id', 'status', 'ACTIVE', 'PAUSED', null],
+  ['ad_group', 'tiktok', 'tiktok_set_ad_group_status', 'ad_group_ids', 'operation_status', 'ENABLE', 'DISABLE', null],
+  ['ad_group', 'spotify', 'spotify_set_ad_set_delivery', 'ad_set_id', 'delivery', 'ON', 'OFF', null],
+  ['ad_group', 'x', 'x_set_line_item_status', 'line_item_id', 'status', 'ACTIVE', 'PAUSED', null],
+  ['ad', 'apple', 'apple_set_ad_status', 'ad_id', 'status', 'ENABLED', 'PAUSED', null],
+  ['ad', 'google', 'google_set_ad_status', 'ad_id', 'status', 'ENABLED', 'PAUSED', 'ad_group_id'],
+  ['ad', 'gravity', 'gravity_set_ad_status', 'ad_id', 'status', 'active', 'paused', null],
+  ['ad', 'meta', 'meta_set_ad_status', 'ad_id', 'status', 'ACTIVE', 'PAUSED', null],
+  ['ad', 'openai', 'openai_set_ad_status', 'ad_id', 'status', 'active', 'paused', null],
+  ['ad', 'pinterest', 'pinterest_set_ad_status', 'ad_id', 'status', 'ACTIVE', 'PAUSED', null],
+  ['ad', 'reddit', 'reddit_set_ad_status', 'ad_id', 'configured_status', 'ACTIVE', 'PAUSED', null],
+  ['ad', 'snapchat', 'snapchat_set_ad_status', 'ad_id', 'status', 'ACTIVE', 'PAUSED', null],
+  ['ad', 'spotify', 'spotify_set_ad_delivery', 'ad_id', 'delivery', 'ON', 'OFF', null],
+  ['ad', 'tiktok', 'tiktok_set_ad_status', 'ad_ids', 'operation_status', 'ENABLE', 'DISABLE', null],
 ] as const;
 
-it.each(adGroupStatusCases)('translates shared ad_group_set_status into %s (%s) before preview', async (provider, nativeTool, idField, field, active, paused, needsCampaign) => {
+it.each(statusCases)('translates a shared %s status on %s into %s before preview', async (level, provider, nativeTool, idField, field, active, paused, parentField) => {
   const context = await runtime();
   const selected = selectRuntimeCatalog(context, { profile: 'standard', providers: [provider] });
-  expect(selected.registry.list().map(t => t.name)).toContain('ad_group_set_status');
+  expect(selected.registry.list().map(t => t.name)).toContain(`${level}_set_status`);
   expect(selected.registry.list().map(t => t.name)).not.toContain(nativeTool);
   const adapter = context.ctx.providers.get(provider);
   const call = vi.spyOn(adapter, 'previewWrite').mockResolvedValue(preview);
   const apply = vi.spyOn(adapter, 'applyWrite');
   const id = provider === 'spotify' ? '11111111-1111-4111-8111-111111111111' : '1234567890';
-  const baseArgs = { provider, account_id: id, ad_group_id: id, ...(needsCampaign ? { campaign_id: '999' } : {}) };
-  if (needsCampaign) {
-    await expect(selected.registry.call('ad_group_set_status', { provider, account_id: id, ad_group_id: id, status: 'paused' }, selected.ctx))
-      .rejects.toMatchObject({ code: 'INVALID_INPUT', message: expect.stringContaining('campaign_id') });
+  const parent = parentField ? { [parentField]: '999' } : {};
+  const baseArgs = { provider, account_id: id, [`${level}_id`]: id, ...parent };
+  if (parentField) {
+    await expect(selected.registry.call(`${level}_set_status`, { provider, account_id: id, [`${level}_id`]: id, status: 'paused' }, selected.ctx))
+      .rejects.toMatchObject({ code: 'INVALID_INPUT', message: expect.stringContaining(parentField) });
   }
-  await expect(selected.registry.call('ad_group_set_status', { ...baseArgs, status: 'paused' }, selected.ctx))
+  await expect(selected.registry.call(`${level}_set_status`, { ...baseArgs, status: 'paused' }, selected.ctx))
     .resolves.toMatchObject({ status: 'pending_validation' });
   const expectedId = provider === 'tiktok' ? { [idField]: [id] } : { [idField]: id };
   expect(call).toHaveBeenLastCalledWith(expect.objectContaining({
     tool: nativeTool,
     accountId: id,
-    payload: { ...expectedId, ...(needsCampaign ? { campaign_id: '999' } : {}), [field]: paused },
+    payload: { ...expectedId, ...parent, [field]: paused },
   }), expect.any(Object));
-  await selected.registry.call('ad_group_set_status', { ...baseArgs, status: 'active' }, selected.ctx);
+  await selected.registry.call(`${level}_set_status`, { ...baseArgs, status: 'active' }, selected.ctx);
   expect(call).toHaveBeenLastCalledWith(expect.objectContaining({
-    payload: { ...expectedId, ...(needsCampaign ? { campaign_id: '999' } : {}), [field]: active },
-  }), expect.any(Object));
-  expect(apply).not.toHaveBeenCalled();
-});
-
-const adStatusCases = [
-  ['apple', 'apple_set_ad_status', 'ad_id', 'status', 'ENABLED', 'PAUSED', false],
-  ['google', 'google_set_ad_status', 'ad_id', 'status', 'ENABLED', 'PAUSED', true],
-  ['gravity', 'gravity_set_ad_status', 'ad_id', 'status', 'active', 'paused', false],
-  ['meta', 'meta_set_ad_status', 'ad_id', 'status', 'ACTIVE', 'PAUSED', false],
-  ['openai', 'openai_set_ad_status', 'ad_id', 'status', 'active', 'paused', false],
-  ['pinterest', 'pinterest_set_ad_status', 'ad_id', 'status', 'ACTIVE', 'PAUSED', false],
-  ['reddit', 'reddit_set_ad_status', 'ad_id', 'configured_status', 'ACTIVE', 'PAUSED', false],
-  ['snapchat', 'snapchat_set_ad_status', 'ad_id', 'status', 'ACTIVE', 'PAUSED', false],
-  ['spotify', 'spotify_set_ad_delivery', 'ad_id', 'delivery', 'ON', 'OFF', false],
-  ['tiktok', 'tiktok_set_ad_status', 'ad_ids', 'operation_status', 'ENABLE', 'DISABLE', false],
-] as const;
-
-it.each(adStatusCases)('translates shared ad_set_status into %s (%s) before preview', async (provider, nativeTool, idField, field, active, paused, needsGroup) => {
-  const context = await runtime();
-  const selected = selectRuntimeCatalog(context, { profile: 'standard', providers: [provider] });
-  expect(selected.registry.list().map(t => t.name)).toContain('ad_set_status');
-  expect(selected.registry.list().map(t => t.name)).not.toContain(nativeTool);
-  const adapter = context.ctx.providers.get(provider);
-  const call = vi.spyOn(adapter, 'previewWrite').mockResolvedValue(preview);
-  const apply = vi.spyOn(adapter, 'applyWrite');
-  const id = provider === 'spotify' ? '11111111-1111-4111-8111-111111111111' : '1234567890';
-  const baseArgs = { provider, account_id: id, ad_id: id, ...(needsGroup ? { ad_group_id: '777' } : {}) };
-  if (needsGroup) {
-    await expect(selected.registry.call('ad_set_status', { provider, account_id: id, ad_id: id, status: 'paused' }, selected.ctx))
-      .rejects.toMatchObject({ code: 'INVALID_INPUT', message: expect.stringContaining('ad_group_id') });
-  }
-  await expect(selected.registry.call('ad_set_status', { ...baseArgs, status: 'paused' }, selected.ctx))
-    .resolves.toMatchObject({ status: 'pending_validation' });
-  const expectedId = provider === 'tiktok' ? { [idField]: [id] } : { [idField]: id };
-  expect(call).toHaveBeenLastCalledWith(expect.objectContaining({
-    tool: nativeTool,
-    accountId: id,
-    payload: { ...expectedId, ...(needsGroup ? { ad_group_id: '777' } : {}), [field]: paused },
-  }), expect.any(Object));
-  await selected.registry.call('ad_set_status', { ...baseArgs, status: 'active' }, selected.ctx);
-  expect(call).toHaveBeenLastCalledWith(expect.objectContaining({
-    payload: { ...expectedId, ...(needsGroup ? { ad_group_id: '777' } : {}), [field]: active },
+    payload: { ...expectedId, ...parent, [field]: active },
   }), expect.any(Object));
   expect(apply).not.toHaveBeenCalled();
 });
@@ -739,80 +655,69 @@ it('normalizes ad_groups_list and ads_list across providers with parent validati
 
 it('compacts read outputSchemas in compact mode while keeping runtime responses SDK-valid', async () => {
   const context = await runtime();
-  const fullServer = createMcpServer({ runtime: context, catalog: { profile: 'standard', providers: ['google', 'meta'] }, compactOutputSchemas: false });
-  const compactServer = createMcpServer({ runtime: context, catalog: { profile: 'standard', providers: ['google', 'meta'] }, compactOutputSchemas: true });
-  const fullClient = testClient('full-schema');
-  const compactClient = testClient('compact-schema');
-  const [ct1, st1] = InMemoryTransport.createLinkedPair();
-  const [ct2, st2] = InMemoryTransport.createLinkedPair();
-  await Promise.all([fullServer.connect(st1), fullClient.connect(ct1), compactServer.connect(st2), compactClient.connect(ct2)]);
-  try {
-    const fullTools = (await fullClient.listTools()).tools;
-    const compactTools = (await compactClient.listTools()).tools;
-    const fullOutBytes = fullTools.reduce((sum, t) => sum + (t.outputSchema ? Buffer.byteLength(JSON.stringify(t.outputSchema)) : 0), 0);
-    const compactOutBytes = compactTools.reduce((sum, t) => sum + (t.outputSchema ? Buffer.byteLength(JSON.stringify(t.outputSchema)) : 0), 0);
-    expect(compactOutBytes).toBeLessThan(fullOutBytes * 0.4);
-    const meta = context.ctx.providers.get('meta') as AdProvider & { creatives: { listAds(i: unknown): Promise<unknown> } };
-    vi.spyOn(meta.creatives, 'listAds').mockResolvedValue({
-      ads: [{ id: 'ad1', name: 'Promo' }],
-      creatives: [{ id: 'ad1', provider: 'meta', account_id: '123', name: 'Promo', type: 'IMAGE', status: 'ACTIVE', headlines: [], descriptions: [], landing_urls: [], media: [], actions: [] }],
-      truncated: false,
-    });
-    const res = await compactClient.callTool({ name: 'ads_list', arguments: { provider: 'meta', account_id: '123' } });
-    expect(res.isError).not.toBe(true);
-    expect(res.structuredContent).toMatchObject({ ads: [{ id: 'ad1', name: 'Promo' }] });
-    expect(res.structuredContent).not.toHaveProperty('creatives');
+  const catalog = { profile: 'standard' as const, providers: ['google', 'meta'] as const };
+  const fullClient = await connect(createMcpServer({ runtime: context, catalog, compactOutputSchemas: false }));
+  const compactClient = await connect(createMcpServer({ runtime: context, catalog, compactOutputSchemas: true }));
+  const fullTools = (await fullClient.listTools()).tools;
+  const compactTools = (await compactClient.listTools()).tools;
+  const fullOutBytes = fullTools.reduce((sum, t) => sum + (t.outputSchema ? Buffer.byteLength(JSON.stringify(t.outputSchema)) : 0), 0);
+  const compactOutBytes = compactTools.reduce((sum, t) => sum + (t.outputSchema ? Buffer.byteLength(JSON.stringify(t.outputSchema)) : 0), 0);
+  expect(compactOutBytes).toBeLessThan(fullOutBytes * 0.4);
+  const meta = context.ctx.providers.get('meta') as AdProvider & { creatives: { listAds(i: unknown): Promise<unknown> } };
+  vi.spyOn(meta.creatives, 'listAds').mockResolvedValue({
+    ads: [{ id: 'ad1', name: 'Promo' }],
+    creatives: [{ id: 'ad1', provider: 'meta', account_id: '123', name: 'Promo', type: 'IMAGE', status: 'ACTIVE', headlines: [], descriptions: [], landing_urls: [], media: [], actions: [] }],
+    truncated: false,
+  });
+  const res = await compactClient.callTool({ name: 'ads_list', arguments: { provider: 'meta', account_id: '123' } });
+  expect(res.isError).not.toBe(true);
+  expect(res.structuredContent).toMatchObject({ ads: [{ id: 'ad1', name: 'Promo' }] });
+  expect(res.structuredContent).not.toHaveProperty('creatives');
 
-    // include_creatives=true returns creative copy, media, and landing URLs from ads_list in Standard.
-    const withCreatives = await compactClient.callTool({ name: 'ads_list', arguments: { provider: 'meta', account_id: '123', include_creatives: true } });
-    expect(withCreatives.isError).not.toBe(true);
-    expect(withCreatives.structuredContent).toMatchObject({
-      ads: [{ id: 'ad1', name: 'Promo' }],
-      creatives: [{ id: 'ad1', provider: 'meta', account_id: '123', name: 'Promo', type: 'IMAGE' }],
-    });
+  // include_creatives=true returns creative copy, media, and landing URLs from ads_list in Standard.
+  const withCreatives = await compactClient.callTool({ name: 'ads_list', arguments: { provider: 'meta', account_id: '123', include_creatives: true } });
+  expect(withCreatives.isError).not.toBe(true);
+  expect(withCreatives.structuredContent).toMatchObject({
+    ads: [{ id: 'ad1', name: 'Promo' }],
+    creatives: [{ id: 'ad1', provider: 'meta', account_id: '123', name: 'Promo', type: 'IMAGE' }],
+  });
 
-    // Google include_creatives=true delegates to google_ads instead of google_gaql.
-    const google = context.ctx.providers.get('google') as AdProvider & { listAds(i: unknown): Promise<unknown> };
-    const googleAdsSpy = vi.spyOn(google, 'listAds').mockResolvedValue({
-      creatives: [{
-        id: '20', provider: 'google', account_id: '1234567890', name: 'RSA 1', type: 'RESPONSIVE_SEARCH_AD',
-        status: 'ENABLED', campaign_id: '1', ad_group_id: '10',
-        headlines: ['Fast Ads'], descriptions: ['Control your spend'], landing_urls: ['https://adport.dev'],
-        media: [], actions: [],
-      }],
-      truncated: false,
-    });
-    const googleRes = await compactClient.callTool({
-      name: 'ads_list',
-      arguments: { provider: 'google', account_id: '1234567890', campaign_id: '1', ad_group_id: '10', include_creatives: true },
-    });
-    expect(googleRes.isError).not.toBe(true);
-    expect(googleAdsSpy).toHaveBeenCalledWith({ account_id: '1234567890', campaign_id: '1', ad_group_id: '10', limit: 100 });
-    expect(googleRes.structuredContent).toMatchObject({
-      ads: [{ id: '20', name: 'RSA 1', status: 'ENABLED', campaign_id: '1', ad_group_id: '10' }],
-      creatives: [{ id: '20', headlines: ['Fast Ads'], landing_urls: ['https://adport.dev'] }],
-    });
+  // Google include_creatives=true delegates to google_ads instead of google_gaql.
+  const google = context.ctx.providers.get('google') as AdProvider & { listAds(i: unknown): Promise<unknown> };
+  const googleAdsSpy = vi.spyOn(google, 'listAds').mockResolvedValue({
+    creatives: [{
+      id: '20', provider: 'google', account_id: '1234567890', name: 'RSA 1', type: 'RESPONSIVE_SEARCH_AD',
+      status: 'ENABLED', campaign_id: '1', ad_group_id: '10',
+      headlines: ['Fast Ads'], descriptions: ['Control your spend'], landing_urls: ['https://adport.dev'],
+      media: [], actions: [],
+    }],
+    truncated: false,
+  });
+  const googleRes = await compactClient.callTool({
+    name: 'ads_list',
+    arguments: { provider: 'google', account_id: '1234567890', campaign_id: '1', ad_group_id: '10', include_creatives: true },
+  });
+  expect(googleRes.isError).not.toBe(true);
+  expect(googleAdsSpy).toHaveBeenCalledWith({ account_id: '1234567890', campaign_id: '1', ad_group_id: '10', limit: 100 });
+  expect(googleRes.structuredContent).toMatchObject({
+    ads: [{ id: '20', name: 'RSA 1', status: 'ENABLED', campaign_id: '1', ad_group_id: '10' }],
+    creatives: [{ id: '20', headlines: ['Fast Ads'], landing_urls: ['https://adport.dev'] }],
+  });
 
-    // Directory compliance: narrowed shared tools must never name excluded providers, and shared writes stay destructiveHint=true.
-    const excludedProviders = /\b(apple|ebay|gravity|linkedin|microsoft|openai|pinterest|reddit|snapchat|spotify|tiktok)\b/i;
-    const sharedTools = new Set([
-      'campaigns_list', 'campaign_set_status', 'campaign_set_budget',
-      'ad_groups_list', 'ad_group_set_status', 'ad_group_set_budget',
-      'ads_list', 'ad_set_status',
-    ]);
-    for (const tool of compactTools) {
-      if (sharedTools.has(tool.name)) {
-        expect(tool.description, tool.name).not.toMatch(excludedProviders);
-        expect(JSON.stringify(tool.inputSchema), tool.name).not.toMatch(excludedProviders);
-        if (tool.annotations?.readOnlyHint === false) {
-          expect(tool.annotations.destructiveHint, tool.name).toBe(true);
-        }
+  // Directory compliance: narrowed shared tools must never name excluded providers, and shared writes stay destructiveHint=true.
+  const excludedProviders = /\b(apple|ebay|gravity|linkedin|microsoft|openai|pinterest|reddit|snapchat|spotify|tiktok)\b/i;
+  const sharedTools = new Set([
+    'campaigns_list', 'campaign_set_status', 'campaign_set_budget',
+    'ad_groups_list', 'ad_group_set_status', 'ad_group_set_budget',
+    'ads_list', 'ad_set_status',
+  ]);
+  for (const tool of compactTools) {
+    if (sharedTools.has(tool.name)) {
+      expect(tool.description, tool.name).not.toMatch(excludedProviders);
+      expect(JSON.stringify(tool.inputSchema), tool.name).not.toMatch(excludedProviders);
+      if (tool.annotations?.readOnlyHint === false) {
+        expect(tool.annotations.destructiveHint, tool.name).toBe(true);
       }
     }
-  } finally {
-    await fullClient.close();
-    await compactClient.close();
-    await fullServer.close();
-    await compactServer.close();
   }
 });

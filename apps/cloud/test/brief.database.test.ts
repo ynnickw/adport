@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { SESv2Client, type SendEmailCommandInput } from '@aws-sdk/client-sesv2';
-import { createClient } from '@supabase/supabase-js';
 import { AdportError, monthProgress, type BriefView, type NormalizedQuery, type Report, type WriteOperation } from '@adport/core';
 import { GoogleAdsProvider } from '@adport/provider-google';
 import { MetaAdsProvider } from '@adport/provider-meta';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
 const session = vi.hoisted(() => vi.fn());
 const report = vi.hoisted(() => vi.fn<(query: NormalizedQuery & { provider: string }) => Promise<Report>>());
@@ -16,18 +15,18 @@ import { GET as unsubscribePage, POST as unsubscribe } from '@/app/api/monitorin
 import { checkNextBudgets, refreshBudgets } from '@/lib/brief/run';
 import { addNote, leaveBudgetEmails, projectRules, readBrief, saveBrief, saveRules, scheduleBudgetCheck } from '@/lib/brief/store';
 import { closeDbForTests, db } from '@/lib/db';
+import { createTestUser, deleteTestUsers, describeDatabase } from './fixtures/supabase';
 import { env, resetEnvForTests } from '@/lib/env';
 import { runMonitoring } from '@/lib/monitoring/run';
 import { createProject, saveOrganizationMember } from '@/lib/organizations/workspaces';
-import { getOrganizationPolicy, listPendingOperations, resolveMembership, upsertProviderConnection } from '@/lib/repository';
+import { getOrganizationPolicy, listPendingOperations, resolveMembership } from '@/lib/repository';
+import { connectProvider } from './connect-provider';
 import { createTenantRuntime } from '@/lib/runtime/runtime';
 
-const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
 type Preview = { pending_operation_id: string; dashboard_approval_url?: string; preview: { changes: string[]; notes?: string[] } };
 type Role = 'owner' | 'member' | 'viewer';
 
 describeDatabase('project brief', () => {
-  const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
   const users: string[] = [], emails: string[] = [], roles: Role[] = ['owner', 'member', 'viewer'];
   let company = '', project = '', other = '';
   let sent: Array<{ to: string[]; subject: string; text: string; html: string }> = [];
@@ -59,10 +58,8 @@ describeDatabase('project brief', () => {
       return { MessageId: randomUUID() };
     });
     for (let index = 0; index < 3; index++) {
-      const email = `brief-${randomUUID()}@example.test`;
-      const { data, error } = await admin.auth.admin.createUser({ email, password: 'Local-Brief-Test-Passw0rd!', email_confirm: true });
-      if (error || !data.user) throw error ?? new Error('Local fixture user failed');
-      users.push(data.user.id); emails.push(email);
+      const user = await createTestUser('brief');
+      users.push(user.id); emails.push(user.email);
     }
     company = (await resolveMembership(users[0]!)).organizationId;
     project = await createProject(users[0]!, company, 'Client <Schuh & Co>');
@@ -71,8 +68,8 @@ describeDatabase('project brief', () => {
     await saveOrganizationMember({ actorUserId: users[0]!, organizationId: company, userId: users[1]!, role: 'member', projectIds: [project] });
     await saveOrganizationMember({ actorUserId: users[0]!, organizationId: company, userId: users[2]!, role: 'viewer', projectIds: [project] });
     for (const [provider, accounts] of [['google', [[google, 'EUR'], [second, 'EUR']]], ['meta', [['act_222', 'USD']]]] as const) {
-      const connection = await upsertProviderConnection({ organizationId: project, userId: users[0]!, provider,
-        credential: provider === 'google' ? { refreshToken: 'local-test-only' } : { accessToken: 'local-test-only' }, scopes: [] } as Parameters<typeof upsertProviderConnection>[0]);
+      const connection = await connectProvider({ organizationId: project, userId: users[0]!, provider,
+        credential: provider === 'google' ? { refreshToken: 'local-test-only' } : { accessToken: 'local-test-only' } } as Parameters<typeof connectProvider>[0]);
       for (const [id, currency] of accounts) await db()`insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name, currency, enabled)
         values (${project}, ${connection}, ${provider}, ${id}, ${id === second ? 'Second shop' : `${provider} shop`}, ${currency}, true)`;
     }
@@ -89,16 +86,11 @@ describeDatabase('project brief', () => {
     session.mockImplementation(async () => as('owner'));
     for (const table of ['project_briefs', 'budget_readings', 'brief_notes', 'monitoring_emails']) await db()`delete from ${db()(`private.${table}`)} where organization_id in (${project}, ${other})`;
     await db()`delete from public.audit_events where organization_id = ${project}`;
-    await db()`delete from private.rate_limits where true`.catch(() => {});
     await db()`update public.organization_ad_accounts set enabled = true where organization_id = ${project}`;
   });
   afterAll(async () => {
     vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllEnvs();
-    if (users.length) {
-      await db()`delete from public.organizations where created_by in ${db()(users)} and id <> organization_group_id`;
-      await db()`delete from public.organizations where created_by in ${db()(users)}`;
-      for (const id of users) await admin.auth.admin.deleteUser(id);
-    }
+    await deleteTestUsers(users);
     await closeDbForTests();
   });
 

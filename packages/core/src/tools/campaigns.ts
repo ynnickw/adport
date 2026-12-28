@@ -8,6 +8,7 @@ import {
   adMapping,
   campaignMapping,
   type AdEntityProvider,
+  type AdGroupBudgetMapping,
   type AdGroupProvider,
   type CampaignProvider,
   type EntityStatusMapping,
@@ -204,6 +205,18 @@ export function nativeDelegatedProvider(provider: AdProvider, toolName: string, 
   };
 }
 
+/** Delegates only to a writing tool of this platform, with the approved account and input that tool accepts. */
+function nativeWrite(provider: AdProvider, definition: AnyToolDefinition, source: string, accountId: string,
+  input: Record<string, unknown>, problem: (reason: string) => string, check?: () => Promise<void>): AdProvider {
+  const nativeInput = definition.input.safeParse(input);
+  if (!nativeInput.success || nativeInput.data.account_id !== accountId || definition.namespace !== source || definition.annotations.readOnly !== false) {
+    const reason = nativeInput.success ? '' : ` ${nativeInput.error.issues[0]?.message ?? ''}`;
+    throw new AdportError('INVALID_INPUT', problem(reason));
+  }
+  const { account_id: _accountId, pending_operation_id: _pending, ...payload } = nativeInput.data;
+  return nativeDelegatedProvider(provider, definition.name, payload, check);
+}
+
 function nativeEntityStatusProvider(registry: ToolRegistry, provider: AdProvider, source: string,
   toolName: string, mapping: EntityStatusMapping, accountId: string, targetId: string,
   status: 'active' | 'paused', parents: { campaign_id?: string; ad_group_id?: string } = {}): AdProvider {
@@ -216,46 +229,28 @@ function nativeEntityStatusProvider(registry: ToolRegistry, provider: AdProvider
   if (status === 'active' && !mapping.active) {
     throw new AdportError('INVALID_INPUT', `Use ${toolName} for activation with explicit advertiser consent.`);
   }
-  const definition = registry.get(toolName);
-  const rawInput: Record<string, unknown> = {
+  return nativeWrite(provider, registry.get(toolName), source, accountId, {
     account_id: accountId,
     [mapping.idField]: mapping.arrayId ? [targetId] : targetId,
     [mapping.field]: status === 'active' ? mapping.active : mapping.paused,
     ...(mapping.requiresCampaignId && parents.campaign_id ? { campaign_id: parents.campaign_id } : {}),
     ...(mapping.requiresAdGroupId && parents.ad_group_id ? { ad_group_id: parents.ad_group_id } : {}),
-  };
-  const nativeInput = definition.input.safeParse(rawInput);
-  if (!nativeInput.success || nativeInput.data.account_id !== accountId || definition.namespace !== source || definition.annotations.readOnly !== false) {
-    const reason = nativeInput.success ? '' : ` ${nativeInput.error.issues[0]?.message ?? ''}`;
-    throw new AdportError('INVALID_INPUT', `Invalid status update input for ${source}.${reason}`);
-  }
-  const { account_id: _accountId, pending_operation_id: _pending, ...payload } = nativeInput.data;
-  return nativeDelegatedProvider(provider, toolName, payload);
+  }, reason => `Invalid status update input for ${source}.${reason}`);
 }
 
 /** Every platform changes a name through one native tool; its own rules for names apply. */
 function renameProvider(registry: ToolRegistry, provider: AdProvider, source: string, mapping: RenameMapping,
   accountId: string, targetId: string, name: string, campaignId?: string): AdProvider {
   if (mapping.requiresCampaignId && !campaignId) throw new AdportError('INVALID_INPUT', `${source} requires campaign_id to rename an ad group.`);
-  const definition = registry.get(mapping.tool);
-  const nativeInput = definition.input.safeParse({
+  return nativeWrite(provider, registry.get(mapping.tool), source, accountId, {
     account_id: accountId, [mapping.idField]: targetId, name,
     ...(mapping.requiresCampaignId ? { campaign_id: campaignId } : {}),
-  });
-  if (!nativeInput.success || nativeInput.data.account_id !== accountId || definition.namespace !== source || definition.annotations.readOnly !== false) {
-    const reason = nativeInput.success ? '' : ` ${nativeInput.error.issues[0]?.message ?? ''}`;
-    throw new AdportError('INVALID_INPUT', `This name or ID is not valid on ${source}.${reason}`);
-  }
-  const { account_id: _accountId, pending_operation_id: _pending, ...payload } = nativeInput.data;
-  return nativeDelegatedProvider(provider, mapping.tool, payload);
+  }, reason => `This name or ID is not valid on ${source}.${reason}`);
 }
 
 export function adGroupStatusProvider(registry: ToolRegistry, provider: AdProvider, source: AdGroupProvider,
   accountId: string, adGroupId: string, status: 'active' | 'paused', campaignId?: string): AdProvider {
   const mapping = adGroupMapping(source);
-  if (!mapping.statusTool || !mapping.statusInput) {
-    throw new AdportError('INVALID_INPUT', `Ad-group status changes are unavailable for ${source}.`);
-  }
   return nativeEntityStatusProvider(registry, provider, source, mapping.statusTool, mapping.statusInput, accountId, adGroupId, status, { campaign_id: campaignId });
 }
 
@@ -300,14 +295,9 @@ export function nativeStatusProvider(registry: ToolRegistry, provider: AdProvide
   if (action?.tool !== source + '_set_campaign_status') {
     throw new AdportError('INVALID_INPUT', 'Campaign status changes are unavailable on this provider connection.');
   }
-  const definition = registry.get(action.tool);
   const [field, value] = campaignMapping(source).activation ?? ['status', 'ACTIVE'];
-  const nativeInput = definition.input.safeParse({ ...action.input, ...(status === 'active' ? { [field]: value } : {}) });
-  if (!nativeInput.success || nativeInput.data.account_id !== accountId || definition.namespace !== source || definition.annotations.readOnly !== false) {
-    throw new AdportError('INVALID_INPUT', 'Invalid account or campaign ID for ' + source + '.');
-  }
-  const { account_id: _accountId, pending_operation_id: _pending, ...payload } = nativeInput.data;
-  return nativeDelegatedProvider(provider, action.tool, payload);
+  return nativeWrite(provider, registry.get(action.tool), source, accountId, { ...action.input, ...(status === 'active' ? { [field]: value } : {}) },
+    () => 'Invalid account or campaign ID for ' + source + '.');
 }
 
 function convertBudgetAmount(amount: number, unit: 'whole' | 'cents' | 'micros', source: string,
@@ -329,50 +319,13 @@ function convertBudgetAmount(amount: number, unit: 'whole' | 'cents' | 'micros',
   return rounded;
 }
 
-export function nativeBudgetProvider(registry: ToolRegistry, provider: AdProvider, source: CampaignProvider,
-  accountId: string, campaignId: string, input: { daily_budget?: number; total_budget?: number },
-  accounts: AccountReader = () => provider.listAccounts()): AdProvider {
-  const budget = campaignMapping(source).budget;
-  if (!budget) {
-    throw new AdportError('INVALID_INPUT', `Shared campaign budget updates are unavailable for ${source}.`);
-  }
-  const hasDaily = input.daily_budget !== undefined;
-  const hasTotal = input.total_budget !== undefined;
-  if (hasDaily === hasTotal) {
-    throw new AdportError('INVALID_INPUT', 'Provide exactly one of daily_budget or total_budget.');
-  }
-  const extra = hasTotal ? budget.totalExtra : budget.extra;
-  if (hasTotal && !extra && !budget.totalTool && !budget.preservesType) {
-    throw new AdportError('INVALID_INPUT', `Total/lifetime campaign budgets are unavailable via campaign_set_budget for ${source}; provide daily_budget instead.`);
-  }
-  const amount = hasTotal ? input.total_budget! : input.daily_budget!;
-  const fieldName = hasTotal ? 'total_budget' : 'daily_budget';
-  const toolName = hasTotal && budget.totalTool ? budget.totalTool : source + '_set_budget';
-  const amountField = hasTotal && budget.totalAmountField ? budget.totalAmountField : budget.amountField;
-  const definition = registry.get(toolName);
-  const converted = convertBudgetAmount(amount, budget.unit, source, fieldName);
-  const nativeInput = definition.input.safeParse({
-    account_id: accountId,
-    [budget.idField]: campaignId,
-    [amountField]: converted,
-    ...extra,
-  });
-  if (!nativeInput.success || nativeInput.data.account_id !== accountId || definition.namespace !== source || definition.annotations.readOnly !== false) {
-    const reason = nativeInput.success ? '' : ` ${nativeInput.error.issues[0]?.message ?? ''}`;
-    throw new AdportError('INVALID_INPUT', `Invalid campaign budget input for ${source}.${reason}`);
-  }
-  const { account_id: _accountId, pending_operation_id: _pending, ...payload } = nativeInput.data;
-  const fallbackTool = toolName === 'meta_set_lifetime_budget' ? 'meta_set_lifetime_budget' : 'meta_set_budget';
-  return nativeDelegatedProvider(provider, toolName, payload,
-    budget.unit === 'cents' ? () => assertCentCurrency(accounts, accountId, fallbackTool) : undefined);
-}
+interface BudgetInput { daily_budget?: number; total_budget?: number }
 
-export function nativeAdGroupBudgetProvider(registry: ToolRegistry, provider: AdProvider, source: AdGroupProvider,
-  accountId: string, adGroupId: string, input: { daily_budget?: number; total_budget?: number },
+function budgetProvider(registry: ToolRegistry, provider: AdProvider, source: string, level: 'campaign' | 'ad-group',
+  budget: AdGroupBudgetMapping | undefined, accountId: string, targetId: string, input: BudgetInput,
   accounts: AccountReader = () => provider.listAccounts()): AdProvider {
-  const budget = adGroupMapping(source).budget;
   if (!budget) {
-    throw new AdportError('INVALID_INPUT', `Shared ad-group budget updates are unavailable for ${source}.`);
+    throw new AdportError('INVALID_INPUT', `Shared ${level} budget updates are unavailable for ${source}.`);
   }
   const hasDaily = input.daily_budget !== undefined;
   const hasTotal = input.total_budget !== undefined;
@@ -381,28 +334,31 @@ export function nativeAdGroupBudgetProvider(registry: ToolRegistry, provider: Ad
   }
   const extra = hasTotal ? budget.totalExtra : budget.extra;
   if (hasTotal && !extra && !budget.totalTool && !budget.preservesType) {
-    throw new AdportError('INVALID_INPUT', `Total/lifetime ad-group budgets are unavailable via ad_group_set_budget for ${source}; provide daily_budget instead.`);
+    throw new AdportError('INVALID_INPUT', `Total/lifetime ${level} budgets are unavailable via ${level.replace('-', '_')}_set_budget for ${source}; provide daily_budget instead.`);
   }
   const amount = hasTotal ? input.total_budget! : input.daily_budget!;
   const fieldName = hasTotal ? 'total_budget' : 'daily_budget';
   const toolName = hasTotal && budget.totalTool ? budget.totalTool : budget.tool;
   const amountField = hasTotal && budget.totalAmountField ? budget.totalAmountField : budget.amountField;
-  const definition = registry.get(toolName);
-  const converted = convertBudgetAmount(amount, budget.unit, source, fieldName);
-  const nativeInput = definition.input.safeParse({
-    account_id: accountId,
-    [budget.idField]: adGroupId,
-    [amountField]: converted,
-    ...extra,
-  });
-  if (!nativeInput.success || nativeInput.data.account_id !== accountId || definition.namespace !== source || definition.annotations.readOnly !== false) {
-    const reason = nativeInput.success ? '' : ` ${nativeInput.error.issues[0]?.message ?? ''}`;
-    throw new AdportError('INVALID_INPUT', `Invalid ad-group budget input for ${source}.${reason}`);
-  }
-  const { account_id: _accountId, pending_operation_id: _pending, ...payload } = nativeInput.data;
   const fallbackTool = toolName === 'meta_set_lifetime_budget' ? 'meta_set_lifetime_budget' : 'meta_set_budget';
-  return nativeDelegatedProvider(provider, toolName, payload,
+  return nativeWrite(provider, registry.get(toolName), source, accountId, {
+    account_id: accountId,
+    [budget.idField]: targetId,
+    [amountField]: convertBudgetAmount(amount, budget.unit, source, fieldName),
+    ...extra,
+  }, reason => `Invalid ${level} budget input for ${source}.${reason}`,
     budget.unit === 'cents' ? () => assertCentCurrency(accounts, accountId, fallbackTool) : undefined);
+}
+
+export function nativeBudgetProvider(registry: ToolRegistry, provider: AdProvider, source: CampaignProvider,
+  accountId: string, campaignId: string, input: BudgetInput, accounts?: AccountReader): AdProvider {
+  const budget = campaignMapping(source).budget;
+  return budgetProvider(registry, provider, source, 'campaign', budget && { ...budget, tool: source + '_set_budget' }, accountId, campaignId, input, accounts);
+}
+
+export function nativeAdGroupBudgetProvider(registry: ToolRegistry, provider: AdProvider, source: AdGroupProvider,
+  accountId: string, adGroupId: string, input: BudgetInput, accounts?: AccountReader): AdProvider {
+  return budgetProvider(registry, provider, source, 'ad-group', adGroupMapping(source).budget, accountId, adGroupId, input, accounts);
 }
 
 export function campaignTools(registry: ToolRegistry, sources: readonly CampaignProvider[],
@@ -492,6 +448,11 @@ export function campaignTools(registry: ToolRegistry, sources: readonly Campaign
   return tools;
 }
 
+/** GAQL nests the ad group and its campaign in one row. */
+function googleAdGroupRow(row: Record<string, unknown>): Record<string, unknown> {
+  return { ...record.safeParse(row.adGroup ?? row.ad_group).data, campaign_id: record.safeParse(row.campaign).data?.id };
+}
+
 export function adGroupTools(registry: ToolRegistry, sources: readonly AdGroupProvider[],
   writeSources: readonly AdGroupProvider[],
   budgetSources: readonly AdGroupProvider[] = writeSources.filter(id => Boolean(adGroupMapping(id).budget)),
@@ -524,19 +485,8 @@ export function adGroupTools(registry: ToolRegistry, sources: readonly AdGroupPr
       const filtered = provider === 'x' && campaign_id
         ? data.data.filter(row => parseOptionalId(row[campaignField]) === campaign_id)
         : data.data;
-      const ad_groups = filtered.slice(0, limit).map(row => {
-        if (provider === 'google') {
-          const entry = record.safeParse(row.adGroup ?? row.ad_group).data;
-          const camp = record.safeParse(row.campaign).data;
-          const parsed = entityId.safeParse(entry?.id);
-          if (!parsed.success) throw new AdportError('PROVIDER_ERROR', 'The provider returned an ad group without a valid ID.');
-          return {
-            id: parsed.data,
-            name: typeof entry?.name === 'string' ? entry.name : null,
-            status: typeof entry?.status === 'string' ? entry.status : null,
-            campaign_id: parseOptionalId(camp?.id) ?? campaign_id ?? null,
-          };
-        }
+      const ad_groups = filtered.slice(0, limit).map(nativeRow => {
+        const row = provider === 'google' ? googleAdGroupRow(nativeRow) : nativeRow;
         const parsed = entityId.safeParse(row[idField]);
         if (!parsed.success) throw new AdportError('PROVIDER_ERROR', 'The provider returned an ad group without a valid ID.');
         // Spotify keeps the on/off switch of an ad set apart from its review status.
@@ -611,6 +561,17 @@ async function campaignAdGroups(registry: ToolRegistry, provider: 'openai' | 'sn
   return { ids: data.data.map(row => entityId.parse(row[mapping.fields?.[0] ?? 'id'])), truncated: result?.truncated === true };
 }
 
+/** GAQL nests the ad and its parents in one row. The status belongs to the ad group's link to the ad. */
+function googleAdRow(row: Record<string, unknown>): Record<string, unknown> {
+  const groupAd = record.safeParse(row.adGroupAd ?? row.ad_group_ad).data;
+  return {
+    ...record.safeParse(groupAd?.ad).data,
+    status: groupAd?.status,
+    campaign_id: record.safeParse(row.campaign).data?.id,
+    ad_group_id: record.safeParse(row.adGroup ?? row.ad_group).data?.id,
+  };
+}
+
 export function adTools(registry: ToolRegistry, sources: readonly AdEntityProvider[],
   writeSources: readonly AdEntityProvider[]): AnyToolDefinition[] {
   const tools: AnyToolDefinition[] = [];
@@ -671,22 +632,8 @@ export function adTools(registry: ToolRegistry, sources: readonly AdEntityProvid
         });
       }
       const sliced = filtered.slice(0, limit);
-      const ads = sliced.map(row => {
-        if (provider === 'google' && !useCreativeTool) {
-          const groupAd = record.safeParse(row.adGroupAd ?? row.ad_group_ad).data;
-          const ad = record.safeParse(groupAd?.ad).data;
-          const camp = record.safeParse(row.campaign).data;
-          const group = record.safeParse(row.adGroup ?? row.ad_group).data;
-          const parsed = entityId.safeParse(ad?.id);
-          if (!parsed.success) throw new AdportError('PROVIDER_ERROR', 'The provider returned an ad without a valid ID.');
-          return {
-            id: parsed.data,
-            name: typeof ad?.name === 'string' ? ad.name : null,
-            status: typeof groupAd?.status === 'string' ? groupAd.status : null,
-            campaign_id: parseOptionalId(camp?.id) ?? campaign_id ?? null,
-            ad_group_id: parseOptionalId(group?.id) ?? ad_group_id ?? null,
-          };
-        }
+      const ads = sliced.map(nativeRow => {
+        const row = provider === 'google' && !useCreativeTool ? googleAdRow(nativeRow) : nativeRow;
         const parsed = entityId.safeParse(row[idField]);
         if (!parsed.success) throw new AdportError('PROVIDER_ERROR', 'The provider returned an ad without a valid ID.');
         const name = row[nameField], status = row[statusField];

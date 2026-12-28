@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto';
-import { AdportError, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteGuard, type WriteOperation } from '@adport/core';
+import { AdportError, canonicalHash, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteGuard, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
 import { MicrosoftNativeService, microsoftId as id, microsoftNativeId as nativeId, microsoftRows as rows, type MicrosoftPlan, type MicrosoftRow as Row } from './native.js';
 import type { MicrosoftAdsProvider } from './provider.js';
@@ -21,7 +20,6 @@ const view = z.object({ account_id: id, goal: z.record(z.string(), z.unknown()),
 const additional = 'GoalCategory, IsExternallyAttributed, IsAutoGoal, IsEnhancedConversionsEnabled, ViewThroughConversionWindowInMinutes, AttributionModelType, ApplicationDownloadGoal';
 const pairs = [['ActionExpression', 'ActionOperator', 'action'], ['CategoryExpression', 'CategoryOperator', 'category'], ['LabelExpression', 'LabelOperator', 'label'], ['Value', 'ValueOperator', 'value']] as const;
 const notes = ['Microsoft automatically enables MSCLKIDAutoTaggingEnabled when adding or updating this goal, including paused goals. This tool does not install a UET tag or send conversion events.', 'Account scope is fixed. Native Deleted status is internal-only; no permanent goal-deletion operation is exposed. Use Paused to stop tracking.', 'Goal snapshots detect changed configuration before submission; Microsoft provides no atomic compare-and-set. Conversion settings can affect reporting and automated bidding.', 'Enhanced conversions match hashed customer data sent with UET or offline conversions. Microsoft rejects IsEnhancedConversionsEnabled=true until one goal in the account has it enabled in the web UI.'];
-function canonical(value: unknown): unknown { return Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => [key, canonical(value)])) : value; }
 const wireRevenue = (value: z.infer<typeof revenue>) => ({ Type: value.type, ...('value' in value && value.value !== undefined ? { Value: value.value } : {}), ...('currency' in value && value.currency ? { CurrencyCode: value.currency } : {}) });
 function eventFields(value: z.infer<typeof event>): Row {
   const fields: Row = {};
@@ -52,7 +50,7 @@ export class MicrosoftConversionService extends MicrosoftNativeService {
 
   private snapshot(account: string, goal: Row, enabled: boolean) {
     const { TrackingStatus: _tracking, ...configuration } = goal;
-    return { account_id: account, goal, auto_tagging_enabled: enabled, auto_tagging_scope: 'Account' as const, snapshot_hash: createHash('sha256').update(JSON.stringify(canonical({ account, configuration, enabled }))).digest('hex') };
+    return { account_id: account, goal, auto_tagging_enabled: enabled, auto_tagging_scope: 'Account' as const, snapshot_hash: canonicalHash({ account, configuration, enabled }) };
   }
 
   async list(input: { account_id: string; goal_types: z.infer<typeof goalType>[]; after_goal_id?: string; limit: number }) {

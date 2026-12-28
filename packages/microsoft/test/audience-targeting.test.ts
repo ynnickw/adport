@@ -1,29 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import type { WriteOperation } from '@adport/core';
-import { MicrosoftAdsClient } from '../src/client.js';
 import { MicrosoftAdsProvider } from '../src/provider.js';
 import { microsoftTools } from '../src/tools.js';
+import { fakeMicrosoft, op, type Call, type Row } from './fake-microsoft.js';
 
 // MicrosoftDocs/Advertising@fdee2fcf: CampaignAdditionalField.TargetSetting, concrete read selectors, Active-only criteria and whole Details replacement.
-type Row = Record<string, unknown>;
-type Call = { path: string; method: string; body: Row; headers: RequestInit['headers'] };
 const account = '777', guard = { forcePausedCreation: true }, campaignTarget = { type: 'Campaign' as const, campaign_id: '9' }, groupTarget = { type: 'AdGroup' as const, campaign_id: '9', ad_group_id: '90' };
 const criteria = (kind: 'Campaign' | 'AdGroup' = 'Campaign', extra: Row = {}): Row => ({ Id: '700', [`${kind}Id`]: kind === 'Campaign' ? '9' : '90', Type: `Biddable${kind}Criterion`, Status: 'Active', Criterion: { Type: 'AudienceCriterion', AudienceId: '100', AudienceType: 'RemarketingList' }, CriterionBid: { Type: 'BidMultiplier', Multiplier: 0 }, ...extra });
 const selectors: Record<string, string> = { CustomAudience: 'Custom', InMarketAudience: 'InMarket', ProductAudience: 'Product' };
 function fixture(override?: (call: Call, calls: Call[]) => unknown) {
-  const calls: Call[] = [], state = {
+  const state = {
     campaign: { Id: '9', CampaignType: 'Search', Status: 'Paused', Settings: [] } as Row,
     groups: [{ Id: '90', Status: 'Paused', Settings: [] }] as Row[],
     audiences: [{ Id: '100', Type: 'RemarketingList', Scope: 'Account', ParentId: account, Name: 'Owned audience', TagId: '200', MembershipDuration: 1, Rule: { Type: 'PageVisitors', NormalForm: 'Disjunctive', RuleItemGroups: [] }, CustomerShare: null, SearchSize: null }] as Row[],
     criteria: [] as Row[],
   };
-  const client = new MicrosoftAdsClient({ developerToken: 'dev', clientId: 'client', refreshToken: 'refresh' }, undefined, async (input, init = {}) => {
-    const url = new URL(String(input));
-    if (url.hostname === 'login.microsoftonline.com') return Response.json({ access_token: 'token', expires_in: 3600 });
-    const call = { path: url.pathname.replace(/^.*\/v13\//, ''), method: init.method ?? 'POST', body: JSON.parse(String(init.body ?? '{}')) as Row, headers: init.headers }; calls.push(call);
-    const custom = override?.(call, calls); if (custom !== undefined) return custom instanceof Response ? custom : Response.json(custom);
-    if (call.path === 'User/Query') return Response.json({ User: { Id: '1' } });
-    if (call.path === 'Accounts/Search') return Response.json({ Accounts: [{ Id: account, ParentCustomerId: '9001' }] });
+  const { client, calls } = fakeMicrosoft({ override }, call => {
     if (call.path === 'Campaigns/QueryByAccountId') { const campaign = structuredClone(state.campaign); campaign.Settings = (campaign.Settings as Row[]).filter(value => value.Type !== 'TargetSetting'); return Response.json({ Campaigns: [campaign] }); }
     if (call.path === 'Campaigns/QueryByIds') return Response.json({ Campaigns: (call.body.CampaignIds as string[]).includes(String(state.campaign.Id)) ? [state.campaign] : [] });
     if (call.path === 'AdGroups/QueryByIds') return Response.json({ AdGroups: call.body.CampaignId === '9' ? state.groups.filter(value => (call.body.AdGroupIds as string[]).includes(String(value.Id))) : [] });
@@ -53,7 +44,6 @@ function fixture(override?: (call: Call, calls: Call[]) => unknown) {
   });
   return { provider: new MicrosoftAdsProvider(client), state, calls };
 }
-const op = (tool: string, payload: Row, kind: WriteOperation['kind'] = 'update'): WriteOperation => ({ tool, provider: 'microsoft', accountId: account, payload, kind });
 const writes = (calls: Call[]) => calls.filter(value => /^(Campaign|AdGroup)(Criterions|s)$/.test(value.path));
 const read = (f: ReturnType<typeof fixture>, target = campaignTarget as typeof campaignTarget | typeof groupTarget) => f.provider.audienceTargeting.list({ account_id: account, target, audience_type: 'RemarketingList', limit: 100 });
 async function addInput(f: ReturnType<typeof fixture>, extra: Row = {}) { const source = await f.provider.audiences.get(account, '100', 'RemarketingList'); return { target: campaignTarget, audience_id: '100', audience_type: 'RemarketingList', expected_audience_snapshot_hash: source.snapshot_hash, expected_target_and_bid: false, ...extra }; }

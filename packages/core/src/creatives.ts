@@ -1,13 +1,16 @@
 import { z } from 'zod';
 
-const httpsUrl = z.string().url().refine(value => {
-  const url = new URL(value);
-  return url.protocol === 'https:' && !url.username && !url.password;
-}, 'Expected an HTTPS URL without embedded credentials');
-const landingUrl = z.string().url().refine(value => {
-  const url = new URL(value);
-  return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password;
-}, 'Expected an HTTP or HTTPS destination without embedded credentials');
+/** The value when it is an absolute HTTP(S) URL without embedded credentials. */
+export function webUrl(value: unknown, httpsOnly = false): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  try {
+    const url = new URL(value);
+    return (httpsOnly ? ['https:'] : ['https:', 'http:']).includes(url.protocol) && !url.username && !url.password ? value : undefined;
+  } catch { return undefined; }
+}
+
+const httpsUrl = z.string().url().refine(value => webUrl(value, true), 'Expected an HTTPS URL without embedded credentials');
+export const landingUrl = z.string().url().refine(value => webUrl(value), 'Expected an HTTP or HTTPS destination without embedded credentials');
 
 export const creativeFieldSchema = z.object({
   key: z.string().regex(/^[a-z][a-z0-9_]*$/).refine(key => !['account_id', 'project_id', 'pending_operation_id', 'constructor', 'prototype'].includes(key)),

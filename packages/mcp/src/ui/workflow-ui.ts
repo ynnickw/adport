@@ -280,7 +280,7 @@ export const WORKFLOW_UI = String.raw`
     function distributionIgnoreEcho(data) {
       const pending=distributionReview,actual=data?._adport;
       return !!pending&&actual?.tool===pending.item.tool&&actual.context?.project_id===pending.args.project_id&&
-        actual.accountId===pending.args.account_id&&samePreviewArguments(actual.approval?.arguments,pending.args);
+        actual.accountId===pending.args.account_id&&galleryStable(actual.approval?.arguments)===galleryStable(pending.args);
     }
 
     function renderDistribution(data,meta) {

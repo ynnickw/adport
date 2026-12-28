@@ -27,3 +27,9 @@ process.env.ADPORT_API_KEY_PEPPER ??= 'test-api-key-pepper-000000000000000000000
 process.env.ADPORT_MCP_OAUTH_SIGNING_KEY ??= 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=';
 // Database billing fixtures stub Stripe methods; never require a real secret.
 process.env.STRIPE_SECRET_KEY ??= 'sk_test_local_fixture_no_remote_access';
+
+// jsdom does not implement showModal or close.
+if (typeof HTMLDialogElement !== 'undefined') {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
+}

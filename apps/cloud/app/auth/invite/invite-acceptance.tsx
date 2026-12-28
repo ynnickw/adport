@@ -31,7 +31,7 @@ export function InviteAcceptance({ projectId }: { projectId: string }) {
       const result = await supabase.auth.getUser();
       if (result.error || !result.data.user) throw new Error('Open the invitation link from your email to continue.');
       if (!projectId) throw new Error('Open the invitation link from your email to continue.');
-      const project = await supabase.from('organizations').select('name').eq('id', projectId).is('archived_at', null).maybeSingle();
+      const project = await supabase.from('organizations').select('name').eq('id', projectId).is('archived_at', null).maybeSingle<{ name: string }>();
       if (project.error || !project.data) throw new Error('This project is unavailable or you do not have access. Ask your organization admin to review your invitation.');
       setProjectName(project.data.name);
       setEmail(result.data.user.email ?? 'your invited account');

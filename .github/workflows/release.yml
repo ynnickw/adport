@@ -82,7 +82,7 @@ jobs:
         run: npm install --global npm@11.20.0
       - name: Publish missing packages using GitHub OIDC
         env:
-          ADPORT_NPM_AUTH: oidc
+          ADPORT_NPM_AUTH: oidc # still read by the publish script of older tags when their release is retried
         run: node scripts/release/publish-packages.mjs
       - name: Verify the public npm install before announcing the release
         run: node scripts/release/verify-published.mjs "${RELEASE_TAG#v}"

@@ -1,28 +1,15 @@
 import { z } from 'zod';
 import { AdportError } from '../errors.js';
 import { alertDeleteSchema, alertSaveSchema, alertsOutput, scheduledReportDeleteSchema, scheduledReportSaveSchema, scheduledReportsOutput, type MonitoringService } from '../monitoring.js';
-import type { AdProvider } from '../provider.js';
 import { defineTool, type AnyToolDefinition, type ToolContext } from './registry.js';
-import { guardedWriteTool } from './write.js';
+import { guardedWriteTool, platforms, serviceTarget } from './write.js';
 
 function service(ctx: ToolContext): MonitoringService {
   if (!ctx.monitoring) throw new AdportError('NOT_CONNECTED', 'Alerts and scheduled reports need a hosted Adport project.');
   return ctx.monitoring;
 }
-/** A connection limited to some platforms only sees and edits monitoring for those platforms. */
-const platforms = (ctx: ToolContext) => ctx.catalog?.selection.providers ?? null;
 
-function target(ctx: ToolContext) {
-  const monitoring = service(ctx), selected = platforms(ctx);
-  const provider: AdProvider = {
-    id: 'monitoring', capabilities: () => ({ serverDryRun: false }), listAccounts: async () => [],
-    report: async () => { throw new AdportError('INVALID_INPUT', 'Use the report tool for performance data.'); },
-    previewWrite: op => monitoring.previewWrite(op, selected), applyWrite: op => monitoring.applyWrite(op, selected),
-  };
-  return { provider, accountId: monitoring.scopeId };
-}
-
-const shared = { namespace: 'core', provider: 'monitoring', openWorld: false, contextTarget: target,
+const shared = { namespace: 'core', provider: 'monitoring', openWorld: false, contextTarget: (ctx: ToolContext) => serviceTarget('monitoring', service(ctx), ctx),
   catalog: { category: 'reporting', exposure: 'standard' } } as const;
 
 /** Registered only by hosts that run a scheduler. */

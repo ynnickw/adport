@@ -20,8 +20,6 @@ const homeDescription = 'Connect ad accounts and AI assistants to Adport, previe
 
 const aliases = {
   'README.md': repository,
-  'README.md#quick-start': '/quick-start',
-  'README.md#connect-an-ai-agent': '/connect-an-assistant',
   'docs/README.md': '/',
   'packages/gtm/README.md': '/platforms/google-tag-manager',
 };

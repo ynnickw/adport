@@ -1,21 +1,21 @@
 import { overviewAccounts, firstOpenFinding } from '@/app/dashboard/overview-data';
 import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it } from 'vitest';
 import { POST as mcp } from '@/app/mcp/route';
 import { db, closeDbForTests } from '@/lib/db';
 import { resetEnvForTests } from '@/lib/env';
-import { createApiKey, upsertProviderConnection } from '@/lib/repository';
+import { createApiKey } from '@/lib/repository';
 import { saveAccountSelection, stageAccountSelection } from '@/lib/connections/account-selection';
 import { getAssistantConnectionStatus } from '@/lib/assistants/assistant-connection';
 import { getOnboardingState, updateOnboardingState } from '@/lib/organizations/onboarding';
 import { registerMcpOAuthClient, createMcpAuthorizationCode, exchangeMcpAuthorizationCode, exchangeMcpRefreshToken, revokeMcpOAuthToken } from '@/lib/mcp/oauth-repository';
 import { mcpResourceUrl, pkceChallenge } from '@/lib/mcp/oauth';
 import type { TenantPrincipal } from '@/lib/types';
+import { describeDatabase } from './fixtures/supabase';
 import { isLocalAdportTestDatabase } from './local-adport-database';
 
-const suite = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
-suite('verified onboarding through the real hosted MCP transport', () => {
+describeDatabase('verified onboarding through the real hosted MCP transport', () => {
   let admin: ReturnType<typeof postgres>;
   const users: string[] = [];
   const projects: string[] = [];
@@ -46,8 +46,8 @@ suite('verified onboarding through the real hosted MCP transport', () => {
       if (i === 0) owner = principal; else other = principal;
     }
     const selectionId = randomUUID();
-    const connectionId = await upsertProviderConnection({ organizationId: owner.organizationId, userId: owner.userId!, provider: 'google', credential: { refreshToken: 'local-fixture-only' }, selectionId });
-    await stageAccountSelection({ principal: owner, id: selectionId, connectionId, provider: 'google', accounts: [{ provider: 'google', id: '1234567890', name: 'Local test account', currency: 'EUR' }], returnPath: '/onboarding' });
+    await stageAccountSelection({ principal: owner, id: selectionId, provider: 'google', accounts: [{ provider: 'google', id: '1234567890', name: 'Local test account', currency: 'EUR' }],
+      previous: undefined, grant: { credential: { refreshToken: 'local-fixture-only' }, scopes: [] }, returnPath: '/onboarding' });
     await saveAccountSelection(owner, selectionId, ['1234567890'], undefined, { maxActiveAccounts: 3, currentPlan: 'Free', currentPlanId: 'free' });
     key = await createApiKey({ organizationId: owner.organizationId, userId: owner.userId!, name: 'Local setup test', scopes: ['tools:read'] });
   });

@@ -1,38 +1,19 @@
-import { AdportError, LocalMediaResolver, creativesOutput, defineTool, guardedWriteTool, mediaSourceFields, type AnyToolDefinition, type Creative, type MediaResolver, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, LocalMediaResolver, creativesOutput, defineTool, guardedWriteTool, mediaSourceFields, type AnyToolDefinition, type Creative, type MediaResolver, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
-import { MicrosoftAdsClient, formatPartialErrors, type RequestScope } from './client.js';
+import { MicrosoftAdsClient, type RequestScope } from './client.js';
+import { MicrosoftNativeService, microsoftId as id, microsoftNativeId as nativeId, microsoftRows as rows, type MicrosoftPlan, type MicrosoftRow as Row } from './native.js';
 import type { MicrosoftAdsProvider } from './provider.js';
 
-type Row = Record<string, unknown>;
-type ImagePlan = Omit<WritePreview, 'serverValidated'> & { execute: () => Promise<string[]> };
-const id = z.string().regex(/^[1-9]\d*$/);
 const imageType = z.enum(['GenericImage', 'Image16x9', 'Image15x10', 'Image4x3', 'Image12x10', 'Image1x1', 'Image191x100', 'Image4x1']);
 const upload = z.object({ ...mediaSourceFields, image_type: imageType.default('GenericImage'), alt_text: z.string().max(1000).optional() })
   .refine(value => Boolean(value.media_id) !== Boolean(value.file_path), 'Choose media_id or file_path');
 const image = z.object({ image_id: id });
 const output = creativesOutput.extend({ images: z.array(z.record(z.string(), z.unknown())), next_page_index: z.number().int().nonnegative().optional() });
 export const MICROSOFT_IMAGE_WRITES = new Set(['microsoft_upload_image', 'microsoft_delete_image']);
-const rows = (value: unknown): Row[] => z.array(z.record(z.string(), z.unknown())).parse(value ?? []);
-const nativeId = (value: unknown): string => {
-  if (typeof value === 'number' && (!Number.isSafeInteger(value) || value <= 0)) throw new AdportError('PROVIDER_ERROR', 'microsoft: unsafe native media ID');
-  const parsed = id.safeParse(typeof value === 'number' ? String(value) : value);
-  if (!parsed.success) throw new AdportError('PROVIDER_ERROR', 'microsoft: invalid native media ID');
-  return parsed.data;
-};
 
 /** MicrosoftDocs/Advertising@fdee2fcf and official Python SDK@4b6fb31c; live-verified CSV flags. */
-export class MicrosoftImageService {
-  constructor(private readonly client: MicrosoftAdsClient, private readonly scope: (account: string) => Promise<RequestScope>, private readonly media: MediaResolver = new LocalMediaResolver()) {}
-
-  private async request(account: string, path: string, body: Row, method: 'POST' | 'DELETE' = 'POST'): Promise<Row> {
-    id.parse(account);
-    const scope = await this.scope(account);
-    if (!scope.customerId || scope.customerAccountId !== account) throw new AdportError('INVALID_INPUT', 'microsoft: account ownership could not be verified');
-    const result = await this.client.request<Row>('campaign', method, path, body, scope);
-    const errors = formatPartialErrors(result.PartialErrors as Parameters<typeof formatPartialErrors>[0]);
-    if (errors) throw new AdportError('PROVIDER_ERROR', `microsoft: ${path}: ${errors}. Reconcile before retrying.`, { resourceIds: Array.isArray(result.MediaIds) ? result.MediaIds.filter(value => value !== null).map(nativeId) : [], partialErrors: result.PartialErrors });
-    return result;
-  }
+export class MicrosoftImageService extends MicrosoftNativeService {
+  constructor(client: MicrosoftAdsClient, scope: (account: string) => Promise<RequestScope>, campaign: (account: string, campaign: string) => Promise<unknown>, private readonly media: MediaResolver = new LocalMediaResolver()) { super(client, scope, campaign); }
 
   private async page(account: string, pageIndex: number, pageSize: number): Promise<Row[]> {
     const result = await this.request(account, 'MediaMetaData/QueryByAccountId', {
@@ -44,21 +25,25 @@ export class MicrosoftImageService {
     return images;
   }
 
-  private async find(account: string, imageId: string): Promise<Row | undefined> {
-    id.parse(imageId);
-    const seen = new Set<string>();
-    for (let page = 0; page < 5; page++) {
+  private async scan(account: string, imageIds: string[]) {
+    const missing = new Set(imageIds.map(value => id.parse(value))), found: Row[] = [], seen = new Set<string>();
+    for (let page = 0; missing.size && page < 5; page++) {
       const values = await this.page(account, page, 1000);
       for (const value of values) {
         const key = nativeId(value.Id);
         if (seen.has(key)) throw new AdportError('PROVIDER_ERROR', 'microsoft: image-library pagination did not advance');
         seen.add(key);
+        if (missing.delete(key)) found.push(value);
       }
-      const found = values.find(value => nativeId(value.Id) === imageId);
-      if (found) return found;
-      if (values.length < 1000) return;
+      if (values.length < 1000) return { found, missing, complete: true };
     }
-    throw new AdportError('PROVIDER_ERROR', 'microsoft: cannot verify image ownership within the 5000-image library scan limit');
+    return { found, missing, complete: !missing.size };
+  }
+
+  private async find(account: string, imageId: string): Promise<Row | undefined> {
+    const { found, complete } = await this.scan(account, [imageId]);
+    if (!complete) throw new AdportError('PROVIDER_ERROR', 'microsoft: cannot verify image ownership within the 5000-image library scan limit');
+    return found[0];
   }
 
   private async owned(account: string, imageId: string): Promise<Row> {
@@ -95,18 +80,8 @@ export class MicrosoftImageService {
   }
 
   async lookupMany(account: string, imageIds: string[]) {
-    const wanted = new Set(imageIds.map(value => id.parse(value))), found: Row[] = [], seen = new Set<string>();
-    for (let page = 0; wanted.size && page < 5; page++) {
-      const values = await this.page(account, page, 1000);
-      for (const value of values) {
-        const key = nativeId(value.Id);
-        if (seen.has(key)) throw new AdportError('PROVIDER_ERROR', 'microsoft: image-library pagination did not advance');
-        seen.add(key);
-        if (wanted.delete(key)) found.push(value);
-      }
-      if (values.length < 1000) break;
-    }
-    return { ...this.gallery(account, found, wanted.size > 0), missing_image_ids: [...wanted] };
+    const { found, missing } = await this.scan(account, imageIds);
+    return { ...this.gallery(account, found, missing.size > 0), missing_image_ids: [...missing] };
   }
 
   async extensionUses(input: { account_id: string; image_id: string }) {
@@ -122,7 +97,7 @@ export class MicrosoftImageService {
     return { image_id: input.image_id, associations, coverage: 'ImageAdExtension only; ResponsiveAd uses are not returned by this API', truncated: false };
   }
 
-  async plan(op: WriteOperation): Promise<ImagePlan> {
+  async plan(op: WriteOperation): Promise<MicrosoftPlan> {
     id.parse(op.accountId);
     const expectedKind = op.tool === 'microsoft_upload_image' ? 'create' : 'remove';
     if (op.provider !== 'microsoft' || !MICROSOFT_IMAGE_WRITES.has(op.tool) || op.kind !== expectedKind) throw new AdportError('INVALID_INPUT', 'microsoft: image operation kind mismatch');

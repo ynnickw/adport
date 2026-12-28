@@ -122,18 +122,10 @@ describe('Pinterest OAuth and transport', () => {
     expect(calls[2]!.url.searchParams.get('ad_account_id')).toBe(ACCOUNT);
     expect(calls[2]!.init.headers).toEqual({ authorization: 'Bearer access' });
   });
-  it.each(['ads:read catalogs:read', 'ads:read,catalogs:read'])('retains one authentication retry when catalog read is granted (%s)', async scope => {
+  it.each(['ads:read catalogs:read', 'ads:read,catalogs:read', undefined])('retains one authentication retry when catalog read is granted or not reported (%s)', async scope => {
     let attempts = 0;
     const { client, calls } = fixture(() => ++attempts === 1 ? Response.json({}, { status: 401 }) : { items: [] }, { ...token, scope });
     await expect(client.get('catalogs', z.object({ items: z.array(z.unknown()) }))).resolves.toEqual({ items: [] });
-    expect(calls.filter(call => call.url.href === PINTEREST_TOKEN_URL)).toHaveLength(2);
-    expect(attempts).toBe(2);
-  });
-  it('retains one authentication retry when the token response omits granted scopes', async () => {
-    let attempts = 0;
-    const { scope: _scope, ...unconfirmed } = token;
-    const { client, calls } = fixture(() => ++attempts === 1 ? Response.json({}, { status: 401 }) : { items: [] }, unconfirmed);
-    await expect(client.get('catalogs/feeds', z.object({ items: z.array(z.unknown()) }))).resolves.toEqual({ items: [] });
     expect(calls.filter(call => call.url.href === PINTEREST_TOKEN_URL)).toHaveLength(2);
     expect(attempts).toBe(2);
   });

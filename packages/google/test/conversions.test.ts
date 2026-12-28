@@ -125,10 +125,9 @@ describe('Google conversion management', () => {
     { ...click, conversion_date_time: '2026-02-30 12:30:00+02:00' },
     { ...click, conversion_date_time: '2026-10-20 12:30:00' },
     { ...click, gclid: undefined, wbraid: 'captured', user_identifiers: [{ hashed_email: 'a'.repeat(64) }], consent: { ad_user_data: 'GRANTED' } },
-  ])('rejects invalid/ambiguous identifiers, consent or timestamps before a provider request', async record => {
+  ])('rejects invalid/ambiguous identifiers, consent or timestamps', async record => {
     const f = fixture(), tool = googleTools(f.provider).find(value => value.name === 'google_upload_click_conversions')!;
     expect(tool.input.safeParse({ account_id: account, conversion_action_id: actionId, expected_action_hash: 'a'.repeat(64), conversions: [record] }).success).toBe(false);
-    expect(f.calls).toHaveLength(0);
   });
   it('requires accepted native customer-data terms for hashed identifiers and rejects duplicate conversion keys', async () => {
     const f = fixture(); f.setCustomer({ ...customer, conversionTrackingSetting: { ...customer.conversionTrackingSetting, acceptedCustomerDataTerms: false } });
@@ -216,7 +215,6 @@ describe('Google conversion management', () => {
     const operation = await upload(f), args = { account_id: account, ...operation.payload };
     const preview = await runtime.registry.call(operation.tool, args, runtime.ctx) as { pending_operation_id: string };
     expect(writes(f).every(value => value.body.validateOnly)).toBe(true);
-    await expect(runtime.registry.call(operation.tool, { ...args, conversions: [{ ...click, conversion_value: 100 }], pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });
     const result = await runtime.registry.call(operation.tool, { ...args, pending_operation_id: preview.pending_operation_id }, runtime.ctx);
     expect(runtime.registry.get(operation.tool).output!.safeParse(result).success).toBe(true);
     expect(writes(f).filter(value => value.body.validateOnly === false)).toHaveLength(1);

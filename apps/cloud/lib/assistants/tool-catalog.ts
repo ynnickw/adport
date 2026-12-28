@@ -5,7 +5,6 @@ import { db } from '@/lib/db';
 import { HttpError } from '@/lib/http';
 import { mcpResourceUrl } from '@/lib/mcp/oauth';
 import { LEGACY_TOOL_SELECTION, toolSelectionSchema } from '@/lib/mcp/tool-selection';
-import type { TenantPrincipal } from '../types';
 
 export interface CatalogConnection {
   organizationId: string;
@@ -72,8 +71,4 @@ export async function connectedCatalogProviders(projectIds: readonly string[]): 
   const result: Record<string, ToolProvider[]> = {};
   for (const row of rows) (result[row.organizationId] ??= []).push(row.provider);
   return result;
-}
-
-export async function principalToolSelection(principal: TenantPrincipal): Promise<ToolSelection> {
-  return loadToolSelection(principal);
 }

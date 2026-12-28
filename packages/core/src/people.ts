@@ -128,4 +128,5 @@ export const fromFile = (value: { media_id?: string; file_path?: string }) => Bo
 
 /** Counts, sorted by how many rows they concern. */
 export const reasons = (skipped: Map<string, number>): string => [...skipped].sort((a, b) => b[1] - a[1]).map(([reason, count]) => `${count.toLocaleString('en')} ${reason}`).join(', ');
+export const showNumber = (value: number): string => value.toLocaleString('en');
 export const count = (tally: Map<string, number>, key: string, by = 1): void => { tally.set(key, (tally.get(key) ?? 0) + by); };

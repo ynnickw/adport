@@ -1,4 +1,5 @@
 import { env } from '@/lib/env';
+import { readLimited } from '@/lib/http';
 import { mediaCoverSource } from '@/lib/media/media-cover';
 import { pdfCover } from '@/lib/media/pdf-cover';
 
@@ -32,17 +33,8 @@ export async function GET(request: Request): Promise<Response> {
     // advertising credential is forwarded, and redirects cannot change the host.
     const response = await fetch(source, { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(8000) });
     if (!response.ok || Number(response.headers.get('content-length')) > MAX_BYTES || !response.body) throw new Error('Source unavailable');
-    const reader = response.body.getReader(), chunks: Uint8Array[] = [];
-    let size = 0;
-    try {
-      for (;;) {
-        const chunk = await reader.read(); if (chunk.done) break;
-        size += chunk.value.byteLength;
-        if (size > MAX_BYTES) throw new Error('Source too large');
-        chunks.push(chunk.value);
-      }
-    } finally { await reader.cancel(); }
-    const bytes = Buffer.concat(chunks);
+    const bytes = await readLimited(response.body, MAX_BYTES);
+    if (!bytes) throw new Error('Source too large');
     if (!/^%PDF-(?:1\.[0-7]|2\.0)[\r\n]/.test(bytes.subarray(0, 10).toString('ascii'))) throw new Error('Not a PDF');
     const image = await pdfCover(bytes);
     return new Response(new Uint8Array(image), { headers: { ...headers, 'content-type': 'image/png' } });

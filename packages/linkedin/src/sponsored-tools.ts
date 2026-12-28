@@ -1,13 +1,11 @@
-import { creativesOutput, defineTool, guardedWriteTool, type AnyToolDefinition } from '@adport/core';
+import { creativesOutput, defineTool, guardedWriteTool, landingUrl as href, type AnyToolDefinition } from '@adport/core';
 import { z } from 'zod';
 import type { LinkedInAdsProvider } from './provider.js';
 import { leadBinding } from './lead-creatives.js';
 import { creativeUrn, imageUrn } from './creative-tools.js';
-import { linkedinId, NON_POLITICAL_CONSENT } from './schemas.js';
+import { linkedinId, NON_POLITICAL_CONSENT, postUrn } from './schemas.js';
 
-export const postUrn = z.string().regex(/^urn:li:(?:share|ugcPost):[1-9]\d*$/);
 export const organizationUrn = z.string().regex(/^urn:li:organization:[1-9]\d*$/);
-const href = z.string().url().refine(value => { const url = new URL(value); return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password; }, 'Use an HTTP(S) URL without embedded credentials');
 export const postCta = z.enum(['APPLY', 'DOWNLOAD', 'VIEW_QUOTE', 'LEARN_MORE', 'SIGN_UP', 'SUBSCRIBE', 'REGISTER', 'JOIN', 'ATTEND', 'REQUEST_DEMO', 'SEE_MORE', 'BUY_NOW', 'SHOP_NOW']);
 const commentaryHelp = 'Plain text, sent as written: do not escape characters. #word becomes a hashtag. Mention a Page with @[Exact Page name](urn:li:organization:ID).';
 const title = z.string().min(1).max(399), alt = z.string().max(4085), hash = z.string().regex(/^[a-f0-9]{64}$/);

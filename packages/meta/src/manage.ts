@@ -1,16 +1,12 @@
-import { AdportError, guardedWriteTool, scheduleChanges, showTime, type AnyToolDefinition, type ReviewField, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, asRecord as object, guardedWriteTool, invalid, scheduleChanges, showTime, type AnyToolDefinition, type ReviewField, type WriteOperation, type WritePreview } from '@adport/core';
 import { z } from 'zod';
-import { MetaGraphClient, normalizeAccountId, withinEditLimit } from './client.js';
-import { CENTS_TO_MICROS, inParallel, type WritePlan } from './plan.js';
+import { MetaGraphClient, normalizeAccountId, withinEditLimit, type Row } from './client.js';
+import { CENTS_TO_MICROS, count, inParallel, type WritePlan } from './plan.js';
 import { accountTimeZone, checkSchedule, time, type Schedule } from './schedule.js';
 
-type Row = Record<string, unknown>;
 type Level = 'campaign' | 'ad_set' | 'ad';
 const id = z.string().regex(/^\d+$/), name = z.string().trim().min(1).max(400);
 const text = (value: unknown): string => typeof value === 'string' ? value : '';
-const object = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
-const count = (value: number, one: string) => `${value} ${one}${value === 1 ? '' : 's'}`;
 
 const LEVELS = {
   campaign: { label: 'campaign', payload: 'campaign_id', copied: 'copied_campaign_id', edge: 'campaigns', fields: 'id,account_id,name,status,effective_status,objective,daily_budget,lifetime_budget' },
@@ -55,7 +51,7 @@ export class MetaManagementService {
     if (text(row.id) !== objectId || normalizeAccountId(text(row.account_id)) !== act) invalid(`This Meta ${label} does not belong to the selected ad account.`);
     // Meta usually refuses fields of another type. When it leaves them out instead, a wrong ID must still not pass.
     if (level === 'campaign' ? !text(row.objective) : !text(row.campaign_id) || level === 'ad' && !text(row.adset_id)) invalid(`${objectId} is not a Meta ${label}.`);
-    if (['DELETED', 'ARCHIVED'].includes(text(row.status))) invalid(`This Meta ${label} is already ${text(row.status).toLowerCase()}.`);
+    if (['DELETED', 'ARCHIVED'].includes(text(row.status))) invalid(`Meta ${label} "${text(row.name) || objectId}" is already ${text(row.status).toLowerCase()}.`);
     return row;
   }
 

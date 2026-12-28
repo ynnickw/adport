@@ -26,20 +26,17 @@ const input = conversionInput(platform, {
 });
 type Input = ConversionPayload & { event_source_id: string; event_source: keyof typeof WHERE };
 
-const DAY_MS = 86_400_000, CURRENCIES = new Set(Intl.supportedValuesOf('currency')), CUSTOM = /^[a-z0-9](?:[a-z0-9_-]*[a-z0-9])?$/i;
+const DAY_MS = 86_400_000, CUSTOM = /^[a-z0-9](?:[a-z0-9_-]*[a-z0-9])?$/i;
 // ISO 4217. Intl follows everyday use instead and rounds some of these currencies differently.
 const NO_DECIMALS = new Set('BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX UYI VND VUV XAF XOF XPF'.split(' ')), THREE_DECIMALS = new Set('BHD IQD JOD KWD LYD OMR TND'.split(' '));
 const minorUnits = (value: number, currency: string) => Math.round(value * 10 ** (NO_DECIMALS.has(currency) ? 0 : THREE_DECIMALS.has(currency) ? 3 : 2));
 
 /** OpenAI refuses all events of a request for one like these, so they do not leave Adport. */
-function problem(source: Input['event_source'], now: number, { name, at, value, currency, url, customer }: Conversion): string | undefined {
-  if (at > now + 60_000) return 'in the future';
+function problem(source: Input['event_source'], now: number, { name, at, url, customer }: Conversion): string | undefined {
   if (at < now - 7 * DAY_MS) return 'older than 7 days, which OpenAI does not take';
   if (!SHAPES[name] && (!CUSTOM.test(name) || ['custom', 'app_installed', 'app_opened'].includes(name.toLowerCase()))) return 'with an event name OpenAI does not take. Own names can have letters, digits, _ and -';
   if (!Object.keys(customer).length) return 'without an email, phone, click ID or other data to match a person';
   if (source === 'web' && !url) return 'without event_source_url, which OpenAI needs for websites';
-  if (value !== undefined && !currency) return 'with a value but no currency';
-  if (currency && !CURRENCIES.has(currency)) return `in a currency that does not exist (${currency})`;
   return undefined;
 }
 

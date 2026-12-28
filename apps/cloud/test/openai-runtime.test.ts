@@ -1,20 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_POLICY } from '@adport/core';
 import { createTenantRuntime } from '@/lib/runtime/runtime';
-vi.mock('@/lib/repository', () => {
-  const repository = {
-    getOrganizationPolicy: async () => DEFAULT_POLICY,
-    listOrganizationAdAccounts: async () => [{ provider: 'openai', accountId: 'adacct_123', name: 'Selected advertiser', enabled: true }],
-    loadEnabledAccountIds: async () => ({ openai: new Set(['adacct_123']) }),
-    loadProviderCredentials: async () => ({ openai: { connectionId: 'connection', apiKey: 'test-key' } }),
-    PostgresAuditStore: class {}, PostgresPendingStore: class {}, PostgresFindingsStore: class {},
-  };
-  return { ...repository, loadProviderRuntimeState: async () => ({
-    credentials: await repository.loadProviderCredentials(),
-    enabledAccountIds: await repository.loadEnabledAccountIds(),
-    inventory: await repository.listOrganizationAdAccounts(),
-  }) };
-});
+vi.mock('@/lib/repository', async () => (await import('./fixtures/runtime-repository')).runtimeRepository(
+  [{ provider: 'openai', accountId: 'adacct_123', name: 'Selected advertiser', enabled: true }],
+  async () => ({ openai: { connectionId: 'connection', apiKey: 'test-key' } }),
+));
 afterEach(() => vi.unstubAllGlobals());
 describe('OpenAI hosted runtime account scope', () => {
   it('registers the shared tools and rejects every native tool for an unselected account before requests', async () => {

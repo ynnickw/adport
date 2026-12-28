@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { cardUri, mediaKey, snowflake } from './creative-tools.js';
-import { postHash } from './post-schemas.js';
-import { xId } from './schemas.js';
+import { sha256Hex as postHash, xId } from './schemas.js';
 
 const unique = (values: string[]) => new Set(values).size === values.length;
 const mediaKeys = z.array(mediaKey).max(4).refine(unique, 'Use unique media keys');

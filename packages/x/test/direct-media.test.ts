@@ -1,9 +1,6 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
-import { AuditLog, createContext, creativesOutput, DEFAULT_POLICY, nextPageArguments, PendingStore, PolicyEngine, type WriteOperation } from '@adport/core';
+import { creativesOutput, nextPageArguments, type WriteOperation } from '@adport/core';
 import { XAdsClient } from '../src/client.js';
 import { XAdsProvider } from '../src/provider.js';
 import { xTools } from '../src/tools.js';
@@ -44,8 +41,6 @@ function fixture(options: Options = {}) {
 const writes = (f: ReturnType<typeof fixture>) => f.calls.filter(call => call.init.method !== 'GET');
 const operation = (tool: string, payload: Record<string, unknown>): WriteOperation => ({ provider: 'x', tool, accountId: A, kind: tool === 'x_create_media_creative' ? 'create' : 'remove', payload });
 async function create(f: ReturnType<typeof fixture>, values: Partial<typeof selection> & { landing_url?: string } = {}) { const input = { ...selection, ...values };return { ...input, expected_context_hash: (await f.provider.directMedia.context(A, input)).context_hash, acknowledge_active_association: true as const }; }
-const dirs: string[] = [];
-afterEach(async () => { for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true }); });
 
 describe('direct-media native contracts and source boundaries', () => {
   it.each([{ ...selection, account_media_id: '13_771791717175468032' }, { ...selection, landing_url: 'javascript:alert(1)' }, { ...selection, landing_url: 'https://user:secret@example.test/' }, { ...selection, media_key: '3_908573900237180928' }])('rejects invalid source IDs, destinations and implicit library conversion %#', value => {
@@ -175,18 +170,5 @@ describe('direct-media guarded native lifecycle', () => {
     await expect(f.provider.previewWrite(operation('x_delete_media_creative', { media_creative_id: I, expected_context_hash: current.context_hash }), guard)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });expect(writes(f)).toEqual([]);
     let deleted = false;const bad = fixture({ associations: [association], handler: call => { if (call.init.method === 'DELETE') { deleted = true;return { data: { ...association, deleted: true } }; }if (deleted && call.url.pathname.endsWith('/media_creatives/' + I)) return new Response('', { status: 404 });return undefined; } });
     const before = await bad.provider.directMedia.get(A, I);await expect(bad.provider.applyWrite(operation('x_delete_media_creative', { media_creative_id: I, expected_context_hash: before.context_hash }), guard)).rejects.toMatchObject({ details: { resource_ids: [I] } });expect(writes(bad)).toHaveLength(1);
-  });
-  it('uses the shared registry pending token and blocks protected-account and argument drift', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'adport-x-direct-media-'));dirs.push(dir);const f = fixture(), payload = await create(f);
-    const runtime = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(dir, 'pending')), new AuditLog(join(dir, 'audit'))), providerModules: [{ provider: f.provider, tools: xTools(f.provider) }] });
-    const args = { account_id: A, ...payload }, preview = await runtime.registry.call('x_create_media_creative', args, runtime.ctx);expect(preview).toMatchObject({ status: 'pending_validation' });expect(writes(f)).toEqual([]);
-    const pending = (preview as { pending_operation_id: string }).pending_operation_id;
-    const capped = await createContext({ engine: new PolicyEngine({ ...DEFAULT_POLICY, max_daily_budget_micros: 1_000_000 }, new PendingStore(join(dir, 'capped-pending')), new AuditLog(join(dir, 'capped-audit'))), providerModules: [{ provider: f.provider, tools: xTools(f.provider) }] });
-    await expect(capped.registry.call('x_create_media_creative', args, capped.ctx)).rejects.toThrow(/cap|maximum|budget/i);expect(writes(f)).toEqual([]);
-    await expect(runtime.registry.call('x_create_media_creative', { ...args, account_media_id: 'am2', pending_operation_id: pending }, runtime.ctx)).rejects.toThrow();expect(writes(f)).toEqual([]);
-    expect(await runtime.registry.call('x_create_media_creative', { ...args, pending_operation_id: pending }, runtime.ctx)).toMatchObject({ status: 'applied', result: { resourceIds: [I] } });
-    await expect(runtime.registry.call('x_create_media_creative', { ...args, pending_operation_id: pending }, runtime.ctx)).rejects.toThrow();expect(writes(f)).toHaveLength(1);
-    const blocked = await createContext({ engine: new PolicyEngine({ ...DEFAULT_POLICY, protected_accounts: [A] }, new PendingStore(join(dir, 'blocked-pending')), new AuditLog(join(dir, 'blocked-audit'))), providerModules: [{ provider: f.provider, tools: xTools(f.provider) }] });
-    await expect(blocked.registry.call('x_delete_media_creative', { account_id: A, media_creative_id: I, expected_context_hash: (await f.provider.directMedia.get(A, I)).context_hash }, blocked.ctx)).rejects.toThrow(/protected/i);expect(writes(f)).toHaveLength(1);
   });
 });

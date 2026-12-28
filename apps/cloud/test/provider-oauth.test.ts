@@ -1,7 +1,8 @@
-import { generateKeyPairSync } from 'node:crypto';
+import { createHash, generateKeyPairSync } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hydrateApple, hydrateMicrosoft, hydrateReddit, hydrateTikTok, oauthAdapter, oauthAvailability, oauthRedirectUri } from '@/lib/connections/provider-oauth';
 import { appleUserDigest } from '@/lib/connections/platforms/apple-shared-login';
+import { createPkce } from '@/lib/connections/platforms/google-oauth';
 import { resetEnvForTests } from '@/lib/env';
 import { credentialSubjectDigest, OAUTH_PROVIDERS } from '@/lib/types';
 
@@ -11,7 +12,6 @@ const APP_ENV: Record<string, string> = {
   POSTHOG_OAUTH_ENABLED: 'true',
   GOOGLE_ADS_CLIENT_ID: 'test-client-id.apps.googleusercontent.com',
   GOOGLE_ADS_CLIENT_SECRET: 'test-client-secret',
-  GOOGLE_ADS_DEVELOPER_TOKEN: 'test-developer-token',
   META_APP_ID: '1234567890',
   META_APP_SECRET: 'meta-app-secret',
   META_LOGIN_CONFIG_ID: '9876543210',
@@ -95,8 +95,11 @@ describe('hosted provider OAuth broker', () => {
     expect(() => oauthAdapter('google', { redditConversions: true })).toThrow('only for Reddit');
 
     const google = new URL(oauthAdapter('google').authorizationUrl(input));
+    expect(google.origin + google.pathname).toBe('https://accounts.google.com/o/oauth2/v2/auth');
     expect(google.searchParams.get('scope')).toBe('https://www.googleapis.com/auth/adwords');
     expect(google.searchParams.get('code_challenge')).toBe('challenge-value');
+    expect(google.searchParams.get('access_type')).toBe('offline');
+    expect(google.searchParams.get('prompt')).toBe('consent');
 
     const apple = new URL(oauthAdapter('apple').authorizationUrl(input));
     expect(apple.origin + apple.pathname).toBe('https://appleid.apple.com/auth/oauth2/v2/authorize');
@@ -106,6 +109,11 @@ describe('hosted provider OAuth broker', () => {
     expect(apple.searchParams.get('scope')).toBe('searchads');
     expect(apple.searchParams.get('state')).toBe('state-value');
     expect(apple.searchParams.has('client_secret')).toBe(false);
+  });
+
+  it('derives the PKCE challenge from the verifier with SHA-256', () => {
+    const { verifier, challenge } = createPkce();
+    expect(challenge).toBe(createHash('sha256').update(verifier).digest('base64url'));
   });
 
   it('refuses to build a consent URL when the application is not configured', () => {
@@ -129,44 +137,20 @@ describe('hosted provider OAuth broker', () => {
 
 
 
-  it('keeps Pinterest ads-only by default and verifies an explicitly requested Pin-management grant', async () => {
+  it.each([
+    ['public Pins', { pinterestPinManagement: true }, {}, ['boards:read', 'boards:write', 'pins:read', 'pins:write', 'user_accounts:read']],
+    ['secret Pins', { pinterestSecretPins: true }, { pinterestPinManagement: true }, ['boards:read_secret', 'boards:write_secret', 'pins:read_secret', 'pins:write_secret']],
+    ['catalogs', { pinterestSecretPins: true, pinterestCatalogManagement: true }, { pinterestSecretPins: true }, ['catalogs:read', 'catalogs:write']],
+  ])('adds Pinterest access to %s only on request and verifies the grant', async (_name, options, narrowerOptions, added) => {
     vi.stubEnv('PINTEREST_CLIENT_ID', 'pinterest-client'); vi.stubEnv('PINTEREST_CLIENT_SECRET', 'pinterest-secret'); vi.stubEnv('PINTEREST_OAUTH_ENABLED', 'true'); resetEnvForTests();
     const input = { state: 'bound-state', challenge: 'unused' };
     expect(new URL(oauthAdapter('pinterest').authorizationUrl(input)).searchParams.get('scope')).toBe('ads:read,ads:write');
-    const adapter = oauthAdapter('pinterest', { pinterestPinManagement: true });
+    const narrower = oauthAdapter('pinterest', narrowerOptions), adapter = oauthAdapter('pinterest', options);
+    expect(adapter.scopes).toEqual([...narrower.scopes, ...added]);
     expect(new URL(adapter.authorizationUrl(input)).searchParams.get('scope')?.split(',')).toEqual(adapter.scopes);
-    expect(() => oauthAdapter('meta', { pinterestPinManagement: true })).toThrow('only for Pinterest');
-    expect(() => oauthAdapter('pinterest', { pinterestPinManagement: true, googleDataManager: true })).toThrow('only for Pinterest');
-    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ access_token: 'access', expires_in: 3600, refresh_token: 'refresh', scope: 'ads:read ads:write' }));
-    await expect(adapter.exchange({ code: 'code', verifier: 'unused' })).rejects.toThrow('previous connection was preserved');
-    request.mockResolvedValueOnce(Response.json({ access_token: 'access', expires_in: 3600, refresh_token: 'refresh', scope: adapter.scopes.join(' ') }));
-    expect(await adapter.exchange({ code: 'code', verifier: 'unused' })).toEqual({ refreshToken: 'refresh' });
-  });
-
-  it('requires a separate verified grant for secret Pins and never broadens a public-only adapter', async () => {
-    vi.stubEnv('PINTEREST_CLIENT_ID', 'pinterest-client'); vi.stubEnv('PINTEREST_CLIENT_SECRET', 'pinterest-secret'); vi.stubEnv('PINTEREST_OAUTH_ENABLED', 'true'); resetEnvForTests();
-    const publicAdapter = oauthAdapter('pinterest', { pinterestPinManagement: true });
-    expect(publicAdapter.scopes).not.toContain('pins:read_secret');
-    const secretAdapter = oauthAdapter('pinterest', { pinterestSecretPins: true });
-    expect(secretAdapter.scopes).toEqual([...publicAdapter.scopes, 'boards:read_secret', 'boards:write_secret', 'pins:read_secret', 'pins:write_secret']);
-    expect(new URL(secretAdapter.authorizationUrl({ state: 'bound', challenge: 'unused' })).searchParams.get('scope')?.split(',')).toEqual(secretAdapter.scopes);
-    expect(() => oauthAdapter('meta', { pinterestSecretPins: true })).toThrow('only for Pinterest');
-    expect(() => oauthAdapter('pinterest', { pinterestSecretPins: true, googleDataManager: true })).toThrow('only for Pinterest');
-    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ access_token: 'access', expires_in: 3600, refresh_token: 'refresh', scope: publicAdapter.scopes.join(' ') }));
-    await expect(secretAdapter.exchange({ code: 'code', verifier: 'unused' })).rejects.toThrow('previous connection was preserved');
-    request.mockResolvedValueOnce(Response.json({ access_token: 'access', expires_in: 3600, refresh_token: 'refresh', scope: secretAdapter.scopes.join(' ') }));
-    expect(await secretAdapter.exchange({ code: 'code', verifier: 'unused' })).toEqual({ refreshToken: 'refresh' });
-  });
-
-  it('adds catalog access separately while retaining the verified secret Pin grant', async () => {
-    vi.stubEnv('PINTEREST_CLIENT_ID', 'pinterest-client'); vi.stubEnv('PINTEREST_CLIENT_SECRET', 'pinterest-secret'); vi.stubEnv('PINTEREST_OAUTH_ENABLED', 'true'); resetEnvForTests();
-    const old = oauthAdapter('pinterest', { pinterestSecretPins: true });
-    expect(old.scopes).not.toContain('catalogs:read');
-    const adapter = oauthAdapter('pinterest', { pinterestSecretPins: true, pinterestCatalogManagement: true });
-    expect(adapter.scopes).toEqual([...old.scopes, 'catalogs:read', 'catalogs:write']);
-    expect(new URL(adapter.authorizationUrl({ state: 'bound', challenge: 'unused' })).searchParams.get('scope')?.split(',')).toEqual(adapter.scopes);
-    expect(() => oauthAdapter('meta', { pinterestCatalogManagement: true })).toThrow('only for Pinterest');
-    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ access_token: 'access', expires_in: 3600, refresh_token: 'refresh', scope: old.scopes.join(' ') }));
+    expect(() => oauthAdapter('meta', options)).toThrow('only for Pinterest');
+    expect(() => oauthAdapter('pinterest', { ...options, googleDataManager: true })).toThrow('only for Pinterest');
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ access_token: 'access', expires_in: 3600, refresh_token: 'refresh', scope: narrower.scopes.join(' ') }));
     await expect(adapter.exchange({ code: 'code', verifier: 'unused' })).rejects.toThrow('previous connection was preserved');
     request.mockResolvedValueOnce(Response.json({ access_token: 'access', expires_in: 3600, refresh_token: 'refresh', scope: adapter.scopes.join(' ') }));
     expect(await adapter.exchange({ code: 'code', verifier: 'unused' })).toEqual({ refreshToken: 'refresh' });
@@ -208,6 +192,26 @@ describe('hosted provider OAuth broker', () => {
     expect(body.get('redirect_uri')).toBe(`${BASE}/api/oauth/apple/callback`);
     expect(body.get('code')).toBe('apple-code');
     expect(body.get('client_secret')).toMatch(/^[\w-]+\.[\w-]+\.[\w-]+$/);
+  });
+
+  it('exchanges Microsoft and Reddit codes as confidential clients', async () => {
+    Object.assign(process.env, APP_ENV);
+    resetEnvForTests();
+    const fetchMock = vi.fn(async (..._request: [string, RequestInit]) => Response.json({ access_token: 'access', refresh_token: 'refresh' }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await oauthAdapter('microsoft').exchange({ code: 'ms-code', verifier: 'pkce' })).toMatchObject({ refreshToken: 'refresh', grantId: expect.any(String) });
+    expect(await oauthAdapter('reddit').exchange({ code: 'reddit-code#_', verifier: 'unused' })).toEqual({ refreshToken: 'refresh' });
+    const [[microsoftUrl, microsoft], [redditUrl, reddit]] = fetchMock.mock.calls as [[string, RequestInit], [string, RequestInit]];
+    expect(microsoftUrl).toBe('https://login.microsoftonline.com/common/oauth2/v2.0/token');
+    expect(Object.fromEntries(microsoft.body as URLSearchParams)).toEqual({
+      client_id: 'ms-client-id-0000', client_secret: 'ms-client-secret', scope: 'https://ads.microsoft.com/msads.manage offline_access',
+      code: 'ms-code', redirect_uri: `${BASE}/api/oauth/microsoft/callback`, grant_type: 'authorization_code', code_verifier: 'pkce',
+    });
+    expect(redditUrl).toBe('https://www.reddit.com/api/v1/access_token');
+    expect(reddit.headers).toMatchObject({
+      authorization: `Basic ${Buffer.from('reddit-client:reddit-client-secret').toString('base64')}`, 'user-agent': 'web:cloud.adport:v1 (by /u/adport)',
+    });
+    expect(Object.fromEntries(reddit.body as URLSearchParams)).toEqual({ grant_type: 'authorization_code', code: 'reddit-code', redirect_uri: `${BASE}/api/oauth/reddit/callback` });
   });
 
   it('keeps the TikTok grant when provider-side revocation fails', async () => {

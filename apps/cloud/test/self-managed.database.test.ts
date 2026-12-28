@@ -1,30 +1,23 @@
-import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { createClient } from '@supabase/supabase-js';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it } from 'vitest';
 import { closeDbForTests, db } from '@/lib/db';
+import { admin, createTestUser, describeDatabase } from './fixtures/supabase';
 import { resolveMembership } from '@/lib/repository';
 import { applyPlanToPrincipal, getOrganizationEntitlement } from '@/lib/billing/plans';
 
-const suite = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
-suite('self-managed organization operator provisioning', () => {
-  const auth = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false } });
+describeDatabase('self-managed organization operator provisioning', () => {
   let user: string;
   let project: string;
   let company: string;
   beforeAll(async () => {
-    const { data, error } = await auth.auth.admin.createUser({
-      email: `self-managed-${randomUUID()}@example.test`, password: 'Local-Test-Passw0rd!', email_confirm: true,
-    });
-    if (error || !data.user) throw error ?? new Error('Could not create fixture');
-    user = data.user.id;
+    user = (await createTestUser('self-managed')).id;
     project = (await resolveMembership(user)).organizationId;
     const row = await getOrganizationEntitlement(project);
     company = row.billingOrganizationId!;
   });
   afterAll(async () => {
     if (project) await db()`delete from public.organizations where id = ${project}`;
-    if (user) await auth.auth.admin.deleteUser(user);
+    if (user) await admin.auth.admin.deleteUser(user);
     await closeDbForTests();
   });
   it('requires explicit independent deployment and preserves existing role and policy boundaries', async () => {

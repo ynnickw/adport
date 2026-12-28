@@ -1,13 +1,11 @@
 import { createHash } from 'node:crypto';
-import { AdportError, csvRows, MAX_PROJECT_MEDIA_BYTES, mediaSourceFields, verifyMedia, type MediaResolver, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, canonicalHash as digest, canonicalJson as canonical, csvRows, MAX_PROJECT_MEDIA_BYTES, mediaSourceFields, type MediaResolver, type WriteOperation, type WritePlan } from '@adport/core';
 import { z } from 'zod';
 import type { TikTokClient } from './client.js';
-import { catalogId, catalogInput } from './catalog-schema.js';
+import { catalogId, catalogInput, count, nativeId } from './catalog-schema.js';
 import { nativeListComplete } from './pagination.js';
 import { describeProductSetConditions, nativeProductSetConditions, productSetConditions } from './product-set-conditions.js';
 
-const count = z.number().int().nonnegative().safe();
-const nativeId = z.union([catalogId, z.number().int().positive().safe()]).transform(String);
 const selected = catalogInput.extend({ product_set_id: catalogId }).strict();
 export const productSetList = catalogInput.extend({
   product_set_id: catalogId.optional(),
@@ -49,10 +47,6 @@ const setRow = z.looseObject({
   .transform(({ name, ...row }) => ({ ...row, product_set_name: row.product_set_name ?? name! }));
 type ProductSet = z.infer<typeof setRow>;
 type CatalogSelection = z.infer<typeof catalogInput>;
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<string[]> };
-const canonical = (value: unknown): string => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item)
-  ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
-const digest = (value: unknown) => createHash('sha256').update(canonical(value)).digest('hex');
 const configuration = (row: ProductSet) => ({ product_set_id: row.product_set_id, catalog_id: row.catalog_id, product_set_name: row.product_set_name, conditions: row.conditions });
 const hash = (input: CatalogSelection, row: ProductSet) => digest({ ...input, configuration: configuration(row) });
 const invalid = () => new AdportError('PROVIDER_ERROR', 'TikTok product-set data has an unexpected scope, identifier or shape. No write was retried.');
@@ -127,7 +121,7 @@ export class TikTokCatalogProductSets {
     };
   }
 
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan> {
     if (op.provider !== 'tiktok') throw new AdportError('INVALID_INPUT', 'TikTok product-set provider mismatch.');
     if (op.tool === 'tiktok_upload_product_set' && op.kind === 'create') return this.uploadPlan(op);
     if (op.tool === 'tiktok_create_product_set' && op.kind === 'create') return this.createPlan(op);
@@ -143,22 +137,25 @@ export class TikTokCatalogProductSets {
       summary: `Rename TikTok product set ${current.product_set_name}`,
       changes: [`~ Product-set name ${JSON.stringify(current.product_set_name)} → ${JSON.stringify(input.product_set_name)}`], coercions: [], budgetDeltas: [], notes,
       review: { provider: 'tiktok', accountId: scope.account_id, kind: 'update', title: 'Rename product set', subject: current.product_set_name, fields: [{ label: 'Name', before: current.product_set_name, after: input.product_set_name }, { label: 'Catalog', after: input.catalog_id }, { label: 'Product set', after: input.product_set_id }], notices: notes },
-      execute: async () => {
-        await this.authorizeParent(scope, true);
-        try {
-          const receipt = z.object({ product_set_id: nativeId }).parse(await this.client.post('catalog/set/update', { bc_id: input.bc_id, catalog_id: input.catalog_id, product_set_id: input.product_set_id, product_set_name: input.product_set_name }));
-          if (receipt.product_set_id !== input.product_set_id) throw new Error('Set ID differs');
-          const actual = (await this.native(scope, input.product_set_id))[0]!;
-          if (canonical(configuration(actual)) !== canonical({ ...configuration(current), product_set_name: input.product_set_name })) throw new Error('Configuration differs');
-          return [input.product_set_id];
-        } catch {
-          throw new AdportError('PROVIDER_ERROR', 'TikTok product-set rename outcome is unconfirmed. Read the known set before another write; do not replay automatically.', { resource_ids: [input.product_set_id] });
-        }
-      },
+      execute: () => this.applyUpdate(scope, current, { product_set_name: input.product_set_name }, 'rename'),
     };
   }
 
-  private async uploadPlan(op: WriteOperation): Promise<Plan> {
+  private async applyUpdate(scope: CatalogSelection, current: ProductSet, change: Partial<Pick<ProductSet, 'product_set_name' | 'conditions'>>, action: string): Promise<string[]> {
+    const { product_set_id } = current;
+    await this.authorizeParent(scope, true);
+    try {
+      const receipt = z.object({ product_set_id: nativeId }).parse(await this.client.post('catalog/set/update', { bc_id: scope.bc_id, catalog_id: scope.catalog_id, product_set_id, ...change }));
+      if (receipt.product_set_id !== product_set_id) throw new Error('Set ID differs');
+      const actual = (await this.native(scope, product_set_id))[0]!;
+      if (canonical(configuration(actual)) !== canonical({ ...configuration(current), ...change })) throw new Error('Configuration differs');
+      return [product_set_id];
+    } catch {
+      throw new AdportError('PROVIDER_ERROR', `TikTok product-set ${action} outcome is unconfirmed. Read the known set before another write; do not replay automatically.`, { resource_ids: [product_set_id] });
+    }
+  }
+
+  private async uploadPlan(op: WriteOperation): Promise<WritePlan> {
     const input = productSetUpload.parse(op.payload), scope = catalogInput.parse({ account_id: op.accountId, bc_id: input.bc_id, catalog_id: input.catalog_id });
     const media = this.media, multipart = this.client.postMultipart?.bind(this.client);
     if (!media || !multipart) throw new AdportError('NOT_CONNECTED', 'This runtime does not support checksum-bound catalog file uploads.');
@@ -167,8 +164,7 @@ export class TikTokCatalogProductSets {
       if (parent.configuration_hash !== input.expected_catalog_hash) throw new AdportError('INVALID_INPUT', 'Catalog configuration changed. Read and preview creation again.');
       if (parent.catalog_type !== 'ECOM') throw new AdportError('INVALID_INPUT', 'CSV product-set creation requires an E-commerce (ECOM) catalog.');
       if ((await this.native(scope)).some(row => row.product_set_name === input.product_set_name)) throw new AdportError('INVALID_INPUT', 'This catalog already has a product set with that name. Choose a unique name.');
-      const source = await media.read(input, { maxBytes: MAX_PROJECT_MEDIA_BYTES, contentTypes: ['text/csv'] });
-      const file = verifyMedia(source.bytes, source.name, input.expected_sha256, { maxBytes: MAX_PROJECT_MEDIA_BYTES, contentTypes: ['text/csv'] });
+      const file = await media.read(input, { maxBytes: MAX_PROJECT_MEDIA_BYTES, contentTypes: ['text/csv'] });
       const rows = csvRows(file.bytes, { maxRows: 5001, maxColumns: 1 }), header = rows.next().value;
       if (header?.[0] !== 'sku_id') throw new AdportError('INVALID_INPUT', 'Use TikTok’s CSV template: one column named sku_id and 1–5,000 distinct SKU IDs.');
       const skus = new Set<string>();
@@ -206,7 +202,7 @@ export class TikTokCatalogProductSets {
     };
   }
 
-  private async createPlan(op: WriteOperation): Promise<Plan> {
+  private async createPlan(op: WriteOperation): Promise<WritePlan> {
     const input = productSetCreate.parse(op.payload), scope = catalogInput.parse({ account_id: op.accountId, bc_id: input.bc_id, catalog_id: input.catalog_id });
     const verifyParent = async () => {
       const parent = await this.authorizeParent(scope, true);
@@ -232,7 +228,7 @@ export class TikTokCatalogProductSets {
     };
   }
 
-  private async conditionsPlan(op: WriteOperation): Promise<Plan> {
+  private async conditionsPlan(op: WriteOperation): Promise<WritePlan> {
     const input = productSetUpdateConditions.parse(op.payload), scope = catalogInput.parse({ account_id: op.accountId, bc_id: input.bc_id, catalog_id: input.catalog_id });
     await this.authorizeParent(scope, true);
     const current = (await this.native(scope, input.product_set_id))[0]!;
@@ -241,22 +237,11 @@ export class TikTokCatalogProductSets {
     return {
       summary: `Change TikTok product selection for ${current.product_set_name}`, changes: [`~ Product selection ${canonical(current.conditions)} → ${canonical(input.conditions)}`], coercions: [], budgetDeltas: [], notes,
       review: { provider: 'tiktok', accountId: scope.account_id, kind: 'update', title: 'Change product selection', subject: current.product_set_name, fields: [{ label: 'Product selection', before: describeProductSetConditions(current.conditions), after: describeProductSetConditions(input.conditions), format: 'text' }, { label: 'Catalog', after: input.catalog_id }, { label: 'Product set', after: input.product_set_id }], notices: notes },
-      execute: async () => {
-        await this.authorizeParent(scope, true);
-        try {
-          const receipt = z.object({ product_set_id: nativeId }).parse(await this.client.post('catalog/set/update', { bc_id: input.bc_id, catalog_id: input.catalog_id, product_set_id: input.product_set_id, conditions: input.conditions }));
-          if (receipt.product_set_id !== input.product_set_id) throw new Error('Set ID differs');
-          const actual = (await this.native(scope, input.product_set_id))[0]!;
-          if (canonical(configuration(actual)) !== canonical({ ...configuration(current), conditions: input.conditions })) throw new Error('Filter or name preservation differs');
-          return [input.product_set_id];
-        } catch {
-          throw new AdportError('PROVIDER_ERROR', 'TikTok product-set filter change outcome is unconfirmed. Read the known set before another write; do not replay automatically.', { resource_ids: [input.product_set_id] });
-        }
-      },
+      execute: () => this.applyUpdate(scope, current, { conditions: input.conditions }, 'filter change'),
     };
   }
 
-  private async deletePlan(op: WriteOperation): Promise<Plan> {
+  private async deletePlan(op: WriteOperation): Promise<WritePlan> {
     const input = productSetDelete.parse(op.payload), scope = catalogInput.parse({ account_id: op.accountId, bc_id: input.bc_id, catalog_id: input.catalog_id });
     await this.authorizeParent(scope, true);
     const current: ProductSet[] = [];

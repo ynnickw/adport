@@ -1,15 +1,17 @@
-import { writePlanFor } from '@adport/core';
+import { webUrl, writePlanFor } from '@adport/core';
 import {
   renamePreview,
   creativeStatusAction,
   type MediaResolver,
   creativesOutput,
   AdportError,
+  addRatios,
+  metricInputs,
   resolveDateRange,
+  roundMetrics,
   scheduleChanges,
   type Account,
   type AdProvider,
-  type MetricName,
   type NormalizedQuery,
   type ProviderCapabilities,
   type Report,
@@ -20,6 +22,7 @@ import {
   type WritePreview,
   type WriteResult,
 } from '@adport/core';
+import type { z } from 'zod';
 import { GoogleAdsRestClient, normalizeCustomerId } from './client.js';
 import { GoogleAssetService, GOOGLE_ASSET_WRITES } from './assets.js';
 import { GoogleAssetLinks, GOOGLE_ASSET_LINK_WRITES } from './asset-links.js';
@@ -27,7 +30,7 @@ import { GoogleLabelService, GOOGLE_LABEL_WRITES } from './labels.js';
 import { GoogleConversionService, GOOGLE_CONVERSION_WRITES } from './conversions.js';
 import { GoogleConversionGoalService, GOOGLE_CONVERSION_GOAL_WRITES } from './conversion-goals.js';
 import { GoogleDataManagerService } from './data-manager.js';
-import { GoogleExperimentService, GOOGLE_EXPERIMENT_WRITES } from './experiments.js';
+import { GoogleExperimentService, GOOGLE_EXPERIMENT_WRITES, type WritePlan } from './experiments.js';
 import { GooglePerformanceMaxService, GOOGLE_PMAX_WRITES } from './pmax.js';
 import { GoogleTargetingService } from './targeting.js';
 import { GoogleNegativeKeywordService, GOOGLE_NEGATIVE_KEYWORD_WRITES } from './negative-keywords.js';
@@ -36,6 +39,7 @@ import { changeHistory } from './history.js';
 import { GoogleAudiences, GOOGLE_AUDIENCE_WRITES } from './audiences.js';
 import { googleCustomerLists } from './customer-lists.js';
 import { googleCopies } from './copies.js';
+import type { createCampaignPayload, createRsaPayload, setBiddingStrategyPayload } from './tools.js';
 
 const LEVEL_RESOURCE = {
   account: 'customer',
@@ -45,20 +49,13 @@ const LEVEL_RESOURCE = {
 } as const;
 
 /** Base metrics fetched from the API; ratio metrics are derived client-side for consistency. */
-const BASE_METRIC_FIELDS: Record<string, string> = {
+const BASE_METRIC_FIELDS = {
   spend: 'metrics.cost_micros',
   impressions: 'metrics.impressions',
   clicks: 'metrics.clicks',
   conversions: 'metrics.conversions',
   conversion_value: 'metrics.conversions_value',
 };
-
-interface WritePlan extends Omit<WritePreview, 'serverValidated'> {
-  serverValidated?: boolean;
-  execute: (validateOnly: boolean) => Promise<string[]>;
-  resultDetails?: () => unknown;
-  resultWarnings?: () => string[];
-}
 
 export class GoogleAdsProvider implements AdProvider {
   readonly id = 'google';
@@ -131,7 +128,7 @@ export class GoogleAdsProvider implements AdProvider {
           campaign_id: String((row.campaign as { id?: string })?.id ?? ''),
           name: ad.name || headlines[0] || `Ad ${ad.id}`, type: ad.type ?? 'UNKNOWN', status: groupAd.status,
           headlines, descriptions: textAssets(ad.responsiveSearchAd?.descriptions),
-          landing_urls: (ad.finalUrls ?? []).filter(url => { try { const parsed = new URL(url); return ['http:', 'https:'].includes(parsed.protocol) && !parsed.username && !parsed.password; } catch { return false; } }),
+          landing_urls: (ad.finalUrls ?? []).filter(url => webUrl(url)),
           media: [],
           actions: ['ENABLED', 'PAUSED'].includes(groupAd.status ?? '')
             ? [creativeStatusAction('google_set_ad_status', { account_id: cid, ad_group_id: adGroupId, ad_id: ad.id }, groupAd.status!, ['ENABLED', 'PAUSED']),
@@ -244,23 +241,9 @@ export class GoogleAdsProvider implements AdProvider {
   async report(query: NormalizedQuery): Promise<Report> {
     const range = resolveDateRange(query.dateRange);
     const resource = LEVEL_RESOURCE[query.level];
-    const accountIds =
-      query.accountIds ??
-      (await this.listAccounts()).filter((a) => !a.status?.includes('manager')).map((a) => a.id);
+    const accountIds = query.accountIds ?? (await this.listAccounts()).map((a) => a.id);
 
-    const baseMetrics = new Set<string>();
-    for (const metric of query.metrics) {
-      const field = BASE_METRIC_FIELDS[metric];
-      if (field) baseMetrics.add(field);
-    }
-    // Ratio metrics need their inputs.
-    const wants = (m: MetricName) => query.metrics.includes(m);
-    if (wants('ctr')) ['metrics.clicks', 'metrics.impressions'].forEach((f) => baseMetrics.add(f));
-    if (wants('cpc') || wants('cpa') || wants('cpm') || wants('roas')) baseMetrics.add('metrics.cost_micros');
-    if (wants('cpc')) baseMetrics.add('metrics.clicks');
-    if (wants('cpm')) baseMetrics.add('metrics.impressions');
-    if (wants('cpa')) baseMetrics.add('metrics.conversions');
-    if (wants('roas')) baseMetrics.add('metrics.conversions_value');
+    const baseMetrics = new Set(metricInputs(query.metrics).map((metric) => BASE_METRIC_FIELDS[metric]));
 
     const entityFields = {
       account: ['customer.id', 'customer.descriptive_name', 'customer.status'],
@@ -292,18 +275,8 @@ export class GoogleAdsProvider implements AdProvider {
     const clicks = num('clicks');
     const conversions = num('conversions');
     const conversionValue = num('conversionsValue');
-    const all: Record<MetricName, number> = {
-      spend: round2(spend),
-      impressions,
-      clicks,
-      conversions,
-      conversion_value: round2(conversionValue),
-      ctr: impressions > 0 ? round2((clicks / impressions) * 100) : 0,
-      cpc: clicks > 0 ? round2(spend / clicks) : 0,
-      cpm: impressions > 0 ? round2((spend / impressions) * 1000) : 0,
-      cpa: conversions > 0 ? round2(spend / conversions) : 0,
-      roas: spend > 0 ? round2(conversionValue / spend) : 0,
-    };
+    const base = { spend, impressions, clicks, conversions, conversion_value: conversionValue };
+    const all = { ...roundMetrics(addRatios(base, 0)), conversions };
 
     let entity: ReportRow['entity'];
     switch (query.level) {
@@ -515,13 +488,7 @@ export class GoogleAdsProvider implements AdProvider {
 
   private async planCreateCampaign(
     cid: string,
-    payload: {
-      name: string; daily_budget_micros: number; channel_type?: string; status?: string;
-      bidding_strategy?: 'MANUAL_CPC' | 'MAXIMIZE_CLICKS' | 'MAXIMIZE_CONVERSIONS' | 'MAXIMIZE_CONVERSION_VALUE';
-      search_partners?: boolean; display_expansion?: boolean;
-      location_ids?: string[]; language_ids?: string[]; location_presence_only?: boolean;
-      start_time?: string; end_time?: string;
-    },
+    payload: z.input<typeof createCampaignPayload>,
     guard: WriteGuard,
   ): Promise<WritePlan> {
     const start = campaignTime(payload.start_time, '00:00:00');
@@ -607,6 +574,14 @@ export class GoogleAdsProvider implements AdProvider {
     };
   }
 
+  /** Sends one mutate call; `fallback` stands in where Google returns no resource name. */
+  private mutation(cid: string, service: string, operations: Array<Record<string, unknown>>, fallback = ''): WritePlan['execute'] {
+    return async (validateOnly) => {
+      const res = await this.client.mutate(cid, service, operations, { validateOnly });
+      return (res.results ?? []).map((r) => r.resourceName ?? fallback);
+    };
+  }
+
   private async planSetCampaignStatus(
     cid: string,
     payload: { campaign_id: string; status: 'ENABLED' | 'PAUSED' },
@@ -618,15 +593,7 @@ export class GoogleAdsProvider implements AdProvider {
       changes: [`~ campaign ${payload.campaign_id} status ${current.status} → ${payload.status}`],
       coercions: [],
       budgetDeltas: [],
-      execute: async (validateOnly) => {
-        const res = await this.client.mutate(
-          cid,
-          'campaigns',
-          [{ update: { resourceName, status: payload.status }, updateMask: 'status' }],
-          { validateOnly },
-        );
-        return (res.results ?? []).map((r) => r.resourceName ?? resourceName);
-      },
+      execute: this.mutation(cid, 'campaigns', [{ update: { resourceName, status: payload.status }, updateMask: 'status' }], resourceName),
     };
   }
 
@@ -665,10 +632,7 @@ export class GoogleAdsProvider implements AdProvider {
       ],
       coercions: [],
       budgetDeltas: [],
-      execute: async (validateOnly) => {
-        const result = await this.client.mutate(cid, target.service, [{ remove: target.resourceName }], { validateOnly });
-        return (result.results ?? []).map((item) => item.resourceName ?? target.resourceName);
-      },
+      execute: this.mutation(cid, target.service, [{ remove: target.resourceName }], target.resourceName),
     };
   }
 
@@ -696,19 +660,11 @@ export class GoogleAdsProvider implements AdProvider {
       }),
       coercions: [],
       budgetDeltas: [],
-      execute: async (validateOnly) => {
-        const res = await this.client.mutate(
-          cid,
-          'campaigns',
-          [{
-            // A masked field without a value is cleared, which removes the end date.
-            update: { resourceName, ...(start ? { startDateTime: start } : {}), ...(end ? { endDateTime: end } : {}) },
-            updateMask: [...(start ? ['start_date_time'] : []), ...(end === undefined ? [] : ['end_date_time'])].join(','),
-          }],
-          { validateOnly },
-        );
-        return (res.results ?? []).map((r) => r.resourceName ?? resourceName);
-      },
+      execute: this.mutation(cid, 'campaigns', [{
+        // A masked field without a value is cleared, which removes the end date.
+        update: { resourceName, ...(start ? { startDateTime: start } : {}), ...(end ? { endDateTime: end } : {}) },
+        updateMask: [...(start ? ['start_date_time'] : []), ...(end === undefined ? [] : ['end_date_time'])].join(','),
+      }], resourceName),
     };
   }
 
@@ -720,10 +676,7 @@ export class GoogleAdsProvider implements AdProvider {
     if (!current) throw new AdportError('PROVIDER_ERROR', `google: ${label} ${id} not found in account ${cid}`);
     return {
       ...renamePreview({ provider: 'google', platform: 'Google Ads', label, id, before: current.name, name }),
-      execute: async (validateOnly) => {
-        const result = await this.client.mutate(cid, service, [{ update: { resourceName, name }, updateMask: 'name' }], { validateOnly });
-        return (result.results ?? []).map((row) => row.resourceName ?? resourceName);
-      },
+      execute: this.mutation(cid, service, [{ update: { resourceName, name }, updateMask: 'name' }], resourceName),
     };
   }
 
@@ -750,23 +703,10 @@ export class GoogleAdsProvider implements AdProvider {
           toMicros: payload.daily_budget_micros,
         },
       ],
-      execute: async (validateOnly) => {
-        const res = await this.client.mutate(
-          cid,
-          'campaignBudgets',
-          [
-            {
-              update: {
-                resourceName: current.budgetResource,
-                amountMicros: String(payload.daily_budget_micros),
-              },
-              updateMask: 'amount_micros',
-            },
-          ],
-          { validateOnly },
-        );
-        return (res.results ?? []).map((r) => r.resourceName ?? current.budgetResource);
-      },
+      execute: this.mutation(cid, 'campaignBudgets', [{
+        update: { resourceName: current.budgetResource, amountMicros: String(payload.daily_budget_micros) },
+        updateMask: 'amount_micros',
+      }], current.budgetResource),
     };
   }
 
@@ -787,10 +727,7 @@ export class GoogleAdsProvider implements AdProvider {
       changes: [`+ ad_group "${payload.name}" in campaign ${payload.campaign_id} (ENABLED, inherits campaign state)`],
       coercions: [],
       budgetDeltas: [],
-      execute: async (validateOnly) => {
-        const res = await this.client.mutate(cid, 'adGroups', [{ create }], { validateOnly });
-        return (res.results ?? []).map((r) => r.resourceName ?? '');
-      },
+      execute: this.mutation(cid, 'adGroups', [{ create }]),
     };
   }
 
@@ -804,15 +741,7 @@ export class GoogleAdsProvider implements AdProvider {
       changes: [`~ ad_group ${payload.ad_group_id} status → ${payload.status}`],
       coercions: [],
       budgetDeltas: [],
-      execute: async (validateOnly) => {
-        const res = await this.client.mutate(
-          cid,
-          'adGroups',
-          [{ update: { resourceName, status: payload.status }, updateMask: 'status' }],
-          { validateOnly },
-        );
-        return (res.results ?? []).map((r) => r.resourceName ?? resourceName);
-      },
+      execute: this.mutation(cid, 'adGroups', [{ update: { resourceName, status: payload.status }, updateMask: 'status' }], resourceName),
     };
   }
 
@@ -839,10 +768,7 @@ export class GoogleAdsProvider implements AdProvider {
       changes: payload.keywords.map((kw) => `+ ${payload.negative ? 'negative ' : ''}keyword [${kw.match_type}] "${kw.text}"${kw.final_urls?.length ? ` → ${kw.final_urls.join(', ')}` : ''}${kw.final_mobile_urls?.length ? ` (mobile ${kw.final_mobile_urls.join(', ')})` : ''}${kw.tracking_url_template ? ` tracking ${kw.tracking_url_template}` : ''}${kw.final_url_suffix ? ` suffix ${kw.final_url_suffix}` : ''}`),
       coercions: [],
       budgetDeltas: [],
-      execute: async (validateOnly) => {
-        const res = await this.client.mutate(cid, 'adGroupCriteria', operations, { validateOnly });
-        return (res.results ?? []).map((r) => r.resourceName ?? '');
-      },
+      execute: this.mutation(cid, 'adGroupCriteria', operations),
     };
   }
 
@@ -856,15 +782,7 @@ export class GoogleAdsProvider implements AdProvider {
       changes: [`~ ad_group_criterion ${payload.ad_group_id}~${payload.criterion_id} status → ${payload.status}`],
       coercions: [],
       budgetDeltas: [],
-      execute: async (validateOnly) => {
-        const res = await this.client.mutate(
-          cid,
-          'adGroupCriteria',
-          [{ update: { resourceName, status: payload.status }, updateMask: 'status' }],
-          { validateOnly },
-        );
-        return (res.results ?? []).map((r) => r.resourceName ?? resourceName);
-      },
+      execute: this.mutation(cid, 'adGroupCriteria', [{ update: { resourceName, status: payload.status }, updateMask: 'status' }], resourceName),
     };
   }
 
@@ -880,15 +798,7 @@ export class GoogleAdsProvider implements AdProvider {
       changes: resourceNames.map((r) => `- ${r}`),
       coercions: [],
       budgetDeltas: [],
-      execute: async (validateOnly) => {
-        const res = await this.client.mutate(
-          cid,
-          'adGroupCriteria',
-          resourceNames.map((remove) => ({ remove })),
-          { validateOnly },
-        );
-        return (res.results ?? []).map((r) => r.resourceName ?? '');
-      },
+      execute: this.mutation(cid, 'adGroupCriteria', resourceNames.map((remove) => ({ remove }))),
     };
   }
 
@@ -909,12 +819,7 @@ export class GoogleAdsProvider implements AdProvider {
       changes: [`~ ad ${payload.ad_id} status ${current.status ?? 'unknown'} → ${payload.status}`],
       coercions: [],
       budgetDeltas: [],
-      execute: async (validateOnly) => {
-        const result = await this.client.mutate(cid, 'adGroupAds', [
-          { update: { resourceName, status: payload.status }, updateMask: 'status' },
-        ], { validateOnly });
-        return (result.results ?? []).map(item => item.resourceName ?? resourceName);
-      },
+      execute: this.mutation(cid, 'adGroupAds', [{ update: { resourceName, status: payload.status }, updateMask: 'status' }], resourceName),
     };
   }
 
@@ -956,28 +861,16 @@ export class GoogleAdsProvider implements AdProvider {
     }
     return {
       summary: `Update responsive search ad ${payload.ad_id} content`, changes, coercions: [], budgetDeltas: [],
-      execute: async validateOnly => {
-        const result = await this.client.mutate(cid, 'ads', [{ update, updateMask: mask.join(',') }], { validateOnly });
-        return (result.results ?? []).map(item => item.resourceName ?? String(update.resourceName));
-      },
+      execute: this.mutation(cid, 'ads', [{ update, updateMask: mask.join(',') }], String(update.resourceName)),
     };
   }
 
   private async planCreateRsa(
     cid: string,
-    payload: {
-      ad_group_id: string;
-      headlines: string[];
-      descriptions: string[];
-      final_urls: string[];
-      path1?: string;
-      path2?: string;
-    },
+    payload: z.input<typeof createRsaPayload>,
     guard: WriteGuard,
   ): Promise<WritePlan> {
-    validateRsa(payload);
     const coercions: string[] = [];
-    // RSAs always start paused (matches the reference implementation) unless policy says otherwise.
     const status = guard.forcePausedCreation ? 'PAUSED' : 'ENABLED';
     if (guard.forcePausedCreation) coercions.push('ad created PAUSED by policy (paused_creation)');
     const create = {
@@ -998,10 +891,7 @@ export class GoogleAdsProvider implements AdProvider {
       changes: [`+ responsive_search_ad in ad_group ${payload.ad_group_id} status=${status}`],
       coercions,
       budgetDeltas: [],
-      execute: async (validateOnly) => {
-        const res = await this.client.mutate(cid, 'adGroupAds', [{ create }], { validateOnly });
-        return (res.results ?? []).map((r) => r.resourceName ?? '');
-      },
+      execute: this.mutation(cid, 'adGroupAds', [{ create }]),
     };
   }
 
@@ -1041,22 +931,13 @@ export class GoogleAdsProvider implements AdProvider {
       ],
       coercions: [],
       budgetDeltas: [],
-      execute: async (validateOnly) => {
-        const res = await this.client.mutate(cid, 'campaigns', [{ update, updateMask }], { validateOnly });
-        return (res.results ?? []).map((r) => r.resourceName ?? resourceName);
-      },
+      execute: this.mutation(cid, 'campaigns', [{ update, updateMask }], resourceName),
     };
   }
 
   private async planSetBiddingStrategy(
     cid: string,
-    payload: {
-      campaign_id: string;
-      strategy: 'MANUAL_CPC' | 'MAXIMIZE_CLICKS' | 'MAXIMIZE_CONVERSIONS' | 'MAXIMIZE_CONVERSION_VALUE';
-      target_cpa_micros?: number;
-      target_roas?: number;
-      cpc_bid_ceiling_micros?: number;
-    },
+    payload: z.input<typeof setBiddingStrategyPayload>,
   ): Promise<WritePlan> {
     if (payload.target_cpa_micros && payload.strategy !== 'MAXIMIZE_CONVERSIONS') {
       throw new AdportError('INVALID_INPUT', 'target_cpa_micros only applies to MAXIMIZE_CONVERSIONS');
@@ -1111,15 +992,7 @@ export class GoogleAdsProvider implements AdProvider {
       changes: [`~ campaign ${payload.campaign_id} bidding_strategy ${current.strategyType} → ${payload.strategy}`],
       coercions: [],
       budgetDeltas: [],
-      execute: async (validateOnly) => {
-        const res = await this.client.mutate(
-          cid,
-          'campaigns',
-          [{ update: { resourceName, ...strategyField }, updateMask }],
-          { validateOnly },
-        );
-        return (res.results ?? []).map((r) => r.resourceName ?? resourceName);
-      },
+      execute: this.mutation(cid, 'campaigns', [{ update: { resourceName, ...strategyField }, updateMask }], resourceName),
     };
   }
 
@@ -1188,18 +1061,6 @@ function campaignTime<T extends string | null | undefined>(value: T, timeOfDay: 
 }
 const localMs = (value: string) => Date.parse(`${value.replace(' ', 'T')}Z`);
 
-function validateRsa(payload: { headlines: string[]; descriptions: string[]; final_urls: string[] }): void {
-  const problems: string[] = [];
-  if (payload.headlines.length < 3 || payload.headlines.length > 15) problems.push('3–15 headlines required');
-  if (payload.descriptions.length < 2 || payload.descriptions.length > 4) problems.push('2–4 descriptions required');
-  if (payload.final_urls.length < 1) problems.push('at least one final_url required');
-  for (const h of payload.headlines) if (h.length > 30) problems.push(`headline over 30 chars: "${h}"`);
-  for (const d of payload.descriptions) if (d.length > 90) problems.push(`description over 90 chars: "${d}"`);
-  if (problems.length > 0) {
-    throw new AdportError('INVALID_INPUT', `Responsive search ad invalid: ${problems.join('; ')}`);
-  }
-}
-
 function validateGoogleService(service: string): string {
   if (!/^[a-z][A-Za-z0-9]{1,80}$/.test(service)) {
     throw new AdportError('INVALID_INPUT', `google: invalid mutate service "${service}"`);
@@ -1236,8 +1097,4 @@ function collectGoogleBudgetCreates(creates: Array<Record<string, unknown>>): Wr
     }
     return { target: `new campaign budget ${String(create.name ?? index)}`, toMicros: amount };
   });
-}
-
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
 }

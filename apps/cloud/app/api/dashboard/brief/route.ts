@@ -5,8 +5,7 @@ import { isProjectAdmin, RULES_TOOL } from '@/lib/brief/access';
 import { refreshBudgets } from '@/lib/brief/run';
 import { checkBudgetsSoon } from '@/lib/brief/service';
 import { addNote, deleteNote, leaveBudgetEmails, saveBrief, saveRules, scheduleBudgetCheck } from '@/lib/brief/store';
-import { env } from '@/lib/env';
-import { apiError, noStoreJson } from '@/lib/http';
+import { apiError, isSameOrigin, noStoreJson } from '@/lib/http';
 import { enforceRateLimit, recordAudit } from '@/lib/repository';
 
 /** "Check now" waits for the ad platforms. */
@@ -24,7 +23,7 @@ const TOOLS = { save_brief: 'brief_save', save_rules: RULES_TOOL, add_note: 'bri
 const fail = (error: string, status = 400) => noStoreJson({ error }, status);
 
 export async function POST(request: Request) {
-  if (request.headers.has('authorization') || request.headers.get('origin') !== new URL(env().ADPORT_CLOUD_BASE_URL).origin) return fail('Sign in to continue.', 403);
+  if (request.headers.has('authorization') || !isSameOrigin(request)) return fail('Sign in to continue.', 403);
   const project = z.uuid().safeParse(new URL(request.url).searchParams.get('projectId'));
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success || !project.success) return fail('Check the values and try again.');

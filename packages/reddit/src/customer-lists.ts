@@ -1,9 +1,8 @@
-import { AdportError, NOT_A_CUSTOMER_LIST, batches, listColumn, type CustomerListTarget, type ListKey } from '@adport/core';
+import { NOT_A_CUSTOMER_LIST, batches, invalid, listColumn, type CustomerListTarget, type ListKey } from '@adport/core';
 import type { RedditAdsClient } from './client.js';
 import type { RedditManagementService } from './management.js';
 import { redditId } from './schemas.js';
 
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
 /** Reddit takes this many rows in one request. */
 const BATCH = 2500;
 const COLUMNS: Partial<Record<ListKey, string>> = { email: 'EMAIL_SHA256', mobile_ad_id: 'MAID_SHA256' };

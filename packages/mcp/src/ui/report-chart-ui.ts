@@ -77,6 +77,11 @@ export const REPORT_CHART_SCRIPT = String.raw`
       const order=['spend','costmicros','costinlocalcurrency','costinusd','conversions','conversion','totalinstalls','installs','purchases','clicks','taps','impressions','searchpopularity1to100','searchpopularityingenre','searchpopularity1to5','overallsuccesscount','successcount'];
       const rank=order.indexOf(value);return rank<0?100:rank;
     }
+    function reportLinePath(points,x,y) {
+      let line='',previous;
+      for(const point of points){if(!available(point.value)){previous=null;continue;}const adjacent=previous&&Date.parse(point.date)-Date.parse(previous.date)===86400000;line+=(adjacent?' L':' M')+x(point.date).toFixed(2)+' '+y(point.value).toFixed(2);previous=point;}
+      return line;
+    }
     function reportCharts(records,options={}) {
       const all=[...records,...arr(options.periods)],keys=[...new Set(all.flatMap(row=>row.fields.map(field=>field.key)))];
       const key=options.metric||keys.sort((a,b)=>reportMetricPriority(a)-reportMetricPriority(b)).find(key=>all.some(row=>row.fields.some(field=>field.key===key&&available(field.value))))||keys[0];
@@ -124,9 +129,8 @@ export const REPORT_CHART_SCRIPT = String.raw`
           const ticks=[...new Set([dates[0],dates[Math.floor((dates.length-1)/2)],dates.at(-1)])];
           const labels=ticks.map((date,index)=>'<text x="'+x(date)+'" y="'+(height-7)+'" text-anchor="'+(index===0?'start':index===ticks.length-1?'end':'middle')+'">'+esc(new Intl.DateTimeFormat(state.host.locale||'en',{month:'short',day:'numeric',timeZone:'UTC'}).format(new Date(date)))+'</text>').join('');
           const paths=chosen.map(([name,points],index)=>{
-            let line='',previous;const sorted=[...points].sort((a,b)=>a.date.localeCompare(b.date));
-            for(const point of sorted){if(!available(point.value)){previous=null;continue;}const adjacent=previous&&Date.parse(point.date)-Date.parse(previous.date)===86400000;line+=(adjacent?' L':' M')+x(point.date).toFixed(2)+' '+y(point.value).toFixed(2);previous=point;}
-            return '<path d="'+line+'" fill="none" stroke="'+colors[index]+'" stroke-width="2" stroke-dasharray="'+dashes[index]+'"/>'+sorted.filter(point=>available(point.value)).map(point=>'<circle cx="'+x(point.date)+'" cy="'+y(point.value)+'" r="3" fill="'+colors[index]+'" tabindex="0"><title>'+esc(pretty(name)+' · '+point.date+' · '+point.display)+'</title></circle>').join('');
+            const sorted=[...points].sort((a,b)=>a.date.localeCompare(b.date));
+            return '<path d="'+reportLinePath(sorted,x,y)+'" fill="none" stroke="'+colors[index]+'" stroke-width="2" stroke-dasharray="'+dashes[index]+'"/>'+sorted.filter(point=>available(point.value)).map(point=>'<circle cx="'+x(point.date)+'" cy="'+y(point.value)+'" r="3" fill="'+colors[index]+'" tabindex="0"><title>'+esc(pretty(name)+' · '+point.date+' · '+point.display)+'</title></circle>').join('');
           }).join('');
           const axis=value=>new Intl.NumberFormat(state.host.locale||'en',{notation:Math.abs(value)>=1000?'compact':'standard',maximumFractionDigits:3}).format(value);
           element.innerHTML='<svg height="'+height+'" viewBox="0 0 '+width+' '+height+'" role="img" aria-label="'+esc(model.label+' over reported dates')+'"><line class="chart-grid" x1="'+left+'" x2="'+(width-right)+'" y1="'+(height-bottom)+'" y2="'+(height-bottom)+'"/><text x="'+(left-8)+'" y="'+(top+4)+'" text-anchor="end">'+esc(axis(max))+'</text><text x="'+(left-8)+'" y="'+(height-bottom)+'" text-anchor="end">'+esc(axis(min))+'</text>'+paths+labels+'</svg>'+(chosen.length>1?'<div class="report-legend">'+chosen.map(([name],index)=>'<span><i style="border-color:'+colors[index]+';border-top-style:'+(index?'dashed':'solid')+'"></i>'+esc(pretty(name))+'</span>').join('')+'</div>':'')+(series.size>3?'<p class="report-chart-foot">3 of '+series.size+' series · all series in Details</p>':'');

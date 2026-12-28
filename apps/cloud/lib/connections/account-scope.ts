@@ -2,6 +2,7 @@ import 'server-only';
 import {
   AdportError,
   additionalAccountIds,
+  canonicalAccountId,
   toolProvider,
   type AcquisitionAnalytics,
   type AdProvider,
@@ -15,12 +16,6 @@ import {
 } from '@adport/core';
 import { usesAdAccountSlot } from './providers';
 import type { CloudProvider } from '../types';
-
-export function canonicalAccountId(provider: string, accountId: string): string {
-  if (provider === 'google') return accountId.replaceAll('-', '');
-  if (provider === 'meta') return accountId.replace(/^act_/, '');
-  return accountId;
-}
 
 /** One key for an account, however the platform or the assistant writes its ID. */
 export const accountKey = (provider: string, accountId: string) => `${provider}:${canonicalAccountId(provider, accountId)}`;

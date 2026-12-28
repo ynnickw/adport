@@ -1,13 +1,10 @@
-import { AdportError, fromLocalTime, type CopyInto, type CopyLevel, type CopySource, type CopyTarget } from '@adport/core';
-import { normalizeCustomerId, type GoogleAdsRestClient } from './client.js';
+import { AdportError, asRecord as object, fromLocalTime, invalid, type CopyInto, type CopyLevel, type CopySource, type CopyTarget } from '@adport/core';
+import { normalizeCustomerId, type GoogleAdsRestClient, type Row } from './client.js';
 
-type Row = Record<string, unknown>;
 type Child = 'campaign' | 'ad_group';
 interface Part { resource: string; fields: string[]; where?: string }
 interface Operation { [operation: string]: { create?: Row; update?: Row; updateMask?: string } }
 
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
-const object = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 const camel = (name: string) => name.replace(/_(\w)/g, (_, letter: string) => letter.toUpperCase());
 const last = (resourceName: unknown) => String(resourceName ?? '').split(/[/~]/).at(-1)!;
 const list = (ids: string[]) => ids.join(', ');

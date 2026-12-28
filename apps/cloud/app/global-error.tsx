@@ -6,8 +6,7 @@ export default function GlobalError({ reset }: { error: Error & { digest?: strin
       <body>
         <main className="auth-page">
           <section className="auth-card">
-            <div className="auth-bar">
-              <div className="traffic" aria-hidden="true"><i /><i /><i /></div>
+            <div>
               <span>adport<span className="wordmark-dot">.</span> · error</span>
             </div>
             <div className="auth-body">

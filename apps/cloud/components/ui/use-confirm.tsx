@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from './controls';
 import { Dialog } from './dialog';
 
@@ -9,11 +9,11 @@ interface Confirmation { title: string; description: string; confirmLabel: strin
 export function useConfirm() {
   const [options, setOptions] = useState<Confirmation>();
   const completion = useRef<((confirmed: boolean) => void) | undefined>(undefined);
-  const confirm = useCallback((next: Confirmation) => new Promise<boolean>(resolve => {
+  const confirm = (next: Confirmation) => new Promise<boolean>(resolve => {
     completion.current?.(false);
     completion.current = resolve;
     setOptions(next);
-  }), []);
+  });
   useEffect(() => () => completion.current?.(false), []);
   const close = (confirmed: boolean) => {
     completion.current?.(confirmed);

@@ -1,8 +1,7 @@
-import { AdportError, NOT_A_CUSTOMER_LIST, batches, listColumn, type CustomerListTarget } from '@adport/core';
+import { AdportError, NOT_A_CUSTOMER_LIST, batches, invalid, listColumn, type CustomerListTarget } from '@adport/core';
 import type { PinterestAudienceService } from './audiences.js';
 import { pinterestId } from './schemas.js';
 
-const invalid: (message: string) => never = message => { throw new AdportError('INVALID_INPUT', message); };
 const BATCH = 10_000;
 
 /**

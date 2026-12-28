@@ -1,10 +1,10 @@
-import { writePlanFor } from '@adport/core';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
-  AdportError, LocalMediaResolver, renamePreview, resolveDateRange, scheduleChanges, type Account, type AdProvider, type CopyTarget, type EntityLevel, type MediaResolver, type MetricName,
+  AdportError, addRatios, LocalMediaResolver, renamePreview, resolveDateRange, scheduleChanges, type Account, type AdProvider, type CopyTarget, type EntityLevel, type MediaResolver, type MetricName,
   type NormalizedQuery, type ResourceSecretStore, type Report, type ReportRow, type StandardActions,
   type WriteGuard, type WriteOperation, type WritePreview, type WriteResult,
+  writePlanFor,
 } from '@adport/core';
 import type { OpenAIAdsClient } from './client.js';
 import { openaiCopies } from './copies.js';
@@ -94,23 +94,18 @@ export class OpenAIAdsProvider implements AdProvider {
     const limit = query.limit ?? 1000;
     if (!Number.isSafeInteger(limit) || limit < 1) throw new AdportError('INVALID_INPUT', 'openai: report limit must be a positive integer');
     const account = await this.keyAccount();
-    const accountIds = [...new Set(query.accountIds ?? [account.id])];
-    const rows: ReportRow[] = [];
-    let truncated = false;
-    for (const id of accountIds) {
-      await this.assertAccount(id);
-      const level = LEVEL[query.level];
-      const entityFields = query.level === 'account' ? ['ad_account.id', 'ad_account.name'] : [`${level}.id`, `${level}.name`, `${level}.status`];
-      const { items, truncated: more } = await this.client.list('ad_account/insights', insightRowSchema, {
-        aggregation_level: level, time_granularity: 'none', limit: '2000',
-        // date_range is inclusive and defaults to the ad account's time zone.
-        time_ranges: [JSON.stringify({ type: 'date_range', since: range.start, until: range.end })],
-        fields: [...entityFields, ...LEVEL_METRICS.map(metric => `${level}.${metric}`), ...ACCOUNT_METRICS],
-      }, limit + 1);
-      truncated ||= more;
-      for (const row of items) rows.push(this.row(row, query.level, account, query.metrics));
-    }
-    return { rows: rows.slice(0, limit), ...(truncated || rows.length > limit ? { truncated: true } : {}) };
+    const accountIds = query.accountIds ?? [account.id];
+    if (!accountIds.length) return { rows: [] };
+    for (const id of accountIds) await this.assertAccount(id);
+    const level = LEVEL[query.level];
+    const entityFields = query.level === 'account' ? ['ad_account.id', 'ad_account.name'] : [`${level}.id`, `${level}.name`, `${level}.status`];
+    const { items, truncated } = await this.client.list('ad_account/insights', insightRowSchema, {
+      aggregation_level: level, time_granularity: 'none', limit: '2000',
+      // date_range is inclusive and defaults to the ad account's time zone.
+      time_ranges: [JSON.stringify({ type: 'date_range', since: range.start, until: range.end })],
+      fields: [...entityFields, ...LEVEL_METRICS.map(metric => `${level}.${metric}`), ...ACCOUNT_METRICS],
+    }, limit);
+    return { rows: items.map(row => this.row(row, query.level, account, query.metrics)), ...(truncated ? { truncated } : {}) };
   }
 
   private row(row: OpenAIInsightRow, level: EntityLevel, account: OpenAIAccount, metrics: MetricName[]): ReportRow {
@@ -158,10 +153,7 @@ export class OpenAIAdsProvider implements AdProvider {
     const end = input.end_time ? Math.floor(Date.parse(input.end_time) / 1000) : undefined;
     if (start !== undefined && end !== undefined && end <= start) throw new AdportError('INVALID_INPUT', 'openai: end_time must be after start_time');
     const status = guard.forcePausedCreation ? 'paused' : input.status;
-    const budget = {
-      ...(input.lifetime_spend_limit_micros !== undefined ? { lifetime_spend_limit_micros: input.lifetime_spend_limit_micros } : {}),
-      ...(input.daily_spend_limit_micros !== undefined ? { daily_spend_limit_micros: input.daily_spend_limit_micros } : {}),
-    };
+    const budget = pickBudget(input);
     const body = {
       name: input.name, status, budget,
       ...(input.description !== undefined ? { description: input.description } : {}),
@@ -417,12 +409,7 @@ function normalize(row: OpenAIInsightRow, metrics: MetricName[]): Partial<Record
     const value = row[field];
     if (typeof value === 'number') mapped[metric as MetricName] = value;
   }
-  for (const [metric, numerator, denominator, factor] of [
-    ['ctr', 'clicks', 'impressions', 100], ['cpc', 'spend', 'clicks', 1], ['cpm', 'spend', 'impressions', 1000],
-    ['cpa', 'spend', 'conversions', 1], ['roas', 'conversion_value', 'spend', 1],
-  ] as const) {
-    // A zero denominator leaves the ratio absent rather than reporting a misleading 0.
-    if (mapped[numerator] !== undefined && mapped[denominator]) mapped[metric] = mapped[numerator]! / mapped[denominator]! * factor;
-  }
+  // A zero denominator leaves the ratio absent rather than reporting a misleading 0.
+  addRatios(mapped);
   return Object.fromEntries(metrics.filter(metric => mapped[metric] !== undefined).map(metric => [metric, mapped[metric]]));
 }

@@ -1,14 +1,13 @@
 import { captureProductEvent } from '@/lib/product-analytics/product-analytics';
 import { z } from 'zod';
 import { sessionPrincipal } from '@/lib/auth/principal';
-import { AGENT_IDS, LEGACY_AGENT_IDS, ONBOARDING_STEPS, updateOnboardingState } from '@/lib/organizations/onboarding';
+import { AGENT_IDS, ONBOARDING_STEPS, updateOnboardingState } from '@/lib/organizations/onboarding';
 import { apiError, noStoreJson } from '@/lib/http';
 import { getAssistantConnectionStatus } from '@/lib/assistants/assistant-connection';
 
 const inputSchema = z.object({
   currentStep: z.enum(ONBOARDING_STEPS),
-  // A page loaded before this release may still send 'vscode'.
-  selectedAgent: z.enum([...AGENT_IDS, 'vscode']).transform((id) => LEGACY_AGENT_IDS[id] ?? id).pipe(z.enum(AGENT_IDS)).optional(),
+  selectedAgent: z.enum(AGENT_IDS).optional(),
   complete: z.boolean().optional(),
   skip: z.boolean().optional(),
   setupKind: z.enum(['first_project', 'new_project']).optional(),

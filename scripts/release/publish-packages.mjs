@@ -22,16 +22,11 @@ function packForNpm(folder, env, run) {
 
 export async function publishPackages({ version, packages, env = process.env, run = spawnSync, pack = packForNpm, log = console.log, now = Date.now, timeoutMs = registryWaitMs, wait }) {
   const channel = releaseChannel(version);
-  const auth = env.ADPORT_NPM_AUTH ?? 'token';
-  if (auth === 'oidc') {
-    if (env.NODE_AUTH_TOKEN || env.NPM_TOKEN) throw new Error('OIDC publishing must not receive a registry token.');
-    if (env.GITHUB_ACTIONS !== 'true' || !env.ACTIONS_ID_TOKEN_REQUEST_URL || !env.ACTIONS_ID_TOKEN_REQUEST_TOKEN) {
-      throw new Error('GitHub Actions OIDC credentials are required for trusted publishing.');
-    }
-  } else if (auth !== 'token' || !env.NODE_AUTH_TOKEN) throw new Error('npm authentication is required.');
+  if (env.NODE_AUTH_TOKEN || env.NPM_TOKEN) throw new Error('OIDC publishing must not receive a registry token.');
+  if (env.GITHUB_ACTIONS !== 'true' || !env.ACTIONS_ID_TOKEN_REQUEST_URL || !env.ACTIONS_ID_TOKEN_REQUEST_TOKEN) {
+    throw new Error('GitHub Actions OIDC credentials are required for trusted publishing.');
+  }
   const anonymousEnv = { ...env };
-  delete anonymousEnv.NODE_AUTH_TOKEN;
-  delete anonymousEnv.NPM_TOKEN;
   delete anonymousEnv.ACTIONS_ID_TOKEN_REQUEST_URL;
   delete anonymousEnv.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
   const deadline = now() + timeoutMs;
@@ -49,17 +44,13 @@ export async function publishPackages({ version, packages, env = process.env, ru
       continue;
     }
     let result;
-    if (auth === 'oidc') {
-      // pnpm pack resolves workspace:* to actual registry versions. npm's own CLI
-      // performs the trusted-publisher exchange; there is never a token fallback.
-      const packed = pack(folder, anonymousEnv, run);
-      try {
-        result = run('npm', ['publish', packed.tarball, '--access', 'public', '--tag', channel, '--provenance', '--registry=https://registry.npmjs.org'], { cwd: folder, env, encoding: 'utf8', timeout: 120000 });
-      } finally {
-        packed.cleanup();
-      }
-    } else {
-      result = run('pnpm', ['publish', '--access', 'public', '--tag', channel, '--provenance', '--no-git-checks'], { cwd: folder, env, encoding: 'utf8', timeout: 120000 });
+    // pnpm pack resolves workspace:* to actual registry versions. npm's own CLI
+    // performs the trusted-publisher exchange; there is never a token fallback.
+    const packed = pack(folder, anonymousEnv, run);
+    try {
+      result = run('npm', ['publish', packed.tarball, '--access', 'public', '--tag', channel, '--provenance', '--registry=https://registry.npmjs.org'], { cwd: folder, env, encoding: 'utf8', timeout: 120000 });
+    } finally {
+      packed.cleanup();
     }
     if (result.status === 0 && !result.error) {
       log(`Registry accepted ${name}; public installation still needs verification.`);

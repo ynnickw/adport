@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { changeDefaultProjectAction, selectProjectAction } from '@/app/dashboard/projects/actions';
 import { ProjectSwitcher } from '@/components/organizations/project-switcher';
 import { ProjectManager } from '@/components/organizations/project-manager';
@@ -84,10 +84,6 @@ describe('default project settings', () => {
   ];
   const props = { projects, currentProjectId: 'replacement', defaultProjectId: original.id, organizationName: 'Acme', canManage: true };
 
-  beforeEach(() => {
-    HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
-    HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
-  });
   afterEach(cleanup);
 
   function openOriginalSettings() {

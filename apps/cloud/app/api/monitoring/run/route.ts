@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto';
+import { safeEqual } from '@/lib/crypto';
 import { env } from '@/lib/env';
 import { runMonitoring } from '@/lib/monitoring/run';
 
@@ -8,8 +8,7 @@ export const maxDuration = 300;
 export async function GET(request: Request) {
   const secret = env().CRON_SECRET;
   if (!secret) return Response.json({ error: 'Alerts and scheduled reports are not configured.' }, { status: 503 });
-  const supplied = Buffer.from(request.headers.get('authorization') ?? ''), expected = Buffer.from(`Bearer ${secret}`);
-  if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) return Response.json({ error: 'Unauthorized.' }, { status: 401 });
+  if (!safeEqual(request.headers.get('authorization') ?? '', `Bearer ${secret}`)) return Response.json({ error: 'Unauthorized.' }, { status: 401 });
   const start = Date.now();
   const result = await runMonitoring();
   console.info(JSON.stringify({ event: 'monitoring_run', ms: Date.now() - start, errors: result.errors,

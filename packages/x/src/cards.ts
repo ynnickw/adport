@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto';
-import { AdportError, type Creative, type ReviewField, type WriteOperation } from '@adport/core';
+import { AdportError, canonicalHash, canonicalJson, type Creative, type ReviewField, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
 import { cardButtonLabel, cardComponents, cardSlides, cardWrites, createCard, deleteCard, listCards, nativeCard, updateCard, type CardLayout, type NativeCard } from './card-schemas.js';
 import type { XParams } from './client.js';
@@ -9,8 +8,7 @@ import type { XAdsEntities } from './entities.js';
 import { xId } from './schemas.js';
 import type { XWritePlan } from './writes.js';
 
-const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, canonical(v)])) : value;
-const equal = (a: unknown, b: unknown) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+const equal = (a: unknown, b: unknown) => canonicalJson(a) === canonicalJson(b);
 const layoutOf = (card: NativeCard) => ({ ...(card.components?.length ? { components: card.components } : {}), ...(card.slides?.length ? { slides: card.slides } : {}) });
 const content = (card: NativeCard) => ({ id: card.id, card_uri: card.card_uri, name: card.name, card_type: card.card_type, deleted: card.deleted, ...layoutOf(card) });
 const mutationNotice = 'Shared card edits or deletion can affect existing posts and ads. This operation does not publish a post, create an ad association or change delivery/budgets. Native content validation happens only on apply. No native write is retried automatically.';
@@ -18,7 +16,7 @@ type Media = Awaited<ReturnType<XCreativeService['media']>>;
 
 export class XCardService {
   constructor(private readonly entities: XAdsEntities, private readonly creatives: XCreativeService) {}
-  private hash(account: string, card: NativeCard) { return createHash('sha256').update(JSON.stringify(canonical({ account_id: account, card }))).digest('hex'); }
+  private hash(account: string, card: NativeCard) { return canonicalHash({ account_id: account, card }); }
   private decorate(account: string, card: NativeCard) { return { ...card, configuration_hash: this.hash(account, card) }; }
   private async owned(account: string, id: string, withDeleted = false) {
     await this.entities.getAccount(account);

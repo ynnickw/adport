@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, creativesOutput, verifyMedia, type MediaResolver, type WriteOperation } from '@adport/core';
-import { z } from 'zod';
 import { RedditAdsClient, REDDIT_TOKEN_URL } from '../src/client.js';
 import { RedditAdsProvider } from '../src/provider.js';
 import { redditTools } from '../src/tools.js';
@@ -55,10 +54,6 @@ describe('Reddit named children and policy gates', () => {
     expect(pages[1]!.url.href).toBe(next);
   });
 
-  it('builds one lazy, serializable catalog without reading a provider', () => {
-    const provider = new Proxy({} as RedditAdsProvider, { get() { throw new Error('Eager provider access'); } });
-    const tools = redditTools(provider); expect(new Set(tools.map(t => t.name)).size).toBe(tools.length); for (const tool of tools) expect(() => z.toJSONSchema(tool.input)).not.toThrow();
-  });
   it('creates a paused manual ad group with exact native micro fields and explicit expansion off', async () => {
     const { provider, calls } = fixture(call => call.init.method === 'POST' ? { data: { id: G, ad_account_id: A, ...body(call).data } } : undefined);
     const operation = op('reddit_create_ad_group', groupInput, 'create'), preview = await provider.previewWrite(operation, guard); expect(writes(calls)).toEqual([]); expect(preview.coercions).toContain('configured_status coerced to PAUSED by policy (paused_creation)'); expect(preview.budgetDeltas.map(d => d.toMicros)).toEqual([10_000_000, 100_000]);

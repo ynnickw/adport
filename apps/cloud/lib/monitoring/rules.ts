@@ -1,5 +1,4 @@
-import type { AlertWindow, DateRange, MetricName, ReportRow } from '@adport/core';
-import { canonicalAccountId } from '../connections/account-scope';
+import { canonicalAccountId, type AlertWindow, type DateRange, type MetricName, type ReportRow } from '@adport/core';
 import { isRatio } from './options';
 import { DAY, HOUR } from './timing';
 export { alertRange, isTimeZone, nextRun, reportPeriod, type ScheduleTiming } from './timing';

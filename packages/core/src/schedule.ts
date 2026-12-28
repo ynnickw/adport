@@ -34,8 +34,8 @@ export function scheduleChanges(input: {
 }
 
 /** Names children whose own end date stops them before their campaign. */
-export function earlierEnds(children: Array<{ id: string; name?: string | null; end?: string | null }>, campaignEnd: string | null | undefined, label: string, tool: string): string[] {
-  const earlier = children.filter(child => child.end && (!campaignEnd || Date.parse(child.end) < Date.parse(campaignEnd)));
+export function earlierEnds(children: Array<{ id: string; name?: string | null; end?: string | null }>, campaignEnd: string | null | undefined, label: string, tool: string, time: (value: string) => number = Date.parse): string[] {
+  const earlier = children.filter(child => child.end && (!campaignEnd || time(child.end) < time(campaignEnd)));
   if (!earlier.length) return [];
   const names = earlier.slice(0, 5).map(child => `"${child.name ?? child.id}" (${child.id}, ends ${child.end})`).join(', ');
   return [`! ${earlier.length} ${label}(s) end before the campaign and stop then: ${names}${earlier.length > 5 ? ', …' : ''}. Change them with ${tool}.`];

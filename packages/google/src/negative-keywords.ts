@@ -1,10 +1,9 @@
-import { AdportError, defineTool, guardedWriteTool, type AnyToolDefinition, type ReviewField, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, asRecord as object, batches, defineTool, guardedWriteTool, mapBounded, type AnyToolDefinition, type ReviewField, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
-import { GoogleAdsRestClient, isGoogleAdsRejection, normalizeCustomerId } from './client.js';
+import { GoogleAdsRestClient, isGoogleAdsRejection, normalizeCustomerId, type Row } from './client.js';
+import type { WritePlan } from './experiments.js';
 import type { GoogleAdsProvider } from './provider.js';
 
-type Row = Record<string, unknown>;
-interface Plan extends Omit<WritePreview, 'serverValidated'> { execute(validateOnly: boolean): Promise<string[]>; resultDetails(): unknown }
 interface Keyword { text: string; match_type: 'EXACT' | 'PHRASE' | 'BROAD' }
 interface Existing extends Keyword { resourceName: string; criterionId: string }
 interface Campaign { id: string; name: string; status: string; resourceName: string }
@@ -28,22 +27,14 @@ const linkList = z.object({ shared_set_id: id, action: z.enum(['attach', 'detach
 const campaignNegatives = z.object({ campaign_ids: campaignIds, keywords });
 export const GOOGLE_NEGATIVE_KEYWORD_WRITES = new Set(['google_create_negative_keyword_list', 'google_update_negative_keyword_list', 'google_link_negative_keyword_list', 'google_add_campaign_negative_keywords']);
 const kinds: Record<string, WriteOperation['kind']> = { google_create_negative_keyword_list: 'create', google_update_negative_keyword_list: 'update', google_link_negative_keyword_list: 'update', google_add_campaign_negative_keywords: 'create' };
-const object = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 const normalized = (value: string) => value.trim().replace(/\s+/g, ' ');
 const keyOf = (value: Keyword) => `${value.match_type}:${normalized(value.text).toLowerCase()}`;
 /** Google notation: [exact], "phrase", broad. */
 export const formatKeyword = (value: Keyword) => value.match_type === 'EXACT' ? `[${value.text}]` : value.match_type === 'PHRASE' ? `"${value.text}"` : value.text;
 const sample = (values: Keyword[]) => values.length <= SAMPLE ? values.map(formatKeyword) : [...values.slice(0, SAMPLE).map(formatKeyword), `… and ${values.length - SAMPLE} more`];
-const chunks = <T>(values: T[], size: number) => Array.from({ length: Math.ceil(values.length / size) }, (_, index) => values.slice(index * size, (index + 1) * size));
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 /** Per-campaign inventory reads run in parallel up to this bound, so 100 campaigns fit the approval timeout. */
 const INVENTORY_CONCURRENCY = 10;
-async function mapBounded<T, R>(values: T[], limit: number, map: (value: T) => Promise<R>): Promise<R[]> {
-  const results = new Array<R>(values.length);
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(limit, values.length) }, async () => { while (next < values.length) { const index = next++; results[index] = await map(values[index]!); } }));
-  return results;
-}
 
 /** A sent batch can succeed even if its connection fails or its receipt is incomplete. */
 class UnconfirmedBatch extends AdportError {
@@ -154,7 +145,7 @@ export class GoogleNegativeKeywordService {
       ...(criteria ? { keywords: criteria.slice(0, limit).map(value => ({ criterion_id: value.criterionId, text: value.text, match_type: value.match_type })), truncated: criteria.length > limit } : {}) })) };
   }
 
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan> {
     if (op.provider !== 'google' || !GOOGLE_NEGATIVE_KEYWORD_WRITES.has(op.tool) || op.kind !== kinds[op.tool]) throw new AdportError('INVALID_INPUT', 'google: negative keyword operation kind mismatch');
     const account = normalizeCustomerId(op.accountId);
     if (op.tool === 'google_create_negative_keyword_list') return this.planCreate(account, createList.parse(op.payload));
@@ -166,7 +157,7 @@ export class GoogleNegativeKeywordService {
 
   /** Runs service mutates in bounded batches; each request is atomic (partialFailure=false). */
   private async batches(account: string, service: string, operations: Row[], validateOnly: boolean, expected: (operation: Row, resource: string) => boolean, acknowledged: string[], batchSize = NEGATIVE_KEYWORD_MUTATE_BATCH) {
-    for (const batch of chunks(operations, batchSize)) {
+    for (const batch of batches(operations, batchSize)) {
       const request = this.client.mutate(account, service, batch, { validateOnly });
       if (validateOnly) { await request; continue; }
       const result = await confirmBatch(request, batch.length);
@@ -189,7 +180,7 @@ export class GoogleNegativeKeywordService {
     return { provider: 'google', accountId: account, kind, title, subject, fields, notices };
   }
 
-  private async planCreate(account: string, input: z.infer<typeof createList>): Promise<Plan> {
+  private async planCreate(account: string, input: z.infer<typeof createList>): Promise<WritePlan> {
     const { unique, duplicates } = dedupeKeywords(input.keywords);
     const lists = await this.readLists(account), name = input.name.toLowerCase();
     if (lists.some(list => list.name.toLowerCase() === name)) throw new AdportError('INVALID_INPUT', `google: an enabled negative keyword list named "${input.name}" already exists; use google_update_negative_keyword_list`);
@@ -210,7 +201,7 @@ export class GoogleNegativeKeywordService {
       review: this.review(account, 'create', 'Create negative keyword list', input.name, fields, notices),
       resultDetails: () => details,
       execute: async validateOnly => {
-        const keywordChunks = chunks(unique, chunkSize), acknowledged: string[] = [];
+        const keywordChunks = [...batches(unique, chunkSize)], acknowledged: string[] = [];
         if (validateOnly) {
           // Temporary resource names only resolve inside one request, so every
           // dry-run batch carries its own temporary list.
@@ -242,7 +233,7 @@ export class GoogleNegativeKeywordService {
     };
   }
 
-  private async planUpdate(account: string, input: z.infer<typeof updateList>): Promise<Plan> {
+  private async planUpdate(account: string, input: z.infer<typeof updateList>): Promise<WritePlan> {
     const list = await this.list(account, input.shared_set_id), existing = await this.criteria(account, list.id);
     const add = dedupeKeywords(input.add_keywords ?? []), remove = dedupeKeywords(input.remove_keywords ?? []);
     const removeKeys = new Set(remove.unique.map(keyOf));
@@ -279,7 +270,7 @@ export class GoogleNegativeKeywordService {
     };
   }
 
-  private async planLink(account: string, input: z.infer<typeof linkList>, linking: boolean): Promise<Plan> {
+  private async planLink(account: string, input: z.infer<typeof linkList>, linking: boolean): Promise<WritePlan> {
     const list = await this.list(account, input.shared_set_id), campaigns = await this.campaigns(account, input.campaign_ids);
     const links = await this.links(account, [list.resource_name]), linked = new Map(links.map(link => [link.campaign.id, link.resource_name]));
     const targets = campaigns.filter(value => linking !== linked.has(value.id)), skipped = campaigns.filter(value => linking === linked.has(value.id));
@@ -307,7 +298,7 @@ export class GoogleNegativeKeywordService {
     };
   }
 
-  private async planCampaignNegatives(account: string, input: z.infer<typeof campaignNegatives>): Promise<Plan> {
+  private async planCampaignNegatives(account: string, input: z.infer<typeof campaignNegatives>): Promise<WritePlan> {
     const { unique, duplicates } = dedupeKeywords(input.keywords), campaigns = await this.campaigns(account, input.campaign_ids);
     const inventories = await mapBounded(campaigns, INVENTORY_CONCURRENCY, campaign => this.campaignNegatives(account, campaign));
     const perCampaign = campaigns.map((campaign, index) => {

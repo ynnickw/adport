@@ -1,14 +1,13 @@
-import { createHash } from 'node:crypto';
-import { AdportError, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteGuard, type WriteOperation } from '@adport/core';
+import { AdportError, canonicalHash as digest, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteGuard, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
 import { microsoftAudienceType } from './audiences.js';
-import { MicrosoftNativeService, microsoftId as id, microsoftNativeId as nativeId, microsoftRow as row, microsoftRows as rows, type MicrosoftPlan, type MicrosoftRow as Row } from './native.js';
+import { MicrosoftNativeService, microsoftId as id, microsoftNativeId as nativeId, microsoftRow as row, microsoftRows as rows, microsoftHash as hash, type MicrosoftPlan, type MicrosoftRow as Row } from './native.js';
 import type { MicrosoftAdsProvider } from './provider.js';
 
 const audienceType = microsoftAudienceType.exclude(['CustomSegment']);
 const selectors = { Custom: 'CustomAudience', InMarket: 'InMarketAudience', Product: 'ProductAudience', RemarketingList: 'RemarketingList', SimilarRemarketingList: 'SimilarRemarketingList', CombinedList: 'CombinedList', CustomerList: 'CustomerList', ImpressionBasedRemarketingList: 'ImpressionBasedRemarketingList' } as const;
 const target = z.discriminatedUnion('type', [z.object({ type: z.literal('Campaign'), campaign_id: id }), z.object({ type: z.literal('AdGroup'), campaign_id: id, ad_group_id: id })]);
-const hash = z.string().regex(/^[a-f0-9]{64}$/), adjustment = z.number().int().min(-90).max(900);
+const adjustment = z.number().int().min(-90).max(900);
 const add = z.object({ target, audience_id: id, audience_type: audienceType, expected_audience_snapshot_hash: hash, exclude: z.boolean().default(false), bid_adjustment_percent: adjustment.optional(), expected_target_and_bid: z.boolean().optional() }).superRefine((value, ctx) => {
   if (value.exclude && (value.bid_adjustment_percent !== undefined || value.expected_target_and_bid !== undefined)) ctx.addIssue({ code: 'custom', message: 'Exclusions have no bid adjustment and are independent of positive target mode' });
   if (!value.exclude && value.expected_target_and_bid === undefined) ctx.addIssue({ code: 'custom', message: 'Positive associations require expected_target_and_bid from microsoft_audience_targets' });
@@ -20,9 +19,6 @@ const context = z.object({ account_id: id, target, campaign_status: z.string(), 
 type Target = z.infer<typeof target>;
 type AudienceType = z.infer<typeof audienceType>;
 type Source = { audience: Row; snapshot_hash: string };
-function canonical(value: unknown): unknown { return Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => [key, canonical(value)])) : value; }
-const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
-const prefix = (value: Target) => value.type;
 const entityId = (value: Target) => value.type === 'Campaign' ? value.campaign_id : value.ad_group_id;
 const isTargetSetting = (value: Row) => ['Target', 'TargetSetting'].includes(String(value.Type));
 const orderedDetails = (value: Row[]) => [...value].sort((a, b) => String(a.CriterionTypeGroup).localeCompare(String(b.CriterionTypeGroup)));
@@ -59,7 +55,7 @@ export class MicrosoftAudienceTargetingService extends MicrosoftNativeService {
   }
 
   private async query(account: string, value: Target, type: AudienceType) {
-    const kind = prefix(value), result = await this.request(account, `${kind}Criterions/QueryByIds`, { [`${kind}Id`]: entityId(value), [`${kind}CriterionIds`]: null, CriterionType: selectors[type] });
+    const kind = value.type, result = await this.request(account, `${kind}Criterions/QueryByIds`, { [`${kind}Id`]: entityId(value), [`${kind}CriterionIds`]: null, CriterionType: selectors[type] });
     if (!Object.hasOwn(result, `${kind}Criterions`)) throw new AdportError('PROVIDER_ERROR', 'microsoft: audience criterion response envelope is missing');
     const values = rows(result[`${kind}Criterions`]);
     if (new Set(values.map(value => nativeId(value.Id))).size !== values.length || values.some(criterion => nativeId(criterion[`${kind}Id`]) !== entityId(value) || ![`Biddable${kind}Criterion`, `Negative${kind}Criterion`].includes(String(criterion.Type)) || !['Audience', 'AudienceCriterion'].includes(String(row(criterion.Criterion).Type)) || row(criterion.Criterion).AudienceType !== type)) throw new AdportError('PROVIDER_ERROR', 'microsoft: native audience criterion ownership or type mismatch');
@@ -121,7 +117,7 @@ export class MicrosoftAudienceTargetingService extends MicrosoftNativeService {
       if (!input.exclude && current.context.target_and_bid !== input.expected_target_and_bid) throw new AdportError('PENDING_MISMATCH', 'microsoft: audience target mode changed; request a fresh preview');
       if ((await this.query(account, input.target, input.audience_type)).some(value => nativeId(row(value.Criterion).AudienceId) === input.audience_id)) throw new AdportError('INVALID_INPUT', 'microsoft: this audience is already associated or excluded at the selected level');
       if (!input.exclude) await this.exclusive(account, input.target);
-      const kind = prefix(input.target), percent = input.bid_adjustment_percent ?? 0, fields = { [`${kind}Id`]: entityId(input.target), Type: `${input.exclude ? 'Negative' : 'Biddable'}${kind}Criterion`, Criterion: { Type: 'AudienceCriterion', AudienceId: input.audience_id }, ...(!input.exclude ? { CriterionBid: { Type: 'BidMultiplier', Multiplier: percent } } : {}) };
+      const kind = input.target.type, percent = input.bid_adjustment_percent ?? 0, fields = { [`${kind}Id`]: entityId(input.target), Type: `${input.exclude ? 'Negative' : 'Biddable'}${kind}Criterion`, Criterion: { Type: 'AudienceCriterion', AudienceId: input.audience_id }, ...(!input.exclude ? { CriterionBid: { Type: 'BidMultiplier', Multiplier: percent } } : {}) };
       return { summary: `${input.exclude ? 'Exclude' : 'Associate'} Microsoft audience "${String(source.audience.Name ?? input.audience_id)}"`, changes: [`+ ${JSON.stringify(fields)}`, `Parent audience delivery option remains ${current.context.audience_target_option}. No source-definition, target-mode or parent-status changes.`], fieldChanges: [{ field: 'Audience', before: '(unattached)', after: `${String(source.audience.Name ?? '')} (${input.audience_id})` }, { field: 'Parent', before: '(unattached)', after: `${input.target.type} ${String(current.entity.Name ?? '')} (${entityId(input.target)})` }, { field: 'Association', before: '(none)', after: input.exclude ? 'Exclude' : `${current.context.audience_target_option}, bid adjustment ${percent}%` }], notes: notices, coercions: [], budgetDeltas: [], execute: async () => {
         const result = await this.request(account, `${kind}Criterions`, { [`${kind}Criterions`]: [fields], CriterionType: 'Audience' }), ids = Array.isArray(result[`${kind}CriterionIds`]) ? (result[`${kind}CriterionIds`] as unknown[]).filter(value => value !== null).map(nativeId) : [];
         if (ids.length !== 1) throw new AdportError('PROVIDER_ERROR', 'microsoft: audience criterion receipt mismatch; reconcile before retrying', { resourceIds: ids });
@@ -131,7 +127,7 @@ export class MicrosoftAudienceTargetingService extends MicrosoftNativeService {
     const input = (op.tool === 'microsoft_set_audience_target_bid' ? bid : reference).parse(op.payload), current = await this.entity(account, input.target, true), criterion = (await this.query(account, input.target, input.audience_type)).find(value => nativeId(value.Id) === input.criterion_id);
     if (!criterion) throw new AdportError('INVALID_INPUT', 'microsoft: audience criterion was not found in the selected entity/account/type');
     if (this.snapshot(criterion, current.context.context_hash) !== input.expected_snapshot_hash) throw new AdportError('PENDING_MISMATCH', 'microsoft: audience criterion or parent context changed; request a fresh preview');
-    const kind = prefix(input.target);
+    const kind = input.target.type;
     if (op.tool === 'microsoft_set_audience_target_bid') {
       const value = bid.parse(input);
       if (criterion.Type !== `Biddable${kind}Criterion` || row(criterion.CriterionBid).Type !== 'BidMultiplier') throw new AdportError('INVALID_INPUT', 'microsoft: only biddable audience criteria with BidMultiplier accept a bid edit');

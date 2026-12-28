@@ -1,9 +1,5 @@
-import { createHash } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, type AdProvider, type MediaLibrary } from '@adport/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import { file, MARY, sha, shown, uploads } from '../../core/test/fixtures/customer-lists.js';
 import { MetaGraphClient } from '../src/client.js';
 import { MetaAdsProvider } from '../src/provider.js';
 
@@ -11,18 +7,6 @@ import { MetaAdsProvider } from '../src/provider.js';
 // Customer lists have no dry run, so every answer to a write below is simulated.
 type Row = Record<string, any>;
 const ACCOUNT = '1234';
-const sha = (value: string) => createHash('sha256').update(value).digest('hex'), MARY = sha('mary@example.com');
-const file = { media_id: '7b1f8f0e-0a4e-4a5e-9d57-0c1f4f0f7a11', expected_sha256: 'a'.repeat(64) }, dirs: string[] = [];
-afterEach(async () => { await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))); });
-const shown = (result: Row) => Object.fromEntries(result.preview.review.fields.map((field: Row) => [field.label, field.after]));
-
-/** Uses the shared tool the way an assistant does: preview first, then apply with the ID. */
-async function uploads(provider: AdProvider, csv: string) {
-  const dir = await mkdtemp(join(tmpdir(), 'adport-lists-')); dirs.push(dir);
-  const media = { read: async () => ({ bytes: new TextEncoder().encode(csv) }) } as unknown as MediaLibrary, engine = new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(dir, 'pending')), new AuditLog(join(dir, 'audit')));
-  const runtime = await createContext({ engine, media, providerModules: [{ provider, tools: [] }] }), call = (input: Row) => runtime.registry.call('customer_list_upload', { provider: 'meta', account_id: ACCOUNT, ...input }, runtime.ctx) as Promise<Row>;
-  return { preview: call, apply: async (input: Row) => call({ ...input, pending_operation_id: (await call(input)).pending_operation_id }) };
-}
 
 async function setup(options: { csv?: string; audience?: Row; answers?: Array<Row | Response> } = {}) {
   const calls: Array<{ method: string; path: string; body: Row }> = [], answers = [...options.answers ?? []];
@@ -33,7 +17,7 @@ async function setup(options: { csv?: string; audience?: Row; answers?: Array<Ro
     if (path === '900') return Response.json({ id: '900', account_id: ACCOUNT, name: 'Newsletter', subtype: 'CUSTOM', operation_status: { code: 200 }, permission_for_actions: { can_edit: true }, approximate_count_lower_bound: 4000, approximate_count_upper_bound: 4700, ...options.audience });
     throw new Error(`Unexpected call ${init.method} ${path}`);
   }) as typeof fetch));
-  return { ...await uploads(provider, options.csv ?? ''), writes: () => calls.filter(call => call.method !== 'GET') };
+  return { ...await uploads(provider, ACCOUNT, options.csv ?? ''), writes: () => calls.filter(call => call.method !== 'GET') };
 }
 const people = [{ email: 'mary@example.com' }], created = { new_audience: { name: 'Customers', customer_file_source: 'USER_PROVIDED_ONLY' } }, long = (length: number) => `email\n${Array.from({ length }, (_, index) => `p${index}@example.com`).join('\n')}`;
 

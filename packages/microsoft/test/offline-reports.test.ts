@@ -1,23 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { MicrosoftAdsClient } from '../src/client.js';
 import { MicrosoftAdsProvider } from '../src/provider.js';
 import { microsoftTools } from '../src/tools.js';
+import { fakeMicrosoft, type Call } from './fake-microsoft.js';
 
 // Wire contracts: MicrosoftDocs/Advertising@fdee2fcf, confirmed against live v13
 // report reads on 2026-11-04. No conversion events or customer records are sent.
-type Row = Record<string, unknown>;
-type Call = { path: string; method: string; body: Row; headers: RequestInit['headers'] };
 const date_range = { start_utc: '2026-11-01T00:00:00Z', end_utc: '2026-11-03T00:00:00Z' };
 const base = { account_id: '777', date_range };
 function fixture(override?: (call: Call) => unknown) {
-  const calls: Call[] = [];
-  const client = new MicrosoftAdsClient({ developerToken: 'fixture-dev', clientId: 'fixture-client', refreshToken: 'fixture-refresh' }, undefined, async (input, init = {}) => {
-    const url = new URL(String(input));
-    if (url.hostname === 'login.microsoftonline.com') return Response.json({ access_token: 'fixture-token', expires_in: 3600 });
-    const call = { path: url.pathname.replace(/^.*\/v13\//, ''), method: init.method ?? 'POST', body: JSON.parse(String(init.body ?? '{}')) as Row, headers: init.headers }; calls.push(call);
-    const custom = override?.(call); if (custom !== undefined) return Response.json(custom);
-    if (call.path === 'User/Query') return Response.json({ User: { Id: '1' } });
-    if (call.path === 'Accounts/Search') return Response.json({ Accounts: [{ Id: '777', ParentCustomerId: '9001' }] });
+  const { client, calls } = fakeMicrosoft({ override }, call => {
     if (call.path === 'ConversionGoals/QueryByIds') return Response.json({ ConversionGoals: (call.body.ConversionGoalIds as string[]).map(Id => ({ Id, Type: 'OfflineConversion', Scope: 'Account' })), PartialErrors: [] });
     if (call.path === 'OfflineConversionReports/Query') return Response.json({ DailySummaries: [] });
     if (call.path === 'OfflineConversionReport/QueryByGoalIds') return Response.json({ OfflineGoalConversionSummaries: [], PartialErrors: [] });

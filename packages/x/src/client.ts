@@ -1,7 +1,7 @@
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import OAuth from 'oauth-1.0a';
 import { z } from 'zod';
-import { AdportError, isRefusedStatus, statusCode, trackWriteRequest } from '@adport/core';
+import { AdportError, isRefusedStatus, openReceipt, signReceipt, statusCode, trackWriteRequest } from '@adport/core';
 
 export const X_ADS_API_BASE = 'https://ads-api.x.com/12/';
 export interface XAdsCredentials {
@@ -49,16 +49,12 @@ export class XAdsClient {
   }
 
   resourceReceipt(value: Record<string, unknown>): string {
-    const payload = Buffer.from(JSON.stringify(value)).toString('base64url');
-    return `${payload}.${createHmac('sha256', this.receiptKey).update(payload).digest('base64url')}`;
+    return signReceipt(value, payload => this.receiptMac(payload));
   }
   verifyResourceReceipt(receipt: string): unknown {
-    const invalid = () => new AdportError('INVALID_INPUT', 'x: invalid resource receipt; use the receipt from the approved upload');
-    if (receipt.length > 2048 || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(receipt)) throw invalid();
-    const [payload, signature] = receipt.split('.'), expected = createHmac('sha256', this.receiptKey).update(payload!).digest(), supplied = Buffer.from(signature!, 'base64url');
-    if (supplied.toString('base64url') !== signature || expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) throw invalid();
-    try { return JSON.parse(Buffer.from(payload!, 'base64url').toString('utf8')); } catch { throw invalid(); }
+    return openReceipt(receipt, payload => this.receiptMac(payload), 2048, 'x: invalid resource receipt; use the receipt from the approved upload');
   }
+  private receiptMac(payload: string): Buffer { return createHmac('sha256', this.receiptKey).update(payload).digest(); }
 
   private async send<T>(method: XMethod, url: URL, schema: z.ZodType<T>, params: XParams, jsonBody?: unknown): Promise<T> {
     const path = url.pathname.replace(/^\/(?:12|2)\//, '');
@@ -116,7 +112,7 @@ export class XAdsClient {
     const rows: T[] = [], ids = new Set<string>(), cursors = new Set<string>();
     let cursor: string | undefined;
     while (true) {
-      const page = await this.request('GET', path, schema, { ...params, count: 200, ...(cursor ? { cursor } : {}) });
+      const page = await this.request('GET', path, schema, { ...params, count: params.count ?? 200, ...(cursor ? { cursor } : {}) });
       for (const row of page.data) {
         if (ids.has(row.id)) throw new AdportError('PROVIDER_ERROR', 'x: pagination repeated an entity');
         ids.add(row.id); rows.push(row);

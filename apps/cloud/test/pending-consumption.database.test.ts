@@ -1,19 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import { createClient } from '@supabase/supabase-js';
 import { AdportError, DEFAULT_POLICY, PolicyEngine, hashOperation, type PendingOperation, type Policy, type WriteOperation, trackWriteRequest } from '@adport/core';
 import { createMockContext, MockProvider } from '../../../packages/core/test/fixtures/mock-provider.js';
 import { createMcpServer } from '@adport/mcp';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { db, closeDbForTests } from '@/lib/db';
+import { admin, createTestUser, describeDatabase } from './fixtures/supabase';
 import { PostgresPendingStore, PostgresAuditStore, getOrganizationPolicy, resolveMembership, listPendingOperations } from '@/lib/repository';
 import { readApprovalState } from '@/lib/mcp/approval-state';
 import { updateOrganizationSettings } from '@/lib/organizations/tenant-admin';
 
-const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
 describeDatabase('atomic project approval consumption', () => {
   const users: string[] = [], projects: string[] = [];
-  const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
   const principal = (index = 0) => ({ organizationId: projects[index]!, userId: users[index]!, role: 'owner' as const, scopes: ['tools:read', 'tools:write'] });
   const store = (index = 0) => new PostgresPendingStore(principal(index));
   const op: WriteOperation = { provider: 'mock', tool: 'mock_set_budget', accountId: 'mock-1', kind: 'update', payload: { campaign_id: 'c1', daily_budget_micros: 12_000_000 } };
@@ -23,9 +21,8 @@ describeDatabase('atomic project approval consumption', () => {
   beforeAll(async () => {
     if (!['127.0.0.1', 'localhost'].includes(new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).hostname)) throw new Error('These mutation fixtures require local Supabase.');
     for (let index = 0; index < 2; index++) {
-      const result = await admin.auth.admin.createUser({ email: `pending-${randomUUID()}@example.com`, password: `Local-${randomUUID()}`, email_confirm: true });
-      if (!result.data.user) throw result.error;
-      users.push(result.data.user.id); projects.push((await resolveMembership(result.data.user.id)).organizationId);
+      const { id } = await createTestUser('pending');
+      users.push(id); projects.push((await resolveMembership(id)).organizationId);
     }
   });
   afterAll(async () => {
@@ -80,7 +77,7 @@ describeDatabase('atomic project approval consumption', () => {
     for (const value of [first, elsewhere]) await store().delete(value.id);
   });
 
-  it('seals stored payloads, keeps dashboard summaries free of arguments, and reads legacy rows', async () => {
+  it('seals stored payloads and keeps dashboard summaries free of arguments', async () => {
     const value = pending(); value.op = { ...op, payload: { ...op.payload, password: 'synthetic-private-password' } };
     await store().put(value);
     const rows = await db()<Array<{ operation: unknown }>>`select operation from public.pending_operations where id = ${value.id} and organization_id = ${projects[0]!}`;
@@ -98,8 +95,6 @@ describeDatabase('atomic project approval consumption', () => {
     await db()`update public.pending_operations set operation = ${db().json(rows[0]!.operation as never)} where id = ${other.id} and organization_id = ${projects[0]!}`;
     await expect(store().get(other.id)).rejects.toThrow('could not be verified');
     await store().delete(other.id);
-    await db()`update public.pending_operations set operation = ${db().json(value.op as never)} where id = ${value.id} and organization_id = ${projects[0]!}`;
-    expect((await store().get(value.id))?.op).toEqual(value.op);
     await store().delete(value.id);
   });
 

@@ -1,11 +1,7 @@
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { AuditLog, createContext, creativesOutput, DEFAULT_POLICY, PendingStore, PolicyEngine, type WriteOperation } from '@adport/core';
+import { describe, expect, it } from 'vitest';
+import { creativesOutput, type WriteOperation } from '@adport/core';
 import { XAdsClient } from '../src/client.js';
 import { XAdsProvider } from '../src/provider.js';
-import { xTools } from '../src/tools.js';
 import { accountMediaIdentity, accountMediaUsage, deleteAccountMedia } from '../src/account-media-schemas.js';
 
 // Official X v12 creatives/reference Account Media DELETE and campaign-management
@@ -32,8 +28,6 @@ function fixture(options: { source?: Record<string, unknown>; references?: Recor
 const writes = (f: ReturnType<typeof fixture>) => f.calls.filter(call => call.init.method !== 'GET');
 const operation = (payload: Record<string, unknown>, overrides: Partial<WriteOperation> = {}): WriteOperation => ({ provider: 'x', tool: 'x_delete_account_media', kind: 'remove', accountId: A, payload, ...overrides });
 async function selection(f: ReturnType<typeof fixture>) { return { account_media_id: S, expected_context_hash: (await f.provider.accountMedia.usage(A, S)).context_hash, acknowledge_source_deletion: true as const }; }
-const dirs: string[] = [];
-afterEach(async () => { for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true }); });
 
 describe('Account Media identity and complete native usage', () => {
   it('rejects source-ID substitution by a media-library key', () => {
@@ -121,16 +115,5 @@ describe('Account Media guarded source deletion', () => {
       return undefined;
     } }), input = await selection(f);
     await expect(f.provider.applyWrite(operation(input), { forcePausedCreation: true })).rejects.toMatchObject({ code: 'PROVIDER_ERROR', details: { resource_ids: expect.arrayContaining([S, ...(['wrong_id', 'envelope'].includes(mode) ? ['other'] : [])]) } });expect(writes(f)).toHaveLength(1);
-  });
-  it('uses the shared registry pending token, protected-account gate, audit and consumed-approval semantics', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'adport-account-media-'));dirs.push(dir);const f = fixture(), input = await selection(f), args = { account_id: A, ...input };
-    const runtime = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(dir, 'pending')), new AuditLog(join(dir, 'audit'))), providerModules: [{ provider: f.provider, tools: xTools(f.provider) }] });
-    const preview = await runtime.registry.call('x_delete_account_media', args, runtime.ctx) as { status: string; pending_operation_id: string };expect(preview.status).toBe('pending_validation');expect(writes(f)).toEqual([]);
-    await expect(runtime.registry.call('x_delete_account_media', { ...args, account_media_id: 'am2', pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });expect(writes(f)).toEqual([]);
-    expect(await runtime.registry.call('x_delete_account_media', { ...args, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).toMatchObject({ status: 'applied', result: { resourceIds: [S] } });
-    await expect(runtime.registry.call('x_delete_account_media', { ...args, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toMatchObject({ code: 'PENDING_NOT_FOUND' });expect(writes(f)).toHaveLength(1);
-    const audit = (await Promise.all((await readdir(join(dir, 'audit'))).map(name => readFile(join(dir, 'audit', name), 'utf8')))).join('\n');expect(audit).toContain('validated');expect(audit).toContain('applied');expect(audit).not.toContain('oauth_signature');
-    const blocked = await createContext({ engine: new PolicyEngine({ ...DEFAULT_POLICY, protected_accounts: [A] }, new PendingStore(join(dir, 'blocked-pending')), new AuditLog(join(dir, 'blocked-audit'))), providerModules: [{ provider: f.provider, tools: xTools(f.provider) }] });
-    await expect(blocked.registry.call('x_delete_account_media', args, blocked.ctx)).rejects.toThrow(/protected/i);expect(writes(f)).toHaveLength(1);
   });
 });

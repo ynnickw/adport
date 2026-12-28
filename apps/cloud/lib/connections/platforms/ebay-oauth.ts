@@ -19,8 +19,8 @@ function appForConsent() {
 // eBay's redirect_uri is the RuName; its Auth Accepted URL must be <ADPORT_CLOUD_BASE_URL>/api/oauth/ebay/callback,
 // where the shared callback consumes the state and the `code` parameter.
 export const ebayOAuth: OAuthAdapter<'ebay'> = {
-  provider: 'ebay', flowLabel: 'eBay seller OAuth (authorization code grant)', scopes: [...EBAY_CONSENT_SCOPES],
-  pkce: false, codeParam: 'code', manualRevocationUrl: 'https://accountsettings.ebay.com/',
+  scopes: [...EBAY_CONSENT_SCOPES],
+  codeParam: 'code',
   configured: () => {
     const value = env();
     return value.EBAY_OAUTH_ENABLED === 'true' && Boolean(value.EBAY_CLIENT_ID && value.EBAY_CLIENT_SECRET && value.EBAY_RU_NAME);

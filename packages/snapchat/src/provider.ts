@@ -1,9 +1,9 @@
-import { writePlanFor } from '@adport/core';
 import {
   LocalMediaResolver, renamePreview,
-  AdportError, earlierEnds, resolveDateRange, scheduleChanges, type Account, type AdProvider, type CopyTarget, type CustomerListTarget, type MetricName,
+  AdportError, addRatios, dayStart, earlierEnds, historyTime, resolveDateRange, scheduleChanges, type Account, type AdProvider, type CopyTarget, type CustomerListTarget, type MetricName,
   type NormalizedQuery, type Report, type ReportRow, type StandardActions,
   type WriteGuard, type WriteOperation, type WritePreview, type WriteResult, type MediaResolver,
+  writePlanFor,
 } from '@adport/core';
 import { SnapchatAdsClient } from './client.js';
 import { SnapchatCreativeService, type SnapchatPlan } from './creatives.js';
@@ -14,7 +14,7 @@ import { snapchatCustomerLists } from './customer-lists.js';
 import { SnapchatManagementService } from './management.js';
 import {
   accountSchema, adSquadSchema, campaignSchema, createCampaignSchema, organizationSchema,
-  renameCampaignSchema, setBudgetSchema, setScheduleSchema, setStatusSchema, snapchatId, statSchema,
+  renameCampaignSchema, setBudgetSchema, setScheduleSchema, setStatusSchema, snapchatId, statSchema, type SnapchatCampaign,
 } from './schemas.js';
 
 const MICROS = 1_000_000;
@@ -70,7 +70,7 @@ export class SnapchatAdsProvider implements AdProvider {
       const totals = await this.client.collection(`adaccounts/${accountId}/stats`, 'total_stats', 'total_stat', statSchema, {
         granularity: 'TOTAL', breakdown, fields: FIELDS,
         start_time: accountMidnight(range.start, account.timezone),
-        end_time: accountMidnight(nextDate(range.end), account.timezone),
+        end_time: accountMidnight(range.end, account.timezone, 1),
         swipe_up_attribution_window: '28_DAY', view_attribution_window: '1_DAY',
       });
       const stats = totals.flatMap(total => {
@@ -103,23 +103,23 @@ export class SnapchatAdsProvider implements AdProvider {
   }
 
   private async ownedCampaign(accountId: string, campaignId: string) {
-    const campaigns = await this.client.collection(`campaigns/${campaignId}`, 'campaigns', 'campaign', campaignSchema);
-    const current = campaigns.find(c => c.id === campaignId);
-    if (!current || current.ad_account_id !== accountId) {
-      throw new AdportError('INVALID_INPUT', 'snapchat: campaign does not belong to selected account');
-    }
-    return current;
+    const current = campaignSchema.safeParse(await this.creatives.owned(accountId, 'campaigns', campaignId));
+    if (!current.success) throw new AdportError('PROVIDER_ERROR', 'snapchat: malformed campaign response; reconcile returned IDs before retrying');
+    return current.data;
+  }
+
+  /** Send one campaign write. Anything but one confirmed campaign means that its outcome has to be checked first. */
+  private async confirmedWrite(accountId: string, path: string, method: 'POST' | 'PATCH', body: unknown, label: string, matches: (row: SnapchatCampaign) => boolean): Promise<WriteResult> {
+    const { items, warnings } = await this.client.mutation(`adaccounts/${accountId}/${path}`, method, body, 'campaigns', 'campaign', campaignSchema), ids = items.map(c => c.id);
+    if (items.length !== 1 || items[0]!.ad_account_id !== accountId || !matches(items[0]!)) throw new AdportError('PROVIDER_ERROR', `snapchat: campaign ${label} receipt mismatch; reconcile before retrying`, { resource_ids: ids, warnings });
+    return { applied: true, resourceIds: ids, ...(warnings.length ? { details: { warnings } } : {}) };
   }
 
   private async planRename(accountId: string, op: WriteOperation): Promise<SnapchatPlan> {
     const { campaign_id: id, name } = renameCampaignSchema.parse(op.payload), current = await this.ownedCampaign(accountId, id);
     return {
       ...renamePreview({ provider: 'snapchat', platform: 'Snapchat', label: 'campaign', id, before: current.name, name }),
-      execute: async () => {
-        const data = await this.client.mutation(`adaccounts/${accountId}/campaigns/${id}`, 'PATCH', [{ op: 'replace', path: '/name', value: name }], 'campaigns', 'campaign', campaignSchema), [updated] = data.items;
-        if (data.items.length !== 1 || updated!.id !== id || updated!.ad_account_id !== accountId || updated!.name !== name) throw new AdportError('PROVIDER_ERROR', 'snapchat: campaign name receipt mismatch; reconcile before retrying', { resource_ids: data.items.map(c => c.id), warnings: data.warnings });
-        return { applied: true, resourceIds: [id], ...(data.warnings.length ? { details: { warnings: data.warnings } } : {}) };
-      },
+      execute: () => this.confirmedWrite(accountId, `campaigns/${id}`, 'PATCH', [{ op: 'replace', path: '/name', value: name }], 'name', c => c.id === id && c.name === name),
     };
   }
 
@@ -142,11 +142,7 @@ export class SnapchatAdsProvider implements AdProvider {
         ...earlierEnds(squads.map(squad => ({ id: squad.id, name: squad.name, end: squad.end_time })), dates.end_time === undefined ? current.end_time : dates.end_time, 'ad squad', 'snapchat_update_adsquad'),
       ],
       coercions: [], budgetDeltas: [],
-      execute: async () => {
-        const data = await this.client.mutation(`adaccounts/${accountId}/campaigns/${id}`, 'PATCH', patch, 'campaigns', 'campaign', campaignSchema), ids = data.items.map(c => c.id), [updated] = data.items;
-        if (data.items.length !== 1 || updated!.id !== id || updated!.ad_account_id !== accountId || !sameTime(updated!.start_time, dates.start_time) || !sameTime(updated!.end_time, dates.end_time)) throw new AdportError('PROVIDER_ERROR', 'snapchat: campaign schedule receipt mismatch; reconcile before retrying', { resource_ids: ids, warnings: data.warnings });
-        return { applied: true, resourceIds: ids, ...(data.warnings.length ? { details: { warnings: data.warnings } } : {}) };
-      },
+      execute: () => this.confirmedWrite(accountId, `campaigns/${id}`, 'PATCH', patch, 'schedule', c => c.id === id && sameTime(c.start_time, dates.start_time) && sameTime(c.end_time, dates.end_time)),
     };
   }
 
@@ -168,19 +164,16 @@ export class SnapchatAdsProvider implements AdProvider {
           const value = input[field as 'daily_budget_micro' | 'lifetime_spend_cap_micro'];
           return value === undefined ? [] : [{ target: `new campaign ${field}`, toMicros: value }];
         }),
-        execute: async () => {
-          const data = await this.client.mutation(`adaccounts/${accountId}/campaigns`, 'POST', body, 'campaigns', 'campaign', campaignSchema);
-          const ids = data.items.map(c => c.id);
-          if (data.items.length !== 1 || data.items.some(c => c.ad_account_id !== accountId || c.status !== status || c.name !== input.name || (input.daily_budget_micro !== undefined && c.daily_budget_micro !== input.daily_budget_micro) || (input.lifetime_spend_cap_micro !== undefined && c.lifetime_spend_cap_micro !== input.lifetime_spend_cap_micro))) throw new AdportError('PROVIDER_ERROR', 'snapchat: campaign creation receipt mismatch; reconcile before retrying', { resource_ids: ids, warnings: data.warnings });
-          return { applied: true, resourceIds: ids, ...(data.warnings.length ? { details: { warnings: data.warnings } } : {}) };
-        },
+        execute: () => this.confirmedWrite(accountId, 'campaigns', 'POST', body, 'creation', c => c.status === status && c.name === input.name
+          && (input.daily_budget_micro === undefined || c.daily_budget_micro === input.daily_budget_micro)
+          && (input.lifetime_spend_cap_micro === undefined || c.lifetime_spend_cap_micro === input.lifetime_spend_cap_micro)),
       };
     }
     if (op.tool === 'snapchat_set_campaign_schedule' && op.kind === 'update') return this.planSchedule(accountId, op);
     if (op.tool === 'snapchat_send_conversion_events' && op.kind === 'create') return this.events.plan(op);
     if (op.tool === 'snapchat_rename_campaign' && op.kind === 'update') return this.planRename(accountId, op);
     if (op.kind !== 'update' || !['snapchat_set_campaign_status', 'snapchat_set_budget'].includes(op.tool)) {
-      if (/^snapchat_(?:create_(?:customer_audience|website_audience|mobile_audience|engagement_audience|profile_audience|lookalike|custom_conversion)|update_audience|add_audience_users|remove_audience_users|clear_audience_users|delete_audience|rename_pixel|set_adsquad_measurement|delete_custom_conversion)$/.test(op.tool)) return this.management.plan(op, guard);
+      if (/^snapchat_(?:create_(?:customer_audience|website_audience|mobile_audience|engagement_audience|profile_audience|lookalike|custom_conversion)|update_audience|add_audience_users|remove_audience_users|clear_audience_users|delete_audience|rename_pixel|set_adsquad_measurement|delete_custom_conversion)$/.test(op.tool)) return this.management.plan(op);
       return this.creatives.plan(op, guard);
     }
     const input = op.tool === 'snapchat_set_budget' ? setBudgetSchema.parse(op.payload) : setStatusSchema.parse(op.payload);
@@ -193,11 +186,7 @@ export class SnapchatAdsProvider implements AdProvider {
       summary: `Change ${field.replace(/_micro$/, '').replaceAll('_', ' ')} of Snapchat campaign "${current.name}"`,
       changes: [`~ ${current.id} ${field}: ${previous ?? 'unset'} → ${value}`], coercions: [],
       budgetDeltas: typeof value === 'number' ? [{ target: `campaign ${current.id} ${field}`, ...(typeof previous === 'number' ? { fromMicros: previous } : {}), toMicros: value }] : [],
-      execute: async () => {
-        const data = await this.client.mutation(`adaccounts/${accountId}/campaigns/${current.id}`, 'PATCH', patch, 'campaigns', 'campaign', campaignSchema), ids = data.items.map(c => c.id);
-        if (data.items.length !== 1 || data.items.some(c => c.id !== current.id || c.ad_account_id !== accountId || c[field] !== value)) throw new AdportError('PROVIDER_ERROR', 'snapchat: campaign update receipt mismatch; reconcile before retrying', { resource_ids: ids, warnings: data.warnings });
-        return { applied: true, resourceIds: ids, ...(data.warnings.length ? { details: { warnings: data.warnings } } : {}) };
-      },
+      execute: () => this.confirmedWrite(accountId, `campaigns/${current.id}`, 'PATCH', patch, 'update', c => c.id === current.id && c[field] === value),
     };
   }
 }
@@ -208,33 +197,16 @@ function normalize(raw: Record<string, number>, metrics: MetricName[]): Partial<
   for (const [metric, [field, divisor]] of Object.entries(fields)) {
     if (raw[field] !== undefined) mapped[metric as MetricName] = raw[field]! / divisor;
   }
-  for (const [metric, numerator, denominator, factor] of [
-    ['ctr', 'clicks', 'impressions', 100], ['cpc', 'spend', 'clicks', 1], ['cpm', 'spend', 'impressions', 1000],
-    ['cpa', 'spend', 'conversions', 1], ['roas', 'conversion_value', 'spend', 1],
-  ] as const) {
-    if (mapped[numerator] !== undefined && mapped[denominator] !== undefined) {
-      mapped[metric] = mapped[denominator] ? mapped[numerator]! / mapped[denominator]! * factor : 0;
-    }
-  }
+  addRatios(mapped, 0);
   return Object.fromEntries(metrics.filter(metric => mapped[metric] !== undefined).map(metric => [metric, mapped[metric]]));
 }
 
-function nextDate(date: string): string {
-  return new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-}
-
 /** Snap TOTAL stats require account-local day boundaries, including DST changes. */
-export function accountMidnight(date: string, timezone: string): string {
+export function accountMidnight(date: string, timezone: string, plusDays = 0): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new AdportError('INVALID_INPUT', 'snapchat: invalid report date');
   const target = Date.parse(`${date}T00:00:00Z`);
   if (!Number.isFinite(target) || new Date(target).toISOString().slice(0, 10) !== date) throw new AdportError('INVALID_INPUT', 'snapchat: invalid report date');
-  const format = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
-  let value = target;
-  for (let i = 0; i < 4; i++) {
-    const parts = Object.fromEntries(format.formatToParts(new Date(value)).map(p => [p.type, p.value]));
-    const rendered = Date.parse(`${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}Z`);
-    if (rendered === target) return new Date(value).toISOString();
-    value += target - rendered;
-  }
-  throw new AdportError('INVALID_INPUT', 'snapchat: account timezone has no midnight for this report date');
+  const value = dayStart(date, timezone, plusDays);
+  if (!historyTime(value, timezone).endsWith(' 00:00')) throw new AdportError('INVALID_INPUT', 'snapchat: account timezone has no midnight for this report date');
+  return new Date(value).toISOString();
 }

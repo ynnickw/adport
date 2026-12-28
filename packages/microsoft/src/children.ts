@@ -1,37 +1,15 @@
-import { AdportError, creativeStatusAction, operationSummary, renameOnly, scheduleChanges, type Creative, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, asRecord as object, creativeStatusAction, operationSummary, renameOnly, scheduleChanges, webUrl, type Creative, type WriteGuard, type WriteOperation, type WritePlan } from '@adport/core';
 import { microsoftAdTypes } from './child-tools.js';
-import { formatPartialErrors, MicrosoftAdsClient, type RequestScope } from './client.js';
+import { MicrosoftNativeService, microsoftReadDate as readDate, microsoftWireDate as wireDate, type MicrosoftRow as Row } from './native.js';
 
-type Row = Record<string, unknown>;
-interface Plan { summary: string; changes: string[]; coercions: string[]; budgetDeltas: WritePreview['budgetDeltas']; execute: () => Promise<string[]> }
 type Parent = { account_id: string; campaign_id: string; ad_group_id: string };
-const object = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 const objects = (value: unknown): Row[] => Array.isArray(value) ? value.filter(row => row && typeof row === 'object') as Row[] : [];
 const texts = (value: unknown): string[] => objects(value).flatMap(link => typeof object(link.Asset).Text === 'string' ? [String(object(link.Asset).Text)] : []);
 /** Microsoft removes an end date when it is set to this day or later. */
 const NO_END_DATE = '2050-01-02';
-const wireDate = (value: string) => { const [Year, Month, Day] = value.split('-').map(Number); return { Day, Month, Year }; };
-const readDate = (value: unknown): string | undefined => {
-  const { Day, Month, Year } = object(value);
-  if (!Day || !Month || !Year) return undefined;
-  const date = `${Year}-${String(Month).padStart(2, '0')}-${String(Day).padStart(2, '0')}`;
-  return date < NO_END_DATE ? date : undefined;
-};
 
 /** REST wire shapes pinned in MicrosoftDocs/Advertising (2026-11-02). */
-export class MicrosoftChildService {
-  constructor(private readonly client: MicrosoftAdsClient, private readonly scope: (accountId: string) => Promise<RequestScope>,
-    private readonly campaign: (accountId: string, campaignId: string) => Promise<unknown>) {}
-
-  private async request(account: string, path: string, body: Row, method: 'POST' | 'PUT' | 'DELETE' = 'POST'): Promise<Row> {
-    const result = await this.client.request<Row>('campaign', method, path, body, await this.scope(account));
-    const partial = formatPartialErrors(result.PartialErrors as Parameters<typeof formatPartialErrors>[0]);
-    if (partial) throw new AdportError('PROVIDER_ERROR', `microsoft: ${path} partial errors: ${partial}. Check successful resource IDs before retrying.`, {
-      resourceIds: Object.entries(result).filter(([key]) => /Ids$/.test(key)).flatMap(([, value]) => Array.isArray(value) ? value.filter(id => id !== null).map(String) : []), partialErrors: result.PartialErrors,
-    });
-    return result;
-  }
-
+export class MicrosoftChildService extends MicrosoftNativeService {
   async listGroups(input: { account_id: string; campaign_id: string }) {
     await this.campaign(input.account_id, input.campaign_id);
     const result = await this.request(input.account_id, 'AdGroups/QueryByCampaignId', { CampaignId: input.campaign_id, ReturnAdditionalFields: 'AdGroupType' });
@@ -69,7 +47,7 @@ export class MicrosoftChildService {
         { key: 'descriptions', label: 'Descriptions (one per line)', type: 'text_list', value: descriptions },
         { key: 'final_urls', label: 'Landing pages (one per line)', type: 'url_list', value: Array.isArray(ad.FinalUrls) ? ad.FinalUrls.map(String) : [] },
       ] });
-    const destinations = Array.isArray(ad.FinalUrls) ? ad.FinalUrls.map(String).filter(value => { try { const url = new URL(value); return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password; } catch { return false; } }) : [];
+    const destinations = Array.isArray(ad.FinalUrls) ? ad.FinalUrls.map(String).filter(value => webUrl(value)) : [];
     return { id: adId, provider: 'microsoft', account_id: input.account_id, campaign_id: input.campaign_id, ad_group_id: input.ad_group_id,
       name: headlines[0] || String(ad.Title ?? ad.TitlePart1 ?? `Ad ${adId}`), type: String(ad.Type), status: String(ad.Status),
       headlines, descriptions, landing_urls: destinations, media: [], actions };
@@ -91,9 +69,9 @@ export class MicrosoftChildService {
     return rows;
   }
 
-  async plan(op: WriteOperation, guard: WriteGuard): Promise<Plan> {
+  async plan(op: WriteOperation, guard: WriteGuard): Promise<WritePlan> {
     const p = op.payload as Row, parent: Parent = { account_id: op.accountId, campaign_id: String(p.campaign_id), ad_group_id: String(p.ad_group_id) };
-    const mutate = (collection: string, body: Row, changes: string[], ids: string[] = [], coercions: string[] = [], name?: unknown, count = 1): Plan => ({
+    const mutate = (collection: string, body: Row, changes: string[], ids: string[] = [], coercions: string[] = [], name?: unknown, count = 1): WritePlan => ({
       summary: operationSummary('Microsoft', op, name, count), changes, coercions, budgetDeltas: [], execute: async () => {
         const method = op.kind === 'create' ? 'POST' : op.kind === 'remove' ? 'DELETE' : 'PUT';
         const result = await this.request(op.accountId, collection, body, method);
@@ -104,7 +82,7 @@ export class MicrosoftChildService {
         return created;
       },
     });
-    const remove = (collection: string, body: Row, label: string, current: Row, children?: string): Plan => ({
+    const remove = (collection: string, body: Row, label: string, current: Row, children?: string): WritePlan => ({
       ...mutate(collection, body, [`- ${label}${current.Name ? ` "${current.Name}"` : ''} (${current.Status ?? 'status unknown'})`, ...(children ? [`! ${children}`] : []), '! Microsoft cannot restore it. Past results stay in reports.'], [label.split(' ').at(-1)!]),
       summary: `Permanently delete Microsoft ${label}${current.Name ? ` "${current.Name}"` : ''}`,
     });

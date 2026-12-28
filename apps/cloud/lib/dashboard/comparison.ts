@@ -25,18 +25,23 @@ function totals(rows: ReportRow[]) {
   return { spend, conversions, clicks: sum('clicks'), cpa: spend !== null && conversions && conversions > 0 ? spend / conversions : null };
 }
 
-// Never turn absent campaigns or missing provider metrics into zero.
-export function compareAccounts(before: ReportRow[], after: ReportRow[]) {
+function groupPeriods(before: ReportRow[], after: ReportRow[], keyOf: (row: ReportRow, currency?: string) => string) {
   const groups = new Map<string, { provider: string; account: string; currency?: string; before: ReportRow[]; after: ReportRow[] }>();
   for (const period of ['before', 'after'] as const) {
     for (const row of period === 'before' ? before : after) {
       const currency = row.currency && /^[A-Z]{3}$/.test(row.currency) ? row.currency : undefined;
-      const key = JSON.stringify([row.provider, row.accountId, currency]);
+      const key = keyOf(row, currency);
       const group = groups.get(key) ?? { provider: row.provider, account: row.accountId, currency, before: [], after: [] };
       group[period].push(row);
       groups.set(key, group);
     }
   }
+  return groups;
+}
+
+// Never turn absent campaigns or missing provider metrics into zero.
+export function compareAccounts(before: ReportRow[], after: ReportRow[]) {
+  const groups = groupPeriods(before, after, (row, currency) => JSON.stringify([row.provider, row.accountId, currency]));
   return [...groups.values()].map(group => {
     const previous = totals(group.before);
     const current = totals(group.after);
@@ -85,16 +90,7 @@ export function campaignChanges(before: ReportRow[], after: ReportRow[]) {
 
 // Keep unlabelled amounts separate even when a project has only one currency.
 export function compareCurrencies(before: ReportRow[], after: ReportRow[]) {
-  const groups = new Map<string, { currency?: string; before: ReportRow[]; after: ReportRow[] }>();
-  for (const period of ['before', 'after'] as const) {
-    for (const row of period === 'before' ? before : after) {
-      const currency = row.currency && /^[A-Z]{3}$/.test(row.currency) ? row.currency : undefined;
-      const key = currency ?? JSON.stringify([row.provider, row.accountId]);
-      const group = groups.get(key) ?? { currency, before: [], after: [] };
-      group[period].push(row);
-      groups.set(key, group);
-    }
-  }
+  const groups = groupPeriods(before, after, (row, currency) => currency ?? JSON.stringify([row.provider, row.accountId]));
   return [...groups].map(([key, group]) => ({
     key, currency: group.currency, previous: totals(group.before), current: totals(group.after),
     changes: campaignChanges(group.before, group.after),

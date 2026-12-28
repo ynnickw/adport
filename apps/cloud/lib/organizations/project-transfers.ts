@@ -2,7 +2,8 @@ import 'server-only';
 import type postgres from 'postgres';
 import { db } from '@/lib/db';
 import { HttpError } from '@/lib/http';
-import { getOrganizationEntitlement, recommendedUpgradePlan } from '../billing/plans';
+import { recommendUpgradePlan } from '../billing/plan-limit';
+import { getOrganizationEntitlement } from '../billing/plans';
 import { capturePlanLimitReached } from '../product-analytics/plan-limit-analytics';
 
 interface TransferInput {
@@ -46,7 +47,7 @@ export async function transferProject({ actorUserId, projectId, sourceOrganizati
       const { destination: enabledAtDestination, moving: enabledOnProject } = accounts!;
       const total = enabledAtDestination + enabledOnProject;
       if (enabledOnProject && total > plan.maxActiveAccounts) {
-        capturePlanLimitReached({ userId: actorUserId, organizationId: destination.defaultProjectId }, { kind: 'active_accounts', recommendedPlan: recommendedUpgradePlan(plan.id, { activeAccounts: total }) }, 'dashboard');
+        capturePlanLimitReached({ userId: actorUserId, organizationId: destination.defaultProjectId }, { kind: 'active_accounts', recommendedPlan: recommendUpgradePlan(plan.id, { activeAccounts: total }) }, 'dashboard');
         throw new HttpError(`${destination.name} would have ${total} enabled ad accounts, and its ${plan.name} plan allows ${plan.maxActiveAccounts}. Disable accounts or upgrade the destination plan before transferring.`, 409);
       }
     }

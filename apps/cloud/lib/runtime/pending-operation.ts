@@ -13,8 +13,7 @@ export function sealPendingOperation(projectId: string, pendingId: string, value
 
 export function openPendingOperation(projectId: string, pendingId: string, value: unknown): WriteOperation {
   try {
-    const wrapped = value !== null && typeof value === 'object' && Object.hasOwn(value, 'sealed_operation');
-    return operation.parse(wrapped ? decryptSecret(envelope.parse(value).sealed_operation, binding(projectId, pendingId)) : value);
+    return operation.parse(decryptSecret(envelope.parse(value).sealed_operation, binding(projectId, pendingId)));
   } catch {
     throw new Error('Pending operation could not be verified. Request a new preview; do not replay this approval.');
   }

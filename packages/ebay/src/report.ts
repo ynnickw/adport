@@ -1,4 +1,4 @@
-import { AdportError, type DateRange } from '@adport/core';
+import { AdportError, fromLocalTime, type DateRange } from '@adport/core';
 import type { EbayClient } from './client.js';
 import { EBAY_MARKETPLACES, reportTaskSchema, type EbayMarketplace } from './schemas.js';
 import { z } from 'zod';
@@ -24,17 +24,7 @@ const POLL_DELAYS_MS = [1_000, 2_000, 3_000, 5_000, 5_000, 10_000, 10_000, 15_00
 
 /** Format a marketplace-local wall time as ISO 8601 with the zone offset eBay honors for report windows. */
 export function localTimestamp(date: string, time: string, timeZone: string): string {
-  const guess = Date.parse(`${date}T${time}Z`);
-  const offsetMinutes = (instant: number) => {
-    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-      timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
-    }).formatToParts(instant).map(part => [part.type, part.value]));
-    const wall = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour), Number(parts.minute), Number(parts.second));
-    return Math.round((wall - instant) / 60_000);
-  };
-  // Resolve the offset at the local instant itself (two passes settle DST transitions).
-  let offset = offsetMinutes(guess);
-  offset = offsetMinutes(guess - offset * 60_000);
+  const offset = Math.round((Date.parse(`${date}T${time}Z`) - fromLocalTime(`${date}T${time}`, timeZone)) / 60_000);
   const sign = offset < 0 ? '-' : '+';
   const abs = Math.abs(offset);
   return `${date}T${time}${sign}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`;

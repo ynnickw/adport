@@ -1,6 +1,5 @@
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { AdportError } from '@adport/core';
+import { AdportError, asRecord as localObject, canonicalHash as localHash, canonicalJson as localCanonical, type MediaResolver } from '@adport/core';
 import { pinterestId } from './schemas.js';
 import { groupHash, groupId } from './product-group-schemas.js';
 import { filterEnums } from './product-group-filter-spec.js';
@@ -9,9 +8,6 @@ import { sourceId, itemOperation } from './catalog-item-schemas.js';
 // Pinterest-owned OpenAPI5.28.0 at51aca009, inspected2026-11-06. The guide
 // contains older route examples; current OpenAPI path/field shapes are used.
 export type LocalRow = Record<string, unknown>;
-export const localCanonical = (value: unknown): string => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
-export const localHash = (value: unknown) => createHash('sha256').update(localCanonical(value)).digest('hex');
-export const localObject = (value: unknown): LocalRow => value && typeof value === 'object' && !Array.isArray(value) ? value as LocalRow : {};
 export const localScope = z.object({ account_id: pinterestId, catalog_id: groupId }).strict();
 export type LocalScope = z.infer<typeof localScope>;
 export const localFailure = (error?: unknown, ids: string[] = [], extra: LocalRow = {}) => { const detail = error instanceof AdportError ? localObject(error.details) : {};return new AdportError('PROVIDER_ERROR', 'Pinterest local catalog operation is unconfirmed. No mutation was retried. Reconcile known IDs before preparing another approval; native bodies and private links are hidden.', { ...(typeof detail.http_status === 'number' ? { http_status: detail.http_status } : {}), ...(ids.length ? { resource_ids: [...new Set(ids)] } : {}), ...extra }); };
@@ -23,11 +19,15 @@ export const catalogReadFailure = (error: unknown, ids: string[] = []) => {
     : status !== undefined ? ` Pinterest returned HTTP ${status}.` : '';
   return new AdportError('PROVIDER_ERROR', `Pinterest catalog data could not be read, and nothing was changed.${reason} Pinterest’s own message stays hidden because it can contain private links.`, { ...(status !== undefined ? { http_status: status } : {}), ...(scope ? { missing_scopes: detail.missing_scopes } : {}), ...(ids.length ? { resource_ids: ids } : {}) });
 };
+export const mediaScope = (media: MediaResolver): string => { const value = (media as { scopeId?: unknown }).scopeId;return typeof value === 'string' && value ? value : 'local'; };
 export function localBound(value: unknown) { if (Buffer.byteLength(localCanonical(value)) > 2 * 1024 * 1024) throw new AdportError('INVALID_INPUT', 'Local catalog request exceeds2MiB; split the batch.'); }
 export function publicLocal(value: unknown, key = ''): unknown {
   if (Array.isArray(value)) return value.map(item => publicLocal(item,key));
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([name,item]) => [name,publicLocal(item,name)]));
-  if (typeof value === 'string' && /url|link/i.test(key)) { try { return { origin: new URL(value).origin, fingerprint: localHash(value) }; } catch { return { fingerprint: localHash(value) }; } }
+  if (typeof value === 'string' && /url|link/i.test(key)) {
+    const match = value.match(/^https:\/\/adport\.invalid\/media\/([a-f0-9-]+)\/([a-f0-9]+)$/);if (match) return { media_id: match[1], sha256: match[2] };
+    try { return { origin: new URL(value).origin, fingerprint: localHash(value) }; } catch { return { fingerprint: localHash(value) }; }
+  }
   return value;
 }
 const text = z.string().min(1).max(1024), address = z.string().max(4096);

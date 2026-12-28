@@ -11,7 +11,7 @@ import { TikTokAdsProvider } from '../src/provider.js';
 import { tiktokTools } from '../src/tools.js';
 
 // Current TikTok-owned catalog/set/create|update|delete and operator contracts
-// fetched anonymously2026-11-05; product-set-authoring-manifest.json records hashes.
+// fetched anonymously 2026-11-05.
 const A = '7111000000000000001', B = '111', C = '222', S = '333', NEW = '9007199254740993';
 const input = { account_id: A, bc_id: B, catalog_id: C };
 const selected = { accountId: A, businessId: B, resourceId: C, kind: 'catalog' as const };

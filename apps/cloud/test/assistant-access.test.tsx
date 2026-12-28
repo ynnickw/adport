@@ -8,7 +8,6 @@ import { listAssistantGrants } from '@/lib/assistants/assistant-tool-catalog';
 const mocks = vi.hoisted(() => ({ tenant: vi.fn(), grants: vi.fn(), projects: vi.fn(), connected: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock('@/lib/auth/dashboard-tenant', () => ({ requireDashboardTenant: mocks.tenant, canAdminister: (tenant: { role: string }) => ['owner', 'admin'].includes(tenant.role) }));
-vi.mock('@/lib/repository', () => ({ listOrganizationAdAccounts: async () => [{ enabled: true, provider: 'meta' }] }));
 vi.mock('@/lib/mcp/oauth-repository', () => ({ listMcpOAuthGrants: mocks.grants, listMcpProjects: mocks.projects }));
 vi.mock('@/lib/assistants/tool-catalog', () => ({ connectedCatalogProviders: mocks.connected }));
 
@@ -21,7 +20,6 @@ beforeEach(() => {
   });
   mocks.grants.mockResolvedValue([grant]);
   mocks.projects.mockResolvedValue([{ id: 'project', providers: ['google', 'meta'] }]);
-  mocks.connected.mockResolvedValue({ project: ['google', 'meta'] });
 });
 
 afterEach(() => vi.restoreAllMocks());

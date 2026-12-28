@@ -1,4 +1,4 @@
-import { AdportError, defineTool, type AnyToolDefinition } from '@adport/core';
+import { AdportError, isRecord as object, defineTool, type AnyToolDefinition } from '@adport/core';
 import { z } from 'zod';
 import type { TikTokClient } from './client.js';
 import type { TikTokAdsProvider } from './provider.js';
@@ -35,7 +35,6 @@ const record = z.record(z.string(), z.unknown());
 const output = z.looseObject({ records: z.array(record), complete: z.boolean().nullable(), truncated: z.boolean(), next_page: z.number().int().positive().safe().optional() });
 const notes = ['TikTok restricts automated-rule creation to direct advertisers; its current documentation excludes SaaS platforms managing advertisers. These tools only inspect existing rules and execution results.'];
 type Row = Record<string, unknown>;
-const object = (value: unknown): value is Row => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /** Native v1.3 docs and TikTok-owned SDK f809c396, inspected 2026-11-05. */
 export class TikTokAutomatedRulesService {

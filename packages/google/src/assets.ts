@@ -1,14 +1,12 @@
-import { AdportError, LocalMediaResolver, creativesOutput, defineTool, guardedWriteTool, mediaSourceFields, type AnyToolDefinition, type Creative, type MediaResolver, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, asRecord as record, LocalMediaResolver, creativesOutput, defineTool, guardedWriteTool, landingUrl as url, mediaSourceFields, type AnyToolDefinition, type Creative, type MediaResolver, type WriteOperation, type WritePreview } from '@adport/core';
 import { z } from 'zod';
-import { GoogleAdsRestClient, normalizeCustomerId } from './client.js';
+import { GoogleAdsRestClient, normalizeCustomerId, type Row } from './client.js';
 import type { GoogleAdsProvider } from './provider.js';
 
-type Row = Record<string, unknown>;
 export interface GoogleAssetPlan extends Omit<WritePreview, 'serverValidated'> { execute: (validateOnly: boolean) => Promise<string[]> }
 const id = z.string().regex(/^\d+$/);
 const assetType = z.enum(['IMAGE', 'YOUTUBE_VIDEO', 'TEXT', 'SITELINK', 'CALLOUT', 'STRUCTURED_SNIPPET']);
 const name = z.string().trim().min(1).max(128);
-const url = z.string().url().refine(value => { const parsed = new URL(value); return ['https:', 'http:'].includes(parsed.protocol) && !parsed.username && !parsed.password; });
 const sitelink = z.object({
   type: z.literal('SITELINK'), link_text: z.string().min(1).max(25),
   final_urls: z.array(url).min(1).max(10),
@@ -26,7 +24,6 @@ const youtube = z.object({ name: name.optional(), youtube_video_id: z.string().r
 const createText = z.object({ name: name.optional(), text: z.string().min(1).max(2048) }).strict();
 export const GOOGLE_ASSET_WRITES = new Set(['google_create_extension_asset', 'google_update_extension_asset', 'google_upload_image_asset', 'google_create_youtube_asset', 'google_create_text_asset', 'google_rename_asset']);
 const fields = ['asset.resource_name', 'asset.id', 'asset.name', 'asset.type', 'asset.final_urls', 'asset.image_asset.full_size.url', 'asset.image_asset.file_size', 'asset.youtube_video_asset.youtube_video_id', 'asset.text_asset.text', 'asset.callout_asset.callout_text', 'asset.sitelink_asset.link_text', 'asset.sitelink_asset.description1', 'asset.sitelink_asset.description2', 'asset.structured_snippet_asset.header', 'asset.structured_snippet_asset.values', 'asset.policy_summary.approval_status', 'asset.policy_summary.review_status'];
-const record = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 const text = (value: unknown) => typeof value === 'string' ? value : '';
 const urls = (value: unknown): string[] => Array.isArray(value) ? value.filter((value): value is string => url.safeParse(value).success) : [];
 

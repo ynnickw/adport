@@ -1,4 +1,4 @@
-import { AdportError, operationSummary, type Creative, type MediaResolver, type MediaSource, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, asRecord as record, operationSummary, webUrl, type Creative, type MediaResolver, type MediaSource, type WriteGuard, type WriteOperation, type WritePlan, type WritePreview } from '@adport/core';
 import { z } from 'zod';
 import type { SpotifyAdsClient } from './client.js';
 import { assetResponse, createAd, createAsset, createGroup, draftMutation, draftResponse, publishDraft, updateAd, updateCampaign, updateGroup, uploadAsset } from './creative-schemas.js';
@@ -7,7 +7,6 @@ import { budgetSchema, spotifyId } from './schemas.js';
 type Row = Record<string, unknown>;
 type Entity = 'campaigns' | 'ad_sets' | 'ads';
 interface Page { account_id: string; limit: number; offset: number }
-interface Plan extends Omit<WritePreview, 'serverValidated'> { execute: () => Promise<string[]> }
 const object = z.record(z.string(), z.unknown());
 const paging = z.looseObject({ offset: z.number().int().nonnegative(), total_results: z.number().int().nonnegative() });
 const keys = { campaigns: 'campaign_drafts', ad_sets: 'ad_set_drafts', ads: 'ad_drafts' } as const;
@@ -17,8 +16,8 @@ export class SpotifyCreativeService {
   constructor(private readonly client: SpotifyAdsClient, private readonly media: MediaResolver) {}
   private base(account: string) { return `ad_accounts/${spotifyId.parse(account)}`; }
 
-  async page(input: Page, path: string, key: string, params: Row = {}): Promise<Row & { truncated: boolean; next_offset?: number }> {
-    const data = await this.client.get(`${this.base(input.account_id)}/${path}`, z.looseObject({ paging }), query({ limit: input.limit, offset: input.offset, ...params }));
+  async page(input: Page, path: string, key: string, params: Row = {}, response: z.ZodType<Row & { paging: z.infer<typeof paging> }> = z.looseObject({ paging })): Promise<Row & { truncated: boolean; next_offset?: number }> {
+    const data = await this.client.get(`${this.base(input.account_id)}/${path}`, response, query({ limit: input.limit, offset: input.offset, ...params }));
     if (data.paging.offset !== input.offset) throw new AdportError('PROVIDER_ERROR', 'spotify: pagination offset mismatch');
     const rows = z.array(draftResponse).parse(data[key]);
     for (const row of rows) this.checkAccount(input.account_id, row);
@@ -66,13 +65,10 @@ export class SpotifyCreativeService {
   }
 
   async assets(input: Page & { asset_types?: string[]; asset_statuses?: string[]; name?: string }) {
-    const data = await this.client.get(`${this.base(input.account_id)}/assets`, z.looseObject({ paging, assets: z.array(assetResponse) }), query({ limit: input.limit, offset: input.offset, asset_types: input.asset_types, asset_statuses: input.asset_statuses, name: input.name }));
-    if (data.paging.offset !== input.offset) throw new AdportError('PROVIDER_ERROR', 'spotify: asset pagination offset mismatch');
-    for (const asset of data.assets) this.checkAccount(input.account_id, asset);
-    const next = input.offset + data.assets.length, truncated = next < data.paging.total_results;
-    if (truncated && !data.assets.length) throw new AdportError('PROVIDER_ERROR', 'spotify: asset pagination stalled');
-    const creatives: Creative[] = data.assets.map(asset => ({ id: asset.id, provider: 'spotify', account_id: input.account_id, name: asset.name, type: asset.asset_type, status: asset.status, headlines: [], descriptions: [], landing_urls: [], media: mediaFor(asset), actions: [] }));
-    return { ...data, creatives, truncated, ...(truncated ? { next_offset: next } : {}) };
+    const data = await this.page(input, 'assets', 'assets', { asset_types: input.asset_types, asset_statuses: input.asset_statuses, name: input.name }, z.looseObject({ paging, assets: z.array(assetResponse) }));
+    const assets = data.assets as Array<z.infer<typeof assetResponse>>;
+    const creatives: Creative[] = assets.map(asset => ({ id: asset.id, provider: 'spotify', account_id: input.account_id, name: asset.name, type: asset.asset_type, status: asset.status, headlines: [], descriptions: [], landing_urls: [], media: mediaFor(asset), actions: [] }));
+    return { ...data, creatives };
   }
 
   async asset(account: string, id: string) {
@@ -95,7 +91,7 @@ export class SpotifyCreativeService {
       }
       const args = { account_id: input.account_id, draft_id: ad.id };
       creatives.push({ id: String(ad.id), provider: 'spotify', account_id: input.account_id, name: String(ad.name ?? ad.id), type: input.draft ? 'DRAFT_AD' : 'AD', ...(ad.delivery === 'OFF' ? { status: 'OFF' } : typeof ad.status === 'string' ? { status: ad.status } : {}), ...(typeof ad.ad_set_id === 'string' ? { ad_group_id: ad.ad_set_id } : {}),
-        headlines: typeof ad.advertiser_name === 'string' ? [ad.advertiser_name] : [], descriptions: typeof ad.tagline === 'string' ? [ad.tagline] : [], landing_urls: safeUrl(record(ad.call_to_action).clickthrough_url), media,
+        headlines: typeof ad.advertiser_name === 'string' ? [ad.advertiser_name] : [], descriptions: typeof ad.tagline === 'string' ? [ad.tagline] : [], landing_urls: [webUrl(record(ad.call_to_action).clickthrough_url) ?? []].flat(), media,
         actions: input.draft ? [{ label: 'Edit draft copy', tool: 'spotify_update_draft_ad', arguments: args, fields: [{ key: 'name', label: 'Ad name', type: 'text', value: String(ad.name ?? ''), max_length: 200 }, ...(typeof ad.tagline === 'string' ? [{ key: 'tagline', label: 'Tagline', type: 'text' as const, value: ad.tagline, max_length: 200 }] : [])] }] : [{ label: 'Stage a draft for editing', tool: 'spotify_create_draft_from_published', arguments: { account_id: input.account_id, entity: 'ads', draft_id: ad.id }, fields: [] }],
       });
     }
@@ -132,7 +128,7 @@ export class SpotifyCreativeService {
     throw new AdportError('PROVIDER_ERROR', 'spotify: draft hierarchy pagination did not terminate');
   }
 
-  async plan(op: WriteOperation, guard: WriteGuard): Promise<Plan> {
+  async plan(op: WriteOperation, guard: WriteGuard): Promise<WritePlan> {
     const base = this.base(op.accountId), coercions: string[] = [], budgetDeltas: WritePreview['budgetDeltas'] = [];
     let path: string, body: Row, method: 'POST' | 'PATCH' = 'PATCH', expectedId: string | undefined, name: unknown;
     const payload = op.payload;
@@ -226,7 +222,7 @@ export class SpotifyCreativeService {
     if ((data.ad_drafts as Row[]).length || data.truncated) throw new AdportError('INVALID_INPUT', 'spotify: delete draft ads before deleting their parent. Spotify can otherwise leave undeletable orphan ad drafts.');
   }
 
-  private async publish(op: WriteOperation, guard: WriteGuard): Promise<Plan> {
+  private async publish(op: WriteOperation, guard: WriteGuard): Promise<WritePlan> {
     if (guard.forcePausedCreation) throw new AdportError('POLICY_VIOLATION', 'spotify: publication is blocked by paused_creation. The live PUBLISH endpoint activates even a PAUSED draft; Spotify cannot guarantee paused publication. Keep this hierarchy as a draft.');
     const input = publishDraft.parse(op.payload), account = op.accountId;
     if (!input.acknowledge_active_publication) throw new AdportError('INVALID_INPUT', 'spotify: publishing activates the campaign. Explicit acknowledge_active_publication=true is required.');
@@ -252,7 +248,7 @@ export class SpotifyCreativeService {
     } };
   }
 
-  private async upload(op: WriteOperation): Promise<Plan> {
+  private async upload(op: WriteOperation): Promise<WritePlan> {
     const input = uploadAsset.parse(op.payload), current = await this.asset(op.accountId, input.asset_id);
     if (current.status !== 'WAITING_UPLOAD') throw new AdportError('INVALID_INPUT', 'spotify: upload only to a new WAITING_UPLOAD asset. Create a separate asset instead of replacing media used by ads.');
     const types = { IMAGE: ['image/png', 'image/jpeg'], AUDIO: ['audio/mpeg', 'audio/wav', 'audio/ogg'], VIDEO: ['video/mp4', 'video/quicktime'] };
@@ -278,10 +274,8 @@ export class SpotifyCreativeService {
   }
 }
 
-function record(value: unknown): Row { return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {}; }
 function query(input: Row) { const params = new URLSearchParams(); for (const [key, value] of Object.entries(input)) if (value !== undefined) { if (Array.isArray(value)) for (const item of value) params.append(key, String(item)); else params.set(key, String(value)); } return params; }
-function safeUrl(value: unknown): string[] { if (typeof value !== 'string') return []; try { const url = new URL(value); return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? [value] : []; } catch { return []; } }
-function mediaFor(asset: z.infer<typeof assetResponse>): Creative['media'] { return safeUrl(asset.url).filter(url => url.startsWith('https:')).map(url => ({ type: asset.asset_type === 'IMAGE' ? 'image' : asset.asset_type === 'VIDEO' ? 'video' : 'audio', url })); }
+function mediaFor(asset: z.infer<typeof assetResponse>): Creative['media'] { return [webUrl(asset.url) ?? []].flat().filter(url => url.startsWith('https:')).map(url => ({ type: asset.asset_type === 'IMAGE' ? 'image' : asset.asset_type === 'VIDEO' ? 'video' : 'audio', url })); }
 function isNotFound(error: unknown) { return error instanceof AdportError && record(error.details).http_status === 404; }
 function form(bytes: Uint8Array<ArrayBuffer>, name: string, type: string, fields: Record<string, string>) { const data = new FormData(); for (const [key, value] of Object.entries(fields)) data.set(key, value); data.set('media', new Blob([bytes], { type }), name); return data; }
 function checkGroup(row: Row) {

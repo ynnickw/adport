@@ -1,33 +1,17 @@
-import { createHash } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, type AdProvider, type MediaLibrary } from '@adport/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import { file, MARY, sha, shown, uploads } from '../../core/test/fixtures/customer-lists.js';
 import { customAudienceFixture, CUSTOM_ACCOUNT, CUSTOM_AUDIENCE, NEW_CUSTOM_AUDIENCE } from './custom-audience-fixture.js';
 
 // Spelling follows TikTok's guide for customer files, read on 2026-12-23. Requests follow the v1.3 docs and SDK f809c396, as in custom-audiences.test.ts.
 // Answers are simulated.
 type Row = Record<string, any>;
 const ACCOUNT = CUSTOM_ACCOUNT;
-const sha = (value: string) => createHash('sha256').update(value).digest('hex'), MARY = sha('mary@example.com');
-const file = { media_id: '7b1f8f0e-0a4e-4a5e-9d57-0c1f4f0f7a11', expected_sha256: 'a'.repeat(64) }, dirs: string[] = [];
-afterEach(async () => { await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))); });
-const shown = (result: Row) => Object.fromEntries(result.preview.review.fields.map((field: Row) => [field.label, field.after]));
-
-/** Uses the shared tool the way an assistant does: preview first, then apply with the ID. */
-async function uploads(provider: AdProvider, csv: string) {
-  const dir = await mkdtemp(join(tmpdir(), 'adport-lists-')); dirs.push(dir);
-  const media = { read: async () => ({ bytes: new TextEncoder().encode(csv) }) } as unknown as MediaLibrary, engine = new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(dir, 'pending')), new AuditLog(join(dir, 'audit')));
-  const runtime = await createContext({ engine, media, providerModules: [{ provider, tools: [] }] }), call = (input: Row) => runtime.registry.call('customer_list_upload', { provider: 'tiktok', account_id: ACCOUNT, ...input }, runtime.ctx) as Promise<Row>;
-  return { preview: call, apply: async (input: Row) => call({ ...input, pending_operation_id: (await call(input)).pending_operation_id }) };
-}
 
 const csv = 'email;phone;idfa;name\nMary@example.com;+49 170 1234567;;Mary\n;;AB1234CD-E123-12FA-A123-123456789012;Tom', PHONE = sha('+491701234567'), PHONE_ID = sha('ab1234cd-e123-12fa-a123-123456789012');
 async function setup(audience: Row = {}) {
   const f = customAudienceFixture(); Object.assign(f.state.rows[0]!, { calculate_type: 'MULTIPLE_TYPES' }, audience);
   const sent = async () => Promise.all(f.writes().map(async ({ url, body, form }) => ({ path: url.pathname.split('/custom_audience/')[1], ...(body ? { body } : { type: form!.get('calculate_type'), file: await (form!.get('file') as File).text() }) })));
-  return { ...f, ...await uploads(f.provider, csv), sent };
+  return { ...f, ...await uploads(f.provider, ACCOUNT, csv), sent };
 }
 
 describe('TikTok customer lists', () => {

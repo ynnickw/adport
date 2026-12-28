@@ -1,15 +1,9 @@
 import readline from 'node:readline/promises';
 import { CredentialStore } from '@adport/core';
-import { RedditAdsClient, RedditAdsProvider, type RedditCredentials } from '@adport/provider-reddit';
+import { buildRedditAuthUrl, exchangeRedditCode, RedditAdsClient, RedditAdsProvider, type RedditCredentials } from '@adport/provider-reddit';
 import type { ProgramIO } from '../program.js';
+import { authorizeInBrowser, parseLocalRedirect } from './authorize.js';
 import { printLocalConnectionIntro, printLocalConnectionSaved } from './local.js';
-import {
-  buildRedditAuthUrl,
-  exchangeRedditCode,
-  generateOAuthState,
-  openInBrowser,
-  startLoopbackServer,
-} from './oauth.js';
 
 export async function connectReddit(input: { openBrowser: boolean; conversions?: boolean; io: ProgramIO }): Promise<void> {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
@@ -38,31 +32,18 @@ export async function connectReddit(input: { openBrowser: boolean; conversions?:
       return;
     }
 
-    const redirect = validateLocalRedirect(redirectUri);
-    const state = generateOAuthState();
-    const loopback = await startLoopbackServer(
-      redirect.hostname as '127.0.0.1' | 'localhost',
-      state,
-      Number(redirect.port),
-      redirect.pathname === '/' ? '' : redirect.pathname,
-    );
-    const authUrl = buildRedditAuthUrl(clientId, redirectUri, state, conversions);
+    const redirect = parseLocalRedirect(redirectUri, 'Reddit local redirect URI must be http://localhost:<port> or http://127.0.0.1:<port>, optionally with a path.');
     input.io.out(`Authorizing scopes: adsread, adsedit, adsdatadeletion${conversions ? ', adsconversions' : ''} (permanent refresh token).`);
     if (!conversions && existing && !existing.data.scopes) input.io.out('The old grant has no stored scope metadata. Add --conversions if it had conversion-event access.');
-    if (input.openBrowser) {
-      openInBrowser(authUrl);
-      input.io.out(`If the browser did not open, visit:\n  ${authUrl}`);
-    } else {
-      input.io.out(`Open this URL in a browser on this machine:\n  ${authUrl}`);
-    }
-
-    let refreshToken: string;
-    try {
-      const code = await loopback.waitForCode;
-      ({ refreshToken } = await exchangeRedditCode({ clientId, clientSecret, code, redirectUri, userAgent, conversions }));
-    } finally {
-      loopback.close();
-    }
+    const { refreshToken } = await authorizeInBrowser({
+      platform: 'Reddit',
+      prompt: input.openBrowser ? 'If the browser did not open, visit' : 'Open this URL in a browser on this machine',
+      openBrowser: input.openBrowser,
+      io: input.io,
+      redirect,
+      authUrl: (state) => buildRedditAuthUrl(clientId, redirectUri, state, conversions),
+      exchange: (code) => exchangeRedditCode({ clientId, clientSecret, code, redirectUri, userAgent, conversions }),
+    });
     const credentials: RedditCredentials = { clientId, clientSecret, refreshToken, userAgent };
     input.io.out('Verifying business and ad-account access…');
     const accounts = await new RedditAdsProvider(new RedditAdsClient(credentials)).listAccounts();
@@ -78,12 +59,4 @@ export async function connectReddit(input: { openBrowser: boolean; conversions?:
   } finally {
     rl.close();
   }
-}
-
-function validateLocalRedirect(value: string): URL {
-  const url = new URL(value);
-  if (url.protocol !== 'http:' || !['localhost', '127.0.0.1'].includes(url.hostname) || !url.port || url.search || url.hash) {
-    throw new Error('Reddit local redirect URI must be http://localhost:<port> or http://127.0.0.1:<port>, optionally with a path.');
-  }
-  return url;
 }

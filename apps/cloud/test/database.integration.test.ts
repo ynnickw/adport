@@ -2,8 +2,9 @@ import { recordReadHealth } from '@/lib/connections/read-health';
 import { listConnections } from '@/lib/repository';
 import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { closeDbForTests, db } from '@/lib/db';
+import { admin, describeDatabase } from './fixtures/supabase';
 import { DEFAULT_POLICY, PolicyEngine } from '@adport/core';
 import { createMockContext } from '../../../packages/core/test/fixtures/mock-provider.js';
 import {
@@ -13,14 +14,11 @@ import {
   PostgresPendingStore,
   resolveMembership,
   revokeApiKey,
-  upsertGoogleConnection,
-  loadGoogleCredential,
+  loadProviderCredential,
   loadProviderCredentials,
   listOrganizationAdAccounts,
   PostgresFindingsStore,
   setOrganizationAdAccountEnabled,
-  syncDiscoveredAccounts,
-  upsertProviderConnection,
   createOAuthTransaction,
   consumeOAuthTransaction,
   getOrganizationPolicy,
@@ -38,15 +36,13 @@ import {
   updateOrganizationSettings,
 } from '@/lib/organizations/tenant-admin';
 import { acceptMemberInvitation, sendMemberInvitation } from '@/lib/organizations/member-invitations';
+import { connectProvider } from './connect-provider';
 
 const deliverInvitation = vi.hoisted(() => vi.fn(async (_email: string, _token: string, userId: string | null) => userId!));
 vi.mock('@/lib/organizations/invitation-email', () => ({ sendMemberInvitationEmail: deliverInvitation }));
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!;
-const secretKey = process.env.SUPABASE_SECRET_KEY!;
-const admin = createClient(url, secretKey, { auth: { persistSession: false, autoRefreshToken: false } });
-const describeDatabase = process.env.ADPORT_RUN_DATABASE_TESTS === '1' ? describe : describe.skip;
 
 describeDatabase('Supabase tenant boundary', () => {
   const password = 'Local-Test-Passw0rd!';
@@ -142,13 +138,8 @@ describeDatabase('Supabase tenant boundary', () => {
   });
 
   it('encrypts Google refresh tokens and never stores plaintext', async () => {
-    await upsertGoogleConnection({
-      organizationId: firstOrgId,
-      userId: firstUserId,
-      refreshToken: 'refresh-token-plain',
-      accessibleCustomerIds: ['1234567890'],
-    });
-    const stored = await loadGoogleCredential(firstOrgId);
+    await connectProvider({ organizationId: firstOrgId, userId: firstUserId, provider: 'google', credential: { refreshToken: 'refresh-token-plain' } });
+    const stored = await loadProviderCredential(firstOrgId, 'google');
     expect(stored?.refreshToken).toBe('refresh-token-plain');
     const raw = await db()<Array<{ ciphertext: string }>>`
       select ciphertext from private.provider_credentials where organization_id = ${firstOrgId}
@@ -169,20 +160,13 @@ describeDatabase('Supabase tenant boundary', () => {
     expect(await authenticateApiKey(created.key)).toBeUndefined();
   });
 
-  it('persists discovered accounts and enforces the configured active-account limit', async () => {
+  it('enforces the configured active-account limit', async () => {
     const connections = await db()<Array<{ id: string }>>`
       select id from public.connections where organization_id = ${firstOrgId} and provider = 'google'
     `;
-    await syncDiscoveredAccounts({
-      organizationId: firstOrgId,
-      connectionId: connections[0]!.id,
-      provider: 'google',
-      accounts: [
-        { provider: 'google', id: '1234567890', name: 'First account', currency: 'EUR' },
-        { provider: 'google', id: '9999999999', name: 'Second account', currency: 'EUR' },
-      ],
-      maxActiveAccounts: 1,
-    });
+    for (const id of ['1234567890', '9999999999']) await db()`
+      insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name, currency)
+      values (${firstOrgId}, ${connections[0]!.id}, 'google', ${id}, 'Local account', 'EUR')`;
     const inventory = await listOrganizationAdAccounts(firstOrgId);
     expect(inventory).toHaveLength(2);
     expect(inventory.filter((account) => account.enabled)).toHaveLength(0);
@@ -243,18 +227,9 @@ describeDatabase('Supabase tenant boundary', () => {
     const connections = await db()<Array<{ id: string }>>`
       select id from public.connections where organization_id = ${firstOrgId} and provider = 'google'
     `;
-    await syncDiscoveredAccounts({
-      organizationId: firstOrgId,
-      connectionId: connections[0]!.id,
-      provider: 'google',
-      accounts: [
-        { provider: 'google', id: '1234567890', name: 'First account', currency: 'EUR' },
-        { provider: 'google', id: '9999999999', name: 'Second account', currency: 'EUR' },
-        { provider: 'google', id: '8888888888', name: 'Third account', currency: 'EUR' },
-        { provider: 'google', id: '7777777777', name: 'Fourth account', currency: 'EUR' },
-      ],
-      maxActiveAccounts: 4,
-    });
+    for (const id of ['8888888888', '7777777777']) await db()`
+      insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name, currency)
+      values (${firstOrgId}, ${connections[0]!.id}, 'google', ${id}, 'Local account', 'EUR')`;
     for (const account of await listOrganizationAdAccounts(firstOrgId)) {
       await setOrganizationAdAccountEnabled({
         principal: { organizationId: firstOrgId, userId: firstUserId, role: 'owner', scopes: [] },
@@ -300,17 +275,16 @@ describeDatabase('Supabase tenant boundary', () => {
   it('encrypts every provider credential and assembles all provider modules for one tenant', async () => {
     process.env.GOOGLE_ADS_CLIENT_ID = 'test-client-id.apps.googleusercontent.com';
     process.env.GOOGLE_ADS_CLIENT_SECRET = 'test-client-secret';
-    process.env.GOOGLE_ADS_DEVELOPER_TOKEN = 'test-developer-token';
     process.env.APPLE_ADS_CLIENT_ID = 'SEARCHADS.11111111-2222-3333-4444-555555555555';
     process.env.APPLE_ADS_TEAM_ID = 'SEARCHADS.11111111-2222-3333-4444-555555555555';
     process.env.APPLE_ADS_KEY_ID = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
     process.env.APPLE_ADS_PRIVATE_KEY = ['-----BEGIN ', `PRIVATE KEY-----\n${'test'.repeat(30)}\n-----END `, 'PRIVATE KEY-----'].join('');
     resetEnvForTests();
-    await upsertProviderConnection({ organizationId: firstOrgId, userId: firstUserId, provider: 'meta', credential: { accessToken: 'meta-access-token-secret-value' } });
-    await upsertProviderConnection({ organizationId: firstOrgId, userId: firstUserId, provider: 'tiktok', credential: { accessToken: 'tiktok-access-token-secret', appId: 'tiktok-app', secret: 'tiktok-secret' } });
-    await upsertProviderConnection({ organizationId: firstOrgId, userId: firstUserId, provider: 'microsoft', credential: { developerToken: 'microsoft-developer-token', clientId: 'microsoft-client', refreshToken: 'microsoft-refresh-token-secret' } });
-    await upsertProviderConnection({ organizationId: firstOrgId, userId: firstUserId, provider: 'reddit', credential: { clientId: 'reddit-client', clientSecret: 'reddit-client-secret', refreshToken: 'reddit-refresh-token-secret', userAgent: 'adport-cloud-test/1.0' } });
-    await upsertProviderConnection({ organizationId: firstOrgId, userId: firstUserId, provider: 'apple', credential: { refreshToken: 'apple-refresh-token-secret' } });
+    await connectProvider({ organizationId: firstOrgId, userId: firstUserId, provider: 'meta', credential: { accessToken: 'meta-access-token-secret-value' } });
+    await connectProvider({ organizationId: firstOrgId, userId: firstUserId, provider: 'tiktok', credential: { accessToken: 'tiktok-access-token-secret', appId: 'tiktok-app', secret: 'tiktok-secret' } });
+    await connectProvider({ organizationId: firstOrgId, userId: firstUserId, provider: 'microsoft', credential: { developerToken: 'microsoft-developer-token', clientId: 'microsoft-client', refreshToken: 'microsoft-refresh-token-secret' } });
+    await connectProvider({ organizationId: firstOrgId, userId: firstUserId, provider: 'reddit', credential: { clientId: 'reddit-client', clientSecret: 'reddit-client-secret', refreshToken: 'reddit-refresh-token-secret', userAgent: 'adport-cloud-test/1.0' } });
+    await connectProvider({ organizationId: firstOrgId, userId: firstUserId, provider: 'apple', credential: { refreshToken: 'apple-refresh-token-secret' } });
 
     const decrypted = await loadProviderCredentials(firstOrgId);
     expect(decrypted.meta?.accessToken).toBe('meta-access-token-secret-value');

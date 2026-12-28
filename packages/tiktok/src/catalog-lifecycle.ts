@@ -1,8 +1,7 @@
-import { createHash } from 'node:crypto';
-import { AdportError, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, canonicalHash as digest, canonicalJson as canonical, type WriteOperation, type WritePlan } from '@adport/core';
 import { z } from 'zod';
 import type { TikTokClient } from './client.js';
-import { catalogId, catalogInput } from './catalog-schema.js';
+import { catalogFailure, catalogId, catalogInput } from './catalog-schema.js';
 import { creationScope, requireCatalogCreationAccess, requireCatalogAccess, type TikTokCatalogAccessStore } from './catalog-access.js';
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/), region = z.string().regex(/^[A-Z]{2}$/), currency = z.string().regex(/^[A-Z]{3}$/);
@@ -20,14 +19,8 @@ export const catalogDelete = catalogInput.omit({ account_id: true }).extend({ ex
 type Scope = z.infer<typeof catalogInput>;
 type Catalog = { catalog_id: string; catalog_name: string; catalog_type: string; catalog_conf: Record<string, unknown>; bc_info: { bc_id: string; bc_name?: string } };
 type Parent = Catalog & { configuration_hash: string };
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<string[]> };
-const canonical = (value: unknown): string => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
-const digest = (value: unknown) => createHash('sha256').update(canonical(value)).digest('hex');
 const additional = (value: unknown) => canonical(z.array(z.object({ region_code: region, currency }).strict()).parse(value).sort((a, b) => a.region_code.localeCompare(b.region_code)));
-const failure = (error: unknown, message: string, ids?: string[]) => {
-  const details = error instanceof AdportError && error.details && typeof error.details === 'object' ? error.details as Record<string, unknown> : {};
-  return new AdportError('PROVIDER_ERROR', message + ' Native bodies stay hidden; no write was retried.', { ...(Number.isSafeInteger(details.code) ? { provider_code: details.code } : {}), ...(typeof details.request_id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(details.request_id) ? { request_id: details.request_id } : {}), ...(ids ? { resourceIds: ids } : {}) });
-};
+const failure = (error: unknown, message: string, ids?: string[]) => catalogFailure(error, `${message} Native bodies stay hidden; no write was retried.`, ids);
 
 /** Create delegation covers only exact new receipts, never existing Business Center catalogs. */
 export class TikTokCatalogLifecycle {
@@ -44,7 +37,7 @@ export class TikTokCatalogLifecycle {
     return { expected_creation_access_hash: grant.hash, expected_regions_hash: digest({ ...input, regions }), available_region_codes: regions, catalog_types: [...types], records: [{ id: input.bc_id, name: 'Catalog creation', business_center_id: input.bc_id, access: 'Create and manage new catalogs', available_region_count: regions.length }], complete: true, truncated: false,
       notes: ['Owner delegation covers creation in this exact Business Center and management of successfully verified new catalog IDs. It grants no access to existing catalogs.', 'Region discovery does not certify catalog-type/currency combinations or native creation eligibility. Entertainment, mini-series and some multi-country types need native allowlisting.', 'Catalog type, region, currency, channel and additional regions are immutable configuration. Creation adds no products, ads, spend or events.'] };
   }
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan> {
     if (op.provider !== 'tiktok') throw new AdportError('INVALID_INPUT', 'Catalog lifecycle provider differs.');
     if (op.tool === 'tiktok_create_catalog' && op.kind === 'create') {
       const input = catalogCreate.parse(op.payload), selection = { account_id: op.accountId, bc_id: input.bc_id }, store = this.store;

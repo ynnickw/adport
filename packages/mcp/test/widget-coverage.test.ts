@@ -3,26 +3,22 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fullCampaignReplacement, withProjectRouting, type PolicyEngine } from '@adport/core';
-import { InMemoryTransport } from '@modelcontextprotocol/client';
 import { expect, it } from 'vitest';
 import { createMcpServer } from '../src/index.js';
 import { ADPORT_UI_URI, showsCard, viewForTool } from '../src/ui/index.js';
 import { PROVIDER_LOGOS } from '../src/ui/provider-logos.js';
 import { providerModules } from './provider-fixtures.js';
+import { connect } from './widget-harness.js';
 import connectedCatalog from './fixtures/connected-tool-catalog.json';
-import { testClient } from './test-client.js';
 
 it('gives every change and decision aid a card, leaves lookups without one, and supplies a structured review for every guarded preview and apply', async () => {
   const home = mkdtempSync(join(tmpdir(), 'adport-widget-coverage-'));
   const previous = process.env.ADPORT_HOME; process.env.ADPORT_HOME = home;
-  const client = testClient('widget-coverage');
   const runtime = withProjectRouting(await createMockContext({ providerModules: providerModules(), mediaTools: true }), {
     list: async () => [], resolve: async () => { throw new Error('No provider access in this test'); },
   });
-  const server = createMcpServer({ runtime, includeRawTools: true });
-  const [ct, st] = InMemoryTransport.createLinkedPair();
   try {
-    await Promise.all([server.connect(st), client.connect(ct)]);
+    const client = await connect(createMcpServer({ runtime, includeRawTools: true }));
     const scanned = (await client.listTools()).tools;
     const exposed = runtime.registry.list().filter(source => !fullCampaignReplacement(source.name));
     expect(scanned).toHaveLength(exposed.length);
@@ -106,7 +102,6 @@ it('gives every change and decision aid a card, leaves lookups without one, and 
     }
     expect(guarded).toBeGreaterThan(60);
   } finally {
-    await client.close(); await server.close();
     if (previous === undefined) delete process.env.ADPORT_HOME; else process.env.ADPORT_HOME = previous;
     rmSync(home, { recursive: true, force: true });
   }

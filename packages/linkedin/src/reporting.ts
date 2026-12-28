@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { AdportError, defineTool, type AnyToolDefinition } from '@adport/core';
 import { LinkedInAdsClient, type RestliValue } from './client.js';
 import type { LinkedInAdsProvider } from './provider.js';
-import { linkedinId, NON_DISCRIMINATION_NOTICE } from './schemas.js';
+import { linkedinId, NON_DISCRIMINATION_NOTICE, sponsoredAccountUrn } from './schemas.js';
 
 const pivots = ['MEMBER_COMPANY_SIZE', 'MEMBER_INDUSTRY', 'MEMBER_SENIORITY', 'MEMBER_JOB_TITLE', 'MEMBER_JOB_FUNCTION', 'MEMBER_COUNTRY_V2', 'MEMBER_REGION_V2', 'MEMBER_COMPANY'] as const;
 const metrics = ['impressions', 'clicks', 'landingPageClicks', 'costInLocalCurrency', 'costInUsd', 'externalWebsiteConversions', 'externalWebsitePostClickConversions', 'externalWebsitePostViewConversions', 'oneClickLeads', 'oneClickLeadFormOpens', 'totalEngagements', 'reactions', 'comments', 'shares', 'follows', 'videoViews', 'videoCompletions', 'opens', 'sends'] as const;
@@ -42,7 +42,7 @@ const demographicOutput = z.object({
 });
 const resolveOutput = z.object({ account_id: linkedinId, elements: z.array(entitySchema).max(1000), entities: z.array(resolvedEntity).max(100), records: z.array(z.object({ id: taxonomyUrn, name: z.string(), names: z.array(z.string()).optional(), facets: z.array(z.string()) })).max(100), paging: paging.optional(), unresolved_urns: z.array(taxonomyUrn).max(100), ambiguous_urns: z.array(taxonomyUrn).max(100), notes: z.array(z.string()) });
 const pivotType: Record<(typeof pivots)[number], string> = { MEMBER_COMPANY_SIZE: 'staffCountRange', MEMBER_INDUSTRY: 'industry', MEMBER_SENIORITY: 'seniority', MEMBER_JOB_TITLE: 'title', MEMBER_JOB_FUNCTION: 'function', MEMBER_COUNTRY_V2: 'geo', MEMBER_REGION_V2: 'geo', MEMBER_COMPANY: 'organization' };
-const toDate = (iso: string) => { const [year, month, day] = iso.split('-').map(Number); return { year: year!, month: month!, day: day! }; };
+export const toDate = (iso: string) => { const [year, month, day] = iso.split('-').map(Number); return { year: year!, month: month!, day: day! }; };
 const fromDate = (value: z.infer<typeof nativeDate>) => {
   const result = z.iso.date().safeParse(`${String(value.year).padStart(4, '0')}-${String(value.month).padStart(2, '0')}-${String(value.day).padStart(2, '0')}`);
   if (!result.success) throw new AdportError('PROVIDER_ERROR', 'linkedin: analytics returned an invalid calendar date');
@@ -79,7 +79,7 @@ export class LinkedInReportingService {
     const params: Record<string, RestliValue> = {
       q: 'analytics', pivot: input.pivot, timeGranularity: input.time_granularity,
       dateRange: { start: toDate(input.date_range.start), end: toDate(input.date_range.end) },
-      accounts: [`urn:li:sponsoredAccount:${input.account_id}`],
+      accounts: [sponsoredAccountUrn(input.account_id)],
       ...(input.campaign_ids ? { campaigns: input.campaign_ids.map(id => `urn:li:sponsoredCampaign:${id}`) } : {}),
       fields: ['pivotValues', 'dateRange', ...input.metrics].join(','),
     };

@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/lib/auth/principal', () => ({ apiPrincipal: mocks.principal }));
 vi.mock('@/lib/runtime/runtime', () => ({ createTenantRuntime: mocks.runtime }));
 vi.mock('@/lib/mcp/oauth-repository', () => ({ getMcpOAuthClient: mocks.oauthClient }));
-vi.mock('@/lib/assistants/tool-catalog', () => ({ principalToolSelection: async () => ({ profile: 'full', providers: null }) }));
+vi.mock('@/lib/assistants/tool-catalog', () => ({ loadToolSelection: async () => ({ profile: 'full', providers: null }) }));
 vi.mock('@adport/mcp', async importOriginal => {
   const actual = await importOriginal<typeof import('@adport/mcp')>();
   const track = (server: ReturnType<typeof actual.createMcpUiServer>) => { const closed = vi.fn(), previous = server.server.onclose;server.server.onclose = () => { closed();previous?.(); };mocks.servers.push({ close: () => server.close(), closed });return server; };

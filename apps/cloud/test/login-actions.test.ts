@@ -49,7 +49,7 @@ describe('cloud social login', () => {
   it('keeps the chosen plan in signup errors and email-confirmation instructions', async () => {
     const form = new FormData(); form.set('email', 'new@example.test'); form.set('password', 'local-signup-fixture-only'); form.set('return_to', '/dashboard/billing?plan=premium&billing=annual');
     mocks.signUp.mockResolvedValueOnce({ data: {}, error: { message: 'Please retry' } });
-    await expect(signUp(form)).rejects.toThrow('redirect:/login?mode=signup&error=signup&return_to=%2Fdashboard%2Fbilling%3Fplan%3Dpremium%26billing%3Dannual');
+    await expect(signUp(form)).rejects.toThrow('redirect:/login?error=signup&mode=signup&return_to=%2Fdashboard%2Fbilling%3Fplan%3Dpremium%26billing%3Dannual');
     mocks.signUp.mockResolvedValueOnce({ data: { session: null }, error: null });
     await expect(signUp(form)).rejects.toThrow('return_to=%2Fdashboard%2Fbilling%3Fplan%3Dpremium%26billing%3Dannual');
     expect(mocks.signUp.mock.calls[1]![0].options.emailRedirectTo).toContain('return_to=%2Fdashboard%2Fbilling%3Fplan%3Dpremium%26billing%3Dannual');

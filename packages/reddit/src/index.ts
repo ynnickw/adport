@@ -5,6 +5,7 @@ import { RedditAdsProvider } from './provider.js';
 import { redditTools } from './tools.js';
 
 export { RedditAdsClient, REDDIT_API_BASE, REDDIT_API_VERSION, REDDIT_TOKEN_URL, type RedditCredentials, type RedditEnvelope } from './client.js';
+export { REDDIT_ADS_SCOPES, REDDIT_CONVERSIONS_SCOPE, buildRedditAuthUrl, exchangeRedditCode } from './oauth.js';
 export { RedditAdsProvider, REDDIT_MICROS, type RedditCampaign } from './provider.js';
 export { redditTools } from './tools.js';
 

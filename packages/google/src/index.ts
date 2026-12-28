@@ -4,6 +4,7 @@ import { GoogleAdsProvider } from './provider.js';
 import { googleTools } from './tools.js';
 
 export { GoogleAdsRestClient, DEFAULT_API_VERSION, GOOGLE_DATA_MANAGER_SCOPE, normalizeCustomerId, formatGoogleAdsError, type GoogleCredentials } from './client.js';
+export { GOOGLE_ADS_SCOPE, buildGoogleAuthUrl, exchangeGoogleCode } from './oauth.js';
 export { GoogleAdsProvider } from './provider.js';
 export { googleTools } from './tools.js';
 

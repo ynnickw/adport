@@ -1,9 +1,8 @@
-import { AdportError, rangeDayCount, type AcquisitionQuery, type AcquisitionReport, type AcquisitionRow } from '@adport/core';
+import { AdportError, isRecord as object, rangeDayCount, type AcquisitionQuery, type AcquisitionReport, type AcquisitionRow } from '@adport/core';
 import type { MatomoClient } from './client.js';
 import type { MatomoSite } from './provider.js';
 
 type Row = Record<string, unknown>;
-const object = (v: unknown): v is Row => typeof v === 'object' && v !== null && !Array.isArray(v);
 export function records(raw: unknown): Row[] {
   const list = Array.isArray(raw) ? raw : object(raw) ? Object.values(raw) : null;
   if (!list || !list.every(object)) throw new AdportError('PROVIDER_ERROR', 'Unexpected Matomo report shape.');

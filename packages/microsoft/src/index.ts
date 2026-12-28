@@ -11,6 +11,7 @@ export {
   formatPartialErrors,
   type MicrosoftCredentials,
 } from './client.js';
+export { buildMicrosoftAuthUrl, exchangeMicrosoftCode } from './oauth.js';
 export { MicrosoftAdsProvider, UNITS_TO_MICROS } from './provider.js';
 export { microsoftTools } from './tools.js';
 export { parseCsv } from './csv.js';

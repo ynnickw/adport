@@ -21,7 +21,8 @@ export type HistoryResult = z.infer<typeof historyOutput>;
 
 /** A time as people in the ad account read it, such as 2026-12-23 05:59. */
 export const historyTime = (at: number, timeZone: string): string => new Intl.DateTimeFormat('sv-SE', { timeZone, dateStyle: 'short', timeStyle: 'short' }).format(at);
-const dayStart = (day: string, timeZone: string, plusDays = 0) => fromLocalTime(new Date(Date.parse(`${day}T00:00:00Z`) + plusDays * DAY_MS).toISOString().slice(0, 19), timeZone);
+/** Midnight at the start of a day in a time zone. On a day whose midnight the clocks skip, it is an hour next to it. */
+export const dayStart = (day: string, timeZone: string, plusDays = 0): number => fromLocalTime(new Date(Date.parse(`${day}T00:00:00Z`) + plusDays * DAY_MS).toISOString().slice(0, 19), timeZone);
 
 /**
  * The period of a query in whole seconds, and where the last page stopped. The cursor carries the end of the period, so

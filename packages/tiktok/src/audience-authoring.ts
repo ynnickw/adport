@@ -1,14 +1,12 @@
 import { z } from 'zod';
-import { AdportError, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, canonicalJson as canonical, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
 import type { TikTokClient } from './client.js';
 import { audienceId, audienceNativeId } from './custom-audience-schemas.js';
-import { audienceRuleContext, ruleSelection, ruleAudienceCreate, lookalikeAudienceCreate, lookalikeAudiencesRefresh } from './audience-authoring-schemas.js';
+import { audienceRuleContext, ruleAudienceCreate, lookalikeAudienceCreate, lookalikeAudiencesRefresh } from './audience-authoring-schemas.js';
 import { TikTokCustomAudiences, customAudienceConfiguration, audienceOperationFailure } from './custom-audiences.js';
 import type { TikTokAudienceSources } from './audience-sources.js';
 
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<WriteResult> };
 type Audience = Awaited<ReturnType<TikTokCustomAudiences['get']>>['audience'];
-const canonical = (value: unknown): string => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
 const notes = ['A new audience does not attach itself to an ad group. Refresh can affect current ad groups or shared recipients already using that audience.', 'TikTok processes audience work asynchronously, potentially up to 48 hours. Acceptance and metadata readback do not prove matching, final rule/specification or availability.', 'Native source eligibility, event names, sharing permissions and quotas remain authoritative. The preview is local; there is no conditional-write or atomic-batch guarantee.', 'No native mutation is automatically retried. Reconcile known audience IDs after a partial or uncertain outcome.'];
 const invalid = () => new AdportError('PROVIDER_ERROR', 'TikTok audience creation/refresh metadata could not be verified.');
 const ready = (row: Audience) => { if (row.is_valid !== true || row.is_expiring !== false || row.native_error_reported) throw new AdportError('INVALID_INPUT', 'An available, non-expiring audience without a reported native error is required.'); };
@@ -53,7 +51,7 @@ export class TikTokAudienceAuthoring {
     if (!row.type.trim() || row.name !== name || row.native_error_reported || expectedType && row.type.trim() !== expectedType) throw invalid();return row;
   }
   private receipt(account: string, row: Audience, extra: Record<string, unknown>): WriteResult { return { applied: true, resourceIds: [row.audience_id], details: { status: 'ACCEPTED_FOR_PROCESSING', processed: false, metadata_readback: 'VERIFIED', membership_verified: false, native_is_valid: row.is_valid, native_reported_type: row.type, ...extra, next_tool: 'tiktok_get_custom_audience', next_arguments: { account_id: account, custom_audience_id: row.audience_id } }, warnings: notes.slice(1) }; }
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan<WriteResult>> {
     audienceId.parse(op.accountId);
     if (op.provider !== 'tiktok' || !(op.tool === 'tiktok_create_lookalike_audience' && op.kind === 'create' || op.tool === 'tiktok_create_rule_audience' && op.kind === 'create' || op.tool === 'tiktok_refresh_lookalike_audiences' && op.kind === 'update')) throw new AdportError('INVALID_INPUT', 'Unsupported audience authoring operation/provider kind.');
     if (op.tool === 'tiktok_create_rule_audience') return this.rulePlan(op);
@@ -67,8 +65,8 @@ export class TikTokAudienceAuthoring {
         const actual = await this.created(op.accountId, id, input.custom_audience_name, 'Lookalike Audience');return this.receipt(op.accountId, actual, { requested_source_audience_id: spec.source_audience_id, specification_readback: lookalikeEcho(actual.lookalike_spec, spec) ? 'VERIFIED_NATIVE_ECHO' : 'UNCONFIRMED_NATIVE_REPRESENTATION' });
       } catch (error) { throw audienceOperationFailure(error, id ? [id] : []); } } };
   }
-  private async rulePlan(op: WriteOperation): Promise<Plan> {
-    const input = ruleAudienceCreate.parse(op.payload), selection = ruleSelection(input);
+  private async rulePlan(op: WriteOperation): Promise<WritePlan<WriteResult>> {
+    const input = ruleAudienceCreate.parse(op.payload), { custom_audience_name: _name, expected_context_hash: _hash, is_auto_refresh: _refresh, audience_sub_type: _subtype, retention_in_days: _retention, ...selection } = input;
     const prepare = async () => { const context = await this.sources.context({ account_id: op.accountId, ...selection });if (context.context_hash !== input.expected_context_hash) throw new AdportError('PENDING_MISMATCH', 'Rule selection, source metadata or source permissions changed; read the context and preview again.');return context; };
     const before = await prepare(), display = (set: typeof input.rule_spec.inclusion_rule_set) => set.rules.map(row => { const event = row.filter_set.filters[0]!;return { event: event.value, lookback_days: row.retention_days, sources: row.event_source_ids ?? 'All available advertiser sources', ...(event.parameter_filters ? { all_conditions: event.parameter_filters.map(condition => ({ field: condition.field, operator: condition.operator, any_values: condition.values })) } : {}) }; });
     const filtered = [...input.rule_spec.inclusion_rule_set.rules, ...(input.rule_spec.exclusion_rule_set?.rules ?? [])].some(row => row.filter_set.filters[0]!.parameter_filters?.length), ruleNotes = [...notes, ...(filtered ? ['Each rule requires its event AND every parameter condition. Values within each condition use OR. Inclusion rules use OR; matching exclusion rules remove users.'] : [])];
@@ -80,7 +78,7 @@ export class TikTokAudienceAuthoring {
         const actual = await this.created(op.accountId, id, input.custom_audience_name, ruleTypes[input.audience_type]);return this.receipt(op.accountId, actual, { requested_audience_type: input.audience_type, type_mapping_verified: input.audience_type in ruleTypes, rule_readback: ruleEcho(actual.rule, input.rule_spec) ? 'VERIFIED_NATIVE_ECHO' : 'UNCONFIRMED_NATIVE_REPRESENTATION', source_selection_verified: true, retention_requested: input.retention_in_days, native_expired_time: actual.expired_time });
       } catch (error) { throw audienceOperationFailure(error, id ? [id] : []); } } };
   }
-  private async refreshPlan(op: WriteOperation): Promise<Plan> {
+  private async refreshPlan(op: WriteOperation): Promise<WritePlan<WriteResult>> {
     const input = lookalikeAudiencesRefresh.parse(op.payload), ids = input.targets.map(row => row.custom_audience_id);
     const prepare = async () => { const rows = await this.audiences.inspect(op.accountId, ids);for (const row of rows) { const target = input.targets.find(target => target.custom_audience_id === row.audience_id)!;owned(op.accountId, row);ready(row);if (row.type !== 'Lookalike Audience') throw new AdportError('INVALID_INPUT', 'Every refresh target must be a native Lookalike Audience.');if (row.snapshot_hash !== target.expected_snapshot_hash) throw new AdportError('PENDING_MISMATCH', 'A lookalike target changed; read every target and preview again.'); }return rows; };
     const before = await prepare();return { summary: `Refresh ${ids.length} lookalike audiences`, changes: before.map(row => '~ Refresh ' + row.name), coercions: [], budgetDeltas: [], notes,

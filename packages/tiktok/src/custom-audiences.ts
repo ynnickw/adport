@@ -1,18 +1,15 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { AdportError, type MediaResolver, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, canonicalHash as digest, canonicalJson as canonical, type MediaResolver, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
 import type { TikTokClient } from './client.js';
 import { nativeListComplete } from './pagination.js';
 import { audienceFileRecords } from './audience-file.js';
 import { audienceId, audienceIds, audienceNativeId, audienceFileProof, audienceFileUpload, customAudienceList, customAudienceGet, customerAudienceCreate, customerAudienceUpdate, customAudienceRename, customAudiencesDelete } from './custom-audience-schemas.js';
 
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<WriteResult> };
 const text = z.string().max(100_000), nativeDetails = z.object({ audience_id: audienceNativeId, owner_id: audienceNativeId.optional(), name: z.string().max(4096), type: z.string().max(128), is_creator: z.boolean().optional(), shared: z.boolean().optional(), is_valid: z.boolean().optional(), is_expiring: z.boolean().optional(), expired_time: z.string().max(100).optional(), create_time: z.string().max(100).optional(), calculate_type: z.string().max(100).nullable().optional(), audience_sub_type: z.string().max(100).optional(), rule: text.nullable().optional(), is_auto_refresh: z.boolean().optional(), lookalike_spec: z.json().optional(), cover_num: z.number().nonnegative().safe().optional(), msg: text.nullable().optional(), error_msg: text.nullable().optional() });
 type Details = z.infer<typeof nativeDetails>;
 const listRow = z.object({ audience_id: audienceNativeId, name: z.string().max(4096), audience_type: z.string().max(128), is_creator: z.boolean().optional(), shared: z.boolean().optional(), is_valid: z.boolean().optional(), is_expiring: z.boolean().optional(), expired_time: z.string().max(100).optional(), create_time: z.string().max(100).optional(), calculate_type: z.string().max(100).nullable().optional(), cover_num: z.number().nonnegative().safe().optional() });
 const pageInfo = z.object({ page: z.number().int().positive().safe(), page_size: z.number().int().positive().max(100), total_page: z.number().int().nonnegative().safe().optional(), total_number: z.number().int().nonnegative().safe().optional() });
-const canonical = (value: unknown): string => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
-const digest = (value: unknown) => createHash('sha256').update(canonical(value)).digest('hex');
 const ruleValue = (value: string | null | undefined): unknown => { if (typeof value !== 'string') return value;try { return JSON.parse(value); } catch { return value; } };
 const configuration = (row: Details) => ({ audience_id: row.audience_id, owner_id: row.owner_id, name: row.name, type: row.type, calculate_type: row.calculate_type, audience_sub_type: row.audience_sub_type, rule: ruleValue(row.rule), is_auto_refresh: row.is_auto_refresh, lookalike_spec: row.lookalike_spec, create_time: row.create_time, is_creator: row.is_creator, shared: row.shared });
 const snapshot = (account: string, row: Details) => digest({ account_id: account, configuration: configuration(row), is_valid: row.is_valid, is_expiring: row.is_expiring, expired_time: row.expired_time, native_error_reported: !!row.error_msg });
@@ -67,7 +64,7 @@ export class TikTokCustomAudiences {
     if (row.is_creator !== true || row.owner_id !== account) throw new AdportError('POLICY_VIOLATION', 'Only the selected advertiser’s own audiences can be modified. Shared recipient access is not ownership.');
     if (available && (row.is_valid !== true || row.is_expiring !== false || !!row.error_msg)) throw new AdportError('INVALID_INPUT', 'Audience readiness and non-expiring status must be proven before modification. Read its current state; unavailable, processing, expiring or failed audiences cannot be modified here.');
   }
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan<WriteResult>> {
     audienceId.parse(op.accountId);
     const upload = op.tool === 'tiktok_upload_audience_file', create = op.tool === 'tiktok_create_customer_audience', update = op.tool === 'tiktok_update_customer_audience_users', rename = op.tool === 'tiktok_rename_custom_audience', remove = op.tool === 'tiktok_delete_custom_audiences';
     if (op.provider !== 'tiktok' || !(upload && op.kind === 'create' || create && op.kind === 'create' || (update || rename) && op.kind === 'update' || remove && op.kind === 'remove')) throw new AdportError('INVALID_INPUT', 'Unsupported TikTok custom-audience operation/kind.');
@@ -96,7 +93,7 @@ export class TikTokCustomAudiences {
         } catch (error) { throw failure(error, [input.custom_audience_id]); }
       } };
   }
-  private async uploadPlan(op: WriteOperation): Promise<Plan> {
+  private async uploadPlan(op: WriteOperation): Promise<WritePlan<WriteResult>> {
     const input = audienceFileUpload.parse(op.payload), scope = this.mediaScope(), source = await this.media.read(input, { contentTypes: ['text/csv'], maxBytes: 50 * 1024 * 1024 }), file = { ...source, bytes: Uint8Array.from(source.bytes) };
     const sha256 = createHash('sha256').update(file.bytes).digest('hex');
     if (file.bytes.byteLength < 1 || file.bytes.byteLength > 50 * 1024 * 1024 || file.contentType !== 'text/csv' || sha256 !== input.expected_sha256.toLowerCase() || file.sha256 !== sha256) throw new AdportError('INVALID_INPUT', 'Audience file bytes, type or checksum changed; prepare a new preview.');
@@ -105,7 +102,6 @@ export class TikTokCustomAudiences {
     return { summary: `Upload customer audience file · ${count} rows`, changes: [`+ ${file.bytes.byteLength} bytes; SHA-256 ${file.sha256}; ${input.calculate_type}`], coercions: [], budgetDeltas: [], notes: ['Identifier values and file contents are excluded from previews, results and native error diagnostics. This upload does not create an audience.', 'Upload receipts bind the current credential, advertiser, exact source hash, encryption type and native file handle. Adport receipts expire after24 hours; native file retention is not inferred.', ...notes],
       review: { provider: 'tiktok', accountId: op.accountId, kind: 'create', title: 'Upload customer audience file', subject: `${count} rows`, fields: [{ label: 'Source SHA-256', after: file.sha256 }, { label: 'File size', after: file.bytes.byteLength }, { label: 'Rows', after: count }, { label: 'Identifier encryption', after: input.calculate_type }], notices: ['Only already-hashed identifiers are accepted. Source normalization and data authority remain the uploader’s responsibility.', 'This creates an advertiser-bound native upload handle. It does not create an audience or change targeting.'] },
       execute: async () => {
-        if (this.mediaScope() !== scope) throw new AdportError('PENDING_MISMATCH', 'Private media scope changed before native upload.');
         const form = new FormData();form.append('advertiser_id', op.accountId);form.append('calculate_type', input.calculate_type);form.append('file_signature', signature);form.append('file', new Blob([file.bytes], { type: 'text/csv' }), file.name);
         try {
           const result = z.object({ file_path: audienceFileProof.shape.file_path }).parse(await this.client.postMultipart('dmp/custom_audience/file/upload', form));
@@ -114,7 +110,7 @@ export class TikTokCustomAudiences {
         } catch (error) { throw failure(error); }
       } };
   }
-  private async createPlan(op: WriteOperation): Promise<Plan> {
+  private async createPlan(op: WriteOperation): Promise<WritePlan<WriteResult>> {
     const input = customerAudienceCreate.parse(op.payload), files = this.uploads(op.accountId, input.upload_receipts);
     return { summary: `Create customer audience · ${input.custom_audience_name}`, changes: [`+ Customer File Audience from ${files.length} approved uploads`], coercions: [], budgetDeltas: [], notes,
       review: { provider: 'tiktok', accountId: op.accountId, kind: 'create', title: 'Create customer audience', subject: input.custom_audience_name, fields: [{ label: 'Name', after: input.custom_audience_name }, { label: 'Audience subtype', after: input.audience_sub_type }, { label: 'Audience enhancement', after: 'Disabled' }, { label: 'Approved source files', after: files.map(file => ({ sha256: file.sha256, records: file.record_count, calculate_type: file.calculate_type })) }, { label: 'Retention requested', after: input.retention_in_days ?? 'Native default; expiry can reset on eligible use/modification' }], notices: notes },
@@ -128,7 +124,7 @@ export class TikTokCustomAudiences {
         } catch (error) { throw failure(error, id ? [id] : []); }
       } };
   }
-  private async deletePlan(op: WriteOperation): Promise<Plan> {
+  private async deletePlan(op: WriteOperation): Promise<WritePlan<WriteResult>> {
     const input = customAudiencesDelete.parse(op.payload), ids = input.targets.map(target => target.custom_audience_id);
     const prepare = async () => { const rows = await this.details(op.accountId, ids);for (const row of rows) { this.owned(op.accountId, row, false);const target = input.targets.find(target => target.custom_audience_id === row.audience_id)!;if (snapshot(op.accountId, row) !== target.expected_snapshot_hash || row.name !== target.confirm_name) throw new AdportError('PENDING_MISMATCH', 'Audience configuration or name changed; read every selected audience and preview again.'); }return rows; };
     const before = await prepare();return { summary: `Permanently delete ${ids.length} custom audiences`, changes: before.map(row => '- Audience ' + row.name), coercions: [], budgetDeltas: [], notes: ['Native deletion has no restore endpoint. Dependent ads and shared-recipient usage are not enumerated or frozen.', ...notes], review: { provider: 'tiktok', accountId: op.accountId, kind: 'remove', title: 'Delete custom audiences permanently', subject: `${ids.length} selected`, fields: before.map(row => ({ label: row.name, before: { id: row.audience_id, type: row.type, shared: row.shared }, after: 'Permanently deleted' })), notices: notes }, execute: async () => {

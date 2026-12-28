@@ -1,18 +1,14 @@
-import { createHash } from 'node:crypto';
-import { AdportError, type Creative, type CreativeAction, type ReviewField, type WriteGuard, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, canonicalHash as hash, type Creative, type CreativeAction, type ReviewField, type WriteGuard, type WriteOperation, type WritePlan } from '@adport/core';
 import { z } from 'zod';
+import { completeInventory, existingPools, pageState, reportedIds } from './association-inventory.js';
 import type { XAdsEntities } from './entities.js';
-import type { XPostService } from './posts.js';
+import { equal, type XPostService } from './posts.js';
 import { createPrerollCta, deletePrerollCta, nativePrerollCta, prerollCtaLabels, prerollCtaList, prerollCtaSelection, prerollCtaValues, updatePrerollCta } from './preroll-cta-schemas.js';
 import { xId } from './schemas.js';
 
 type Cta = z.infer<typeof nativePrerollCta>;
 type Parent = Awaited<ReturnType<XPostService['parents']>>['snapshot'];
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<string[]> };
 const pageSchema = z.object({ data: z.array(nativePrerollCta).max(1000), next_cursor: z.string().nullable().optional() });
-const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonical(item)])) : value;
-const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
-const equal = (left: unknown, right: unknown) => hash(left) === hash(right);
 const config = (row: Cta) => ({ id: row.id, line_item_id: row.line_item_id, call_to_action: row.call_to_action, call_to_action_url: row.call_to_action_url, deleted: row.deleted });
 const configs = (rows: Cta[]) => rows.map(config).sort((a, b) => a.id.localeCompare(b.id));
 const label = (value: string) => prerollCtaLabels[value as keyof typeof prerollCtaLabels] ?? value;
@@ -27,26 +23,14 @@ export class XPrerollCtaService {
     if (row.account_id !== undefined && row.account_id !== account || id !== undefined && row.id !== id || line !== undefined && row.line_item_id !== line) throw new AdportError('PROVIDER_ERROR', 'x: preroll CTA account/resource/ad-group mismatch');
     return row;
   }
-  private paging(ids: string[], next: string | null | undefined, previous?: string) {
-    if (new Set(ids).size !== ids.length || next && next === previous) throw new AdportError('PROVIDER_ERROR', 'x: preroll CTA pagination repeated an ID or cursor');
-    return { truncated: next !== null, ...(next ? { next_cursor: next } : {}), ...(next === undefined || next === '' ? { notes: ['Native continuation marker is missing; completeness is unconfirmed.'] } : {}) };
-  }
   private async page(account: string, line: string | undefined, count: number, withDeleted: boolean, cursor?: string) {
     const result = await this.entities.client.request('GET', this.base(account), pageSchema, { ...(line ? { line_item_ids: line } : {}), count, with_deleted: withDeleted, ...(cursor ? { cursor } : {}) });
     if (result.data.length > count) throw new AdportError('PROVIDER_ERROR', 'x: preroll CTA page exceeds its requested bound');
     for (const row of result.data) { this.scope(account, row, undefined, line);if (!withDeleted && row.deleted) throw new AdportError('PROVIDER_ERROR', 'x: preroll CTA deletion filter mismatch'); }
-    this.paging(result.data.map(row => row.id), result.next_cursor, cursor);return result;
+    pageState('preroll CTA', result.data.map(row => row.id), result.next_cursor, cursor);return result;
   }
   private async inventory(account: string, line: string) {
-    const rows: Cta[] = [], ids = new Set<string>(), cursors = new Set<string>();let cursor: string | undefined;
-    for (let page = 0; page < 10; page++) {
-      const result = await this.page(account, line, 200, false, cursor);
-      for (const row of result.data) { if (ids.has(row.id)) throw new AdportError('PROVIDER_ERROR', 'x: preroll CTA inventory repeated an ID');ids.add(row.id);rows.push(row); }
-      if (result.next_cursor === null) return configs(rows);
-      if (!result.next_cursor || cursors.has(result.next_cursor)) break;
-      cursor = result.next_cursor;cursors.add(cursor);
-    }
-    throw new AdportError('PROVIDER_ERROR', 'x: preroll CTA inventory is incomplete; no mutation submitted');
+    return configs(await completeInventory(({ cursor }) => this.page(account, line, 200, false, cursor), { repeated: 'x: preroll CTA inventory repeated an ID', incomplete: 'x: preroll CTA inventory is incomplete; no mutation submitted' }));
   }
   private contextHash(account: string, row: Cta, parent: Parent, active: Cta[]) { return hash({ account_id: account, cta: config(row), parent, active_ctas: configs(active) }); }
   private card(account: string, row: Cta, parent?: Parent, contextHash?: string): Creative {
@@ -67,7 +51,6 @@ export class XPrerollCtaService {
     return { ...context, context_hash: hash(context), cta_options: prerollCtaValues.map(value => ({ value, label: label(value) })), notes: ['Native POST sets the ad group CTA. Existing active CTA settings must be updated explicitly; this workflow refuses an implicit replacement.', 'Under paused_creation, setting a new CTA requires a currently PAUSED ad group.', ...notices] };
   }
   async get(account: string, id: string) {
-    await this.entities.getAccount(account);
     const row = this.scope(account, (await this.entities.client.request('GET', `${this.base(account)}/${xId.parse(id)}`, z.object({ data: nativePrerollCta }), { with_deleted: true })).data, id);
     const parent = (await this.posts.parents(account, row.line_item_id)).snapshot, active = await this.inventory(account, row.line_item_id);
     if (!row.deleted && !active.some(item => equal(item, config(row))) || row.deleted && active.some(item => item.id === row.id)) throw new AdportError('PROVIDER_ERROR', 'x: preroll CTA exact record differs from its current active inventory');
@@ -85,17 +68,16 @@ export class XPrerollCtaService {
       if (active && !row.deleted && !matched) warnings.push(`CTA ${row.id} changed during this read; its edit actions are unavailable.`);
       return { row, contextHash };
     });
-    const paging = this.paging(result.data.map(row => row.id), result.next_cursor, input.cursor);
+    const paging = pageState('preroll CTA', result.data.map(row => row.id), result.next_cursor, input.cursor);
     return { items: records.map(({ row, contextHash }) => ({ ...row, ...(contextHash ? { context_hash: contextHash } : {}) })), ...(parent ? { parent } : {}), creatives: records.map(({ row, contextHash }) => this.card(input.account_id, row, parent, contextHash)), warnings, ...paging, notes: [...notices, ...paging.notes ?? []] };
   }
   private unconfirmed(error: unknown, known: string[]): never {
-    const prior = error instanceof AdportError && error.details && typeof error.details === 'object' && 'resource_ids' in error.details && Array.isArray(error.details.resource_ids) ? error.details.resource_ids.filter((id): id is string => typeof id === 'string' && xId.safeParse(id).success) : [];
-    throw new AdportError('PROVIDER_ERROR', 'x: preroll CTA outcome was not confirmed. Reconcile known IDs and current ad-group settings before another mutation; no write was retried.', { resource_ids: [...new Set([...known, ...prior])] });
+    throw new AdportError('PROVIDER_ERROR', 'x: preroll CTA outcome was not confirmed. Reconcile known IDs and current ad-group settings before another mutation; no write was retried.', { resource_ids: [...new Set([...known, ...reportedIds(error)])] });
   }
-  async plan(op: WriteOperation, guard: WriteGuard): Promise<Plan> {
+  async plan(op: WriteOperation, guard: WriteGuard): Promise<WritePlan> {
     const account = xId.parse(op.accountId), create = op.tool === 'x_create_preroll_cta', update = op.tool === 'x_update_preroll_cta', remove = op.tool === 'x_delete_preroll_cta';
     if (op.provider !== 'x' || !create && !update && !remove || op.kind !== (create ? 'create' : update ? 'update' : 'remove')) throw new AdportError('INVALID_INPUT', 'x: preroll CTA operation provider/kind mismatch');
-    const review = (title: string, parent: Parent, fields: ReviewField[]): Omit<Plan, 'execute'> => {
+    const review = (title: string, parent: Parent, fields: ReviewField[]): Omit<WritePlan, 'execute'> => {
       const scope: ReviewField[] = [{ label: 'Ad group', after: String(parent.line.name ?? parent.line.id) }, { label: 'Parent delivery', after: String(parent.line.entity_status) }, { label: 'Scope', after: 'All preroll ads in this ad group' }];
       const notes = remove ? ['Removing a CTA does not pause preroll ads. Media and ad associations remain.', ...notices] : notices;
       return { summary: title, changes: [...fields, ...scope].map(field => `${field.label}: ${JSON.stringify(field.before)} → ${JSON.stringify(field.after)}`), coercions: [], budgetDeltas: [], notes, review: { provider: 'x', accountId: account, kind: op.kind, title, fields: [...fields, ...scope], notices: notes } };
@@ -106,7 +88,7 @@ export class XPrerollCtaService {
       if (context.active_ctas.length) throw new AdportError('INVALID_INPUT', 'x: the ad group already has active CTA settings; use an explicit CTA update');
       if (guard.forcePausedCreation && context.parent.line.entity_status !== 'PAUSED') throw new AdportError('POLICY_VIOLATION', 'x: paused_creation requires a currently PAUSED ad group before setting a new CTA');
       const preview = review('Set preroll CTA', context.parent, [{ label: 'Button', after: label(input.call_to_action) }, { label: 'Destination', after: input.call_to_action_url }]);
-      const budgetDeltas = [context.parent.line, context.parent.campaign].flatMap(entity => ['daily_budget_amount_local_micro', 'total_budget_amount_local_micro'].flatMap(key => { const amount = entity[key as keyof typeof entity];return typeof amount === 'number' ? [{ target: `${entity.id} ${key} existing pool`, currency: context.parent.campaign.currency, fromMicros: amount, toMicros: amount }] : []; }));
+      const budgetDeltas = existingPools(context.parent.campaign.currency, [context.parent.line, context.parent.campaign]);
       return { ...preview, budgetDeltas, execute: async () => {
         const known: string[] = [];
         try {

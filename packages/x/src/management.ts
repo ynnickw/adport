@@ -29,7 +29,7 @@ export class XManagementService {
     const account = id.parse(op.accountId), create = op.tool === 'x_create_line_item', remove = op.tool === 'x_delete_line_item';
     if (op.provider !== 'x' || op.kind !== (create ? 'create' : remove ? 'remove' : 'update')) throw new AdportError('INVALID_INPUT', 'x: provider or line-item operation kind mismatch');
     const base = `accounts/${account}/line_items`, coercions: string[] = [], budgetDeltas: XWritePlan['budgetDeltas'] = [], dated: string[] = [];
-    let current: Line | undefined, params: XParams = {}, expected: Record<string, unknown>, path = base, method: 'POST' | 'PUT' | 'DELETE' = create ? 'POST' : 'PUT';
+    let params: XParams = {}, expected: Record<string, unknown>, path = base, method: 'POST' | 'PUT' | 'DELETE' = create ? 'POST' : 'PUT';
     if (create) {
       const input = createLine.parse(op.payload), campaign = await this.entities.getCampaign(account, input.campaign_id);
       if (campaign.deleted || campaign.entity_status === 'DRAFT' || campaign.budget_optimization !== 'LINE_ITEM') throw new AdportError('INVALID_INPUT', 'x: creation requires an existing non-deleted/non-draft LINE_ITEM-budget campaign');
@@ -65,7 +65,7 @@ export class XManagementService {
           }
         } };
     }
-    current = await this.entities.getLineItem(account, id.parse(op.payload.line_item_id));
+    const current = await this.entities.getLineItem(account, id.parse(op.payload.line_item_id));
     if (current.deleted || current.entity_status === 'DRAFT') throw new AdportError('INVALID_INPUT', 'x: deleted/draft line items are not editable through this workflow');
     const parent = await this.entities.getCampaign(account, current.campaign_id);
     if (!remove && (parent.deleted || parent.entity_status === 'DRAFT')) throw new AdportError('INVALID_INPUT', 'x: parent campaign is deleted or draft');
@@ -73,7 +73,7 @@ export class XManagementService {
     if (remove) {
       if (!['PROMOTED_TWEETS', 'PROMOTED_ACCOUNT', 'MEDIA'].includes(current.product_type)) throw new AdportError('INVALID_INPUT', 'x: unsupported product type; child ownership cannot be proven for deletion');
       const [posts, media, users] = await Promise.all([current.product_type !== 'MEDIA' ? this.entities.listPromotedTweets(account) : [], current.product_type === 'MEDIA' ? this.entities.listMediaCreatives(account) : [], current.product_type === 'PROMOTED_ACCOUNT' ? this.entities.listPromotedAccounts(account) : []]);
-      if ([...posts, ...media, ...users].some(value => value.line_item_id === current!.id && !value.deleted)) throw new AdportError('INVALID_INPUT', 'x: remove line-item promotions/media before deleting their parent');
+      if ([...posts, ...media, ...users].some(value => value.line_item_id === current.id && !value.deleted)) throw new AdportError('INVALID_INPUT', 'x: remove line-item promotions/media before deleting their parent');
       method = 'DELETE'; expected = { id: current.id, campaign_id: current.campaign_id, deleted: true };
     } else {
       switch (op.tool) {
@@ -102,13 +102,12 @@ export class XManagementService {
         }
         default: throw new AdportError('INVALID_INPUT', `x: unsupported management write ${op.tool}`);
       }
-      const preserved = Object.fromEntries(['id', 'campaign_id', 'deleted', 'entity_status', 'name', 'objective', 'product_type', 'placements', 'bid_strategy', 'bid_amount_local_micro', 'daily_budget_amount_local_micro', 'total_budget_amount_local_micro', 'start_time', 'end_time', 'standard_delivery'].filter(key => current![key] !== undefined).map(key => [key, current![key]]));
+      const preserved = Object.fromEntries(['id', 'campaign_id', 'deleted', 'entity_status', 'name', 'objective', 'product_type', 'placements', 'bid_strategy', 'bid_amount_local_micro', 'daily_budget_amount_local_micro', 'total_budget_amount_local_micro', 'start_time', 'end_time', 'standard_delivery'].filter(key => current[key] !== undefined).map(key => [key, current[key]]));
       expected = { ...preserved, ...params };
     }
-    const value = current;
     const scheduleOnly = op.tool === 'x_set_line_item_schedule';
-    return { summary: scheduleOnly ? `Change dates of X line item "${value.name ?? value.id}"` : `${remove ? 'Delete' : 'Update'} X line item ${value.name ?? value.id}`, changes: [...(scheduleOnly ? [] : [`Native ${method} ${path}: ${JSON.stringify(params)}`]), ...dated], coercions, budgetDeltas,
-      ...(op.tool === 'x_update_line_item' ? renameOnly(params, { provider: 'x', platform: 'X', label: 'line item', id: String(value.id), before: value.name }) : {}),
-      execute: () => this.receipt(method, path, params, value.currency, expected) };
+    return { summary: scheduleOnly ? `Change dates of X line item "${current.name ?? current.id}"` : `${remove ? 'Delete' : 'Update'} X line item ${current.name ?? current.id}`, changes: [...(scheduleOnly ? [] : [`Native ${method} ${path}: ${JSON.stringify(params)}`]), ...dated], coercions, budgetDeltas,
+      ...(op.tool === 'x_update_line_item' ? renameOnly(params, { provider: 'x', platform: 'X', label: 'line item', id: String(current.id), before: current.name }) : {}),
+      execute: () => this.receipt(method, path, params, current.currency, expected) };
   }
 }

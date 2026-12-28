@@ -1,11 +1,9 @@
-import { createHash } from 'node:crypto';
-import { AdportError, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, asRecord as object, canonicalHash as digest, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation, type WritePreview } from '@adport/core';
 import { z } from 'zod';
-import { MetaGraphClient, normalizeAccountId } from './client.js';
-import { EXISTING_AD_SETS } from './plan.js';
+import { MetaGraphClient, normalizeAccountId, type Row } from './client.js';
+import { EXISTING_AD_SETS, inventory } from './plan.js';
 import type { MetaAdsProvider } from './provider.js';
 
-type Row = Record<string, unknown>;
 type Plan = Omit<WritePreview, 'serverValidated'> & { serverValidated: false; execute: (validateOnly: boolean) => Promise<string[]> };
 const id = z.string().regex(/^\d+$/), accountId = z.string().regex(/^(act_)?\d+$/), hash = z.string().regex(/^[a-f0-9]{64}$/);
 const cursor = z.string().min(1).max(4096).regex(/^[^\u0000-\u001f\u007f]+$/);
@@ -26,13 +24,6 @@ const usageView = audienceView.extend({ references: z.array(referenceView), shar
 const fields = 'id,account_id,name,description,subtype,customer_file_source,pixel_id,retention_days,rule,rule_v2,lookalike_spec,seed_audience,is_value_based,lookalike_audience_ids,permission_for_actions,sharing_status,delivery_status,operation_status,approximate_count_lower_bound,approximate_count_upper_bound';
 const configurationFields = ['id', 'account_id', 'name', 'description', 'subtype', 'customer_file_source', 'pixel_id', 'retention_days', 'rule', 'rule_v2', 'lookalike_spec', 'seed_audience', 'is_value_based', 'permission_for_actions', 'sharing_status', 'lookalike_audience_ids'];
 const writes = new Set(['meta_create_custom_audience', 'meta_update_custom_audience', 'meta_delete_custom_audience', 'meta_create_website_audience', 'meta_update_website_audience', 'meta_create_lookalike_audience']);
-const object = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonical(item)]));
-  return value;
-}
-const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
 const nativeId = (value: unknown): string | undefined => typeof value === 'string' && /^\d+$/.test(value) ? value : typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? String(value) : undefined;
 function contains(value: unknown, audience: string): boolean {
   if (typeof value === 'number' && Number.isInteger(value) && !Number.isSafeInteger(value)) throw new AdportError('PROVIDER_ERROR', 'Meta returned an audience reference outside the safe integer range.');
@@ -66,30 +57,13 @@ export class MetaAudienceService {
     const configuration = Object.fromEntries(configurationFields.filter(key => audience[key] !== undefined).map(key => [key, audience[key]]));
     return { audience, snapshot_hash: digest({ account, configuration }) };
   }
-  private async inventory(path: string, params: Record<string, string>): Promise<{ rows: Row[]; complete: boolean }> {
-    const rows: Row[] = [], cursors = new Set<string>(), ids = new Set<string>();
-    let after: string | undefined;
-    for (let pageNumber = 0; pageNumber < 50; pageNumber++) {
-      const page = await this.client.getPage<Row>(path, { ...params, limit: '100', ...(after ? { after } : {}) });
-      if (page.rows.length > 100) throw new AdportError('PROVIDER_ERROR', 'Meta returned an oversized inventory page.');
-      for (const value of page.rows) {
-        const key = typeof value.id === 'string' ? value.id : undefined;
-        if (!key || ids.has(key)) throw new AdportError('PROVIDER_ERROR', 'Meta returned an invalid or repeated inventory ID.');
-        ids.add(key); rows.push(value);
-      }
-      if (!page.next_cursor) return { rows, complete: true };
-      if (cursors.has(page.next_cursor)) throw new AdportError('PROVIDER_ERROR', 'Meta repeated an inventory cursor.');
-      cursors.add(page.next_cursor); after = page.next_cursor;
-    }
-    return { rows, complete: false };
-  }
   async usage(accountId: string, audienceId: string) {
     const account = normalizeAccountId(accountId), current = await this.get(account, audienceId);
     const [adsets, saved, audiences, sharing] = await Promise.all([
-      this.inventory(`act_${account}/adsets`, { fields: 'id,account_id,name,status,effective_status,targeting', effective_status: EXISTING_AD_SETS }),
-      this.inventory(`act_${account}/saved_audiences`, { fields: 'id,account{id,account_id},name,targeting' }),
-      this.inventory(`act_${account}/customaudiences`, { fields: 'id,account_id,name,subtype,seed_audience,lookalike_spec,rule,rule_v2' }),
-      this.inventory(`${audienceId}/adaccounts`, { fields: 'id,account_id' }),
+      inventory(this.client, `act_${account}/adsets`, { fields: 'id,account_id,name,status,effective_status,targeting', effective_status: EXISTING_AD_SETS }),
+      inventory(this.client, `act_${account}/saved_audiences`, { fields: 'id,account{id,account_id},name,targeting' }),
+      inventory(this.client, `act_${account}/customaudiences`, { fields: 'id,account_id,name,subtype,seed_audience,lookalike_spec,rule,rule_v2' }),
+      inventory(this.client, `${audienceId}/adaccounts`, { fields: 'id,account_id' }),
     ]);
     const references: Array<z.infer<typeof referenceView>> = [];
     const add = (kind: z.infer<typeof referenceView>['kind'], value: Row) => {
@@ -126,7 +100,7 @@ export class MetaAudienceService {
     if (object(audience.permission_for_actions).can_edit !== true) throw new AdportError('INVALID_INPUT', 'Meta did not grant edit permission for this audience.');
   }
   private async availablePixel(account: string, pixelId: string) {
-    const pixels = await this.inventory(`act_${account}/adspixels`, { fields: 'id,name' });
+    const pixels = await inventory(this.client, `act_${account}/adspixels`, { fields: 'id,name' });
     if (!pixels.complete || !pixels.rows.some(value => value.id === pixelId)) throw new AdportError('INVALID_INPUT', 'The selected pixel was not verified in the ad account pixel inventory.');
   }
   private websiteRule(input: z.infer<typeof createWebsite> | z.infer<typeof updateWebsite>) {

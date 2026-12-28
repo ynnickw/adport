@@ -1,7 +1,7 @@
 'use client';
 
 import { PiArrowClockwise, PiArrowUpRight, PiUploadSimple, PiX } from 'react-icons/pi';
-import { useCallback, useId, useMemo, useRef, useState, type DragEvent } from 'react';
+import { useCallback, useId, useRef, useState, type DragEvent } from 'react';
 import type { MediaAsset } from '@adport/core';
 import { Provider } from '@/components/ui/ui';
 import { Button, Disclosure } from '@/components/ui/controls';
@@ -26,21 +26,20 @@ export function AssetLibrary({ projectId, projectName, connectedPlatforms, initi
   const [query, setQuery] = useState(''), [kind, setKind] = useState(''), [tag, setTag] = useState('');
   const files = useLibraryFiles(projectId, { assets: initialAssets, truncated, next_cursor: initialCursor }, { query: query.trim(), kind, tag });
   const [uploadJobs, setUploadJobs] = useState<UploadJob[]>([]), [dragging, setDragging] = useState(false), [error, setError] = useState('');
-  const [preview, setPreview] = useState<MediaAsset | null>(null), [removing, setRemoving] = useState<MediaAsset[] | null>(null);
+  const [preview, setPreview] = useState<MediaAsset | null>(null), [removing, setRemoving] = useState<MediaAsset | null>(null);
   const picker = useRef<HTMLInputElement>(null), pendingFiles = useRef<Array<{ job: UploadJob; file: File }>>([]), workers = useRef(0), verifying = useRef(new Set<string>()), id = useId();
-  const tags = useMemo(() => [...new Set([...files.assets.flatMap(asset => asset.tags ?? []), ...(tag ? [tag] : [])])].sort(), [files.assets, tag]);
+  const tags = [...new Set([...files.assets.flatMap(asset => asset.tags ?? []), ...(tag ? [tag] : [])])].sort();
   const activeUploads = uploadJobs.filter(job => !['Ready', 'Needs review', 'Removed'].includes(job.state)).length;
   const updateAsset = useCallback((asset: MediaAsset) => {
     files.update(asset);
     setPreview(current => current?.id === asset.id ? { ...current, ...asset, preview_url: asset.preview_url ?? current.preview_url } : current);
   }, [files.update]);
-  const uploadedAsset = useCallback((asset: MediaAsset) => {
+  const uploadedAsset = (asset: MediaAsset) => {
     files.update(asset, true);
     if (!asset.preview_url) void mediaAction<{ asset: MediaAsset }>(projectId, 'media_get', { media_id: asset.id }).then(({ asset: fresh }) => {
       if (fresh.id === asset.id && fresh.sha256 === asset.sha256 && fresh.status === 'READY') updateAsset(fresh);
     }).catch(() => { /* The source is ready; its full preview can be retried independently. */ });
-  }, [files.update, projectId, updateAsset]);
-  const removeAsset = useCallback((asset: MediaAsset) => setRemoving([asset]), []);
+  };
   function updateJob(jobId: string, values: Partial<UploadJob>) { setUploadJobs(current => current.map(job => job.id === jobId ? { ...job, ...values } : job)); }
   function drain() {
     while (workers.current < 2 && pendingFiles.current.length) {
@@ -87,7 +86,7 @@ export function AssetLibrary({ projectId, projectName, connectedPlatforms, initi
     </ListToolbar> : null}
     {uploadJobs.some(job => job.state !== 'Removed') ? <section className={styles.queue} aria-label="Upload queue"><div className={styles.queueHeading}><strong>{activeUploads ? `${activeUploads} ${activeUploads === 1 ? 'file' : 'files'} in progress` : 'Recent uploads'}</strong><button type="button" onClick={() => setUploadJobs(current => current.filter(job => !['Ready', 'Removed'].includes(job.state)))}>Clear completed</button></div><div className={styles.queueItems}>{uploadJobs.filter(job => job.state !== 'Removed').map(job => <div key={job.id} className={styles.queueItem}><div><strong>{job.name}</strong><small>{formatBytes(job.size)}{job.error ? ` · ${job.error}` : ''}</small></div><span data-status={job.state}>{job.state}{job.state === 'Uploading' && job.percent !== undefined ? ` ${job.percent}%` : ''}</span>{!['Ready', 'Needs review', 'Queued'].includes(job.state) ? <progress max={100} value={job.percent} aria-label={`Upload progress for ${job.name}`} /> : null}{job.state === 'Queued' ? <button type="button" aria-label={`Remove ${job.name} from queue`} onClick={() => { pendingFiles.current = pendingFiles.current.filter(value => value.job.id !== job.id); updateJob(job.id, { state: 'Removed' }); }}><PiX aria-hidden="true" /></button> : job.state === 'Needs review' && job.mediaId ? <button type="button" onClick={() => void verify(job)}>Verify upload</button> : null}</div>)}</div></section> : null}
     {error || files.error ? <Notice tone="error">{error || files.error}</Notice> : null}
-    {files.assets.length ? <div className={styles.grid} aria-busy={files.loading}>{files.assets.map(asset => <AssetCard key={asset.id} asset={asset} projectId={projectId} connectedPlatforms={connectedPlatforms} canEdit={canUpload} onPreview={setPreview} onUpdate={updateAsset} onRemove={removeAsset} onTag={setTag} />)}</div>
+    {files.assets.length ? <div className={styles.grid} aria-busy={files.loading}>{files.assets.map(asset => <AssetCard key={asset.id} asset={asset} projectId={projectId} connectedPlatforms={connectedPlatforms} canEdit={canUpload} onPreview={setPreview} onUpdate={updateAsset} onRemove={setRemoving} onTag={setTag} />)}</div>
       : files.loading ? <div className={styles.empty}><LoadingStatus>Loading files…</LoadingStatus></div>
       : <section className={styles.empty}><UploadIcon /><h2>{files.error ? 'Files couldn’t load' : filtered ? 'No matching files' : 'No files yet'}</h2>
         {files.error ? <button className="button secondary" type="button" onClick={() => void files.refresh()}>Try again</button>
@@ -96,7 +95,7 @@ export function AssetLibrary({ projectId, projectName, connectedPlatforms, initi
           : <p>No files have been added to {projectName}.</p>}
       </section>}
     {files.truncated ? <Button className={`button secondary ${styles.loadMore}`} type="button" disabled={files.loading || !files.next_cursor} pending={files.loadingMore} pendingLabel="Loading…" onClick={() => void files.more()}>Load more</Button> : null}
-    {removing ? <AssetRemoval projectId={projectId} assets={removing} onRemoved={files.remove} onClose={() => setRemoving(null)} /> : null}
+    {removing ? <AssetRemoval projectId={projectId} asset={removing} onRemoved={files.remove} onClose={() => setRemoving(null)} /> : null}
     {preview ? <LibraryDialog title={preview.name} onClose={() => setPreview(null)} wide><div className={styles.inspector}><AssetPreview asset={preview} projectId={projectId} expanded onRefresh={updateAsset} /><aside><p>{preview.content_type}</p><p>{formatBytes(preview.byte_length)}{preview.width && preview.height ? ` · ${preview.width} × ${preview.height}` : ''}</p>{preview.tags?.length ? <div className={styles.assetLabels}>{preview.tags.map(value => <span key={value}>{value}</span>)}</div> : null}{preview.preview_url ? <a href={preview.preview_url} target="_blank" rel="noreferrer" className="button secondary">Open original <PiArrowUpRight aria-hidden="true" /></a> : null}<Disclosure label="Details" className={styles.references}>{preview.platforms?.length ? <p>{preview.platforms.map(value => <Provider key={value} name={value} />)}</p> : null}<p>Media ID<code>{preview.id}</code></p><p>SHA-256<code>{preview.sha256}</code></p></Disclosure></aside></div></LibraryDialog> : null}
   </section>;
 }

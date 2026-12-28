@@ -37,12 +37,7 @@ describe('analytics preferences endpoint', () => {
   const interaction = { event: 'paywall_shown', limit_kind: 'active_accounts', recommended_plan: 'pro', source: 'compare_modal' };
   const billing = { action: 'billing', projectId, interaction };
 
-  it('accepts only opted-in, project-authorized billing interactions', async () => {
-    await POST(request(billing));
-    mocks.preference.mockResolvedValue(false);
-    await POST(request(billing));
-    expect(mocks.capture).not.toHaveBeenCalled();
-    mocks.preference.mockResolvedValue(true);
+  it('accepts only project-authorized billing interactions', async () => {
     expect((await POST(request(billing))).status).toBe(200);
     expect(mocks.principal).toHaveBeenLastCalledWith(projectId);
     expect(mocks.capture).toHaveBeenCalledExactlyOnceWith({ userId: 'real-session-user', organizationId: 'authorized-project' }, interaction);
@@ -52,7 +47,6 @@ describe('analytics preferences endpoint', () => {
   });
 
   it('rejects raw paywall data, arbitrary billing actions and client-spoofed server denials', async () => {
-    mocks.preference.mockResolvedValue(true);
     for (const invalid of [
       { ...interaction, message: 'private account information' },
       { ...interaction, recommended_plan: 'unknown' },

@@ -1,26 +1,9 @@
 import { zipSync } from 'fflate';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import { fakeFetch } from '../../core/test/fixtures/fake-fetch.js';
 import { MicrosoftAdsClient, SANDBOX_DEVELOPER_TOKEN, formatMicrosoftError } from '../src/client.js';
 import { parseCsv } from '../src/csv.js';
 import { MicrosoftAdsProvider, UNITS_TO_MICROS } from '../src/provider.js';
-
-type FetchCall = { url: string; init: RequestInit };
-
-function fakeFetch(
-  routes: Array<{ match: (url: string, body: string) => boolean; reply: unknown | (() => Response); status?: number }>,
-) {
-  const calls: FetchCall[] = [];
-  const impl = vi.fn(async (url: string | URL, init?: RequestInit) => {
-    const urlStr = String(url);
-    const body = String(init?.body ?? '');
-    calls.push({ url: urlStr, init: init ?? {} });
-    const route = routes.find((r) => r.match(urlStr, body));
-    if (!route) throw new Error(`Unmatched fetch: ${urlStr}\n${body}`);
-    if (typeof route.reply === 'function') return (route.reply as () => Response)();
-    return new Response(JSON.stringify(route.reply), { status: route.status ?? 200 });
-  });
-  return { impl: impl as unknown as typeof fetch, calls };
-}
 
 const CREDS = {
   developerToken: 'dev-token-prod',
@@ -247,6 +230,19 @@ describe('MicrosoftAdsProvider', () => {
         { forcePausedCreation: true },
       ),
     ).rejects.toThrow(/SHARED budget/);
+  });
+
+  it.each([
+    ['AddCampaigns', 'microsoft_create_campaign', 'create' as const, { name: 'New', daily_budget: 10 }],
+    ['UpdateCampaigns', 'microsoft_set_campaign_status', 'update' as const, { campaign_id: '8881', status: 'Paused' }],
+  ])('names %s when Microsoft refuses the campaign', async (operation, tool, kind, payload) => {
+    const { impl } = fakeFetch([
+      tokenRoute, getUserRoute, searchAccountsRoute, campaignsRoute,
+      { match: (url) => url.endsWith('/Campaigns'), reply: { CampaignIds: [null], PartialErrors: [{ Index: 0, Code: 1100, ErrorCode: 'Refused', Message: 'No' }] } },
+    ]);
+    const provider = new MicrosoftAdsProvider(new MicrosoftAdsClient(CREDS, undefined, impl));
+    await expect(provider.applyWrite({ tool, provider: 'microsoft', accountId: '777', kind, payload }, { forcePausedCreation: true }))
+      .rejects.toThrow(`microsoft: ${operation} partial errors: item 0: 1100 Refused No`);
   });
 
   it('calls documented v13 read operations with account headers', async () => {

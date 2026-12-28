@@ -1,12 +1,11 @@
 import { MockProvider } from '../../core/test/fixtures/mock-provider.js';
 import { createContext, defineTool, type AdProvider, gscTools, withProjectRouting } from '@adport/core';
-import { InMemoryTransport } from '@modelcontextprotocol/client';
 import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { createMcpServer } from '../src/index.js';
 import { ADPORT_UI_HTML, structuredResult, type AdportView } from '../src/ui/index.js';
-import { testClient } from './test-client.js';
+import { connect } from './widget-harness.js';
 
 const project = { project_id: 'project' };
 const asset = { id: 'media-id', sha256: 'a'.repeat(64), name: 'App icon' };
@@ -268,37 +267,33 @@ describe('hosted read paging from tool response to widget', () => {
     const server = createMcpServer({
       runtime: withProjectRouting(runtime, { list: async () => [], resolve }), productionOnly: true, scopes: ['tools:read'],
     });
-    const client = testClient('widget-read-paging-test');
-    const [ct, st] = InMemoryTransport.createLinkedPair();
-    await server.connect(st); await client.connect(ct);
+    const client = await connect(server);
     const examples = [
       { tool: 'analytics_acquisition_report', args: { provider: 'ga4', account_id: '123', ...range }, selector: '[data-report-next]', rows: '.workflow-table', expected: 'second source', cursor: { cursor: '1' } },
       { tool: 'gsc_search_analytics', args: { account_id: 'sc-domain:example.org', dimensions: ['query'], ...range }, selector: '[data-report-next]', rows: '.report-data', expected: 'second', cursor: { start_row: 1 } },
       { tool: 'meta_list_campaigns', args: { account_id: 'act_1' }, selector: '[data-record-more]', rows: '.workflow-table', expected: 'Second campaign', cursor: { cursor: 'next' } },
     ];
-    try {
-      for (const example of examples) {
-        const args = { ...example.args, project_id: projectId };
-        const fixture = setup(vi.fn((name: string, input: Record<string, unknown>) => client.callTool({ name, arguments: input })));
-        try {
-          const initial = await client.callTool({ name: example.tool, arguments: args });
-          expect(initial.isError).not.toBe(true);
-          expect(initial.structuredContent).toMatchObject({ _adport: { context: { project_id: projectId }, next: { arguments: { ...args, ...example.cursor } } } });
-          fixture.send(initial.structuredContent);
-          const button = fixture.document.querySelector<HTMLButtonElement>(example.selector)!;
-          expect(button).not.toBeNull();
-          button.click(); button.click();
-          await vi.waitFor(() => expect(fixture.document.querySelector(example.rows)?.textContent).toContain(example.expected));
-          expect(fixture.callTool).toHaveBeenCalledOnce();
-          expect(fixture.document.querySelector(example.selector)).toBeNull();
-          if (example.tool === 'meta_list_campaigns') {
-            expect(fixture.document.querySelectorAll('.workflow-table tbody tr')).toHaveLength(2);
-            expect(fixture.document.querySelector('.workflow-table')?.textContent).toContain('25.01 EUR');
-          }
-        } finally { fixture.close(); }
-      }
-      expect(resolve.mock.calls).toHaveLength(6);
-      expect(resolve.mock.calls.every(call => (call as unknown[])[0] === projectId)).toBe(true);
-    } finally { await client.close(); await server.close(); }
+    for (const example of examples) {
+      const args = { ...example.args, project_id: projectId };
+      const fixture = setup(vi.fn((name: string, input: Record<string, unknown>) => client.callTool({ name, arguments: input })));
+      try {
+        const initial = await client.callTool({ name: example.tool, arguments: args });
+        expect(initial.isError).not.toBe(true);
+        expect(initial.structuredContent).toMatchObject({ _adport: { context: { project_id: projectId }, next: { arguments: { ...args, ...example.cursor } } } });
+        fixture.send(initial.structuredContent);
+        const button = fixture.document.querySelector<HTMLButtonElement>(example.selector)!;
+        expect(button).not.toBeNull();
+        button.click(); button.click();
+        await vi.waitFor(() => expect(fixture.document.querySelector(example.rows)?.textContent).toContain(example.expected));
+        expect(fixture.callTool).toHaveBeenCalledOnce();
+        expect(fixture.document.querySelector(example.selector)).toBeNull();
+        if (example.tool === 'meta_list_campaigns') {
+          expect(fixture.document.querySelectorAll('.workflow-table tbody tr')).toHaveLength(2);
+          expect(fixture.document.querySelector('.workflow-table')?.textContent).toContain('25.01 EUR');
+        }
+      } finally { fixture.close(); }
+    }
+    expect(resolve.mock.calls).toHaveLength(6);
+    expect(resolve.mock.calls.every(call => (call as unknown[])[0] === projectId)).toBe(true);
   });
 });

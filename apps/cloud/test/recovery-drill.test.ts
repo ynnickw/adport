@@ -6,7 +6,8 @@ import { createMockContext } from '../../../packages/core/test/fixtures/mock-pro
 import { closeDbForTests, db } from '@/lib/db';
 import { decryptSecret } from '@/lib/crypto';
 import { openPendingOperation } from '@/lib/runtime/pending-operation';
-import { PostgresAuditStore, PostgresPendingStore, setOrganizationAdAccountEnabled, syncDiscoveredAccounts, upsertGoogleConnection } from '@/lib/repository';
+import { PostgresAuditStore, PostgresPendingStore, setOrganizationAdAccountEnabled } from '@/lib/repository';
+import { connectProvider } from './connect-provider';
 
 const phase = process.env.ADPORT_RECOVERY_PHASE;
 afterAll(closeDbForTests);
@@ -44,10 +45,9 @@ it.skipIf(!phase)('recovers a scoped credential, enabled selection, pending appr
   const principal = { organizationId, userId, scopes: ['tools:write'] };
   const accountId = '1234567890';
   if (phase === 'seed') {
-    await upsertGoogleConnection({ organizationId, userId, refreshToken: 'fixture-only', accessibleCustomerIds: [accountId] });
-    const [connection] = await db()`select id from public.connections where organization_id=${organizationId} and provider='google'`;
-    await syncDiscoveredAccounts({ organizationId, connectionId: connection!.id, provider: 'google',
-      accounts: [{ provider: 'google', id: accountId, name: 'Fixture', currency: 'EUR' }], maxActiveAccounts: 1 });
+    const connectionId = await connectProvider({ organizationId, userId, provider: 'google', credential: { refreshToken: 'fixture-only' } });
+    await db()`insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name, currency)
+      values (${organizationId}, ${connectionId}, 'google', ${accountId}, 'Fixture', 'EUR')`;
     await setOrganizationAdAccountEnabled({ principal: { ...principal, role: 'owner' }, provider: 'google', accountId,
       enabled: true, maxActiveAccounts: 1, currentPlan: 'Reader', recommendedPlan: 'pro' });
     const engine = new PolicyEngine(DEFAULT_POLICY, new PostgresPendingStore(principal), new PostgresAuditStore(principal));

@@ -1,9 +1,11 @@
 import readline from 'node:readline/promises';
 import { AdportError, CredentialStore, GA4_SCOPES, GSC_SCOPES } from '@adport/core';
 import { AnalyticsClient, Ga4Provider, SearchConsoleProvider } from '@adport/provider-analytics';
+import { buildGoogleAuthUrl, exchangeGoogleCode } from '@adport/provider-google';
 import type { ProgramIO } from '../program.js';
+import { authorizeInBrowser } from './authorize.js';
 import { printLocalConnectionIntro, printLocalConnectionSaved } from './local.js';
-import { buildGoogleAuthUrl, exchangeCodeForTokens, generateOAuthState, generatePkce, openInBrowser, startLoopbackServer } from './oauth.js';
+import { generatePkce } from './oauth.js';
 
 export async function connectAnalytics(provider: 'ga4' | 'gsc', input: { openBrowser: boolean; io: ProgramIO }): Promise<void> {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout }), store = new CredentialStore();
@@ -16,16 +18,15 @@ export async function connectAnalytics(provider: 'ga4' | 'gsc', input: { openBro
     const clientId = (await rl.question('OAuth client ID (Enter to reuse stored/environment): ')).trim() || existing?.client_id || process.env[`${prefix}_CLIENT_ID`] || '';
     const clientSecret = (clientId === existing?.client_id ? existing.client_secret : undefined) || process.env[`${prefix}_CLIENT_SECRET`] || '';
     if (!clientId || !clientSecret) throw new AdportError('INVALID_INPUT', `Set ${prefix}_CLIENT_SECRET securely in your terminal and provide the OAuth client ID.`);
-    const pkce = generatePkce(), state = generateOAuthState(), loopback = await startLoopbackServer('127.0.0.1', state);
-    let timeout: ReturnType<typeof setTimeout> | undefined, refreshToken: string;
-    try {
-      const url = buildGoogleAuthUrl(clientId, loopback.redirectUri, pkce.challenge, state, false, provider === 'ga4' ? GA4_SCOPES : GSC_SCOPES);
-      input.io.out(`Authorize ${title}:\n  ${url}`); if (input.openBrowser) openInBrowser(url);
-      const code = await Promise.race([loopback.waitForCode, new Promise<never>((_resolve, reject) => {
-        timeout = setTimeout(() => reject(new Error('Analytics authorization timed out after five minutes.')), 300_000);
-      })]);
-      ({ refreshToken } = await exchangeCodeForTokens({ clientId, clientSecret, code, redirectUri: loopback.redirectUri, codeVerifier: pkce.verifier }));
-    } finally { clearTimeout(timeout); loopback.close(); }
+    const pkce = generatePkce();
+    const { refreshToken } = await authorizeInBrowser({
+      platform: 'Analytics',
+      prompt: `Authorize ${title}`,
+      openBrowser: input.openBrowser,
+      io: input.io,
+      authUrl: (state, redirectUri) => buildGoogleAuthUrl(clientId, redirectUri, pkce.challenge, state, provider === 'ga4' ? GA4_SCOPES : GSC_SCOPES),
+      exchange: (code, redirectUri) => exchangeGoogleCode({ clientId, clientSecret, code, redirectUri, codeVerifier: pkce.verifier }),
+    });
     const client = new AnalyticsClient({ clientId, clientSecret, refreshToken });
     const accounts = await (provider === 'ga4' ? new Ga4Provider(client) : new SearchConsoleProvider(client)).listAccounts();
     await store.set({ provider, source: 'byo', data: { client_id: clientId, client_secret: clientSecret, refresh_token: refreshToken } });

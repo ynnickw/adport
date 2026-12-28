@@ -17,7 +17,7 @@ export default dashboardPage('/dashboard/connections', metadata.title, Connectio
 
 async function ConnectionsPage({ searchParams }: { searchParams: Promise<{ connected?: string; error?: string }> }) {
   const tenant = await requireDashboardTenant();
-  if (isSyntheticReviewer(tenant.organizationId)) return <SyntheticReviewer tenant={tenant} />;
+  if (isSyntheticReviewer(tenant.organizationId)) return <SyntheticReviewer />;
   const [connections, params, assistants] = await Promise.all([listConnections(tenant.organizationId, tenant.userId), searchParams, assistantAccess(tenant.organizationId, tenant.userId)]);
   return (
     <main className="page">

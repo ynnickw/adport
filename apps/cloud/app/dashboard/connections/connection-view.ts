@@ -1,6 +1,7 @@
 import 'server-only';
-import { GOOGLE_DATA_MANAGER_SCOPE } from '@/lib/connections/platforms/google-oauth';
-import { oauthAvailability, REDDIT_CONVERSIONS_SCOPE } from '@/lib/connections/provider-oauth';
+import { GOOGLE_DATA_MANAGER_SCOPE } from '@adport/provider-google';
+import { REDDIT_CONVERSIONS_SCOPE } from '@adport/provider-reddit';
+import { oauthAvailability } from '@/lib/connections/provider-oauth';
 import { CLOUD_PROVIDERS, isOAuthProvider } from '@/lib/types';
 import { providerCategory, type ProviderCategory } from '@/lib/connections/providers';
 import type { ConnectionSummary } from '@/lib/repository';

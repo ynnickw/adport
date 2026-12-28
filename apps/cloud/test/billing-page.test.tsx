@@ -78,9 +78,10 @@ describe('plan management in the dashboard', () => {
     expect(free.confirmation.description).toContain('complimentary access will end');
     expect(mocks.details).not.toHaveBeenCalled();
   });
-  it('keeps billing changes owner-only', async () => {
-    mocks.tenant.mockResolvedValue({ ...tenant, organizationRole: 'member' });
+  it.each(['member', 'admin'])('keeps billing changes owner-only for %s', async role => {
+    mocks.tenant.mockResolvedValue({ ...tenant, organizationRole: role });
     const html = await render();
+    expect(html).toContain('Only your organization owner can change plans');
     expect(html).toContain('Owner approval needed'); expect(html).not.toContain('Upgrade to Business'); expect(html).not.toContain('Downgrade to Free');
     expect(mocks.forms).not.toHaveBeenCalled(); expect(mocks.details).not.toHaveBeenCalled();
   });

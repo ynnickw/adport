@@ -1,10 +1,16 @@
-import { writePlanFor } from '@adport/core';
 import {
   renamePreview,
   AdportError,
+  collectBudgets,
+  collectIds,
+  hasField,
+  isRecord,
   LocalMediaResolver,
   METRICS,
+  addRatios,
   resolveDateRange,
+  trimSlashes,
+  roundMetrics,
   type Account,
   type AdProvider,
   type CustomerListTarget,
@@ -19,10 +25,12 @@ import {
   type WriteOperation,
   type WritePreview,
   type WriteResult,
+  writePlanFor,
 } from '@adport/core';
 import { unzipSync } from 'fflate';
 import { formatPartialErrors, MicrosoftAdsClient, refusedItems, type MicrosoftService } from './client.js';
 import { parseCsv } from './csv.js';
+import { microsoftWireDate, type MicrosoftPlan } from './native.js';
 import { MicrosoftChildService } from './children.js';
 import { MicrosoftImageService, MICROSOFT_IMAGE_WRITES } from './images.js';
 import { MicrosoftExtensionService, MICROSOFT_EXTENSION_WRITES } from './extensions.js';
@@ -59,12 +67,6 @@ interface MicrosoftCampaign {
   ExperimentId?: number | string | null;
 }
 
-interface WritePlan extends Omit<WritePreview, 'serverValidated'> {
-  execute: () => Promise<string[]>;
-  resultDetails?: () => unknown;
-  resultWarnings?: () => string[];
-}
-
 export class MicrosoftAdsProvider implements AdProvider {
   readonly id = 'microsoft';
   /** accountId → parent customer id, learned from SearchAccounts. */
@@ -93,7 +95,7 @@ export class MicrosoftAdsProvider implements AdProvider {
     media: MediaResolver = new LocalMediaResolver(),
   ) {
     this.children = new MicrosoftChildService(client, account => this.scopeFor(account), (account, campaign) => this.lookupCampaign(account, campaign));
-    this.images = new MicrosoftImageService(client, account => this.scopeFor(account), media);
+    this.images = new MicrosoftImageService(client, account => this.scopeFor(account), (account, campaign) => this.lookupCampaign(account, campaign), media);
     this.extensions = new MicrosoftExtensionService(client, account => this.scopeFor(account), (account, campaign) => this.lookupCampaign(account, campaign), (account, ids) => this.images.lookupMany(account, ids));
     this.targeting = new MicrosoftTargetingService(client, account => this.scopeFor(account), (account, campaign) => this.lookupCampaign(account, campaign));
     this.generalTargeting = new MicrosoftGeneralTargetingService(client, (account, refresh) => this.scopeFor(account, refresh), (account, campaign) => this.lookupCampaign(account, campaign));
@@ -250,10 +252,6 @@ export class MicrosoftAdsProvider implements AdProvider {
     settings: Record<string, unknown> = {},
   ): Promise<Uint8Array | undefined> {
     const scope = await this.scopeFor(accountId);
-    const toDate = (iso: string) => {
-      const [year, month, day] = iso.split('-').map(Number);
-      return { Day: day, Month: month, Year: year };
-    };
     // Async flow: Submit → Poll until Success → download zipped CSV.
     const submit = await this.client.request<{ ReportRequestId?: string }>(
       'reporting',
@@ -272,7 +270,7 @@ export class MicrosoftAdsProvider implements AdProvider {
           Aggregation: 'Summary',
           Columns: columns,
           Scope: { AccountIds: [accountId] },
-          Time: { CustomDateRangeStart: toDate(start), CustomDateRangeEnd: toDate(end) },
+          Time: { CustomDateRangeStart: microsoftWireDate(start), CustomDateRangeEnd: microsoftWireDate(end) },
           ...settings,
         },
       },
@@ -323,7 +321,7 @@ export class MicrosoftAdsProvider implements AdProvider {
         const number = Number(text);
         return Number.isFinite(number) ? number : undefined;
       };
-      const metrics = performanceMetrics({ spend: numeric('Spend'), impressions: numeric('Impressions'), clicks: numeric('Clicks'), conversions: numeric('Conversions'), conversion_value: numeric('Revenue') });
+      const metrics = roundMetrics(addRatios({ spend: numeric('Spend'), impressions: numeric('Impressions'), clicks: numeric('Clicks'), conversions: numeric('Conversions'), conversion_value: numeric('Revenue') }, 0));
       const identity = query.level === 'ad_group' ? ['AdGroupId', 'AdGroupName', 'Status'] : query.level === 'ad' ? ['AdId', 'AdTitle', 'AdStatus'] : ['CampaignId', 'CampaignName', 'CampaignStatus'];
       return { provider: this.id, accountId, entity: { level: query.level, id: row[identity[0]!] ?? '', name: row[identity[1]!] ?? '', status: row[identity[2]!] || undefined },
         metrics: Object.fromEntries(query.metrics.filter(metric => metrics[metric] !== undefined).map(metric => [metric, metrics[metric]])) };
@@ -331,17 +329,8 @@ export class MicrosoftAdsProvider implements AdProvider {
   }
 
   async previewWrite(op: WriteOperation, guard: WriteGuard): Promise<WritePreview> {
-    const plan = await writePlanFor(guard, () => this.plan(op, guard));
-    return {
-      summary: plan.summary,
-      changes: plan.changes,
-      ...(plan.fieldChanges ? { fieldChanges: plan.fieldChanges } : {}),
-      ...(plan.notes ? { notes: plan.notes } : {}),
-      ...(plan.review ? { review: plan.review } : {}),
-      coercions: plan.coercions,
-      budgetDeltas: plan.budgetDeltas,
-      serverValidated: false,
-    };
+    const { execute: _execute, resultDetails: _details, resultWarnings: _warnings, ...preview } = await writePlanFor(guard, () => this.plan(op, guard));
+    return { ...preview, serverValidated: false };
   }
 
   async applyWrite(op: WriteOperation, guard: WriteGuard): Promise<WriteResult> {
@@ -350,7 +339,7 @@ export class MicrosoftAdsProvider implements AdProvider {
     return { applied: true, resourceIds, ...(plan.resultDetails ? { details: plan.resultDetails() } : {}), ...(plan.resultWarnings ? { warnings: plan.resultWarnings() } : {}) };
   }
 
-  private async plan(op: WriteOperation, guard: WriteGuard): Promise<WritePlan> {
+  private async plan(op: WriteOperation, guard: WriteGuard): Promise<MicrosoftPlan> {
     if (MICROSOFT_IMAGE_WRITES.has(op.tool)) return this.images.plan(op);
     if (MICROSOFT_EXTENSION_WRITES.has(op.tool)) return this.extensions.plan(op, guard);
     if (MICROSOFT_TARGETING_WRITES.has(op.tool)) return this.targeting.plan(op, guard);
@@ -387,7 +376,7 @@ export class MicrosoftAdsProvider implements AdProvider {
     accountId: string,
     payload: { resource: string; body: Record<string, unknown> },
     guard: WriteGuard,
-  ): Promise<WritePlan> {
+  ): Promise<MicrosoftPlan> {
     const resource = validateMicrosoftResource(payload.resource);
     requireTypedMutationTool(resource, payload.body);
     refuseImport(resource);
@@ -414,7 +403,7 @@ export class MicrosoftAdsProvider implements AdProvider {
       summary: `Create Microsoft Advertising ${resource} resource(s)`,
       changes: [`+ POST /${resource} ${JSON.stringify(body)}`],
       coercions,
-      budgetDeltas: collectMicrosoftBudgets(body),
+      budgetDeltas: collectBudgets(body, key => /budget/i.test(key) && !/type|id/i.test(key), UNITS_TO_MICROS),
       execute: async () => this.executeMicrosoftMutation(accountId, 'POST', resource, body),
     };
   }
@@ -422,12 +411,12 @@ export class MicrosoftAdsProvider implements AdProvider {
   private async planApiUpdate(
     accountId: string,
     payload: { resource: string; body: Record<string, unknown> },
-  ): Promise<WritePlan> {
+  ): Promise<MicrosoftPlan> {
     const resource = validateMicrosoftResource(payload.resource);
     requireTypedMutationTool(resource, payload.body);
     refuseImport(resource);
     validateMicrosoftAccountScope(payload.body, accountId);
-    if (containsMicrosoftBudget(payload.body)) {
+    if (hasField(payload.body, /budget/i)) {
       throw new AdportError('INVALID_INPUT', 'microsoft: budget updates require microsoft_set_budget for policy checks');
     }
     return {
@@ -442,7 +431,7 @@ export class MicrosoftAdsProvider implements AdProvider {
   private async planApiDelete(
     accountId: string,
     payload: { resource: string; body: Record<string, unknown> },
-  ): Promise<WritePlan> {
+  ): Promise<MicrosoftPlan> {
     const resource = validateMicrosoftResource(payload.resource);
     requireTypedMutationTool(resource, payload.body);
     validateMicrosoftAccountScope(payload.body, accountId);
@@ -460,21 +449,22 @@ export class MicrosoftAdsProvider implements AdProvider {
     method: 'POST' | 'PUT' | 'DELETE',
     resource: string,
     body: Record<string, unknown>,
+    operation = resource,
   ): Promise<string[]> {
     const scope = await this.scopeFor(accountId);
     const result = await this.client.request<Record<string, unknown>>('campaign', method, resource, body, scope);
-    const partial = formatPartialErrors(refusedItems(result));
+    const partial = formatPartialErrors(refusedItems(result)), resourceIds = collectIds(result, /Ids?$/);
     if (partial) {
-      throw new AdportError('PROVIDER_ERROR', `microsoft: ${resource} partial errors: ${partial}. Other items may have changed, so read them again before you retry.`, { resourceIds: extractMicrosoftIds(result) });
+      throw new AdportError('PROVIDER_ERROR', `microsoft: ${operation} partial errors: ${partial}. Other items may have changed, so read them again before you retry.`, { resourceIds });
     }
-    return extractMicrosoftIds(result);
+    return resourceIds;
   }
 
   private async planCreateCampaign(
     accountId: string,
     payload: { name: string; daily_budget: number; time_zone?: string; status?: string },
     guard: WriteGuard,
-  ): Promise<WritePlan> {
+  ): Promise<MicrosoftPlan> {
     const coercions: string[] = [];
     // The API's own default status on Add is Paused; we only coerce an explicit Active.
     let status = payload.status ?? 'Paused';
@@ -497,16 +487,8 @@ export class MicrosoftAdsProvider implements AdProvider {
       budgetDeltas: [
         { target: `new campaign "${payload.name}" daily budget`, toMicros: payload.daily_budget * UNITS_TO_MICROS },
       ],
-      execute: async () => {
-        const scope = await this.scopeFor(accountId);
-        const result = await this.client.request<{
-          CampaignIds?: Array<number | string | null>;
-          PartialErrors?: Array<{ Index?: number; Code?: number; ErrorCode?: string; Message?: string; FieldPath?: string }>;
-        }>('campaign', 'POST', 'Campaigns', { AccountId: accountId, Campaigns: [campaign] }, scope);
-        const partial = formatPartialErrors(result.PartialErrors);
-        if (partial) throw new AdportError('PROVIDER_ERROR', `microsoft: AddCampaigns partial errors: ${partial}`);
-        return (result.CampaignIds ?? []).filter((id): id is number | string => id !== null).map(String);
-      },
+      execute: async () =>
+        this.executeMicrosoftMutation(accountId, 'POST', 'Campaigns', { AccountId: accountId, Campaigns: [campaign] }, 'AddCampaigns'),
     };
   }
 
@@ -523,19 +505,14 @@ export class MicrosoftAdsProvider implements AdProvider {
     accountId: string,
     fields: Record<string, unknown> & { Id: number | string },
   ): Promise<void> {
-    const scope = await this.scopeFor(accountId);
     // UpdateCampaigns is PUT; omitted fields stay unchanged.
-    const result = await this.client.request<{
-      PartialErrors?: Array<{ Index?: number; Code?: number; ErrorCode?: string; Message?: string }>;
-    }>('campaign', 'PUT', 'Campaigns', { AccountId: accountId, Campaigns: [fields] }, scope);
-    const partial = formatPartialErrors(result.PartialErrors);
-    if (partial) throw new AdportError('PROVIDER_ERROR', `microsoft: UpdateCampaigns partial errors: ${partial}`);
+    await this.executeMicrosoftMutation(accountId, 'PUT', 'Campaigns', { AccountId: accountId, Campaigns: [fields] }, 'UpdateCampaigns');
   }
 
   private async planSetStatus(
     accountId: string,
     payload: { campaign_id: string; status: 'Active' | 'Paused' },
-  ): Promise<WritePlan> {
+  ): Promise<MicrosoftPlan> {
     const current = await this.lookupCampaign(accountId, payload.campaign_id);
     if (current.ExperimentId && String(current.ExperimentId) !== '0') throw new AdportError('INVALID_INPUT', 'microsoft: experiment campaign status is inherited; change the base campaign status instead');
     return {
@@ -551,7 +528,7 @@ export class MicrosoftAdsProvider implements AdProvider {
     };
   }
 
-  private async planRename(accountId: string, payload: { campaign_id: string; name: string }): Promise<WritePlan> {
+  private async planRename(accountId: string, payload: { campaign_id: string; name: string }): Promise<MicrosoftPlan> {
     const current = await this.lookupCampaign(accountId, payload.campaign_id);
     return {
       ...renamePreview({ provider: 'microsoft', platform: 'Microsoft Advertising', label: 'campaign', id: payload.campaign_id, before: current.Name, name: payload.name }),
@@ -565,7 +542,7 @@ export class MicrosoftAdsProvider implements AdProvider {
   private async planSetBudget(
     accountId: string,
     payload: { campaign_id: string; daily_budget: number },
-  ): Promise<WritePlan> {
+  ): Promise<MicrosoftPlan> {
     const current = await this.lookupCampaign(accountId, payload.campaign_id);
     if (current.ExperimentId && String(current.ExperimentId) !== '0') throw new AdportError('INVALID_INPUT', 'microsoft: experiment campaign budget is inherited; change the base campaign budget instead');
     if (current.BudgetId && Number(current.BudgetId) > 0) {
@@ -595,29 +572,12 @@ export class MicrosoftAdsProvider implements AdProvider {
   }
 }
 
-function performanceMetrics(base: Partial<Record<MetricName, number>>): Partial<Record<MetricName, number>> {
-  const ratio = (numerator: number | undefined, denominator: number | undefined, scale = 1) => numerator === undefined || denominator === undefined ? undefined : denominator > 0 ? round2(numerator / denominator * scale) : 0;
-  return Object.fromEntries(Object.entries({ ...base,
-    ctr: ratio(base.clicks, base.impressions, 100), cpc: ratio(base.spend, base.clicks), cpm: ratio(base.spend, base.impressions, 1000),
-    cpa: ratio(base.spend, base.conversions), roas: ratio(base.conversion_value, base.spend),
-  }).filter(([, value]) => value !== undefined).map(([key, value]) => [key, round2(value!)]));
-}
-
 function aggregateAccountRows(rows: ReportRow[], provider: string, accountId: string): ReportRow {
   const totals: Partial<Record<MetricName, number>> = {};
   for (const metric of ['spend', 'impressions', 'clicks', 'conversions', 'conversion_value'] as const) {
     if (rows.every(row => row.metrics[metric] !== undefined)) totals[metric] = rows.reduce((sum, row) => sum + row.metrics[metric]!, 0);
   }
-  return { provider, accountId, entity: { level: 'account', id: accountId, name: accountId }, metrics: performanceMetrics(totals) };
-}
-
-/** Strip surrounding slashes in linear time; a `/^\/+|\/+$/g` replace is quadratic on long slash runs. */
-function trimSlashes(value: string): string {
-  let start = 0;
-  let end = value.length;
-  while (start < end && value[start] === '/') start++;
-  while (end > start && value[end - 1] === '/') end--;
-  return value.slice(start, end);
+  return { provider, accountId, entity: { level: 'account', id: accountId, name: accountId }, metrics: roundMetrics(addRatios(totals, 0)) };
 }
 
 function validateMicrosoftReadPath(path: string): string {
@@ -638,10 +598,6 @@ function validateMicrosoftResource(resource: string): string {
     throw new AdportError('INVALID_INPUT', `microsoft: invalid Campaign Management resource "${resource}"`);
   }
   return normalized;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 function requireTypedMutationTool(resource: string, body: unknown): void {
@@ -696,48 +652,3 @@ function coerceMicrosoftCreatedStatuses(value: unknown, coercions: string[], pat
   }
 }
 
-function containsMicrosoftBudget(value: unknown): boolean {
-  if (Array.isArray(value)) return value.some(containsMicrosoftBudget);
-  if (!isRecord(value)) return false;
-  return Object.entries(value).some(([key, child]) => /budget/i.test(key) || containsMicrosoftBudget(child));
-}
-
-function collectMicrosoftBudgets(value: unknown, path = 'body'): WritePreview['budgetDeltas'] {
-  const deltas: WritePreview['budgetDeltas'] = [];
-  if (Array.isArray(value)) {
-    value.forEach((item, index) => deltas.push(...collectMicrosoftBudgets(item, `${path}[${index}]`)));
-    return deltas;
-  }
-  if (!isRecord(value)) return deltas;
-  for (const [key, child] of Object.entries(value)) {
-    const childPath = `${path}.${key}`;
-    if (/budget/i.test(key) && !/type|id/i.test(key)) {
-      const amount = Number(child);
-      if (Number.isFinite(amount) && amount > 0) {
-        deltas.push({ target: childPath, toMicros: Math.round(amount * UNITS_TO_MICROS) });
-      }
-    }
-    deltas.push(...collectMicrosoftBudgets(child, childPath));
-  }
-  return deltas;
-}
-
-function extractMicrosoftIds(value: unknown): string[] {
-  const ids: string[] = [];
-  const visit = (item: unknown): void => {
-    if (Array.isArray(item)) return item.forEach(visit);
-    if (!isRecord(item)) return;
-    for (const [key, child] of Object.entries(item)) {
-      if (/Ids?$/.test(key)) {
-        if (Array.isArray(child)) child.forEach((id) => { if (isRecord(id)) visit(id); else if (id !== null) ids.push(String(id)); });
-        else if (typeof child === 'string' || typeof child === 'number') ids.push(String(child));
-      } else visit(child);
-    }
-  };
-  visit(value);
-  return [...new Set(ids)];
-}
-
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
-}

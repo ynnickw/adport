@@ -4,7 +4,7 @@ import { PiArrowUpRight } from 'react-icons/pi';
 import { Button, Input, Textarea } from '@/components/ui/controls';
 
 import Image from 'next/image';
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Dialog } from '../ui/dialog';
 import { Select } from '../ui/select';
 import { useToast } from '../ui/toast';
@@ -22,18 +22,12 @@ export function SupportWidget() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const toast = useToast();
-  const firstInput = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     const show = () => setOpen(true);
     window.addEventListener(SUPPORT_OPEN_EVENT, show);
     return () => window.removeEventListener(SUPPORT_OPEN_EVENT, show);
   }, []);
-
-  useEffect(() => {
-    if (!open) return;
-    firstInput.current?.focus();
-  }, [open]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -75,7 +69,7 @@ export function SupportWidget() {
             {error ? <div className="error-callout" role="alert">{error}</div> : null}
             <form className="form" onSubmit={(event) => void submit(event)}>
               <label className="field"><span>Message type</span><Select name="kind" defaultValue="support" aria-label="Message type" options={[{ value: 'support', label: 'Question' }, { value: 'feedback', label: 'Product feedback' }, { value: 'bug', label: 'Bug report' }]} /></label>
-              <label className="field"><span>Your message</span><Textarea data-autofocus="fine-pointer" ref={firstInput} name="message" minLength={10} maxLength={5000} required placeholder="Hi Yannick, I could use a hand with…" /></label>
+              <label className="field"><span>Your message</span><Textarea data-autofocus="fine-pointer" name="message" minLength={10} maxLength={5000} required placeholder="Hi Yannick, I could use a hand with…" /></label>
               <Input className="support-honeypot" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" />
               <div className="modal-actions"><Button className="button" pending={busy} pendingLabel="Sending…">Send to Yannick</Button><Button className="button secondary" type="button" onClick={() => setOpen(false)}>Close</Button></div>
               <a className="inline-note" href="mailto:yannick@adport.dev?subject=Adport%20support">Prefer email? yannick@adport.dev <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a>

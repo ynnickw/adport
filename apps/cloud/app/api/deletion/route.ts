@@ -3,7 +3,7 @@ import { sessionPrincipal } from '@/lib/auth/principal';
 import { endOrganizationBilling } from '@/lib/billing/billing-checkout';
 import { revokeGoogleToken } from '@/lib/connections/platforms/google-oauth';
 import { loginUsedElsewhere } from '@/lib/connections/shared-login';
-import { loadGoogleCredential } from '@/lib/repository';
+import { loadProviderCredential } from '@/lib/repository';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { db } from '@/lib/db';
 import { apiError, noStoreJson } from '@/lib/http';
@@ -30,7 +30,7 @@ export async function POST(request: Request) {
     const input = schema.parse(await request.json());
     const principal = await sessionPrincipal(input.organization_id);
     if (principal.role !== 'owner') throw new Error('Only an organization owner can delete cloud data.');
-    const credential = await loadGoogleCredential(principal.organizationId);
+    const credential = await loadProviderCredential(principal.organizationId, 'google');
     const { logoPaths, organizationDeleted } = await db().begin(async sql => {
       await sql`select company.id from public.organization_groups company
         join public.organizations project on project.organization_group_id = company.id
@@ -50,8 +50,6 @@ export async function POST(request: Request) {
       const { billingOrganizationId, isDefault, projectLogo, organizationLogo } = target!;
       if (isDefault) await endOrganizationBilling(sql, billingOrganizationId);
       if (credential && !await loginUsedElsewhere('google', credential.connectionId, 'project', sql)) await revokeGoogleToken(credential.refreshToken);
-      await sql`insert into public.audit_events (organization_id, actor_user_id, event, provider, tool, account_id, summary)
-        values (${principal.organizationId}, ${principal.userId!}, 'deletion_requested', 'cloud', 'project_delete', '*', 'Project data deletion requested')`;
       // The membership trigger recalculates seats only while the project still exists.
       await sql`delete from public.organization_memberships where organization_id = ${principal.organizationId}`;
       await sql`delete from public.organizations where id = ${principal.organizationId}`;

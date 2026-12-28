@@ -2,8 +2,7 @@ import { z } from 'zod';
 import { alertDeleteSchema, alertSaveSchema, scheduledReportDeleteSchema, scheduledReportSaveSchema } from '@adport/core';
 import { sessionPrincipal } from '@/lib/auth/principal';
 import { describeProviderError } from '@/lib/connections/provider-errors';
-import { env } from '@/lib/env';
-import { apiError, noStoreJson } from '@/lib/http';
+import { apiError, isSameOrigin, noStoreJson } from '@/lib/http';
 import { availableAccounts, deleteAlert, deleteSchedule, leaveMonitoring, saveAlert, saveSchedule } from '@/lib/monitoring/store';
 import { enforceRateLimit, recordAudit } from '@/lib/repository';
 import { createTenantRuntime } from '@/lib/runtime/runtime';
@@ -19,7 +18,7 @@ const schema = z.discriminatedUnion('action', [
 const fail = (error: string, status = 400) => noStoreJson({ error }, status);
 
 export async function POST(request: Request) {
-  if (request.headers.has('authorization') || request.headers.get('origin') !== new URL(env().ADPORT_CLOUD_BASE_URL).origin) return fail('Sign in to continue.', 403);
+  if (request.headers.has('authorization') || !isSameOrigin(request)) return fail('Sign in to continue.', 403);
   const project = z.uuid().safeParse(new URL(request.url).searchParams.get('projectId'));
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success || !project.success) return fail('Check the values and try again.');

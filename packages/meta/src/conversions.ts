@@ -1,11 +1,9 @@
-import { createHash } from 'node:crypto';
-import { AdportError, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, asRecord as object, canonicalHash as digest, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation, type WritePreview } from '@adport/core';
 import { z } from 'zod';
-import { MetaGraphClient, normalizeAccountId } from './client.js';
-import { EXISTING_AD_SETS } from './plan.js';
+import { MetaGraphClient, normalizeAccountId, type Row } from './client.js';
+import { EXISTING_AD_SETS, inventory } from './plan.js';
 import type { MetaAdsProvider } from './provider.js';
 
-type Row = Record<string, unknown>;
 type Plan = Omit<WritePreview, 'serverValidated'> & { serverValidated: false; execute: (validateOnly: boolean) => Promise<string[]>; resultDetails?: () => Row; resultWarnings?: () => string[] };
 const id = z.string().regex(/^\d+$/), accountId = z.string().regex(/^(act_)?\d+$/), hash = z.string().regex(/^[a-f0-9]{64}$/);
 const cursor = z.string().min(1).max(4096).regex(/^[^\u0000-\u001f\u007f]+$/);
@@ -27,16 +25,9 @@ const fields = 'id,account_id,name,description,rule,advanced_rule,custom_event_t
 const configurationFields = ['id', 'account_id', 'name', 'description', 'rule', 'advanced_rule', 'custom_event_type', 'default_conversion_value', 'event_source_type', 'action_source_type', 'pixel', 'is_archived', 'is_unavailable'];
 const returnedFields = [...configurationFields, 'creation_time', 'first_fired_time', 'last_fired_time'];
 const writes = new Set(['meta_create_custom_conversion', 'meta_update_custom_conversion', 'meta_delete_custom_conversion']);
-const object = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 const localNotice = 'Local preview only: these custom-conversion endpoints do not advertise validate_only in the official Meta SDK.';
 const sharingNotice = 'Changes can affect measurement and optimization wherever this conversion is used, including other accounts. Selected-account usage is not a global or atomic usage guarantee.';
 
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonical(item)]));
-  return value;
-}
-const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
 function bounded(value: unknown, source: 'input' | 'provider'): void {
   let nodes = 0;
   const fail = () => { throw new AdportError(source === 'input' ? 'INVALID_INPUT' : 'PROVIDER_ERROR', 'Meta JSON exceeds safe structural bounds or contains an unsafe numeric value.'); };
@@ -92,22 +83,11 @@ export class MetaConversionService {
     const configuration = Object.fromEntries(configurationFields.filter(key => conversion[key] !== undefined).map(key => [key, configurationValue(key, conversion[key])]));
     return { conversion, snapshot_hash: digest({ account, configuration }), records: this.records([conversion]) };
   }
-  private async inventory(path: string, params: Record<string, string>): Promise<{ rows: Row[]; complete: boolean }> {
-    const rows: Row[] = [], cursors = new Set<string>(), ids = new Set<string>();
-    let after: string | undefined;
-    for (let pageNumber = 0; pageNumber < 50; pageNumber++) {
-      const page = await this.client.getPage<Row>(path, { ...params, limit: '100', ...(after ? { after } : {}) });
-      if (page.rows.length > 100) throw new AdportError('PROVIDER_ERROR', 'Meta returned an oversized conversion context page.');
-      for (const value of page.rows) {
-        bounded(value, 'provider');
-        if (typeof value.id !== 'string' || !/^\d+$/.test(value.id) || ids.has(value.id)) throw new AdportError('PROVIDER_ERROR', 'Meta returned an invalid or repeated conversion context ID.');
-        ids.add(value.id); rows.push(value);
-      }
-      if (!page.next_cursor) return { rows, complete: true };
-      if (cursors.has(page.next_cursor) || page.next_cursor === after) throw new AdportError('PROVIDER_ERROR', 'Meta repeated a conversion context cursor.');
-      cursors.add(page.next_cursor); after = page.next_cursor;
-    }
-    return { rows, complete: false };
+  private inventory(path: string, params: Record<string, string>) {
+    return inventory(this.client, path, params, 'conversion context', value => {
+      bounded(value, 'provider');
+      return typeof value.id === 'string' && /^\d+$/.test(value.id);
+    });
   }
   async usage(accountId: string, conversionId: string) {
     const account = normalizeAccountId(accountId), current = await this.get(account, conversionId);

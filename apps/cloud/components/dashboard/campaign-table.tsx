@@ -11,11 +11,11 @@ const metrics = [
   { key: 'roas', label: 'ROAS', short: 'ROAS' },
 ] as const;
 
-export function CampaignTable({ rows, includeImpressions = false, responsive = false, accountPrefix = '' }: {
-  rows: ReportRow[]; includeImpressions?: boolean; responsive?: boolean; accountPrefix?: string;
+export function CampaignTable({ rows, includeImpressions = false, accountPrefix = '' }: {
+  rows: ReportRow[]; includeImpressions?: boolean; accountPrefix?: string;
 }) {
   const displayed = includeImpressions ? metrics : metrics.filter(metric => metric.key !== 'impressions');
-  return <DataTable responsive={responsive} className="campaign-report-table" columns={[
+  return <DataTable responsive className="campaign-report-table" columns={[
     'Campaign', 'Platform', 'Status',
     ...displayed.map(({ key, short, label }) => ({ id: key, label: short === label ? short : <abbr title={label}>{short}</abbr>, align: 'end' as const })),
   ]}>

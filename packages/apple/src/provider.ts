@@ -1,12 +1,15 @@
-import { writePlanFor } from '@adport/core';
 import {
   renamePreview,
   AdportError,
+  earlierEnds,
+  isRecord,
   LocalMediaResolver,
   type MediaResolver,
   type MediaSource,
+  addRatios,
   providerFailure,
   resolveDateRange,
+  roundMetrics,
   type Account,
   type AdProvider,
   type CopyTarget,
@@ -18,13 +21,25 @@ import {
   type StandardActions,
   type WriteGuard,
   type WriteOperation,
+  type WritePlan,
   type WritePreview,
   type WriteResult,
+  writePlanFor,
 } from '@adport/core';
+import type { z } from 'zod';
 import { AppleAdsClient, type AppleEnvelope } from './client.js';
-import { AppleNativeService } from './native.js';
+import { AppleNativeService, owned } from './native.js';
 import { AppleMapsService } from './maps.js';
 import { appleCopies } from './copies.js';
+import type {
+  applyRecommendationsPayload,
+  createAdGroupPayload,
+  createCampaignPayload,
+  createKeywordPayload,
+  dismissRecommendationsPayload,
+  setBidPayload,
+  uploadAssetPayload,
+} from './tools.js';
 
 /** Apple Money amounts are strings in whole currency units. */
 export const UNITS_TO_MICROS = 1_000_000;
@@ -74,14 +89,6 @@ interface SpendRow {
 interface ReportingRow {
   totalMetrics?: SpendRow;
   metadata?: { id?: number; name?: string; status?: string; campaignId?: number; adGroupId?: number };
-}
-
-interface WritePlan {
-  summary: string;
-  changes: string[];
-  coercions: string[];
-  budgetDeltas: WritePreview['budgetDeltas'];
-  execute: () => Promise<string[]>;
 }
 
 interface AppleRecommendation {
@@ -283,14 +290,8 @@ export class AppleAdsProvider implements AdProvider {
   }
 
   async previewWrite(op: WriteOperation, guard: WriteGuard): Promise<WritePreview> {
-    const plan = await writePlanFor(guard, () => this.plan(op, guard));
-    return {
-      summary: plan.summary,
-      changes: plan.changes,
-      coercions: plan.coercions,
-      budgetDeltas: plan.budgetDeltas,
-      serverValidated: false,
-    };
+    const { execute: _execute, ...preview } = await writePlanFor(guard, () => this.plan(op, guard));
+    return { ...preview, serverValidated: false };
   }
 
   async applyWrite(op: WriteOperation, guard: WriteGuard): Promise<WriteResult> {
@@ -315,10 +316,12 @@ export class AppleAdsProvider implements AdProvider {
       case 'apple_set_search_match':
       case 'apple_delete_resource':
         return this.native.plan(op);
+      case 'apple_set_campaign_status':
       case 'apple_set_ad_group_status':
       case 'apple_set_keyword_status':
       case 'apple_set_ad_status': {
         const entity = {
+          apple_set_campaign_status: { path: 'campaigns', id: 'campaign_id', label: 'campaign' },
           apple_set_ad_group_status: { path: 'adgroups', id: 'ad_group_id', label: 'ad group' },
           apple_set_keyword_status: { path: 'keywords', id: 'keyword_id', label: 'keyword' },
           apple_set_ad_status: { path: 'ads', id: 'ad_id', label: 'ad' },
@@ -326,11 +329,7 @@ export class AppleAdsProvider implements AdProvider {
         const id = String(op.payload[entity.id]);
         const status = String(op.payload.status);
         const path = `${entity.path}/${id}`;
-        const response = await this.client.request<{ id?: number | string; name?: string; text?: string; status?: string; adAccountId?: number | string }>('GET', path, { adAccountId: op.accountId });
-        const current = response.result;
-        if (!current || String(current.id) !== id || (current.adAccountId !== undefined && String(current.adAccountId) !== op.accountId)) {
-          throw new AdportError('INVALID_INPUT', `apple: ${entity.label} was not found in the selected ad account`);
-        }
+        const current = await owned<{ id?: unknown; name?: string; text?: string; status?: string }>(this.client, op.accountId, entity.path, id, entity.label);
         return {
           summary: `Set ${entity.label} "${current.name ?? current.text ?? id}" status ${current.status ?? 'unknown'} → ${status}`,
           changes: [`~ ${entity.label} ${id} status ${current.status ?? 'unknown'} → ${status}`],
@@ -387,8 +386,6 @@ export class AppleAdsProvider implements AdProvider {
         return this.planCreateAdGroup(op.accountId, payload, guard);
       case 'apple_create_keyword':
         return this.planCreateKeyword(op.accountId, payload, guard);
-      case 'apple_set_campaign_status':
-        return this.planSetStatus(op.accountId, payload);
       case 'apple_set_budget':
         return this.planSetBudget(op.accountId, payload);
       case 'apple_api_create':
@@ -414,26 +411,12 @@ export class AppleAdsProvider implements AdProvider {
 
   private async planCreateCampaign(
     adAccountId: string,
-    payload: {
-      name: string;
-      adam_id: number;
-      countries_or_regions: string[];
-      placement?: string;
-      daily_budget: number;
-      currency: string;
-      status?: string;
-      start_time?: string;
-      end_time?: string;
-    },
+    payload: z.input<typeof createCampaignPayload>,
     guard: WriteGuard,
   ): Promise<WritePlan> {
     assertEndAfterStart('campaign', payload.start_time, payload.end_time);
     const coercions: string[] = [];
-    let status = payload.status ?? 'ENABLED';
-    if (guard.forcePausedCreation && status === 'ENABLED') {
-      status = 'PAUSED';
-      coercions.push('status coerced to PAUSED by policy (paused_creation)');
-    }
+    const status = creationStatus(payload.status, guard, coercions);
     const body = {
       adAccountId: Number(adAccountId),
       name: payload.name,
@@ -467,33 +450,9 @@ export class AppleAdsProvider implements AdProvider {
     };
   }
 
-  private async planSetStatus(
-    adAccountId: string,
-    payload: { campaign_id: string; status: 'ENABLED' | 'PAUSED' },
-  ): Promise<WritePlan> {
-    const current = await this.getCampaign(adAccountId, payload.campaign_id);
-    return {
-      summary: `Set Apple campaign "${current.name}" status ${current.status} → ${payload.status}`,
-      changes: [`~ campaign ${payload.campaign_id} status ${current.status} → ${payload.status}`],
-      coercions: [],
-      budgetDeltas: [],
-      execute: async () => {
-        await this.client.request('PUT', `campaigns/${payload.campaign_id}`, {
-          adAccountId,
-          body: { status: payload.status },
-        });
-        return [payload.campaign_id];
-      },
-    };
-  }
-
   private async ownedParent(adAccountId: string, entity: 'campaign' | 'ad group', id: string) {
-    const path = `${entity === 'campaign' ? 'campaigns' : 'adgroups'}/${id}`;
-    const { result: current } = await this.client.request<AppleScheduled | undefined>('GET', path, { adAccountId });
-    if (!current || current.deleted || String(current.id) !== id || (current.adAccountId != null && String(current.adAccountId) !== adAccountId)) {
-      throw new AdportError('INVALID_INPUT', `apple: ${entity} was not found in the selected ad account`);
-    }
-    return { path, current };
+    const collection = entity === 'campaign' ? 'campaigns' : 'adgroups';
+    return { path: `${collection}/${id}`, current: await owned<AppleScheduled>(this.client, adAccountId, collection, id, entity) };
   }
 
   private async planRename(adAccountId: string, entity: 'campaign' | 'ad group', id: string, name: string): Promise<WritePlan> {
@@ -552,10 +511,8 @@ export class AppleAdsProvider implements AdProvider {
       adAccountId,
       body: { filters: [{ field: 'campaignId', operator: 'EQUALS', value: [campaignId] }], pagination: { offset: 0, pageSize: 1000 } },
     });
-    const earlier = (result ?? []).filter(group => !group.deleted && group.endTime && (!campaignEnd || utcMs(group.endTime) < utcMs(campaignEnd)));
-    if (!earlier.length) return [];
-    const names = earlier.slice(0, 5).map(group => `"${group.name ?? group.id}" (${group.id}, ends ${group.endTime})`).join(', ');
-    return [`! ${earlier.length} ad group(s) end before the campaign and stop then: ${names}${earlier.length > 5 ? ', …' : ''}. Change them with apple_set_ad_group_schedule.`];
+    const groups = (result ?? []).filter(group => !group.deleted).map(group => ({ id: String(group.id), name: group.name, end: group.endTime }));
+    return earlierEnds(groups, campaignEnd, 'ad group', 'apple_set_ad_group_schedule', utcMs);
   }
 
   private async earlierCampaignEnd(adAccountId: string, group: AppleScheduled): Promise<{ ended: boolean; notices: string[] }> {
@@ -570,25 +527,11 @@ export class AppleAdsProvider implements AdProvider {
 
   private async planCreateAdGroup(
     adAccountId: string,
-    payload: {
-      campaign_id: string;
-      name: string;
-      bid: number;
-      currency: string;
-      status?: 'ENABLED' | 'PAUSED';
-      device_classes?: Array<'IPHONE' | 'IPAD'>;
-      automated_keywords_opt_in?: boolean;
-      start_time: string;
-      end_time?: string;
-    },
+    payload: z.input<typeof createAdGroupPayload>,
     guard: WriteGuard,
   ): Promise<WritePlan> {
     const coercions: string[] = [];
-    let status = payload.status ?? 'ENABLED';
-    if (guard.forcePausedCreation && status === 'ENABLED') {
-      status = 'PAUSED';
-      coercions.push('status coerced to PAUSED by policy (paused_creation)');
-    }
+    const status = creationStatus(payload.status, guard, coercions);
     const body = {
       campaignId: Number(payload.campaign_id),
       name: payload.name,
@@ -625,22 +568,11 @@ export class AppleAdsProvider implements AdProvider {
 
   private async planCreateKeyword(
     adAccountId: string,
-    payload: {
-      ad_group_id: string;
-      text: string;
-      match_type: 'BROAD' | 'EXACT';
-      bid?: number;
-      currency?: string;
-      status?: 'ENABLED' | 'PAUSED';
-    },
+    payload: z.input<typeof createKeywordPayload>,
     guard: WriteGuard,
   ): Promise<WritePlan> {
     const coercions: string[] = [];
-    let status = payload.status ?? 'ENABLED';
-    if (guard.forcePausedCreation && status === 'ENABLED') {
-      status = 'PAUSED';
-      coercions.push('status coerced to PAUSED by policy (paused_creation)');
-    }
+    const status = creationStatus(payload.status, guard, coercions);
     if ((payload.bid === undefined) !== (payload.currency === undefined)) {
       throw new AdportError('INVALID_INPUT', 'apple: keyword bid and currency must be provided together');
     }
@@ -768,13 +700,7 @@ export class AppleAdsProvider implements AdProvider {
 
   private async planUploadAsset(
     adAccountId: string,
-    payload: {
-      file_path?: string;
-      media_id?: string;
-      expected_sha256: string;
-      promoted_object_id: string;
-      promoted_object_type: 'BUSINESS_BRAND';
-    },
+    payload: z.input<typeof uploadAssetPayload>,
   ): Promise<WritePlan> {
     const file = await this.media.read(payload as MediaSource, { maxBytes: 20 * 1024 * 1024, contentTypes: ['image/png', 'image/jpeg', 'image/heic'] });
     return {
@@ -795,12 +721,7 @@ export class AppleAdsProvider implements AdProvider {
 
   private async planApplyRecommendations(
     adAccountId: string,
-    payload: {
-      category: 'daily_budget' | 'target_cpa';
-      promoted_object_id: string;
-      promoted_object_type: 'APPSTORE_APP' | 'BUSINESS_BRAND';
-      recommendations: Array<{ id: string; applied_amount?: number; currency?: string }>;
-    },
+    payload: z.input<typeof applyRecommendationsPayload>,
   ): Promise<WritePlan> {
     const apiCategory = payload.category === 'daily_budget' ? 'daily-budgets' : 'target-cpas';
     const envelope = await this.client.request<AppleRecommendation[]>('POST', `recommendations/${apiCategory}/query`, {
@@ -864,12 +785,7 @@ export class AppleAdsProvider implements AdProvider {
 
   private async planDismissRecommendations(
     adAccountId: string,
-    payload: {
-      category: 'daily_budget' | 'target_cpa';
-      promoted_object_id: string;
-      promoted_object_type: 'APPSTORE_APP' | 'BUSINESS_BRAND';
-      recommendation_ids: string[];
-    },
+    payload: z.input<typeof dismissRecommendationsPayload>,
   ): Promise<WritePlan> {
     const apiCategory = payload.category === 'daily_budget' ? 'daily-budgets' : 'target-cpas';
     const body = payload.recommendation_ids.map((id) => ({
@@ -891,12 +807,7 @@ export class AppleAdsProvider implements AdProvider {
 
   private async planSetBid(
     adAccountId: string,
-    payload: {
-      resource_type: 'campaign' | 'ad_group' | 'keyword';
-      resource_id: string;
-      amount: number;
-      currency?: string;
-    },
+    payload: z.input<typeof setBidPayload>,
   ): Promise<WritePlan> {
     const collection = payload.resource_type === 'ad_group' ? 'adgroups' : `${payload.resource_type}s`;
     const envelope = await this.client.request<AppleBiddableResource>('GET', `${collection}/${payload.resource_id}`, {
@@ -981,8 +892,11 @@ function validateMutationPath(path: string, operation: 'create' | 'update' | 'de
   return normalized;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+function creationStatus(requested: string | undefined, guard: WriteGuard, coercions: string[]): string {
+  const status = requested ?? 'ENABLED';
+  if (!guard.forcePausedCreation || status !== 'ENABLED') return status;
+  coercions.push('status coerced to PAUSED by policy (paused_creation)');
+  return 'PAUSED';
 }
 
 function coerceCreatedStatuses(value: unknown, coercions: string[], path = 'body'): void {
@@ -1098,13 +1012,6 @@ function aggregateAccountRows(rows: ReportRow[], provider: string, accountId: st
 }
 
 function availableMetrics(values: Partial<Record<MetricName, number>>): Partial<Record<MetricName, number>> {
-  const result = Object.fromEntries(Object.entries(values).filter(([, value]) => typeof value === 'number' && Number.isFinite(value)).map(([key, value]) => [key, round2(value!)])) as Partial<Record<MetricName, number>>;
-  for (const [metric, numerator, denominator, scale] of [['ctr', 'clicks', 'impressions', 100], ['cpc', 'spend', 'clicks', 1], ['cpm', 'spend', 'impressions', 1000], ['cpa', 'spend', 'conversions', 1]] as const) {
-    if (result[numerator] !== undefined && result[denominator] !== undefined) result[metric] = result[denominator]! > 0 ? round2(result[numerator]! / result[denominator]! * scale) : 0;
-  }
-  return result;
-}
-
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
+  const known = Object.fromEntries(Object.entries(values).filter(([, value]) => typeof value === 'number' && Number.isFinite(value)));
+  return roundMetrics(addRatios(roundMetrics(known), 0));
 }

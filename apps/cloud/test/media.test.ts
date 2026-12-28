@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import { inspectMediaBytes, mediaUploadSchema, ProjectMediaLibrary } from '@/lib/media/media';
+import { mediaUploadMetadataSchema } from '@adport/core';
+import { inspectMediaBytes, ProjectMediaLibrary } from '@/lib/media/media';
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
@@ -9,7 +10,7 @@ describe('private creative media verification', () => {
   it('validates declared CSV after renaming without an extension, preserving exact source bytes', async () => {
     const bytes = Buffer.from('sku_id\r\n00012\r\n9007199254740993\r\n');
     const metadata = { name: 'Product IDs', content_type: 'text/csv' as const, byte_length: bytes.length, sha256: hash(bytes) };
-    expect(mediaUploadSchema.safeParse(metadata).success).toBe(true);
+    expect(mediaUploadMetadataSchema.safeParse(metadata).success).toBe(true);
     expect(await inspectMediaBytes(bytes, metadata)).toMatchObject({ file: { bytes, contentType: 'text/csv', sha256: metadata.sha256 } });
     const malformed = Buffer.from('sku_id\n"unclosed');
     await expect(inspectMediaBytes(malformed, { ...metadata, byte_length: malformed.length, sha256: hash(malformed) })).rejects.toThrow('UTF-8 CSV');
@@ -30,7 +31,7 @@ describe('private creative media verification', () => {
     await expect(inspectMediaBytes(bytes, { ...metadata, content_type: 'image/jpeg' })).rejects.toThrow('media type');
     const broken = Buffer.concat([bytes.subarray(0, 8), Buffer.from('not a PNG container')]);
     await expect(inspectMediaBytes(broken, { ...metadata, byte_length: broken.byteLength, sha256: hash(broken) })).rejects.toThrow('decoded');
-    expect(mediaUploadSchema.safeParse({ ...metadata, content_type: 'text/html' }).success).toBe(false);
+    expect(mediaUploadMetadataSchema.safeParse({ ...metadata, content_type: 'text/html' }).success).toBe(false);
   });
 
   it('never reads a server-local path for a hosted provider upload', async () => {

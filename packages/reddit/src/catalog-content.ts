@@ -1,18 +1,14 @@
-import { createHash } from 'node:crypto';
-import { AdportError, type Creative, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, canonicalHash as digest, canonicalJson as canonical, type Creative, type WriteOperation, type WritePlan } from '@adport/core';
 import { z } from 'zod';
 import type { RedditAdsClient, RedditEnvelope } from './client.js';
-import type { RedditCatalogService } from './catalogs.js';
+import { catalogFailure, type RedditCatalogService } from './catalogs.js';
 import { redditCatalogId } from './catalog-access.js';
 import { catalogInput } from './catalog-schemas.js';
 import { productId, productList, setProductList, setInput, setList, setCreate, setUpdate, setDelete, importInput, importList, importIssues, validFilter } from './catalog-content-schemas.js';
 
 type Scope = z.infer<typeof catalogInput>;
-type Plan = Omit<WritePreview, 'serverValidated'> & { execute(): Promise<string[]> };
 type Client = Pick<RedditAdsClient, 'get' | 'post' | 'patch' | 'delete' | 'nextUrl' | 'diagnostic'>;
 const scope = (input: Scope): Scope => ({ account_id: input.account_id, business_id: input.business_id, catalog_id: input.catalog_id });
-const canonical = (value: unknown): string => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
-const digest = (value: unknown) => createHash('sha256').update(canonical(value)).digest('hex');
 const filterValue = (value: string) => { try { return JSON.parse(value) as unknown; } catch { return value; } };
 function filterText(value: string) {
   if (!validFilter(value)) return value;
@@ -29,10 +25,7 @@ const issueRow = z.object({ field: z.string().max(1000).nullable().optional(), s
 const productRow = z.object({ id: productId, title: z.string().max(40_000).nullable().optional(), description: z.string().max(40_000).nullable().optional(), price: z.string().max(256).optional(), link: z.string().max(8192).optional(), image_link: z.string().max(8192).optional(), item_group_id: z.string().max(1000).nullable().optional(), brand: z.string().max(4000).nullable().optional(), availability: z.enum(['BACKORDER', 'IN_STOCK', 'OUT_OF_STOCK', 'PREORDER']).nullable().optional(), reddit: z.object({ id: redditCatalogId.optional(), catalog_id: redditCatalogId, image_link: z.string().max(8192).nullable().optional(), approval_decision: z.enum(['PENDING', 'APPROVED', 'REJECTED']).optional(), issues: z.array(issueRow).max(1000).nullable().optional() }) });
 const importRow = z.object({ id: redditCatalogId, catalog_id: redditCatalogId, feed_id: redditCatalogId.optional(), filename: z.string().max(4000).optional(), status: z.enum(['PENDING', 'PROCESSING', 'COMPLETED', 'FAILED', 'SKIPPED']), summary: z.object({ added_products_count: count.nullable().optional(), modified_products_count: count.nullable().optional(), deleted_products_count: count.nullable().optional(), invalid_products_count: count.nullable().optional() }).nullable().optional() });
 const nativePage = z.object({ next_url: z.string().url().max(8192).nullable().optional() });
-function failure(error: unknown, message: string, ids?: string[]) {
-  const details = error instanceof AdportError && error.details && typeof error.details === 'object' ? error.details as Record<string, unknown> : {};
-  return new AdportError('PROVIDER_ERROR', message + ' No native mutation was retried; provider bodies stay hidden.', { ...(Number.isInteger(details.http_status) ? { http_status: details.http_status } : {}), ...(ids ? { resourceIds: ids } : {}) });
-}
+const failure = catalogFailure('No native mutation was retried; provider bodies stay hidden.');
 const invalid = () => new AdportError('PROVIDER_ERROR', 'Reddit catalog child scope or response shape could not be verified.');
 function safeUrl(value: string | null | undefined, image = false) {
   try { const url = new URL(value!);if (!(image ? url.protocol === 'https:' && /\.(redd\.it|redditmedia\.com|redditstatic\.com)$/.test(url.hostname) : ['https:', 'http:'].includes(url.protocol)) || url.username || url.password) return;return url.href; } catch { return; }
@@ -107,7 +100,7 @@ export class RedditCatalogContentService {
     const parsed = z.object({ url: z.string().url().max(8192), expires_at: z.iso.datetime({ offset: true }) }).safeParse(raw);if (!parsed.success || !safeUrl(parsed.data.url) || new URL(parsed.data.url).protocol !== 'https:' || Date.parse(parsed.data.expires_at) <= Date.now()) throw invalid();
     return { report_available: true, import_id: input.import_id, download_url: parsed.data.url, expires_at: parsed.data.expires_at, records: [{ id: input.import_id, name: 'Catalog import report', expires_at: parsed.data.expires_at }], notes: ['Temporary native download URL for this verified catalog/import only. Adport does not fetch it or forward Reddit credentials to its host.'] };
   }
-  async plan(op: WriteOperation): Promise<Plan> {
+  async plan(op: WriteOperation): Promise<WritePlan> {
     const create = op.tool === 'reddit_create_catalog_product_set', update = op.tool === 'reddit_update_catalog_product_set', remove = op.tool === 'reddit_delete_catalog_product_set';
     if (op.provider !== 'reddit' || !(create && op.kind === 'create' || update && op.kind === 'update' || remove && op.kind === 'remove')) throw new AdportError('INVALID_INPUT', 'Unsupported catalog product-set operation/kind.');
     const input = create ? setCreate.parse(op.payload) : update ? setUpdate.parse(op.payload) : setDelete.parse(op.payload), selected: Scope = { account_id: op.accountId, business_id: input.business_id, catalog_id: input.catalog_id };

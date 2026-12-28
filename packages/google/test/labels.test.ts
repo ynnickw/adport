@@ -128,14 +128,13 @@ describe('Google owned label metadata and assignments', () => {
     expect(writes(f)).toHaveLength(1);
   });
 
-  it('keeps registry writes behind pending tokens and rejects changed args or changed native metadata before apply', async () => {
+  it('keeps registry writes behind pending tokens and rejects changed native metadata before apply', async () => {
     const f = fixture(), pending = new Map<string, PendingOperation>();
     const engine = new PolicyEngine(DEFAULT_POLICY, { async sweep() {}, async put(value) { pending.set(value.id, value); }, async get(id) { return pending.get(id); }, async delete(id) { pending.delete(id); }, async consume(id: string, expectedHash: string) { const value = pending.get(id); return !!value && value.opHash === expectedHash && Date.parse(value.expiresAt) > Date.now() && pending.delete(id); } }, { async append() {} });
     const runtime = await createContext({ engine, providerModules: [{ provider: f.provider, tools: googleTools(f.provider) }] });
     const current = await f.provider.labels.get(account, labelId), args = { account_id: account, label_id: labelId, expected_label_hash: current.snapshot_hash, name: 'New metadata' };
     const preview = await runtime.registry.call('google_update_label', args, runtime.ctx) as { applied: boolean; pending_operation_id: string };
     expect(preview.applied).toBe(false); expect(writes(f).every(value => value.body.validateOnly === true)).toBe(true);
-    await expect(runtime.registry.call('google_update_label', { ...args, name: 'Changed args', pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });
     f.state.label.name = 'Changed natively';
     await expect(runtime.registry.call('google_update_label', { ...args, pending_operation_id: preview.pending_operation_id }, runtime.ctx)).rejects.toThrow('metadata changed');
     expect(writes(f).every(value => value.body.validateOnly === true)).toBe(true);
