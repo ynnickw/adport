@@ -6,7 +6,7 @@ type Checks = Record<string, ConnectionHealth | 'retrying'>;
 
 export function useConnectionHealth(organizationId: string, category: ProviderCategory, revision: string) {
   const key = JSON.stringify([organizationId, category, revision]);
-  const [result, setResult] = useState<{ key: string; checks: Checks; signal: AbortSignal }>();
+  const [result, setResult] = useState<{ key: string; checks: Checks; verified: Record<string, number>; signal: AbortSignal }>();
   const read = useCallback(async (signal: AbortSignal, provider?: string): Promise<Record<string, ConnectionHealth>> => {
     try {
       const response = await fetch('/api/connections/health', {
@@ -24,7 +24,10 @@ export function useConnectionHealth(organizationId: string, category: ProviderCa
     const { signal } = controller;
     const timer = setTimeout(async () => {
       const checks = await read(signal);
-      if (!signal.aborted) setResult({ key, checks, signal });
+      if (signal.aborted) return;
+      const now = Date.now();
+      const verified = Object.fromEntries(Object.keys(checks).filter(id => checks[id] === 'connected').map(id => [id, now]));
+      setResult({ key, checks, signal, verified });
     }, 100);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [key, read, revision]);
@@ -33,12 +36,15 @@ export function useConnectionHealth(organizationId: string, category: ProviderCa
     if (result?.key !== key || result.checks[provider] === 'retrying') return;
     const { signal } = result;
     function update(status: ConnectionHealth | 'retrying') {
-      setResult(current => current?.signal === signal ? { ...current, checks: { ...current.checks, [provider]: status } } : current);
+      setResult(current => current?.signal === signal ? { ...current,
+        verified: status === 'connected' ? { ...current.verified, [provider]: Date.now() } : current.verified,
+        checks: { ...current.checks, [provider]: status } } : current);
     }
     update('retrying');
     const checks = await read(signal, provider);
     if (!signal.aborted) update(checks[provider] ?? 'unknown');
   }
 
-  return { health: (id: string) => result?.key === key ? result.checks[id] ?? 'unknown' : 'checking' as const, retry };
+  return { lastRead: (id: string) => result?.key === key ? result.verified[id] : undefined,
+    health: (id: string) => result?.key === key ? result.checks[id] ?? 'unknown' : 'checking' as const, retry };
 }

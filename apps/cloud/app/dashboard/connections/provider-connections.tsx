@@ -20,11 +20,14 @@ import { useConfirm } from '@/components/ui/use-confirm';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
 
 const healthDisplay = {
-  checking: { label: 'Checking…', tone: 'neutral', detail: 'Checking read access on one enabled account or source.' },
-  connected: { label: 'Connected', tone: '', detail: 'A read succeeded on one enabled account or source. Other accounts and write permissions were not checked.' },
+  checking: { label: 'Checking…', tone: 'neutral', detail: 'Checking enabled accounts and sources.' },
+  connected: { label: 'Connected', tone: '', detail: 'All enabled accounts or sources passed a read. Write permissions were not checked.' },
   empty: { label: 'No accounts enabled', tone: 'warn', detail: 'Enable an account or source to check access.' },
   limited: { label: 'Limited permissions', tone: 'warn', detail: 'The platform denied a read. Check account permissions and app access.' },
   reconnect: { label: 'Reconnect needed', tone: 'critical', detail: 'The platform rejected the saved sign-in. Reconnect to restore access.' },
+  rate_limit: { label: 'Rate limited', tone: 'warn', detail: 'The platform has limited requests. Wait before checking again.' },
+  temporary: { label: 'Temporarily unavailable', tone: 'warn', detail: 'The platform timed out or could not respond. Try again later.' },
+  partial: { label: 'Partly checked', tone: 'neutral', detail: 'Only some enabled accounts were checked. Checks rotate hourly for large connections.' },
   unknown: { label: 'Check unavailable', tone: 'neutral', detail: 'The check could not finish. Check again in a moment.' },
 };
 
@@ -72,7 +75,7 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
   const needsAttention = (connection?: ConnectionView) => Boolean(connection && (connection.status !== 'connected' || connection.accountSelectionId));
   const sourcesOnly = oauthProviders.every(provider => !usesAdAccountSlot(provider.id));
   const revision = settings ? connections.filter(c => !needsAttention(c)).map(c => c.provider + c.connectedAt + JSON.stringify(c.accountCounts)).join(',') : '';
-  const { health, retry } = useConnectionHealth(organizationId, sourcesOnly ? 'analytics' : 'advertising', revision);
+  const { health, retry, lastRead } = useConnectionHealth(organizationId, sourcesOnly ? 'analytics' : 'advertising', revision);
   const visibleProviders = oauthProviders.filter(provider => provider.available || find(provider.id))
     .sort((a, b) => Number(!usesAdAccountSlot(a.id)) - Number(!usesAdAccountSlot(b.id)) || connectionRank(a.id) - connectionRank(b.id));
 
@@ -88,7 +91,7 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
     const state = health(provider);
     if (state === 'reconnect') return 0;
     if (state === 'limited' || state === 'empty') return 1;
-    if (state === 'unknown' || state === 'retrying') return 2;
+    if (state === 'temporary' || state === 'rate_limit' || state === 'unknown' || state === 'retrying') return 2;
     return 3;
   }
 
@@ -117,7 +120,11 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
   return (
     <section aria-label="Provider connections" className={variant === 'onboarding' ? 'onboarding-platforms' : chooser ? 'provider-chooser' : 'provider-settings'}>
       {confirmationDialog}
+      {settings ? <p className="inline-note">Managing connections for <strong>{projectName}</strong></p> : null}
       {!canManage ? <p className="inline-note">Owners and admins manage connections.</p> : null}
+      {settings && visibleProviders.some(p => health(p.id) === 'reconnect') ? <Notice tone="error">
+        Reconnect {visibleProviders.filter(p => health(p.id) === 'reconnect').map(p => providerLabel(p.id)).join(', ')} for {projectName} to restore reads.
+      </Notice> : null}
       {notice ? <Notice tone={notice.error ? 'error' : 'info'}>{notice.message}</Notice> : null}
       {!visibleProviders.length ? <div className="card"><div className="empty"><h2>Platform connections are temporarily unavailable</h2><p>{canManage ? 'You can finish setup now and connect your accounts later. Contact support if this continues.' : 'Ask your organization owner or an admin to connect an ad platform.'}</p></div></div> : <>
       <div className="connection-list">
@@ -129,8 +136,9 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
         const resources = providerResourceName(provider.id);
         const ready = Boolean(connection && !needsAttention(connection));
         const check = ready && settings ? health(provider.id) : undefined;
+        const verified = lastRead(provider.id);
         const healthy = ready && check !== 'reconnect';
-        const retryable = check === 'unknown' || check === 'retrying';
+        const retryable = check === 'temporary' || check === 'unknown' || check === 'retrying';
         const live = check && healthDisplay[check === 'retrying' ? 'checking' : check];
         const counts = settings && ready && connection?.accountCounts;
         const pendingId = connection?.accountSelectionId ?? (!settings ? connection?.pendingReconnectId : undefined);
@@ -148,7 +156,14 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
           : acceptsProviderCredential(provider.id)
           ? <CredentialConnectButton organizationId={organizationId} provider={provider.id} actionLabel={actionLabel} connected={Boolean(connection)} returnTo={returnTo} />
           : connection
-            ? <a className="button secondary" aria-label={actionLabel === 'Reconnect' ? `Reconnect ${platform}` : `${actionLabel} for ${platform}`} href={authorizationHref}>{actionLabel}</a>
+            ? <a className="button secondary" aria-label={actionLabel === 'Reconnect' ? `Reconnect ${platform}` : `${actionLabel} for ${platform}`} href={authorizationHref}
+              onClick={actionLabel !== 'Reconnect' ? undefined : async event => {
+                event.preventDefault();
+                if (await confirm({ title: `Reconnect ${platform} for ${projectName}?`,
+                  description: 'Choose the login that should provide access to this project.', confirmLabel: actionLabel })) {
+                  window.location.assign(authorizationHref);
+                }
+              }}>{actionLabel}</a>
             : <OAuthPopupLink platform={platform} resourceProvider={provider.id} projectName={projectName} className="button secondary" label={`Connect ${platform}`} href={authorizationHref}>Connect</OAuthPopupLink> : null;
         const mainAction = !canManage ? null : resumeHref
           ? <Link className="button" href={resumeHref}>{connection?.pendingReconnectId ? 'Continue setup' : `Choose ${resources}`}</Link>
@@ -167,6 +182,7 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
                   : connection ? 'Reconnect needed' : 'Not connected')}
               </span>
               {connection && settings ? <InfoTooltip label={'Connection details for ' + platform}>
+                {verified ? 'Read verified at ' + new Date(verified).toLocaleTimeString() + '. ' : null}
                 {live?.detail ?? 'Connected on ' + formatDate(connection.connectedAt) + '.'}
               </InfoTooltip> : null}
             </div>

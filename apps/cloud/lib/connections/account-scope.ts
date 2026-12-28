@@ -87,7 +87,7 @@ export class AccountScopedProvider implements AdProvider {
 
   capabilities() { return this.provider.capabilities(); }
 
-  firstEnabledId() { return this.allowed.values().next().value; }
+  enabledIds() { return [...this.allowed].sort(); }
 
   async listAccounts() {
     // Discovery is an OAuth-only operation. Never enumerate an entire grant

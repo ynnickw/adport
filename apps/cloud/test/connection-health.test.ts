@@ -18,10 +18,10 @@ it('isolates grant failures, accepts empty results and skips disabled accounts',
   const { runtime, call } = fixture();
   const results = await checkConnections(runtime, 'advertising');
   expect(results).toMatchObject({ linkedin: 'reconnect', pinterest: 'empty', google: 'connected', ebay: 'connected' });
-  expect(call).toHaveBeenCalledTimes(13);
+  expect(call).toHaveBeenCalledTimes(25);
   for (const [name, input] of call.mock.calls) {
     expect(name).toBe('campaigns_list');
-    expect(input).toMatchObject({ account_id: 'enabled', limit: 1 });
+    expect(input).toMatchObject({ account_id: expect.stringMatching(/^(enabled|second)$/), limit: 1 });
   }
 });
 
@@ -29,11 +29,11 @@ it('uses native read tools for tracking sources', async () => {
   const { runtime, call } = fixture();
   const results = await checkConnections(runtime, 'analytics');
   expect(results).toEqual({ gsc: 'connected', ga4: 'connected', posthog: 'connected', matomo: 'connected', gtm: 'connected' });
-  expect(call.mock.calls.map(([tool]) => tool).sort()).toEqual(['analytics_goals', 'analytics_goals', 'analytics_goals', 'gsc_get_site', 'gtm_list_containers']);
+  expect(call.mock.calls.map(([tool]) => tool).sort()).toEqual(Array(6).fill('analytics_goals').concat('gsc_get_site', 'gsc_get_site', 'gtm_list_containers', 'gtm_list_containers'));
 });
 
 it.each([['Apple Ads OAuth failed (HTTP 400, invalid_grant)', 'reconnect'], ['403 forbidden', 'limited'],
-  ['permission denied', 'limited'], ['OAuth failed HTTP 503', 'unknown'], ['429 quota', 'unknown'], ['Timeout', 'unknown']])
+  ['permission denied', 'limited'], ['OAuth failed HTTP 503', 'temporary'], ['429 quota', 'rate_limit'], ['Timeout', 'temporary']])
 ('classifies %s without exposing upstream details', (message, status) => {
   expect(failedCheck(new Error(message))).toBe(status);
 });
@@ -47,4 +47,22 @@ it('rechecks only the requested platform within its category', async () => {
 
 it.each([40102, 40104, 40105, 40106])('recognizes TikTok token refusal %i without relying on translated text', code => {
   expect(failedCheck(new Error(`TikTok API error ${code}: Invalid access token`))).toBe('reconnect');
+});
+
+it('checks later enabled accounts and stops at a provider rate limit', async () => {
+  const { runtime, call } = fixture();
+  call.mockResolvedValueOnce({ campaigns: [] }).mockRejectedValueOnce(new Error('403 denied'));
+  expect(await checkConnections(runtime, 'advertising', 'google')).toEqual({ google: 'limited' });
+  expect(call.mock.calls[1]?.[1]).toMatchObject({ account_id: 'second' });
+  call.mockClear().mockRejectedValueOnce(new Error('429'));
+  expect(await checkConnections(runtime, 'advertising', 'google')).toEqual({ google: 'rate_limit' });
+  expect(call).toHaveBeenCalledTimes(1);
+});
+
+it('bounds large accounts and reports incomplete coverage', async () => {
+  const { runtime, call } = fixture();
+  const source = new AccountScopedProvider({ id: 'google' } as AdProvider, new Set(Array.from({ length: 51 }, (_, i) => String(i))));
+  vi.spyOn(runtime.ctx.providers, 'list').mockReturnValue([source]);
+  expect(await checkConnections(runtime, 'advertising')).toEqual({ google: 'partial' });
+  expect(call).toHaveBeenCalledTimes(16);
 });
