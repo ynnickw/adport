@@ -110,14 +110,16 @@ describe('LinkedIn lead creative association', () => {
     if (changed === 'form') f.state.secondForm.name = 'Changed';
     await expect(f.provider.previewWrite(op('linkedin_set_creative_lead_form', input), guard)).rejects.toThrow('changed'); expect(writes(f.calls)).toEqual([]);
   });
-  it.each(['foreign-creative', 'foreign-form', 'archived-form', 'archived-creative', 'non-lead-campaign'] as const)('rejects ineligible context: %s', async changed => {
-    const f = fixture(), input = await update(f);
-    if (changed === 'foreign-creative') f.state.creative.account = 'urn:li:sponsoredAccount:999';
-    if (changed === 'foreign-form') f.state.secondForm.owner = { sponsoredAccount: 'urn:li:sponsoredAccount:999' };
-    if (changed === 'archived-form') f.state.secondForm.state = 'ARCHIVED';
-    if (changed === 'archived-creative') f.state.creative.intendedStatus = 'ARCHIVED';
-    if (changed === 'non-lead-campaign') f.state.campaign.objectiveType = 'WEBSITE_VISITS';
-    await expect(f.provider.previewWrite(op('linkedin_set_creative_lead_form', input), guard)).rejects.toThrow(); expect(writes(f.calls)).toEqual([]);
+  // The hashes are read after the change, so the refusal comes from the check itself and not from a stale hash.
+  it.each([
+    ['a creative of another account', 'creative account/ID mismatch', (state: Row) => { state.creative.account = 'urn:li:sponsoredAccount:999'; }],
+    ['a form of another account', 'lead form owner or ID does not match', (state: Row) => { state.secondForm.owner = { sponsoredAccount: 'urn:li:sponsoredAccount:999' }; }],
+    ['an archived form', 'lead form is not DRAFT or PUBLISHED', (state: Row) => { state.secondForm.state = 'ARCHIVED'; }],
+    ['an archived creative', 'creative is archived', (state: Row) => { state.creative.intendedStatus = 'ARCHIVED'; }],
+    ['a campaign without lead generation', 'choose a supported sponsored-content LEAD_GENERATION campaign', (state: Row) => { state.campaign.objectiveType = 'WEBSITE_VISITS'; }],
+  ])('refuses %s', async (_name, message, change) => {
+    const f = fixture(); change(f.state);
+    await expect((async () => f.provider.previewWrite(op('linkedin_set_creative_lead_form', await update(f)), guard))()).rejects.toThrow(message); expect(writes(f.calls)).toEqual([]);
   });
   it('can repair a DRAFT creative pointing to an archived form', async () => {
     const f = fixture(); f.state.form.state = 'ARCHIVED';
