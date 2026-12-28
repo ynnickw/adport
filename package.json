@@ -28,7 +28,8 @@
     "test:cloud-integration": "node scripts/cloud/run-integration.mjs"
   },
   "devDependencies": {
-    "@typescript/typescript6": "^6.0.2",
+    "tsup": "^9.0.0",
+    "typescript": "6.0.3",
     "turbo": "2.11.17"
   }
 }
