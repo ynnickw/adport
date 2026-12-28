@@ -54,7 +54,7 @@ describe('adport CLI', () => {
   it.each(['--pin-management', '--secret-pins', '--catalog-management'])('rejects the Pinterest-only %s option for other providers before connecting', async option => {
     await expect(run('connect', 'meta', option, '--no-browser')).rejects.toThrow('only for Pinterest');
   });
-  it('requires real providers for account reads and rejects the retired flag', async () => {
+  it('requires real providers for account reads', async () => {
     await run('tools', 'list', '--json');
     const tools = JSON.parse(out.join('\n')) as Array<{ name: string }>;
     expect(tools.some((tool) => tool.name.startsWith('mock_'))).toBe(false);
@@ -62,7 +62,6 @@ describe('adport CLI', () => {
       code: 'NOT_CONNECTED',
       message: expect.stringContaining('No ad providers are connected'),
     });
-    await expect(run('--demo', 'accounts', '--json')).rejects.toMatchObject({ code: 'commander.unknownOption' });
   }, 20_000);
 
   it('lists tools as JSON', async () => {

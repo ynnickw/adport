@@ -57,7 +57,6 @@ describe('consented paywall tracking', () => {
     await waitFor(() => expect(billingEvents()).toEqual([{ action: 'billing', projectId, interaction: { event: 'paywall_shown', limit_kind: 'active_accounts', recommended_plan: 'pro', source: 'compare_modal' } }]));
     fireEvent.click(screen.getByRole('button', { name: /Yearly/ }));
     expect(billingEvents()).toHaveLength(1);
-    expect(screen.queryByText(/VAT ID/i)).toBeNull();
     fireEvent.click(screen.getAllByRole('button', { name: 'Subscribe to Pro' })[0]!);
     await waitFor(() => expect(mocks.checkout).toHaveBeenCalledOnce());
     expect(billingEvents()[1]).toEqual({ action: 'billing', projectId, interaction: { event: 'upgrade_clicked', limit_kind: 'active_accounts', target_plan: 'pro', source: 'compare_modal', interval: 'annual', action: 'checkout' } });

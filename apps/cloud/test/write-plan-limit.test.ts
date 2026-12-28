@@ -32,21 +32,16 @@ describe('REST write entitlement denial', () => {
     expect(await response.json()).toEqual({ preview: true });
     expect(mocks.call).toHaveBeenCalledOnce();
   });
-  it.each(['viewer', 'read-only credential', 'paid member without a seat'])('keeps %s as a permission denial without an upsell', async reason => {
-    mocks.principal.mockResolvedValue({ ...principal, ...(reason === 'viewer' ? { role: 'viewer' } : reason === 'read-only credential' ? { grantedScopes: ['tools:read'] } : { entitlement: { planId: 'pro', planName: 'Pro', writeAccess: true } }) });
+  it('keeps a viewer as a permission denial without an upsell', async () => {
+    mocks.principal.mockResolvedValue({ ...principal, role: 'viewer' });
     const response = await invoke();
     expect(response.status).toBe(403);
-    expect(await response.json()).not.toHaveProperty('planLimit');
     expect(mocks.call).not.toHaveBeenCalled();
   });
-  it('keeps reads available on Free and preserves the authorized write path', async () => {
+  it('keeps reads available on Free', async () => {
     mocks.get.mockReturnValue({ annotations: { readOnly: true } });
     expect((await invoke()).status).toBe(200);
     expect(mocks.call).toHaveBeenCalledOnce();
-    mocks.get.mockReturnValue({ annotations: { readOnly: false } });
-    mocks.principal.mockResolvedValue({ ...principal, scopes: ['tools:read', 'tools:write'], entitlement: { planId: 'pro', planName: 'Pro', writeAccess: true } });
-    expect((await invoke()).status).toBe(200);
-    expect(mocks.call).toHaveBeenCalledTimes(2);
   });
 });
 

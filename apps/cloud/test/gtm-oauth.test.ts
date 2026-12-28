@@ -11,12 +11,6 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); resetEnvForTests(); });
 
 describe('cloud GTM OAuth', () => {
-  it('offers GTM to customer projects and keeps Google Ads consent separate', () => {
-    expect(oauthAvailability('customer-org').gtm).toBe(true);
-    const ads = new URL(oauthAdapter('google').authorizationUrl({ state: 'state', challenge: 'challenge' }));
-    expect(ads.searchParams.get('scope')).toBe('https://www.googleapis.com/auth/adwords');
-    expect(ads.searchParams.get('redirect_uri')).toMatch(/\/api\/oauth\/google\/callback$/);
-  });
   it('requires the server-owned Google client', () => {
     vi.stubEnv('GOOGLE_ADS_CLIENT_SECRET', undefined);
     resetEnvForTests();

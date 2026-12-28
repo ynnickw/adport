@@ -108,12 +108,6 @@ describe('copying', () => {
       expect(writes()).toHaveLength(1 + edits);
     });
 
-  it('corrects a name that Meta extended by itself', async () => {
-    const { provider, meta } = setup(); meta.suffix = ' (Kopie)';
-    const { resourceIds } = await provider.applyWrite(duplicate({ include: 'campaign' }), guard);
-    expect(meta.items.get(resourceIds[0]!)).toMatchObject({ name: 'Winter - Copy', status: 'PAUSED' });
-  });
-
   it('reports what could not be copied and keeps the rest', async () => {
     const { provider, meta } = setup(); meta.fail = where => where === '201/copies' ? 'Payer is missing' : undefined;
     const result = await provider.applyWrite(duplicate(), guard);

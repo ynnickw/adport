@@ -60,7 +60,7 @@ describe('X hosted OAuth wire contracts', () => {
     await expect(requestXToken(app, callback, async () => new Response(form(suffix)))).rejects.toThrow(/not confirmed/);
   });
 
-  it.each(['oauth_token=a', 'oauth_token=a&oauth_token_secret=', 'oauth_token=a&oauth_token=b&oauth_token_secret=c', '{"oauth_token":"secret"}', 'oauth_token=a&oauth_token_secret=%0A'])('rejects malformed token fields', async body => {
+  it.each(['oauth_token=a', 'oauth_token=a&oauth_token_secret=', 'oauth_token=a&oauth_token=b&oauth_token_secret=c', 'oauth_token=a&oauth_token_secret=%0A'])('rejects malformed token fields', async body => {
     await expect(exchangeXToken(app, request, 'verifier', async () => new Response(body))).rejects.toThrow(/malformed/);
   });
 

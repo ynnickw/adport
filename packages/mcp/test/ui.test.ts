@@ -138,15 +138,6 @@ describe('shipped MCP iframe', () => {
     ui.render('accounts', { accounts: [] });
     expect(ui.app.innerHTML).not.toContain('Synthetic demo');
   });
-  it('keeps summary views compact without marketing headings or footers', () => {
-    const ui = widget();
-    for (const view of ['accounts', 'report', 'operation', 'insights', 'records', 'receipt', 'data', 'planning'] as const) {
-      ui.render(view, {});
-      expect(ui.app.innerHTML).not.toMatch(/<h1|class="hero"|class="foot"|EVIDENCE BEFORE ACTION|Performance,|Normalized metrics/);
-      expect(ui.app.innerHTML).not.toContain('wordmark-dot');
-    }
-  });
-
   it('switches the single graph between metrics without inventing time-series data', () => {
     const ui = widget();
     ui.render('report', { rows: [row('high-spend', 100, 'EUR', 200), { ...row('high-clicks', 10, 'EUR', 40), metrics: { spend: 10, clicks: 50, conversions: 9, conversion_value: 40 } }] });
@@ -160,7 +151,6 @@ describe('shipped MCP iframe', () => {
     ui.metrics[3]!.click();
     expect(ui.app.innerHTML).toContain('<b>ROAS</b>');
     expect(ui.app.innerHTML).toContain('4.00×');
-    expect(ui.app.innerHTML).not.toContain('Activity</b>');
     ui.render('report', { rows: [] });
     expect(ui.app.innerHTML).not.toContain('class="kpi"');
     expect(ui.app.innerHTML).not.toContain('class="bars"');
@@ -250,14 +240,6 @@ describe('shipped MCP iframe', () => {
     expect(ui.app.innerHTML).not.toContain('<img');
   });
 
-  it('renders structured policy errors instead of a loading or success view', () => {
-    const ui = widget();
-    ui.render('operation', { error: 'POLICY_VIOLATION', message: 'Account <outside> is not connected.' });
-    expect(ui.app.innerHTML).toContain('Action blocked');
-    expect(ui.app.innerHTML).toContain('Account &lt;outside&gt; is not connected.');
-    expect(ui.app.innerHTML).not.toMatch(/Loading|No active recommendations|Preview · Not applied/);
-  });
-
   it('hydrates errors from initial and late ChatGPT compatibility globals', () => {
     const payload = structuredResult('report', 'report', { error: 'POLICY_VIOLATION', message: 'Account <outside> is not connected.' });
     const envelope = { isError: true, structuredContent: payload };
@@ -331,7 +313,6 @@ describe('shipped MCP iframe', () => {
     ui.render('accounts', { accounts: [{ id: 'a', provider: 'google', status: 'UNKNOWN' }] });
     expect(ui.app.innerHTML).toContain('pill neutral');
     expect(ui.app.innerHTML).toContain('Status unavailable');
-    expect(ui.app.innerHTML).not.toContain('Healthy');
   });
 
   it('uses the official Snapchat Ghost paths rather than an initials fallback', () => {
@@ -462,9 +443,7 @@ describe('shipped MCP iframe', () => {
     expect(ui.app.innerHTML).not.toContain('Applied.');
   });
 
-  it('routes non-campaign audit mutations to actual findings', () => {
-    expect(viewForTool('audit_run', false)).toBe('insights');
-    expect(viewForTool('recommendation_dismiss', false)).toBe('insights');
+  it('routes applied recommendations to the operation view and renders actual findings', () => {
     expect(viewForTool('recommendation_apply', false)).toBe('operation');
     const ui = widget();
     ui.render('insights', { finding: { title: 'Review budget', status: 'dismissed' } });

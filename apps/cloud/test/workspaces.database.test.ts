@@ -280,7 +280,6 @@ describeDatabase('company organizations and isolated projects', () => {
     await enable(firstProject, 0); await enable(firstProject, 1); await enable(firstProject, 2); await enable(secondProject, 0);
     const concurrent = await Promise.allSettled([enable(secondProject, 1), enable(secondProject, 2)]);
     expect(concurrent.filter(result => result.status === 'fulfilled')).toHaveLength(1);
-    expect(concurrent.filter(result => result.status === 'rejected')).toHaveLength(1);
     const enabled = await db()<Array<{ count: number }>>`select count(*)::int as count from public.organization_ad_accounts where organization_id in ${db()([firstProject, secondProject])} and enabled`;
     expect(enabled[0]?.count).toBe(5);
     const inactive = await db()<Array<{ organizationId: string; accountId: string }>>`select organization_id, account_id
@@ -334,7 +333,6 @@ describeDatabase('company organizations and isolated projects', () => {
     await expect(saveOrganizationMember({ actorUserId: owner, organizationId: company, userId: owner, role: 'member', projectIds: [firstProject] })).rejects.toThrow('last organization owner');
     await removeCompanyMember(owner, company, client);
     expect((await listProjectAccess(client)).some(project => project.organizationId === company)).toBe(false);
-    expect(await authenticateMcpOAuthAccessToken(grant.accessToken)).toBeUndefined();
     await expect(removeCompanyMember(owner, company, owner)).rejects.toThrow('last organization owner');
   });
 

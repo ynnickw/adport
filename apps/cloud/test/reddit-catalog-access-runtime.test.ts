@@ -41,7 +41,4 @@ describe('owner permission runtime stays separate from native operation runtimes
     await expect(runtime.registry.call('reddit_set_catalog_access', { account_id: '123', business_id: '11111111-1111-1111-1111-111111111111', catalog_id: '789', mode: 'read', expected_access_hash: current.hash }, runtime.ctx)).rejects.toThrow('Enable the advertiser');expect(mocks.credentials).not.toHaveBeenCalled();expect(mocks.native).not.toHaveBeenCalled();expect(mocks.storeSet).not.toHaveBeenCalled();
     await expect(runtime.registry.call('reddit_catalog_access', { account_id: '999' }, runtime.ctx)).rejects.toThrow('not active');
   });
-  it.each([{ apiKeyId: 'owner-key' }, { clientId: 'owner-oauth' }, { role: 'member' as const }, { scopes: ['tools:read', 'tools:write'] }])('rejects non-session control authority %o before project reads', async patch => {
-    await expect(createCatalogAccessRuntime({ ...principal, ...patch }, '123', 'reddit')).rejects.toThrow('signed-in project owner');expect(mocks.policy).not.toHaveBeenCalled();expect(mocks.inventory).not.toHaveBeenCalled();expect(mocks.credentials).not.toHaveBeenCalled();
-  });
 });

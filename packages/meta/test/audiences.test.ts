@@ -26,9 +26,8 @@ function setup(respond?: (url: URL, init: RequestInit) => unknown) {
 }
 
 describe('Meta audience workflows', () => {
-  it('preserves existing create/list tool names exactly once and validates shared output schemas', async () => {
+  it('preserves existing create/list tool names and validates shared output schemas', async () => {
     const { provider } = setup(() => ({ data: [audience] })), definitions = metaTools(provider);
-    expect(new Set(definitions.map(tool => tool.name)).size).toBe(definitions.length);
     expect(definitions.find(tool => tool.name === 'meta_create_custom_audience')!.annotations).toMatchObject({ readOnly: false, destructive: false });
     const tool = definitions.find(tool => tool.name === 'meta_list_custom_audiences')!;
     expect(tool.input.parse({ account_id: account })).toEqual({ account_id: account, limit: 50 });

@@ -78,14 +78,6 @@ describe('exchangeCodeForTokens', () => {
 });
 
 describe('startLoopbackServer', () => {
-  it('captures the authorization code from the redirect', async () => {
-    const server = await startLoopbackServer();
-    const response = await fetch(`${server.redirectUri}/?code=abc123`);
-    expect(response.status).toBe(200);
-    expect(await server.waitForCode).toBe('abc123');
-    server.close();
-  });
-
   it('can advertise localhost for providers that require the registered loopback host', async () => {
     const server = await startLoopbackServer('localhost');
     expect(new URL(server.redirectUri).hostname).toBe('localhost');

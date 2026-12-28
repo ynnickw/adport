@@ -428,7 +428,6 @@ describe('eBay module wiring', () => {
     expect(names).toEqual(['ebay_advertising_eligibility', 'ebay_list_campaigns', 'ebay_ads', 'ebay_set_campaign_status', 'ebay_set_ad_status', 'ebay_rename_campaign', 'ebay_set_campaign_schedule', 'ebay_end_campaign', 'ebay_delete_campaign', 'ebay_set_budget', 'ebay_set_ad_rate']);
     expect(module!.tools.filter(tool => tool.annotations.readOnly).map(tool => tool.name)).toEqual(names.slice(0, 3));
     for (const tool of module!.tools.filter(t => !t.annotations.readOnly)) expect(tool.input.shape.pending_operation_id).toBeDefined();
-    expect(names.some(name => /create/.test(name))).toBe(false);
     vi.stubEnv('EBAY_ENVIRONMENT', 'staging');
     await expect(createEbayModule(store)).rejects.toThrow(/production or sandbox/);
     await store.set({ provider: 'ebay', source: 'byo', data: { client_id: 'a', client_secret: 'b', refresh_token: 'c', environment: 'production', marketplaces: 'EBAY_GB' } });

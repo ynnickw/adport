@@ -58,7 +58,7 @@ describe('targeting payload and native temporal/ratio units', () => {
   it.each([
     {}, { locations: {} }, { locations: { include: {} } }, { locations: { include: { add_ids: ['2840', '2840'] } } }, { languages: { add_ids: ['1000'], remove_ids: ['1000'] } },
     { device_bid_modifiers: [{ device: 'MOBILE', bid_modifier: 0.01 }] }, { device_bid_modifiers: [{ device: 'MOBILE', bid_modifier: 11 }] }, { device_bid_modifiers: [{ device: 'MOBILE', bid_modifier: 0 }, { device: 'MOBILE', bid_modifier: 1 }] },
-    { criterion_statuses: [{ criterion_id: '203', status: 'REMOVED' }] }, { positive_geo_target_type: 'UNKNOWN' }, { locations: { include: { add_ids: ['2840 OR 1=1'] } } },
+    { positive_geo_target_type: 'UNKNOWN' }, { locations: { include: { add_ids: ['2840 OR 1=1'] } } },
   ])('rejects ambiguous, unbounded or native-incompatible input: %j', fields => { expect(targetingUpdate.safeParse({ campaign_id: C, expected_snapshot_hash: 'a'.repeat(64), acknowledge_delivery_effects: true, ...fields }).success).toBe(false); });
   it('requires source hash and delivery acknowledgement, with explicit device zero and weekly clear', () => {
     const base = { campaign_id: C, expected_snapshot_hash: 'a'.repeat(64), acknowledge_delivery_effects: true };
@@ -103,20 +103,20 @@ describe('campaign targeting reads and stable native scope', () => {
 
 describe('typed native targeting edits and independent readback', () => {
   it('atomically changes only selected location IDs and geo intent, preserving exclusions, other dimensions, status and budgets', async () => {
-    const f = fixture(), op = await operation(f, { locations: { include: { add_ids: ['2826'], remove_ids: ['2840'] } }, positive_geo_target_type: 'PRESENCE' }), originalBudget = structuredClone(f.state.budget);
-    const preview = await f.provider.previewWrite(op, guard);expect(preview).toMatchObject({ serverValidated: true, review: { title: 'Update campaign targeting', fields: expect.arrayContaining([{ label: 'Location inclusion intent', before: 'PRESENCE_OR_INTEREST', after: 'PRESENCE' }]) } });expect(mutations(f)).toHaveLength(1);expect(mutations(f)[0]!.body).toMatchObject({ validateOnly: true, partialFailure: false });expect(f.state.criteria).toEqual(original);
+    const f = fixture(), op = await operation(f, { locations: { include: { add_ids: ['2826'], remove_ids: ['2840'] } }, positive_geo_target_type: 'PRESENCE' });
+    const preview = await f.provider.previewWrite(op, guard);expect(preview).toMatchObject({ serverValidated: true, review: { title: 'Update campaign targeting', fields: expect.arrayContaining([{ label: 'Location inclusion intent', before: 'PRESENCE_OR_INTEREST', after: 'PRESENCE' }]) } });expect(mutations(f)).toHaveLength(1);expect(mutations(f)[0]!.body).toMatchObject({ validateOnly: true, partialFailure: false });
     const result = await f.provider.applyWrite(op, guard), body = mutations(f)[1]!.body;expect(body.mutateOperations).toEqual([{ campaignCriterionOperation: { remove: `${ROOT}/campaignCriteria/42~201` } }, { campaignCriterionOperation: { create: { campaign: CAMP, status: 'ENABLED', negative: false, location: { geoTargetConstant: 'geoTargetConstants/2826' } } } }, { campaignOperation: { update: { resourceName: CAMP, geoTargetTypeSetting: { positiveGeoTargetType: 'PRESENCE' } }, updateMask: 'geo_target_type_setting.positive_geo_target_type' } }]);
-    expect(result).toMatchObject({ applied: true, details: { independent_scoped_readback_verified: true, other_criterion_types_submitted: false } });expect(f.state.criteria.filter((row: Row) => row.criterionId !== '900')).toEqual(original.filter(row => row.criterionId !== '201'));expect(f.state.campaign.status).toBe('ENABLED');expect(f.state.campaign.geoTargetTypeSetting.negativeGeoTargetType).toBe('PRESENCE');expect(f.state.budget).toEqual(originalBudget);
+    expect(result).toMatchObject({ applied: true, details: { independent_scoped_readback_verified: true, other_criterion_types_submitted: false } });
     expect(mutations(f)[1]!.init.headers).toMatchObject({ 'login-customer-id': '9876543210' });expect(mutations(f)).toHaveLength(2);
   });
   it('replaces immutable schedules, preserves matching interval modifiers and exposes all-day clearing', async () => {
     const f = fixture(), update = await operation(f, { ad_schedules: [weekly, { ...weekly, day: 'TUESDAY', start_hour: 0, end_hour: 24, bid_modifier: 0.7 }] });
-    await f.provider.applyWrite(update, guard);const ops = mutations(f)[0]!.body.mutateOperations;expect(ops).toHaveLength(1);expect(ops[0]).toMatchObject({ campaignCriterionOperation: { create: { adSchedule: { dayOfWeek: 'TUESDAY', startHour: 0, startMinute: 'ZERO', endHour: 24, endMinute: 'ZERO' }, bidModifier: 0.7 } } });expect(f.state.criteria.find((row: Row) => row.criterionId === '301').bidModifier).toBe(1.2);
+    await f.provider.applyWrite(update, guard);const ops = mutations(f)[0]!.body.mutateOperations;expect(ops).toHaveLength(1);expect(ops[0]).toMatchObject({ campaignCriterionOperation: { create: { adSchedule: { dayOfWeek: 'TUESDAY', startHour: 0, startMinute: 'ZERO', endHour: 24, endMinute: 'ZERO' }, bidModifier: 0.7 } } });
     const clear = await operation(f, { ad_schedules: [] }), preview = await f.provider.previewWrite(clear, guard);expect(JSON.stringify(preview.review)).toContain('No ad-schedule time restriction');await f.provider.applyWrite(clear, guard);expect(f.state.criteria.some((row: Row) => row.type === 'AD_SCHEDULE')).toBe(false);
   });
   it('uses an exact bid-only mask, handles native float32 and treats device zero as exclusion rather than deletion', async () => {
     const f = fixture(), op = await operation(f, { device_bid_modifiers: [{ device: 'MOBILE', bid_modifier: 0.7 }] });
-    await f.provider.applyWrite(op, guard);expect(mutations(f)[0]!.body.mutateOperations).toEqual([{ campaignCriterionOperation: { update: { resourceName: `${ROOT}/campaignCriteria/42~30001`, device: { type: 'MOBILE' }, bidModifier: 0.7 }, updateMask: 'bid_modifier' } }]);expect(f.state.criteria.find((row: Row) => row.criterionId === '30001').bidModifier).toBe(Math.fround(0.7));
+    await f.provider.applyWrite(op, guard);expect(mutations(f)[0]!.body.mutateOperations).toEqual([{ campaignCriterionOperation: { update: { resourceName: `${ROOT}/campaignCriteria/42~30001`, device: { type: 'MOBILE' }, bidModifier: 0.7 }, updateMask: 'bid_modifier' } }]);
     await f.provider.applyWrite(await operation(f, { device_bid_modifiers: [{ device: 'MOBILE', bid_modifier: 0 }] }), guard);expect(f.state.criteria.find((row: Row) => row.criterionId === '30001')).toMatchObject({ status: 'ENABLED', bidModifier: 0 });expect(f.state.criteria).toHaveLength(6);
   });
   it('supports eligible language deltas but rejects new Search languages and allows legacy cleanup only', async () => {

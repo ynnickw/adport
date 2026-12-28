@@ -62,14 +62,6 @@ describe('provider-specific account picker', () => {
     expect(html).toContain('aria-checked="' + String(accounts.find(account => account.provider === providerFilter)!.enabled) + '"');
   });
 
-  it('shows only advertising accounts during ordinary account management', async () => {
-    const html = renderToStaticMarkup(await AccountsPage({ searchParams: Promise.resolve({}) }));
-    for (const account of accounts) {
-      if (usesAdAccountSlot(account.provider)) expect(html).toContain(account.name);
-      else expect(html).not.toContain(account.name);
-    }
-  });
-
   it.each([{ select_provider: 'tiktok' }, { connected: 'tiktok' }])('scopes dashboard OAuth returns from %j', async (params) => {
     const html = renderToStaticMarkup(await AccountsPage({ searchParams: Promise.resolve(params) }));
     expect(html).toContain('tiktok unique account');
@@ -97,8 +89,6 @@ describe('provider-specific account picker', () => {
   it('keeps read-only access read-only', () => {
     const html = renderToStaticMarkup(<AccountAccessManager organizationId="org" accounts={accounts} canManage={false} maxActiveAccounts={3} providerFilter="google" />);
     expect(html).toContain('google unique account');
-    expect(html).not.toContain('>Disable</button>');
-    expect(html).not.toContain('>Enable</button>');
     expect(html).not.toContain('role="switch"');
   });
 

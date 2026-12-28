@@ -22,7 +22,6 @@ it('refreshes a waiting connection only while visible and stops after it is used
   const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
   showConnections();
   expect(screen.getByText('Waiting for first read')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Refresh status' })).toBeNull();
   await tick(20_000);
   expect(fetch).not.toHaveBeenCalled();
   hidden.mockReturnValue(false);

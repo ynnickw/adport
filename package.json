@@ -24,7 +24,7 @@
     "check:boundaries": "node scripts/repository/check-boundaries.mjs",
     "build:oss": "turbo run build --filter='./packages/**'",
     "typecheck:oss": "turbo run typecheck --filter='./packages/**'",
-    "test:oss": "turbo run test --filter='./packages/**' --concurrency=1 -- --maxWorkers=4",
+    "test:oss": "VITEST_MAX_WORKERS=4 turbo run test --filter='./packages/**' --concurrency=1",
     "test:cloud-integration": "node scripts/cloud/run-integration.mjs"
   },
   "devDependencies": {

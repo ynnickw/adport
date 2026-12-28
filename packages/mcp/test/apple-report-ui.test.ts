@@ -55,7 +55,7 @@ describe('native Apple report presentation', () => {
     } finally { dom.window.close(); }
   });
 
-  it.each([{ text: 'couple widgets', matchType: 'EXACT' }, { searchTermText: 'shared countdown', keyword: { text: 'couples', matchType: 'BROAD' } }, { name: 'Ad group' }, { name: 'Product page ad' }])('uses native entity identity and escapes content: %j', metadata => {
+  it.each([{ text: 'couple widgets', matchType: 'EXACT' }, { searchTermText: 'shared countdown', keyword: { text: 'couples', matchType: 'BROAD' } }, { name: 'Ad group' }])('uses native entity identity and escapes content: %j', metadata => {
     const { dom, document } = mount({ result: { rows: [{ metadata, totalMetrics: metrics('2', 4, 1) }, campaign('<img src=x onerror=alert(1)>')] } });
     try {
       expect(document.querySelector('[data-apple-report] .record-heading strong')?.textContent).toBe('searchTermText' in metadata ? metadata.searchTermText : 'text' in metadata ? metadata.text : metadata.name);

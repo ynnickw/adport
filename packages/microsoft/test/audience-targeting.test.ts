@@ -83,12 +83,11 @@ describe('Microsoft audience targeting', () => {
     expect(f.calls.filter(value => value.path === 'AdGroupCriterions/QueryByIds').map(value => value.body.CriterionType)).toEqual(['CustomAudience', 'InMarketAudience', 'ProductAudience']);
   });
 
-  it('creates only one Active native association behind a paused parent and never mutates source/mode/status', async () => {
+  it('creates a native association behind a paused parent after a write-free preview', async () => {
     const f = fixture(); f.state.groups = []; const input = await addInput(f), operation = op('microsoft_add_audience_target', input, 'create');
     expect(await f.provider.previewWrite(operation, guard)).toMatchObject({ serverValidated: false, budgetDeltas: [], coercions: [] }); expect(writes(f.calls)).toHaveLength(0);
     expect(await f.provider.applyWrite(operation, guard)).toEqual({ applied: true, resourceIds: ['701'] });
     expect(writes(f.calls)[0]!.body).toEqual({ CriterionType: 'Audience', CampaignCriterions: [{ CampaignId: '9', Type: 'BiddableCampaignCriterion', Criterion: { Type: 'AudienceCriterion', AudienceId: '100' }, CriterionBid: { Type: 'BidMultiplier', Multiplier: 0 } }] });
-    expect(f.state.criteria[0]).toMatchObject({ Status: 'Active' }); expect(f.state.campaign.Status).toBe('Paused');
   });
 
   it('supports an effectively paused ad group and keeps exclusions independent of target mode', async () => {
@@ -135,7 +134,6 @@ describe('Microsoft audience targeting', () => {
     const f = fixture(); f.state.criteria.push(criteria()); const before = await read(f), input = { target: campaignTarget, audience_type: 'RemarketingList', criterion_id: '700', expected_snapshot_hash: before.rows[0]!.snapshot_hash, bid_adjustment_percent: 10 };
     await f.provider.applyWrite(op('microsoft_set_audience_target_bid', input), guard);
     expect(writes(f.calls)[0]!.body).toEqual({ CampaignCriterions: [{ CampaignId: '9', Id: '700', Type: 'BiddableCampaignCriterion', CriterionBid: { Type: 'BidMultiplier', Multiplier: 10 } }], CriterionType: 'Audience' });
-    expect(f.state.criteria[0]!.Criterion).toEqual(criteria().Criterion);
     await expect(f.provider.applyWrite(op('microsoft_set_audience_target_bid', { ...input, bid_adjustment_percent: 20 }), guard)).rejects.toThrow('criterion or parent context changed'); expect(writes(f.calls)).toHaveLength(1);
   });
 

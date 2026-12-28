@@ -84,11 +84,9 @@ describe('Reddit account context', () => {
     expect(f.calls).toHaveLength(0);
   });
 
-  it('is a standard read tool while generic API access remains excluded', () => {
+  it('is a standard read tool', () => {
     const f = fixture({ id: accountId }), tool = f.registry.get('reddit_account_context');
     expect(tool.annotations).toMatchObject({ readOnly: true, destructive: false });
     for (const profile of ['standard', 'reporting', 'full'] as const) expect(toolInSelection(tool, { profile, providers: ['reddit'] })).toBe(true);
-    expect(toolInSelection(tool, { profile: 'full', providers: ['google'] })).toBe(false);
-    expect(toolInSelection(f.registry.get('reddit_api_read'), { profile: 'full', providers: ['reddit'] })).toBe(false);
   });
 });

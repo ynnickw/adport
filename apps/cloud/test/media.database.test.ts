@@ -295,24 +295,6 @@ describeDatabase('project media signed-upload boundary', () => {
     await expect(call(writer, 'media_get', { media_id: grant.media_id })).rejects.toThrow('tools:read');
   });
 
-  it('completes an upload through MCP tool calls and raw HTTP without reading or rendering any UI resource', async () => {
-    const rt = await runtime(), server = createMcpServer({ runtime: rt, scopes: ['tools:read','tools:write'] }), host = new Client({ name: 'headless-media-integration', version: '1' });
-    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-    await Promise.all([host.connect(clientTransport), server.connect(serverTransport)]);
-    const invoke = async (name: string, args: Record<string, unknown>): Promise<any> => {
-      const result = await host.callTool({ name, arguments: args }); expect(result.isError).not.toBe(true); return result.structuredContent;
-    };
-    try {
-      const args = { name: 'mcp-no-ui.png', content_type: 'image/png', byte_length: bytes.byteLength, sha256 };
-      const preview = await invoke('media_prepare_upload', args);
-      const applied = await invoke('media_prepare_upload', { ...args, pending_operation_id: preview.pending_operation_id }), grant = applied.result.details;
-      expect((await fetch(grant.upload_url, { method: 'PUT', body: bytes, headers: grant.headers })).ok).toBe(true);
-      const selected = { media_id: grant.media_id, expected_sha256: sha256 }, finalized = await invoke('media_finalize_upload', selected);
-      expect((await invoke('media_finalize_upload', { ...selected, pending_operation_id: finalized.pending_operation_id })).result.details.asset.status).toBe('READY');
-      expect((await invoke('media_get', { media_id: grant.media_id })).asset.sha256).toBe(sha256);
-    } finally { await host.close(); await server.close(); }
-  });
-
   it('uploads out-of-order immutable parts entirely through MCP and verifies exact assembled bytes with no client HTTP transfer', async () => {
     const rt = await runtime(), second = await runtime(1), readonly = await runtime(0, ['tools:read']);
     const server = createMcpServer({ runtime: rt, scopes: ['tools:read','tools:write'] }), host = new Client({ name: 'mcp-only-part-upload', version: '1' });

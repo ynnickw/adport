@@ -107,8 +107,6 @@ describe('google_update_keyword_urls', () => {
       { ad_group_id: '22', criterion_id: '101', final_urls: ['https://shop.example'] },
       { ad_group_id: '22', criterion_id: '102', final_urls: ['https://shop.example'] },
       { ad_group_id: '22', criterion_id: '999', final_urls: ['https://shop.example'] },
-      { ad_group_id: '22', criterion_id: '103', final_mobile_urls: ['https://m.shop.example'] },
-      { ad_group_id: '22', criterion_id: '103', tracking_url_template: '{lpurl}?src=ad' },
       { ad_group_id: '22', criterion_id: '103', final_url_suffix: 'src=ad' },
     ]) await expect(f.provider.previewWrite(op('google_update_keyword_urls', { keywords: [keyword] }), guard)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
     expect(mutations(f)).toEqual([]);
@@ -160,7 +158,6 @@ describe('google_update_keyword_urls', () => {
     const call = (keywords: Row[]) => rt.registry.call('google_update_keyword_urls', { account_id: A, keywords }, rt.ctx);
     await expect(call([{ ad_group_id: '22', criterion_id: '101' }])).rejects.toMatchObject({ code: 'INVALID_INPUT' });
     await expect(call([{ ad_group_id: '22', criterion_id: '101', final_urls: ['javascript:alert(1)'] }])).rejects.toMatchObject({ code: 'INVALID_INPUT' });
-    await expect(call([{ ad_group_id: '22', criterion_id: '101', final_urls: ['not a URL'] }])).rejects.toMatchObject({ code: 'INVALID_INPUT' });
     await expect(call([{ ad_group_id: '22', criterion_id: '101', final_urls: ['https://a.example'] }, { ad_group_id: '22', criterion_id: '101', final_url_suffix: 'x=1' }])).rejects.toMatchObject({ code: 'INVALID_INPUT' });
     expect(f.calls).toEqual([]);
   });

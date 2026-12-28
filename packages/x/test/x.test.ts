@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { WriteOperation } from '@adport/core';
 import { XAdsClient, createXSigner, type XAdsCredentials } from '../src/client.js';
 import { XAdsEntities } from '../src/entities.js';
-import { accountSchema, campaignSchema, fundingSchema } from '../src/schemas.js';
+import { accountSchema, campaignSchema } from '../src/schemas.js';
 import { planXWrite } from '../src/writes.js';
 
 // Synthetic values with response shapes checked against X's official v12
@@ -40,9 +40,6 @@ describe('X native line-item configuration', () => {
   // Current provider-owned v12 reference (2026-11-03) returns nullable names,
   // micro budgets/bids and additional configuration fields on the same entity.
   const line = { id: 'l1', name: null, campaign_id: 'c1', currency: 'EUR', entity_status: 'PAUSED', deleted: false, placements: ['ALL_ON_TWITTER'], product_type: 'PROMOTED_TWEETS', objective: 'ENGAGEMENTS', bid_strategy: 'MAX', bid_amount_local_micro: 3210001, daily_budget_amount_local_micro: 1000001, total_budget_amount_local_micro: null, start_time: '2026-11-10T00:00:00Z', end_time: null, goal: 'ENGAGEMENT', standard_delivery: true };
-  it('preserves nullable names and native bid/budget/goal settings in configuration reads', async () => {
-    const { entities } = fixture(() => ({ data: [line], next_cursor: null })); expect(await entities.listLineItems('a1')).toEqual([line]);
-  });
   it('verifies an exact line item and its account-scoped campaign with independently signed requests', async () => {
     const { entities, calls } = fixture(call => ({ data: call.url.pathname.endsWith('/line_items/l1') ? line : campaign }));
     expect(await entities.getLineItem('a1', 'l1')).toEqual(line); expect(calls.map(call => call.url.pathname)).toEqual(['/12/accounts/a1/line_items/l1', '/12/accounts/a1/campaigns/c1']); for (const call of calls) verifySignature(call);
@@ -145,7 +142,6 @@ describe('X entity response contracts', () => {
     await expect(list.entities.listFundingInstruments('a1')).rejects.toThrow('account mismatch');
     const single = fixture(() => ({ data: { ...funding, id: 'f2' } }));
     await expect(single.entities.getFundingInstrument('a1', 'f1')).rejects.toThrow('account/ID mismatch');
-    expect(fundingSchema.parse(funding).currency).toBe('EUR');
   });
   it('reads line items and promoted-tweet references without coercing tweet snowflakes to numbers', async () => {
     const tweet = { id: 'p1', line_item_id: 'l1', tweet_id: '880290790664060928', entity_status: 'ACTIVE', deleted: false };

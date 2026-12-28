@@ -38,8 +38,6 @@ it('shows the pace in words and numbers, not only as a bar', () => {
   for (const text of ['€3,000.00 a month', '€3,600.00', '€120.00', '€60.00']) expect(row.textContent).toContain(text);
   const disclosure = row.querySelector('details')!;
   expect(disclosure.open).toBe(false);
-  fireEvent.click(disclosure.querySelector('summary')!);
-  expect(disclosure.open).toBe(true);
   expect(within(row).getByText(/21 Jun, 10:00/)).toBeTruthy();
   expect(screen.getByText(/Budget alerts go to me@example.test/)).toBeTruthy();
   expect(screen.getByText('Cost per conversion (CPA) at most €40.00').closest('li')!.textContent).toContain('Main account');

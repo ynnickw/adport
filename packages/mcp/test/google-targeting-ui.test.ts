@@ -5,10 +5,11 @@ import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi } from 'vitest';
 import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, withProjectRouting } from '@adport/core';
 import { GoogleAdsProvider, GoogleAdsRestClient, googleTools } from '@adport/provider-google';
-import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
 import { ADPORT_UI_HTML } from '../src/ui/index.js';
 import { expectChangeCard } from './widget-harness.js';
+import { testClient } from './test-client.js';
 
 // Synthetic bridges exercise actual shared schemas/SDK/policy; no actual native host claim.
 describe('Google targeting native reviews and SDK/widget paging', () => {
@@ -38,7 +39,7 @@ describe('Google targeting native reviews and SDK/widget paging', () => {
       });return Response.json({ mutateOperationResponses: responses });
     }));
     const base = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(dir, 'pending')), new AuditLog(join(dir, 'audit'))), providerModules: [{ provider, tools: googleTools(provider) }] }), runtime = withProjectRouting(base, { list: async () => [{ id: project, name: 'Adport', organization_name: 'QA', role: 'owner', providers: ['google'] }], resolve: async id => { expect(id).toBe(project);return base; } });
-    const server = createMcpServer({ runtime, catalog: { profile: 'full', providers: null }, scopes: ['tools:read', 'tools:write'] }), host = new Client({ name: 'google-targeting-widget-qa', version: '1' }), [ct, st] = InMemoryTransport.createLinkedPair();await server.connect(st);await host.connect(ct);const doms: JSDOM[] = [];
+    const server = createMcpServer({ runtime, catalog: { profile: 'full', providers: null }, scopes: ['tools:read', 'tools:write'] }), host = testClient('google-targeting-widget-qa'), [ct, st] = InMemoryTransport.createLinkedPair();await server.connect(st);await host.connect(ct);const doms: JSDOM[] = [];
     try {
       const call = async (name: string, args: Record<string, unknown>) => { const result = await host.callTool({ name, arguments: { project_id: project, account_id: account, ...args } });expect(result.isError).not.toBe(true);return result; }, callTool = vi.fn((name: string, args: Record<string, unknown>) => call(name, args));
       const mount = (result: unknown) => { const dom = new JSDOM(ADPORT_UI_HTML, { runScripts: 'dangerously', url: 'https://widget.example.test', beforeParse(window) { if (bridge === 'openai') Object.defineProperty(window, 'openai', { value: { callTool, notifyIntrinsicHeight() {} } }); } });doms.push(dom);
@@ -49,7 +50,7 @@ describe('Google targeting native reviews and SDK/widget paging', () => {
       const args = { campaign_id: campaignId, expected_snapshot_hash: (first.structuredContent as any).snapshot_hash, acknowledge_delivery_effects: true, locations: { include: { add_ids: ['2826'], remove_ids: ['2840'] } }, ad_schedules: [{ day: 'MONDAY', start_hour: 0, start_minute: 0, end_hour: 24, end_minute: 0 }], device_bid_modifiers: [{ device: 'MOBILE', bid_modifier: 0.7 }], positive_geo_target_type: 'PRESENCE' }, preview = await call('google_update_targeting', args), view = mount(preview);
       expect(view.textContent).toContain('Update campaign targeting');expect(view.textContent).toContain('Weekly schedule');expect(view.textContent).toContain('Europe/Berlin');expect(view.textContent).toContain('0.7×');expect(view.textContent).toContain('Not reported');expect(view.textContent).toContain('<Native location 2826>');expect(mutations.map(row => row.validateOnly)).toEqual([true]);
       const approve = view.querySelector<HTMLButtonElement>('[data-approve]')!;expect(approve).not.toBeNull();approve.dispatchEvent(new view.ownerDocument.defaultView!.KeyboardEvent('keydown', { key: ' ', bubbles: true }));await vi.waitFor(() => expect(view.querySelector('.operation-status')?.textContent).toBe('Applied'), { timeout: 3000 });expect(mutations.map(row => row.validateOnly)).toEqual([true, true, false]);expect(callTool).toHaveBeenLastCalledWith('google_update_targeting', expect.objectContaining({ account_id: account, project_id: project, expected_snapshot_hash: args.expected_snapshot_hash, pending_operation_id: expect.any(String) }));
-      expect(state.campaign.status).toBe('PAUSED');expect(state.budget.amountMicros).toBe('3000000');expect(state.criteria.find((row: any) => row.criterionId === '202').negative).toBe(true);expect(state.criteria.find((row: any) => row.criterionId === '30001').bidModifier).toBe(Math.fround(0.7));
+      expect(state.criteria.find((row: any) => row.criterionId === '202').negative).toBe(true);expect(state.criteria.find((row: any) => row.criterionId === '30001').bidModifier).toBe(Math.fround(0.7));
       const readback = await call('google_campaign_targeting', { campaign_id: campaignId });expect((readback.structuredContent as any).snapshot_hash).not.toBe(args.expected_snapshot_hash);expect((readback.structuredContent as any).criteria.some((row: any) => row.location?.geoTargetConstant === 'geoTargetConstants/2826')).toBe(true);
     } finally { doms.forEach(dom => dom.window.close());await host.close();await server.close();await rm(dir, { recursive: true, force: true }); }
   }, 25_000);

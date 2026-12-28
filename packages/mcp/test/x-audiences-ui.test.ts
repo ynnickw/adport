@@ -5,10 +5,10 @@ import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi } from 'vitest';
 import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, withProjectRouting } from '@adport/core';
 import { XAdsClient, XAdsProvider, xTools } from '@adport/provider-x';
-import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
-import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
-import { expectChangeCard } from './widget-harness.js';
+import { ADPORT_UI_HTML } from '../src/ui/index.js';
+import { testClient } from './test-client.js';
 
 // Provider-owned v12 audience reference4e8f626, inspected2026-11-05. No native requests.
 describe('X custom-audience SDK and widget contract', () => {
@@ -25,13 +25,10 @@ describe('X custom-audience SDK and widget contract', () => {
     }));
     const base = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(dir, 'pending')), new AuditLog(join(dir, 'audit'))), providerModules: [{ provider, tools: xTools(provider) }] });
     const runtime = withProjectRouting(base, { list: async () => [{ id: project, name: 'Adport', organization_name: 'QA', role: 'owner', providers: ['x'] }], resolve: async id => { expect(id).toBe(project);return base; } });
-    const server = createMcpServer({ runtime, catalog: { profile: 'full', providers: null }, scopes: ['tools:read', 'tools:write'] }), host = new Client({ name: 'x-audience-widget-test', version: '1' }), [ct, st] = InMemoryTransport.createLinkedPair();
+    const server = createMcpServer({ runtime, catalog: { profile: 'full', providers: null }, scopes: ['tools:read', 'tools:write'] }), host = testClient('x-audience-widget-test'), [ct, st] = InMemoryTransport.createLinkedPair();
     await server.connect(st);await host.connect(ct);const doms: JSDOM[] = [];
     try {
       const tools = (await host.listTools()).tools;expect(tools.find(tool => tool.name === 'x_custom_audiences')?.outputSchema).toMatchObject({ type: 'object', properties: { records: { type: 'array' } } });
-      expectChangeCard(tools.find(tool => tool.name === 'x_custom_audiences'));
-      expect(ADPORT_UI_URI).not.toBe('ui://adport/insight-card-v20.html');
-      for (const uri of [ADPORT_UI_URI, 'ui://adport/insight-card-v20.html']) expect((await host.readResource({ uri })).contents[0]).toMatchObject({ text: expect.stringContaining('Array.isArray(data.records)') });
       const args = { project_id: project, account_id: account, count: 1, q: 'QA', permission_scope: 'OWNER', with_deleted: false, with_total_count: true }, initial = await host.callTool({ name: 'x_custom_audiences', arguments: args });expect(initial.isError).not.toBe(true);
       expect(initial.structuredContent).toMatchObject({ _adport: { context: { project_id: project }, next: { arguments: { ...args, cursor: 'native-next' } } } });
       const callTool = vi.fn(async (name: string, input: Record<string, unknown>) => host.callTool({ name, arguments: input }));

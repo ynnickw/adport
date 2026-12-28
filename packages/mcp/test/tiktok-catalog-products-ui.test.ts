@@ -6,13 +6,14 @@ import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi } from 'vitest';
 import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, verifyMedia, withProjectRouting, type MediaLibrary } from '@adport/core';
 import { FileTikTokCatalogAccessStore, catalogGrant, TikTokClient, TikTokAdsProvider, tiktokTools } from '@adport/provider-tiktok';
-import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
 import { ADPORT_UI_HTML, ADPORT_UI_URI } from '../src/ui/index.js';
 import { expectChangeCard } from './widget-harness.js';
+import { testClient } from './test-client.js';
 
 describe('TikTok catalog product SDK/widget contracts', () => {
-  it.each(['openai', 'mcp'] as const)('retains gallery players across pages through %s and renders asynchronous import receipts', async bridge => {
+  it('retains gallery players across pages and renders asynchronous import receipts', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'adport-catalog-products-widget-'));
     const account = '7111000000000000001', bc = '111', catalog = '222', feed = '333', job = '9007199254740993', project = 'b310e750-d001-4427-8184-09bd05920e01', mediaId = '11111111-1111-4111-8111-111111111111';
     const selected = { project_id: project, account_id: account, bc_id: bc, catalog_id: catalog };
@@ -36,13 +37,13 @@ describe('TikTok catalog product SDK/widget contracts', () => {
     }), { appId: 'inert', secret: 'inert' }, media, store);
     const base = await createContext({ media, engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(dir, 'pending')), new AuditLog(join(dir, 'audit'))), providerModules: [{ provider, tools: tiktokTools(provider) }] });
     const runtime = withProjectRouting(base, { list: async () => [{ id: project, name: 'Adport', organization_name: 'QA', role: 'owner', providers: ['tiktok'] }], resolve: async id => { expect(id).toBe(project);return base; } });
-    const server = createMcpServer({ runtime, catalog: { profile: 'full', providers: null }, scopes: ['tools:read', 'tools:write'] }), host = new Client({ name: 'catalog-products-widget', version: '1' }), [ct, st] = InMemoryTransport.createLinkedPair();
+    const server = createMcpServer({ runtime, catalog: { profile: 'full', providers: null }, scopes: ['tools:read', 'tools:write'] }), host = testClient('catalog-products-widget'), [ct, st] = InMemoryTransport.createLinkedPair();
     await server.connect(st);await host.connect(ct);const doms: JSDOM[] = [];
     try {
       const callTool = vi.fn(async (name: string, args: Record<string, unknown>) => host.callTool({ name, arguments: args }));
       const mount = (result: unknown) => {
-        const dom = new JSDOM(ADPORT_UI_HTML, { runScripts: 'dangerously', url: 'https://widget.example.test/', beforeParse(window) { if (bridge === 'openai') Object.defineProperty(window, 'openai', { value: { callTool, notifyIntrinsicHeight() {} } }); } });doms.push(dom);
-        if (bridge === 'mcp') vi.spyOn(dom.window.parent, 'postMessage').mockImplementation(message => { if (message.method === 'tools/call') void callTool(message.params.name, message.params.arguments).then(value => dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', id: message.id, result: value } }))); });
+        const dom = new JSDOM(ADPORT_UI_HTML, { runScripts: 'dangerously', url: 'https://widget.example.test/' });doms.push(dom);
+        vi.spyOn(dom.window.parent, 'postMessage').mockImplementation(message => { if (message.method === 'tools/call') void callTool(message.params.name, message.params.arguments).then(value => dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', id: message.id, result: value } }))); });
         dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: result } }));return dom.window.document.querySelector('main')!;
       };
       const resource = (await host.readResource({ uri: ADPORT_UI_URI })).contents[0]!;

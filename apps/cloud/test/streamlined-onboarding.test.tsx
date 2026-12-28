@@ -30,12 +30,10 @@ const savedGoogleAccount = {
 beforeEach(() => { vi.clearAllMocks(); vi.stubGlobal('fetch', vi.fn(async () => Response.json({ updated: true }))); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-it('starts with platforms and lets owners edit names without leaving setup', async () => {
+it('lets owners edit names without leaving setup', async () => {
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
   render(<OnboardingFlow {...props} initialStep="connect" workspace={{ organizationName: 'My organization', projectName: 'General' }} />);
-  expect(screen.getByRole('heading', { name: 'Connect a platform' })).toBeTruthy();
-  expect(screen.getByRole('list', { name: 'Project setup progress' }).querySelector('[aria-current="step"]')?.textContent).toContain('Platform');
   fireEvent.click(screen.getByRole('button', { name: 'Edit workspace names' }));
   const organizationName = screen.getByRole('textbox', { name: 'Organization name' });
   const projectName = screen.getByRole('textbox', { name: 'First project name' });
@@ -60,9 +58,8 @@ it('starts at searchable platform selection without writing progress on page loa
   expect(fetch).not.toHaveBeenCalled();
 });
 
-it.each(['first_project', 'new_project'] as const)('connects another platform directly after enabling an account in %s setup', async setupKind => {
-  const workspace = setupKind === 'first_project' ? { organizationName: 'Northstar Studio', projectName: 'Paid media' } : undefined;
-  render(<OnboardingFlow {...props} {...savedGoogleAccount} setupKind={setupKind} workspace={workspace} initialStep="accounts" accountsEnabled />);
+it('connects another platform directly after enabling an account in new_project setup', async () => {
+  render(<OnboardingFlow {...props} {...savedGoogleAccount} setupKind="new_project" initialStep="accounts" accountsEnabled />);
   expect(screen.getByRole('heading', { name: 'Connect your assistant' })).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: 'Connect another platform' }));
@@ -71,7 +68,7 @@ it.each(['first_project', 'new_project'] as const)('connects another platform di
   await waitFor(() => expect(document.activeElement).toBe(heading));
   expect(vi.mocked(fetch)).toHaveBeenCalledOnce();
   expect(vi.mocked(fetch).mock.calls[0]?.[0]).toBe('/api/onboarding');
-  expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0]?.[1]?.body))).toEqual({ currentStep: 'connect', selectedAgent: 'chatgpt', setupKind });
+  expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0]?.[1]?.body))).toEqual({ currentStep: 'connect', selectedAgent: 'chatgpt', setupKind: 'new_project' });
   expect(window.location.pathname + window.location.search).toBe('/onboarding?return_to=%2Fdashboard%2Fagents&resume=1&step=connect');
   expect(within(screen.getByRole('listitem', { name: 'Google Ads' })).getByText('Connected')).toBeTruthy();
   const nextProvider = new URL(screen.getByRole('link', { name: 'Connect Apple Ads' }).getAttribute('href')!, props.baseUrl);

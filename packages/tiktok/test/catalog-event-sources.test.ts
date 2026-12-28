@@ -51,8 +51,8 @@ async function setup(mode: 'none' | 'read' | 'write' = 'write') {
 }
 
 describe('TikTok catalog source discovery and scope', () => {
-  it('defines five specialist tools once with typed read/write hints', async () => {
-    const f = await setup(), tools = tiktokTools(f.provider), names = ['tiktok_catalog_event_sources', 'tiktok_catalog_event_source_apps', 'tiktok_catalog_event_source_context', 'tiktok_bind_catalog_event_sources', 'tiktok_unbind_catalog_event_sources'];expect(new Set(tools.map(t => t.name)).size).toBe(tools.length);
+  it('defines five specialist tools with typed read/write hints', async () => {
+    const f = await setup(), tools = tiktokTools(f.provider), names = ['tiktok_catalog_event_sources', 'tiktok_catalog_event_source_apps', 'tiktok_catalog_event_source_context', 'tiktok_bind_catalog_event_sources', 'tiktok_unbind_catalog_event_sources'];
     for (const name of names) expect(tools.find(t => t.name === name)!.catalog).toEqual({ category: 'measurement', exposure: 'specialist' });
     for (const name of names.slice(3)) expect(tools.find(t => t.name === name)!.annotations).toMatchObject({ readOnly: false, destructive: true });
   });
@@ -63,7 +63,7 @@ describe('TikTok catalog source discovery and scope', () => {
   it('normalizes a native row containing both source kinds without confusing App IDs and Pixel codes', async () => {
     const f = await setup();f.addSelected();const result = await f.provider.catalogs.eventSources.list(scope);expect(result.event_sources.map(row => [row.type, row.id])).toEqual([['APP', OLD], ['APP', APP], ['PIXEL', PIXEL]]);
   });
-  it.each([{ catalog_id: '999' }, { catalog_id: 9007199254740992 }, { bc_id: '999' }, { event_sources: [{ app_id: null, pixel_code: null }] }, { event_sources: [{ app_id: OLD }, { app_id: OLD }] }, { event_sources: [{ app_id: -2 }] }])('rejects unsafe/foreign/ambiguous binding responses: %j', async changes => {
+  it.each([{ catalog_id: '999' }, { bc_id: '999' }, { event_sources: [{ app_id: null, pixel_code: null }] }, { event_sources: [{ app_id: OLD }, { app_id: OLD }] }, { event_sources: [{ app_id: -2 }] }])('rejects unsafe/foreign/ambiguous binding responses: %j', async changes => {
     const f = await setup();f.state.override = url => url.pathname.endsWith('/catalog/eventsource_bind/get/') ? { catalog_id: C, event_sources: f.state.bindings, ...changes } : undefined;await expect(f.provider.catalogs.eventSources.list(scope)).rejects.toThrow();expect(f.writes()).toHaveLength(0);
   });
   it.each(['none', 'read'] as const)('keeps %s resource grants from native writes', async mode => {

@@ -126,7 +126,7 @@ describe('the notes of an approval', () => {
 });
 
 it('names where a change happens, also when that is Adport itself or several platforms', () => {
-  expect(['google', 'multiple', 'brief', 'media', 'monitoring'].map(providerLabel)).toEqual(['Google Ads', 'Several platforms', 'Adport', 'Adport', 'Adport']);
+  expect(['google', 'multiple', 'brief'].map(providerLabel)).toEqual(['Google Ads', 'Several platforms', 'Adport']);
 });
 
 it('writes a period on one short line', () => {

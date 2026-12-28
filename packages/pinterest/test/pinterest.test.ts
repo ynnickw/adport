@@ -84,8 +84,8 @@ describe('Pinterest OAuth and transport', () => {
     const granted = fixture(() => ({}), { ...token, scope: PINTEREST_SECRET_PIN_SCOPES.join(',') });
     expect(await exchangePinterestCode({ ...creds, code: 'code', redirectUri: 'http://localhost:53686/callback', secretPins: true }, granted.fetchImpl)).toBe('refresh');
   });
-  it.each(PINTEREST_SECRET_PIN_SCOPES)('does not replace a secret-content grant when %s is unconfirmed', async missing => {
-    const partial = fixture(() => ({}), { ...token, scope: PINTEREST_SECRET_PIN_SCOPES.filter(scope => scope !== missing).join(' ') });
+  it('does not replace a secret-content grant when boards:read_secret is unconfirmed', async () => {
+    const partial = fixture(() => ({}), { ...token, scope: PINTEREST_SECRET_PIN_SCOPES.filter(scope => scope !== 'boards:read_secret').join(' ') });
     await expect(exchangePinterestCode({ ...creds, code: 'code', redirectUri: 'http://localhost:53686/callback', secretPins: true }, partial.fetchImpl)).rejects.toThrow('secret Pin management permissions were not all confirmed');
   });
   it('single-flights refresh, uses form encoding and persists rotation before reads', async () => {

@@ -5,9 +5,10 @@ import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi } from 'vitest';
 import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine } from '@adport/core';
 import { LinkedInAdsClient, LinkedInAdsProvider, linkedinTools } from '@adport/provider-linkedin';
-import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
 import { ADPORT_UI_HTML } from '../src/ui/index.js';
+import { testClient } from './test-client.js';
 
 // LinkedIn-owned Creatives/Lead Forms 202608 wire contracts, inspected 2026-11-05.
 describe('LinkedIn form association native widget protocol', () => {
@@ -23,7 +24,7 @@ describe('LinkedIn form association native widget protocol', () => {
       throw new Error('Unexpected resource');
     }));
     const runtime = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(path.join(dir, 'pending')), new AuditLog(path.join(dir, 'audit'))), providerModules: [{ provider, tools: linkedinTools(provider) }] });
-    const server = createMcpServer({ runtime, scopes: ['tools:read', 'tools:write'] }), host = new Client({ name: 'lead-creative-widget-test', version: '1' }), [ct, st] = InMemoryTransport.createLinkedPair();
+    const server = createMcpServer({ runtime, scopes: ['tools:read', 'tools:write'] }), host = testClient('lead-creative-widget-test'), [ct, st] = InMemoryTransport.createLinkedPair();
     await server.connect(st); await host.connect(ct); const doms: JSDOM[] = [], callTool = vi.fn();
     try {
       const formContext = await host.callTool({ name: 'linkedin_lead_ad_context', arguments: { account_id: account, form_id: form } });

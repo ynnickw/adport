@@ -264,12 +264,9 @@ describe('AppleAdsClient', () => {
     expect(body.has('scope')).toBe(false);
   });
 
-  it.each([
-    [{ error: 'invalid_grant' }, 'Apple Ads OAuth failed (HTTP 400, invalid_grant).'],
-    [{ error: 'secret value <b>' }, 'Apple Ads OAuth failed (HTTP 400).'],
-  ])('names the OAuth code when Apple refuses the sign-in: %j', async (reply, message) => {
-    const { impl } = fakeFetch([{ ...tokenRoute, status: 400, reply }]);
-    await expect(new AppleAdsClient(CREDS, impl).request('GET', 'acls')).rejects.toThrow(message);
+  it('leaves an unsafe OAuth code out of the message when Apple refuses the sign-in', async () => {
+    const { impl } = fakeFetch([{ ...tokenRoute, status: 400, reply: { error: 'secret value <b>' } }]);
+    await expect(new AppleAdsClient(CREDS, impl).request('GET', 'acls')).rejects.toThrow('Apple Ads OAuth failed (HTTP 400).');
   });
 
   it('asks for a new sign-in when Apple ended the stored grant', async () => {

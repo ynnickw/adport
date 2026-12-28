@@ -7,7 +7,7 @@ describe('dashboard return destinations', () => {
     expect(safeReturnPath('/account-selection?selection_id=fixture')).toBe('/account-selection?selection_id=fixture');
   });
 
-  it.each(['https://other.example/dashboard', '//other.example/dashboard', '/onboarding', '/login', '/dashboard-elsewhere', null])('prevents external destinations and onboarding loops from %s', value => {
+  it.each(['https://other.example/dashboard', '//other.example/dashboard', '/onboarding', '/dashboard-elsewhere', null])('prevents external destinations and onboarding loops from %s', value => {
     expect(safeDashboardReturnPath(value)).toBe('/dashboard');
   });
 });

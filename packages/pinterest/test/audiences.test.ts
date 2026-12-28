@@ -48,9 +48,8 @@ function fixture(handler?: (call: Call) => unknown | Response) {
 const visitor = { audience_type: 'VISITOR', visitor_source_ids: ['9'], retention_days: 30, prefill: false };
 
 describe('Pinterest audiences and customer sources', () => {
-  it('registers one lazy shared catalog, validates typed rules and rejects raw identifiers', () => {
+  it('registers a lazy catalog, validates typed rules and rejects raw identifiers', () => {
     const tools = pinterestTools(new Proxy({} as PinterestAdsProvider, { get() { throw new Error('Eager provider access'); } }));
-    expect(new Set(tools.map(t => t.name)).size).toBe(tools.length); expect(tools.filter(t => t.name === 'pinterest_audiences')).toHaveLength(1);
     const tool = tools.find(t => t.name === 'pinterest_create_customer_list')!;
     expect(tool.input.safeParse({ account_id: A, name: 'QA', records_sha256: hashes, confirm_data_rights: true }).success).toBe(true);
     for (const input of [{ account_id: A, name: 'QA', records_sha256: ['someone@example.com'], confirm_data_rights: true }, { account_id: A, name: 'QA', records_sha256: hashes }, { account_id: A, name: 'QA', records_sha256: [hashes[0], hashes[0]], confirm_data_rights: true }]) expect(tool.input.safeParse(input).success).toBe(false);

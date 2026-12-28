@@ -29,9 +29,9 @@ beforeEach(async () => {
 afterEach(async () => { vi.restoreAllMocks(); vi.unstubAllEnvs(); await rm(dir, { recursive: true }); });
 
 describe('Google tokenless connection', () => {
-  it.each<Record<string, string>>([{}, { developer_token: 'legacy' }])('reauthorizes stored OAuth credentials: %j', async legacy => {
+  it('reauthorizes stored OAuth credentials without carrying over a legacy developer token', async () => {
     await new CredentialStore().set({ provider: 'google', source: 'byo', data: {
-      client_id: 'client', client_secret: 'secret', refresh_token: 'old-refresh', ...legacy,
+      client_id: 'client', client_secret: 'secret', refresh_token: 'old-refresh', developer_token: 'legacy',
     } });
     await connectGoogle({ openBrowser: false, io });
     expect(mocks.exchange).toHaveBeenCalledWith(expect.objectContaining({ clientId: 'client', clientSecret: 'secret' }));
@@ -41,8 +41,8 @@ describe('Google tokenless connection', () => {
     expect(mocks.question).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['', 'developer_token: legacy\n'])('imports YAML without requiring or retaining a token (%s)', async legacy => {
-    await writeFile(path.join(dir, 'google-ads.yaml'), `${legacy}client_id: client\nclient_secret: secret\nrefresh_token: imported-refresh\n`);
+  it('imports YAML without retaining a legacy developer token', async () => {
+    await writeFile(path.join(dir, 'google-ads.yaml'), `developer_token: legacy\nclient_id: client\nclient_secret: secret\nrefresh_token: imported-refresh\n`);
     await connectGoogle({ openBrowser: false, io });
     expect((await new CredentialStore().get('google'))!.data).toEqual({ client_id: 'client', client_secret: 'secret', refresh_token: 'imported-refresh' });
     expect(mocks.exchange).not.toHaveBeenCalled();

@@ -3,18 +3,19 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fullCampaignReplacement, withProjectRouting, type PolicyEngine } from '@adport/core';
-import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { InMemoryTransport } from '@modelcontextprotocol/client';
 import { expect, it } from 'vitest';
 import { createMcpServer } from '../src/index.js';
 import { ADPORT_UI_URI, showsCard, viewForTool } from '../src/ui/index.js';
 import { PROVIDER_LOGOS } from '../src/ui/provider-logos.js';
 import { providerModules } from './provider-fixtures.js';
 import connectedCatalog from './fixtures/connected-tool-catalog.json';
+import { testClient } from './test-client.js';
 
 it('gives every change and decision aid a card, leaves lookups without one, and supplies a structured review for every guarded preview and apply', async () => {
   const home = mkdtempSync(join(tmpdir(), 'adport-widget-coverage-'));
   const previous = process.env.ADPORT_HOME; process.env.ADPORT_HOME = home;
-  const client = new Client({ name: 'widget-coverage', version: '1' });
+  const client = testClient('widget-coverage');
   const runtime = withProjectRouting(await createMockContext({ providerModules: providerModules(), mediaTools: true }), {
     list: async () => [], resolve: async () => { throw new Error('No provider access in this test'); },
   });

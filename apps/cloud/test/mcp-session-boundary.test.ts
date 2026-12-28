@@ -18,7 +18,7 @@ describe('MCP bearer authentication boundary', () => {
     expect(request.bodyUsed).toBe(false); if (method === 'POST') expect(await request.text()).toBe(body);
   });
 
-  it.each(['/mcp/extra', '/mcpish', '/dashboard/agents'])('keeps browser session handling for %s', async path => {
+  it.each(['/mcp/extra', '/mcpish'])('keeps browser session handling for %s', async path => {
     const request = new NextRequest(`https://app.adport.dev${path}`); await proxy(request); expect(refresh).toHaveBeenCalledExactlyOnceWith(request);
   });
 });

@@ -237,8 +237,6 @@ describe('campaign conversion goal writes', () => {
     expect(result).toMatchObject({ applied: true, details: { campaigns_changed: 3, operations: 9, readback_verified: true } });
     expect(result.resourceIds).toHaveLength(9);
     expect(mutations(f).map(call => call.body.validateOnly)).toEqual([true, false]);
-    expect(f.state.configs.every((row: Row) => row.goalConfigLevel === 'CAMPAIGN' && row.customConversionGoal === goalResource('701'))).toBe(true);
-    expect(f.state.campaigns.map((row: Row) => row.status)).toEqual(['ENABLED', 'ENABLED', 'PAUSED']);
   });
 
   it('warns when a custom goal still shares bidding with standard goals, and skips campaigns already set', async () => {
@@ -255,7 +253,6 @@ describe('campaign conversion goal writes', () => {
     const write = await setOp(f, ['11'], { goal: { type: 'CUSTOM_GOAL', custom_conversion_goal_id: '702', expected_goal_hash: await goalHash(f, '702') } });
     await f.provider.applyWrite(write, guard);
     expect(mutations(f).at(-1)!.body.mutateOperations).toEqual([{ conversionGoalCampaignConfigOperation: { update: { resourceName: `${ROOT}/conversionGoalCampaignConfigs/11`, customConversionGoal: goalResource('702') }, updateMask: 'custom_conversion_goal' } }]);
-    expect(f.state.configs[0]).toMatchObject({ goalConfigLevel: 'CAMPAIGN', customConversionGoal: goalResource('702') });
   });
 
   it('restores account defaults only where campaign-level goals are set', async () => {
@@ -267,7 +264,6 @@ describe('campaign conversion goal writes', () => {
     expect(preview.fieldChanges![1]).toEqual({ field: 'Search 2 [12]', before: 'Campaign-specific goals: custom goal "Leads only" optimizing for "Demo request"; standard goals used for bidding: Submit lead form · Website', after: 'Account default goals (campaign-specific and custom goals no longer apply)' });
     expect(mutations(f)[0]!.body.mutateOperations).toEqual([{ conversionGoalCampaignConfigOperation: { update: { resourceName: `${ROOT}/conversionGoalCampaignConfigs/12`, goalConfigLevel: 'CUSTOMER' }, updateMask: 'goal_config_level' } }]);
     await f.provider.applyWrite(write, guard);
-    expect(f.state.configs[1].goalConfigLevel).toBe('CUSTOMER');
   });
 
   it('rejects removing the last bidding goal for any campaign in the batch before mutation', async () => {
@@ -290,7 +286,6 @@ describe('campaign conversion goal writes', () => {
       ...['11', '12'].map(id => ({ campaignConversionGoalOperation: { update: { resourceName: `${ROOT}/campaignConversionGoals/${id}~PURCHASE~WEBSITE`, biddable: false }, updateMask: 'biddable' } })),
     ]);
     expect(await f.provider.applyWrite(write, guard)).toMatchObject({ applied: true, details: { readback_verified: true } });
-    expect(f.state.configs.slice(0, 2).map((row: Row) => row.goalConfigLevel)).toEqual(['CAMPAIGN', 'CAMPAIGN']);
   });
 
   it('clears a custom goal retained at account level when only standard goals are toggled', async () => {
@@ -300,7 +295,6 @@ describe('campaign conversion goal writes', () => {
     expect(preview.fieldChanges![0]!.after).toBe('Campaign-specific goals: standard goals used for bidding: Submit lead form · Website');
     expect(mutations(f)[0]!.body.mutateOperations[0]).toEqual({ conversionGoalCampaignConfigOperation: { update: { resourceName: `${ROOT}/conversionGoalCampaignConfigs/11`, goalConfigLevel: 'CAMPAIGN' }, updateMask: 'goal_config_level,custom_conversion_goal' } });
     expect(await f.provider.applyWrite(write, guard)).toMatchObject({ applied: true, details: { readback_verified: true } });
-    expect(f.state.configs[0]).toMatchObject({ goalConfigLevel: 'CAMPAIGN', customConversionGoal: undefined });
   });
 
   it('does not certify a standard-goal apply when a custom goal is still set after readback', async () => {

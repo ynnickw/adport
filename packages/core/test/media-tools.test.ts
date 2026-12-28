@@ -70,11 +70,11 @@ describe('project media tools through the shared policy gate', () => {
     expect(runtime.registry.get('media_get').output!.safeParse(result).success).toBe(true);
   });
 
-  it.each(['PROCESSING', 'FAILED', 'DELETED'] as const)('keeps %s metadata visible without offering its media as ready', async status => {
+  it('keeps PROCESSING metadata visible without offering its media as ready', async () => {
     const f = fixture(), id = '11111111-1111-4111-8111-111111111111', library = f.media('project-a');
-    library.get = async () => ({ id, ...metadata, status, preview_url: 'https://storage.example/stale.png' });
+    library.get = async () => ({ id, ...metadata, status: 'PROCESSING', preview_url: 'https://storage.example/stale.png' });
     const runtime = await createContext({ engine: f.engine, media: library });
-    expect(await runtime.registry.call('media_get', { media_id: id }, runtime.ctx)).toMatchObject({ asset: { status }, creatives: [{ status, media: [] }], truncated: false });
+    expect(await runtime.registry.call('media_get', { media_id: id }, runtime.ctx)).toMatchObject({ asset: { status: 'PROCESSING' }, creatives: [{ status: 'PROCESSING', media: [] }], truncated: false });
     expect(f.calls).toEqual([]);
   });
 

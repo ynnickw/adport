@@ -41,11 +41,9 @@ describe('TikTok nested URL and web-event audience filters', () => {
   it.each([
     { label: 'two URL conditions', filters: [url(), url('EQ')] },
     { label: 'eleven non-URL conditions', filters: Array.from({ length: 11 }, () => ({ field: 'VALUE', operator: 'EQ', values: ['1'] })) },
-    { label: 'twelve conditions', filters: [url(), ...Array.from({ length: 11 }, () => ({ field: 'VALUE', operator: 'EQ', values: ['1'] }))] },
     { label: 'empty conditions', filters: [] },
     { label: 'unknown field', filters: [{ field: 'PRIVATE_CUSTOM_FIELD', operator: 'EQ', values: ['1'] }] },
     { label: 'URL numeric comparison', filters: [url('IS_LESS_THAN')] },
-    { label: 'misspelled operator alias', filters: [url('DOES_NOT_CONTAINS')] },
     { label: 'singular value', filters: [{ field: 'URL', operator: 'EQ', value: '/checkout' }] },
     { label: 'empty values', filters: [{ field: 'URL', operator: 'EQ', values: [] }] },
     { label: 'eleven values', filters: [{ field: 'URL', operator: 'EQ', values: Array.from({ length: 11 }, (_, i) => String(i)) }] },

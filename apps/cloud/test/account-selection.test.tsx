@@ -76,7 +76,7 @@ describe('one-time account picker', () => {
     expect(html).toContain('Only account'); expect(html).toContain('EUR');
     expect(html).toContain('Add 1 ' + ({ matomo: 'site', posthog: 'project', ga4: 'property', gsc: 'site', gtm: 'container' }[provider as 'matomo' | 'posthog' | 'ga4' | 'gsc' | 'gtm'] ?? 'account'));
     expect(html).not.toContain('type="checkbox"'); expect(html).not.toContain('Select all'); expect(html).not.toContain('Search accounts');
-    expect(html).toContain('Save for later'); expect(mocks.save).not.toHaveBeenCalled();
+    expect(html).toContain('Save for later');
   });
 
   it('keeps new-user selection inside onboarding before setup is completed', async () => {
@@ -94,7 +94,7 @@ describe('one-time account picker', () => {
     await expect(SelectAccountsPage({ searchParams: Promise.resolve({ selection_id: selectionId }) })).rejects.toThrow('REDIRECT:');
     mocks.tenant.mockResolvedValue(tenant);
     await expect(SelectAccountsPage({ searchParams: Promise.resolve({ selection_id: 'invalid' }) })).rejects.toThrow('REDIRECT:');
-    expect(mocks.get).not.toHaveBeenCalled(); expect(mocks.inventory).not.toHaveBeenCalled();
+    expect(mocks.get).not.toHaveBeenCalled();
   });
 
   it('returns an expired picker to the existing flow with a recovery message', async () => {

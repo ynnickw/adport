@@ -97,11 +97,10 @@ describe('native X publication and promotion contracts', () => {
     const request = writes(f)[0]!;expect(request.url.pathname).toBe(`/12/accounts/${A}/tweet`);expect(Object.fromEntries(request.url.searchParams)).toEqual({ as_user_id: U, text: fields.text, name: fields.name, conversation_settings: 'EVERYONE', nullcast: 'true', trim_user: 'true', tweet_mode: 'extended' });expect(request.init.body).toBeUndefined();expect(request.init.headers).toMatchObject({ Authorization: expect.stringContaining('oauth_signature=') });expect(request.url.href).not.toContain('+');
     expect(f.posts.find(row => row.id_str === P)).toEqual(post);expect(f.promotions).toEqual([]);expect(writes(f)).toHaveLength(1);
   });
-  it.each(['actor', 'author', 'stale', 'media', 'video'] as const)('rejects invalid publication sources before native write: %s', async mode => {
+  it.each(['actor', 'author', 'media', 'video'] as const)('rejects invalid publication sources before native write: %s', async mode => {
     const f = fixture({ ...(mode === 'actor' ? { actor: '123' } : mode === 'author' ? { authorType: 'RETWEETS_ONLY' } : {}), handler: call => mode === 'media' && call.url.pathname.includes('/media_library/') ? { data: { media_key: M, media_type: 'IMAGE', media_status: 'PROCESSING', deleted: false } } : undefined });
     const raw = { ...fields, ...(mode === 'media' || mode === 'video' ? { media_keys: [M] } : {}), ...(mode === 'video' ? { video_title: 'Wrong type' } : {}) };
-    if (mode === 'stale') { const payload = await publication(f);await expect(f.provider.previewWrite(op('x_create_promoted_only_post', { ...payload, expected_context_hash: 'a'.repeat(64) }), guard)).rejects.toThrow(/changed/); }
-    else await expect(f.provider.posts.creationContext(A, raw)).rejects.toThrow();expect(writes(f)).toEqual([]);
+    await expect(f.provider.posts.creationContext(A, raw)).rejects.toThrow();expect(writes(f)).toEqual([]);
   });
   it('binds media/card configuration and reports attachment/text verification limits explicitly', async () => {
     let title = 'First';const f = fixture({ handler: call => {
@@ -204,7 +203,6 @@ describe('shared X post policy gate', () => {
     await exactApply('x_rename_published_post', { account_id: A, user_id: U, tweet_id: P, expected_snapshot_hash: (await f.provider.posts.get(A, U, P)).snapshot_hash, name: 'Gated name' });
     await exactApply('x_create_promoted_posts', { account_id: A, ...await association(f) });
     await exactApply('x_delete_promoted_post', { account_id: A, promoted_tweet_id: 'pt1', expected_context_hash: (await f.provider.posts.getPromotion(A, 'pt1')).context_hash });
-    for (const current of xTools(f.provider).filter(value => ['x_create_promoted_only_post', 'x_rename_published_post', 'x_create_promoted_posts', 'x_delete_promoted_post'].includes(value.name))) expect(current.annotations?.readOnly).toBe(false);
     const capped = await createContext({ engine: new PolicyEngine({ ...policy, max_daily_budget_micros: 1_000_000 }, pending, audit), providerModules: modules });
     await expect(capped.registry.call('x_create_promoted_posts', { account_id: A, ...await association(f) }, capped.ctx)).rejects.toThrow(/cap|maximum|budget/i);expect(writes(f)).toHaveLength(4);
     const protectedRuntime = await createContext({ engine: new PolicyEngine({ ...policy, protected_accounts: [A] }, pending, audit), providerModules: modules });

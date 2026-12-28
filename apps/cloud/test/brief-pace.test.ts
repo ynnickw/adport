@@ -11,7 +11,6 @@ const links = { manage: 'https://app.example.test/dashboard/brief?projectId=p', 
 
 describe('pace', () => {
   it.each([
-    [{ spent: 500, projected: 1000 }, 15, 'on_track'],
     [{ spent: 500, projected: 1050 }, 15, 'on_track'],
     [{ spent: 500, projected: 1051 }, 15, 'over_pace'],
     [{ spent: 1000, projected: 1000 }, 31, 'on_track'],

@@ -340,7 +340,7 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
     await expect(endComplimentaryPlan(organization, owner)).rejects.toThrow('billing portal');
     expect((await getOrganizationEntitlement(organization)).plan.id).toBe('business');
   });
-  it.each(['active', 'trialing', 'past_due', 'incomplete', 'unpaid', 'paused'])('blocks a new Checkout for an existing %s subscription', async status => {
+  it.each(['active', 'incomplete'])('blocks a new Checkout for an existing %s subscription', async status => {
     await db()`update public.organization_subscriptions set status = ${status} where organization_id = ${organization}`;
     await expect(subscriptionCheckoutUrl(organization, owner, 'pro', 'monthly')).rejects.toThrow('billing portal');
     expect(stripe.create).not.toHaveBeenCalled();

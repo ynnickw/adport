@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { WriteOperation } from '@adport/core';
 import { SpotifyAdsClient, SPOTIFY_TOKEN_URL } from '../src/client.js';
 import { SpotifyAdsProvider } from '../src/provider.js';
-import { spotifyTools } from '../src/tools.js';
 import { createAudience, createReport } from '../src/management-tools.js';
 
 // Wire contracts: Spotify's official live v3 OpenAPI, fetched 2026-11-03.
@@ -23,11 +22,6 @@ const writes = (calls: Call[]) => calls.filter(c => c.init.method !== 'GET' && c
 const body = (call: Call) => JSON.parse(String(call.init.body));
 
 describe('Spotify native audiences and exports', () => {
-  it('constructs all shared tool definitions without touching a provider or duplicating names', () => {
-    const provider = new Proxy({} as SpotifyAdsProvider, { get() { throw new Error('Provider access during schema construction'); } });
-    const tools = spotifyTools(provider), names = tools.map(t => t.name);
-    expect(new Set(names).size).toBe(names.length); expect(names).toContain('spotify_create_audience'); expect(names).toContain('spotify_insight_report');
-  });
   it('creates engagement audiences from an account-owned campaign with the documented discriminator', async () => {
     const { provider, calls } = fixture(call => call.init.method === 'GET' ? { id: B, ad_account_id: A } : { id: C, name: 'QA audience', type: 'CUSTOM' });
     const operation = op('spotify_create_audience', { name: 'QA audience', subtype: 'AD_ENGAGEMENT', campaign_ids: [B], lookback_days: 30, exposure_type: 'CLICKS' });

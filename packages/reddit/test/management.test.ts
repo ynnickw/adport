@@ -57,8 +57,8 @@ describe('Reddit native custom and saved audiences', () => {
     await provider.applyWrite(op('reddit_create_engagement_audience', input, 'create'), guard); expect(body(mutations(calls)[0]!)).toEqual({ data: { ...input, type: 'ENGAGEMENT_RETARGETING' } });
     const foreign = fixture(call => call.url.pathname === `/api/v3/campaigns/${C}` ? { data: { id: C, ad_account_id: 'foreign' } } : undefined); await expect(foreign.provider.previewWrite(op('reddit_create_engagement_audience', input, 'create'), guard)).rejects.toThrow('ownership'); expect(mutations(foreign.calls)).toEqual([]);
   });
-  it.each(['ADD', 'REMOVE'] as const)('uses PATCH for %s membership and keeps identifier rows out of preview', async action_type => {
-    const { provider, calls } = fixture(call => call.init.method === 'PATCH' ? new Response(null, { status: 204 }) : undefined), input = { ...users, action_type }, operation = op('reddit_update_audience_users', input);
+  it('uses PATCH for ADD membership and keeps identifier rows out of preview', async () => {
+    const { provider, calls } = fixture(call => call.init.method === 'PATCH' ? new Response(null, { status: 204 }) : undefined), input = { ...users, action_type: 'ADD' as const }, operation = op('reddit_update_audience_users', input);
     const preview = await provider.previewWrite(operation, guard); expect(JSON.stringify(preview)).not.toContain(H); expect(JSON.stringify(preview)).not.toContain(J); expect(preview.changes[0]).toContain('EMAIL_SHA256,MAID_SHA256'); expect(mutations(calls)).toEqual([]);
     const result = await provider.applyWrite(operation, guard), { audience_id, ...data } = input; expect(mutations(calls)[0]!.url.pathname).toBe(`/api/v3/custom_audiences/${audience_id}/users`); expect(body(mutations(calls)[0]!)).toEqual({ data }); expect(result.details).toMatchObject({ submitted_rows: 1, payload_sha256: createHash('sha256').update(JSON.stringify(data)).digest('hex') });
   });

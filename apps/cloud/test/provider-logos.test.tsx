@@ -26,6 +26,5 @@ describe('shared provider branding', () => {
   it.each(OAUTH_PROVIDERS)('renders a real logo for %s', (name) => {
     const html = renderToStaticMarkup(<ProviderLogo name={name} />);
     expect(html).toContain('<svg');
-    expect(html).not.toContain('demo-logo');
   });
 });

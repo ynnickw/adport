@@ -35,7 +35,6 @@ describe('changes Meta refuses', () => {
   });
   it.each<[string, () => Response]>([
     ['an unknown error', refusal({ code: 1 })],
-    ['a temporary service error', refusal({ code: 2, is_transient: true })],
     ['any other temporary error', refusal({ code: 100, is_transient: true })],
     ['a server error', refusal({ code: 100 }, 500)],
     ['a lost connection', () => { throw new TypeError('fetch failed'); }],

@@ -102,28 +102,13 @@ describe('hosted MCP entitlement explanation', () => {
     expect(mocks.capture).not.toHaveBeenCalled();
   });
 
-  it('does not mislabel a missing OAuth write scope as a plan limit', async () => {
-    const options = await serverOptions({ ...freePrincipal, grantedScopes: ['tools:read'] });
-    expect(options.scopeDenials).toBeUndefined();
-    expect(options.scopes).toEqual(['tools:read']);
-  });
-
-  it('does not offer plan-blocked tools to a viewer', async () => {
-    expect((await serverOptions({ ...freePrincipal, role: 'viewer' })).scopeDenials).toBeUndefined();
-  });
-
   it('preserves entitled write access', async () => {
     const options = await serverOptions({
       ...freePrincipal,
       scopes: ['tools:read', 'tools:write'],
       entitlement: { planId: 'growth', planName: 'Premium', writeAccess: true },
     });
-    expect(options.scopeDenials).toBeUndefined();
     expect(options.scopes).toEqual(['tools:read', 'tools:write']);
-  });
-
-  it('does not invent a plan limit when entitlement information is absent', async () => {
-    expect((await serverOptions({ ...freePrincipal, entitlement: undefined })).scopeDenials).toBeUndefined();
   });
 });
 

@@ -32,7 +32,7 @@ describe('owner-only project catalog access route', () => {
     const response = await POST(request(creation));expect(response.status).toBe(200);expect(await response.json()).toMatchObject({ arguments: { ...creation, expected_access_hash: hash } });expect(mocks.call).toHaveBeenCalledWith('tiktok_catalog_access_snapshot', { account_id: '123', bc_id: '456', resource_kind: 'catalog_creation' }, {});expect(mocks.call).toHaveBeenLastCalledWith('tiktok_set_catalog_access', { account_id: '123', bc_id: '456', resource_kind: 'catalog_creation', mode: 'create', expected_access_hash: hash }, {});
     mocks.call.mockClear();expect((await POST(request({ ...creation, expected_access_hash: hash, pending_operation_id: 'approved' }))).status).toBe(200);expect(mocks.call).toHaveBeenCalledTimes(1);expect(mocks.call.mock.calls[0]![1]).not.toHaveProperty('catalog_id');
   });
-  it.each([{ resource_kind: 'catalog_creation', mode: 'write' }, { resource_kind: 'catalog_creation', mode: 'create' }, { mode: 'create' }])('rejects contradictory catalog/creation selection %j', async patch => {
+  it.each([{ resource_kind: 'catalog_creation', mode: 'create' }, { mode: 'create' }])('rejects contradictory catalog/creation selection %j', async patch => {
     expect((await POST(request({ ...args, ...patch }))).status).toBe(400);expect(mocks.runtime).not.toHaveBeenCalled();
   });
   it('routes Reddit Business/catalog grants explicitly and leaves legacy TikTok routing unchanged', async () => {

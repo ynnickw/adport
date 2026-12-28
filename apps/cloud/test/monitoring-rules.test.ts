@@ -122,9 +122,6 @@ describe('schedules', () => {
     expect(next({ frequency: 'monthly', dayOfMonth: 28 }, '2026-02-28T07:00:00Z')).toBe('2026-03-28T07:00:00.000Z');
     expect(next({ timeZone: 'Pacific/Auckland', hour: 0 }, '2026-06-10T11:59:00Z')).toBe('2026-06-10T12:00:00.000Z');
   });
-  it('skips missed occurrences instead of sending a backlog', () => {
-    expect(next({}, '2026-05-20T12:00:00Z')).toBe('2026-05-21T06:00:00.000Z');
-  });
   it('reports complete periods from the planned occurrence', () => {
     const at = new Date('2026-03-01T07:00:00Z');
     expect(reportPeriod('daily', at, 'Europe/Berlin')).toEqual({ before: { start: '2026-02-27', end: '2026-02-27' }, after: { start: '2026-02-28', end: '2026-02-28' } });

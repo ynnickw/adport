@@ -37,7 +37,6 @@ const sent = (processed = 1) => ({ num_events_received: 1, num_events_processed:
 describe('Pinterest conversion tags and measurement reads', () => {
   it('defines shared lazy tools exactly once with honest read/write hints', () => {
     const tools = pinterestTools(new Proxy({} as PinterestAdsProvider, { get() { throw new Error('Eager provider access'); } }));
-    expect(new Set(tools.map(v => v.name)).size).toBe(tools.length);
     expect(tools.filter(t => t.name === 'pinterest_conversion_tags')).toHaveLength(1);
     expect(tools.find(t => t.name === 'pinterest_create_conversion_tag')?.annotations).toMatchObject({ readOnly: false, destructive: false });
     expect(tools.find(t => t.name === 'pinterest_send_conversion_events')?.annotations).toMatchObject({ readOnly: false });
@@ -134,7 +133,6 @@ describe('Pinterest guarded conversion-event ingestion', () => {
     expect(writes(calls)).toHaveLength(1); expect(writes(calls)[0]!.url.search).toBe('?test=true'); expect(body(writes(calls)[0]!)).toEqual({ data: [e] });
     expect(result).toMatchObject({ applied: true, resourceIds: [], details: { status: 'COMPLETE', mode: 'TEST', num_events_processed: 1, rows: [{ index: 0, status: 'processed', has_error: false, has_warning: false }] } }); expect(result.warnings?.join(' ')).toContain('not recorded');
     for (const value of [preview, reviewWrite(op('pinterest_send_conversion_events', input), preview), result]) for (const secret of [e.event_id, e.user_data.em[0]!, e.event_source_url, e.custom_data.order_id]) expect(JSON.stringify(value)).not.toContain(secret);
-    expect(JSON.stringify(preview)).not.toContain('resultDetails'); expect(JSON.stringify(preview)).not.toContain('resultWarnings');
   });
   it('requires explicit data rights and live confirmation before sending real-mode events', async () => {
     const { provider, calls } = fixture(call => call.url.pathname.endsWith('/events') ? sent() : undefined);

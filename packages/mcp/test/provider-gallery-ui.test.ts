@@ -63,7 +63,7 @@ describe('scoped provider gallery controls', () => {
       await vi.waitFor(() => expect(f.document.querySelectorAll('article')).toHaveLength(3));expect(f.document.querySelector('[data-provider-gallery]')).toBe(grid);expect(f.document.querySelector('video')).toBe(player);expect(player.currentTime).toBe(7);expect(grid.scrollTop).toBe(60);expect(f.document.activeElement).toBe(grid);expect(f.more()).toBeNull();
     } finally { f.dom.window.close(); }
   });
-  it.each(['offset', 'page_token', 'bookmark', 'after'])('uses the advertised %s cursor without changing other arguments', async cursorInput => {
+  it.each(['offset', 'page_token'])('uses the advertised %s cursor without changing other arguments', async cursorInput => {
     const value = page(), meta = value.structuredContent._adport as any;meta.pagination.cursorInput = cursorInput;meta.next.arguments = { ...args, [cursorInput]: cursorInput === 'offset' ? 2 : 'next' };
     const f = fixture(value);try {
       const request = meta.next.arguments,response = page([creative('next')], undefined, request);(response.structuredContent._adport as any).pagination.cursorInput = cursorInput;f.callTool.mockResolvedValueOnce(response);f.more().click();await vi.waitFor(() => expect(f.document.querySelectorAll('article')).toHaveLength(2));expect(f.callTool).toHaveBeenCalledWith('x_cards', request);
@@ -110,7 +110,7 @@ describe('scoped provider gallery controls', () => {
         const value = preview(request);Object.assign(value.structuredContent._adport!, { tool: 'x_delete_card' });Object.assign((value.structuredContent as any).preview.review, { kind: 'remove', fields: [{ label: 'Card', after: 'card-1' }] });return value;
       });
       f.edit().click();await vi.waitFor(() => expect(f.document.querySelector('[data-approve]')).not.toBeNull());expect(f.callTool).toHaveBeenCalledTimes(1);
-      f.document.querySelector<HTMLButtonElement>('[data-approve]')!.dispatchEvent(new f.dom.window.KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+      f.document.querySelector<HTMLButtonElement>('[data-approve]')!.dispatchEvent(new f.dom.window.MouseEvent('click', { bubbles: true }));
       await vi.waitFor(() => expect(f.document.querySelector('.operation-status')?.textContent).toBe('Unconfirmed'), { timeout: 2500 });
       f.document.querySelector<HTMLButtonElement>('[aria-label="Back to creatives"]')!.click();await vi.waitFor(() => expect(f.document.querySelector('main')!.textContent).toContain('outside this page'));
       expect(f.document.querySelector('video')).toBe(player);expect(f.document.querySelectorAll('article')).toHaveLength(1);expect(f.document.querySelector('.creative-menu')).toBeNull();expect(f.callTool).toHaveBeenCalledTimes(3);

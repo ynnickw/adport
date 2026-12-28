@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, creativesOutput, verifyMedia, type MediaResolver, type WriteOperation } from '@adport/core';
-import { z } from 'zod';
 import { LinkedInAdsClient, LINKEDIN_API_VERSION } from '../src/client.js';
 import { LinkedInAdsProvider } from '../src/provider.js';
 import { linkedinTools } from '../src/tools.js';
@@ -45,10 +44,6 @@ const dirs: string[] = [];
 afterEach(async () => { for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true }); });
 
 describe('LinkedIn creative wire contracts and review forms', () => {
-  it('builds one serializable catalog without eagerly touching the provider', () => {
-    const provider = new Proxy({} as LinkedInAdsProvider, { get() { throw new Error('Eager provider access'); } }), tools = linkedinTools(provider);
-    expect(new Set(tools.map(tool => tool.name)).size).toBe(tools.length); for (const tool of tools) expect(() => z.toJSONSchema(tool.input, { io: 'input' })).not.toThrow();
-  });
   it('uses the account-scoped criteria finder and properly encodes URNs and page tokens', async () => {
     const { provider, calls } = fixture(call => call.url.pathname.endsWith('/creatives') ? { elements: [creative], metadata: { nextPageToken: 'next-page' } } : undefined);
     const result = await provider.creatives.list({ account_id: A, campaign_ids: [C], creative_ids: [U], page_size: 20, page_token: 'prior)&unsafe=x', include_media: true });
@@ -84,9 +79,13 @@ describe('LinkedIn creative wire contracts and review forms', () => {
     const { provider, calls } = fixture(call => decodeURIComponent(call.url.pathname).endsWith(`/creatives/${U}`) ? { ...creative, content: { textAd: { ...creative.content.textAd, futureField: 'keep' } } } : undefined);
     await expect(provider.previewWrite(op('linkedin_update_text_ad', { creative_id: U, headline: 'Edited' }), guard)).rejects.toThrow('unsupported fields'); expect(writes(calls)).toEqual([]);
   });
-  it.each(['foreign', 'not-ready', 'wrong-campaign'] as const)('rejects %s media/parent before creative creation', async reason => {
-    const { provider, calls } = fixture(call => call.url.pathname.includes('/images/') ? { ...image, ...(reason === 'foreign' ? { owner: 'urn:li:organization:999' } : { status: 'PROCESSING' }) } : reason === 'wrong-campaign' && call.url.pathname.includes('/adCampaigns/') ? { ...campaign, type: 'SPONSORED_UPDATES' } : undefined);
-    await expect(provider.previewWrite(op('linkedin_create_text_ad', create, 'create'), guard)).rejects.toThrow(); expect(writes(calls)).toEqual([]);
+  it.each([
+    ['foreign', { image: { owner: 'urn:li:organization:999' } }, 'not owned by or registered in'],
+    ['not-ready', { image: { status: 'PROCESSING' } }, 'image is not AVAILABLE'],
+    ['wrong-campaign', { campaign: { type: 'SPONSORED_UPDATES' } }, 'require a TEXT_AD parent campaign'],
+  ] as [string, { image?: object; campaign?: object }, string][])('rejects %s media/parent before creative creation', async (_reason, change, message) => {
+    const { provider, calls } = fixture(call => call.url.pathname.includes('/images/') ? { ...image, ...change.image } : call.url.pathname.includes('/adCampaigns/') ? { ...campaign, ...change.campaign } : undefined);
+    await expect(provider.previewWrite(op('linkedin_create_text_ad', create, 'create'), guard)).rejects.toThrow(message); expect(writes(calls)).toEqual([]);
   });
   it('never infers advertiser confirmation on creative activation', async () => {
     const { provider, calls } = fixture(); await expect(provider.previewWrite(op('linkedin_set_creative_status', { creative_id: U, status: 'ACTIVE' }), guard)).rejects.toThrow('explicit advertiser'); expect(writes(calls)).toEqual([]);

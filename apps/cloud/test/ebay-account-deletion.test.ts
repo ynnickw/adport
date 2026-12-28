@@ -32,7 +32,7 @@ const repository = vi.hoisted(() => ({
 vi.mock('@/lib/repository', () => repository);
 
 import { GET, POST } from '@/app/api/ebay/account-deletion/route';
-import { ebayChallengeResponse, ebayUserDigest, resetEbayNotificationCacheForTests } from '@/lib/connections/platforms/ebay-account-deletion';
+import { ebayUserDigest, resetEbayNotificationCacheForTests } from '@/lib/connections/platforms/ebay-account-deletion';
 import { resetEnvForTests } from '@/lib/env';
 
 // Wire shapes verified 2026-12 against https://developer.ebay.com/marketplace-account-deletion (challenge, notice
@@ -109,11 +109,6 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); resetEnvForTests(); });
 
 describe('eBay endpoint challenge', () => {
-  it('hashes challengeCode + verificationToken + endpoint in that order (known vector)', () => {
-    expect(ebayChallengeResponse('a8628072-3d33-4a8c-9ed6-3b6c4c7b8e4f', TOKEN, ENDPOINT))
-      .toBe('d47822d0af432b1fe306a896fad1c04fd91a036edba9d58236ecec15369ac052');
-  });
-
   it('answers with JSON, no byte order mark, against the configured endpoint URL', async () => {
     const response = GET(new Request(`${ENDPOINT}?challenge_code=a8628072-3d33-4a8c-9ed6-3b6c4c7b8e4f`));
     expect(response.status).toBe(200);

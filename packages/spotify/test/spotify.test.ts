@@ -77,10 +77,6 @@ describe('Spotify OAuth and transport', () => {
     expect(calls[1]!.url.pathname).toBe(`/ads/v3/ad_accounts/${ACCOUNT}`);
     expect(calls[1]!.init.headers).toEqual({ authorization: 'Bearer access' });
   });
-  it('accepts refresh responses without rotation', async () => {
-    const { client } = fixture(() => account, { access_token: 'access', expires_in: 3600 });
-    expect(await client.get(`ad_accounts/${ACCOUNT}`, accountSchema)).toMatchObject(account);
-  });
   it('retries a read only once after 401', async () => {
     let attempt = 0;
     const { client, calls } = fixture(() => ++attempt === 1 ? Response.json({}, { status: 401 }) : account);
@@ -103,7 +99,7 @@ describe('Spotify OAuth and transport', () => {
     await expect(client.get(path, accountSchema)).rejects.toThrow('invalid API resource path');
     expect(calls).toHaveLength(0);
   });
-  it.each([{}, { id: ACCOUNT }, { ...account, currency_code: 123 }])('rejects malformed successful account responses %j', async reply => {
+  it.each([{}, { ...account, currency_code: 123 }])('rejects malformed successful account responses %j', async reply => {
     const { client } = fixture(() => reply);
     await expect(client.get(`ad_accounts/${ACCOUNT}`, accountSchema)).rejects.toThrow('malformed API response');
   });

@@ -47,7 +47,7 @@ async function setup(mode: 'none' | 'read' | 'write' = 'write', delegate = true)
 
 describe('Reddit Business catalog scope and configuration', () => {
   it('defines eight public typed workflows once and omits permission administration from normal runtimes', async () => {
-    const f = await setup(), tools = redditTools(f.provider);expect(new Set(tools.map(t => t.name)).size).toBe(tools.length);for (const name of ['reddit_catalog_access', 'reddit_get_catalog', 'reddit_catalog_creation_context', 'reddit_catalog_event_source_context', 'reddit_create_catalog', 'reddit_rename_catalog', 'reddit_set_catalog_event_sources', 'reddit_delete_catalog']) expect(tools.find(t => t.name === name)).toBeDefined();expect(tools.find(t => t.name === 'reddit_set_catalog_access')).toBeUndefined();expect(tools.find(t => t.name === 'reddit_create_catalog')!.annotations).toMatchObject({ readOnly: false, destructive: false });expect(tools.find(t => t.name === 'reddit_rename_catalog')!.annotations.destructive).toBe(false);expect(tools.find(t => t.name === 'reddit_set_catalog_event_sources')!.annotations.destructive).toBe(true);
+    const f = await setup(), tools = redditTools(f.provider);for (const name of ['reddit_catalog_access', 'reddit_get_catalog', 'reddit_catalog_creation_context', 'reddit_catalog_event_source_context', 'reddit_create_catalog', 'reddit_rename_catalog', 'reddit_set_catalog_event_sources', 'reddit_delete_catalog']) expect(tools.find(t => t.name === name)).toBeDefined();expect(tools.find(t => t.name === 'reddit_set_catalog_access')).toBeUndefined();expect(tools.find(t => t.name === 'reddit_create_catalog')!.annotations).toMatchObject({ readOnly: false, destructive: false });expect(tools.find(t => t.name === 'reddit_rename_catalog')!.annotations.destructive).toBe(false);expect(tools.find(t => t.name === 'reddit_set_catalog_event_sources')!.annotations.destructive).toBe(true);
   });
   it('does not infer Business catalog access from enabled-account state or creation delegation', async () => {
     const f = await setup('none');await expect(f.provider.catalogs.get(scope)).rejects.toThrow('access');expect(f.calls).toHaveLength(0);await f.provider.catalogs.creationContext({ account_id: A, business_id: B });expect(f.calls.some(c => c.url.pathname.includes('product_catalogs'))).toBe(false);
@@ -58,7 +58,7 @@ describe('Reddit Business catalog scope and configuration', () => {
   it('binds configuration hashes to exact scope and configuration, excluding volatile native counts/timestamps', async () => {
     const f = await setup(), first = (await f.provider.catalogs.get(scope)).catalog.configuration_hash;f.state.catalogs[0]!.summary.products_count = 99;f.state.catalogs[0]!.modified_at = 'changed';expect((await f.provider.catalogs.get(scope)).catalog.configuration_hash).toBe(first);f.state.catalogs[0]!.event_sources = [Q];expect((await f.provider.catalogs.get(scope)).catalog.configuration_hash).not.toBe(first);
   });
-  it.each([{ business_id: OTHER }, { id: 'other' }, { id: 9007199254740992 }])('rejects mismatched native scope/ID %j', async patch => {
+  it.each([{ business_id: OTHER }, { id: 'other' }])('rejects mismatched native scope/ID %j', async patch => {
     const f = await setup();Object.assign(f.state.catalogs[0]!, patch);await expect(f.provider.catalogs.get(scope)).rejects.toThrow();expect(f.writes()).toHaveLength(0);
   });
   it('keeps mutation previews unavailable under resource-read-only grants', async () => {

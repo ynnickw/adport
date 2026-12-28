@@ -45,10 +45,14 @@ export function amount(raw: string, money: string | undefined): number | undefin
   return decimal === undefined ? undefined : Number(decimal);
 }
 
+// Kept between calls: creating a formatter is slow, and a file can have thousands of rows in one time zone.
+let localFormat: { timeZone: string; format: Intl.DateTimeFormat } | undefined;
+
 /** A clock time such as 2026-12-20T14:30:00 in a time zone. The second round corrects days on which the clocks change. */
 export function fromLocalTime(clock: string, timeZone: string): number {
-  const wanted = Date.parse(`${clock}Z`);
-  const offset = (at: number) => Date.parse(`${new Intl.DateTimeFormat('sv-SE', { timeZone, dateStyle: 'short', timeStyle: 'medium' }).format(at).replace(' ', 'T')}Z`) - at;
+  if (localFormat?.timeZone !== timeZone) localFormat = { timeZone, format: new Intl.DateTimeFormat('sv-SE', { timeZone, dateStyle: 'short', timeStyle: 'medium' }) };
+  const { format } = localFormat, wanted = Date.parse(`${clock}Z`);
+  const offset = (at: number) => Date.parse(`${format.format(at).replace(' ', 'T')}Z`) - at;
   return wanted - offset(wanted - offset(wanted));
 }
 export const showTime = (value: string | number, timeZone: string): string => new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(value));

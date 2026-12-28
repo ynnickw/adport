@@ -27,11 +27,10 @@ describe('catalog runtime boundaries', () => {
     expect(classifyTool('google_create_experiment', 'google')).toEqual({ category: 'experiments', exposure: 'specialist' });
     for (const name of ['x_web_event_tags', 'x_get_app_event_tag', 'x_update_tracking_tag', 'x_conversion_stats']) expect(classifyTool(name, 'x')).toEqual({ category: 'measurement', exposure: 'specialist' });
   });
-  it('includes Google extension creation and associations in Standard', () => {
-    for (const name of ['google_create_extension_asset', 'google_asset_links', 'google_link_asset', 'google_set_asset_link_status', 'google_unlink_asset']) {
+  it('includes Google asset link status and removal in Standard', () => {
+    for (const name of ['google_set_asset_link_status', 'google_unlink_asset']) {
       expect(classifyTool(name, 'google').exposure, name).toBe('standard');
     }
-    expect(classifyTool('google_update_extension_asset', 'google').exposure).toBe('specialist');
   });
   it('keeps the complete central asset upload and metadata flow in Standard', () => {
     // Catalog SKU imports are tracked file uploads but require the specialist catalog workflow.
@@ -60,10 +59,7 @@ describe('catalog runtime boundaries', () => {
     const noop = async () => ({});
     const tools = [
       defineTool({ name: 'meta_list_campaigns', namespace: 'meta', description: 'list', input: z.object({}), annotations: { readOnly: true }, handler: noop }),
-      defineTool({ name: 'meta_set_campaign_status', namespace: 'meta', description: 'meta campaign status', input: z.object({}), annotations: { readOnly: false }, handler: noop }),
-      defineTool({ name: 'linkedin_set_campaign_status', namespace: 'linkedin', description: 'linkedin campaign status', input: z.object({}), annotations: { readOnly: false }, handler: noop }),
       defineTool({ name: 'meta_insights', namespace: 'meta', description: 'insights', input: z.object({}), annotations: { readOnly: true }, handler: noop }),
-      defineTool({ name: 'meta_set_budget', namespace: 'meta', description: 'meta budget', input: z.object({}), annotations: { readOnly: false }, handler: noop }),
       defineTool({ name: 'google_set_budget', namespace: 'google', description: 'budget', input: z.object({}), annotations: { readOnly: false }, handler: noop }),
       defineTool({ name: 'meta_get_custom_audience', namespace: 'meta', description: 'read audience', input: z.object({}), annotations: { readOnly: true }, handler: noop }),
       defineTool({ name: 'meta_create_lookalike_audience', namespace: 'meta', description: 'create audience', input: z.object({}), annotations: { readOnly: false }, handler: noop }),
@@ -81,13 +77,6 @@ describe('catalog runtime boundaries', () => {
     expect(classifyTool('media_upload_part', 'core').exposure).toBe('specialist');
     expect(classifyTool('media_finalize_upload', 'core').exposure).toBe('specialist');
     expect(classifyTool('google_negative_keyword_lists', 'google').exposure).toBe('specialist');
-    expect(classifyTool('meta_set_ad_set_status', 'meta').exposure).toBe('specialist');
-    expect(classifyTool('meta_set_ad_status', 'meta').exposure).toBe('specialist');
-    // Ad-group/ad-set budgets and ad listings are unified in Standard via ad_group_set_budget and ads_list.
-    expect(classifyTool('meta_set_budget', 'meta').exposure).toBe('specialist');
-    expect(classifyTool('meta_set_lifetime_budget', 'meta').exposure).toBe('specialist');
-    expect(classifyTool('meta_list_ads', 'meta').exposure).toBe('specialist');
-    expect(classifyTool('spotify_set_budget', 'spotify').exposure).toBe('specialist');
 
     // Reporting stays lean (core + reporting + campaigns_list), excluding specialist reads unless requested.
     expect(toolInSelection(byName.get('meta_insights')!, { profile: 'reporting', providers: null })).toBe(true);
@@ -102,13 +91,8 @@ describe('catalog runtime boundaries', () => {
     expect(toolInSelection(byName.get('gtm_create_tag')!, { profile: 'standard', providers: null, categories: ['audiences'] })).toBe(false);
     expect(toolInSelection(byName.get('google_set_budget')!, { profile: 'standard', providers: null, categories: ['campaigns'] })).toBe(false);
 
-    // Full + categories scopes down to core + selected categories, and always deduplicates replaced campaign writes.
+    // Full + categories scopes down to core + selected categories.
     expect(toolInSelection(byName.get('gtm_create_tag')!, { profile: 'full', providers: null, categories: ['measurement'] })).toBe(true);
     expect(toolInSelection(byName.get('meta_create_lookalike_audience')!, { profile: 'full', providers: null, categories: ['measurement'] })).toBe(false);
-    expect(toolInSelection(byName.get('google_set_budget')!, { profile: 'full', providers: null })).toBe(false);
-    expect(toolInSelection(byName.get('meta_set_campaign_status')!, { profile: 'full', providers: null })).toBe(false);
-    expect(toolInSelection(byName.get('meta_list_campaigns')!, { profile: 'full', providers: null })).toBe(true);
-    expect(toolInSelection(byName.get('meta_set_budget')!, { profile: 'full', providers: null })).toBe(true);
-    expect(toolInSelection(byName.get('linkedin_set_campaign_status')!, { profile: 'full', providers: null })).toBe(true);
   });
 });

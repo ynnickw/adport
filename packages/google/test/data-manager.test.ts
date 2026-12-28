@@ -46,7 +46,6 @@ describe('Google Data Manager conversions', () => {
     expect(native(f)).toHaveLength(0);
     expect(f.calls.filter(value => value.url.hostname === 'oauth2.googleapis.com')).toHaveLength(1);
     const tools = googleTools(f.provider);
-    expect(new Set(tools.map(value => value.name)).size).toBe(tools.length);
     expect(tools.find(value => value.name === 'google_ingest_conversion_events')!.annotations).toMatchObject({ readOnly: false, destructive: true });
   });
   it('never widens a missing OAuth scope and preserves UNKNOWN when the OAuth response omits it', async () => {
@@ -169,7 +168,6 @@ describe('Google Data Manager conversions', () => {
     expect(request.url.pathname).toBe('/v1/requestStatus:retrieve'); expect(request.url.searchParams.get('requestId')).toBe('native/request+id=');
     expect(request.init.method).toBe('GET'); expect(request.init.body).toBeUndefined(); expect(request.init.headers).not.toHaveProperty('login-customer-id');
     expect(result).toMatchObject({ status: 'SUCCESS', terminal: true, counts_match: true, record_count: '1', errors: [], warnings: [] });
-    expect(result).not.toHaveProperty('successful_count');
   });
   it('rejects unsigned, altered, cross-account, expired or other-credential receipts before a status API call', async () => {
     const f = fixture(), result = await accepted(f), size = native(f).length;

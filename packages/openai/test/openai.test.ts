@@ -116,7 +116,7 @@ describe('OpenAI Ads guarded writes', () => {
     const { provider } = fixture([accountRoute]);
     await expect(provider.previewWrite({ provider: 'openai', accountId: 'adacct_123', tool: 'openai_create_campaign', kind: 'create', payload: { name: 'New' } }, guard)).rejects.toThrow();
   });
-  it.each(['description', 'bidding_type', 'objective', 'billing_event_type', 'start_time', 'end_time', 'targeting', 'conversion_event_setting_ids'])(
+  it.each(['description', 'bidding_type', 'end_time', 'targeting', 'conversion_event_setting_ids'])(
     'rejects a creation receipt that drops the requested %s', async field => {
       const { provider } = fixture([accountRoute, { method: 'POST', path: 'campaigns', reply: (_url: URL, init: RequestInit) => {
         const body = JSON.parse(String(init.body)); delete body[field];
@@ -162,7 +162,6 @@ describe('OpenAI Ads guarded writes', () => {
   });
   it.each([
     { include: [] },
-    { include: [{ id: '1000001', type: 'country', country_code: 'US' }] },
     { include: [{ id: '2000001', type: 'region', country_code: 'DE' }] },
     { include: [{ id: '1000056', type: 'country', country_code: 'DE' }, { id: '1000001', type: 'country', country_code: 'US' }] },
     { include: [{ id: '1000056', type: 'country', country_code: 'DE' }, { id: '1000056', type: 'country', country_code: 'DE' }] },

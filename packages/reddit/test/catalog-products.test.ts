@@ -67,7 +67,7 @@ describe('Reddit manual catalog products', () => {
   it('requires new SKUs for create, existing SKUs for update/delete and writable project catalog grants', async () => {
     const f = await fixture(), id = f.state.products[0]!.id;await expect(f.provider.previewWrite(operation(createTool, { ...await f.args([id]), products: [newProduct(id)] }), guard)).rejects.toThrow('absent');
     await expect(f.provider.previewWrite(operation(updateTool, { ...await f.args(['missing']), products: [{ id: 'missing', title: 'Change' }] }), guard)).rejects.toThrow('present');
-    for (const mode of ['read', 'none'] as const) { const denied = await fixture(mode);await expect(denied.provider.previewWrite(operation(createTool, { business_id: productScope.business_id, catalog_id: PRODUCT_CATALOG, expected_selection_hash: 'a'.repeat(64), acknowledge_shared_effects: true, products: [newProduct()] }), guard)).rejects.toThrow();expect(denied.writes()).toHaveLength(0); }
+    for (const mode of ['read', 'none'] as const) { const denied = await fixture(mode);await expect(denied.provider.previewWrite(operation(createTool, { business_id: productScope.business_id, catalog_id: PRODUCT_CATALOG, expected_selection_hash: 'a'.repeat(64), acknowledge_shared_effects: true, products: [newProduct()] }), guard)).rejects.toThrow('does not have write access');expect(denied.writes()).toHaveLength(0); }
   });
   it('refuses unknown configuration on update, and hashes unknown values for deletion staleness', async () => {
     const f = await fixture(), row = f.state.products[0]!;row.unknown_config = { important: 1 };const args = await f.args([row.id]);

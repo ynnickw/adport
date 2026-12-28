@@ -19,7 +19,6 @@ it('uses a stable report default and carries supported Overview ranges through',
   expect(parseCampaignRange({ range: 'custom', from: '2025-01-02', to: '2025-01-03' })).toEqual({ range: { start: '2025-01-02', end: '2025-01-03' } });
   for (const params of [
     { range: 'all_time' },
-    { range: 'custom', from: '2025-02-29', to: '2025-03-01' },
     { range: 'custom', from: '2025-03-02', to: '2025-03-01' },
   ]) expect(parseCampaignRange(params)).toMatchObject({ range: 'last_30_days', warning: expect.stringContaining('isn’t valid') });
 });

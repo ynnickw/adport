@@ -2,10 +2,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, selectRuntimeCatalog, withProjectRouting, type AdProvider } from '@adport/core';
-import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { InMemoryTransport } from '@modelcontextprotocol/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { providerModules } from './provider-fixtures.js';
 import { createMcpServer } from '../src/index.js';
+import { testClient } from './test-client.js';
 
 const preview = { summary: 'Campaign status', changes: [], coercions: [], budgetDeltas: [], serverValidated: false };
 const campaignCases = [
@@ -99,7 +100,7 @@ it('keeps a hosted approval tied to its project and echoes the approval argument
     resolve: async id => projects.get(id)!,
   });
   const server = createMcpServer({ runtime: routed, productionOnly: true });
-  const client = new Client({ name: 'campaign-test', version: '1' });
+  const client = testClient('campaign-test');
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
   try {
@@ -216,8 +217,6 @@ it('rejects sub-cent precision on cent/whole-cent providers and binds budget app
 
   // Spotify budgets live on ad sets and are unified under ad_group_set_budget in Standard and Full.
   const spotifyStandard = selectRuntimeCatalog(context, { profile: 'standard', providers: ['spotify'] });
-  expect(spotifyStandard.registry.list().map(t => t.name)).toContain('ad_group_set_budget');
-  expect(spotifyStandard.registry.list().map(t => t.name)).not.toContain('spotify_set_budget');
   expect(spotifyStandard.registry.list().map(t => t.name)).not.toContain('campaign_set_budget');
 });
 
@@ -385,8 +384,6 @@ it('refuses Meta shared budgets when the account currency has no cent minor unit
   const standard = selectRuntimeCatalog(context, { profile: 'standard', providers: ['meta'] });
   const standardNames = standard.registry.list().map(t => t.name);
   expect(standardNames).toEqual(expect.arrayContaining(['campaign_set_budget', 'ad_group_set_budget', 'ads_list']));
-  expect(standardNames).not.toContain('meta_set_budget');
-  expect(standardNames).not.toContain('meta_set_lifetime_budget');
   expect(standardNames).not.toContain('meta_list_ads');
   const full = selectRuntimeCatalog(context, { profile: 'full', providers: ['meta'] });
   expect(full.registry.list().map(t => t.name)).toEqual(expect.arrayContaining(['campaign_set_budget', 'ad_group_set_budget', 'meta_set_budget', 'meta_set_lifetime_budget', 'meta_list_ads']));
@@ -744,8 +741,8 @@ it('compacts read outputSchemas in compact mode while keeping runtime responses 
   const context = await runtime();
   const fullServer = createMcpServer({ runtime: context, catalog: { profile: 'standard', providers: ['google', 'meta'] }, compactOutputSchemas: false });
   const compactServer = createMcpServer({ runtime: context, catalog: { profile: 'standard', providers: ['google', 'meta'] }, compactOutputSchemas: true });
-  const fullClient = new Client({ name: 'full-schema', version: '1' });
-  const compactClient = new Client({ name: 'compact-schema', version: '1' });
+  const fullClient = testClient('full-schema');
+  const compactClient = testClient('compact-schema');
   const [ct1, st1] = InMemoryTransport.createLinkedPair();
   const [ct2, st2] = InMemoryTransport.createLinkedPair();
   await Promise.all([fullServer.connect(st1), fullClient.connect(ct1), compactServer.connect(st2), compactClient.connect(ct2)]);

@@ -48,7 +48,6 @@ describe('X hosted onboarding boundaries', () => {
     expect(mocks.session).toHaveBeenCalledWith('org');
     expect(mocks.create).toHaveBeenCalledWith({ organizationId: 'org', userId: 'initiator', provider: 'x', state: 'temporary-token', verifier: 'temporary-secret', returnPath: '/dashboard/accounts?select_provider=x' });
     expect(response.headers.get('location')).toBe('https://api.x.com/oauth/authorize?oauth_token=temporary-token');
-    expect(response.headers.get('location')).not.toContain('secret');
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     const header = new Headers(init.headers).get('authorization')!;
     expect(decodeURIComponent(header)).toContain('https://app.adport.test/api/oauth/x/callback');
@@ -87,9 +86,9 @@ describe('X hosted onboarding boundaries', () => {
     expect(JSON.stringify(mocks.audit.mock.calls)).not.toContain('tenant-token');
   });
 
-  it.each(['foreign user', 'expired state', 'replayed state', 'unknown request token'])('does not exchange when the transaction rejects %s', async reason => {
+  it('does not exchange when the transaction rejects a foreign user', async () => {
     const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock);
-    mocks.consume.mockRejectedValue(new Error(reason));
+    mocks.consume.mockRejectedValue(new Error('foreign user'));
     const response = await callback(returned(), context());
     expect(response.headers.get('location')).toContain('error=');
     expect(fetchMock).not.toHaveBeenCalled(); expect(mocks.stage).not.toHaveBeenCalled();

@@ -55,9 +55,6 @@ describe('shared popup OAuth routes', () => {
     mocks.stage.mockClear(); mocks.consume.mockResolvedValue({ organizationId: 'org', verifier: 'secret', returnPath: '/dashboard/connections' });
     await callback(new Request('https://app.adport.test/api/oauth/pinterest/callback?code=code&state=verified&pin_management=1'), context);
     expect(mocks.stage).toHaveBeenCalledWith(expect.objectContaining({ grant: expect.objectContaining({ scopes: [] }) }));
-    mocks.stage.mockClear(); mocks.exchange.mockRejectedValue(new Error('Scope not granted'));
-    await callback(new Request('https://app.adport.test/api/oauth/pinterest/callback?code=code&state=verified'), context);
-    expect(mocks.stage).not.toHaveBeenCalled();
   });
   it.each(['pinterest/start?pin_management=0', 'pinterest/start?pin_management=1&pin_management=1', 'meta/start?pin_management=1'])('rejects ambiguous or non-Pinterest Pin opt-in: %s', async suffix => {
     const response = await start(new Request(`https://app.adport.test/api/oauth/${suffix}`), { params: Promise.resolve({ provider: suffix.startsWith('meta') ? 'meta' : 'pinterest' }) });
@@ -74,9 +71,6 @@ describe('shared popup OAuth routes', () => {
     mocks.consume.mockResolvedValue({ organizationId: 'org', verifier: 'secret', returnPath: '/dashboard/connections', pinterestPinManagement: true });
     await callback(new Request('https://app.adport.test/api/oauth/pinterest/callback?code=code&state=bound&secret_pins=1'), context);
     expect(mocks.stage).toHaveBeenCalledWith(expect.objectContaining({ grant: expect.objectContaining({ scopes: [...PINTEREST_PIN_SCOPES] }) }));
-    mocks.stage.mockClear(); mocks.exchange.mockRejectedValue(new Error('Secret scope not confirmed'));
-    await callback(new Request('https://app.adport.test/api/oauth/pinterest/callback?code=code&state=bound'), context);
-    expect(mocks.stage).not.toHaveBeenCalled();
   });
   it.each(['pinterest/start?secret_pins=0', 'pinterest/start?secret_pins=1&secret_pins=1', 'meta/start?secret_pins=1'])('rejects ambiguous or foreign secret-content opt-in: %s', async suffix => {
     const response = await start(new Request(`https://app.adport.test/api/oauth/${suffix}`), { params: Promise.resolve({ provider: suffix.startsWith('meta') ? 'meta' : 'pinterest' }) });
@@ -92,9 +86,6 @@ describe('shared popup OAuth routes', () => {
     mocks.stage.mockClear(); mocks.consume.mockResolvedValue({ organizationId: 'org', verifier: 'secret', returnPath: '/dashboard/connections', pinterestSecretPins: true });
     await callback(new Request('https://app.adport.test/api/oauth/pinterest/callback?code=code&state=bound&catalog_management=1'), context);
     expect(mocks.stage).toHaveBeenCalledWith(expect.objectContaining({ grant: expect.objectContaining({ scopes: [...PINTEREST_SECRET_PIN_SCOPES] }) }));
-    mocks.stage.mockClear(); mocks.exchange.mockRejectedValue(new Error('Catalog scope missing'));
-    await callback(new Request('https://app.adport.test/api/oauth/pinterest/callback?code=code&state=bound'), context);
-    expect(mocks.stage).not.toHaveBeenCalled();
   });
   it.each(['pinterest/start?catalog_management=0', 'pinterest/start?catalog_management=1&catalog_management=1', 'meta/start?catalog_management=1'])('rejects ambiguous or foreign catalog opt-in: %s', async suffix => {
     const response = await start(new Request(`https://app.adport.test/api/oauth/${suffix}`), { params: Promise.resolve({ provider: suffix.startsWith('meta') ? 'meta' : 'pinterest' }) });

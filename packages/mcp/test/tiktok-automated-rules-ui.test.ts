@@ -2,9 +2,10 @@ import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi } from 'vitest';
 import { createContext, withProjectRouting } from '@adport/core';
 import { TikTokClient, TikTokAdsProvider, tiktokTools } from '@adport/provider-tiktok';
-import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
 import { ADPORT_UI_HTML } from '../src/ui/index.js';
+import { testClient } from './test-client.js';
 
 const project = 'b310e750-d001-4427-8184-09bd05920e01', account = '7111000000000000001', ruleId = '9007199254740993123', execId = '9007199254740993124';
 
@@ -21,7 +22,7 @@ describe('TikTok rule inspection SDK and native widget protocol', () => {
     }) as typeof fetch), { appId: 'inert', secret: 'inert' });
     const base = await createContext({ providerModules: [{ provider, tools: tiktokTools(provider) }] });
     const runtime = withProjectRouting(base, { list: async () => [{ id: project, name: 'Adport', organization_name: 'QA', role: 'owner', providers: ['tiktok'] }], resolve: async id => { expect(id).toBe(project);return base; } });
-    const server = createMcpServer({ runtime, scopes: ['tools:read'] }), host = new Client({ name: 'tiktok-rule-widget-test', version: '1' }), [ct, st] = InMemoryTransport.createLinkedPair();
+    const server = createMcpServer({ runtime, scopes: ['tools:read'] }), host = testClient('tiktok-rule-widget-test'), [ct, st] = InMemoryTransport.createLinkedPair();
     await server.connect(st);await host.connect(ct);let dom: JSDOM | undefined;
     try {
       const tools = (await host.listTools()).tools, selected = tools.filter(tool => tool.name.includes('automated_rule'));
