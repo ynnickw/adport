@@ -1,4 +1,4 @@
-import { AdportError, asRecord, isRecord as isObject, isRefusedStatus, OAuthGrant, oauthTokenSchema, requestOAuthToken, statusCode, trackWriteRequest } from '@adport/core';
+import { AdportError, asRecord, FILE_TIMEOUT_MS, isRecord as isObject, isRefusedStatus, OAuthGrant, oauthTokenSchema, requestOAuthToken, statusCode, trackWriteRequest, unansweredBy } from '@adport/core';
 import { z } from 'zod';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
@@ -31,7 +31,7 @@ export function buildPinterestAuthUrl(clientId: string, redirectUri: string, sta
 }
 
 export async function exchangePinterestCode(input: { clientId: string; clientSecret: string; code: string; redirectUri: string } & PinterestAuthorizationOptions, fetchImpl: typeof fetch = fetch): Promise<string> {
-  const token = await requestOAuthToken('pinterest', PINTEREST_TOKEN_URL, tokenSchema, input, new URLSearchParams({
+  const token = await requestOAuthToken('Pinterest', PINTEREST_TOKEN_URL, tokenSchema, input, new URLSearchParams({
     grant_type: 'authorization_code', code: input.code, redirect_uri: input.redirectUri, continuous_refresh: 'true',
   }), fetchImpl);
   if (!token.refresh_token) throw new AdportError('PROVIDER_ERROR', 'pinterest: OAuth exchange did not return a refresh token');
@@ -41,6 +41,17 @@ export async function exchangePinterestCode(input: { clientId: string; clientSec
     if (requested.some(scope => !granted.has(scope))) throw new AdportError('PROVIDER_ERROR', input.catalogManagement ? 'pinterest: requested Ads, catalog and existing Pin management permissions were not all confirmed. The previous connection was preserved.' : `pinterest: Ads and ${input.secretPins ? 'secret ' : ''}Pin management permissions were not all confirmed. The previous connection was preserved.`);
   }
   return token.refresh_token;
+}
+
+const ACCESS_ADVICE = ' Check app Trial/Standard access, endpoint-specific scopes and ad-account permissions; reauthorization alone may not help.';
+
+/** Pinterest refused a write as a whole, so it changed nothing. */
+export class PinterestRefusal extends AdportError {
+  /** For a write whose submitted values Pinterest could repeat in its message. */
+  withoutMessage(values: string, extra: Record<string, unknown> = {}): AdportError {
+    const { http_status: status, api_code: code } = asRecord(this.details);
+    return new AdportError('PROVIDER_ERROR', `Pinterest refused this request (HTTP ${status}${code !== undefined ? `, error ${code}` : ''}). Its message stays hidden because it can contain ${values}.${status === 403 ? ACCESS_ADVICE : ''}`, { http_status: status, ...(code !== undefined ? { api_code: code } : {}), ...extra });
+  }
 }
 
 /** These paths read with POST. */
@@ -64,7 +75,7 @@ export class PinterestAdsClient {
   constructor(private readonly credentials: PinterestCredentials, private readonly fetchImpl: typeof fetch = fetch) {
     this.grant = new OAuthGrant(
       credentials.refreshToken,
-      refreshToken => requestOAuthToken('pinterest', PINTEREST_TOKEN_URL, tokenSchema, credentials, new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refreshToken }), fetchImpl),
+      refreshToken => requestOAuthToken('Pinterest', PINTEREST_TOKEN_URL, tokenSchema, credentials, new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refreshToken }), fetchImpl),
       credentials.onRefreshToken,
     );
   }
@@ -96,7 +107,7 @@ export class PinterestAdsClient {
     body.set('file', new Blob([bytes], { type: 'video/mp4' }), name);
     // The signed Storage capability replaces OAuth here; never forward a bearer token.
     trackWriteRequest();
-    const response = await this.fetchImpl(destination.href, { method: 'POST', body, redirect: 'error', signal: AbortSignal.timeout(120_000) });
+    const response = await this.fetchImpl(destination.href, { method: 'POST', body, redirect: 'error', signal: AbortSignal.timeout(FILE_TIMEOUT_MS) });
     if (response.status !== 204) throw new AdportError('PROVIDER_ERROR', 'pinterest: video transfer was not confirmed');
   }
   private async request<T>(path: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', schema: z.ZodType<T>, body?: unknown, params = new URLSearchParams(), retry = true): Promise<T> {
@@ -106,11 +117,13 @@ export class PinterestAdsClient {
     const token = await this.grant.accessToken();
     const scopes = this.grant.token?.scope?.match(/[^\s,]+/g);
     const missingCatalogScope = method === 'GET' && (path === 'catalogs' || path.startsWith('catalogs/')) && scopes?.includes('catalogs:read') === false;
-    const refuse = method === 'GET' || method === 'POST' && POST_READS.test(path) ? undefined : trackWriteRequest();
+    const refuse = method === 'GET' || method === 'POST' && POST_READS.test(path) ? undefined : trackWriteRequest(), unanswered = unansweredBy('Pinterest', refuse);
     const response = await this.fetchImpl(url.href, {
       method, headers: { authorization: `Bearer ${token}`, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}), redirect: 'error', signal: AbortSignal.timeout(30_000),
-    });
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}), redirect: 'error',
+      // An image is part of the request that creates its Pin.
+      signal: AbortSignal.timeout(method === 'POST' && path === 'pins' ? FILE_TIMEOUT_MS : 30_000),
+    }).catch(unanswered);
     if (response.status === 401 && method === 'GET' && retry && !missingCatalogScope) {
       if (this.grant.token?.access_token === token) this.grant.token = undefined;
       return this.request(path, method, schema, body, params, false);
@@ -118,11 +131,12 @@ export class PinterestAdsClient {
     if (!response.ok) {
       const advice = response.status === 401 && missingCatalogScope
         ? ' The current token is missing catalogs:read. Ask the connection owner to review catalog access; refreshing the same grant cannot add permissions.'
-        : response.status === 403 ? ' Check app Trial/Standard access, endpoint-specific scopes and ad-account permissions; reauthorization alone may not help.' : '';
+        : response.status === 403 ? ACCESS_ADVICE : '';
       const details: Record<string, unknown> = { http_status: response.status };
       if (response.status === 401 && missingCatalogScope) details.missing_scopes = ['catalogs:read'];
       const answer: unknown = await response.json().catch(() => undefined), code = isObject(answer) ? answer.code : undefined;
-      if (typeof code === 'number' && isRefusedStatus(response.status)) refuse?.([[400, 422].includes(response.status) ? `ERROR_${code}` : statusCode(response.status)]);
+      const refused = refuse && typeof code === 'number' && isRefusedStatus(response.status);
+      if (refused) refuse([[400, 422].includes(response.status) ? `ERROR_${code}` : statusCode(response.status)]);
       if ([400, 404, 409, 422].includes(response.status)) {
         const error = z.object({ code: z.union([z.string(), z.number()]).optional(), message: z.string().max(2000).optional() }).safeParse(answer);
         if (error.success) {
@@ -133,9 +147,9 @@ export class PinterestAdsClient {
           if (error.data.message) details.api_message = [...sourceSecrets, this.credentials.clientId, this.credentials.clientSecret, this.credentials.refreshToken, this.grant.refreshToken, token].reduce((text, secret) => secret ? text.replaceAll(secret, '[redacted]') : text, error.data.message);
         }
       }
-      throw new AdportError('PROVIDER_ERROR', `pinterest: HTTP ${response.status}.${advice}${details.api_message ? ` ${details.api_message}` : ''}`, details);
+      throw new (refused ? PinterestRefusal : AdportError)('PROVIDER_ERROR', `pinterest: HTTP ${response.status}.${advice}${details.api_message ? ` ${details.api_message}` : ''}`, details);
     }
-    const raw: unknown = response.status === 204 ? undefined : await response.json();
+    const raw: unknown = response.status === 204 ? undefined : await response.json().catch(unanswered);
     const refusal = refuse && batchRefusal(raw);
     if (refusal) refuse(refusal);
     const parsed = schema.safeParse(raw);

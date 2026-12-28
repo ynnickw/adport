@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { CONVERSION_HEADERS, CONVERSION_KEYS, MAX_CONVERSION_FILE_BYTES, contentHash, conversionFields, conversionReview, currencyField, readConversions, type Conversion } from './conversions.js';
+import { CONVERSION_HEADERS, CONVERSION_KEYS, MAX_CONVERSION_FILE_BYTES, contentHash, conversionFields, conversionReview, currencyField, moneyProblem, readConversions, type Conversion } from './conversions.js';
 import { AdportError } from './errors.js';
 import type { MediaResolver, MediaSource } from './media.js';
-import { PERSON_HEADERS, PERSON_LABELS, countryCodeField, fileFields, fromFile, hashed, personField, readTable, reasons } from './people.js';
+import { PERSON_HEADERS, PERSON_LABELS, countryCodeField, fileFields, fromFile, hashed, personField, phoneNotices, readTable, reasons } from './people.js';
 import type { WritePreview } from './provider.js';
 import type { ReviewField } from './tools/review.js';
 
@@ -61,23 +61,17 @@ export interface ConversionPayload {
   media_id?: string; file_path?: string; expected_sha256?: string; columns?: Record<string, string>; defaults?: { event_name?: string; currency?: string }; phone_country_code?: string;
   events?: Array<Omit<Conversion, 'name' | 'at' | 'day' | 'id' | 'url' | 'customer'> & { event_name: string; event_time: string; event_id?: string; event_source_url?: string; customer: Partial<Record<string, string>> }>;
 }
-export interface CollectedConversions { found: Conversion[]; skipped: Map<string, number>; unused: string[] }
+export interface CollectedConversions { found: Conversion[]; skipped: Map<string, number>; unused: string[]; notices: string[] }
 
-const CURRENCIES = new Set(Intl.supportedValuesOf('currency'));
 /** Why an event cannot be sent, on any platform. The platform's own `problem` goes before the currency checks, because it can say more about them. */
 function anyProblem(event: Conversion, now: number, problem: (event: Conversion) => string | undefined): string | undefined {
   if (event.at > now + 60_000) return 'in the future';
-  const own = problem(event);
-  if (own) return own;
-  // Some platforms read an amount without a currency as US dollars.
-  if (event.value !== undefined && !event.currency) return 'with a value but no currency';
-  if (event.currency && !CURRENCIES.has(event.currency)) return `in a currency that does not exist (${event.currency})`;
-  return undefined;
+  return problem(event) ?? moneyProblem(event);
 }
 
 /** `problem` says why the platform would refuse an event. In a file such rows are left out and counted, in a short list they stop the request. */
 export async function collectConversions(platform: ConversionPlatform, payload: ConversionPayload, { media, timeZone, now, problem }: { media: MediaResolver; timeZone: string; now: number; problem: (event: Conversion) => string | undefined }): Promise<CollectedConversions> {
-  if (payload.events) return { skipped: new Map(), unused: [], found: payload.events.map(({ event_name, event_time, event_id, event_source_url, customer, ...rest }, index) => {
+  if (payload.events) return { skipped: new Map(), unused: [], notices: [], found: payload.events.map(({ event_name, event_time, event_id, event_source_url, customer, ...rest }, index) => {
     const event: Conversion = { ...rest, name: event_name, at: Date.parse(event_time), id: event_id, url: event_source_url, customer: Object.fromEntries(Object.entries(customer).filter((entry): entry is [string, string] => entry[1] !== undefined)) }, wrong = anyProblem(event, now, problem);
     if (wrong) throw new AdportError('INVALID_INPUT', `Event ${index + 1} (${event.name}) is ${wrong}.`);
     return event;
@@ -94,14 +88,14 @@ export async function collectConversions(platform: ConversionPlatform, payload: 
     const result = { ...event, customer: Object.fromEntries(keys.map(key => [key, usable(key, cell(key))]).filter((entry): entry is [string, string] => Boolean(entry[1]))) };
     return anyProblem(result, now, problem) ?? result;
   };
-  return { ...readConversions<string, Conversion>(table, { timeZone, now, defaults: payload.defaults, name: platform.names, finish }), unused: table.unused };
+  return { ...readConversions<string, Conversion>(table, { timeZone, now, defaults: payload.defaults, name: platform.names, finish }), unused: table.unused, notices: phoneNotices(table, payload.phone_country_code) };
 }
 
 /** What stays the same when the same event is read again. */
 export const conversionIdentity = ({ name, at, day, id, value, currency, order_id, content_ids, url, customer }: Conversion): unknown => [name, day ?? at, id, value, currency, order_id, content_ids, url, Object.entries(customer).sort(([a], [b]) => a < b ? -1 : 1)];
 
 /** The approval card and the line that binds the approval to exactly these events. */
-export function conversionPreview(platform: ConversionPlatform, { account, sourceId, source, place = 'pixel', timeZone, collected: { found, skipped, unused }, fields = [], notices = [], settings = '' }: {
+export function conversionPreview(platform: ConversionPlatform, { account, sourceId, source, place = 'pixel', timeZone, collected: { found, skipped, unused, notices: reading }, fields = [], notices = [], settings = '' }: {
   account: string; sourceId: string; source: string; place?: string; timeZone: string; collected: CollectedConversions; fields?: ReviewField[]; notices?: string[]; settings?: string;
 }): Omit<WritePreview, 'serverValidated'> {
   const { names, fields: summary } = conversionReview(found, timeZone), total = found.length, used = new Set(found.flatMap(event => Object.keys(event.customer))), plain = Object.entries(platform.plain).filter(([key]) => used.has(key)).map(([, { label }]) => label);
@@ -116,7 +110,7 @@ export function conversionPreview(platform: ConversionPlatform, { account, sourc
     ], notices: [
       `${platform.label} uses these events for reports and to optimize your ads. They cannot be taken back.`,
       `Adport hashes the data before it goes to ${platform.label}${plain.length ? `, except: ${plain.join(', ')}` : ''}. You need the right to use it for ads.`,
-      ...notices,
+      ...reading, ...notices,
       ...(found.some(event => !event.id && event.url) ? ['Events without an event ID count twice if your pixel reported them too.'] : []),
     ] },
   };

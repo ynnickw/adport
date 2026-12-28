@@ -55,7 +55,12 @@ export class RedditCatalogProducts {
       const products = 'products' in input ? input.products.map(row => {
         const before = result.products.find(previous => previous.id === row.id);
         if (before && Object.keys(before).some(key => !keys.has(key) && !['reddit', 'created_at', 'modified_at'].includes(key))) throw new AdportError('INVALID_INPUT', 'A selected product has unknown fields; its configuration cannot be preserved by this update.');
-        return completeCatalogProduct.parse({ ...(before ? config(before) : {}), ...row });
+        const complete = completeCatalogProduct.safeParse({ ...(before ? config(before) : {}), ...row });
+        if (!complete.success) {
+          const fields = [...new Set(complete.error.issues.map(issue => issue.path[0]))];
+          throw new AdportError('INVALID_INPUT', `Product ${row.id} has no valid ${fields.join(', ')} in Reddit. Send ${fields.length > 1 ? 'these fields' : 'this field'} with the change.`);
+        }
+        return complete.data;
       }) : [];
       if (Buffer.byteLength(JSON.stringify({ data: remove ? ids : products }), 'utf8') > 1_000_000) throw new AdportError('INVALID_INPUT', 'Product batch exceeds the 1 MB Adport bound; use a smaller selection.');
       return { before: result.products, products };

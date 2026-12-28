@@ -1,4 +1,4 @@
-import { AdportError, canonicalHash as digest, canonicalJson as canonical, type Creative, type WriteOperation, type WritePlan } from '@adport/core';
+import { AdportError, ConnectionError, canonicalHash as digest, canonicalJson as canonical, type Creative, type WriteOperation, type WritePlan } from '@adport/core';
 import { z } from 'zod';
 import type { RedditAdsClient, RedditEnvelope } from './client.js';
 import { catalogFailure, type RedditCatalogService } from './catalogs.js';
@@ -37,7 +37,7 @@ export class RedditCatalogContentService {
   private async request(path: string, absent = false): Promise<RedditEnvelope<unknown> | undefined> {
     try { return await this.client.get<unknown>(path); } catch (error) {
       if (absent && error instanceof AdportError && (error.details as Record<string, unknown> | undefined)?.http_status === 404) return;
-      throw failure(error, 'Reddit catalog content read failed.');
+      throw error instanceof ConnectionError ? error : failure(error, 'Reddit catalog content read failed.');
     }
   }
   private url(path: string, params: Record<string, string | number | string[] | undefined> = {}) {
@@ -47,7 +47,7 @@ export class RedditCatalogContentService {
   }
   private async page<T>(path: string, params: Record<string, string | number | string[] | undefined>, schema: z.ZodType<T>, cursor?: string) {
     const first = this.url(path, params), current = cursor ? this.client.nextUrl(cursor, first) : first, response = (await this.request(current))!, parsed = z.array(schema).max(1000).safeParse(response.data), pagination = nativePage.safeParse(response.pagination);
-    if (!parsed.success || !pagination.success || parsed.data.length > Number(params['page.size'])) throw invalid();
+    if (!parsed.success || !pagination.success || !cursor && parsed.data.length > Number(params['page.size'])) throw invalid();
     const next = pagination.data.next_url ? this.client.nextUrl(pagination.data.next_url, first) : undefined;if (next === current) throw new AdportError('PROVIDER_ERROR', 'Reddit catalog pagination did not advance.');
     return { rows: parsed.data, next_cursor: next, truncated: !!next, complete: !next };
   }

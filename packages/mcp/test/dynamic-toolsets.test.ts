@@ -18,6 +18,11 @@ describe('dynamic local toolsets and stdio catalog flags', () => {
       catalog: { profile: 'reporting', providers: null, categories: ['audiences', 'measurement'] },
       dynamicToolsets: false,
     });
+    // An empty setting means that nothing was chosen, not that nothing is allowed.
+    for (const empty of ['', ' , ']) {
+      expect(parseStdioCatalogOptions([], { ADPORT_MCP_PROVIDERS: empty, ADPORT_MCP_CATEGORIES: empty })).toEqual(parseStdioCatalogOptions([], {}));
+      expect(parseStdioCatalogOptions([`--providers=${empty}`], {})).toEqual(parseStdioCatalogOptions([], {}));
+    }
     expect(() => parseStdioCatalogOptions(['--providers', 'unknown'], {})).toThrow(/Unknown provider/);
     expect(() => parseStdioCatalogOptions(['--categories', 'bogus'], {})).toThrow(/Unknown category/);
   });
@@ -122,7 +127,7 @@ describe('dynamic local toolsets and stdio catalog flags', () => {
       });
 
       await new Promise(resolve => setTimeout(resolve, 25));
-      expect(listUpdates.length).toBeGreaterThan(updatesBeforeEnable);
+      expect(listUpdates).toHaveLength(updatesBeforeEnable + 1);
       expect(listUpdates.at(-1)).toContain('meta_create_lookalike_audience');
 
       const expandedTools = (await client.listTools()).tools.map(t => t.name);
@@ -137,7 +142,7 @@ describe('dynamic local toolsets and stdio catalog flags', () => {
       });
 
       await new Promise(resolve => setTimeout(resolve, 25));
-      expect(listUpdates.length).toBeGreaterThan(updatesBeforeDisable);
+      expect(listUpdates).toHaveLength(updatesBeforeDisable + 1);
       expect(listUpdates.at(-1)).not.toContain('meta_create_lookalike_audience');
 
       const collapsedTools = (await client.listTools()).tools.map(t => t.name);

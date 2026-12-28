@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
-  AdportError, addRatios, LocalMediaResolver, renamePreview, resolveDateRange, scheduleChanges, type Account, type AdProvider, type CopyTarget, type EntityLevel, type MediaResolver, type MetricName,
+  AdportError, addRatios, LocalMediaResolver, renamePreview, pickMetrics, resolveDateRange, scheduleChanges, type Account, type AdProvider, type CopyTarget, type EntityLevel, type MediaResolver, type MetricName,
   type NormalizedQuery, type ResourceSecretStore, type Report, type ReportRow, type StandardActions,
   type WriteGuard, type WriteOperation, type WritePreview, type WriteResult,
   writePlanFor,
@@ -171,13 +171,14 @@ export class OpenAIAdsProvider implements AdProvider {
     return {
       summary: `Create OpenAI Ads campaign "${input.name}"`,
       changes: [`+ ${JSON.stringify(body)}`],
+      ...(body.targeting ? {} : { notes: ['No places are set. OpenAI then uses the default places of the account.'] }),
       coercions: status !== input.status ? ['status coerced to paused by policy (paused_creation)'] : [],
       budgetDeltas: Object.entries(budget).map(([field, value]) => ({ target: `new campaign ${field}`, toMicros: value })),
       execute: async () => {
         const created = await this.client.post('campaigns', campaignSchema, body, randomUUID());
         const mismatch = !matchesCampaignReceipt(created, body);
         if (mismatch) throw new AdportError('PROVIDER_ERROR', 'openai: campaign creation receipt mismatch; reconcile before retrying', { resource_ids: [created.id] });
-        return { applied: true, resourceIds: [created.id] };
+        return { applied: true, resourceIds: [created.id], ...(!body.targeting && created.targeting ? { details: { targeting: created.targeting } } : {}) };
       },
     };
   }
@@ -409,7 +410,5 @@ function normalize(row: OpenAIInsightRow, metrics: MetricName[]): Partial<Record
     const value = row[field];
     if (typeof value === 'number') mapped[metric as MetricName] = value;
   }
-  // A zero denominator leaves the ratio absent rather than reporting a misleading 0.
-  addRatios(mapped);
-  return Object.fromEntries(metrics.filter(metric => mapped[metric] !== undefined).map(metric => [metric, mapped[metric]]));
+  return pickMetrics(addRatios(mapped), metrics);
 }

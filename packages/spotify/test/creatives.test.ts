@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, type WriteOperation } from '@adport/core';
 import { SpotifyAdsClient, SPOTIFY_TOKEN_URL } from '../src/client.js';
 import { SpotifyAdsProvider } from '../src/provider.js';
@@ -47,7 +47,7 @@ describe('Spotify draft authoring and scope', () => {
     const operation = op('spotify_create_draft_ad_set', { campaign_id: CAMPAIGN, name: 'QA group', budget: group.budget, bid_micro_amount: group.bid_micro_amount, targets: group.targets }, 'create');
     const preview = await provider.previewWrite(operation, guard);
     expect(writes(calls)).toEqual([]);
-    expect(preview.budgetDeltas).toEqual([{ target: 'draft ad set QA group DAILY budget', toMicros: 100_000_000 }, { target: 'draft ad set QA group bid', toMicros: 10_000_000 }]);
+    expect(preview.budgetDeltas).toEqual([{ target: 'draft ad set "QA group" DAILY budget', toMicros: 100_000_000 }, { target: 'draft ad set "QA group" bid', toMicros: 10_000_000 }]);
     expect(await provider.applyWrite(operation, guard)).toMatchObject({ resourceIds: [GROUP] });
     expect(body(writes(calls)[0]!)).toEqual(operation.payload);
   });
@@ -75,6 +75,16 @@ describe('Spotify draft authoring and scope', () => {
   it('refuses to overwrite an already existing draft', async () => {
     const { provider, calls } = fixture(call => call.url.pathname.endsWith(`/campaigns/${CAMPAIGN}`) ? campaign : undefined);
     await expect(provider.previewWrite(op('spotify_create_draft_from_published', { entity: 'campaigns', draft_id: CAMPAIGN }, 'create'), guard)).rejects.toThrow('already exists');
+    expect(writes(calls)).toEqual([]);
+  });
+  it('refuses to overwrite an ad draft whose parent draft is gone', async () => {
+    const { provider, calls } = fixture(call => {
+      const path = call.url.pathname;
+      if (path.endsWith(`/drafts/ads/${AD}`)) return undefined;
+      if (path.includes('/drafts/')) return Response.json({}, { status: 404 });
+      return path.endsWith(`/ads/${AD}`) ? ad : path.endsWith(`/ad_sets/${GROUP}`) ? group : path.endsWith(`/campaigns/${CAMPAIGN}`) ? campaign : undefined;
+    });
+    await expect(provider.previewWrite(op('spotify_create_draft_from_published', { entity: 'ads', draft_id: AD }, 'create'), guard)).rejects.toThrow('already exists');
     expect(writes(calls)).toEqual([]);
   });
   it('stages a published resource only after an actual 404, posting no invented body', async () => {
@@ -127,10 +137,10 @@ describe('Spotify draft authoring and scope', () => {
 });
 
 describe('Spotify validation and publication', () => {
-  function publisher(options: { status?: string; version?: number; errors?: unknown[] } = {}) {
+  function publisher(options: { status?: string; version?: number; errors?: unknown[]; warnings?: unknown[] } = {}) {
     return fixture(call => {
       if (call.url.pathname.endsWith(`/drafts/campaigns/${CAMPAIGN}`)) {
-        if (call.init.method === 'POST') return { campaign: { ...campaign, status: 'ACTIVE' }, validation_errors: options.errors ?? [] };
+        if (call.init.method === 'POST') return { campaign: { ...campaign, status: 'ACTIVE' }, validation_errors: options.errors ?? [], ...(body(call).action === 'PUBLISH' ? { warnings: options.warnings } : {}) };
         return { ...campaign, status: options.status ?? 'PAUSED', draft_hierarchy_version: options.version ?? 7 };
       }
       if (call.url.pathname.endsWith('/drafts/ad_sets')) return { paging: { offset: 0, total_results: 1 }, ad_set_drafts: [group] };
@@ -145,6 +155,11 @@ describe('Spotify validation and publication', () => {
     expect(writes(calls)).toEqual([]);
     await provider.applyWrite(operation, activeGuard);
     expect(writes(calls).map(c => body(c))).toEqual([{ action: 'VALIDATE', draft_hierarchy_version: 7 }, { action: 'PUBLISH', draft_hierarchy_version: 7 }]);
+  });
+  it('passes on what Spotify reports about a campaign that it published', async () => {
+    const warning = { validation_entity_type: 'AD', validation_entity_id: AD, message: 'SKAd measurement could not be set up, contact support', error_codes: ['UNKNOWN.SKAD.REGISTRATION_FAILED'] };
+    expect(await publisher({ warnings: [warning] }).provider.applyWrite(operation, activeGuard)).toEqual({ applied: true, resourceIds: [CAMPAIGN], details: { warnings: [warning] }, warnings: [expect.stringContaining('The campaign is live, but Spotify reported 1 problem')] });
+    expect(await publisher({ warnings: [] }).provider.applyWrite(operation, activeGuard)).toEqual({ applied: true, resourceIds: [CAMPAIGN] });
   });
   it('rejects an edited hierarchy version before any validation/publication POST', async () => {
     const { provider, calls } = publisher({ version: 8 });
@@ -209,8 +224,10 @@ describe('Spotify media and gallery', () => {
       if (call.url.pathname.endsWith('/start')) return { upload_session_id: SESSION, max_chunk_size_mb: 10 };
       if (call.url.pathname.endsWith('/transfer')) return { success: true };
       if (call.url.pathname.endsWith('/complete')) return { ...asset, asset_type: 'AUDIO', status: 'PROCESSING' };
-    });
+    }), timeout = vi.spyOn(AbortSignal, 'timeout');
     await provider.applyWrite(op('spotify_upload_asset', { asset_id: ASSET, file_path: file, expected_sha256: createHash('sha256').update(bytes).digest('hex') }, 'create'), guard);
+    expect(timeout.mock.calls.flat().filter(limit => limit === 240_000)).toHaveLength(3);
+    timeout.mockRestore();
     const transfers = writes(calls).filter(c => c.url.pathname.endsWith('/transfer'));
     expect(transfers).toHaveLength(3);
     expect(transfers.map(c => [...(c.init.body as FormData).entries()].filter(([k]) => k !== 'media'))).toEqual([1, 2, 3].map(i => [['asset_type', 'AUDIO'], ['upload_session_id', SESSION], ['upload_section', String(i)]]));
@@ -222,6 +239,10 @@ describe('Spotify media and gallery', () => {
     const result = await provider.creatives.ads({ account_id: ACCOUNT, draft: true, limit: 50, offset: 0 });
     expect(result.creatives[0]).toMatchObject({ descriptions: ['Original copy'], landing_urls: ['https://example.com'], media: [{ type: 'image', url: 'https://i.scdn.co/image/qa' }], actions: [{ tool: 'spotify_update_draft_ad', arguments: { account_id: ACCOUNT, draft_id: AD } }] });
     expect(result.truncated).toBe(false);
+  });
+  it.each([[{}, ['ad_set_drafts']], [{ ad_set_drafts: [{ ...group, id: 'not-a-uuid' }] }, ['ad_set_drafts', 0, 'id']]])('names the field when a list has an unexpected shape: %j', async (list, field) => {
+    const { provider } = fixture(() => ({ paging: { offset: 0, total_results: 0 }, ...list }));
+    await expect(provider.creatives.drafts({ account_id: ACCOUNT, entity: 'ad_sets', limit: 50, offset: 0 })).rejects.toMatchObject({ code: 'PROVIDER_ERROR', message: 'spotify: malformed API response', details: { response_issues: [{ path: field }] } });
   });
   it('uses repeated array query parameters and returns explicit pagination', async () => {
     const { provider, calls } = fixture(() => ({ paging: { offset: 0, total_results: 2 }, ad_set_drafts: [group] }));

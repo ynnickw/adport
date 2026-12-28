@@ -1,4 +1,4 @@
-import { AdportError, BROWSER_DATA, collectConversions, conversionIdentity, conversionIds, conversionInput, conversionNames, conversionPreview, conversionText, guardedWriteTool, knownTimeZone, sendConversions, type AnyToolDefinition, type Conversion, type ConversionPayload, type ConversionPlatform, type MediaResolver, type WriteOperation } from '@adport/core';
+import { AdportError, BROWSER_DATA, collectConversions, conversionIdentity, conversionIds, conversionInput, conversionNames, conversionPreview, conversionText, guardedWriteTool, knownTimeZone, sendConversions, showTime, type AnyToolDefinition, type Conversion, type ConversionPayload, type ConversionPlatform, type MediaResolver, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
 import type { SnapchatAdsClient } from './client.js';
 import type { SnapchatPlan } from './creatives.js';
@@ -59,8 +59,14 @@ export class SnapchatEventService {
       ...preview, ...(test ? { review: { ...preview.review!, title: 'Test conversions', notices: ['Snapchat only checks these events. It does not count them.', ...preview.review!.notices.slice(1)] } } : {}),
       notes: ['Adport checked these events by itself. Snapchat decides when you approve.'],
       execute: async () => {
-        const received = await sendConversions('Snapchat', pixelId, events, platform.batch, async part => { await this.client.events(pixelId, { data: part, ...(test ? { test_event_code: test } : {}) }); return part.length; });
-        return { applied: true, resourceIds: [pixelId], details: { event_source: source, event_source_id: pixelId, events_sent: events.length, events_received: received, ...(test ? { test: true } : {}) } };
+        await sendConversions('Snapchat', pixelId, events, platform.batch, async (part, start) => {
+          await this.client.events(pixelId, { data: part, ...(test ? { test_event_code: test } : {}) }, place => {
+            const event = found[start + place - 1];
+            return event ? `The ${event.name} of ${showTime(event.at, timeZone)}${event.order_id ? `, order ${event.order_id}` : ''}` : `Event ${place}`;
+          });
+          return part.length;
+        });
+        return { applied: true, resourceIds: [pixelId], details: { event_source: source, event_source_id: pixelId, events_sent: events.length, ...(test ? { test: true } : {}) } };
       },
     };
   }

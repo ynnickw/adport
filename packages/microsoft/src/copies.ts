@@ -6,13 +6,15 @@ import { MicrosoftNativeService, microsoftId, microsoftNativeId as nativeId, mic
 type Parent = 'Campaign' | 'AdGroup';
 /** One request that fills the new campaign or ad group. The ID of the new object goes into each item, or once beside them. */
 interface Part { what: string; path: string; list: string; items: Row[]; atOnce: number; parentKey?: string; bodyKey?: string; body?: Row }
-type Source = CopySource & { unsupported?: string };
 type Service = ConstructorParameters<typeof MicrosoftNativeService>;
 
 /** Microsoft puts null into a list for an ID that has nothing. */
 const rows = (value: unknown) => microsoftRows(Array.isArray(value) ? value.filter(item => item !== null) : value);
 const amount = (value: unknown) => Number(object(value).Amount ?? 0);
 const micros = (value: number) => Math.round(value * 1_000_000);
+const bid = (label: string, units: number, currency?: string) => units > 0 ? [{ kind: 'bid' as const, label, micros: micros(units), ...(currency ? { currency } : {}) }] : [];
+/** Keywords, targeting and product groups can bid for themselves. One amount per kind keeps the preview readable, and the caps need only the highest. */
+const highestBids = (parts: Part[], currency?: string) => parts.flatMap(({ what, items }) => bid(`highest bid for ${what}`, Math.max(0, ...items.map(item => amount(item.Bid ?? item.CriterionBid))), currency));
 const words = (name: string) => name.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
 /** Settings and criteria are named with and without their suffix, depending on the request. */
 const kind = (value: Row, suffix: string) => String(value.Type ?? '').replace(new RegExp(`${suffix}$`), '');
@@ -48,7 +50,9 @@ const LONG_BIDDING = ['ManualCpa', 'MaxConversionValue', 'TargetImpressionShare'
 const RENAMED_BIDDING: Record<string, string> = { TargetCpa: 'MaxConversions', TargetRoas: 'MaxConversionValue' };
 const AD_GROUP_FIELDS = ['AdScheduleUseSearcherTimeZone', 'AudienceAdsBidAdjustment', 'MultimediaAdsBidAdjustment', ...tracking];
 const AD_GROUP_EXTRAS = ['AdGroupType', 'AdScheduleUseSearcherTimeZone', 'FrequencyCapSettings', 'McpaBid', 'MultimediaAdsBidAdjustment', 'UsePredictiveTargeting'].join(', ');
-const BIDS = ['McpaBid', 'CpcBid'];
+const BIDS = { McpaBid: 'CPA bid', CpcBid: 'CPC bid' };
+/** What the bid strategy of a campaign may pay. Microsoft writes some of them as a number and others as a bid. */
+const LIMITS: Record<string, string> = { TargetCpa: 'target CPA', TargetCostPerSale: 'target cost per sale', MaxCpc: 'maximum CPC', ManualCpc: 'CPC bid', ManualCpi: 'cost per install' };
 const KEYWORD_FIELDS = ['Text', 'MatchType', 'Status', 'Bid', 'FinalUrls', 'FinalMobileUrls', 'Param1', 'Param2', 'Param3', ...tracking];
 const AD_FIELDS: Record<string, string[]> = {
   ResponsiveSearch: ['Headlines', 'Descriptions', 'Path1', 'Path2', 'Domain', 'FinalUrls', 'FinalMobileUrls', ...tracking],
@@ -58,6 +62,7 @@ const AD_FIELDS: Record<string, string[]> = {
 const AD_EXTRAS = 'AdSubType, CroppingType, ImageTargetDimension, ImpressionTrackingUrls, LongHeadlines, Videos';
 const IMAGE_FIELDS = ['Id', 'Type', 'SubType', 'CropHeight', 'CropWidth', 'CropX', 'CropY', 'CroppingType', 'TargetHeight', 'TargetWidth'];
 const ONE_OF_A_KIND: Record<string, string> = { DynamicSearch: 'dynamic search', AppInstall: 'app install' };
+const unsupported = (ad: Row) => !AD_FIELDS[String(ad.Type)] ? `Microsoft no longer creates ads of the type ${words(String(ad.Type))}.` : rows(ad.Videos).length ? 'Video ads can only be copied in Microsoft Advertising.' : undefined;
 
 const CRITERION_FIELDS: Record<string, string[]> = {
   Age: ['AgeRange'], Gender: ['GenderType'], Device: ['DeviceName'], DayTime: ['Day', 'FromHour', 'FromMinute', 'ToHour', 'ToMinute'], Location: ['LocationId'], LocationIntent: ['IntentOption'], Radius: ['LatitudeDegrees', 'LongitudeDegrees', 'Radius', 'RadiusUnit', 'Name'],
@@ -68,7 +73,8 @@ const AUDIENCES = ['CustomAudience', 'InMarketAudience', 'ProductAudience', 'Rem
 const EXTENSIONS = ['Action', 'App', 'Call', 'Callout', 'Disclaimer', 'FilterLink', 'Flyer', 'Image', 'Location', 'Logo', 'Price', 'Promotion', 'Review', 'Sitelink', 'StructuredSnippet', 'Video'].map(type => `${type}AdExtension`).join(', ');
 /** The list that proves the account leaves these campaigns out. */
 const UNKNOWN = 'This campaign was not found in the account, or it was deleted. A campaign with a lifetime budget or with manual CPM or CPV bids can only be copied in Microsoft Advertising.';
-const LIVE = ['Active', 'Paused', 'Expired'], NAME_LENGTH = { campaign: 128, ad_group: 256 }, TOO_MANY = 'This ad group has more product groups than one copy can take. Copy it in Microsoft Advertising.';
+const exists = (value: Row) => value.Status !== 'Deleted';
+const NAME_LENGTH = { campaign: 128, ad_group: 256 }, TOO_MANY = 'This ad group has more product groups than one copy can take. Copy it in Microsoft Advertising.';
 
 /** Reads run side by side, but Microsoft limits the calls per minute. */
 async function together<T>(tasks: Array<() => Promise<T>>, width = 5): Promise<T[]> {
@@ -110,7 +116,7 @@ class MicrosoftCopies extends MicrosoftNativeService implements CopyTarget {
   private async find(path: string, body: Row, list: string, id: string, message: string): Promise<Row> {
     const found = await this.send(path, body).then(answer => (Array.isArray(answer[list]) ? answer[list] as unknown[] : []).map(object)).catch(error => { if (missing(error)) return []; throw error; });
     const value = found.find(value => String(value.Id) === id);
-    return value && LIVE.includes(String(value.Status)) ? value : invalid(message);
+    return value && exists(value) ? value : invalid(message);
   }
 
   async read(level: CopyLevel, id: string, { campaignId, adGroupId }: { campaignId?: string; adGroupId?: string }): Promise<CopySource> {
@@ -130,8 +136,9 @@ class MicrosoftCopies extends MicrosoftNativeService implements CopyTarget {
     if (!adGroupId) return invalid('Pass the ad_group_id of this ad. Microsoft needs it to find it.');
     await this.settings(campaignId); await this.group(campaignId, adGroupId);
     const ad = await this.find('Ads/QueryByIds', { AdGroupId: adGroupId, AdIds: [id], AdTypes: microsoftAdTypes, ReturnAdditionalFields: AD_EXTRAS }, 'Ads', id, 'This ad was not found in the ad group, or it was deleted.');
+    const reason = unsupported(ad);
+    if (reason) invalid(reason);
     const [source] = await this.adSources(adGroupId, [ad]);
-    if (source!.unsupported) invalid(source!.unsupported);
     this.parentNext = true;
     source!.notices!.push('Microsoft keeps no names for ads, so the new name is not saved.');
     return source!;
@@ -139,14 +146,14 @@ class MicrosoftCopies extends MicrosoftNativeService implements CopyTarget {
 
   async children(level: 'campaign' | 'ad_group', source: CopySource, limit: number) {
     if (level === 'campaign') {
-      const campaign = await this.settings(source.id), found = rows((await this.send('AdGroups/QueryByCampaignId', { CampaignId: source.id, ReturnAdditionalFields: AD_GROUP_EXTRAS })).AdGroups).filter(value => LIVE.includes(String(value.Status)));
+      const campaign = await this.settings(source.id), found = rows((await this.send('AdGroups/QueryByCampaignId', { CampaignId: source.id, ReturnAdditionalFields: AD_GROUP_EXTRAS })).AdGroups).filter(exists);
       return (await this.groupSources(campaign, found.slice(0, limit), true)).map(child => ({ level: 'ad_group' as const, source: child }));
     }
-    const found = rows((await this.send('Ads/QueryByAdGroupId', { AdGroupId: source.id, AdTypes: microsoftAdTypes, ReturnAdditionalFields: AD_EXTRAS })).Ads).filter(value => LIVE.includes(String(value.Status)));
-    const ads = await this.adSources(source.id, found.slice(0, limit)), old = ads.filter(ad => ad.unsupported);
+    const found = rows((await this.send('Ads/QueryByAdGroupId', { AdGroupId: source.id, AdTypes: microsoftAdTypes, ReturnAdditionalFields: AD_EXTRAS })).Ads).filter(exists);
+    const old = found.filter(unsupported), ads = await this.adSources(source.id, found.filter(ad => !unsupported(ad)).slice(0, limit));
     // The core shows the notices of an object after it has read what is inside.
-    if (old.length) (source.notices ??= []).push(`${old.length} ad${old.length === 1 ? '' : 's'} in "${source.name}" ${old.length === 1 ? 'is' : 'are'} left out. ${[...new Set(old.map(ad => ad.unsupported))].join(' ')}`);
-    return ads.filter(ad => !ad.unsupported).map(child => ({ level: 'ad' as const, source: child }));
+    if (old.length) (source.notices ??= []).push(`${old.length} ad${old.length === 1 ? '' : 's'} in "${source.name}" ${old.length === 1 ? 'is' : 'are'} left out. ${[...new Set(old.map(unsupported))].join(' ')}`);
+    return ads.map(child => ({ level: 'ad' as const, source: child }));
   }
 
   fits(level: 'ad_group' | 'ad', source: CopySource, parent: CopySource): string[] | void {
@@ -194,6 +201,7 @@ class MicrosoftCopies extends MicrosoftNativeService implements CopyTarget {
       const known = await this.campaign(this.account, id).catch(error => { if (error instanceof AdportError && error.message.includes('not found')) invalid(UNKNOWN); throw error; }) as Row;
       const value = await this.find('Campaigns/QueryByIds', { AccountId: this.account, CampaignIds: [id], CampaignType: known.CampaignType, ReturnAdditionalFields: CAMPAIGN_EXTRAS }, 'Campaigns', id, UNKNOWN);
       const type = String(value.CampaignType);
+      if (value.Status === 'Suspended') invalid('Microsoft suspended this campaign, so it cannot be copied. Contact Microsoft Advertising support.');
       if (!CAMPAIGN_NAMES[type] || value.SubType) invalid(`Only ordinary Search, Shopping and Audience campaigns can be copied. This one is of the type ${words(String(value.SubType || type))}. Copy it in Microsoft Advertising.`);
       if (Number(value.ExperimentId ?? 0) > 0) invalid('This campaign belongs to an experiment, which Microsoft keeps in line with its base campaign. Copy the base campaign.');
       if (value.IsDealCampaign === true || Array.isArray(value.DealIds) && value.DealIds.length) invalid('This campaign buys through deals, which cannot be copied. Copy it in Microsoft Advertising.');
@@ -223,8 +231,11 @@ class MicrosoftCopies extends MicrosoftNativeService implements CopyTarget {
     const parts = whole ? await this.parts('Campaign', id, type, settings, notices) : [];
     if (whole && Array.isArray(value.GoalIds) && value.GoalIds.length) parts.push({ what: 'conversion goals', path: 'CampaignConversionGoals', list: 'CampaignConversionGoal', parentKey: 'CampaignId', atOnce: 100, items: value.GoalIds.map(goal => ({ GoalId: nativeId(goal) })) });
     return {
-      id, name: String(value.Name ?? id), active: value.Status === 'Active', settings: { type, create, parts }, notices, ...(dated ? { schedule: schedule(value) } : {}),
-      ...(shared ? {} : { budgets: [{ kind: 'daily' as const, micros: micros(Number(value.DailyBudget)), ...(currency ? { currency } : {}) }] }),
+      id, name: String(value.Name ?? id), active: ['Active', 'BudgetPaused'].includes(String(value.Status)), settings: { type, create, parts }, notices, ...(dated ? { schedule: schedule(value) } : {}),
+      budgets: [
+        ...(shared ? [] : [{ kind: 'daily' as const, micros: micros(Number(value.DailyBudget)), ...(currency ? { currency } : {}) }]),
+        ...Object.entries(object(create.BiddingScheme)).flatMap(([field, limit]) => LIMITS[field] ? bid(LIMITS[field], amount(limit) || Number(limit), currency) : []), ...highestBids(parts, currency),
+      ],
     };
   }
 
@@ -252,23 +263,23 @@ class MicrosoftCopies extends MicrosoftNativeService implements CopyTarget {
       const id = nativeId(value.Id), notices: string[] = [], create = pick(value, [...AD_GROUP_FIELDS, ...(type === 'Audience' ? ['FrequencyCapSettings', 'UsePredictiveTargeting'] : ['Language', 'Network']), ...(type === 'Search' ? ['AdGroupType'] : [])]);
       if (value.AdGroupType === 'HotelAds') invalid(`Ad group "${String(value.Name)}" shows hotel ads, which cannot be copied. Copy it in Microsoft Advertising.`);
       if (object(value.AdRotation).Type) create.AdRotation = { Type: object(value.AdRotation).Type };
-      for (const bid of BIDS) if (amount(value[bid]) > 0) create[bid] = { Amount: amount(value[bid]) };
-      const own = this.nativeSettings(value.Settings, { Target: ['Details'] }, notices), bid = amount(BIDS.map(field => value[field]).find(field => amount(field) > 0)), dated = campaign.UseCampaignLevelDates !== true;
+      for (const bid of Object.keys(BIDS)) if (amount(value[bid]) > 0) create[bid] = { Amount: amount(value[bid]) };
+      const own = this.nativeSettings(value.Settings, { Target: ['Details'] }, notices), dated = campaign.UseCampaignLevelDates !== true;
       if (own.length) create.Settings = own;
       if (dated) notices.push(DAYS);
-      const parts = whole ? await this.parts('AdGroup', id, type, settings, notices, campaignId, String(value.AdGroupType)) : [];
+      const parts = whole ? await this.parts('AdGroup', id, type, settings, notices, campaignId, value) : [];
       sources.push({
         id, name: String(value.Name ?? id), active: value.Status !== 'Paused', parentId: campaignId, settings: { type, create, parts }, notices, ...(dated ? { schedule: schedule(value) } : {}),
-        ...(bid > 0 ? { budgets: [{ kind: 'bid' as const, micros: micros(bid), ...(currency ? { currency } : {}) }] } : {}),
+        budgets: [...Object.entries(BIDS).flatMap(([field, label]) => bid(label, amount(value[field]), currency)), ...highestBids(parts, currency)],
       });
     }
     return sources;
   }
 
-  private async adSources(adGroupId: string, ads: Row[]): Promise<Source[]> {
+  private async adSources(adGroupId: string, ads: Row[]): Promise<CopySource[]> {
     const ids = ads.map(ad => nativeId(ad.Id)), labels = await this.labelIds('Ad', ids);
     return ads.map((ad, index) => {
-      const id = ids[index]!, type = String(ad.Type), fields = AD_FIELDS[type], create: Row = { Type: ad.Type, ...pick(ad, fields ?? []) }, notices: string[] = [];
+      const id = ids[index]!, type = String(ad.Type), create: Row = { Type: ad.Type, ...pick(ad, AD_FIELDS[type]!) }, notices: string[] = [];
       const text = (link: Row) => ({ Asset: { Type: 'TextAsset', Text: object(link.Asset).Text }, ...(link.PinnedField ? { PinnedField: link.PinnedField } : {}) });
       for (const field of ['Headlines', 'LongHeadlines', 'Descriptions']) if (create[field]) create[field] = rows(create[field]).map(text);
       if (type === 'ResponsiveAd') {
@@ -280,9 +291,9 @@ class MicrosoftCopies extends MicrosoftNativeService implements CopyTarget {
         if (used.length < images.length) notices.push('Images that are excluded from an ad are not copied.');
         if (chosen(ad.VerifiedTrackingSettings) !== undefined) notices.push('The third-party verification of ads is not copied.');
       }
-      const unsupported = !fields ? `Microsoft no longer creates ads of the type ${words(type)}.` : rows(ad.Videos).length ? 'Video ads can only be copied in Microsoft Advertising.' : undefined, texts = rows(ad.Headlines);
+      const texts = rows(ad.Headlines);
       return {
-        id, name: String(object(object(texts[0]).Asset).Text ?? (ad.Headline || ad.Title || ad.Text || `Ad ${id}`)), active: ad.Status === 'Active', parentId: adGroupId, notices, ...(unsupported ? { unsupported } : {}),
+        id, name: String(object(object(texts[0]).Asset).Text ?? (ad.Headline || ad.Title || ad.Text || `Ad ${id}`)), active: ad.Status !== 'Paused', parentId: adGroupId, notices,
         settings: { type, create, parts: this.labelPart(labels.get(id), 'Ad') },
       };
     });
@@ -298,7 +309,8 @@ class MicrosoftCopies extends MicrosoftNativeService implements CopyTarget {
   }
 
   /** Everything besides ad groups and ads that belongs to one campaign or ad group. */
-  private async parts(level: Parent, id: string, type: string, settings: Row[], notices: string[], campaignId?: string, groupType?: string): Promise<Part[]> {
+  private async parts(level: Parent, id: string, type: string, settings: Row[], notices: string[], campaignId?: string, adGroup?: Row): Promise<Part[]> {
+    const groupType = adGroup && String(adGroup.AdGroupType);
     const audience = type === 'Audience', has = (name: string) => settings.some(setting => kind(setting, 'Setting') === name), group = level === 'AdGroup';
     if (audience) notices.push('Targeting by job title, job seniority, custom LinkedIn segments, genres and AI audiences is not copied.');
     const kinds = [
@@ -327,11 +339,13 @@ class MicrosoftCopies extends MicrosoftNativeService implements CopyTarget {
       async () => { others.push(...this.labelPart((await this.labelIds(level, [id])).get(id), level)); },
       ...(group ? [async () => {
         if (type === 'Shopping' || audience || groupType === 'SearchDynamic') return;
-        const found = rows((await this.send('Keywords/QueryByAdGroupId', { AdGroupId: id, ReturnAdditionalFields: null })).Keywords).filter(value => ['Active', 'Paused'].includes(String(value.Status)));
-        if (!found.length) return;
+        const found = rows((await this.send('Keywords/QueryByAdGroupId', { AdGroupId: id, ReturnAdditionalFields: null })).Keywords).filter(exists), copied = found.filter(value => value.EditorialStatus !== 'Disapproved'), refused = found.length - copied.length;
+        // One keyword that is refused again would keep all ads out of the new ad group.
+        if (refused) notices.push(`${refused} keyword${refused === 1 ? '' : 's'} in "${String(adGroup!.Name)}" ${refused === 1 ? 'is' : 'are'} left out, because Microsoft disapproved ${refused === 1 ? 'it' : 'them'}.`);
+        if (!copied.length) return;
         notices.push('Labels on keywords are not copied.');
-        if (found.some(value => value.DestinationUrl)) notices.push('Microsoft no longer takes destination URLs of keywords. Keywords that use one are copied without it.');
-        others.push({ what: 'keywords', path: 'Keywords', list: 'Keywords', bodyKey: 'AdGroupId', atOnce: 1000, items: found.map(value => { const keyword = pick(value, KEYWORD_FIELDS); if (!(amount(keyword.Bid) > 0)) delete keyword.Bid; return keyword; }) });
+        if (copied.some(value => value.DestinationUrl)) notices.push('Microsoft no longer takes destination URLs of keywords. Keywords that use one are copied without it.');
+        others.push({ what: 'keywords', path: 'Keywords', list: 'Keywords', bodyKey: 'AdGroupId', atOnce: 1000, items: copied.map(value => { const keyword: Row = { ...pick(value, KEYWORD_FIELDS), Status: value.Status === 'Paused' ? 'Paused' : 'Active' }; if (!(amount(keyword.Bid) > 0)) delete keyword.Bid; return keyword; }) });
       }] : ['NegativeKeywordList', 'BrandList'].map(shared => async () => {
         if (shared === 'BrandList' && type !== 'Search') return;
         const found = rows((await this.send('SharedEntityAssociations/QueryByEntityIds', { ...entity, SharedEntityType: shared })).Associations).filter(value => value.Status !== 'Deleted');

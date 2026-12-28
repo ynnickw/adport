@@ -18,7 +18,7 @@ import { PLANNING_UI } from './planning-ui.js';
 import { READ_PAGE_UI } from './read-page-ui.js';
 import { REPORT_CHART_SCRIPT, REPORT_CHART_STYLES } from './report-chart-ui.js';
 
-export const ADPORT_UI_VERSION = 54;
+export const ADPORT_UI_VERSION = 55;
 export const ADPORT_UI_URI = `ui://adport/insight-card-v${ADPORT_UI_VERSION}.html`;
 export const ADPORT_SUMMARY_UI_URI = `ui://adport/summary-card-v${ADPORT_UI_VERSION}.html`;
 export const ADPORT_UI_DOMAIN = 'https://app.adport.dev';
@@ -63,12 +63,19 @@ const CARD_VIEWS: ReadonlySet<AdportView> = new Set(['report', 'operation', 'ins
 const CARD_TOOLS: ReadonlySet<string> = new Set([
   'analytics_acquisition_report',
   'apple_recommendations',
+  'apple_search_suggestions',
+  'apple_suggestions',
   'google_keyword_historical_metrics',
   'google_keyword_ideas',
   'media_distribution_plan',
+  'meta_delivery_estimate',
   'microsoft_keyword_historical_metrics',
   'microsoft_keyword_ideas',
   'microsoft_keyword_traffic_estimates',
+  'pinterest_audience_estimate',
+  'snapchat_audience_size',
+  'spotify_audience_estimate',
+  'spotify_bid_estimate',
 ]);
 
 /**
@@ -203,7 +210,7 @@ export const ADPORT_UI_HTML = String.raw`<!doctype html>
     .identity { display:flex; align-items:center; gap:10px; min-width:0 }
     .logo { display:grid; place-items:center; flex:0 0 auto; width:29px; height:29px; padding:6px; border:1px solid var(--line); border-radius:9px; color:var(--ink); background:var(--paper); font-weight:800; font-size:10px }
     .logo svg { display:block; width:100%; height:100% }
-    .logo.reddit { background:#ff4500 }.logo.linkedin { background:#0a66c2 }.logo.spotify { background:#1db954 }.logo.pinterest { background:#e60023 }.logo.x { background:#111 }.logo.openai { background:#000 }.logo.gravity { background:#111 }.logo.ebay { background:#fff }.logo.snapchat { background:#fffc00;color:#111 }
+    .logo.reddit { background:#ff4500 }.logo.linkedin { background:#0a66c2 }.logo.spotify { background:#1ed760 }.logo.pinterest { background:#e60023 }.logo.x { background:#111 }.logo.openai { background:#000 }.logo.gravity { background:#111 }.logo.ebay { background:#fff }.logo.snapchat { background:#fffc00;color:#111 }
     .identity-copy { min-width:0 }
     .identity-copy b, .identity-copy span { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
     .identity-copy b { font-size:12px }.identity-copy span { margin-top:3px; color:var(--muted); font-size:10px }
@@ -348,6 +355,7 @@ ${TREND_UI_STYLES}
     const rowReturn = (row) => {
       const m=row.metrics || {};
       if (available(m.conversion_value)) return m.conversion_value;
+      if (m.spend===0) return 0;
       // A report can request ROAS without conversion_value. Weight reported
       // ratios by spend; never average campaign ratios or infer missing revenue.
       const value=available(m.spend) && m.spend>0 && available(m.roas) ? m.spend*m.roas : null;

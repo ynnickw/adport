@@ -30,7 +30,7 @@ These campaigns follow some rules of their own:
 
 - **Budget:** each ad group has its own, as before. With `budget_optimize_on: true`, the ad groups share the campaign budget and have none of their own.
 - **End date:** every ad group needs one, unless it uses a dynamic daily budget (`BUDGET_MODE_DYNAMIC_DAILY_BUDGET`).
-- **Targeting:** `MANUAL` keeps to your settings and is the default. `AUTOMATIC` treats ages, gender, interests and audiences only as suggestions.
+- **Targeting:** `MANUAL` keeps to your settings and is the default. `AUTOMATIC` treats ages, gender, interests and audiences only as suggestions, and TikTok ignores settings such as network, income and device. When you change an ad group to `AUTOMATIC`, the preview names the limits that no longer apply.
 - **Call to action:** ads from a TikTok profile and lead ads show the text that TikTok picks for each viewer. Name one in `call_to_action` to always show that text.
 - **Images:** there are no single-image ads. Use a carousel with one image.
 
@@ -69,7 +69,7 @@ If Adport cannot read the current budget or bid, it rejects the preview.
 - **Start time:** it is fixed once it has passed.
 - **No end date:** send `end_time: null`. An ad group with a total budget always needs an end date.
 - **Delivery hours, languages and ages:** in a manual campaign, TikTok resets these when a change leaves them out. Adport sends the current values again with every change to an ad group, together with app retargeting audiences, automated keywords and deep funnel optimization. The preview names them. Afterwards Adport reads the ad group again and tells you if any other setting differs.
-- **Deleting is permanent.** TikTok cannot restore it, and reports leave out deleted items unless you filter for them.
+- **Deleting is permanent.** TikTok cannot restore it. Reports keep its past results.
 - **Landing pages:** in a manual campaign, TikTok cannot change only the landing page of an ad. Create a new ad and pause the old one. In Upgraded Smart+ you can change it, but TikTok names changed landing pages as a common reason for suspending ad accounts.
 - **Upgraded Smart+ ads** can hold several videos or images. `tiktok_ads` shows each ad once, with the ID that the other tools need. Reports list the IDs of the single creatives instead.
 - **Some items refused:** in Upgraded Smart+, TikTok can change some items and refuse others. The result lists the refused ones with TikTok's reason.

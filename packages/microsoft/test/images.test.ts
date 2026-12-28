@@ -71,7 +71,7 @@ describe('Microsoft account image library', () => {
     expect(preview).toMatchObject({ serverValidated: false, budgetDeltas: [], coercions: [] });
     expect(preview.changes.join(' ')).toContain(sha);
     expect(calls).toEqual([]);
-    expect(await provider.applyWrite(op, guard)).toEqual({ applied: true, resourceIds: ['43'] });
+    expect(await provider.applyWrite(op, guard)).toEqual({ applied: true, resourceIds: ['43'], warnings: [] });
     expect(calls.find(call => call.path === 'Media')!.body).toEqual({ AccountId: account, Media: [{ Type: 'Image', MediaType: 'GenericImage', Text: 'QA alt text', Data: Buffer.from(bytes).toString('base64') }] });
     expect(calls.some(call => /Ads|Extensions/.test(call.path))).toBe(false);
   });
@@ -117,8 +117,20 @@ describe('Microsoft account image library', () => {
     const { provider, calls } = fixture(), op = operation('microsoft_delete_image', { image_id: '42' }, 'remove');
     await provider.previewWrite(op, guard);
     expect(calls.some(call => call.init.method === 'DELETE')).toBe(false);
-    expect(await provider.applyWrite(op, guard)).toEqual({ applied: true, resourceIds: ['42'] });
+    expect(await provider.applyWrite(op, guard)).toEqual({ applied: true, resourceIds: ['42'], warnings: [] });
     expect(calls.find(call => call.init.method === 'DELETE')!.body).toEqual({ AccountId: account, MediaIds: ['42'] });
+  });
+
+  it('reports an accepted change in a library that is too large to check as done, with a warning', async () => {
+    const { provider, state } = fixture();
+    state.images.push(...Array.from({ length: 5000 }, (_, index) => image(String(1000 + index))));
+    expect(await provider.applyWrite(operation('microsoft_delete_image', { image_id: '42' }, 'remove'), guard)).toEqual({ applied: true, resourceIds: ['42'], warnings: [expect.stringContaining('accepted the deletion')] });
+    expect(await provider.applyWrite(operation('microsoft_upload_image', { file_path: '/tmp/qa.png', expected_sha256: sha, alt_text: 'QA alt text' }), guard)).toEqual({ applied: true, resourceIds: ['43'], warnings: [expect.stringContaining('accepted the upload')] });
+  });
+
+  it('refuses to call a deletion done while the image is still in the library', async () => {
+    const { provider } = fixture((path, _body, method) => path === 'Media' && method === 'DELETE' ? { PartialErrors: [] } : undefined);
+    await expect(provider.applyWrite(operation('microsoft_delete_image', { image_id: '42' }, 'remove'), guard)).rejects.toMatchObject({ message: expect.stringContaining('was not confirmed'), details: { resourceIds: ['42'] } });
   });
 
   it('retains the native atomic refusal for responsive-ad assignments and does not retry', async () => {

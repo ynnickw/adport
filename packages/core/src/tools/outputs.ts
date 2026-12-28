@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { DATE_PRESETS, ENTITY_LEVELS, METRICS } from '../model.js';
 
 const dateRange = z.object({ start: z.string(), end: z.string() });
-const providerError = z.object({ provider: z.string(), message: z.string(), date: z.string().optional() });
+const providerError = z.object({ provider: z.string(), message: z.string(), missing: z.string().optional(), date: z.string().optional() });
 const metrics = z.object(Object.fromEntries(METRICS.map(name => [name, z.number().nullable().optional()])));
 const entity = z.object({ level: z.string(), id: z.string(), name: z.string(), status: z.string().optional() });
 const action = z.object({ tool: z.string(), input: z.record(z.string(), z.unknown()) });
@@ -40,7 +40,7 @@ export const reportOutput = z.object({
   resolved_date_range: dateRange.optional(),
 });
 
-export const findingOutput = z.object({
+const findingOutput = z.object({
   id: z.string(), ruleId: z.string(), severity: z.enum(['info', 'warn', 'critical']),
   provider: z.string(), accountId: z.string(), entity,
   title: z.string(), detail: z.string(), recommendation: z.string(),
@@ -52,6 +52,7 @@ export const auditOutput = z.object({
   findings: z.array(findingOutput),
   counts: z.object({ critical: z.number().int().nonnegative(), warn: z.number().int().nonnegative(), info: z.number().int().nonnegative() }),
   evaluatedAccounts: z.number().int().nonnegative(), range: dateRange,
+  errors: z.array(providerError).optional(),
 });
 
 const reviewField = z.object({
@@ -63,7 +64,7 @@ const preview = z.object({
   fieldChanges: z.array(z.object({ field: z.string().min(1), before: z.string(), after: z.string() })).max(100).optional(),
   notes: z.array(z.string()).optional(),
   budgetDeltas: z.array(z.object({
-    target: z.string(), resource: z.string().optional(), currency: z.string().optional(), fromMicros: z.number().optional(), toMicros: z.number(), additional: z.boolean().optional(),
+    target: z.string(), kind: z.enum(['bid', 'daily', 'total']).optional(), resource: z.string().optional(), currency: z.string().optional(), fromMicros: z.number().optional(), toMicros: z.number(), additional: z.boolean().optional(),
   })),
   serverValidated: z.boolean(),
   review: z.object({

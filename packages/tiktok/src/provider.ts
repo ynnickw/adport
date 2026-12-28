@@ -7,7 +7,10 @@ import {
   LocalMediaResolver,
   type MediaResolver,
   addRatios,
+  reportAccounts,
+  pickMetrics,
   resolveDateRange,
+  toMicros,
   trimSlashes,
   roundMetrics,
   type Account,
@@ -26,7 +29,7 @@ import {
 } from '@adport/core';
 import { TikTokClient } from './client.js';
 import { changeHistory, type TikTokHistoryQuery } from './history.js';
-import { budgetLabel, TikTokCreativeService } from './creatives.js';
+import { budgetLabel, TikTokCreativeService, truncated, type Page, type PageInfo } from './creatives.js';
 import { TikTokAudienceService } from './audiences.js';
 import { TikTokCustomAudiences } from './custom-audiences.js';
 import { tiktokCustomerLists } from './customer-lists.js';
@@ -60,6 +63,12 @@ const ID_DIMENSION = {
   ad_group: 'adgroup_id',
   ad: 'ad_id',
 } as const;
+
+interface IntegratedRow { dimensions: Record<string, string>; metrics: Record<string, string> }
+
+/** Without this filter TikTok leaves out the results of deleted items. The account level always has them. */
+const STATUS_FILTER: Record<string, string> = { AUCTION_CAMPAIGN: 'campaign_status', AUCTION_ADGROUP: 'adgroup_status', AUCTION_AD: 'ad_status' };
+const withDeleted = (level: string) => STATUS_FILTER[level] ? [{ field_name: STATUS_FILTER[level], filter_type: 'IN', filter_value: '["STATUS_ALL"]' }] : undefined;
 
 interface TikTokCampaign {
   advertiser_id?: string;
@@ -134,7 +143,12 @@ export class TikTokAdsProvider implements AdProvider {
   }
 
   private async accountDetails(ids: string[]): Promise<AdvertiserDetails[]> {
-    return (await this.client.get<{ list?: AdvertiserDetails[] }>('advertiser/info', { advertiser_ids: ids, fields: ['advertiser_id', 'name', 'currency', 'status', 'timezone', 'display_timezone'] })).list ?? [];
+    const details: AdvertiserDetails[] = [];
+    for (let start = 0; start < ids.length; start += 100) {
+      const data = await this.client.get<{ list?: AdvertiserDetails[] }>('advertiser/info', { advertiser_ids: ids.slice(start, start + 100), fields: ['advertiser_id', 'name', 'currency', 'status', 'timezone', 'display_timezone'] });
+      details.push(...data.list ?? []);
+    }
+    return details;
   }
 
   async changeHistory(query: TikTokHistoryQuery) { return changeHistory(this.client, (await this.accountMetadata(query.account_id)).timezone, query); }
@@ -151,7 +165,7 @@ export class TikTokAdsProvider implements AdProvider {
     );
     const ids = (authorized.list ?? []).map((a) => a.advertiser_id);
     if (ids.length === 0) return [];
-    const byId = new Map((await this.accountDetails(ids.slice(0, 100))).map((i) => [i.advertiser_id, i]));
+    const byId = new Map((await this.accountDetails(ids)).map((i) => [i.advertiser_id, i]));
     return ids.map((id) => {
       const details = byId.get(id);
       return {
@@ -174,43 +188,55 @@ export class TikTokAdsProvider implements AdProvider {
       query.level as string
     ];
 
-    const rows: ReportRow[] = [];
-    for (const accountId of accountIds) {
-      const data = await this.client.get<{
-        list?: Array<{ dimensions: Record<string, string>; metrics: Record<string, string> }>;
-        page_info?: { total_number?: number };
-      }>('report/integrated/get', {
-        advertiser_id: accountId,
-        report_type: 'BASIC',
-        data_level: level,
-        dimensions: [idDim],
-        metrics: [
-          ...(nameMetric ? [nameMetric] : []),
-          'spend',
-          'impressions',
-          'clicks',
-          'conversion',
-          'complete_payment_roas',
-          'total_complete_payment_rate',
-        ],
-        start_date: range.start,
-        end_date: range.end,
-        page: 1,
-        page_size: Math.min(query.limit ?? 200, 1000),
-      });
-      for (const row of data.list ?? []) {
-        rows.push(this.toReportRow(row, accountId, query, idDim, nameMetric));
+    return reportAccounts(accountIds, query.limit ?? 1000, async (accountId, room) => {
+      const page_size = Math.min(room, 1000);
+      const list: IntegratedRow[] = [];
+      let more = true;
+      for (let page = 1; more && list.length < room; page++) {
+        const data = await this.client.get<{ list?: IntegratedRow[]; page_info?: PageInfo }>('report/integrated/get', {
+          advertiser_id: accountId,
+          report_type: 'BASIC',
+          data_level: level,
+          dimensions: [idDim],
+          metrics: [
+            ...(nameMetric ? [nameMetric] : []),
+            'spend',
+            'impressions',
+            'clicks',
+            'conversion',
+            'complete_payment_roas',
+            'total_complete_payment_rate',
+          ],
+          filtering: withDeleted(level),
+          start_date: range.start,
+          end_date: range.end,
+          page,
+          page_size,
+        });
+        list.push(...(data.list ?? []));
+        more = truncated(data, { page, page_size });
       }
+      const statuses = query.level === 'campaign' ? await this.campaignStatuses(accountId, list.map((row) => row.dimensions[idDim]!)) : undefined;
+      return { rows: list.map((row) => this.toReportRow(row, accountId, query, idDim, nameMetric, statuses)), truncated: more };
+    });
+  }
+
+  /** TikTok lists every campaign type here, but no deleted campaigns. */
+  private async campaignStatuses(accountId: string, ids: string[]): Promise<Map<string, string | undefined>> {
+    const statuses = new Map<string, string | undefined>();
+    for (let start = 0; start < ids.length; start += 100) {
+      for (const campaign of await this.listCampaigns(accountId, ids.slice(start, start + 100))) statuses.set(campaign.campaign_id, campaign.operation_status);
     }
-    return { rows };
+    return statuses;
   }
 
   private toReportRow(
-    row: { dimensions: Record<string, string>; metrics: Record<string, string> },
+    row: IntegratedRow,
     accountId: string,
     query: NormalizedQuery,
     idDim: string,
     nameMetric?: string,
+    statuses?: Map<string, string | undefined>,
   ): ReportRow {
     // All TikTok metric values are strings ("14.68"); spend is whole currency units.
     const num = (key: string) => Number(row.metrics[key] ?? 0);
@@ -221,7 +247,7 @@ export class TikTokAdsProvider implements AdProvider {
     // total_complete_payment_rate is (despite the name) total purchase VALUE.
     const conversionValue = num('total_complete_payment_rate');
     const base = { spend, impressions, clicks, conversions, conversion_value: conversionValue };
-    const all = { ...roundMetrics(addRatios(base, 0)), conversions };
+    const all = { ...roundMetrics(addRatios(base)), conversions };
     const entityId = row.dimensions[idDim] ?? '';
     return {
       provider: this.id,
@@ -230,8 +256,9 @@ export class TikTokAdsProvider implements AdProvider {
         level: query.level,
         id: entityId,
         name: (nameMetric ? row.metrics[nameMetric] : undefined) ?? entityId,
+        status: statuses && (statuses.has(entityId) ? statuses.get(entityId) : 'DELETED'),
       },
-      metrics: Object.fromEntries(query.metrics.map((m) => [m, all[m]])),
+      metrics: pickMetrics(all, query.metrics),
     };
   }
 
@@ -242,20 +269,22 @@ export class TikTokAdsProvider implements AdProvider {
     metrics: string[];
     start_date: string;
     end_date: string;
-    page_size?: number;
-  }): Promise<Array<Record<string, unknown>>> {
-    const data = await this.client.get<{ list?: Array<Record<string, unknown>> }>('report/integrated/get', {
+    page: number;
+    page_size: number;
+  }): Promise<{ rows: Array<Record<string, unknown>>; page_info?: PageInfo; truncated: boolean }> {
+    const data = await this.client.get<{ list?: Array<Record<string, unknown>>; page_info?: PageInfo }>('report/integrated/get', {
       advertiser_id: input.account_id,
       report_type: 'BASIC',
       data_level: input.data_level,
       dimensions: input.dimensions,
       metrics: input.metrics,
+      filtering: withDeleted(input.data_level),
       start_date: input.start_date,
       end_date: input.end_date,
-      page: 1,
-      page_size: Math.min(input.page_size ?? 200, 1000),
+      page: input.page,
+      page_size: input.page_size,
     });
-    return data.list ?? [];
+    return { rows: data.list ?? [], page_info: data.page_info, truncated: truncated(data, input) };
   }
 
   async apiRead(input: {
@@ -267,14 +296,18 @@ export class TikTokAdsProvider implements AdProvider {
     return this.client.get(path, { ...input.params, advertiser_id: input.account_id });
   }
 
-  async listCampaigns(accountId: string, campaignIds?: string[]): Promise<TikTokCampaign[]> {
-    const data = await this.client.get<{ list?: TikTokCampaign[] }>('campaign/get', {
-      advertiser_id: accountId,
-      ...(campaignIds ? { filtering: { campaign_ids: campaignIds } } : {}),
-      page: 1,
-      page_size: campaignIds ? campaignIds.length : 100,
+  async campaigns(input: Page & { campaign_ids?: string[] }) {
+    const data = await this.client.get<{ list?: TikTokCampaign[]; page_info?: PageInfo }>('campaign/get', {
+      advertiser_id: input.account_id,
+      ...(input.campaign_ids ? { filtering: { campaign_ids: input.campaign_ids } } : {}),
+      page: input.page,
+      page_size: input.page_size,
     });
-    return data.list ?? [];
+    return { campaigns: data.list ?? [], page_info: data.page_info, truncated: truncated(data, input) };
+  }
+
+  private async listCampaigns(accountId: string, campaignIds: string[]): Promise<TikTokCampaign[]> {
+    return (await this.campaigns({ account_id: accountId, campaign_ids: campaignIds, page: 1, page_size: campaignIds.length })).campaigns;
   }
 
   async previewWrite(op: WriteOperation, guard: WriteGuard): Promise<WritePreview> {
@@ -442,7 +475,7 @@ export class TikTokAdsProvider implements AdProvider {
     if (payload.budget) {
       budgetDeltas.push({
         target: `new campaign "${payload.campaign_name}" ${budgetLabel(payload.budget_mode)}`,
-        toMicros: payload.budget * UNITS_TO_MICROS,
+        toMicros: toMicros(payload.budget),
       });
     }
     const smart = usesSmartPlus(payload.objective_type);
@@ -520,8 +553,8 @@ export class TikTokAdsProvider implements AdProvider {
       budgetDeltas: [
         {
           target: `campaign "${campaign.campaign_name}" ${budgetLabel(campaign.budget_mode)}`,
-          fromMicros: campaign.budget * UNITS_TO_MICROS,
-          toMicros: payload.budget * UNITS_TO_MICROS,
+          fromMicros: toMicros(campaign.budget),
+          toMicros: toMicros(payload.budget),
         },
       ],
       execute: async () => {
@@ -548,6 +581,9 @@ function validateTikTokMutationPath(path: string, kind: 'create' | 'update' | 'd
   const normalized = validateTikTokPath(path);
   if (normalized.startsWith('optimizer/rule/')) {
     throw new AdportError('INVALID_INPUT', 'tiktok: automated-rule mutations require a verified direct-advertiser workflow with scheduled-action budget and account checks; raw dispatch cannot enforce these limits');
+  }
+  if (normalized.startsWith('catalog/')) {
+    throw new AdportError('INVALID_INPUT', 'tiktok: catalog changes need the catalog tools, which check that this project has access to the catalog');
   }
   if (normalized.endsWith('campaign/copy/task/create')) {
     throw new AdportError('INVALID_INPUT', 'tiktok: a copy takes over budgets that the request does not name; use campaign_duplicate, which shows and checks them');

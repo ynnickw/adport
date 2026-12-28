@@ -1,7 +1,7 @@
 import { AdportError, canonicalHash as hash, type Creative, type ReviewField, type WriteGuard, type WriteOperation, type WritePlan } from '@adport/core';
 import { z } from 'zod';
 import { completeInventory, existingPools, pageState, reportedIds } from './association-inventory.js';
-import type { XParams } from './client.js';
+import { isRefusedWrite, type XParams } from './client.js';
 import type { XCreativeService } from './creatives.js';
 import type { XAdsEntities } from './entities.js';
 import { equal, type XPostService } from './posts.js';
@@ -59,6 +59,7 @@ export class XPromotedAccountService {
     return { ...context, context_hash: hash(context), creatives: [{ id: input.user_id, provider: 'x', account_id: account, campaign_id: parent.campaign.id, ad_group_id: input.line_item_id, name: `Profile ${input.user_id}`, type: 'PROMOTABLE_PROFILE', status: 'FULL', headlines: [], descriptions: [], landing_urls: [`https://x.com/i/user/${input.user_id}`], media: [], actions: [] }], truncated: false, notes: ['Native creation adds an ACTIVE association. paused_creation requires a currently PAUSED ad group; parent delivery and budgets are preserved.', 'The promoted identity is bound to this context; live X profile text/artwork is not snapshotted, uploaded or edited. No post is published and no new profile is created.', 'Snapshots do not atomically lock concurrent native changes. Reconcile unknown outcomes before another request.', notice] };
   }
   private unconfirmed(error: unknown, known: string[]): never {
+    if (isRefusedWrite(error)) throw error;
     throw new AdportError('PROVIDER_ERROR', 'x: promoted-account association outcome unconfirmed. Inspect known IDs and current inventory before another mutation; no write was retried.', { resource_ids: [...new Set([...known, ...reportedIds(error)])] });
   }
   async plan(op: WriteOperation, guard: WriteGuard): Promise<WritePlan> {

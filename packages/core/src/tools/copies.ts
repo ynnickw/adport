@@ -43,6 +43,7 @@ const DESCRIPTIONS = {
 function metaCopy(registry: ToolRegistry, provider: AdProvider, level: CopyLevel, accountId: string, input: CopyRequest): AdProvider {
   const tool = { campaign: 'meta_duplicate_campaign', ad_group: 'meta_duplicate_ad_set', ad: 'meta_duplicate_ad' }[level], given = level === 'ad' ? undefined : input.include;
   if (level === 'ad' && (input.start_time !== undefined || input.end_time !== undefined)) throw new AdportError('INVALID_INPUT', 'Meta keeps the dates on the ad set, so start_time and end_time do not apply to an ad.');
+  if (level === 'ad' && input.to_campaign_id && !input.to_ad_group_id) throw new AdportError('INVALID_INPUT', 'Name the ad set for the copy with to_ad_group_id.');
   const parsed = registry.get(tool).input.safeParse({
     account_id: accountId, name: input.name, start_time: input.start_time, end_time: input.end_time,
     ...(level === 'campaign' ? { campaign_id: input.campaign_id, include: given === 'nothing' ? 'campaign' : given === 'ad_groups' ? 'ad_sets' : 'ads' }

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -67,6 +68,15 @@ describe('Reddit feed inputs and source privacy', () => {
   it('carries 596 published time-zone identifiers and rejects an unknown one', () => { expect(REDDIT_CATALOG_TIMEZONES.size).toBe(596);expect(feedSchedule.safeParse({ ...schedule, timezone: 'Europe/NotAZone' }).success).toBe(false); });
   it.each([{ interval: 'WEEKLY' }, { interval: 'MONTHLY' }, { day_of_week: 'MONDAY' }, { day_of_month: 1 }, { minute: 60 }, { hour: 24 }, { interval_count: 0 }])('rejects missing/inapplicable timing %j', patch => { expect(feedSchedule.safeParse({ ...schedule, ...patch }).success).toBe(false); });
   it('redacts quoted/regex-like credentials from structured previews without corrupting JSON', async () => { const f = await fixture(), args = await f.create(), password = 'p.a$s[w]\\ord"';args.password = password;args.name = U + ' ' + USER + ' ' + password;const preview = await f.provider.previewWrite(f.op('reddit_create_catalog_feed', args), guard);expect(() => JSON.stringify(preview)).not.toThrow();expect(preview.summary).not.toContain(password);expect(preview.summary).not.toContain('p.a$s');const name = preview.review!.fields!.find(field => field.label === 'Name')!.after;expect(name).toBeTypeOf('string');expect(name).not.toContain(password);privateResult(preview);expect(f.writes()).toHaveLength(0); });
+  it('keeps IDs, fingerprints, origins, modes and time zones readable when the source URL has short query values', async () => {
+    const f = await fixture(), url = 'https://shop.example.de/feed.csv?lang=de&v=1&mode=REPLACE&region=Berlin', source = { origin: 'https://shop.example.de', fingerprint: createHash('sha256').update(JSON.stringify(url)).digest('hex') };
+    f.state.feeds[0]!.url = url;
+    const create = await f.provider.previewWrite(f.op('reddit_create_catalog_feed', { ...await f.create(), url, mode: 'REPLACE', name: 'Feed de' }), guard);
+    expect(create.review!.fields).toEqual(expect.arrayContaining([{ label: 'Catalog', after: C }, { label: 'Business', after: B }, { label: 'Name', before: undefined, after: 'Feed [redacted]' }, { label: 'Source', after: source }, { label: 'Product processing', after: 'REPLACE' }, { label: 'Schedule', after: schedule }]));
+    const pause = await f.provider.previewWrite(f.op('reddit_set_catalog_feed_schedule_status', await f.status()), guard);
+    expect(pause.review!.fields).toContainEqual({ label: 'Schedule', before: schedule, after: { ...schedule, is_paused: true } });
+    expect(await f.get()).toMatchObject({ source_origin: source.origin, source_fingerprint: source.fingerprint, schedule });
+  });
   it('handles a quoted one-character credential without rewriting JSON structure or losing the review', async () => { const f = await fixture(), args = await f.create();args.password = '"';args.name = 'Quote " label';const preview = await f.provider.previewWrite(f.op('reddit_create_catalog_feed', args), guard);expect(preview.review?.title).toBe('Create catalog feed');expect(preview.summary).toContain('Quote [redacted] label');expect(preview.review!.fields!.find(field => field.label === 'Name')!.after).toBe('Quote [redacted] label');expect(f.writes()).toHaveLength(0); });
   it('redacts raw and decoded query credentials from native labels', async () => { const f = await fixture();f.state.feeds[0]!.url = 'https://feeds.example.test/a.csv?token=PRIVATE%2BTOKEN';f.state.feeds[0]!.name = 'PRIVATE+TOKEN PRIVATE%2BTOKEN';const result = await f.get();expect(JSON.stringify(result)).not.toContain('PRIVATE+TOKEN');expect(JSON.stringify(result)).not.toContain('PRIVATE%2BTOKEN'); });
 });

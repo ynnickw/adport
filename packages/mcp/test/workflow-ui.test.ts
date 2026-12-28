@@ -166,6 +166,49 @@ describe('specialized read widgets', () => {
     } finally { fixture.close(); }
   });
 
+  it.each([
+    ['meta', { daily_budget: '2501' }, 'EUR', '25.01 EUR'],
+    ['meta', { daily_budget: '5000' }, 'JPY', '5000 JPY'],
+    ['meta', { daily_budget: '5000' }, 'HUF', '5000 HUF'],
+    ['meta', { daily_budget: '5000' }, undefined, '5000 minor currency units'],
+    ['meta', { daily_budget: '0', lifetime_budget: '50000' }, 'EUR', '500 EUR'],
+    ['meta', { daily_budget: '0', lifetime_budget: '0', bid_amount: 150 }, 'EUR', '1.5 EUR'],
+    ['meta', { daily_budget: '0', lifetime_budget: '0' }, 'EUR', 'N/A'],
+    ['linkedin', { dailyBudget: { amount: '50', currencyCode: 'EUR' } }, undefined, '50 EUR'],
+    ['linkedin', { dailyBudget: { amount: '50' } }, undefined, '50 account units'],
+  ])('shows the budget that %s returns as %j in %s', (provider, budget, currency, expected) => {
+    const fixture = mount(`${provider}_list_campaigns`, { campaigns: [{ id: '1', name: 'Brand', ...budget, currency }] }, provider);
+    try {
+      expect(fixture.document.querySelector('.workflow-table tbody tr')!.lastElementChild!.textContent).toBe(expected);
+    } finally { fixture.close(); }
+  });
+
+  it('lists the Spotify audience forecast per period and converts its micro amounts', () => {
+    // Fields from the public Ads API v3.0 estimateAudience reference.
+    const estimate = { audience_forecast: [
+      { forecast_type: 'DAILY', estimated_reach_min: 10000, estimated_reach_max: 21000, estimated_impressions_min: 10000, estimated_impressions_max: 22000,
+        estimated_frequency_min: 1, estimated_frequency_max: 2.1, estimated_cpm_min: 14000000, estimated_cpm_max: 21000000 },
+      { forecast_type: 'WEEKLY', estimated_reach_min: 50000, estimated_reach_max: 50000 },
+    ], bid_suggestion: { bid_estimate_min: 1387085, bid_estimate_max: 5080555, cost_model: 'CPM', currency: 'USD' }, likely_to_deliver_budget: false };
+    const fixture = mount('spotify_audience_estimate', estimate, 'spotify');
+    try {
+      expect([...fixture.document.querySelectorAll('.planning-table tbody tr')].map(row => [...row.children].map(cell => cell.textContent))).toEqual([
+        ['Daily', '10,000–21,000', '10,000–22,000', '1–2.1', '$14.00–$21.00'],
+        ['Weekly', '50,000', 'N/A', 'N/A', 'N/A'],
+      ]);
+      const notes = [...fixture.document.querySelectorAll('.notice')].map(note => note.textContent);
+      expect(notes).toEqual(expect.arrayContaining(['Suggested bid: $1.39–$5.08 CPM.', 'Spotify expects to spend only part of this budget.']));
+    } finally { fixture.close(); }
+  });
+
+  it.each([true, false])('says whether a Meta delivery estimate is ready: %s', ready => {
+    const fixture = mount('meta_delivery_estimate', { estimates: [{ estimate_dau: 100, estimate_ready: ready }] }, 'meta');
+    try {
+      expect(fixture.document.querySelector('.planning-table')?.textContent).toContain('Estimate ready' + (ready ? 'Yes' : 'No'));
+      expect(fixture.document.querySelector('main')?.textContent?.includes('not ready')).toBe(!ready);
+    } finally { fixture.close(); }
+  });
+
   it('shows Apple native recommendations with exact before and suggested values', () => {
     const fixture = mount('apple_recommendations', { result: [
       { campaignName: 'Brand', dailyBudget: { amount: '25.00', currency: 'EUR' }, suggestedDailyBudgetAmount: { amount: '30.000001', currency: 'EUR' } },

@@ -1,7 +1,7 @@
-import { AdportError, asRecord as object, creativesOutput, defineTool, guardedWriteTool, invalid, type AnyToolDefinition, type Creative, type ReviewField, type WriteGuard, type WriteOperation } from '@adport/core';
+import { AdportError, asRecord as object, concernsNext, creativesOutput, defineTool, guardedWriteTool, invalid, landingUrl, type AnyToolDefinition, type Creative, type ReviewField, type WriteGuard, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
 import { readable } from './audience-review.js';
-import { MetaGraphClient, normalizeAccountId, type Row } from './client.js';
+import { creationFailure, isUnclear, LOOK_FIRST, MetaGraphClient, normalizeAccountId, type Row } from './client.js';
 import type { MetaAdsProvider } from './provider.js';
 import { count, inParallel, PAUSED_BY_POLICY, type WritePlan } from './plan.js';
 
@@ -19,7 +19,6 @@ const MAX_OPTIONS = 5;
 const FINISH_WITHIN_MS = 180_000;
 
 const id = z.string().regex(/^\d+$/), account = z.string().regex(/^(act_)?\d+$/);
-const webUrl = z.string().url().refine(value => ['http:', 'https:'].includes(new URL(value).protocol), 'Use an http or https link');
 const callToAction = z.string().regex(/^[A-Z][A-Z0-9_]+$/);
 const medium = z.object({
   image_hash: z.string().min(1).max(200).optional().describe('From meta_list_images or meta_upload_image'),
@@ -41,7 +40,7 @@ const createAdsInput = z.object({
   name: z.string().trim().min(1).max(250).describe('Name of the ad, or the start of every name'),
   page_id: id.describe('Facebook Page the ads run under. meta_list_pages with account_id shows Pages in use'),
   instagram_user_id: id.optional(),
-  link: webUrl.optional().describe('Where the ad leads. App ad sets use the store link when omitted'),
+  link: landingUrl.optional().describe('Where the ad leads. App ad sets use the store link when omitted'),
   call_to_action: callToAction.optional().describe('Such as SHOP_NOW or SIGN_UP. Defaults to LEARN_MORE, or INSTALL_MOBILE_APP for apps'),
   url_tags: z.string().trim().min(1).max(1000).optional().describe('Such as utm_source=meta&utm_campaign=spring'),
   media: z.array(medium).min(1).max(MAX_ADS),
@@ -72,7 +71,7 @@ const PLACEMENT_NAMES = Object.keys(PLACEMENTS) as [Placement, ...Placement[]];
 
 const previewInput = z.object({
   account_id: account, ad_id: id.optional(), creative_id: id.optional(),
-  draft: copy.extend({ page_id: id, instagram_user_id: id.optional(), link: webUrl, call_to_action: callToAction.default('LEARN_MORE'), media: medium }).optional()
+  draft: copy.extend({ page_id: id, instagram_user_id: id.optional(), link: landingUrl, call_to_action: callToAction.default('LEARN_MORE'), media: medium }).optional()
     .describe('An ad that does not exist yet'),
   placements: z.array(z.enum(PLACEMENT_NAMES)).min(1).max(PLACEMENT_NAMES.length).default(['facebook_feed', 'instagram_feed', 'instagram_story', 'instagram_reels']),
 }).refine(value => [value.ad_id, value.creative_id, value.draft].filter(Boolean).length === 1, 'Choose ad_id, creative_id or draft');
@@ -145,7 +144,10 @@ export class MetaAdService {
         return created.map(row => text(row.id));
       },
       resultDetails: () => ({ status, ads: created, ...(failed.length ? { failed } : {}) }),
-      resultWarnings: () => failed.length ? [`Meta created ${created.length} of ${count(total, 'ad')}. The others and their reasons are in the result.`] : [],
+      resultWarnings: () => {
+        const unclear = failed.filter(isUnclear).length;
+        return failed.length ? [`Meta created ${created.length} of ${count(total, 'ad')}. The others and their reasons are in the result.${unclear ? ` Meta may have created ${unclear} of them as well. Check Ads Manager before trying again.` : ''}`] : [];
+      },
     };
   }
 
@@ -171,7 +173,7 @@ export class MetaAdService {
       texts: [...options.bodies.map(value => ({ text: value, text_type: 'primary_text' })), ...options.titles.map(value => ({ text: value, text_type: 'headline' }))],
       call_to_action: button(content),
     };
-    return [spec(name, first, texts[0]!, {}, { creative_asset_groups_spec: { groups: [group] } })];
+    return [spec(name, first, { ...texts[0]!, description: options.descriptions[0] }, {}, { creative_asset_groups_spec: { groups: [group] } })];
   }
 
   /** A full dry run of one ad takes Meta about ten seconds, so each ad set is checked with one ad, and each image, video and text once. */
@@ -202,7 +204,7 @@ export class MetaAdService {
         if (stop) { failed.push({ ...entry, message: stop }); continue; }
         try {
           const result = await this.client.post<Row>(`act_${act}/ads`, { name: spec.name, adset_id: adSet.id, status, creative, ...spec.extra }), adId = text(result.id);
-          if (!/^\d+$/.test(adId)) throw new AdportError('PROVIDER_ERROR', 'Meta did not return the ID of the new ad. Look for it in Ads Manager before trying again.');
+          if (!/^\d+$/.test(adId)) throw new AdportError('PROVIDER_ERROR', `Meta did not return the ID of the new ad. ${LOOK_FIRST}`);
           inARow = 0;
           done.set(key(adSet, spec), { id: adId, ...entry });
           // The same creative in every ad set keeps likes and comments together. Without its ID, each ad set gets its own.
@@ -210,11 +212,16 @@ export class MetaAdService {
             const own = text(object((await this.client.get<Row>(adId, { fields: 'creative{id}' }).catch(() => ({}) as Row)).creative).id);
             if (own) creative = { creative_id: own };
           }
-        } catch (error) { inARow++; failed.push({ ...entry, message: error instanceof AdportError ? error.message : 'Meta did not confirm this ad. Look for it in Ads Manager before trying again.' }); }
+        } catch (error) {
+          const missing = { ...entry, message: creationFailure(error, 'ad') };
+          failed.push(missing);
+          inARow = concernsNext(error, isUnclear(missing)) ? inARow + 1 : 0;
+        }
       }
     }, 5);
     for (const adSet of adSets) for (const spec of specs) { const row = done.get(key(adSet, spec)); if (row) created.push(row); }
-    if (!created.length) throw new AdportError('PROVIDER_ERROR', `Meta created none of the ads. ${text(failed[0]?.message)}`);
+    const unclear = failed.find(isUnclear);
+    if (!created.length) throw new AdportError('PROVIDER_ERROR', unclear ? `Meta confirmed none of the ads. ${text(unclear.message)}` : `Meta created none of the ads. ${text(failed[0]?.message)}`);
   }
 
   private textFields(texts: Copy[], combine: CreateAds['combine']): ReviewField[] {
@@ -316,7 +323,7 @@ function facebookLink(value: string): string | undefined {
 
 export function metaAdTools(provider: MetaAdsProvider): AnyToolDefinition[] {
   return [
-    guardedWriteTool({ name: 'meta_create_ads', namespace: 'meta', provider: 'meta', kind: 'create', destructive: false, catalog: { category: 'creatives', exposure: 'standard' }, payload: createAdsInput,
+    guardedWriteTool({ name: 'meta_create_ads', namespace: 'meta', provider: 'meta', kind: 'create', destructive: false, catalog: { category: 'campaigns', exposure: 'standard' }, payload: createAdsInput,
       description: 'Create one or many Meta ads from images, videos and texts with one approval, up to 50. Also creates flexible ads, where Meta picks the best mix. Upload media first. Offer meta_preview_ad with a draft before the user approves.' }),
     defineTool({ name: 'meta_preview_ad', namespace: 'meta', catalog: { category: 'creatives', exposure: 'standard' }, annotations: { readOnly: true }, presentation: 'creatives', input: previewInput, output: previewOutput,
       description: 'Show how a Meta ad looks in the feed, in stories and in reels, rendered by Meta. Works for an existing ad or creative and for a draft, without creating anything. Give the user the links; they work for 24 hours.',

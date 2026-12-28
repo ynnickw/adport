@@ -54,8 +54,11 @@ export class MatomoClient {
     }
     if (response.status === 401) throw new AdportError('NOT_CONNECTED', 'Matomo rejected the auth token. Reconnect Matomo to renew access.');
     if (!response.ok) throw new AdportError('PROVIDER_ERROR', `Matomo read failed (HTTP ${response.status}).`, { status: response.status });
+    let text: string;
+    try { text = await response.text(); }
+    catch { throw new AdportError('PROVIDER_ERROR', 'The answer from Matomo broke off, timed out or was too large. Try again, or choose a shorter date range.'); }
     let data: unknown;
-    try { data = JSON.parse(await response.text()); }
+    try { data = JSON.parse(text); }
     catch { throw new AdportError('PROVIDER_ERROR', 'Matomo returned a non-JSON response. Check that MATOMO_URL points to the Matomo instance, not a login page or proxy.'); }
     if (data && typeof data === 'object' && !Array.isArray(data) && (data as Record<string, unknown>).result === 'error') {
       throw classify(String((data as Record<string, unknown>).message ?? ''), method);

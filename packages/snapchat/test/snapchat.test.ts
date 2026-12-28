@@ -35,7 +35,7 @@ const op = { provider: 'snapchat', accountId: account.id, tool: 'snapchat_set_bu
 const createOp = { provider: 'snapchat', accountId: account.id, tool: 'snapchat_create_campaign', kind: 'create' as const, payload: { name: 'New campaign', start_time: '2026-09-01T00:00:00Z', status: 'ACTIVE', daily_budget_micro: 50_000_000 } };
 const campaignRoute = { path: `campaigns/${campaign.id}`, reply: envelope('campaigns', 'campaign', [campaign]) };
 const testDirs: string[] = [];
-afterEach(async () => { vi.unstubAllEnvs(); for (const dir of testDirs.splice(0)) await rm(dir, { recursive: true }); });
+afterEach(async () => { vi.useRealTimers(); vi.unstubAllEnvs(); for (const dir of testDirs.splice(0)) await rm(dir, { recursive: true }); });
 
 describe('Snapchat OAuth and transport', () => {
   it('requests the Ads scope and state with an exact redirect URI', () => {
@@ -124,19 +124,24 @@ describe('Snapchat account discovery and normalized reports', () => {
     ['2026-10-26', 'Europe/Berlin', '2026-10-25T23:00:00.000Z'],
     ['2026-08-01', 'Asia/Kolkata', '2026-07-31T18:30:00.000Z'],
     ['2026-08-01', 'America/Los_Angeles', '2026-08-01T07:00:00.000Z'],
-  ])('uses account midnight for %s in %s', (date, timezone, expected) => {
+    // The clocks skip these midnights, so the days start at 01:00.
+    ['2026-09-06', 'America/Santiago', '2026-09-06T04:00:00.000Z'],
+    ['2026-04-24', 'Africa/Cairo', '2026-04-23T22:00:00.000Z'],
+  ])('starts the day %s in %s', (date, timezone, expected) => {
     expect(accountMidnight(date, timezone)).toBe(expected);
   });
   it('rejects impossible report dates', () => {
     expect(() => accountMidnight('2026-02-31', 'UTC')).toThrow('invalid report date');
   });
-  it.each([['campaign', 'campaign'], ['ad_group', 'adsquad'], ['ad', 'ad']] as const)('normalizes %s breakdown, micros and attribution', async (level, breakdown) => {
+  it.each([['campaign', 'campaign'], ['ad_group', 'adsquad'], ['ad', 'ad']] as const)('normalizes %s breakdown, names, micros and attribution', async (level, breakdown) => {
     const { client, calls } = fixture([
       { path: 'adaccounts/account-1', reply: envelope('adaccounts', 'adaccount', [account]) },
-      { path: 'adaccounts/account-1/stats', reply: envelope('total_stats', 'total_stat', [{ id: account.id, breakdown_stats: { [breakdown]: [{ id: 'entity-1', stats: { spend: 12_500_000, impressions: 1000, swipes: 25, conversion_purchases: 2, conversion_purchases_value: 50_000_000 } }] } }]) },
+      { path: 'adaccounts/account-1/stats', reply: envelope('total_stats', 'total_stat', [{ id: account.id, breakdown_stats: { [breakdown]: [{ id: 'entity-1', stats: { spend: 12_500_000, impressions: 1000, swipes: 25, conversion_purchases: 2, conversion_purchases_value: 50_000_000 } }, { id: 'gone', stats: { spend: 1 } }] } }]) },
+      { path: `adaccounts/account-1/${breakdown}s`, reply: envelope(`${breakdown}s`, breakdown, [{ ...campaign, id: 'entity-1', name: 'Spring sale', status: 'PAUSED' }]) },
     ]);
     const report = await new SnapchatAdsProvider(client).report({ accountIds: [account.id], level, metrics: ['spend', 'clicks', 'conversions', 'conversion_value', 'roas', 'ctr'], dateRange: { start: '2026-08-01', end: '2026-08-07' } });
-    expect(report.rows[0]).toMatchObject({ entity: { id: 'entity-1', level }, metrics: { spend: 12.5, clicks: 25, conversions: 2, conversion_value: 50, roas: 4, ctr: 2.5 } });
+    expect(report.rows[0]).toMatchObject({ entity: { id: 'entity-1', level, name: 'Spring sale', status: 'PAUSED' }, metrics: { spend: 12.5, clicks: 25, conversions: 2, conversion_value: 50, roas: 4, ctr: 2.5 } });
+    expect(report.rows[1]!.entity).toEqual({ level, id: 'gone', name: 'gone' });
     const url = new URL(calls.find(c => c.url.includes('/stats'))!.url);
     expect(url.searchParams.get('granularity')).toBe('TOTAL');
     expect(url.searchParams.get('breakdown')).toBe(breakdown);
@@ -144,6 +149,15 @@ describe('Snapchat account discovery and normalized reports', () => {
     expect(url.searchParams.get('end_time')).toBe('2026-08-07T22:00:00.000Z');
     expect(url.searchParams.get('swipe_up_attribution_window')).toBe('28_DAY');
     expect(url.searchParams.get('view_attribution_window')).toBe('1_DAY');
+  });
+  it('takes today from the time zone of the ad account', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-28T01:00:00Z'), toFake: ['Date'] });
+    const { client, calls } = fixture([
+      { path: 'adaccounts/account-1', reply: envelope('adaccounts', 'adaccount', [{ ...account, timezone: 'America/Los_Angeles' }]) },
+      { path: 'adaccounts/account-1/stats', reply: envelope('total_stats', 'total_stat', [{ id: account.id, breakdown_stats: { campaign: [] } }]) },
+    ]);
+    await new SnapchatAdsProvider(client).report({ accountIds: [account.id], level: 'campaign', metrics: ['spend'], dateRange: 'today' });
+    expect(new URL(calls.at(-1)!.url).searchParams.get('start_time')).toBe('2026-12-27T08:00:00.000Z');
   });
   it('aggregates base metrics before calculating account ratios and preserves missing metrics', async () => {
     const { client } = fixture([
@@ -167,6 +181,7 @@ describe('Snapchat account discovery and normalized reports', () => {
     const { client } = fixture([
       { path: 'adaccounts/account-1', reply: envelope('adaccounts', 'adaccount', [account]) },
       { path: 'adaccounts/account-1/stats', reply: envelope('total_stats', 'total_stat', [{ id: account.id, breakdown_stats: { campaign: [{ id: 'c1', stats: { spend: 10 } }, { id: 'c2', stats: { spend: 20 } }] } }]) },
+      { path: 'adaccounts/account-1/campaigns', reply: envelope('campaigns', 'campaign', [campaign]) },
     ]);
     const result = await new SnapchatAdsProvider(client).report({ accountIds: [account.id], level: 'campaign', metrics: ['spend'], dateRange: 'last_7_days', limit: 1 });
     expect(result.rows).toHaveLength(1);

@@ -1,5 +1,5 @@
 import { FileRedditCatalogAccessStore } from './catalog-access.js';
-import type { CredentialStore, ProviderModule } from '@adport/core';
+import { renewedTokenWriter, type CredentialStore, type ProviderModule } from '@adport/core';
 import { RedditAdsClient, type RedditCredentials } from './client.js';
 import { RedditAdsProvider } from './provider.js';
 import { redditTools } from './tools.js';
@@ -10,18 +10,15 @@ export { RedditAdsProvider, REDDIT_MICROS, type RedditCampaign } from './provide
 export { redditTools } from './tools.js';
 
 export async function resolveRedditCredentials(store: CredentialStore): Promise<RedditCredentials | undefined> {
-  const record = await store.get('reddit');
-  const data = record?.data;
+  const data = (await store.get('reddit'))?.data;
   if (data?.client_id && data.client_secret && data.refresh_token && data.user_agent) {
-    const source = record?.source ?? 'byo';
+    const save = renewedTokenWriter('reddit', store, data);
     return {
       clientId: data.client_id,
       clientSecret: data.client_secret,
       refreshToken: data.refresh_token,
       userAgent: data.user_agent,
-      onRefreshToken: async (refreshToken) => {
-        await store.set({ provider: 'reddit', source, data: { ...data, refresh_token: refreshToken } });
-      },
+      onRefreshToken: (refreshToken) => save({ refresh_token: refreshToken }),
     };
   }
   if (process.env.REDDIT_ADS_CLIENT_ID && process.env.REDDIT_ADS_CLIENT_SECRET && process.env.REDDIT_ADS_REFRESH_TOKEN && process.env.REDDIT_ADS_USER_AGENT) {

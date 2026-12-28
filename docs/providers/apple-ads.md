@@ -68,7 +68,8 @@ Apple Ads was called Apple Search Ads. This connection manages ads only, not App
 
 ## What to know about reports
 
-- **Conversions are installs.** Apple reports no revenue, so return on ad spend is not available.
+- **Conversions are installs.** Apple reports no revenue, so return on ad spend is not available. Apple Maps campaigns have no installs: their conversions stay empty, and so do those of an account total that includes them.
+- **Days follow the reporting time zone** of the ad account.
 - **Clicks are taps**, as Apple calls them.
 - **Missing values stay empty.** Apple can withhold numbers, and Adport does not fill them in.
 - **Long results** can be cut off. They are then marked as truncated.

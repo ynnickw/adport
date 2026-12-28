@@ -41,6 +41,7 @@ export async function exchangeGoogleCode(
       code_verifier: input.codeVerifier,
     }),
     cache: 'no-store',
+    signal: AbortSignal.timeout(30_000),
   });
   const data = (await response.json()) as { refresh_token?: string; access_token?: string; scope?: string; error?: string };
   if (!response.ok || !data.refresh_token || !data.access_token) {

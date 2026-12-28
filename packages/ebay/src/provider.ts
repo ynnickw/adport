@@ -1,6 +1,6 @@
 import {
   renamePreview, scheduleChanges,
-  AdportError, addRatios, resolveDateRange, type Account, type AdProvider, type CopyTarget, type MetricName, type NormalizedQuery, type Report, type ReportRow,
+  AdportError, addRatios, pickMetrics, reportAccounts, resolveDateRange, type Account, type AdProvider, type CopyTarget, type MetricName, type NormalizedQuery, type Report, type ReportRow,
   type StandardActions, type WriteGuard, type WriteOperation, type WritePlan, type WritePreview, type WriteResult,
   writePlanFor,
 } from '@adport/core';
@@ -157,38 +157,36 @@ export class EbayProvider implements AdProvider {
     }
     const limit = query.limit ?? 1000;
     if (!Number.isSafeInteger(limit) || limit < 1) throw new AdportError('INVALID_INPUT', 'ebay: report limit must be a positive integer');
-    const range = resolveDateRange(query.dateRange);
-    const accounts = query.accountIds?.length ? [...new Set(query.accountIds)].map(id => this.assertAccount(id)) : (await this.listAccounts()).map(account => account.id as EbayMarketplace);
-    const rows: ReportRow[] = [];
-    let truncated = false;
-    for (const marketplace of accounts) {
+    const accounts = query.accountIds?.length ? query.accountIds : (await this.listAccounts()).map(account => account.id);
+    return reportAccounts(accounts, limit, async accountId => {
+      const marketplace = this.assertAccount(accountId);
       const campaigns = (await this.listCampaigns(marketplace)).filter(campaign => !['DELETED', 'DRAFT'].includes(campaign.campaignStatus));
-      const totals = await this.campaignTotals(marketplace, campaigns, range);
-      const { currency } = EBAY_MARKETPLACES[marketplace];
+      const { currency, timezone } = EBAY_MARKETPLACES[marketplace];
+      const totals = await this.campaignTotals(marketplace, campaigns, resolveDateRange(query.dateRange, new Date(), timezone));
       if (query.level === 'account') {
-        if (!totals.size) continue;
-        const sum: CampaignTotals = {};
-        for (const { totals: values } of totals.values()) for (const [metric, value] of Object.entries(values) as Array<[keyof CampaignTotals, number]>) sum[metric] = (sum[metric] ?? 0) + value;
-        rows.push({ provider: this.id, accountId: marketplace, currency, entity: { level: 'account', id: marketplace, name: EBAY_MARKETPLACES[marketplace].name }, metrics: normalize(sum, query.metrics) });
-        continue;
+        if (!totals.size) return { rows: [] };
+        const all = [...totals.values()].map(entry => entry.totals), metrics = Object.keys(all[0]!) as Array<keyof CampaignTotals>;
+        // A metric that one campaign lacks stays missing, because a partial sum would look complete.
+        const sum: CampaignTotals = Object.fromEntries(metrics.filter(metric => all.every(values => values[metric] !== undefined))
+          .map(metric => [metric, all.reduce((value, values) => value + values[metric]!, 0)]));
+        return { rows: [{ provider: this.id, accountId: marketplace, currency, entity: { level: 'account', id: marketplace, name: EBAY_MARKETPLACES[marketplace].name }, metrics: normalize(sum, query.metrics) }] };
       }
       const byId = new Map(campaigns.map(campaign => [campaign.campaignId, campaign]));
-      for (const [id, entry] of totals) {
+      return { rows: [...totals].map(([id, entry]): ReportRow => {
         const campaign = byId.get(id);
-        rows.push({
+        return {
           provider: this.id, accountId: marketplace, currency,
           entity: { level: 'campaign', id, name: campaign?.campaignName || entry.name || id, ...(campaign ? { status: campaign.campaignStatus } : {}) },
           metrics: normalize(entry.totals, query.metrics),
-        });
-      }
-    }
-    if (rows.length > limit) { rows.length = limit; truncated = true; }
-    return { rows, ...(truncated ? { truncated } : {}) };
+        };
+      }) };
+    });
   }
 
   private async campaignTotals(marketplace: EbayMarketplace, campaigns: EbayCampaign[], range: { start: string; end: string }) {
     const window = reportWindow(range, marketplace);
     const merged = new Map<string, { name?: string; totals: CampaignTotals }>();
+    if (!window) return merged;
     for (const model of ['COST_PER_SALE', 'COST_PER_CLICK'] as FundingModel[]) {
       const ids = campaigns.filter(campaign => campaign.fundingStrategy.fundingModel === model).map(campaign => campaign.campaignId);
       if (!ids.length) continue;
@@ -440,7 +438,5 @@ function normalize(totals: CampaignTotals, metrics: MetricName[]): Partial<Recor
     const value = totals[field];
     if (value !== undefined) mapped[metric] = value;
   }
-  // A missing or zero denominator leaves the ratio absent rather than reporting a misleading 0.
-  addRatios(mapped);
-  return Object.fromEntries(metrics.filter(metric => mapped[metric] !== undefined).map(metric => [metric, mapped[metric]]));
+  return pickMetrics(addRatios(mapped), metrics);
 }

@@ -29,7 +29,7 @@ const creative: Row = { id: 41, adAccountId: 777, name: 'A', creativeType: 'CUST
 const word = (id: number, text: string, more: Row = {}) => ({ id, adAccountId: 777, campaignId: 11, adGroupId: 21, text, matchType: 'EXACT', status: 'ENABLED', displayStatus: 'RUNNING', deleted: false, ...more });
 
 interface Data { campaigns?: Row[]; groups?: Row[]; ads?: Row[]; creatives?: Row[]; keywords?: Row[]; negatives?: Row[]; answer?: (path: string, body: Row) => Row | undefined }
-async function setup(data: Data = {}) {
+async function setup(data: Data = {}, policy = DEFAULT_POLICY) {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date(NOW) });
   const dir = await mkdtemp(join(tmpdir(), 'adport-copies-')), writes: Array<{ path: string; method?: string; body: Row }> = [], reads: Array<{ path: string; body?: Row }> = []; dirs.push(dir);
   const store: Record<string, Row[]> = {
@@ -50,7 +50,7 @@ async function setup(data: Data = {}) {
     writes.push({ path, method: init.method, body: body! });
     return Response.json(data.answer?.(path, body!) ?? { result: id === 'bulk-create' ? body!.items.map((item: Row) => ({ correlationId: item.correlationId, success: true })) : { id: next++ } });
   }) as typeof fetch));
-  const engine = new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(dir, 'pending')), new AuditLog(join(dir, 'audit'))), runtime = await createContext({ engine, providerModules: [{ provider, tools: appleTools(provider) }] });
+  const engine = new PolicyEngine(policy, new PendingStore(join(dir, 'pending')), new AuditLog(join(dir, 'audit'))), runtime = await createContext({ engine, providerModules: [{ provider, tools: appleTools(provider) }] });
   const call = (level: string, input: Row) => runtime.registry.call(`${level}_duplicate`, { provider: 'apple', account_id: ACCOUNT, ...(level === 'campaign' ? { name: 'Copy' } : {}), ...input }, runtime.ctx) as Promise<Row>;
   return { writes, reads, call, apply: async (level: string, input: Row) => { const preview = await call(level, input); expect(writes).toEqual([]); return { preview: preview.preview as Row, result: (await call(level, { ...input, pending_operation_id: preview.pending_operation_id })).result as Row }; } };
 }
@@ -58,7 +58,7 @@ async function setup(data: Data = {}) {
 describe('Apple copies', () => {
   it('copies a campaign with its budget orders, ad groups, keywords, exclusions and ads', async () => {
     const own = await setup(), { preview, result } = await own.apply('campaign', { campaign_id: '11' });
-    expect(preview.budgetDeltas).toEqual([{ target: 'new campaign "Copy" daily budget', toMicros: 50_000_000, currency: 'EUR' }, { target: 'copied ad group "Exact" bid', toMicros: 1_200_000, currency: 'EUR' }]);
+    expect(preview.budgetDeltas).toEqual([{ target: 'new campaign "Copy" daily budget', kind: 'daily', toMicros: 50_000_000, currency: 'EUR' }, { target: 'copied ad group "Exact" bid', kind: 'bid', toMicros: 1_200_000, currency: 'EUR' }, { target: 'copied ad group "Exact" CPA cap', kind: 'bid', toMicros: 10_000_000, currency: 'EUR' }]);
     expect(preview.review.notices).toEqual(expect.arrayContaining(['The copy uses the same budget orders as the original.', 'The targeting "mood" is not copied.', 'Apple has refused new ads in a search results campaign before. If it does so again, the result says it.']));
     expect(own.writes).toEqual([
       { path: 'campaigns', method: 'POST', body: {
@@ -103,6 +103,24 @@ describe('Apple copies', () => {
     expect(own.writes[0]!.body.targeting).not.toHaveProperty('supplyPlacement');
     expect(own.writes[1]!.body).toMatchObject({ status: 'PAUSED', pricingModel: 'CPM', targeting: { locationGroup: { include: ['64'] } } });
     expect(preview.review.notices).toEqual(expect.arrayContaining(['Ad group "Old" is left out. Apple no longer creates ad groups with CPA pricing.', 'Ad "New" is left out. Apple only takes creatives that are valid, and this one is pending.', 'Ad "Gone" is left out. Its creative was deleted.']));
+  });
+
+  it('shows the keywords that are created and checks their highest bid against the policy', async () => {
+    const keywords = [word(1, 'red shoes', { bid: eur('0.90') }), word(2, 'blue shoes', { bid: eur('40') }), word(3, 'green shoes')], policy = { ...DEFAULT_POLICY, max_daily_budget_micros: 60_000_000 };
+    const own = await setup({ keywords }, policy), { preview } = await own.call('campaign', { campaign_id: '11' });
+    expect(preview.review.notices).toEqual(expect.arrayContaining(['The campaign is copied with 1 negative keyword.', 'Ad group "Exact" is copied with 3 keywords and 1 negative keyword.', 'The bid shown for ad group "Exact" is the highest one, including the bids of its keywords.']));
+    expect(preview.budgetDeltas).toContainEqual({ target: 'copied ad group "Exact" bid', kind: 'bid', toMicros: 40_000_000, currency: 'EUR' });
+    const capped = await setup({ keywords }, { ...policy, max_daily_budget_micros: 20_000_000 });
+    await expect(capped.call('ad_group', { ad_group_id: '21' })).rejects.toThrow('exceeds the absolute budget cap'); expect(capped.writes).toEqual([]);
+  });
+
+  it('counts only what can be copied toward the size of one approval', async () => {
+    const groups = (retired: number, usable: number) => Array.from({ length: retired + usable }, (_, index) => ({ ...group, id: 1000 + index, name: `Group ${index}`, pricingModel: index < retired ? 'CPA' : 'CPT' }));
+    const own = await setup({ groups: groups(50, 40), keywords: [], negatives: [] }), { preview } = await own.apply('campaign', { campaign_id: '11', include: 'ad_groups' });
+    expect(preview.review.fields).toContainEqual({ label: 'Ad groups', after: '40' }); expect(own.writes.filter(write => write.path === 'adgroups')).toHaveLength(40);
+    const more = await setup({ groups: groups(20, 60) }); await expect(more.call('campaign', { campaign_id: '11', include: 'ad_groups' })).rejects.toThrow('copies up to 50 objects');
+    const ads = Array.from({ length: 70 }, (_, index) => ({ ...ad, id: 2000 + index, creativeId: index < 50 ? 43 : 41 })), one = await setup({ ads });
+    expect((await one.call('ad_group', { ad_group_id: '21' })).preview.review.fields).toContainEqual({ label: 'Ads', after: '20' });
   });
 
   it('copies one ad paused with the same creative', async () => {

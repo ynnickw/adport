@@ -44,8 +44,9 @@ This is the same on every platform in the table. Its guide lists the extra colum
 
 - **The same for all rows:** pass the name and currency once in `defaults`.
 - **Other column names:** Adport knows the usual names in English and German. Use `columns` for others.
+- **Currencies** are codes such as `EUR`. Rows with a code that does not exist are left out.
 - **Times** without an offset are read in the time zone of the ad account. The preview shows it. Write `2026-12-20 14:30` or `20.12.2026`. Dates with slashes are left out, because day and month can be confused.
-- **Phone numbers** need a country code. If yours have none, pass `phone_country_code`, such as `49`.
+- **Phone numbers** need a country code. If yours have none, pass `phone_country_code`, such as `49`. Numbers that can be read in two ways are left out.
 
 Adport leaves out rows that break a rule of the platform, and the preview counts them.
 

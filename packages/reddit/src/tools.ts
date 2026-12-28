@@ -58,10 +58,10 @@ export function redditTools(provider: RedditAdsProvider, options: { catalogAcces
     defineTool({
       name: 'reddit_campaigns',
       namespace: 'reddit',
-      description: 'List Reddit campaigns and their native configured/effective status, CBO budget, objective, and funding instrument.',
+      description: 'List Reddit campaigns and their native configured/effective status, CBO budget, objective, and funding instrument. A truncated result stops at 1,000 campaigns.',
       input: z.object({ account_id: z.string(), campaign_ids: z.array(z.string()).optional() }),
       annotations: { readOnly: true },
-      async handler(input) { return { campaigns: await provider.listCampaigns(input.account_id, input.campaign_ids) }; },
+      handler: input => provider.listCampaigns(input.account_id, input.campaign_ids),
     }),
     defineTool({
       name: 'reddit_report',

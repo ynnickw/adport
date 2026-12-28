@@ -1,8 +1,8 @@
-import { statSync } from 'node:fs';
+import { promises as fs, statSync } from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CredentialStore } from '../src/credentials/store.js';
-import { resolveDateRange, rangeDayCount } from '../src/model.js';
+import { addRatios, resolveDateRange, rangeDayCount } from '../src/model.js';
 import { createMockContext } from './fixtures/mock-provider.js';
 import { useTempHome } from './fixtures/temp-home.js';
 import { createContext } from '../src/context.js';
@@ -24,6 +24,41 @@ describe('CredentialStore', () => {
     expect(await store.delete('google')).toBe(true);
     expect(await store.get('google')).toBeUndefined();
   });
+
+  it('keeps every login when several are saved and removed at the same time', async () => {
+    const providers = Array.from({ length: 20 }, (_, index) => `p${index}`);
+    await new CredentialStore().set({ provider: 'old', source: 'byo', data: {} });
+    await Promise.all([new CredentialStore().delete('old'), ...providers.map(provider => new CredentialStore().set({ provider, source: 'byo', data: { refresh_token: provider } }))]);
+    expect((await new CredentialStore().list()).map(record => record.data.refresh_token).sort()).toEqual([...providers].sort());
+    expect(await fs.readdir(home)).toEqual(['credentials.json']);
+  });
+
+  it('keeps the stored logins readable until a new file is complete', async () => {
+    const store = new CredentialStore(), write = fs.writeFile;
+    await store.set({ provider: 'google', source: 'byo', data: { refresh_token: 'first' } });
+    vi.spyOn(fs, 'writeFile').mockImplementationOnce(async (file, _data, options) => { await write(file, '{', options); throw new Error('disk full'); });
+    await expect(store.set({ provider: 'google', source: 'byo', data: { refresh_token: 'second' } })).rejects.toThrow('disk full');
+    expect((await store.get('google'))?.data.refresh_token).toBe('first');
+    await store.set({ provider: 'google', source: 'byo', data: { refresh_token: 'third' } });
+    expect((await store.get('google'))?.data.refresh_token).toBe('third');
+  });
+
+  it('saves to the file that a link points to', async () => {
+    const link = path.join(home, 'credentials.json'), target = path.join(home, 'elsewhere.json');
+    await fs.writeFile(target, '{"version":1,"credentials":{}}');
+    await fs.symlink(target, link);
+    await new CredentialStore().set({ provider: 'google', source: 'byo', data: {} });
+    expect((await fs.lstat(link)).isSymbolicLink()).toBe(true);
+    expect(JSON.parse(await fs.readFile(target, 'utf8'))).toMatchObject({ credentials: { google: { source: 'byo' } } });
+  });
+
+  it('continues after a process that ended while saving', async () => {
+    const lock = path.join(home, 'credentials.lock'), minuteAgo = new Date(Date.now() - 60_000);
+    await fs.mkdir(lock);
+    await fs.utimes(lock, minuteAgo, minuteAgo);
+    await new CredentialStore().set({ provider: 'google', source: 'byo', data: {} });
+    expect(await new CredentialStore().list()).toHaveLength(1);
+  });
 });
 
 describe('resolveDateRange', () => {
@@ -35,13 +70,48 @@ describe('resolveDateRange', () => {
     expect(resolveDateRange('this_month', now)).toEqual({ start: '2026-08-01', end: '2026-08-05' });
   });
 
+  it.each([
+    ['America/Los_Angeles', { start: '2026-07-31', end: '2026-07-31' }, '2026-07-01'],
+    ['Australia/Sydney', { start: '2026-08-01', end: '2026-08-01' }, '2026-08-01'],
+  ])('starts the day in %s when a time zone is given', (timeZone, today, month) => {
+    const instant = new Date('2026-08-01T03:00:00Z');
+    expect(resolveDateRange('today', instant, timeZone)).toEqual(today);
+    expect(resolveDateRange('this_month', instant, timeZone)).toEqual({ start: month, end: today.end });
+  });
+
   it('passes explicit ranges through and counts days inclusively', () => {
     const range = resolveDateRange({ start: '2026-01-01', end: '2026-01-07' }, now);
     expect(rangeDayCount(range)).toBe(7);
   });
 });
 
+describe('addRatios', () => {
+  it('leaves out a ratio without a denominator', () => {
+    expect(addRatios({ spend: 300, impressions: 9000, clicks: 0, conversions: 0, conversion_value: 0 }))
+      .toEqual({ spend: 300, impressions: 9000, clicks: 0, conversions: 0, conversion_value: 0, ctr: 0, cpm: 300 / 9, roas: 0 });
+  });
+});
+
 describe('createContext + ToolRegistry', () => {
+  it('says that no ad platform is connected when only analytics sources are', async () => {
+    const report = vi.fn();
+    const { ctx, registry } = await createContext();
+    ctx.providers.register({
+      id: 'matomo', capabilities: () => ({ serverDryRun: false, reporting: false }), listAccounts: async () => [], report,
+      previewWrite: async () => { throw new Error('unused'); }, applyWrite: async () => { throw new Error('unused'); },
+    });
+    for (const tool of ['report', 'audit_preview']) {
+      await expect(registry.call(tool, {}, ctx)).rejects.toMatchObject({ code: 'NOT_CONNECTED', message: expect.stringContaining('No ad platform is connected') });
+    }
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it('marks a report as incomplete when a provider had to leave out an account', async () => {
+    const { ctx, registry } = await createMockContext();
+    vi.spyOn(ctx.providers.get('mock'), 'report').mockResolvedValue({ rows: [], errors: [{ missing: 'Account 2 could not be read.', reason: 'HTTP 403' }] });
+    expect(await registry.call('report', {}, ctx)).toMatchObject({ errors: [{ provider: 'mock', message: 'Account 2 could not be read. HTTP 403', missing: 'Account 2 could not be read.' }], summary: { complete: false } });
+  });
+
   it('fails closed when no provider is connected', async () => {
     const { ctx, registry } = await createContext();
     expect(registry.list().some((tool) => tool.name.startsWith('mock_'))).toBe(false);
@@ -145,6 +215,20 @@ describe('createContext + ToolRegistry', () => {
     expect(reports.get('snapchat')).toHaveBeenCalledWith(expect.objectContaining({ accountIds: ['snap-one'] }));
     expect(reports.get('reddit')).not.toHaveBeenCalled();
     for (const lookup of inventories.values()) expect(lookup).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['google', ['123-456-7890', '1234567890', '9'], ['123-456-7890', '9']],
+    ['meta', ['1', 'act_1', '1'], ['1']],
+    ['snapchat', ['one', 'one'], ['one']],
+  ])('reads each %s account once when a request or an audit names it twice', async (id, requested, read) => {
+    const { ctx, registry } = await createContext(), report = vi.fn(async () => ({ rows: [] })), unused = async () => { throw new Error('unused'); };
+    ctx.providers.register({ id, capabilities: () => ({ serverDryRun: false }), listAccounts: async () => [], report, previewWrite: unused, applyWrite: unused });
+    await registry.call('report', { provider: id, account_ids: requested }, ctx);
+    await registry.call('audit_preview', { provider: id, account_ids: requested }, ctx);
+    expect(report).toHaveBeenCalledTimes(2);
+    expect(report).toHaveBeenNthCalledWith(1, expect.objectContaining({ accountIds: read }));
+    expect(report).toHaveBeenNthCalledWith(2, expect.objectContaining({ accountIds: read }));
   });
 
   it('does not broaden empty or unresolved account selections and retains explicit provider authorization', async () => {

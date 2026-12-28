@@ -105,6 +105,11 @@ describe('Google Data Manager conversions', () => {
     expect(row).toMatchObject({ eventTimestamp: event.event_timestamp, adIdentifiers: { gclid: 'g', gbraid: 'b', wbraid: 'w', sessionAttributes: 'captured-session', landingPageDeviceInfo: { ipAddress: '2001:db8::1' } }, cartData: { merchantId: '9007199254740993', items: [{ quantity: '9007199254740993', unitPrice: 0 }] } });
     expect(row).not.toHaveProperty('consent'); expect(native(f)[0]!.body).not.toHaveProperty('encoding');
   });
+  it.each(['1.5', 'abc', '0', '9223372036854775808'])('names the quantity %s that Google cannot take', async quantity => {
+    const f = fixture(), record = { ...event, cart_data: { items: [{ item_id: 'sku', merchant_product_id: '55', quantity, unit_price: 1 }] } };
+    const result = googleTools(f.provider).find(tool => tool.name === 'google_ingest_conversion_events')!.input.safeParse({ account_id: selected, ...(await operation(f, { events: [record] })).payload });
+    expect(result.error?.issues.map(issue => issue.path.join('.'))).toEqual(['events.0.cart_data.items.0.quantity']);
+  });
   it('shows counts, values, period and match keys on the approval card, but no identifier', async () => {
     const f = fixture(), op = await operation(f, { consent: { ad_user_data: 'CONSENT_GRANTED' }, events: [{ ...event, conversion_value: 12.5, user_id: 'private-user', ad_identifiers: { ...event.ad_identifiers, session_attributes: 'private-session' }, user_data: { user_identifiers: [{ email_address: 'a'.repeat(64) }] } }] });
     const review = reviewWrite(op, await f.provider.previewWrite(op, guard));
@@ -189,7 +194,11 @@ describe('Google Data Manager conversions', () => {
     const f = fixture(), result = await accepted(f), row = { destination: target, requestStatus: state, ...(state === 'PROCESSING' ? {} : { eventsIngestionStatus: { recordCount: '1' }, ...(state === 'SUCCESS' ? {} : { errorInfo: { errorCounts: [{ reason: 'PROCESSING_ERROR_REASON_INVALID_GCLID', recordCount: '1' }] } }), warningInfo: { warningCounts: [{ reason: 'PROCESSING_WARNING_REASON_USER_IDENTIFIER_DECRYPTION_ERROR', recordCount: '1' }] } }) };
     f.status({ requestStatusPerDestination: [row] });
     const status = await f.provider.dataManager.status(selected, result.resource_receipt);
-    expect(status).toMatchObject({ status: state, terminal: state !== 'PROCESSING' });
+    expect(status).toMatchObject({
+      status: state, terminal: state !== 'PROCESSING',
+      errors: ['PARTIAL_SUCCESS', 'FAILED'].includes(state) ? [{ reason: 'PROCESSING_ERROR_REASON_INVALID_GCLID', record_count: '1' }] : [],
+      warnings: state === 'PROCESSING' ? [] : [{ reason: 'PROCESSING_WARNING_REASON_USER_IDENTIFIER_DECRYPTION_ERROR', record_count: '1' }],
+    });
     expect(status).not.toHaveProperty('successful_count'); expect(status).not.toHaveProperty('failed_count');
   });
   it.each([{}, { requestStatusPerDestination: [] }, { requestStatusPerDestination: [{ destination: target, requestStatus: 'SUCCESS' }] }, { requestStatusPerDestination: [{ destination: target, requestStatus: 'SUCCESS', eventsIngestionStatus: { recordCount: '9007199254740993' } }] }])('keeps missing or inconsistent processing evidence UNKNOWN: %j', async response => {

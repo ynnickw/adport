@@ -47,9 +47,10 @@ export const MEDIA_UPLOAD_UI = String.raw`
       if (response?.isError||value?.error) throw new Error('The library request was not confirmed. Check the result in chat before trying again.');
       return value;
     }
-    async function uploadChange(tool,args) {
+    async function uploadChange(tool,args,beforeApply) {
       const preview=await uploadCall(tool,args);
       if (preview?.status!=='pending_validation'||preview.applied!==false||typeof preview.pending_operation_id!=='string') throw new Error('The library did not return an upload preview.');
+      beforeApply?.();
       // No apply retry: each approval is consumed by one call, including unknown outcomes.
       const applied=await uploadCall(tool,{...args,pending_operation_id:preview.pending_operation_id});
       if (applied?.status!=='applied'||applied.applied!==true) throw new Error('The library did not confirm this upload operation.');
@@ -60,8 +61,8 @@ export const MEDIA_UPLOAD_UI = String.raw`
       return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
     }
     async function finalizeWidgetFile(item) {
-      item.status='Verifying';item.message='';item.finalizeAttempted=true;uploadDraw();
-      const result=await uploadChange('media_finalize_upload',{media_id:item.mediaId,expected_sha256:item.sha256,project_id:item.context.project});
+      item.status='Verifying';item.message='';uploadDraw();
+      const result=await uploadChange('media_finalize_upload',{media_id:item.mediaId,expected_sha256:item.sha256,project_id:item.context.project},()=>{item.finalizeAttempted=true;});
       const asset=result?.details?.asset;
       if (!exactWidgetAsset(item,asset)||asset.status!=='READY') throw new Error('The library has not confirmed the exact file is ready. Verify this upload.');
       markWidgetFileReady(item,asset);

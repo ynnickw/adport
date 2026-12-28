@@ -107,7 +107,7 @@ describe('Account Media guarded source deletion', () => {
     let submitted = false;const f = fixture({ handler: call => {
       if (call.init.method === 'DELETE') {
         submitted = true;
-        if (mode === 'network') throw new Error('network');if (mode === 'http') return new Response('', { status: 400 });
+        if (mode === 'network') throw new Error('network');if (mode === 'http') return new Response('', { status: 503 });
         return { data: { ...asset, deleted: mode !== 'not_deleted', ...(mode === 'wrong_id' || mode === 'envelope' ? { id: 'other' } : mode === 'wrong_account' ? { account_id: 'other' } : mode === 'changed_source' ? { video_id: '13_771791717175468033' } : mode === 'malformed' ? { video_id: 1 } : {}) }, ...(mode === 'envelope' ? { errors: [{ code: 'ERROR' }] } : {}) };
       }
       if (submitted && call.url.pathname.endsWith('/account_media/' + S)) return mode === 'readback_404' ? new Response('', { status: 404 }) : { data: { ...asset, deleted: mode !== 'readback_not_deleted' } };
@@ -115,5 +115,9 @@ describe('Account Media guarded source deletion', () => {
       return undefined;
     } }), input = await selection(f);
     await expect(f.provider.applyWrite(operation(input), { forcePausedCreation: true })).rejects.toMatchObject({ code: 'PROVIDER_ERROR', details: { resource_ids: expect.arrayContaining([S, ...(['wrong_id', 'envelope'].includes(mode) ? ['other'] : [])]) } });expect(writes(f)).toHaveLength(1);
+  });
+  it('passes on a clear refusal by X without calling the change unconfirmed', async () => {
+    const f = fixture({ handler: call => call.init.method === 'DELETE' ? Response.json({ errors: [{ code: 'INVALID_PARAMETER' }] }, { status: 400 }) : undefined });
+    await expect(f.provider.applyWrite(operation(await selection(f)), { forcePausedCreation: true })).rejects.toThrow(/^x: HTTP 400\. [^.]+\. The write was not retried\.$/);
   });
 });

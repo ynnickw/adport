@@ -89,6 +89,10 @@ describe('Gravity transport and accounts', () => {
     expect(calls[1]!.url.searchParams.get('status')).toBe('paused');
     expect(Object.fromEntries(calls[2]!.url.searchParams)).toEqual({ campaign_id: 'camp-456', include_archived: 'true' });
   });
+  it.each([[1999, undefined, false], [2000, undefined, true], [2000, 'camp-456', false]])('marks a list of %i ad groups for campaign %s as cut: %s', async (count, campaignId, truncated) => {
+    const { provider } = fixture([infoRoute, { path: 'ad-groups', reply: Array.from({ length: count }, (_, index) => ({ id: `adg-${index}`, campaign_id: 'camp-456', name: 'Group', status: 'active', group_type: 'generative' })) }]);
+    expect((await provider.listAdGroups('abc-123', campaignId)).truncated).toBe(truncated);
+  });
 });
 
 describe('Gravity reporting', () => {
@@ -121,13 +125,15 @@ describe('Gravity reporting', () => {
     const group = (id: string, campaignId = 'camp-456') => ({ ad_group_id: id, campaign_id: campaignId, name: 'Shared group name', status: 'active', group_type: 'generative', total_impressions: 10, total_clicks: 1, total_spend: 0.5, total_conversions: 0, total_revenue: null, data: [] });
     const pages = [
       { ad_groups: [group('adg-1'), group('adg-2', 'camp-789')], total_ad_groups: 3, offset: 0, truncated: true },
-      { ad_groups: [group('adg-3')], total_ad_groups: 3, offset: 2, truncated: false },
+      { ad_groups: [{ ...group('adg-3'), status: 'archived' }, { ...group('adg-4'), status: 'archived', total_impressions: 0, total_clicks: 0, total_spend: 0 }], total_ad_groups: 4, offset: 2, truncated: false },
     ];
     const { provider, calls } = fixture([infoRoute, { path: 'ad-group-metrics', reply: () => pages.shift() }]);
     const runtime = await createContext({ providerModules: [{ provider, tools: gravityTools(provider) }] });
     const report = await runtime.registry.call('report', { provider: 'gravity', level: 'ad_group',
       metrics: ['spend', 'conversions', 'cpa'], date_range: range }, runtime.ctx);
     expect(calls.filter(c => c.url.pathname.endsWith('/ad-group-metrics')).map(c => c.url.searchParams.get('offset'))).toEqual(['0', '2']);
+    expect(calls.at(-1)!.url.searchParams.get('include_archived')).toBe('true');
+    expect((report as { rows: unknown[] }).rows).toHaveLength(3);
     expect(report).toMatchObject({ rows: [
       { entity: { id: 'adg-1', name: 'Shared group name', campaignId: 'camp-456' }, metrics: { spend: 0.5, conversions: 0 } },
       { entity: { id: 'adg-2', name: 'Shared group name', campaignId: 'camp-789' } },
@@ -276,6 +282,11 @@ describe('Gravity guarded writes', () => {
     const wrongGroup = fixture([infoRoute, { path: 'ad-groups/group', reply: { ...group, group_type: 'generative' } }]);
     await expect(wrongGroup.provider.previewWrite({ ...op, tool: 'gravity_create_ad', payload: ad }, guard)).rejects.toThrow(/manual ad group/);
     expect(wrongGroup.calls.every(call => call.init.method === 'GET')).toBe(true);
+    for (const [field, max] of [['headline', 50], ['copy', 100], ['cta', 30]] as const) {
+      const input = { account_id: info.advertiser_id, ...ad, [field]: 'x'.repeat(max) }, tool = gravityTools(wrongGroup.provider).find(item => item.name === 'gravity_create_ad')!;
+      expect(tool.input.safeParse(input).success).toBe(true);
+      expect(tool.input.safeParse({ ...input, [field]: 'x'.repeat(max + 1) }).success).toBe(false);
+    }
     const { provider } = fixture([infoRoute, { path: 'campaigns/camp-456', reply: campaign }, { path: 'ad-groups/group', reply: { ...group, group_type: 'manual' } },
       { path: 'ad-groups', method: 'POST', reply: { ...group, group_type: 'manual', campaign_id: 'different' } },
       { path: 'ad-groups/group/ads', method: 'POST', reply: { ...ad, id: 'created-ad', campaign_id: campaign.campaign_id, source: 'manual', status: 'active' } },

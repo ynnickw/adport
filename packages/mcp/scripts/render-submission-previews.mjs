@@ -1,7 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { ADPORT_UI_RESOURCE_URIS, createMcpUiServer } from '../dist/index.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const packageRoot = resolve(here, '..');
@@ -17,12 +19,14 @@ const chrome = [
 ].find((candidate) => candidate && existsSync(candidate));
 if (!chrome && !prepareOnly) throw new Error('Chrome is required. Set CHROME_PATH to its executable.');
 
-const source = readFileSync(join(packageRoot, 'src/ui/index.ts'), 'utf8');
-const marker = 'export const ADPORT_UI_HTML = String.raw`';
-const start = source.indexOf(marker);
-const end = source.lastIndexOf('`;');
-if (start < 0 || end <= start) throw new Error('Unable to extract ADPORT_UI_HTML from src/ui/index.ts.');
-const appHtml = source.slice(start + marker.length, end);
+// Read the card from the built server, as a host does.
+const server = createMcpUiServer();
+const client = new Client({ name: 'submission-previews', version: '1.0.0' });
+const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+const appHtml = (await client.readResource({ uri: ADPORT_UI_RESOURCE_URIS[0] })).contents[0].text;
+await client.close();
+await server.close();
 
 const providerNames = {
   google: 'Google Ads',

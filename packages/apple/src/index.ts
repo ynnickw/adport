@@ -5,7 +5,7 @@ import { appleTools } from './tools.js';
 
 export { AppleAdsClient, APPLE_ADS_BASE, formatAppleError, type AppleCredentials, type AppleEnvelope } from './client.js';
 export { createClientSecret, type ClientSecretInput } from './jwt.js';
-export { AppleAdsProvider, UNITS_TO_MICROS } from './provider.js';
+export { AppleAdsProvider } from './provider.js';
 export { appleTools } from './tools.js';
 
 export async function resolveAppleCredentials(store: CredentialStore): Promise<AppleCredentials | undefined> {
@@ -24,7 +24,8 @@ export async function resolveAppleCredentials(store: CredentialStore): Promise<A
       clientId: env.APPLE_ADS_CLIENT_ID,
       teamId: env.APPLE_ADS_TEAM_ID,
       keyId: env.APPLE_ADS_KEY_ID,
-      privateKeyPem: env.APPLE_ADS_PRIVATE_KEY,
+      // Files for docker --env-file cannot hold line breaks.
+      privateKeyPem: env.APPLE_ADS_PRIVATE_KEY.replace(/\\n/g, '\n'),
     };
   }
   return undefined;

@@ -24,9 +24,10 @@ export function summarizeReport(rows: ReportRow[], complete: boolean) {
       const metrics = Object.fromEntries(additiveMetrics.map((metric) => [metric, total(metric)])) as Record<typeof additiveMetrics[number], number | null>;
       // Match the card: reconstruct returns from spend-weighted reported ROAS
       // only when conversion value is absent. Never average campaign ratios.
+      // A row without spend has no ROAS and no weight.
       const returns = group.rows.map(({ metrics: row }) => available(row.conversion_value)
         ? row.conversion_value
-        : available(row.spend) && row.spend > 0 && available(row.roas) ? row.spend * row.roas : null);
+        : row.spend === 0 ? 0 : available(row.spend) && available(row.roas) ? row.spend * row.roas : null);
       const value = returns.every(available) ? returns.reduce((sum, item) => sum + item, 0) : null;
       const roas = metrics.spend !== null && metrics.spend > 0 && value !== null ? value / metrics.spend : null;
       return {

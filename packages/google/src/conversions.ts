@@ -12,7 +12,7 @@ const reference = { conversion_action_id: id, expected_action_hash: hash };
 const createAction = z.object({ ...editable, name: z.string().trim().min(1), type: z.enum(['UPLOAD_CLICKS', 'UPLOAD_CALLS', 'WEBPAGE']), category, counting_type: z.enum(['ONE_PER_CLICK', 'MANY_PER_CLICK']), primary_for_goal: z.boolean().default(false), expected_context_hash: hash });
 const updateAction = z.object({ ...reference, ...editable }).refine(value => Object.entries(value).some(([key, item]) => !['conversion_action_id', 'expected_action_hash'].includes(key) && item !== undefined), 'Supply an editable field');
 const statusAction = z.object({ ...reference, status: z.enum(['ENABLED', 'REMOVED']) });
-const timestamp = z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/).refine(value => {
+const timestamp = z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/, { abort: true }).refine(value => {
   const date = new Date(value.replace(' ', 'T'));
   const parts = value.slice(0, 19).split(/[- :]/).map(Number), calendar = new Date(Date.UTC(parts[0]!, parts[1]! - 1, parts[2]!, parts[3]!, parts[4]!, parts[5]!));
   return Number.isFinite(date.getTime()) && calendar.toISOString().slice(0, 19) === value.slice(0, 19).replace(' ', 'T');
@@ -185,8 +185,11 @@ export class GoogleConversionService {
       let response: Row;
       try { response = await this.client.uploadConversions(account, method, records, validateOnly, 'job_id' in input ? input.job_id : undefined); }
       catch (error) {
-        const failure = this.uploadErrors(object(object(error).details).error, count, kind);
-        throw new AdportError('PROVIDER_ERROR', 'google: conversion request failed; no automatic retry. Check native diagnostics before reuploading.', { batch_sha256: batchHash, record_count: count, ...failure });
+        // The message of Google can repeat click IDs. Only its codes are safe to show.
+        const answer = object(object(object(error).details).error), failure = this.uploadErrors(answer, count, kind);
+        const status = typeof answer.status === 'string' && /^[A-Z_]{1,64}$/.test(answer.status) ? answer.status : 'UNKNOWN';
+        const codes = typeof answer.code === 'number' ? { http_status: answer.code, status } : undefined;
+        throw new AdportError('PROVIDER_ERROR', `google: the conversion request failed ${codes ? `(HTTP ${codes.http_status}; ${status})` : 'without a readable answer from Google'}. ${validateOnly ? 'No events were submitted.' : 'It was not retried.'}`, { batch_sha256: batchHash, record_count: count, ...codes, ...failure });
       }
       const failure = this.uploadErrors(response.partialFailureError, count, kind);
       if (validateOnly) {
@@ -242,6 +245,7 @@ const contextView = z.object({ customer: z.record(z.string(), z.unknown()), conv
 const actionView = z.object({ action: z.record(z.string(), z.unknown()), context: contextView, editable: z.boolean(), snapshot_hash: hash });
 export function googleConversionTools(provider: GoogleAdsProvider): AnyToolDefinition[] {
   const write = (tool: string, description: string, payload: z.ZodObject, kind: 'create' | 'update' | 'remove', additive = false) => guardedWriteTool({ name: tool, namespace: 'google', provider: 'google', kind, destructive: !additive, description, payload });
+  const upload = (tool: string, description: string, payload: z.ZodObject, kind: 'create' | 'update', records: 'conversions' | 'adjustments') => guardedWriteTool({ name: tool, namespace: 'google', provider: 'google', kind, sensitiveInputs: [records], description, payload });
   return [
     defineTool({ name: 'google_conversion_tracking_context', namespace: 'google', description: 'Read the selected customer conversion tracking owner, currency, tracking status and customer-data terms flags. Returns snapshot_hash for configuration creation; never accepts terms or changes tracking ownership.', input: z.object({ account_id: z.string() }), output: contextView, annotations: { readOnly: true }, handler: input => provider.conversions.context(input.account_id) }),
     defineTool({ name: 'google_conversion_actions', namespace: 'google', description: 'List native conversion configuration available in the selected customer, including owner, type, status, goals, attribution, value settings and tag snippets. Continue next_cursor as after_action_id.', input: z.object({ account_id: z.string(), after_action_id: id.optional(), include_removed: z.boolean().default(false), limit: z.number().int().positive().max(200).default(50) }), output: z.object({ context: contextView, actions: z.array(z.record(z.string(), z.unknown())), truncated: z.boolean(), next_cursor: id.optional() }), pagination: { cursorInput: 'after_action_id' }, annotations: { readOnly: true }, handler: input => provider.conversions.list(input) }),
@@ -250,8 +254,8 @@ export function googleConversionTools(provider: GoogleAdsProvider): AnyToolDefin
     write('google_update_conversion_action', 'Edit owned conversion configuration using expected_action_hash. Omitted fields and omitted nested value settings are preserved with exact update masks. Classification, primary goal, values, counting, windows and attribution can affect reporting and bidding.', updateAction, 'update'),
     write('google_set_conversion_action_status', 'Enable or remove an owned conversion action with expected_action_hash. REMOVED uses the native remove operation and can affect goals; re-enablement uses native ENABLED subject to type restrictions. HIDDEN is readable but excluded from writes after a live native denial.', statusAction, 'update'),
     write('google_remove_conversion_action', 'Remove an owned conversion action with expected_action_hash. Recording, reports and goals using the action can be affected. Native validate_only preview; no conversion events are submitted.', removeAction, 'remove'),
-    write('google_upload_click_conversions', 'Upload 1–2000 captured click conversions or enhanced leads through the legacy Google Ads endpoint using expected_action_hash. Supports captured GCLID/GBRAID/WBRAID together, explicit consent and SHA-256 identifiers. Legacy access is restricted for new adopters; Data Manager is a separate API. Native validate_only preview; partial row outcomes are explicit.', clickUpload, 'create'),
-    write('google_upload_call_conversions', 'Upload 1–2000 call conversions to an enabled UPLOAD_CALLS action with expected_action_hash. Requires actual E.164 caller ID, call start, later conversion time, value and currency. Native validate_only preview; row failures/uncertainty are reported without automatic retries.', callUpload, 'create'),
-    write('google_upload_conversion_adjustments', 'Retract, restate or enhance 1–2000 existing conversions using expected_action_hash and their original order ID or supported GCLID/date-time pair. Restatements use the final total value; enhancements require order ID and separately hashed identifiers. Native validate_only preview; affects reporting/bidding and reports partial outcomes.', adjustmentUpload, 'update'),
+    upload('google_upload_click_conversions', 'Upload 1–2000 captured click conversions or enhanced leads through the legacy Google Ads endpoint using expected_action_hash. Supports captured GCLID/GBRAID/WBRAID together, explicit consent and SHA-256 identifiers. Legacy access is restricted for new adopters; Data Manager is a separate API. Native validate_only preview; partial row outcomes are explicit.', clickUpload, 'create', 'conversions'),
+    upload('google_upload_call_conversions', 'Upload 1–2000 call conversions to an enabled UPLOAD_CALLS action with expected_action_hash. Requires actual E.164 caller ID, call start, later conversion time, value and currency. Native validate_only preview; row failures/uncertainty are reported without automatic retries.', callUpload, 'create', 'conversions'),
+    upload('google_upload_conversion_adjustments', 'Retract, restate or enhance 1–2000 existing conversions using expected_action_hash and their original order ID or supported GCLID/date-time pair. Restatements use the final total value; enhancements require order ID and separately hashed identifiers. Native validate_only preview; affects reporting/bidding and reports partial outcomes.', adjustmentUpload, 'update', 'adjustments'),
   ];
 }

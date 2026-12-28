@@ -2,12 +2,13 @@ import { AdportError, asRecord as record, LocalMediaResolver, webUrl, type Creat
 import { z } from 'zod';
 import { LinkedInAdsClient, type RestliValue } from './client.js';
 import { matches } from './management.js';
+import { causeOf } from './native-errors.js';
 import type { LinkedInAdsProvider } from './provider.js';
 import { createText, creativeStatus, creativeUrn, imageUrn, textAd, updateText, uploadImage } from './creative-tools.js';
 import { accountUrn, linkedinId, NON_DISCRIMINATION_NOTICE, NON_POLITICAL_CONSENT, sponsoredAccountUrn } from './schemas.js';
 
 type Row = Record<string, unknown>;
-export interface LinkedInCreativePlan extends Omit<WritePreview, 'serverValidated'> { execute: () => Promise<WriteResult> }
+interface LinkedInCreativePlan extends Omit<WritePreview, 'serverValidated'> { execute: () => Promise<WriteResult> }
 const campaignUrn = z.string().regex(/^urn:li:sponsoredCampaign:[1-9]\d*$/);
 const creativeSchema = z.looseObject({ id: creativeUrn, account: accountUrn, campaign: campaignUrn, intendedStatus: z.string(), content: z.record(z.string(), z.unknown()).optional() });
 const imageSchema = z.looseObject({ id: imageUrn, owner: z.string(), status: z.string(), downloadUrlExpiresAt: z.number().int().positive().max(8_640_000_000_000_000).optional(), mediaLibraryMetadata: z.looseObject({ associatedAccount: accountUrn }).optional() });
@@ -36,6 +37,7 @@ export class LinkedInCreativeService {
     const data = await this.client.get('images', z.looseObject({ elements: z.array(imageSchema), paging: z.object({ start: z.number().int().nonnegative(), count: z.number().int().nonnegative(), total: z.number().int().nonnegative().optional(), links: z.array(z.looseObject({ rel: z.string() })).optional() }).optional() }), { q: 'associatedAccount', associatedAccount: sponsoredAccountUrn(account), ...(status ? { mediaLibraryStatus: { value: status } } : {}), start, count });
     if (data.elements.length > count || data.elements.some(value => value.mediaLibraryMetadata?.associatedAccount !== sponsoredAccountUrn(account) || (status && value.mediaLibraryMetadata.mediaLibraryStatus !== status)) || (data.paging && data.paging.start !== start)) throw new AdportError('PROVIDER_ERROR', 'linkedin: image library account/status/paging mismatch');
     const next = Boolean(data.paging?.links?.some(link => link.rel === 'next')) || (data.paging?.total !== undefined ? start + data.elements.length < data.paging.total : data.elements.length >= count);
+    if (next && !data.elements.length) throw new AdportError('PROVIDER_ERROR', 'linkedin: image-library pagination did not advance');
     return { data, next };
   }
   /** Account-library membership is its own native authorization surface. */
@@ -49,7 +51,6 @@ export class LinkedInCreativeService {
       const found = data.elements.find(value => value.id === resource);
       if (found) return found;
       if (!next) throw new AdportError('INVALID_INPUT', 'linkedin: image has no selected-account library metadata');
-      if (!data.elements.length) throw new AdportError('PROVIDER_ERROR', 'linkedin: image-library pagination did not advance');
       data.elements.forEach(value => seen.add(value.id)); start += data.elements.length;
     }
     throw new AdportError('PROVIDER_ERROR', 'linkedin: image-library lookup reached its 5,000-image limit; membership is unconfirmed');
@@ -78,7 +79,7 @@ export class LinkedInCreativeService {
   private async update(account: string, resource: string, path: string, fields: Row, expected: Row): Promise<WriteResult> {
     await this.client.update(path, fields);
     try { const value = await this.owned(account, resource); if (!matches(value, expected)) throw new Error('settings did not match readback'); }
-    catch { throw new AdportError('PROVIDER_ERROR', 'linkedin: creative update readback mismatch; reconcile before retrying', { resource_ids: [resource] }); }
+    catch (error) { throw new AdportError('PROVIDER_ERROR', 'linkedin: creative update readback mismatch; reconcile before retrying', { ...causeOf(error), resource_ids: [resource] }); }
     return { applied: true, resourceIds: [resource] };
   }
   async plan(op: WriteOperation, guard: WriteGuard): Promise<LinkedInCreativePlan> {
@@ -100,14 +101,14 @@ export class LinkedInCreativeService {
       const input = createText.parse(p), campaign = await this.provider.getCampaign(account, input.campaign_id);
       if (campaign.type !== 'TEXT_AD') throw new AdportError('INVALID_INPUT', 'linkedin: text creatives require a TEXT_AD parent campaign');
       if (input.image && (await this.image(account, input.image)).status !== 'AVAILABLE') throw new AdportError('INVALID_INPUT', 'linkedin: image is not AVAILABLE');
-      const status = guard.forcePausedCreation ? 'PAUSED' : input.status, fields = { campaign: `urn:li:sponsoredCampaign:${input.campaign_id}`, intendedStatus: status, ...(input.name ? { name: input.name } : {}), content: { textAd: { headline: input.headline, description: input.description, landingPage: input.landing_page, ...(input.image ? { image: input.image } : {}) } } };
-      return plan('Create a LinkedIn text ad', [NON_DISCRIMINATION_NOTICE, `Advertiser confirmation: ${NON_POLITICAL_CONSENT}`, JSON.stringify(fields)], async () => { const resource = await this.client.createCreative(`adAccounts/${account}/creatives`, fields); try { if (!matches(await this.owned(account, resource), fields)) throw new Error('settings mismatch'); } catch { throw new AdportError('PROVIDER_ERROR', 'linkedin: created creative readback mismatch; reconcile before retrying', { resource_ids: [resource] }); } return { applied: true, resourceIds: [resource] }; }, status !== input.status ? ['intendedStatus coerced to PAUSED by policy (paused_creation)'] : []);
+      const status = guard.forcePausedCreation && input.status === 'ACTIVE' ? 'PAUSED' : input.status, fields = { campaign: `urn:li:sponsoredCampaign:${input.campaign_id}`, intendedStatus: status, ...(input.name ? { name: input.name } : {}), content: { textAd: { headline: input.headline, description: input.description, landingPage: input.landing_page, ...(input.image ? { image: input.image } : {}) } } };
+      return plan('Create a LinkedIn text ad', [NON_DISCRIMINATION_NOTICE, `Advertiser confirmation: ${NON_POLITICAL_CONSENT}`, JSON.stringify(fields)], async () => { const resource = await this.client.createCreative(`adAccounts/${account}/creatives`, fields); try { if (!matches(await this.owned(account, resource), fields)) throw new Error('settings mismatch'); } catch (error) { throw new AdportError('PROVIDER_ERROR', 'linkedin: created creative readback mismatch; reconcile before retrying', { ...causeOf(error), resource_ids: [resource] }); } return { applied: true, resourceIds: [resource] }; }, status !== input.status ? ['intendedStatus coerced to PAUSED by policy (paused_creation)'] : []);
     }
     if (op.tool === 'linkedin_update_image') {
       const resource = imageUrn.parse(p.image_id), value = await this.libraryImage(account, resource), current = value.mediaLibraryMetadata!;
       const fields = { ...(p.asset_name !== undefined ? { assetName: z.string().trim().min(1).max(200).parse(p.asset_name) } : {}), ...(p.library_status !== undefined ? { mediaLibraryStatus: z.enum(['ACTIVE', 'ARCHIVED']).parse(p.library_status) } : {}) };
       if (!Object.keys(fields).length) throw new AdportError('INVALID_INPUT', 'linkedin: provide image library changes');
-      return plan(`Update LinkedIn image library ${resource}`, [`${JSON.stringify(fields)}; current library ${current.mediaLibraryStatus}, native processing ${value.status}. Image bytes and existing ad delivery remain unchanged.`], async () => { await this.client.partialUpdate(`images/${encodeURIComponent(resource)}`, { mediaLibraryMetadata: { $set: fields } }, { associatedAccount: sponsoredAccountUrn(account) }); try { if (!matches((await this.libraryImage(account, resource)).mediaLibraryMetadata, fields)) throw new Error('metadata mismatch'); } catch { throw new AdportError('PROVIDER_ERROR', 'linkedin: image-library update readback mismatch; reconcile before retrying', { resource_ids: [resource] }); } return { applied: true, resourceIds: [resource] }; });
+      return plan(`Update LinkedIn image library ${resource}`, [`${JSON.stringify(fields)}; current library ${current.mediaLibraryStatus}, native processing ${value.status}. Image bytes and existing ad delivery remain unchanged.`], async () => { await this.client.partialUpdate(`images/${encodeURIComponent(resource)}`, { mediaLibraryMetadata: { $set: fields } }, { associatedAccount: sponsoredAccountUrn(account) }); try { if (!matches((await this.libraryImage(account, resource)).mediaLibraryMetadata, fields)) throw new Error('metadata mismatch'); } catch (error) { throw new AdportError('PROVIDER_ERROR', 'linkedin: image-library update readback mismatch; reconcile before retrying', { ...causeOf(error), resource_ids: [resource] }); } return { applied: true, resourceIds: [resource] }; });
     }
     const resource = creativeUrn.parse(p.creative_id), current = await this.owned(account, resource), path = `adAccounts/${account}/creatives/${encodeURIComponent(resource)}`;
     if (['REMOVED', 'PENDING_DELETION', 'CANCELED'].includes(current.intendedStatus)) throw new AdportError('INVALID_INPUT', 'linkedin: creative is already removed, canceled or pending deletion');

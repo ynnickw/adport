@@ -55,10 +55,12 @@ The campaign's format must match the ad:
 
 | Ad | Campaign format |
 | --- | --- |
-| Text, image or article | `LEAD_GENERATION_FORM_SPONSORED_CONTENT` |
-| Video | `VIDEO_LEAD_GENERATION_FORM_SPONSORED_CONTENT` |
-| Carousel | `LEAD_GENERATION_FORM_CAROUSEL_SPONSORED_CONTENT` |
-| Document | `SPONSORED_UPDATE_NATIVE_DOCUMENT` |
+| Text, image or article | `STANDARD_UPDATE`, `LEAD_GENERATION_FORM_SPONSORED_CONTENT` or none |
+| Video | `SINGLE_VIDEO` or `VIDEO_LEAD_GENERATION_FORM_SPONSORED_CONTENT` |
+| Carousel | `CAROUSEL` or `LEAD_GENERATION_FORM_CAROUSEL_SPONSORED_CONTENT` |
+| Document | `SPONSORED_UPDATE_NATIVE_DOCUMENT` or none |
+
+If a campaign has no format, LinkedIn takes the format of its first ad.
 
 Message, Conversation and Event ads are not supported here.
 

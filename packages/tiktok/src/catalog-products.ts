@@ -2,7 +2,7 @@ import { AdportError, csvRows, MAX_PROJECT_MEDIA_BYTES, type Creative, type Medi
 import { z } from 'zod';
 import type { TikTokClient } from './client.js';
 import type { TikTokCatalogFeeds } from './catalog-feeds.js';
-import { catalogHash, catalogId, catalogInput, count, nativeId } from './catalog-schema.js';
+import { catalogFailure, catalogHash, catalogId, catalogInput, catalogReadFailure, count, nativeId } from './catalog-schema.js';
 import { nativeListComplete } from './pagination.js';
 
 const uniqueIds = z.array(catalogId).min(1).max(1000).refine(values => new Set(values).size === values.length, 'IDs must be unique');
@@ -43,8 +43,7 @@ export class TikTokCatalogProducts {
   private async request(path: string, input: Record<string, unknown>): Promise<unknown> {
     try { return await this.client.get(path, input, { jsonContentType: true }); }
     catch (error) {
-      if (error instanceof AdportError && ['POLICY_VIOLATION', 'NOT_CONNECTED'].includes(error.code)) throw error;
-      throw new AdportError('PROVIDER_ERROR', 'TikTok catalog-product read failed. Check native permissions and the exact catalog/feed/job. Provider bodies and file URLs stay hidden; no request was retried.');
+      throw catalogReadFailure(error, 'TikTok catalog-product read failed. Check native permissions and the exact catalog/feed/job. Provider bodies and file URLs stay hidden; no request was retried.');
     }
   }
   async list(value: unknown) {
@@ -136,8 +135,8 @@ export class TikTokCatalogProducts {
           if (actual.log.update_mode !== undefined && (typeof actual.log.update_mode !== 'string' || !expectedModes.includes(actual.log.update_mode))) throw new Error('Native processing mode is unrecognized or differs from approval');
           if (actual.log.process_status === 'FAILED' || actual.log.process_status === 'SUCCESS' && (actual.log.error_count ?? 0) > 0) throw new Error('Native processing reports failure or item errors');
           return [jobId];
-        } catch {
-          throw new AdportError('PROVIDER_ERROR', 'TikTok product import failed, has item errors or its outcome is unconfirmed. Read the known import job or feed history before another write; do not replay automatically.', jobId ? { resource_ids: [jobId], feed_log_id: jobId, feed_id: input.feed_id } : undefined);
+        } catch (error) {
+          throw catalogFailure(error, 'TikTok product import failed, has item errors or its outcome is unconfirmed. Read the known import job or feed history before another write; do not replay automatically.', jobId ? { resource_ids: [jobId], feed_log_id: jobId, feed_id: input.feed_id } : undefined);
         }
       },
     };

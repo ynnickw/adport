@@ -76,6 +76,7 @@ function campaignRead(provider: CampaignProvider, accountId: string, limit: numb
     order_by: ['campaign.id ASC'],
     limit: limit + 1,
   };
+  if (provider === 'tiktok') return { account_id: accountId, page_size: limit + 1 };
   return { account_id: accountId, ...(provider === 'apple' || provider === 'meta' ? { limit: limit + 1 } : {}) };
 }
 
@@ -88,7 +89,7 @@ function adGroupRead(provider: AdGroupProvider, accountId: string, limit: number
       customer_id: accountId,
       resource: 'ad_group',
       fields: ['ad_group.id', 'ad_group.name', 'ad_group.status', 'campaign.id'],
-      ...(campaignId ? { where: [`campaign.id = ${campaignId}`] } : {}),
+      ...(campaignId ? { conditions: [`campaign.id = ${campaignId}`] } : {}),
       order_by: ['ad_group.id ASC'],
       limit: limit + 1,
     };
@@ -127,14 +128,14 @@ function adRead(provider: AdEntityProvider, accountId: string, limit: number, ca
         limit: Math.min(limit, 200),
       };
     }
-    const where: string[] = [];
-    if (campaignId) where.push(`campaign.id = ${campaignId}`);
-    if (adGroupId) where.push(`ad_group.id = ${adGroupId}`);
+    const conditions: string[] = [];
+    if (campaignId) conditions.push(`campaign.id = ${campaignId}`);
+    if (adGroupId) conditions.push(`ad_group.id = ${adGroupId}`);
     return {
       customer_id: accountId,
       resource: 'ad_group_ad',
       fields: ['ad_group_ad.ad.id', 'ad_group_ad.ad.name', 'ad_group_ad.status', 'campaign.id', 'ad_group.id'],
-      ...(where.length ? { where } : {}),
+      ...(conditions.length ? { conditions } : {}),
       order_by: ['ad_group_ad.ad.id ASC'],
       limit: limit + 1,
     };
@@ -146,6 +147,7 @@ function adRead(provider: AdEntityProvider, accountId: string, limit: number, ca
   };
   if (provider === 'tiktok') return {
     account_id: accountId, page: 1, page_size: Math.min(limit + 1, 1000),
+    ...(campaignId ? { campaign_ids: [campaignId] } : {}),
     ...(adGroupId ? { ad_group_ids: [adGroupId] } : {}),
   };
   if (provider === 'apple') {
@@ -185,7 +187,8 @@ function adRead(provider: AdEntityProvider, accountId: string, limit: number, ca
   }
   if (provider === 'ebay') {
     if (!campaignId) throw new AdportError('INVALID_INPUT', 'eBay ads_list requires campaign_id.');
-    return { account_id: accountId, campaign_id: campaignId, limit: Math.min(limit + 1, 500) };
+    // eBay's own ad group filter returns only active ads, so the campaign's ads are read and filtered here.
+    return { account_id: accountId, campaign_id: campaignId, limit: adGroupId ? 5000 : Math.min(limit + 1, 500) };
   }
   return { account_id: accountId, ...(adGroupId ? { ad_group_id: adGroupId } : {}) };
 }
@@ -200,6 +203,7 @@ export function nativeDelegatedProvider(provider: AdProvider, toolName: string, 
     capabilities: () => provider.capabilities(),
     listAccounts: () => provider.listAccounts(),
     report: query => provider.report(query),
+    ...(provider.accountMetadata ? { accountMetadata: (account: string) => provider.accountMetadata!(account) } : {}),
     previewWrite: async (operation, guard) => { await check(); return provider.previewWrite(native(operation), guard); },
     applyWrite: async (operation, guard) => { await check(); return provider.applyWrite(native(operation), guard); },
   };
@@ -268,7 +272,7 @@ export function adStatusProvider(registry: ToolRegistry, provider: AdProvider, s
 const META_OFFSET_ONE_CURRENCIES = new Set(['CLP', 'COP', 'CRC', 'HUF', 'IDR', 'ISK', 'JPY', 'KRW', 'PYG', 'TWD', 'VND']);
 
 /** Lets a set of changes read each account list once. */
-export type AccountReader = () => Promise<Account[]>;
+type AccountReader = () => Promise<Account[]>;
 
 async function assertCentCurrency(accounts: AccountReader, accountId: string, fallbackTool: 'meta_set_budget' | 'meta_set_lifetime_budget' = 'meta_set_budget'): Promise<void> {
   const normalized = accountId.replace(/^act_/, '');
@@ -399,8 +403,7 @@ export function campaignTools(registry: ToolRegistry, sources: readonly Campaign
       });
       return {
         provider, account_id, campaigns,
-        // TikTok's native list returns only the first 100 campaigns.
-        truncated: resultRecord?.truncated === true || data.data.length > limit || (provider === 'tiktok' && data.data.length >= 100),
+        truncated: resultRecord?.truncated === true || data.data.length > limit,
       };
     },
   })];
@@ -625,12 +628,13 @@ export function adTools(registry: ToolRegistry, sources: readonly AdEntityProvid
         ? (['id', 'name', 'status', 'campaign_id', 'ad_group_id'] as const)
         : (mapping.fields ?? ['id', 'name', 'status', 'campaign_id', 'ad_group_id']);
       let filtered = found;
-      if (campaign_id && ['tiktok', 'gravity', 'x'].includes(provider)) {
+      if (campaign_id && ['gravity', 'x'].includes(provider)) {
         filtered = filtered.filter(row => {
           const cid = parseOptionalId(row[campaignField]);
           return cid === null || cid === campaign_id;
         });
       }
+      if (ad_group_id && provider === 'ebay') filtered = filtered.filter(row => row[adGroupField!] === ad_group_id);
       const sliced = filtered.slice(0, limit);
       const ads = sliced.map(nativeRow => {
         const row = provider === 'google' && !useCreativeTool ? googleAdRow(nativeRow) : nativeRow;

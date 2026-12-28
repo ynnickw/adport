@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { csvDelimiter, csvRows } from './csv.js';
 import { AdportError } from './errors.js';
+import { isInternational, phoneDigits } from './phone.js';
 
 /**
  * Personal data an ad platform can match with accounts. The basic form follows Meta's customer file guide and customer information
@@ -16,16 +17,6 @@ export const PERSON_LABELS: Record<ListKey, string> = { email: 'email', phone: '
 
 const HASHED = /^[a-f0-9]{64}$/;
 const letters = (value: string) => value.replace(/[^\p{L}\p{M}]/gu, '');
-
-function phone(value: string, countryCode: string | undefined): string | undefined {
-  // Excel turns long numbers into 4.9E+12, which has lost its last digits.
-  if (/\de[+-]?\d/i.test(value)) return undefined;
-  const international = /^\s*(?:\+|00)/.test(value), national = /^\s*\(?0(?!0)/.test(value);
-  let digits = value.replace(/\(0\)/g, '').replace(/\D/g, '').replace(/^0+/, '');
-  if (!international && countryCode && !(digits.startsWith(countryCode) && !national && digits.length >= countryCode.length + 9)) digits = countryCode + digits;
-  else if (national) return undefined;
-  return digits.length >= 8 && digits.length <= 15 ? digits : undefined;
-}
 
 let countries: Map<string, string> | undefined;
 function country(value: string): string | undefined {
@@ -47,7 +38,7 @@ export function normalized(key: ListKey, raw: string, countryCode?: string): str
   if (!value) return undefined;
   switch (key) {
     case 'email': return /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;.]+$/.test(value) ? value : undefined;
-    case 'phone': return phone(value, countryCode);
+    case 'phone': return phoneDigits(value, countryCode);
     case 'country': return country(value);
     case 'zip': return (/^\d{5}-\d{4}$/.test(value) ? value.slice(0, 5) : value.replace(/[\s-]/g, '')) || undefined;
     case 'external_id': return raw.trim();
@@ -116,6 +107,14 @@ export function readTable<K extends string>(bytes: Uint8Array, headers: Record<K
     if (key) { columns.set(key, index); taken.add(index); }
   });
   return { rows, columns, unused: header.filter((_, index) => !taken.has(index)) };
+}
+
+/** Says how phone numbers without + or 00 are read, because a missing country code does not show in the hashes. */
+export function phoneNotices(table: Table<string>, countryCode?: string): string[] {
+  const column = table.columns.get('phone');
+  if (column === undefined || countryCode) return [];
+  const bare = table.rows.filter(cells => cells[column] && !isHash(cells[column]) && !isInternational(cells[column]) && normalized('phone', cells[column])).length;
+  return bare ? [`${showNumber(bare)} phone number${bare === 1 ? ' has' : 's have'} no + or 00 in front. Adport reads the first digits as the country code. If ${bare === 1 ? 'it has' : 'they have'} none, pass phone_country_code.`] : [];
 }
 
 export const fileFields = {

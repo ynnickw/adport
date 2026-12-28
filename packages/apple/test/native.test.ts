@@ -1,4 +1,5 @@
 import { generateKeyPairSync } from 'node:crypto';
+import type { MetricName } from '@adport/core';
 import { describe, expect, it } from 'vitest';
 import { AppleAdsClient } from '../src/client.js';
 import { AppleAdsProvider } from '../src/provider.js';
@@ -13,7 +14,8 @@ function setup(reply: (path: string, method: string, body: Record<string, unknow
     const path = String(url).replace('https://api.ads.apple.com/v1/', '');
     const body = init.body ? JSON.parse(String(init.body)) : {};
     calls.push({ path, method: init.method!, body, headers: init.headers as Record<string, string> });
-    return Response.json(reply(path, init.method!, body));
+    const answer = reply(path, init.method!, body) as { status?: number; body?: unknown };
+    return answer.status ? Response.json(answer.body, { status: answer.status }) : Response.json(answer);
   }) as typeof fetch);
   const provider = new AppleAdsProvider(client);
   const tools = appleTools(provider);
@@ -47,17 +49,28 @@ describe('Apple native discovery and reporting', () => {
   });
   it('encodes app discovery criteria as query values and repeated storefronts', async () => {
     const { call, calls } = setup(() => ({ result: [] }));
-    await call('apple_search_apps', { account_id: '1', query: 'Closer & Widgets', adam_ids: ['123', '456'], storefronts: ['DE', 'US'], owned_only: true });
+    await call('apple_search_apps', { account_id: '1', query: 'Closer & Widgets', storefronts: ['DE', 'US'], owned_only: true });
     const url = new URL(`https://api.ads.apple.com/v1/${calls[0]!.path}`);
     expect(url.pathname).toBe('/v1/search/apps');
-    expect(Object.fromEntries(url.searchParams)).toMatchObject({ query: 'Closer & Widgets', cpids: '123,456', returnOwnedApps: 'true' });
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({ query: 'Closer & Widgets', returnOwnedApps: 'true' });
+    expect(url.searchParams.has('cpids')).toBe(false);
     expect(url.searchParams.getAll('storeFronts')).toEqual(['DE', 'US']);
     await expect(call('apple_search_apps', { account_id: '1' })).rejects.toThrow();
+  });
+  // "Get App Details by Adam ID", read on 2026-12-28.
+  it('looks up apps by their App Store ID and names the ones Apple does not know', async () => {
+    const { call, calls } = setup(path => path === 'apps/456' ? { status: 404, body: { result: null, error: { code: 'ENTITY_NOT_FOUND', message: 'Not found' } } } : { result: { id: path.split('/')[1], appName: 'Closer' } });
+    expect(await call('apple_search_apps', { account_id: '1', adam_ids: ['123', '456', '789'] })).toEqual({ result: [{ id: '123', appName: 'Closer' }, { id: '789', appName: 'Closer' }], not_found: ['456'] });
+    expect(calls.map(({ method, path, headers }) => [method, path, headers['X-AP-Context']])).toEqual(['123', '456', '789'].map(id => ['GET', `apps/${id}`, 'adAccountId=1']));
+    await expect(call('apple_search_apps', { account_id: '1', query: 'Closer', adam_ids: ['123'] })).rejects.toThrow('on their own');
+    const denied = setup(() => ({ status: 403, body: { error: { code: 'FORBIDDEN' } } }));
+    await expect(denied.call('apple_search_apps', { account_id: '1', adam_ids: ['123'] })).rejects.toThrow('HTTP 403');
   });
   it('uses source-specific geo search parameters, required promoted object filters and audit event ranges', async () => {
     const { call, calls } = setup(() => ({ result: [] }));
     await call('apple_search_geo', { account_id: '1', query: 'Berlin', supply_source: 'MAPS', entity: 'Locality', country_code: 'DE', eligible_only: true });
     expect(Object.fromEntries(new URL(`https://example.test/${calls[0]!.path}`).searchParams)).toMatchObject({ query: 'Berlin', supplySource: 'MAPS', entity: 'Locality', countrycode: 'DE', eligible: 'true', pageSize: '100' });
+    await expect(call('apple_search_geo', { account_id: '1', query: 'Berlin', entity: 'Locality' })).rejects.toThrow('only the United States');
     await call('apple_recommendations', { account_id: '1', category: 'daily-budgets', promoted_object_id: '123', promoted_object_type: 'APPSTORE_APP' });
     expect(calls[1]).toMatchObject({ path: 'recommendations/daily-budgets/query', body: { filters: [{ field: 'promotedObjectId', operator: 'EQUALS', value: ['123'] }, { field: 'promotedObjectType', operator: 'EQUALS', value: ['APPSTORE_APP'] }] } });
     await call('apple_change_history', { account_id: '1', entity_types: ['Campaign'], start_time: '2026-11-01T00:00:00Z', end_time: '2026-11-02T00:00:00Z' });
@@ -95,12 +108,32 @@ describe('Apple normalized metrics', () => {
     expect(calls[1]).toMatchObject({ path: `reports/apps/${path}/query`, body: { filters: [{ field: 'campaignId', operator: 'EQUALS', value: ['2'] }] } });
   });
   it('computes requested account ratios from totals while preserving missing metrics and unavailable revenue', async () => {
-    const { provider } = setup(() => ({ result: { rows: [
+    const { provider } = setup(resource => resource === 'campaigns/query' ? { result: [{ id: 2 }] } : ({ result: { rows: [
       { totalMetrics: { localSpend: { amount: '2', currency: 'EUR' }, impressions: 10, taps: 2, totalInstalls: 1 } },
       { totalMetrics: { localSpend: { amount: '8', currency: 'EUR' }, impressions: 90, taps: 8 } },
     ] }, pagination: { totalCount: 2 } }));
     const result = await provider.report({ accountIds: ['1'], level: 'account', metrics: ['ctr', 'cpc', 'cpa', 'conversions', 'conversion_value', 'roas'], dateRange: 'yesterday' });
     expect(result.rows[0]!.metrics).toEqual({ ctr: 10, cpc: 1 });
+  });
+  it('adds up every campaign of an account, whatever the row limit', async () => {
+    const { provider, calls } = setup((resource, _method, body) => resource === 'campaigns/query' ? { result: [{ id: 2 }] } : {
+      result: { rows: Array.from({ length: (body.pagination as { offset: number }).offset ? 1 : 5000 }, () => ({ totalMetrics: { localSpend: { amount: '1', currency: 'EUR' } } })) }, pagination: { totalCount: 5001 },
+    });
+    expect(await provider.report({ accountIds: ['1'], level: 'account', metrics: ['spend'], dateRange: 'yesterday', limit: 1 })).toEqual({ rows: [{ provider: 'apple', accountId: '1', currency: 'EUR', entity: { level: 'account', id: '1', name: '1' }, metrics: { spend: 5001 } }] });
+    expect(calls.slice(1).map(call => call.body.pagination)).toEqual([{ offset: 0, pageSize: 5000 }, { offset: 5000, pageSize: 5000 }]);
+  });
+  it('reports Apple Maps campaigns next to App Store campaigns', async () => {
+    const row = (id: number, amount: string, installs?: number) => ({ result: { rows: [{ metadata: { id, name: `Campaign ${id}`, status: 'ENABLED' }, totalMetrics: { localSpend: { amount, currency: 'EUR' }, impressions: 100, taps: 10, totalInstalls: installs } }] }, pagination: { totalCount: 1 } });
+    const { provider, calls } = setup(resource => resource === 'campaigns/query' ? { result: [{ id: 2, promotedObjectType: 'APPSTORE_APP' }, { id: 3, promotedObjectType: 'BUSINESS_BRAND' }] }
+      : resource.startsWith('reports/business-brands/') ? row(3, '500') : row(2, '10', 5));
+    const query = { accountIds: ['1'], metrics: ['spend', 'clicks', 'conversions'] as MetricName[], dateRange: 'yesterday' as const };
+    expect((await provider.report({ ...query, level: 'campaign' })).rows).toMatchObject([
+      { entity: { id: '2' }, metrics: { spend: 10, clicks: 10, conversions: 5 } }, { entity: { id: '3', name: 'Campaign 3' }, metrics: { spend: 500, clicks: 10 } },
+    ]);
+    expect((await provider.report({ ...query, level: 'account' })).rows[0]!.metrics).toEqual({ spend: 510, clicks: 20 });
+    calls.length = 0;
+    await provider.report({ ...query, level: 'ad_group' });
+    expect(calls.slice(1).map(call => [call.path, (call.body.filters as Array<{ value: unknown }>)[0]!.value])).toEqual([['reports/apps/adgroups/query', ['2']], ['reports/business-brands/adgroups/query', ['3']]]);
   });
 });
 

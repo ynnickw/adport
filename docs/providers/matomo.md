@@ -104,7 +104,10 @@ Every request is `POST <base>/index.php` with `module=API` and `format=JSON`. OA
 ### Large reports and landing pages
 
 - **`Others` rows:** for ranges of up to 31 days, Adport looks up the daily labels when Matomo groups sources or mediums as `Others`. It uses them only if every day is complete and the visits add up. The numbers still come from the whole range.
+- **Many campaigns:** By default, Matomo keeps the 50 largest campaigns for each source and medium, and groups the rest as `Others`. Adport shows the grouped campaigns without source and medium, and adds a note.
 - **Landing pages** need Matomo to provide segmented archives for exact entry addresses. Adport checks them against the recorded entry visits. An incomplete archive returns an error that says what to do.
+- **Pages with very many address variants,** such as a click ID in every address, do not fit into one Matomo request. Adport leaves such a page out, adds a note and continues with the next page. A shorter date range can bring it back.
+- **Entry pages without a plain web address,** such as app screens or addresses with a login, are left out with a note.
 - **Addresses in results** leave out query strings and fragments.
 
 See Matomo's [Reporting API](https://developer.matomo.org/guides/reporting-api).

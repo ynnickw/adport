@@ -4,7 +4,7 @@ Analyze advertising performance and manage campaigns through the accounts you en
 
 ## Account actions
 
-Claude can read reports and campaign settings, send changes to connected advertising platforms, create ads, change campaign status or budgets, upload and delete media, remove keywords and delete ad cards. Activating campaigns or changing budgets can affect ad spend. The available actions depend on provider permissions, workspace policy, role and plan.
+ChatGPT or Codex can read reports and campaign settings, send changes to connected advertising platforms, create ads, change campaign status or budgets, upload and delete media, remove keywords and delete ad cards. Activating campaigns or changing budgets can affect ad spend. The available actions depend on provider permissions, workspace policy, role and plan.
 
 Review the exact account, changes, budget impact and expiry before approving a write. Adport checks that the approved change matches its preview. A preview alone leaves the account unchanged.
 

@@ -57,7 +57,7 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
     await connectProvider({ organizationId: organization, userId: owner, provider: 'google', credential: { refreshToken: 'local-billing-fixture-only' } });
     const [connection] = await db()<Array<{ id: string }>>`select id from public.connections where organization_id = ${organization} and provider = 'google'`;
     for (let i = 0; i < 7; i++) await db()`insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name)
-      values (${organization}, ${connection!.id}, 'google', ${`billing-${i}`}, ${`Billing fixture ${i}`})`;
+      values (${organization}, ${connection!.id}, 'google', ${`100000000${i}`}, ${`Billing fixture ${i}`})`;
   });
   afterAll(async () => {
     if (organization) {
@@ -194,7 +194,7 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('External fetch disabled')));
     try {
       await db()`insert into public.organization_ad_accounts (organization_id, connection_id, provider, account_id, name, enabled)
-        select organization_id, id, 'google', 'load-' || n, 'fixture', true from public.connections cross join generate_series(1,53) n
+        select organization_id, id, 'google', (2000000000 + n)::text, 'fixture', true from public.connections cross join generate_series(1,53) n
         where organization_id = ${organization} and provider = 'google'`;
       const results = await Promise.all(Array.from({ length: 30 }, () =>
         readReport({ organizationId: organization, userId: owner, role: 'owner', scopes: ['tools:read'] }, 'last_7_days')));
@@ -209,7 +209,7 @@ describeDatabase('Stripe lifecycle with real Postgres transactions', () => {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();
       resetEnvForTests();
-      await db()`delete from public.organization_ad_accounts where organization_id = ${organization} and account_id like 'load-%'`;
+      await db()`delete from public.organization_ad_accounts where organization_id = ${organization} and account_id like '20000000%'`;
     }
   }, 30_000);
 

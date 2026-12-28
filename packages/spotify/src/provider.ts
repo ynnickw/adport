@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import {
   renamePreview, scheduleChanges,
-  AdportError, addRatios, LocalMediaResolver, metricInputs, resolveDateRange, type Account, type AdProvider, type MediaResolver, type MetricName,
+  AdportError, addRatios, LocalMediaResolver, metricInputs, pickMetrics, reportAccounts, resolveDateRange, type Account, type AdProvider, type MediaResolver, type MetricName,
   type NormalizedQuery, type Report, type ReportRow, type StandardActions, type CopyTarget,
   type WriteGuard, type WriteOperation, type WritePlan, type WritePreview, type WriteResult, type ResourceSecretStore,
   writePlanFor,
@@ -30,7 +30,7 @@ export class SpotifyAdsProvider implements AdProvider {
   readonly measurement: SpotifyMeasurementService;
   readonly copies: (accountId: string) => CopyTarget;
   private readonly events: SpotifyEventService;
-  constructor(private readonly client: SpotifyAdsClient, media: MediaResolver = new LocalMediaResolver(), options: { resourceSecrets?: ResourceSecretStore } = {}) { this.creatives = new SpotifyCreativeService(client, media); this.copies = spotifyCopies(client, this.creatives); this.management = new SpotifyManagementService(client, this.creatives); this.measurement = new SpotifyMeasurementService(client, options.resourceSecrets); this.events = new SpotifyEventService(client, this.measurement, media); }
+  constructor(private readonly client: SpotifyAdsClient, media: MediaResolver = new LocalMediaResolver(), options: { resourceSecrets?: ResourceSecretStore } = {}) { this.creatives = new SpotifyCreativeService(client, media); this.copies = spotifyCopies(client, this.creatives); this.measurement = new SpotifyMeasurementService(client, options.resourceSecrets); this.management = new SpotifyManagementService(client, this.creatives, this.measurement); this.events = new SpotifyEventService(client, this.measurement, media); }
   capabilities() { return { serverDryRun: false }; }
   standardActions(): StandardActions {
     return { pauseCampaign: (accountId, campaignId) => ({ tool: 'spotify_set_campaign_status', input: { account_id: accountId, campaign_id: campaignId, status: 'PAUSED' } }) };
@@ -87,9 +87,8 @@ export class SpotifyAdsProvider implements AdProvider {
     if (!Number.isSafeInteger(limit) || limit < 1) throw new AdportError('INVALID_INPUT', 'spotify: report limit must be a positive integer');
     const fields = new Set(metricInputs(query.metrics).map(metric => FIELDS[metric]));
     if (!fields.size) throw new AdportError('INVALID_INPUT', 'spotify: report requires at least one supported metric');
-    const accountIds = [...new Set(query.accountIds ?? (await this.listAccounts()).map(a => a.id))];
-    const rows: ReportRow[] = [];
-    for (const id of accountIds) {
+    return reportAccounts(query.accountIds ?? (await this.listAccounts()).map(a => a.id), limit, async (id, room) => {
+      const rows: ReportRow[] = [];
       const accountId = spotifyId.parse(id);
       let params = new URLSearchParams({ entity_type: LEVEL[query.level], report_start: `${start}T00:00:00Z`, report_end: `${end}T00:00:00Z`, granularity: 'LIFETIME', limit: '50' });
       for (const field of fields) params.append('fields', field);
@@ -104,16 +103,15 @@ export class SpotifyAdsProvider implements AdProvider {
           }
           entities.add(row.entity_id);
           rows.push({ provider: this.id, accountId, entity: { level: query.level, id: row.entity_id, name: row.entity_name, ...(row.entity_status ? { status: row.entity_status } : {}) }, metrics: normalize(row.stats, query.metrics) });
-          if (rows.length > limit) return { rows: rows.slice(0, limit), truncated: true };
+          if (rows.length > room) return { rows };
         }
-        if (!data.continuation_token) break;
+        if (!data.continuation_token) return { rows };
         if (tokens.has(data.continuation_token) || tokens.size >= 1000) throw new AdportError('PROVIDER_ERROR', 'spotify: report pagination did not terminate');
         tokens.add(data.continuation_token);
         // Other parameters are ignored by Spotify when a continuation is supplied.
         params = new URLSearchParams({ continuation_token: data.continuation_token });
       }
-    }
-    return { rows };
+    });
   }
 
   async previewWrite(op: WriteOperation, guard: WriteGuard): Promise<WritePreview> {
@@ -236,6 +234,5 @@ function normalize(stats: Array<{ field_type: string; field_value: number }>, re
     // Suppressed conversion counts (-5) and missing metrics are not zero.
     if (value !== undefined && value >= 0) mapped[metric as MetricName] = value;
   }
-  addRatios(mapped, 0);
-  return Object.fromEntries(requested.filter(metric => mapped[metric] !== undefined).map(metric => [metric, mapped[metric]]));
+  return pickMetrics(addRatios(mapped), requested);
 }

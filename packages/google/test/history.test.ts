@@ -3,6 +3,7 @@ import { GoogleAdsRestClient } from '../src/client.js';
 import { GoogleAdsProvider } from '../src/provider.js';
 import { googleTools } from '../src/tools.js';
 
+// Shares and user text: bidding.proto, asset_types.proto and ad_group.proto of googleapis v25, read on 2026-12-28.
 // Event shapes, filters, sorting and the 30-day limit: 28 events of a live account read on 2026-12-23. Names and IDs are replaced.
 type Row = Record<string, unknown>;
 const account = '1234567890', customer = `customers/${account}`;
@@ -46,6 +47,14 @@ describe('Google change history', () => {
     ['campaign that was removed', event('CAMPAIGN', 'UPDATE', 'campaigns/20', 'status', { status: 'PAUSED' }, { status: 'REMOVED' }), { change: 'Campaign removed', name: 'Spring', before: 'Paused', after: 'Removed' }],
     ['renamed ad group', event('AD_GROUP', 'UPDATE', 'adGroups/30', 'cpcBidMicros,name', { name: 'SHOES', cpcBidMicros: '100000' }, { name: 'Boots', cpcBidMicros: '250000' }, {}, inGroup), { change: 'Ad group changed: CPC bid, name', name: 'Boots', before: 'CPC bid: 0.10 EUR; Name: SHOES', after: 'CPC bid: 0.25 EUR; Name: Boots' }],
     ['ad copy, only what differs', event('AD', 'UPDATE', 'ads/40', 'responsiveSearchAd.headlines', { responsiveSearchAd: { headlines: [{ text: 'SALE' }, { text: 'Same' }] } }, { responsiveSearchAd: { headlines: [{ text: 'New' }, { text: 'Same' }] } }, {}, inGroup), { change: 'Ad changed: headlines', object: 'ad', before: 'SALE', after: 'New' }],
+    ['share of impressions', event('CAMPAIGN', 'UPDATE', 'campaigns/20', 'targetImpressionShare.locationFractionMicros', { targetImpressionShare: { locationFractionMicros: '500000' } }, { targetImpressionShare: { locationFractionMicros: '655000' } }), { change: 'Campaign changed: location fraction', before: '50%', after: '65.5%' }],
+    ['commission', event('CAMPAIGN', 'UPDATE', 'campaigns/20', 'commission.commissionRateMicros', { commission: { commissionRateMicros: '100000' } }, { commission: { commissionRateMicros: '106000' } }), { change: 'Campaign changed: commission rate', before: '10%', after: '10.6%' }],
+    ['hotel bid', event('AD_GROUP', 'UPDATE', 'adGroups/30', 'percentCpcBidMicros', { percentCpcBidMicros: '50000' }, { percentCpcBidMicros: '65000' }, {}, inGroup), { change: 'Ad group changed: percent CPC bid', before: '5%', after: '6.5%' }],
+    ['feed label', event('CAMPAIGN', 'UPDATE', 'campaigns/20', 'shoppingSetting.feedLabel', { shoppingSetting: { feedLabel: 'DE' } }, { shoppingSetting: { feedLabel: 'AT' } }), { change: 'Campaign changed: feed label', before: 'DE', after: 'AT' }],
+    ['snippet in capitals', event('ASSET', 'UPDATE', 'assets/9', 'structuredSnippetAsset.values', { structuredSnippetAsset: { values: ['BMW', 'Audi'] } }, { structuredSnippetAsset: { values: ['VW', 'Audi'] } }), { change: 'Asset changed: values', before: 'BMW', after: 'VW' }],
+    ['sitelink text in capitals', event('ASSET', 'UPDATE', 'assets/9', 'sitelinkAsset.description1', { sitelinkAsset: { description1: 'SALE' } }, { sitelinkAsset: { description1: 'NEW' } }), { before: 'SALE', after: 'NEW' }],
+    ['promotion', event('ASSET', 'CREATE', 'assets/9', 'promotionAsset.occasion,promotionAsset.percentOff,promotionAsset.promotionCode,promotionAsset.promotionTarget', {}, { promotionAsset: { occasion: 'BLACK_FRIDAY', percentOff: '200000', promotionCode: 'SAVE20', promotionTarget: 'SHOES' } }), { change: 'Asset added', after: 'Occasion: Black friday; Percent off: 20%; Promotion code: SAVE20; Promotion target: SHOES' }],
+    ['call asset', event('ASSET', 'CREATE', 'assets/9', 'callAsset.callConversionReportingState,callAsset.countryCode', {}, { callAsset: { callConversionReportingState: 'DISABLED', countryCode: 'DE' } }), { after: 'Call conversion reporting state: Disabled; Country code: DE' }],
     ['change by Google', event('CAMPAIGN_BUDGET', 'UPDATE', 'campaignBudgets/5', 'amountMicros', {}, { amountMicros: '7000000' }, { userEmail: undefined, clientType: 'GOOGLE_ADS_RECOMMENDATIONS_SUBSCRIPTION' }), { by: 'Google', with: 'Automatically applied recommendation' }],
     ['change without a person', event('ASSET_SET', 'UPDATE', 'assetSets/9', '', {}, {}, { userEmail: '', clientType: 'A_NEW_CLIENT' }), { by: 'Unknown', with: 'A new client', change: 'Asset set changed', object: 'asset set' }],
   ])('makes %s readable', async (_name, row, expected) => {

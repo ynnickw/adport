@@ -58,10 +58,12 @@ export const NATIVE_REPORT_UI_SCRIPT = String.raw`
       }
       return typeof value==='string'||typeof value==='number'||typeof value==='boolean'?String(value):'N/A';
     }
+    // Google also returns its average and per-conversion costs in micros, without saying so in the name.
+    const googleMicros=/Micros$|^(?:averageCost|averageCp[cemv]|trueviewAverageCpv|activeViewCpm|(?:costPer(?:All|CurrentModelAttributed|PlatformComparable)?|controlCostPer)Conversions?)$/;
     function nativeReportMoneyField(key,provider,moneyFields=[]) {
-      return moneyFields.includes(key)||/^(spend|revenue|cpc|cpm|cost_per_conversion|costInLocalCurrency|costInUsd|total_complete_payment_rate|conversion_.*_total_value)$|^(?:action_values|cost_per_action_type) · /i.test(key)||provider==='meta'&&/^(?:cpp$|cost_per_)/.test(key)||provider==='google'&&(/Micros$/.test(key)||/conversionsValue$/i.test(key));
+      return moneyFields.includes(key)||/^(spend|revenue|cpc|cpm|cost_per_conversion|costInLocalCurrency|costInUsd|total_complete_payment_rate|conversion_.*_total_value)$|^(?:action_values|cost_per_action_type) · /i.test(key)||provider==='meta'&&/^(?:cpp$|cost_per_)/.test(key)||provider==='google'&&(googleMicros.test(key)||/conversionsValue$/i.test(key));
     }
-    function nativeReportScale(key,provider) { return provider==='reddit'?/total_value$/i.test(key)?2:6:provider==='google'&&/Micros$/.test(key)?6:0; }
+    function nativeReportScale(key,provider) { return provider==='reddit'?/total_value$/i.test(key)?2:6:provider==='google'&&googleMicros.test(key)?6:0; }
     function reportBucket(value) {
       if(value==='LESS_THAN_ONE_DAY')return 'Under 1 day';
       const words={ONE:1,TWO:2,THREE:3,FOUR:4,FIVE:5,SIX:6,SEVEN:7,EIGHT:8,NINE:9,TEN:10,ELEVEN:11,TWELVE:12,THIRTEEN:13,FOURTEEN:14,TWENTY_ONE:21,THIRTY:30,FORTY_FIVE:45,SIXTY:60,NINETY:90};

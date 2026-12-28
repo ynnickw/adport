@@ -83,7 +83,7 @@ Show me the preview first.
 - **One rule counts one kind of event.** If a file has several, pass `event_name` to send only the rows with that name. A file without names is fine.
 - **Events can be up to 90 days old.** Adport leaves out older ones, and the preview counts them.
 - **Times** without an offset are read as UTC. Pass `time_zone`, such as `Europe/Berlin`, for another one. Write `2026-12-20 14:30` or `20.12.2026`.
-- **Phone numbers** need a country code. If yours have none, pass `phone_country_code`, such as `49`.
+- **Phone numbers** need a country code. If yours have none, pass `phone_country_code`, such as `49`. Numbers that can be read in two ways are left out.
 - **If your Insight Tag also reports the event,** send the same event ID. LinkedIn then counts it once.
 
 > [!NOTE]

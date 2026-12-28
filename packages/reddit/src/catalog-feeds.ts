@@ -1,4 +1,4 @@
-import { AdportError, canonicalHash as digest, canonicalJson as canonical, type ReviewField, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
+import { AdportError, ConnectionError, canonicalHash as digest, canonicalJson as canonical, type ReviewField, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import type { RedditAdsClient } from './client.js';
 import { catalogFailure, type RedditCatalogService } from './catalogs.js';
@@ -27,15 +27,8 @@ function redact(text: string, values: string[]) {
   const alternatives = [...new Set(values)].filter(Boolean).sort((a, b) => b.length - a.length).map(value => value.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'));
   return alternatives.length ? text.replace(new RegExp(alternatives.join('|'), 'g'), '[redacted]') : text;
 }
-function publicValue(value: unknown, privateValues: string[]): unknown {
-  if (typeof value === 'string') return redact(value, privateValues);
-  if (Array.isArray(value)) return value.map(item => publicValue(item, privateValues));
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, publicValue(item, privateValues)]));
-  return value;
-}
 function publicFeed(input: Scope, row: Feed) {
-  const privateValues = secrets(row);
-  return { feed_id: row.id, catalog_id: row.catalog_id, name: row.name == null ? row.name : redact(row.name, privateValues), mode: row.mode, source_origin: redact(origin(row.url), privateValues), source_fingerprint: digest(row.url), schedule: row.schedule === undefined ? undefined : row.schedule === null ? null : { ...scheduleConfig(row.schedule), timezone: row.schedule.timezone == null ? row.schedule.timezone : redact(row.schedule.timezone, privateValues), next_import_at: row.schedule.next_import_at }, configuration_hash: configurationHash(input, row), authentication_values_reported: false };
+  return { feed_id: row.id, catalog_id: row.catalog_id, name: row.name == null ? row.name : redact(row.name, secrets(row)), mode: row.mode, source_origin: origin(row.url), source_fingerprint: digest(row.url), schedule: row.schedule && { ...scheduleConfig(row.schedule), next_import_at: row.schedule.next_import_at }, configuration_hash: configurationHash(input, row), authentication_values_reported: false };
 }
 const notes = ['This shared feed can change products used by existing ads. No ads, spend or conversion events are submitted by this operation.', 'Source URLs/authentication are private in tool results and widget approval metadata. Source, authentication and name changes must be applied by the agent with the identical arguments.', 'Authentication values are not independently verified by native reads. Configuration hashes exclude them and cannot detect authentication-only changes.', 'Source lifetime and successful ingestion are not established by configuration readback. A short-lived private upload URL is unsuitable for an ongoing recurring feed.'];
 const invalid = () => new AdportError('PROVIDER_ERROR', 'Reddit feed identifier, catalog scope or native configuration could not be verified.');
@@ -50,7 +43,7 @@ export class RedditCatalogFeeds {
   constructor(private readonly client: Pick<RedditAdsClient, 'get' | 'post' | 'patch' | 'delete'>, private readonly catalogs: RedditCatalogService) {}
   private async native(input: Scope, id?: string, absent = false) {
     const path = id ? 'product_feeds/' + encodeURIComponent(id) : 'product_catalogs/' + encodeURIComponent(input.catalog_id) + '/product_feeds';let response;
-    try { response = await this.client.get<unknown>(path); } catch (error) { if (absent && error instanceof AdportError && (error.details as Record<string, unknown> | undefined)?.http_status === 404) return [];throw failure(error, 'Reddit catalog feed read failed.'); }
+    try { response = await this.client.get<unknown>(path); } catch (error) { if (absent && error instanceof AdportError && (error.details as Record<string, unknown> | undefined)?.http_status === 404) return [];throw error instanceof ConnectionError ? error : failure(error, 'Reddit catalog feed read failed.'); }
     const parsed = (id ? feedRow.transform(value => [value]) : z.array(feedRow).max(5000)).safeParse(response.data);
     if (!parsed.success || response.pagination?.next_url || parsed.data.some(row => row.catalog_id !== input.catalog_id || id && row.id !== id) || new Set(parsed.data.map(row => row.id)).size !== parsed.data.length) throw invalid();return parsed.data;
   }
@@ -79,12 +72,12 @@ export class RedditCatalogFeeds {
     const privateValues = [...secrets(before), ...secrets({ url: 'url' in input ? input.url ?? '' : '', username: 'username' in input ? input.username : undefined, password: 'password' in input ? input.password : undefined })], display = (value: string) => redact(value, privateValues), fields: ReviewField[] = [{ label: 'Catalog', after: input.catalog_id }, { label: 'Business', after: input.business_id }];
     if (before) fields.push({ label: 'Feed', after: before.id });
     if ('name' in data) fields.push({ label: 'Name', before: before?.name == null ? before?.name : display(before.name), after: data.name === null ? 'Cleared' : display(String(data.name)) });
-    if ('url' in data) fields.push({ label: 'Source', ...(before ? { before: { origin: display(origin(before.url)), fingerprint: digest(before.url) } } : {}), after: { origin: display(origin(String(data.url))), fingerprint: digest(String(data.url)) } });
+    if ('url' in data) fields.push({ label: 'Source', ...(before ? { before: { origin: origin(before.url), fingerprint: digest(before.url) } } : {}), after: { origin: origin(String(data.url)), fingerprint: digest(String(data.url)) } });
     if ('mode' in data) fields.push({ label: 'Product processing', ...(before ? { before: before.mode } : {}), after: data.mode });
     if ('username' in data || 'password' in data) fields.push({ label: 'Source authentication', after: { username: 'username' in data ? data.username === null ? 'Cleared' : 'Supplied; hidden' : 'Preserved', password: 'password' in data ? data.password === null ? 'Cleared' : 'Supplied; hidden' : 'Preserved' } });
     if ('schedule' in data) fields.push({ label: 'Schedule', ...(before ? { before: scheduleConfig(before.schedule) } : {}), after: data.schedule === null ? 'No recurring schedule' : data.schedule });
     if (remove) fields.push({ label: 'Feed removed', before: before!.name == null ? 'Feed ' + before!.id : display(before!.name), after: 'Permanently deleted' });
-    const title = create ? 'Create catalog feed' : remove ? 'Delete catalog feed permanently' : toggle ? 'Change feed schedule status' : 'Update catalog feed', subject = 'name' in input && typeof input.name === 'string' ? display(input.name) : before?.name == null ? create ? 'New catalog feed' : 'Feed ' + before!.id : display(before.name), safeFields = publicValue(fields, privateValues) as ReviewField[];
+    const title = create ? 'Create catalog feed' : remove ? 'Delete catalog feed permanently' : toggle ? 'Change feed schedule status' : 'Update catalog feed', subject = 'name' in input && typeof input.name === 'string' ? display(input.name) : before?.name == null ? create ? 'New catalog feed' : 'Feed ' + before!.id : display(before.name);
     const notices = [notes[0]!];
     if (remove) notices.push('Permanently removes the shared feed definition. Imported products and dependent ads are not enumerated or frozen; their effects require separate inspection.', 'No restore or automatic write replay is available. Reconcile the known feed after an uncertain result.');
     else if (toggle) notices.push('Pausing controls future scheduling; this does not certify cancellation or reversal of an existing import.');
@@ -93,8 +86,8 @@ export class RedditCatalogFeeds {
       if (['url', 'name', 'username', 'password'].some(key => key in data)) notices.push('Private source/name arguments stay with the agent. Review in chat, then ask it to apply the identical arguments.');
       if ('url' in data) notices.push('The fingerprint identifies the URL, not immutable feed bytes. The source can change between imports and must remain available for its intended schedule.');
     }
-    return { summary: title + ' · ' + subject, changes: safeFields.map(field => (remove ? '- ' : create ? '+ ' : '~ ') + field.label + ': ' + canonical(field.after)), coercions: [], budgetDeltas: [], notes: notices,
-      review: { provider: 'reddit', accountId: op.accountId, kind: op.kind, title, subject, fields: safeFields, notices },
+    return { summary: title + ' · ' + subject, changes: fields.map(field => (remove ? '- ' : create ? '+ ' : '~ ') + field.label + ': ' + canonical(field.after)), coercions: [], budgetDeltas: [], notes: notices,
+      review: { provider: 'reddit', accountId: op.accountId, kind: op.kind, title, subject, fields, notices },
       execute: async () => { const fresh = await prepare();let id = before?.id;try {
         if (remove) { const receipt = await this.client.delete<unknown>('product_feeds/' + encodeURIComponent(id!));if (!receipt.data || typeof receipt.data !== 'object' || Array.isArray(receipt.data)) throw invalid();await this.catalogs.authorize(selected, true);if ((await this.native(selected, id, true)).length) throw invalid(); }
         else {

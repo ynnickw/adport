@@ -1,4 +1,4 @@
-import { entityName, creativesOutput, defineTool, guardedWriteTool, type AnyToolDefinition } from '@adport/core';
+import { entityName, creativesOutput, defineTool, guardedWriteTool, landingUrl, type AnyToolDefinition } from '@adport/core';
 import { z } from 'zod';
 import type { GoogleAdsProvider } from './provider.js';
 import { googlePlanningTools } from './planning.js';
@@ -21,6 +21,10 @@ const statusSchema = z.enum(['ENABLED', 'PAUSED']);
 const matchTypeSchema = z.enum(['EXACT', 'PHRASE', 'BROAD']);
 const campaignTime = z.union([z.iso.date(), z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)])
   .refine((value) => Number.isFinite(Date.parse(value.replace(' ', 'T'))), 'Expected YYYY-MM-DD or YYYY-MM-DD HH:mm:ss');
+
+/** Google counts the default text of codes such as {KeyWord:shoes} or {LOCATION(City):Berlin}, not the code around it. */
+const shownText = (text: string) => text.replace(/\{[^{}():]+(?:\([^{}()]*\))?(?::([^{}]*))?\}/g, '$1');
+const adText = (limit: number, min = 1) => z.string().min(min).refine(text => shownText(text).length <= limit, `Use at most ${limit} characters. Codes such as {KeyWord:default} count with their default text only`);
 
 export const createCampaignPayload = z.object({
   name: z.string().min(1),
@@ -47,11 +51,11 @@ export const setBiddingStrategyPayload = z.object({
 
 export const createRsaPayload = z.object({
   ad_group_id: z.string(),
-  headlines: z.array(z.string().max(30)).min(3).max(15),
-  descriptions: z.array(z.string().max(90)).min(2).max(4),
-  final_urls: z.array(z.string().url()).min(1),
-  path1: z.string().max(15).optional(),
-  path2: z.string().max(15).optional(),
+  headlines: z.array(adText(30)).min(3).max(15),
+  descriptions: z.array(adText(90)).min(2).max(4),
+  final_urls: z.array(landingUrl).min(1),
+  path1: adText(15, 0).optional(),
+  path2: adText(15, 0).optional(),
 });
 
 export function googleTools(provider: GoogleAdsProvider): AnyToolDefinition[] {
@@ -100,12 +104,12 @@ export function googleTools(provider: GoogleAdsProvider): AnyToolDefinition[] {
         conditions: z.array(z.string()).optional(),
         order_by: z.array(z.string()).optional(),
         include_drafts: z.boolean().optional().describe('Include in-design experiment draft campaigns and children; off by default'),
-        limit: z.number().int().positive().max(10_000).default(200),
+        limit: z.number().int().positive().max(10_000).default(200).describe('Most rows to return; truncated is true when there are more'),
       }),
       annotations: { readOnly: true },
       async handler(input) {
-        const rows = await provider.gaqlSearch(input);
-        return { rows, row_count: rows.length };
+        const { rows, truncated = false } = await provider.gaqlSearch(input);
+        return { rows, row_count: rows.length, truncated };
       },
     }),
     guardedWriteTool({
@@ -268,10 +272,10 @@ export function googleTools(provider: GoogleAdsProvider): AnyToolDefinition[] {
       provider: 'google', kind: 'update',
       payload: z.object({
         ad_group_id: z.string().regex(/^\d+$/), ad_id: z.string().regex(/^\d+$/),
-        headlines: z.array(z.string().min(1).max(30)).min(3).max(15).optional(),
-        descriptions: z.array(z.string().min(1).max(90)).min(2).max(4).optional(),
-        final_urls: z.array(z.string().url()).min(1).max(10).optional(),
-        path1: z.string().max(15).optional(), path2: z.string().max(15).optional(),
+        headlines: z.array(adText(30)).min(3).max(15).optional().describe('Up to 30 characters each'),
+        descriptions: z.array(adText(90)).min(2).max(4).optional().describe('Up to 90 characters each'),
+        final_urls: z.array(landingUrl).min(1).max(10).optional(),
+        path1: adText(15, 0).optional(), path2: adText(15, 0).optional(),
       }).refine(input => ['headlines', 'descriptions', 'final_urls', 'path1', 'path2'].some(key => input[key as keyof typeof input] !== undefined), 'Provide at least one content field'),
     }),
     guardedWriteTool({

@@ -153,7 +153,7 @@ describe('TikTok scoped product authoring', () => {
   });
   it.each(['native', 'transport', 'readback', 'bad-id', 'wrong-feed', 'failed', 'item-error'])('does not replay an uncertain submission (%s) and preserves known job IDs', async failure => {
     const f = await setup();f.state.failure = failure;
-    if (failure === 'bad-id') f.state.receipt.feed_log_id = 9007199254740992;
+    if (failure === 'bad-id') f.state.receipt.feed_log_id = -2;
     if (failure === 'wrong-feed') f.state.job.feed_id = '999';
     if (failure === 'failed') f.state.job.process_status = 'FAILED';
     if (failure === 'item-error') f.state.job.error_count = 1;

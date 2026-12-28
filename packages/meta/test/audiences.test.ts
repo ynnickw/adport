@@ -33,6 +33,12 @@ describe('Meta audience workflows', () => {
     expect(tool.input.parse({ account_id: account })).toEqual({ account_id: account, limit: 50 });
     expect(tool.output!.parse(await provider.audiences.list({ account_id: account, limit: 50 }))).toMatchObject({ rows: [audience], truncated: false });
   });
+  it('lists its own audiences next to ones that other accounts share, and says how many are left out', async () => {
+    const { provider } = setup(() => ({ data: [{ ...audience, id: '702', account_id: '999' }, audience] })), result = await provider.audiences.list({ account_id: account, limit: 50 });
+    expect(result).toEqual({ rows: [audience], truncated: false, other_accounts_hidden: 1 });
+    expect(metaTools(provider).find(tool => tool.name === 'meta_list_custom_audiences')!.output!.parse(result)).toEqual(result);
+    await expect(setup(() => ({ data: [{ ...audience, account_id: undefined }] })).provider.audiences.list({ account_id: account, limit: 50 })).rejects.toThrow('does not belong');
+  });
   it('returns only native cursors, follows the fixed account edge and never repeats tokens or filters from next URLs', async () => {
     const { provider, calls } = setup(url => ({ data: [audience], ...(url.searchParams.has('after') ? {} : { paging: { next: 'https://graph.facebook.com/v25.0/act_1234/customaudiences?after=cursor-one&access_token=never-replay&fields=other', cursors: { after: 'cursor-one' } } }) }));
     const first = await provider.audiences.list({ account_id: account, limit: 1 });
@@ -113,6 +119,15 @@ describe('Meta audience workflows', () => {
     expect(JSON.parse(calls.find(call => call.url.pathname.endsWith('/adsets'))!.url.searchParams.get('effective_status')!)).toEqual(['ACTIVE', 'ARCHIVED', 'CAMPAIGN_PAUSED', 'IN_PROCESS', 'PAUSED', 'WITH_ISSUES']);
     await expect(provider.previewWrite(operation('meta_delete_custom_audience', { audience_id: audienceId, expected_context_hash: result.context_hash }, 'remove'), guard)).rejects.toThrow('references, sharing');
     expect(calls.every(call => call.init.method === 'GET')).toBe(true);
+  });
+  it('reads references in rules and shared audiences, and does not take a name for a rule', async () => {
+    const usage = (row: Record<string, unknown>) => setup(url => url.pathname.endsWith('/customaudiences') ? { data: [{ id: '803', ...row }] }
+      : url.pathname.endsWith('/adsets') ? { data: [{ id: '801', account_id: account, targeting: { custom_audiences: [{ id: '999', name: '[DE] Website visitors' }] } }] } : undefined).provider.audiences.usage(account, audienceId);
+    expect(await usage({ account_id: account, rule: '{"url":{"i_contains":"/thanks"}}' })).toMatchObject({ scan_complete: true, references: [] });
+    expect(await usage({ account_id: account, rule: JSON.stringify({ inclusions: [{ id: audienceId }] }) })).toMatchObject({ references: [{ kind: 'audience', id: '803' }] });
+    expect(await usage({ account_id: '5555', lookalike_spec: { origin: [{ id: audienceId, name: '{x}' }] } })).toMatchObject({ references: [{ kind: 'audience', id: '803' }] });
+    await expect(usage({ account_id: account, rule: '{"url":' })).rejects.toThrow('could not be inspected');
+    await expect(usage({})).rejects.toThrow('does not belong');
   });
   it('rechecks absence of references at apply and deletes only the owned audience with a native success acknowledgement', async () => {
     let used = false;

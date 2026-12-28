@@ -77,7 +77,7 @@ Do not edit the video after submitting unless you also update the review respons
 - **Data use:** user-visible connection, reporting, inspection, findings, preview, and exact user-approved create/update/status/remove features.
 - **Data transfer:** Google endpoints, contracted hosting/database/auth providers, and a user-selected MCP/AI client only on the user's request; never tokens.
 - **Protection:** TLS, encrypted tenant vault, PKCE/one-time state, RLS, restricted backend role, RBAC, keyed API-key digests, rate limits, and audit logging.
-- **Retention/deletion:** credentials until disconnect/deletion; OAuth transaction cleanup; one-hour rate buckets; audit events for the period of the plan, from 30 days on Free to 3,650 days on Enterprise; previews and findings for 30 days; report results not stored by default; cascading organization deletion.
+- **Retention/deletion:** credentials until disconnect/deletion; OAuth transaction cleanup; one-hour rate buckets; audit events for the period of the plan, from 30 days on Free to 3,650 days on Enterprise; previews and open findings for 30 days; dismissed and applied findings until the project is deleted, so that audits do not raise them again; report results not stored by default, except the campaign rows of an unfinished scheduled report for about a day; cascading organization deletion.
 - **Limited Use:** no sale, targeted advertising, data brokerage, lending, unrelated profiling, surveillance, or general/shared AI model training.
 
 ## Google Ads reply template

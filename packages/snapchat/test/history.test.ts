@@ -50,6 +50,11 @@ it('collects the logs of everything that changed, newest first', async () => {
   expect(own.logged()).toEqual(['campaigns/c1/external_changelogs', 'adsquads/s1/external_changelogs', 'ads/d1/external_changelogs']);
 });
 
+it('shows a target return on ad spend as a ratio, not as money', async () => {
+  const own = setup({ s1: [log('l1', 's1', 'AD_SQUAD', { roas_value_micro: { before_value: '2000000', after_value: '3500000' } })] });
+  expect((await own.run()).changes).toMatchObject([{ change: 'Ad squad changed: roas value', before: '2', after: '3.5' }]);
+});
+
 it('reads one campaign with what is inside, and refuses one of another account', async () => {
   const own = setup({ c1: [paused] });
   await own.run({ campaign_id: 'c1' });

@@ -1,6 +1,6 @@
 import { AdportError, asRecord as object, canonicalHash as digest, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation, type WritePreview } from '@adport/core';
 import { z } from 'zod';
-import { MetaGraphClient, normalizeAccountId, type Row } from './client.js';
+import { MetaGraphClient, normalizeAccountId, ownedElsewhere, type Row } from './client.js';
 import { EXISTING_AD_SETS, inventory } from './plan.js';
 import type { MetaAdsProvider } from './provider.js';
 
@@ -15,7 +15,7 @@ const timestamp = z.iso.datetime({ offset: true });
 const row = z.record(z.string(), z.unknown());
 const record = z.object({ id, name: z.string(), status: z.string(), source: z.string().optional(), event: z.string().optional() });
 const getOutput = z.object({ conversion: row, snapshot_hash: hash, records: z.array(record) });
-const listOutput = z.object({ conversions: z.array(row), records: z.array(record), truncated: z.boolean(), next_cursor: cursor.optional() });
+const listOutput = z.object({ conversions: z.array(row), records: z.array(record), truncated: z.boolean(), next_cursor: cursor.optional(), other_accounts_hidden: z.number().int().positive().optional() });
 const statsInput = z.strictObject({ account_id: accountId, conversion_id: id, aggregation: aggregation.default('count'), start_time: timestamp, end_time: timestamp, limit: z.number().int().min(1).max(100).default(50), cursor: cursor.optional() }).refine(input => Date.parse(input.start_time) < Date.parse(input.end_time), 'start_time must be before end_time');
 const createInput = z.strictObject({ name, description: description.optional(), event_source_id: id.describe('Pixel ID from the selected account pixel inventory'), rule: z.string().min(2).max(16384).describe('Native Meta rule as a JSON object string; Meta validates its rule grammar.'), custom_event_type: eventType, default_conversion_value: nativeValue.optional() });
 const selected = { conversion_id: id, expected_snapshot_hash: hash, acknowledge_shared_effects: z.literal(true) };
@@ -73,9 +73,9 @@ export class MetaConversionService {
     const page = await this.client.getPage<unknown>(`act_${account}/customconversions`, { fields, limit: String(input.limit), ...(input.cursor ? { after: input.cursor } : {}) });
     if (page.rows.length > input.limit) throw new AdportError('PROVIDER_ERROR', 'Meta returned an oversized custom-conversion page.');
     if (page.next_cursor && page.next_cursor === input.cursor) throw new AdportError('PROVIDER_ERROR', 'Meta repeated a custom-conversion cursor.');
-    const conversions = page.rows.map(value => this.owned(value, account));
+    const own = page.rows.filter(value => !ownedElsewhere(object(value), account)), hidden = page.rows.length - own.length, conversions = own.map(value => this.owned(value, account));
     if (new Set(conversions.map(value => value.id)).size !== conversions.length) throw new AdportError('PROVIDER_ERROR', 'Meta repeated a custom-conversion ID.');
-    return { conversions, records: this.records(conversions), truncated: Boolean(page.next_cursor), ...(page.next_cursor ? { next_cursor: page.next_cursor } : {}) };
+    return { conversions, records: this.records(conversions), truncated: Boolean(page.next_cursor), ...(page.next_cursor ? { next_cursor: page.next_cursor } : {}), ...(hidden ? { other_accounts_hidden: hidden } : {}) };
   }
   async get(accountId: string, conversionId: string) {
     const account = normalizeAccountId(accountId); id.parse(conversionId);
@@ -178,9 +178,7 @@ export class MetaConversionService {
           if (!confirmed(await this.client.delete<unknown>(input.conversion_id))) uncertain('Meta did not confirm custom-conversion deletion.', input.conversion_id);
           let remaining: Awaited<ReturnType<MetaConversionService['inventory']>>;
           try { remaining = await this.inventory(`act_${account}/customconversions`, { fields }); } catch { uncertain('Meta acknowledged deletion but account inventory readback failed.', input.conversion_id); }
-          let owned: Row[];
-          try { owned = remaining.rows.map(value => this.owned(value, account)); } catch { uncertain('Meta acknowledged deletion but account inventory ownership could not be verified.', input.conversion_id); }
-          const found = owned.find(value => value.id === input.conversion_id);
+          const found = remaining.rows.find(value => value.id === input.conversion_id);
           if (found?.is_archived !== true && (found || !remaining.complete)) uncertain('Meta acknowledged deletion but absence or archived state is unconfirmed.', input.conversion_id);
           details = { deletion_readback: found ? 'ARCHIVED' : 'ABSENT_FROM_COMPLETE_ACCOUNT_INVENTORY', historical_reporting_may_be_retained: true };
           return [input.conversion_id];
@@ -194,7 +192,7 @@ export function metaConversionTools(provider: MetaAdsProvider): AnyToolDefinitio
   const read = { readOnly: true, openWorld: false };
   const catalog = { category: 'measurement', exposure: 'specialist' } as const;
   return [
-    defineTool({ name: 'meta_list_custom_conversions', namespace: 'meta', catalog, presentation: 'records', description: 'List account-owned Meta custom conversions with native cursor pagination. Foreign-owned shared conversions are rejected. Returns configuration without sending events.', input: z.strictObject({ account_id: accountId, limit: z.number().int().min(1).max(100).default(50), cursor: cursor.optional() }), output: listOutput, pagination: { cursorInput: 'cursor', cursorOutput: 'next_cursor' }, annotations: read, handler: input => provider.conversions.list(input) }),
+    defineTool({ name: 'meta_list_custom_conversions', namespace: 'meta', catalog, presentation: 'records', description: 'List account-owned Meta custom conversions with native cursor pagination. Conversions shared by other accounts are left out and counted in other_accounts_hidden. Returns configuration without sending events.', input: z.strictObject({ account_id: accountId, limit: z.number().int().min(1).max(100).default(50), cursor: cursor.optional() }), output: listOutput, pagination: { cursorInput: 'cursor', cursorOutput: 'next_cursor' }, annotations: read, handler: input => provider.conversions.list(input) }),
     defineTool({ name: 'meta_get_custom_conversion', namespace: 'meta', catalog, presentation: 'records', description: 'Read an owned Meta custom-conversion definition and snapshot_hash for metadata edits. Native first/last event timestamps and Pixel name are excluded from the hash.', input: z.strictObject({ account_id: accountId, conversion_id: id }), output: getOutput, annotations: read, handler: input => provider.conversions.get(input.account_id, input.conversion_id) }),
     defineTool({ name: 'meta_custom_conversion_usage', namespace: 'meta', catalog, presentation: 'records', description: 'Scan visible selected-account ad-set references before deletion. Returns context_hash and bounded scan completeness; does not establish global sharing or usage.', input: z.strictObject({ account_id: accountId, conversion_id: id }), output: getOutput.extend({ references: z.array(z.object({ id, name: z.string().optional(), status: z.string().optional(), effective_status: z.string().optional() })), scan_complete: z.boolean(), context_hash: hash, notes: z.array(z.string()) }), annotations: read, handler: input => provider.conversions.usage(input.account_id, input.conversion_id) }),
     defineTool({ name: 'meta_custom_conversion_stats', namespace: 'meta', catalog, description: 'Read native custom-conversion stats for an owned conversion and explicit ISO time range. Preserves Meta aggregation/data/timestamp values; does not fabricate missing counts or convert currency. Continue next_cursor as cursor.', input: statsInput, output: z.object({ conversion_id: id, aggregation, stats: z.array(z.object({ aggregation, data: z.array(row), timestamp: z.string() })), truncated: z.boolean(), next_cursor: cursor.optional() }), pagination: { cursorInput: 'cursor', cursorOutput: 'next_cursor' }, annotations: read, handler: input => provider.conversions.stats(input) }),

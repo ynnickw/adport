@@ -142,7 +142,7 @@ export class PolicyEngine {
     const status = await this.pending.state?.(pendingId);
     if (status?.state !== 'used' || !(this.audit instanceof AuditLog)) return status;
     // Local approvals leave no row behind. The audit log says how they ended.
-    for (const entry of (await this.audit.read()).reverse()) {
+    for (const entry of (await this.audit.read(Infinity)).reverse()) {
       if (entry.pendingId !== pendingId) continue;
       const details = (entry.details ?? {}) as { change?: number; phase?: string; outcome?: string; reason?: string };
       if (details.change !== undefined) continue;
@@ -377,8 +377,8 @@ export class PolicyEngine {
     const blocked = this.accountProblems(op)[0];
     if (blocked) await this.reject(op, blocked);
     const preview = await withCurrency(provider, op, await provider.previewWrite(op, guard));
-    const exceeded = this.budgetProblems(preview)[0];
-    if (exceeded) await this.reject(op, exceeded);
+    const problem = this.previewProblems(op, preview)[0];
+    if (problem) await this.reject(op, problem);
     const review = await this.reviewer?.([{ op, preview }]);
     if (review?.violations.length) await this.reject(op, review.violations.map(item => item.reason).join(' '));
     return review?.notices.length ? { ...preview, notes: [...(preview.notes ?? []), ...review.notices.map(item => item.text)] } : preview;
@@ -394,7 +394,7 @@ export class PolicyEngine {
       const previews = outcomes.map(outcome => outcome.value);
       outcomes.forEach((outcome, change) => {
         if (outcome.message) problems.push({ change, reason: outcome.message, policy: outcome.code === 'POLICY_VIOLATION' });
-        else for (const reason of this.budgetProblems(outcome.value!)) problems.push({ change, reason, policy: true });
+        else for (const reason of this.previewProblems(items[change]!.op, outcome.value!)) problems.push({ change, reason, policy: true });
       });
       // Two campaigns can draw from one shared budget. Applying both amounts
       // would leave whichever ran last, not what was reviewed.
@@ -460,6 +460,10 @@ export class PolicyEngine {
     return [op.accountId, ...(op.affectedAccountIds ?? [])]
       .filter(account => this.policy.protected_accounts.some(id => canonicalAccountId(op.provider, id) === canonicalAccountId(op.provider, account)))
       .map(account => `Account ${account} is protected by policy`);
+  }
+
+  private previewProblems(op: WriteOperation, preview: WritePreview): string[] {
+    return [...this.accountProblems({ ...op, affectedAccountIds: preview.affectedAccountIds }), ...this.budgetProblems(preview)];
   }
 
   private budgetProblems(preview: WritePreview): string[] {

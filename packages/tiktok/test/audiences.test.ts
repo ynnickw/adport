@@ -60,13 +60,15 @@ describe('TikTok saved targeting templates', () => {
     expect(await fixture({ page }).provider.audiences.list({ account_id: account })).toMatchObject({ complete: null, truncated: true });
   });
   it.each([
-    {}, { saved_audiences: [{ ...source, saved_audience_id: 9007199254740992 }] },
-    { saved_audiences: [{ ...source, advertiser_id: 'foreign' }] },
+    {}, { saved_audiences: [{ ...source, saved_audience_id: -2 }] },
     { saved_audiences: [source, source] },
     { saved_audiences: [source], page_info: { page: 2, page_size: 10, total_page: 2 } },
   ])('rejects malformed, duplicate, unsafe or foreign data before it can authorize a write', async page => {
     const f = fixture({ page }); await expect(f.provider.audiences.list({ account_id: account })).rejects.toThrow('tiktok:');
     expect(f.calls.some(call => call.init.method === 'POST')).toBe(false);
+  });
+  it('rejects an audience of another advertiser', async () => {
+    await expect(fixture({ page: { saved_audiences: [{ ...source, advertiser_id: '404' }] } }).provider.audiences.list({ account_id: account })).rejects.toThrow('does not match the selected advertiser');
   });
   it('rejects filtered IDs that the provider did not honor', async () => {
     await expect(fixture({ page: { saved_audiences: [source] } }).provider.audiences.get(account, '123')).rejects.toThrow('does not match');

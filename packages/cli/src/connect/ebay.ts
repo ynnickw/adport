@@ -2,6 +2,7 @@ import readline from 'node:readline/promises';
 import { AdportError, CredentialStore } from '@adport/core';
 import { EBAY_MARKETPLACES, EbayClient, EbayProvider, buildEbayAuthUrl, ebayEnvironment, exchangeEbayCode } from '@adport/provider-ebay';
 import type { ProgramIO } from '../program.js';
+import { resolveOAuthApp } from './authorize.js';
 import { printLocalConnectionIntro, printLocalConnectionSaved } from './local.js';
 import { generateOAuthState, openInBrowser } from './oauth.js';
 
@@ -23,14 +24,15 @@ export async function connectEbay(input: { openBrowser: boolean; io: ProgramIO }
     input.io.out('Set the RuName\'s Auth Accepted URL to an HTTPS page you control; after consent you paste that page\'s address back here.');
     input.io.out('Scopes requested: sell.marketing, sell.marketing.readonly, sell.account.readonly and commerce.identity.readonly (the eBay user ID, used by Adport Cloud to honor account deletion notices). Connecting changes nothing on eBay.');
     const existing = (await store.get('ebay'))?.data;
-    const clientId = (await rl.question('App ID / client ID (Enter to reuse stored/environment): ')).trim() || existing?.client_id || process.env.EBAY_CLIENT_ID || '';
-    const clientSecret = process.env.EBAY_CLIENT_SECRET || existing?.client_secret || '';
+    const { clientId, clientSecret } = resolveOAuthApp('EBAY', await rl.question('App ID / client ID (Enter to reuse stored/environment): '), existing);
     if (!clientId || !clientSecret) {
       throw new AdportError('INVALID_INPUT', 'Set EBAY_CLIENT_SECRET (the keyset Cert ID) securely in your terminal environment and provide an App ID. Secrets are not requested through echoed terminal prompts.');
     }
-    const ruName = (await rl.question('RuName (eBay redirect URL name; Enter to reuse stored/environment): ')).trim() || existing?.ru_name || process.env.EBAY_RU_NAME || '';
+    // A RuName and its environment belong to one keyset.
+    const stored = existing?.client_id === clientId ? existing : undefined;
+    const ruName = (await rl.question('RuName (eBay redirect URL name; Enter to reuse stored/environment): ')).trim() || stored?.ru_name || process.env.EBAY_RU_NAME || '';
     if (!/^[A-Za-z0-9_-]{1,255}$/.test(ruName)) throw new AdportError('INVALID_INPUT', 'Provide the RuName exactly as shown in the eBay developer portal.');
-    const defaultEnvironment = ebayEnvironment(existing?.environment || process.env.EBAY_ENVIRONMENT || undefined);
+    const defaultEnvironment = ebayEnvironment(stored?.environment || process.env.EBAY_ENVIRONMENT || undefined);
     const environment = ebayEnvironment((await rl.question(`Environment, production or sandbox [${defaultEnvironment}]: `)).trim() || defaultEnvironment);
     const defaultMarketplaces = existing?.marketplaces || process.env.EBAY_MARKETPLACE_IDS || 'EBAY_US';
     const marketplaces = ((await rl.question(`Marketplaces, comma-separated (${Object.keys(EBAY_MARKETPLACES).join(', ')}) [${defaultMarketplaces}]: `)).trim() || defaultMarketplaces)

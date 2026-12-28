@@ -1,7 +1,7 @@
 import { AdportError, canonicalHash as digest, csvRows, MAX_PROJECT_MEDIA_BYTES, type Creative, type MediaResolver, type WriteOperation, type WritePlan } from '@adport/core';
 import { z } from 'zod';
 import type { TikTokClient } from './client.js';
-import { catalogFailure, catalogId, catalogInput, count, nativeId } from './catalog-schema.js';
+import { catalogFailure, catalogId, catalogInput, catalogReadFailure, count, nativeId } from './catalog-schema.js';
 import { nativeListComplete } from './pagination.js';
 
 type Row = Record<string, unknown>;
@@ -33,7 +33,7 @@ const sourceInfo = (value?: string) => { try { const url = new URL(value ?? '');
 const config = (row: Video) => ({ ...Object.fromEntries(metadataKeys.filter(key => row[key] !== undefined).map(key => [key, row[key]])), catalog_video_id: row.catalog_video_id, video_name: row.video_name, video_link: row.video_link, sku_id_list: row.sku_id_list, active_status: row.active_status });
 const configurationHash = (scope: Selection, row: Video) => digest({ ...scope, configuration: config(row) });
 const invalid = () => new AdportError('PROVIDER_ERROR', 'TikTok returned an unexpected catalog-video scope, identifier or shape. No request was retried.');
-const failure = (error: unknown, message: string, ids?: string[]) => catalogFailure(error, `${message} Provider bodies and source URLs stay hidden; no request was retried.`, ids);
+const failure = (error: unknown, message: string, ids?: string[]) => catalogFailure(error, `${message} Provider bodies and source URLs stay hidden; no request was retried.`, ids && { resourceIds: ids });
 const columns = ['video_name', 'video_link', 'sku_id_list', 'category', 'brand', 'creator', 'video_type', 'description', 'landing_page_url', 'custom_label_0', 'custom_label_1', 'custom_label_2', 'custom_label_3', 'custom_label_4'];
 
 /** Official catalog/video file/log/get/delete contracts refreshed 2026-11-05. */
@@ -45,7 +45,7 @@ export class TikTokCatalogVideos {
     return parent;
   }
   private async request(path: string, args: Row) {
-    try { return await this.client.get(path, args, { jsonContentType: true }); } catch (error) { throw failure(error, 'TikTok catalog-video read failed. Check native permissions and the selected catalog/job.'); }
+    try { return await this.client.get(path, args, { jsonContentType: true }); } catch (error) { throw catalogReadFailure(error, 'TikTok catalog-video read failed. Check native permissions and the selected catalog/job. Provider bodies and source URLs stay hidden; no request was retried.'); }
   }
   private async native(scope: Selection, ids?: string[], page = 1, size = 20) {
     const result = z.object({ videos: z.array(nativeVideo).max(ids ? ids.length : size), page_info: z.unknown().optional() }).safeParse(await this.request('catalog/video/get', { bc_id: scope.bc_id, catalog_id: scope.catalog_id, ...(ids ? { catalog_video_ids: ids } : { page, page_size: size }) }));
@@ -74,13 +74,15 @@ export class TikTokCatalogVideos {
   async log(value: unknown) {
     const input = catalogVideoLog.parse(value), scope = catalogInput.parse({ account_id: input.account_id, bc_id: input.bc_id, catalog_id: input.catalog_id });await this.parent(scope);
     const issue = z.object({ field: z.string().max(256 * 1024).optional(), affected_video_count: count });
-    const result = z.object({ video_feed_log: z.object({ catalog_id: nativeId, bc_id: nativeId.optional(), feed_log_id: nativeId.optional(), feed_id: nativeId.optional(), add_count: count.optional(), update_count: count.optional(), delete_count: count.optional(), error_count: count.optional(), warn_count: count.optional(), process_status: z.enum(['PROCESSING', 'SUCCESS', 'FAILED', 'WAITING']), start_time: time.optional(), end_time: time.optional() }),
-      feed_log_data: z.object({ error_affected_videos: z.array(issue).max(1000).nullable().optional(), warn_affected_videos: z.array(issue).max(1000).nullable().optional() }).nullable().optional(),
+    // TikTok's field table puts the diagnostics next to video_feed_log, and its example inside.
+    const affected = z.object({ error_affected_videos: z.array(issue).max(1000).nullable().optional(), warn_affected_videos: z.array(issue).max(1000).nullable().optional() }).nullable().optional();
+    const result = z.object({ video_feed_log: z.object({ catalog_id: nativeId, bc_id: nativeId.optional(), feed_log_id: nativeId.optional(), feed_id: nativeId.optional(), add_count: count.optional(), update_count: count.optional(), delete_count: count.optional(), error_count: count.optional(), warn_count: count.optional(), process_status: z.enum(['PROCESSING', 'SUCCESS', 'FAILED', 'WAITING']), start_time: time.optional(), end_time: time.optional(), feed_log_data: affected }),
+      feed_log_data: affected,
     }).safeParse(await this.request('catalog/video/log', { bc_id: input.bc_id, catalog_id: input.catalog_id, feed_log_id: input.feed_log_id, language: 'en' }));
-    if (!result.success) throw invalid();const row = result.data.video_feed_log;
+    if (!result.success) throw invalid();const { feed_log_data: nested, ...row } = result.data.video_feed_log;
     if (row.catalog_id !== input.catalog_id || row.bc_id !== undefined && row.bc_id !== input.bc_id || row.feed_log_id !== undefined && row.feed_log_id !== input.feed_log_id) throw invalid();
     const summarize = (rows: z.infer<typeof issue>[]) => rows.slice(0, 50).map(row => ({ field: row.field && row.field.length <= 128 && /^[a-zA-Z0-9_.\[\]-]+$/.test(row.field) ? row.field : 'Unrecognized field', affected_video_count: row.affected_video_count }));
-    const diagnostics = result.data.feed_log_data, log = { ...row, feed_log_id: input.feed_log_id, ...(diagnostics?.error_affected_videos ? { error_fields: summarize(diagnostics.error_affected_videos) } : {}), ...(diagnostics?.warn_affected_videos ? { warning_fields: summarize(diagnostics.warn_affected_videos) } : {}), diagnostic_fields_truncated: (diagnostics?.error_affected_videos?.length ?? 0) > 50 || (diagnostics?.warn_affected_videos?.length ?? 0) > 50 };
+    const diagnostics = result.data.feed_log_data ?? nested, log = { ...row, feed_log_id: input.feed_log_id, ...(diagnostics?.error_affected_videos ? { error_fields: summarize(diagnostics.error_affected_videos) } : {}), ...(diagnostics?.warn_affected_videos ? { warning_fields: summarize(diagnostics.warn_affected_videos) } : {}), diagnostic_fields_truncated: (diagnostics?.error_affected_videos?.length ?? 0) > 50 || (diagnostics?.warn_affected_videos?.length ?? 0) > 50 };
     return { log, records: [{ id: input.feed_log_id, name: 'Catalog video import', status: row.process_status, added: row.add_count, removed: row.delete_count, errors: row.error_count, warnings: row.warn_count }], processing_complete: ['SUCCESS', 'FAILED'].includes(row.process_status), has_item_errors: row.error_count === undefined ? null : row.error_count > 0, complete: true, truncated: false,
       notes: ['These are native task states/counts. Missing counts remain unavailable. Processing completion does not establish extraction, ad eligibility or advertiser-library sync.', 'Diagnostic field counts are bounded. Original video links, downloads, free-form errors and sample rows are omitted.'],
     };

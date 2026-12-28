@@ -1,4 +1,4 @@
-import { AdportError, BROWSER_DATA, collectConversions, conversionIdentity, conversionIds, conversionInput, conversionPreview, conversionText, guardedWriteTool, knownTimeZone, sendConversions, type AnyToolDefinition, type Conversion, type ConversionPayload, type ConversionPlatform, type MediaResolver, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
+import { AdportError, BROWSER_DATA, collectConversions, conversionIdentity, conversionIds, conversionInput, conversionPreview, conversionText, guardedWriteTool, knownTimeZone, leftOutWarnings, sendConversions, type AnyToolDefinition, type Conversion, type ConversionPayload, type ConversionPlatform, type MediaResolver, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import type { XAdsEntities } from './entities.js';
 import { xId } from './schemas.js';
@@ -45,8 +45,11 @@ export class XEventService {
     if (!tags.length) throw new AdportError('INVALID_INPUT', 'This account has no website events yet. Create one in Events Manager in X Ads first.');
     // The card shows the name people know. Two events can share it, so then the ID stays.
     const names = (value: string) => { const row = find(value); return row ? find(row.name) === row ? row.name : row.id : value; }, { defaults, events: given } = payload;
-    const collected = await collectConversions({ ...platform, names }, { ...payload, ...(defaults?.event_name ? { defaults: { ...defaults, event_name: names(defaults.event_name) } } : {}), ...(given ? { events: given.map(event => ({ ...event, event_name: names(event.event_name) })) } : {}) },
-      { media: this.media, timeZone, now, problem: event => problem(find, event) }), { found } = collected;
+    // A file keeps the ID until it is read, because a name in X can be longer than the names that Adport takes.
+    const eventId = (value: string) => find(value)?.id ?? value;
+    const read = await collectConversions({ ...platform, names: eventId }, { ...payload, ...(defaults?.event_name ? { defaults: { ...defaults, event_name: eventId(defaults.event_name) } } : {}), ...(given ? { events: given.map(event => ({ ...event, event_name: names(event.event_name) })) } : {}) },
+      { media: this.media, timeZone, now, problem: event => problem(find, event) });
+    const found = read.found.map(event => ({ ...event, name: names(event.name) })), collected = { ...read, found };
     const ids = conversionIds(found, conversionIdentity), events = found.map((event, index) => wire(event, find(event.name)!.id, ids[index]!));
     return {
       ...conversionPreview(platform, { account: accountId, sourceId: pixelId, source: pixelId, timeZone, collected, settings: `; event IDs ${[...new Set(found.map(event => find(event.name)!.id))].join(', ')}` }),
@@ -54,7 +57,7 @@ export class XEventService {
       execute: async () => {
         const received = await sendConversions('X', pixelId, events, platform.batch, async part => (await client.request('POST', `measurement/conversions/${pixelId}`, z.looseObject({ data: z.looseObject({ conversions_processed: z.number().int().nonnegative() }) }), {}, { conversions: part })).data.conversions_processed,
           () => 'Correct the problem and send the same events again. Each one has an ID, which X uses to recognize a copy.');
-        return { applied: true, resourceIds: [pixelId], details: { event_source_id: pixelId, events_sent: events.length, events_received: received } };
+        return { applied: true, resourceIds: [pixelId], details: { event_source_id: pixelId, events_sent: events.length, events_received: received }, warnings: leftOutWarnings('X', received, events.length) };
       },
     };
   }

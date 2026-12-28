@@ -17,6 +17,19 @@ export function missingSignatures(people, signatures) {
   return [...new Set(missing)];
 }
 
+/** The person who opened a pull request and all its commit authors. `get` reads a route below the pull request. */
+export async function pullRequestPeople(get) {
+  const pull = await get('');
+  const people = [];
+  for (let page = 1, commits; page === 1 || commits.length === 100; page++) {
+    commits = await get(`/commits?per_page=100&page=${page}`);
+    people.push(...commits.map(({ author }) => author));
+  }
+  // GitHub lists at most 250 commits of a pull request.
+  if (people.length < pull.commits) throw new Error(`Only ${people.length} of ${pull.commits} commits could be checked. Split the pull request or squash its commits.`);
+  return [pull.user, ...people];
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { GITHUB_REPOSITORY, GITHUB_TOKEN, PR_NUMBER } = process.env;
   const get = async (route) => {
@@ -24,12 +37,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (!response.ok) throw new Error(`GitHub returned ${response.status} for pull request ${PR_NUMBER}.`);
     return response.json();
   };
-  const people = [(await get('')).user];
-  for (let page = 1, commits; page === 1 || commits.length === 100; page++) {
-    commits = await get(`/commits?per_page=100&page=${page}`);
-    people.push(...commits.map(({ author }) => author));
-  }
-  const missing = missingSignatures(people, JSON.parse(readFileSync('.github/cla-signatures.json', 'utf8')));
+  const missing = missingSignatures(await pullRequestPeople(get), JSON.parse(readFileSync('.github/cla-signatures.json', 'utf8')));
   if (missing.length) throw new Error(`Missing Contributor License Agreement signature for: ${missing.join(', ')}. See CLA.md.`);
   console.log('Contributor License Agreement check passed.');
 }

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { AdportError, canonicalHash as digest, canonicalJson as canonical, type MediaResolver, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
-import type { TikTokClient } from './client.js';
+import { AdportError, ConnectionError, canonicalHash as digest, canonicalJson as canonical, type MediaResolver, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
+import { refusalMessage, type TikTokClient } from './client.js';
 import { nativeListComplete } from './pagination.js';
 import { audienceFileRecords } from './audience-file.js';
 import { audienceId, audienceIds, audienceNativeId, audienceFileProof, audienceFileUpload, customAudienceList, customAudienceGet, customerAudienceCreate, customerAudienceUpdate, customAudienceRename, customAudiencesDelete } from './custom-audience-schemas.js';
@@ -15,12 +15,13 @@ const configuration = (row: Details) => ({ audience_id: row.audience_id, owner_i
 const snapshot = (account: string, row: Details) => digest({ account_id: account, configuration: configuration(row), is_valid: row.is_valid, is_expiring: row.is_expiring, expired_time: row.expired_time, native_error_reported: !!row.error_msg });
 const publicDetails = (account: string, row: Details) => { const { msg, error_msg, ...fields } = row;return { ...fields, native_status_message_present: !!msg, native_error_reported: !!error_msg, snapshot_hash: snapshot(account, row) }; };
 const invalid = () => new AdportError('PROVIDER_ERROR', 'TikTok custom-audience response, ownership scope or pagination could not be verified.');
-function failure(error: unknown, ids: string[] = []) {
+function failure(error: unknown, ids: string[] = [], message = 'TikTok audience operation is unconfirmed. No native upload or mutation was retried. Reconcile known IDs before another preview; provider bodies and customer identifiers stay hidden.', known: Record<string, unknown> = {}) {
   const details = error instanceof AdportError && error.details && typeof error.details === 'object' ? error.details as Record<string, unknown> : {};
-  return new AdportError('PROVIDER_ERROR', 'TikTok audience operation is unconfirmed. No native upload or mutation was retried. Reconcile known IDs before another preview; provider bodies and customer identifiers stay hidden.', { ...(ids.length ? { resourceIds: ids } : {}), ...(Number.isSafeInteger(details.native_code ?? details.code) ? { native_code: details.native_code ?? details.code } : {}) });
+  return new AdportError('PROVIDER_ERROR', refusalMessage(error) ?? message, { ...(ids.length ? { resourceIds: ids } : {}), ...known, ...(Number.isSafeInteger(details.native_code ?? details.code) ? { native_code: details.native_code ?? details.code } : {}) });
 }
 /** Reads change nothing, so a failed one must not sound like an uncertain write. Writes wrap their own readbacks in failure(). */
 function readFailure(error: unknown) {
+  if (error instanceof ConnectionError) return error;
   const details = error instanceof AdportError && error.details && typeof error.details === 'object' ? error.details as Record<string, unknown> : {}, code = details.native_code ?? details.code;
   const reason = !Number.isSafeInteger(code) ? '' : code === 40001 ? ' TikTok denied access (error 40001). Check the developer app’s audience permission and this advertiser’s grant.' : ` TikTok returned error ${code}.`;
   return new AdportError('PROVIDER_ERROR', `TikTok audience data could not be read, and nothing was changed.${reason} TikTok’s own message stays hidden because it can contain customer data.`, Number.isSafeInteger(code) ? { native_code: code } : {});

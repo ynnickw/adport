@@ -1,4 +1,4 @@
-import { AdportError, openReceipt, signReceipt, trackWriteRequest } from '@adport/core';
+import { AdportError, FILE_TIMEOUT_MS, openReceipt, signReceipt, trackWriteRequest, unansweredBy } from '@adport/core';
 import { createHmac } from 'node:crypto';
 
 export interface TikTokCredentials {
@@ -13,6 +13,7 @@ export interface TikTokCredentials {
 export const TIKTOK_API_VERSION = 'v1.3';
 const PROD_BASE = 'https://business-api.tiktok.com/open_api';
 const SANDBOX_BASE = 'https://sandbox-ads.tiktok.com/open_api';
+const TIMEOUT_MS = 30_000;
 
 /** Business-error codes worth a targeted hint. */
 const CODE_HINTS: Record<number, string> = {
@@ -53,8 +54,19 @@ function refusalCode(code: unknown): string | undefined {
   return code === 40007 ? 'NOT_FOUND' : `ERROR_${code}`;
 }
 
+/** TikTok clearly rejected a change, so this request changed nothing. */
+class TikTokRefusal extends AdportError {
+  constructor(message: string, readonly nativeCode: number, details: unknown) {
+    super('PROVIDER_ERROR', message, details);
+  }
+}
+
+/** Says that TikTok rejected a change, without TikTok's own text, which can repeat submitted data. Undefined for every other error. */
+export const refusalMessage = (error: unknown): string | undefined =>
+  error instanceof TikTokRefusal ? `TikTok rejected this change (error ${error.nativeCode}).` : undefined;
+
 /** TikTok sends some IDs, such as page_id, as bare numbers beyond what JavaScript holds exactly. Those stay text. */
-function withLongIds(raw: string): unknown {
+function parseAnswer(raw: string): unknown {
   const keep = (_key: string, value: unknown, context?: { source?: string }) => typeof value === 'number' && Number.isInteger(value) && !Number.isSafeInteger(value) && /^\d+$/.test(context?.source ?? '') ? context!.source : value;
   return JSON.parse(raw, keep);
 }
@@ -75,7 +87,7 @@ export class TikTokClient {
     this.baseUrl = `${credentials.sandbox ? SANDBOX_BASE : PROD_BASE}/${TIKTOK_API_VERSION}`;
   }
 
-  async get<T>(path: string, params: Record<string, unknown> = {}, options: { jsonContentType?: boolean; longIds?: boolean } = {}): Promise<T> {
+  async get<T>(path: string, params: Record<string, unknown> = {}, options: { jsonContentType?: boolean } = {}): Promise<T> {
     const search = new URLSearchParams();
     for (const [key, value] of Object.entries(params)) {
       if (value === undefined) continue;
@@ -103,12 +115,13 @@ export class TikTokClient {
   }
   private audienceReceiptMac(payload: string): Buffer { return createHmac('sha256', this.credentials.accessToken).update('adport.tiktok.audience-file.v1.' + this.baseUrl + '.' + payload).digest(); }
 
-  private async send<T>(pathWithQuery: string, init: { method: string; body?: string | FormData; jsonContentType?: boolean; longIds?: boolean }, unchanged?: (data: T) => boolean): Promise<T> {
+  private async send<T>(pathWithQuery: string, init: { method: string; body?: string | FormData; jsonContentType?: boolean }, unchanged?: (data: T) => boolean): Promise<T> {
     // Trailing slash is mandatory before the query string.
     const [path, query] = pathWithQuery.split('?');
     const url = `${this.baseUrl}/${path!.replace(/^\/|\/$/g, '')}/${query ? `?${query}` : ''}`;
-    // The change log is ordered with POST, and changes nothing.
-    const refuse = init.method === 'GET' || path === 'changelog/task/create' ? undefined : trackWriteRequest();
+    // The change log and the targeting search use POST, and change nothing.
+    const refuse = init.method === 'GET' || ['changelog/task/create', 'tool/targeting/search'].includes(path!) ? undefined : trackWriteRequest();
+    const unanswered = unansweredBy('TikTok', refuse);
     const response = await this.fetchImpl(url, {
       method: init.method,
       headers: {
@@ -117,23 +130,21 @@ export class TikTokClient {
       },
       body: init.body,
       redirect: 'error',
-      signal: AbortSignal.timeout(30_000),
-    });
-    const raw = await response.text();
+      signal: AbortSignal.timeout(init.body instanceof FormData ? FILE_TIMEOUT_MS : TIMEOUT_MS),
+    }).catch(unanswered);
+    const raw = await response.text().catch(unanswered);
     if (!response.ok) {
       throw new AdportError('PROVIDER_ERROR', `TikTok API HTTP ${response.status} for ${path} (check method and trailing slash)`, raw);
     }
-    const envelope = (init.longIds ? withLongIds(raw) : JSON.parse(raw)) as { code: number; message: string; request_id?: string; data?: T };
+    let envelope: { code: number; message: string; request_id?: string; data?: T };
+    try { envelope = parseAnswer(raw) as typeof envelope; } catch (error) { return unanswered(error); }
     if (envelope.code !== 0) {
       const refusal = refusalCode(envelope.code);
       if (refusal) refuse?.([refusal]);
       const hint = envelope.code === 40001 ? accessHint(path) : CODE_HINTS[envelope.code];
-      throw new AdportError(
-        'PROVIDER_ERROR',
-        `TikTok API error ${envelope.code}: ${envelope.message}${hint ? `\n  ${hint}` : ''}` +
-          (envelope.request_id ? ` [request_id: ${envelope.request_id}]` : ''),
-        envelope,
-      );
+      const message = `TikTok API error ${envelope.code}: ${envelope.message}${hint ? `\n  ${hint}` : ''}` +
+        (envelope.request_id ? ` [request_id: ${envelope.request_id}]` : '');
+      throw refusal && refuse ? new TikTokRefusal(message, envelope.code, envelope) : new AdportError('PROVIDER_ERROR', message, envelope);
     }
     const data = (envelope.data ?? {}) as T;
     if (unchanged?.(data)) refuse?.([]);

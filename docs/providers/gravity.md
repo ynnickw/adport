@@ -71,7 +71,7 @@ Campaigns, ad groups and ads cannot be deleted or archived, because Gravity's AP
 | Tool | What it does |
 | --- | --- |
 | `gravity_list_campaigns` | Lists campaigns with status, delivery, budgets in dollars and lifetime totals. Filter with `status` |
-| `gravity_ad_groups` | Lists ad groups with up to 100 ads each. Filter with `campaign_id`, or add `include_archived` |
+| `gravity_ad_groups` | Lists ad groups with up to 100 ads each. Filter with `campaign_id`, or add `include_archived`. Without `campaign_id`, Gravity lists at most 2,000 groups, and `truncated` shows if the list is cut off |
 | `gravity_ads` | Lists the ads of one group. When Gravity supplies the total, it also shows if the list is cut off |
 | `gravity_get_ad` | Shows one generated or manual ad with its content and review status |
 | `gravity_conversions` | Lists recent conversions with type, value in cents, source and attribution. `limit` goes up to 500 |
@@ -85,7 +85,7 @@ Campaigns, ad groups and ads cannot be deleted or archived, because Gravity's AP
 | --- | --- |
 | `gravity_create_campaign` | Creates a draft campaign with one generated ad group |
 | `gravity_create_ad_group` | Adds a manual or generated group, paused by default. A generated group needs a target context |
-| `gravity_create_ad` | Adds a headline, text, call to action and destination to a manual group, paused by default |
+| `gravity_create_ad` | Adds a headline (up to 50 characters), text (up to 100), call to action (up to 30) and destination to a manual group, paused by default |
 | `gravity_send_conversion_events` | Sends sales and leads from a CSV or a short list |
 | `gravity_create_pixel` | Registers a site's conversion pixel. Gravity checks the installation in the background |
 | `gravity_set_campaign_status` | Sets a campaign to `active` or `paused` |

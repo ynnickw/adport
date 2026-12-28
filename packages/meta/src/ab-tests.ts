@@ -1,7 +1,7 @@
-import { AdportError, asRecord as object, defineTool, guardedWriteTool, invalid, showTime, type AnyToolDefinition, type ReviewField, type WriteOperation } from '@adport/core';
+import { AdportError, asRecord as object, defineTool, guardedWriteTool, invalid, showTime, type AnyToolDefinition, type ReviewField, type WriteGuard, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
 import { readable } from './audience-review.js';
-import { MetaGraphClient, normalizeAccountId, text, type Row } from './client.js';
+import { MetaGraphClient, normalizeAccountId, parseWithIds, text, type Row } from './client.js';
 import { CENTS_TO_MICROS, type WritePlan } from './plan.js';
 import type { MetaAdsProvider } from './provider.js';
 import { accountTimeZone, time } from './schedule.js';
@@ -50,9 +50,9 @@ export class MetaAbTestService {
 
   supports(tool: string): boolean { return /^meta_(?:create|update|cancel)_ab_test$/.test(tool); }
 
-  plan(op: WriteOperation): Promise<WritePlan> {
+  plan(op: WriteOperation, guard: WriteGuard): Promise<WritePlan> {
     const act = normalizeAccountId(op.accountId);
-    return op.tool === 'meta_create_ab_test' ? this.planCreate(act, op.payload as unknown as CreateTest) : op.tool === 'meta_cancel_ab_test' ? this.planCancel(act, text(op.payload.test_id)) : this.planUpdate(act, op.payload as z.infer<typeof updateInput>);
+    return op.tool === 'meta_create_ab_test' ? this.planCreate(act, op.payload as unknown as CreateTest, guard) : op.tool === 'meta_cancel_ab_test' ? this.planCancel(act, text(op.payload.test_id)) : this.planUpdate(act, op.payload as z.infer<typeof updateInput>);
   }
 
   async list({ account_id, limit }: { account_id: string; limit: number }): Promise<z.infer<typeof listOutput>> {
@@ -79,7 +79,7 @@ export class MetaAbTestService {
     return { study, timeZone, current };
   }
 
-  private async planCreate(act: string, payload: CreateTest): Promise<WritePlan> {
+  private async planCreate(act: string, payload: CreateTest, guard: WriteGuard): Promise<WritePlan> {
     const chosen = (Object.keys(LEVELS) as Level[]).filter(level => payload[LEVELS[level].payload]);
     if (chosen.length !== 1) invalid('Choose what to compare: campaign_ids, ad_set_ids or ad_ids.');
     const level = chosen[0]!, { label, cell } = LEVELS[level], compared = payload[LEVELS[level].payload]!;
@@ -90,6 +90,8 @@ export class MetaAbTestService {
     if (level === 'ad' ? (daily === undefined) === (percentage === undefined) : daily !== undefined || percentage !== undefined) invalid(level === 'ad' ? 'A test of ads needs either daily_test_budget_cents or lifetime_budget_percentage.' : 'Only a test of ads has its own test budget. Campaigns and ad sets use the budgets they already have.');
     const end = Date.parse(payload.end_time), start = payload.start_time ? Date.parse(payload.start_time) : undefined;
     if (end <= Date.now()) invalid('end_time is in the past.');
+    // A start that passes while the approval waits becomes "right away".
+    if (start !== undefined && start <= Date.now() && !guard.applying) invalid('start_time is in the past. Leave it out to start right away.');
     if (end - Math.max(start ?? 0, Date.now()) < 24 * HOUR_MS) invalid('A test needs at least a full day, and a week or two for a clear result.');
 
     const [timeZone, ...items] = await Promise.all([accountTimeZone(this.client, act), ...compared.map(item => this.owned(level, item, act))]) as [string, ...Row[]];
@@ -132,6 +134,7 @@ export class MetaAbTestService {
     if (title === undefined && end_time === undefined) invalid('Pass a new name or a new end_time.');
     const { study, timeZone, current } = await this.find(act, test_id), oldEnd = Date.parse(isoTime(study.end_time)), end = end_time ? Date.parse(end_time) : undefined;
     if (end !== undefined && end <= Date.now()) invalid('end_time is in the past. meta_cancel_ab_test stops a test right away.');
+    if (end !== undefined && current.state === 'scheduled' && end - Date.parse(isoTime(study.start_time)) < 24 * HOUR_MS) invalid(`This test starts on ${current.start}. end_time must be at least a full day later.`);
     const fields: ReviewField[] = [
       ...(title !== undefined && title !== current.name ? [{ label: 'Name', before: current.name, after: title }] : []),
       ...(end !== undefined && end !== oldEnd ? [{ label: 'End', before: current.end, after: `${showTime(new Date(end).toISOString(), timeZone)} (${timeZone})` }] : []),
@@ -180,7 +183,7 @@ function shown(study: Row, timeZone: string, ads: Map<string, Row>): Test {
 /** Meta lists results as JSON strings per objective. Only fields its split testing guide documents are read. */
 function outcome(study: Row): Test['result'] {
   const objectives = rows(study.objectives), main = objectives.find(item => item.is_primary === true) ?? objectives[0];
-  const results = (Array.isArray(main?.results) ? main.results as unknown[] : [main?.results]).map(value => { try { return object(typeof value === 'string' ? JSON.parse(value.replace(/([:[,]\s*)(\d{16,})(?=\s*[,}\]])/g, '$1"$2"')) : value); } catch { return {}; } });
+  const results = (Array.isArray(main?.results) ? main.results as unknown[] : [main?.results]).map(value => typeof value === 'string' ? parseWithIds(value) : object(value));
   const found = results.find(value => ids(value.high_performer_ids).length || text(value.winner_ad_object_id) || Object.keys(object(value.confidence_by_ad_object_id)).length);
   if (!found) return undefined;
   const winner = text(found.winner_ad_object_id), confidence = Object.entries(object(found.confidence_by_ad_object_id)).filter((entry): entry is [string, number] => typeof entry[1] === 'number');

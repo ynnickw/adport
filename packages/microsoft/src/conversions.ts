@@ -1,4 +1,4 @@
-import { AdportError, canonicalHash, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteGuard, type WriteOperation } from '@adport/core';
+import { AdportError, asRecord, canonicalHash, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteGuard, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
 import { MicrosoftNativeService, microsoftId as id, microsoftNativeId as nativeId, microsoftRows as rows, type MicrosoftPlan, type MicrosoftRow as Row } from './native.js';
 import type { MicrosoftAdsProvider } from './provider.js';
@@ -21,6 +21,12 @@ const additional = 'GoalCategory, IsExternallyAttributed, IsAutoGoal, IsEnhanced
 const pairs = [['ActionExpression', 'ActionOperator', 'action'], ['CategoryExpression', 'CategoryOperator', 'category'], ['LabelExpression', 'LabelOperator', 'label'], ['Value', 'ValueOperator', 'value']] as const;
 const notes = ['Microsoft automatically enables MSCLKIDAutoTaggingEnabled when adding or updating this goal, including paused goals. This tool does not install a UET tag or send conversion events.', 'Account scope is fixed. Native Deleted status is internal-only; no permanent goal-deletion operation is exposed. Use Paused to stop tracking.', 'Goal snapshots detect changed configuration before submission; Microsoft provides no atomic compare-and-set. Conversion settings can affect reporting and automated bidding.', 'Enhanced conversions match hashed customer data sent with UET or offline conversions. Microsoft rejects IsEnhancedConversionsEnabled=true until one goal in the account has it enabled in the web UI.'];
 const wireRevenue = (value: z.infer<typeof revenue>) => ({ Type: value.type, ...('value' in value && value.value !== undefined ? { Value: value.value } : {}), ...('currency' in value && value.currency ? { CurrencyCode: value.currency } : {}) });
+/** Microsoft replaces the whole revenue setting, so what the caller left out is sent again. */
+function mergedRevenue(value: z.infer<typeof revenue>, current: Row): Row {
+  if (value.type === 'NoValue') return wireRevenue(value);
+  const keep = ['CurrencyCode', ...(value.type === current.Type ? ['Value'] : [])].filter(key => current[key] !== null && current[key] !== undefined);
+  return { ...Object.fromEntries(keep.map(key => [key, current[key]])), ...wireRevenue(value) };
+}
 function eventFields(value: z.infer<typeof event>): Row {
   const fields: Row = {};
   for (const [field, operator, key] of pairs) { const condition = value[key]; fields[field] = condition ? 'text' in condition ? condition.text : condition.amount : null; fields[operator] = condition?.operator ?? null; }
@@ -127,7 +133,7 @@ export class MicrosoftConversionService extends MicrosoftNativeService {
     if (value.url_rule && value.goal_type !== 'Url' || value.event_conditions && value.goal_type !== 'Event' || value.is_externally_attributed !== undefined && value.goal_type !== 'OfflineConversion') throw new AdportError('INVALID_INPUT', 'microsoft: conversion-goal subtype fields mismatch');
     const fields: Row = {};
     for (const [key, field] of [['name', 'Name'], ['goal_category', 'GoalCategory'], ['status', 'Status'], ['exclude_from_bidding', 'ExcludeFromBidding'], ['count_type', 'CountType'], ['conversion_window_minutes', 'ConversionWindowInMinutes'], ['enhanced_conversions_enabled', 'IsEnhancedConversionsEnabled'], ['is_externally_attributed', 'IsExternallyAttributed']] as const) if (value[key] !== undefined && value[key] !== current.goal[field]) fields[field] = value[key];
-    if (value.revenue) fields.Revenue = wireRevenue(value.revenue);
+    if (value.revenue) fields.Revenue = mergedRevenue(value.revenue, asRecord(current.goal.Revenue));
     if (value.url_rule) Object.assign(fields, { UrlExpression: value.url_rule.expression, UrlOperator: value.url_rule.operator });
     if (value.event_conditions) Object.assign(fields, eventFields(value.event_conditions));
     const changed = Object.entries(fields).filter(([key, value]) => !matches(current.goal, { [key]: value }));

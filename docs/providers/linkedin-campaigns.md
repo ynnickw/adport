@@ -22,22 +22,23 @@ Every campaign belongs to a campaign group. Choose an existing group, or create 
 | `linkedin_set_budget` | An existing daily or total campaign budget |
 | `linkedin_set_campaign_group_budget` | An existing total budget of a group |
 | `linkedin_set_bid` | The bid amount, not the bidding strategy or pricing model |
-| `linkedin_delete_campaign`, `linkedin_delete_campaign_group` | Deletes an empty draft, or asks LinkedIn to delete the rest |
+| `linkedin_delete_campaign`, `linkedin_delete_campaign_group` | Deletes a draft, or asks LinkedIn to delete the rest |
 
 - **Activating** a campaign or group, or creating a campaign, needs your explicit confirmation that the advertiser is not political.
 - **Campaign drafts:** while the ad account itself is still a draft in LinkedIn, for example because it isn't fully set up, Adport creates campaigns as drafts and tells you. In all other accounts they are paused.
 - **Group drafts:** LinkedIn creates groups as `ACTIVE` or `DRAFT`, not paused. With the `paused_creation` rule on, Adport turns a requested `ACTIVE` group into a `DRAFT` and tells you.
 - **Group budget:** a total budget needs an end date.
+- **Dates** are Unix milliseconds, except in `linkedin_set_campaign_schedule`. Adport refuses values in seconds. The preview shows them as readable dates.
 - **Group names** can use up to 200 bytes, so accents and emoji count for more than one character.
 
 > [!NOTE]
-> Delete from the bottom up: remove ads before their campaign, and campaigns before their group. For anything that is not an empty draft, LinkedIn sets `PENDING_DELETION`. That is a request, not proof that it is gone.
+> Delete from the bottom up: remove ads before their campaign, and campaigns before their group. Canceled ads and campaigns do not have to be removed first. For anything that is not a draft, LinkedIn sets `PENDING_DELETION`. That is a request, not proof that it is gone.
 
 ## Change targeting
 
 1. **Find targeting options.** `linkedin_targeting_facets` lists what you can target. `linkedin_targeting_entities` finds the values, such as job titles or places.
 2. **Preview the change** with `linkedin_update_targeting`.
-3. **Check the audience** in the preview, then approve it. It also shows LinkedIn's notice about discrimination in targeting.
+3. **Check the audience** in the preview, then approve it. It also shows LinkedIn's notice about discrimination in targeting. If LinkedIn does not answer with the names of the targeting values, nothing is changed. Try again in a few minutes.
 
 > [!WARNING]
 > The targeting you supply replaces all included groups of the campaign. Exclusions stay if you leave them out.

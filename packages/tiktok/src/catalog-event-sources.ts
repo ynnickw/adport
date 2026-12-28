@@ -1,7 +1,7 @@
 import { AdportError, canonicalHash as digest, canonicalJson as canonical, type WriteOperation, type WritePlan } from '@adport/core';
 import { z } from 'zod';
 import type { TikTokClient } from './client.js';
-import { catalogFailure, catalogId, catalogInput, nativeId } from './catalog-schema.js';
+import { catalogFailure, catalogReadFailure, catalogId, catalogInput, nativeId } from './catalog-schema.js';
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const code = z.string().min(1).max(256).regex(/^[^\u0000-\u0020\u007f]+$/), text = z.string().max(4000);
@@ -19,7 +19,7 @@ type Member = { type: 'APP' | 'PIXEL'; id: string; name: string };
 const key = (value: Pick<Member, 'type' | 'id'>) => value.type + ':' + value.id;
 const identities = (rows: Member[]) => rows.map(({ type, id }) => ({ type, id })).sort((a, b) => key(a).localeCompare(key(b)));
 const invalid = () => new AdportError('PROVIDER_ERROR', 'TikTok catalog event-source scope, identifiers or response shape could not be verified.');
-const failure = (error: unknown, message: string, ids?: string[]) => catalogFailure(error, `${message} Provider bodies stay hidden; no request was retried.`, ids);
+const failure = (error: unknown, message: string, ids?: string[]) => catalogFailure(error, `${message} Provider bodies stay hidden; no request was retried.`, ids && { resourceIds: ids });
 const nativeApp = z.object({ advertiser_id: nativeId, app_id: nativeId, app_name: text, app_platform_id: z.string().min(1).max(1000), platform: z.enum(['ANDROID', 'IOS']).optional(), package_name: text.optional(), self_attribution_enabled: z.boolean().optional(), skan_allowed: z.enum(['ALLOWED', 'NOT_ALLOWED']).optional(), advanced_dedicated_campaign_allowed: z.boolean().optional(), is_attribution_flex_enable: z.boolean().optional() });
 const matching = z.object({ email: z.boolean().optional(), phone_number: z.boolean().optional(), name: z.boolean().optional(), address: z.boolean().optional(), external_id: z.boolean().optional() });
 const nativePixel = z.object({ pixel_id: nativeId, pixel_code: code, pixel_name: text, advertiser_id: nativeId.optional(), asset_ownership: z.object({ asset_relation_status: z.string().nullable().optional(), ownership_status: z.boolean().optional(), owner_bc_id: nativeId.nullable().optional() }).optional(), advanced_matching_fields: matching.optional(), automatic_advanced_matching_fields: matching.optional(), enable_first_party_cookies: z.boolean().optional(), enable_expanded_data_sharing: z.boolean().optional() });
@@ -37,7 +37,7 @@ function page<T>(scope: unknown, rows: T[], cursor: string | undefined, size: nu
 export class TikTokCatalogEventSources {
   constructor(private readonly client: Pick<TikTokClient, 'get' | 'post'>, private readonly parent: (scope: Scope, write?: boolean) => Promise<Parent>) {}
   private async get(path: string, params: Record<string, unknown>) {
-    try { return await this.client.get(path, params, { jsonContentType: true }); } catch (error) { throw failure(error, 'Catalog event-source read failed. Check native source/catalog access.'); }
+    try { return await this.client.get(path, params, { jsonContentType: true }); } catch (error) { throw catalogReadFailure(error, 'Catalog event-source read failed. Check native source/catalog access. Provider bodies stay hidden; no request was retried.'); }
   }
   private async bindings(scope: Scope) {
     const response = z.object({ catalog_id: nativeId, bc_id: nativeId.optional(), event_sources: z.array(z.object({ event_source_name: text.nullable().optional(), app_id: nativeId.nullable().optional(), pixel_code: code.nullable().optional() }).refine(hasSource)).max(5000) }).safeParse(await this.get('catalog/eventsource_bind/get', { bc_id: scope.bc_id, catalog_id: scope.catalog_id }));

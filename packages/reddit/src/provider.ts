@@ -1,9 +1,13 @@
 import {
   renamePreview,
   AdportError,
+  dayStart,
   hasField,
   isRecord,
   addRatios,
+  knownTimeZone,
+  pickMetrics,
+  reportAccounts,
   resolveDateRange,
   trimSlashes,
   type Account,
@@ -45,9 +49,11 @@ interface RedditAdAccount {
   id: string;
   name?: string;
   currency?: string;
+  time_zone_id?: string | null;
   admin_approval?: string;
   suspension_reason?: string;
 }
+type RedditEntity = Pick<RedditCampaign, 'id' | 'name' | 'configured_status' | 'effective_status'>;
 export interface RedditCampaign {
   id: string;
   ad_account_id: string;
@@ -64,6 +70,8 @@ export interface RedditCampaign {
 
 // Reddit v3 request enums are uppercase even though response object keys are lowercase.
 const BREAKDOWN = { account: undefined, campaign: 'CAMPAIGN_ID', ad_group: 'AD_GROUP_ID', ad: 'AD_ID' } as const;
+const COLLECTION = { campaign: 'campaigns', ad_group: 'ad_groups', ad: 'ads' } as const;
+const MAX_IDS = 200, HOUR_MS = 3_600_000;
 
 export class RedditAdsProvider implements AdProvider {
   readonly id = 'reddit';
@@ -91,13 +99,13 @@ export class RedditAdsProvider implements AdProvider {
   }
 
   async listAccounts(): Promise<Account[]> {
-    const businesses = await this.client.getPaged<RedditBusiness>('me/businesses', { 'page.size': 100 }, 1000);
+    const businesses = await this.client.getPaged<RedditBusiness>('me/businesses', { 'page.size': 100 }, Number.MAX_SAFE_INTEGER);
     const byId = new Map<string, RedditAdAccount>();
     for (const business of businesses) {
       const accounts = await this.client.getPaged<RedditAdAccount>(
         `businesses/${encodeURIComponent(business.id)}/ad_accounts`,
         { 'page.size': 100 },
-        1000,
+        Number.MAX_SAFE_INTEGER,
       );
       for (const account of accounts) byId.set(account.id, account);
     }
@@ -115,15 +123,14 @@ export class RedditAdsProvider implements AdProvider {
   fundingInstruments(accountId: string) { return readFundingInstruments(this.client, accountId); }
 
   async report(query: NormalizedQuery): Promise<Report> {
-    const range = resolveDateRange(query.dateRange);
     const accountIds = query.accountIds ?? (await this.listAccounts()).map((account) => account.id);
-    const rows: ReportRow[] = [];
     const limit = query.limit ?? 1000;
     if (!Number.isSafeInteger(limit) || limit < 1) throw new AdportError('INVALID_INPUT', 'reddit: report limit must be a positive safe integer');
-    let truncated = false;
-    for (const accountId of accountIds) {
-      if (rows.length >= limit) { truncated = true; break; }
+    return reportAccounts(accountIds, limit, async (accountId, room) => {
       const breakdown = BREAKDOWN[query.level];
+      const { data: account } = await this.client.get<RedditAdAccount>(`ad_accounts/${encodeURIComponent(accountId)}`);
+      const timeZone = knownTimeZone(account.time_zone_id ?? undefined);
+      const range = resolveDateRange(query.dateRange, new Date(), timeZone);
       const body = {
         data: {
           ...(breakdown ? { breakdowns: [breakdown] } : {}),
@@ -135,18 +142,18 @@ export class RedditAdsProvider implements AdProvider {
             'CONVERSION_PURCHASE_VIEWS',
             'CONVERSION_PURCHASE_TOTAL_VALUE',
           ],
-          starts_at: `${range.start}T00:00:00Z`,
-          // The v3 schema accepts hourly granularity only. Midnight on the
-          // following day keeps an inclusive Adport date range intact.
-          ends_at: `${nextDay(range.end)}T00:00:00Z`,
+          // Midnight in the time zone of the account, written in UTC. The end is
+          // the start of the following day, so the last day counts in full.
+          starts_at: fullHour(dayStart(range.start, timeZone)),
+          ends_at: fullHour(dayStart(range.end, timeZone, 1)),
           time_zone_id: 'UTC',
         },
       };
-      const page = await this.fetchReportPages(accountId, body, limit - rows.length);
-      for (const metric of page.metrics) rows.push(this.toReportRow(metric, accountId, query, breakdown?.toLowerCase()));
-      truncated ||= page.truncated;
-    }
-    return { rows, ...(truncated ? { truncated: true } : {}) };
+      const page = await this.fetchReportPages(accountId, body, room);
+      const rows = page.metrics.map(metric => this.toReportRow(metric, account.name ?? accountId, accountId, query, breakdown?.toLowerCase()));
+      if (query.level !== 'account') await this.addNames(accountId, query.level, rows);
+      return { rows, truncated: page.truncated };
+    });
   }
 
   async rawReport(input: {
@@ -190,18 +197,41 @@ export class RedditAdsProvider implements AdProvider {
     }
     if (!path.startsWith(`ad_accounts/${input.account_id}/`) && path !== `ad_accounts/${input.account_id}`) {
       // A global resource ID alone never proves account authorization.
-      await this.assertOwnedResource(path, input.account_id);
+      const [collection, resourceId] = path.split('/');
+      // A post names its profile, not an ad account.
+      if (collection === 'structured_posts') await this.creatives.assertPostOwned(input.account_id, resourceId!);
+      else await this.assertOwnedResource(path, input.account_id);
     }
     if (input.limit) return this.client.getPaged(path, input.params, input.limit);
     return this.client.get(path, input.params);
   }
 
-  async listCampaigns(accountId: string, ids?: string[]): Promise<RedditCampaign[]> {
-    return this.client.getPaged<RedditCampaign>(
+  async listCampaigns(accountId: string, ids: string[] = []): Promise<{ campaigns: RedditCampaign[]; truncated: boolean }> {
+    const { rows, truncated } = await this.client.list<RedditCampaign>(
       `ad_accounts/${encodeURIComponent(accountId)}/campaigns`,
-      { ...(ids?.length ? { id: ids } : {}), 'page.size': Math.min(ids?.length ?? 100, 100) },
-      ids?.length ?? 1000,
+      { ...(ids.length ? { id: ids } : {}), 'page.size': Math.min(ids.length || 100, 100) },
+      ids.length || 1000,
     );
+    return { campaigns: rows, truncated: truncated && !ids.length };
+  }
+
+  /** The report returns IDs only. An entity that Reddit no longer lists keeps its ID as the name. */
+  private async addNames(accountId: string, level: keyof typeof COLLECTION, rows: ReportRow[]): Promise<void> {
+    const ids = [...new Set(rows.map(row => row.entity.id))], entities = new Map<string, RedditEntity>();
+    for (let start = 0; start < ids.length; start += MAX_IDS) {
+      const page = await this.client.getPaged<RedditEntity>(
+        `ad_accounts/${encodeURIComponent(accountId)}/${COLLECTION[level]}`,
+        { id: ids.slice(start, start + MAX_IDS), 'page.size': MAX_IDS },
+        MAX_IDS,
+      );
+      for (const entity of page) entities.set(entity.id, entity);
+    }
+    for (const { entity } of rows) {
+      const current = entities.get(entity.id);
+      if (!current) continue;
+      entity.name = current.name;
+      entity.status = current.effective_status ?? current.configured_status;
+    }
   }
 
   async previewWrite(op: WriteOperation, guard: WriteGuard): Promise<WritePreview> {
@@ -241,6 +271,7 @@ export class RedditAdsProvider implements AdProvider {
 
   private toReportRow(
     raw: Record<string, unknown>,
+    accountName: string,
     accountId: string,
     query: NormalizedQuery,
     breakdown?: string,
@@ -250,14 +281,14 @@ export class RedditAdsProvider implements AdProvider {
     for (const [metric, field, divisor] of [['spend', 'spend', REDDIT_MICROS], ['impressions', 'impressions', 1], ['clicks', 'clicks', 1], ['conversion_value', 'conversion_purchase_total_value', 100]] as const) { const v = value(field); if (v !== undefined) all[metric] = v / divisor; }
     const clickConversions = value('conversion_purchase_clicks'), viewConversions = value('conversion_purchase_views');
     if (clickConversions !== undefined && viewConversions !== undefined) all.conversions = clickConversions + viewConversions;
-    addRatios(all, 0);
+    addRatios(all);
     const entityId = breakdown ? String(raw[breakdown] ?? '') : accountId;
     if (!entityId) throw new AdportError('PROVIDER_ERROR', 'reddit: report row is missing its requested entity breakdown');
     return {
       provider: this.id,
       accountId,
-      entity: { level: query.level, id: entityId, name: entityId },
-      metrics: Object.fromEntries(query.metrics.filter(metric => all[metric] !== undefined).map(metric => [metric, all[metric]])),
+      entity: { level: query.level, id: entityId, name: breakdown ? entityId : accountName },
+      metrics: pickMetrics(all, query.metrics),
     };
   }
 
@@ -465,10 +496,9 @@ export class RedditAdsProvider implements AdProvider {
   }
 }
 
-function nextDay(date: string): string {
-  const value = new Date(`${date}T00:00:00Z`);
-  value.setUTCDate(value.getUTCDate() + 1);
-  return value.toISOString().slice(0, 10);
+/** Reddit reads reports by the hour, so half-hour time zones start at the full hour before midnight. */
+function fullHour(at: number): string {
+  return new Date(Math.floor(at / HOUR_MS) * HOUR_MS).toISOString().replace('.000', '');
 }
 
 function validateRedditPath(path: string): string {

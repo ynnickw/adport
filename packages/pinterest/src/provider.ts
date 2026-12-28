@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import {
   renamePreview,
-  AdportError, addRatios, earlierEnds, LocalMediaResolver, metricInputs, resolveDateRange, scheduleChanges, type Account, type AdProvider, type CopyTarget, type CustomerListTarget, type MediaResolver, type MetricName,
+  AdportError, addRatios, earlierEnds, LocalMediaResolver, metricInputs, pickMetrics, reportAccounts, resolveDateRange, scheduleChanges, type Account, type AdProvider, type CopyTarget, type CustomerListTarget, type MediaResolver, type MetricName,
   type NormalizedQuery, type Report, type ReportRow, type StandardActions,
   type WriteGuard, type WriteOperation, type WritePreview, type WriteResult,
   writePlanFor,
@@ -21,7 +21,7 @@ import { PinterestLocalStores } from './local-stores.js';
 import { PinterestLocalInventory } from './local-inventory.js';
 import { PinterestCampaignBudgets } from './campaign-budgets.js';
 import { mediaScope } from './local-catalog-schemas.js';
-import { accountSchema, batchResponseSchema, campaignSchema, createCampaignSchema, entitySchema, entityStatus, pinterestId, renameCampaignSchema, setBudgetSchema, setScheduleSchema, setStatusSchema, type PinterestPlan } from './schemas.js';
+import { accountSchema, batchResponseSchema, campaignSchema, createCampaignSchema, entitySchema, entityStatus, isSet, pinterestId, refusalText, renameCampaignSchema, setBudgetSchema, setScheduleSchema, setStatusSchema, type PinterestPlan } from './schemas.js';
 
 const LEVEL = {
   account: { path: '', id: 'AD_ACCOUNT_ID', filter: '' },
@@ -110,8 +110,8 @@ export class PinterestAdsProvider implements AdProvider {
     if (!Number.isSafeInteger(limit) || limit < 1) throw new AdportError('INVALID_INPUT', 'pinterest: report limit must be a positive integer');
     const level = LEVEL[query.level], fields = new Set(metricInputs(query.metrics).map(metric => FIELDS[metric]));
     if (!fields.size) throw new AdportError('INVALID_INPUT', 'pinterest: report requires at least one supported metric');
-    const rows: ReportRow[] = [];
-    for (const id of [...new Set(query.accountIds ?? (await this.listAccounts()).map(a => a.id))]) {
+    return reportAccounts(query.accountIds ?? (await this.listAccounts()).map(a => a.id), limit, async (id, room) => {
+      const rows: ReportRow[] = [];
       const accountId = pinterestId.parse(id), base = `ad_accounts/${accountId}`;
       const entities = query.level === 'account'
         ? [await this.client.get(base, accountSchema)]
@@ -133,11 +133,11 @@ export class PinterestAdsProvider implements AdProvider {
           seen.add(entityId);
           const entity = lookup.get(entityId)!;
           rows.push({ provider: this.id, accountId, entity: { level: query.level, id: entityId, name: entity.name ?? entityId, ...(typeof entity.status === 'string' ? { status: entity.status } : {}) }, metrics: normalize(row, query.metrics) });
-          if (rows.length > limit) return { rows: rows.slice(0, limit), truncated: true };
+          if (rows.length > room) return { rows };
         }
       }
-    }
-    return { rows };
+      return { rows };
+    });
   }
   async previewWrite(op: WriteOperation, guard: WriteGuard): Promise<WritePreview> {
     const { execute: _execute, resultDetails: _details, resultWarnings: _warnings, ...preview } = await writePlanFor(guard, () => this.plan(op, guard));
@@ -150,7 +150,7 @@ export class PinterestAdsProvider implements AdProvider {
   private async write(accountId: string, method: 'POST' | 'PATCH', body: Record<string, unknown>) {
     const result = await this.client.mutate(`ad_accounts/${accountId}/campaigns`, method, [body], batchResponseSchema);
     const item = result.items[0];
-    if (result.items.length !== 1 || !item?.data || item.exceptions?.length) throw new AdportError('PROVIDER_ERROR', 'pinterest: campaign batch item failed; inspect account before retrying');
+    if (result.items.length !== 1 || !item?.data || isSet(item.exceptions)) throw new AdportError('PROVIDER_ERROR', `pinterest: Pinterest did not confirm the campaign change. ${refusalText(item?.exceptions)}`.trim(), { resource_ids: item?.data?.id ? [item.data.id] : [] });
     const parsed = campaignSchema.safeParse(item.data);
     if (!parsed.success) throw new AdportError('PROVIDER_ERROR', 'pinterest: campaign batch returned incomplete data; inspect account before retrying');
     const data = parsed.data;
@@ -243,6 +243,5 @@ function normalize(row: Record<string, unknown>, requested: MetricName[]) {
     // micros of the advertiser's account currency, not necessarily USD.
     mapped[metric as MetricName] = number / (metric === 'spend' || metric === 'conversion_value' ? 1_000_000 : 1);
   }
-  addRatios(mapped, 0);
-  return Object.fromEntries(requested.filter(metric => mapped[metric] !== undefined).map(metric => [metric, mapped[metric]]));
+  return pickMetrics(addRatios(mapped), requested);
 }

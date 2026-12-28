@@ -1,6 +1,6 @@
 import { AdportError } from './errors.js';
 
-/** UTF-8 CSV with RFC 4180 quoting; LF is accepted alongside CRLF. No coercion of IDs. */
+/** UTF-8 CSV with RFC 4180 quoting; LF is accepted alongside CRLF. No coercion of IDs. Empty lines are skipped, except in a file with one column, where they are empty values. */
 export function* csvRows(bytes: Uint8Array, limits: { maxRows?: number; maxColumns?: number; delimiter?: ',' | ';' } = {}): Generator<string[]> {
   const { delimiter = ',' } = limits;
   const invalid = () => new AdportError('INVALID_INPUT', `Choose a nonempty UTF-8 CSV with consistent columns and valid quoting (up to ${limits.maxRows ?? 100_000} rows, ${limits.maxColumns ?? 256} columns and 256 KiB per field).`);
@@ -23,6 +23,7 @@ export function* csvRows(bytes: Uint8Array, limits: { maxRows?: number; maxColum
     } else if (char === delimiter) addField();
     else if (char === '\r' || char === '\n') {
       if (char === '\r') { if (text[index + 1] !== '\n') throw invalid(); index++; }
+      if (columns !== undefined && columns > 1 && !row.length && !field && !closed) continue;
       yield finishRow();
     } else if (closed) throw invalid();
     else if (char === '"') { if (field) throw invalid(); quoted = true; }

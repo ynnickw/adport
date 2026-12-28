@@ -2,9 +2,9 @@ import { generateKeyPairSync } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { DEFAULT_POLICY, PolicyEngine, type AdProvider, type ToolProvider, type WriteOperation } from '@adport/core';
+import { DEFAULT_POLICY, PolicyEngine, providerFailure, type AdProvider, type ToolProvider, type WriteOperation } from '@adport/core';
 import { AnalyticsClient, Ga4Provider, SearchConsoleProvider } from '@adport/provider-analytics';
 import { AppleAdsClient } from '@adport/provider-apple';
 import { EbayClient } from '@adport/provider-ebay';
@@ -40,10 +40,10 @@ interface Platform {
 }
 
 const json = (body: unknown, status = 200): Answer => () => Response.json(body, { status });
-const app = { clientId: 'a', clientSecret: 'b', refreshToken: 'c' }, any = z.unknown();
+const app = { clientId: 'a', clientSecret: 'b', refreshToken: 'c' }, any = z.unknown(), object = z.object({});
 const appleKey = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
 
-const apple = (fetcher: typeof fetch) => new AppleAdsClient({ clientId: 'a', teamId: 'b', keyId: 'c', privateKeyPem: appleKey }, fetcher);
+const apple = (fetcher: typeof fetch) => new AppleAdsClient({ clientId: 'a', teamId: 'b', keyId: 'c', privateKeyPem: appleKey, refreshToken: 'd' }, fetcher);
 const ebay = (fetcher: typeof fetch) => new EbayClient(app, fetcher);
 const google = (fetcher: typeof fetch) => new GoogleAdsRestClient({ ...app, developerToken: 'd' }, 'v25', fetcher);
 const microsoft = (fetcher: typeof fetch) => new MicrosoftAdsClient({ developerToken: 'd', clientId: 'a', refreshToken: 'c' }, undefined, fetcher);
@@ -164,7 +164,7 @@ const PLATFORMS: Record<Exclude<ToolProvider, keyof typeof READ_ONLY>, Platform>
   },
   // https://learn.microsoft.com/linkedin/marketing/error-responses (2026-12-23)
   linkedin: {
-    write: fetcher => new LinkedInAdsClient({ accessToken: 'a' }, fetcher).update('adAccounts/1/adCampaigns/2', { status: 'PAUSED' }),
+    write: fetcher => new LinkedInAdsClient(app, fetcher).update('adAccounts/1/adCampaigns/2', { status: 'PAUSED' }),
     refused: [
       ['an invalid field', json({ status: 400, serviceErrorCode: 10007, code: 'MULTIPLE_VALIDATIONS_FAILED', message: 'private value', errorDetails: { inputErrors: [{ code: 'DATE_TOO_EARLY', description: 'private value' }] } }, 400), 'Date too early'],
       ['a missing permission', json({ status: 403, code: 'NO_PERMISSION_TO_UPDATE', message: 'private value' }, 403), 'No permission to update'],
@@ -188,7 +188,7 @@ const PLATFORMS: Record<Exclude<ToolProvider, keyof typeof READ_ONLY>, Platform>
     ],
   },
   openai: {
-    write: fetcher => openai(fetcher).post('campaigns/1/pause', any),
+    write: fetcher => openai(fetcher).post('campaigns/1/pause', object),
     refused: [
       ['an invalid change', json({ error: { message: 'private value', type: 'invalid_request_error', code: 'budget_too_low' } }, 400), 'Budget too low'],
       ['an error without a code', json({ error: { message: 'private value', code: null } }, 403), 'Missing permission'],
@@ -198,7 +198,7 @@ const PLATFORMS: Record<Exclude<ToolProvider, keyof typeof READ_ONLY>, Platform>
   },
   // https://docs.trygravity.com/api-reference/advertiser/overview.md (2026-12-23)
   gravity: {
-    write: fetcher => new GravityClient({ apiKey: 'a' }, fetcher).patch('campaigns/1', any, {}),
+    write: fetcher => new GravityClient({ apiKey: 'a' }, fetcher).patch('campaigns/1', object, {}),
     refused: [
       ['a missing conversion event', json({ detail: { code: 'capi_event_not_received', event_type: 'purchase', message: 'private value' } }, 409), 'Capi event not received'],
       ['a conflict without a code', json({ detail: 'private value' }, 409), 'Conflict with the current state'],
@@ -229,11 +229,14 @@ const PLATFORMS: Record<Exclude<ToolProvider, keyof typeof READ_ONLY>, Platform>
   },
 };
 
-const TOKEN_HOSTS = ['appleid.apple.com', 'oauth2.googleapis.com', 'login.microsoftonline.com', 'accounts.snapchat.com', 'accounts.spotify.com', 'www.reddit.com'];
+const TOKEN_HOSTS = ['appleid.apple.com', 'oauth2.googleapis.com', 'login.microsoftonline.com', 'accounts.snapchat.com', 'accounts.spotify.com', 'www.reddit.com', 'www.linkedin.com'];
 const isTokenRequest = (input: string | URL | Request) => { const url = new URL(String(input)); return TOKEN_HOSTS.includes(url.hostname) || url.pathname.endsWith('/oauth/token') || url.pathname.endsWith('/oauth2/token'); };
+const signedIn = json({ access_token: 'token', expires_in: 3600, token_type: 'bearer', scope: '' });
 /** Answer sign-in requests with a token, and everything else as given. */
-const platformAnswers = (answer: Answer) => (async (input: string | URL | Request) => isTokenRequest(input)
-  ? Response.json({ access_token: 'token', expires_in: 3600, token_type: 'bearer', scope: '' }) : answer()) as typeof fetch;
+const platformAnswers = (answer: Answer, signIn = signedIn) => (async (input: string | URL | Request, init?: RequestInit) => {
+  if (!init?.signal) throw new Error('This request has no time limit');
+  return isTokenRequest(input) ? signIn() : answer();
+}) as typeof fetch;
 
 let home: string;
 beforeEach(() => { home = mkdtempSync(path.join(os.tmpdir(), 'adport-refusals-')); process.env.ADPORT_HOME = home; });
@@ -253,6 +256,13 @@ async function apply(id: string, send: () => Promise<unknown>) {
   return engine.approvalState(pendingOperationId);
 }
 
+const NO_ANSWER: Array<[string, Answer]> = [
+  ['a lost connection', () => { throw new TypeError('fetch failed'); }],
+  ['a request that took too long', () => { throw new DOMException('The operation timed out.', 'TimeoutError'); }],
+  ['an answer that breaks off', () => new Response('{"data":{"id":')],
+  ['a web page', () => new Response('<html>private value')],
+];
+
 describe.each(Object.entries(PLATFORMS))('%s', (id, { write, refused, open = [], read }) => {
   it.each(refused)('reports %s as not applied, with the reason', async (_what, answer, reason) => {
     const status = await apply(id, () => write(platformAnswers(answer)));
@@ -263,11 +273,15 @@ describe.each(Object.entries(PLATFORMS))('%s', (id, { write, refused, open = [],
     ['a server error', () => Response.json(JSON.parse('{"error":{"code":500,"message":"x"},"detail":"x","message":"x","code":50000}'), { status: 500 })],
     ['a 4xx page that is not from the platform', () => new Response('<html>Bad request</html>', { status: 400 })],
     ['a timeout', json({ error: { code: 408, message: 'x' }, detail: 'x', message: 'x', code: 50000 }, 408)],
-    ['a lost connection', () => { throw new TypeError('fetch failed'); }],
+    ...NO_ANSWER,
     ['a change that went through', json({ code: 0, data: { id: '2' }, request_status: 'SUCCESS', campaigns: [{ sub_request_status: 'SUCCESS', campaign: { id: '2' } }], success: true, result: { id: '2' } })],
     ...open,
   ])('leaves %s unknown', async (_what, answer) => {
     expect(await apply(id, () => write(platformAnswers(answer)))).toEqual({ state: 'used' });
+  });
+
+  it.each(NO_ANSWER)('does not advise to repeat a change after %s', async (_what, answer) => {
+    await write(platformAnswers(answer)).then(() => { throw new Error('The change was reported as done'); }, (error: Error) => expect(error.message).not.toMatch(/Try again|private/));
   });
 
   it('leaves a refusal after an accepted change unknown', async () => {
@@ -278,6 +292,46 @@ describe.each(Object.entries(PLATFORMS))('%s', (id, { write, refused, open = [],
 
   it.runIf(read)('does not count a read as a change', async () => {
     expect(await apply(id, async () => { await read!(platformAnswers(json({ code: 0, data: {} }))).catch(() => undefined); await write(platformAnswers(refused[0]![1])); })).toMatchObject({ outcome: 'REFUSED' });
+  });
+
+  it.runIf(read).each(NO_ANSWER)('says that a read with POST got no answer after %s', async (_what, answer) => {
+    await expect(read!(platformAnswers(answer))).rejects.toThrow(/^[\w ]+ did not answer\./);
+  });
+});
+
+// Meta, TikTok, Snapchat, Pinterest (videos), Spotify and LinkedIn check this next to their upload tools.
+it.each<[string, (fetcher: typeof fetch) => Promise<unknown>]>([
+  ['an image to Google', fetcher => google(fetcher).mutate('1234567890', 'assets', [{}], { validateOnly: false })],
+  ['conversions to Google', fetcher => google(fetcher).uploadConversions('1234567890', 'uploadClickConversions', [], false)],
+  ['an image to Microsoft', fetcher => microsoft(fetcher).request('campaign', 'POST', 'Media', {})],
+  ['conversions to Microsoft', fetcher => microsoft(fetcher).request('campaign', 'POST', 'OfflineConversions/Apply', {})],
+  ['a report from Microsoft', fetcher => microsoft(fetcher).download('https://example.com/report.zip')],
+  ['an image to Pinterest', fetcher => pinterest(fetcher).mutate('pins', 'POST', {}, any)],
+  ['a file to Apple', fetcher => apple(fetcher).request('POST', 'assets', { form: new FormData() })],
+  ['a file to OpenAI', fetcher => openai(fetcher).postForm('files', any, new FormData())],
+  ['a part of a video to X', fetcher => x(fetcher).mediaRequest('POST', 'media/upload/1/append', any)],
+])('gives %s four minutes', async (_what, send) => {
+  const limit = vi.spyOn(AbortSignal, 'timeout');
+  await send(platformAnswers(json({ data: {} })));
+  expect(limit).toHaveBeenLastCalledWith(240_000);
+  limit.mockRestore();
+});
+
+// The other platforms have tokens that are not renewed.
+describe.each(['google', 'apple', 'microsoft', 'reddit', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'ebay', 'gtm'] as const)('the renewed sign-in of %s', id => {
+  it.each<[string, Answer, RegExp, string]>([
+    ['a revoked grant', json({ error: 'invalid_grant', error_description: 'private value' }, 400), /\(HTTP 400, invalid_grant\)\. The sign-in has expired or was revoked\. Connect [\w ]+ again\.$/i, 'authorization'],
+    ['a wrong app secret', json({ error: 'invalid_client' }, 401), /\(HTTP 401, invalid_client\)\. Check the /, 'unknown'],
+    ['a rate limit', json({ message: 'private value' }, 429), /\(HTTP 429\)\. Try again later\.$/, 'rate_limit'],
+    ['an outage', () => new Response('<html>', { status: 503 }), /\(HTTP 503\)\. Try again later\.$/, 'temporary'],
+    ['a lost connection', NO_ANSWER[0]![1], / did not answer\. .* Try again in a few minutes\.$/, 'temporary'],
+    ['a web page', () => new Response('<html>'), / did not answer\. .* Try again in a few minutes\.$/, 'temporary'],
+  ])('says what to do after %s', async (_what, signIn, message, kind) => {
+    let sent = 0;
+    const error = await PLATFORMS[id].write(platformAnswers(() => { sent++; return Response.json({}); }, signIn)).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ code: 'PROVIDER_ERROR', message: expect.stringMatching(message) });
+    expect(providerFailure(error)).toBe(kind);
+    expect(sent).toBe(0);
   });
 });
 

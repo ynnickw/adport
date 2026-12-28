@@ -138,7 +138,7 @@ export class TikTokEventService {
       }),
       notes: ['TikTok cannot check events in advance. It decides when you approve.'],
       execute: async () => {
-        const received = await sendConversions('TikTok', sourceId, events, platform.batch, async (part, start) => {
+        await sendConversions('TikTok', sourceId, events, platform.batch, async (part, start) => {
           try { await this.client.post('event/track', { event_source: source, event_source_id: nativeId, ...(testCode ? { test_event_code: testCode } : {}), data: part }); } catch (error) {
             // TikTok names the event by its place in the request, which says nothing to the person who sent a file.
             const place = error instanceof AdportError ? /\bdata\.(\d+)\b/.exec(error.message)?.[1] : undefined, item = place === undefined ? undefined : found[start + Number(place)];
@@ -146,7 +146,7 @@ export class TikTokEventService {
           }
           return part.length;
         });
-        return { applied: true, resourceIds: [sourceId], details: { event_source: source, event_source_id: sourceId, events_sent: total, events_received: received } };
+        return { applied: true, resourceIds: [sourceId], details: { event_source: source, event_source_id: sourceId, events_sent: total } };
       },
     };
   }

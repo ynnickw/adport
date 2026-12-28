@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { AdportError, LocalMediaResolver, creativesOutput, defineTool, guardedWriteTool, landingUrl, mediaSourceFields, type AnyToolDefinition, type Creative, type MediaResolver, type WriteOperation, type WritePlan } from '@adport/core';
 import { z } from 'zod';
-import type { PinterestAdsClient } from './client.js';
+import { PinterestRefusal, type PinterestAdsClient } from './client.js';
 import type { PinterestAdsProvider } from './provider.js';
 import { pinterestId } from './schemas.js';
 import { pinMedia } from './creatives.js';
@@ -111,7 +111,7 @@ export class PinterestAssetService {
     if (board.privacy === 'PUBLIC' && !confirmed) throw new AdportError('INVALID_INPUT', 'pinterest: a public board publishes organic content; explicit confirm_publication is required');
   }
   private checkPinReceipt(pin: Pin, boardId: string, fields: Record<string, unknown>, pinId?: string) {
-    if (pinId && pin.id !== pinId || pin.board_id !== boardId || Object.entries(fields).some(([key, value]) => (pin[key] ?? null) !== value)) throw new AdportError('PROVIDER_ERROR', 'pinterest: Pin write receipt differs from approved content; reconcile before retrying', { resource_ids: [pin.id] });
+    if (pinId && pin.id !== pinId || pin.board_id !== boardId || Object.entries(fields).some(([key, value]) => (pin[key] ?? '') !== (value ?? ''))) throw new AdportError('PROVIDER_ERROR', 'pinterest: Pin write receipt differs from approved content; reconcile before retrying', { resource_ids: [pin.id] });
     return [pin.id];
   }
   async plan(op: WriteOperation): Promise<WritePlan> {
@@ -147,10 +147,10 @@ export class PinterestAssetService {
       const fields = { ...(input.name !== undefined ? { name: input.name } : {}), ...(input.description !== undefined ? { description: input.description } : {}) };
       const edit = plan(`Edit Pinterest board “${board.name}”`, [`Board ${board.id}; visibility ${board.privacy} is preserved. Pins, sections and delivery are unchanged.`, ...Object.entries(fields).map(([key, value]) => `${key}: ${JSON.stringify(board[key] ?? null)} → ${JSON.stringify(value)}`), 'Pinterest provides no documented conditional-write version; the current snapshot is rechecked on apply, without claiming an atomic provider compare-and-swap.'], async () => {
         const receipt = await this.client.mutate(`boards/${board.id}`, 'PATCH', fields, boardSchema, params);
-        if (receipt.id !== board.id || receipt.privacy !== board.privacy || receipt.owner.username.toLowerCase() !== board.owner.username.toLowerCase() || receipt.is_ads_only !== board.is_ads_only || Object.entries(fields).some(([key, value]) => (receipt[key] ?? null) !== value) || input.name === undefined && receipt.name !== board.name || input.description === undefined && (receipt.description ?? null) !== (board.description ?? null)) throw new AdportError('PROVIDER_ERROR', 'pinterest: board update receipt differs from approved copy or preserved visibility/ownership; reconcile before retrying', { resource_ids: [board.id] });
+        if (receipt.id !== board.id || receipt.privacy !== board.privacy || receipt.owner.username.toLowerCase() !== board.owner.username.toLowerCase() || receipt.is_ads_only !== board.is_ads_only || Object.entries(fields).some(([key, value]) => (receipt[key] ?? '') !== (value ?? '')) || input.name === undefined && receipt.name !== board.name || input.description === undefined && (receipt.description ?? null) !== (board.description ?? null)) throw new AdportError('PROVIDER_ERROR', 'pinterest: board update receipt differs from approved copy or preserved visibility/ownership; reconcile before retrying', { resource_ids: [board.id] });
         return [board.id];
       });
-      return { ...edit, fieldChanges: Object.entries(fields).filter(([key, value]) => (board[key] ?? null) !== value).map(([key, value]) => ({ field: key === 'name' ? 'Name' : 'Description', before: String(board[key] ?? '(not set)'), after: String(value ?? '(cleared)') })) };
+      return { ...edit, fieldChanges: Object.entries(fields).filter(([key, value]) => (board[key] ?? '') !== (value ?? '')).map(([key, value]) => ({ field: key === 'name' ? 'Name' : 'Description', before: String(board[key] ?? '(not set)'), after: String(value ?? '(cleared)') })) };
     }
     if (op.tool === 'pinterest_upload_video') {
       const input = source.parse(op.payload); await this.nativeOwner(account);
@@ -163,6 +163,7 @@ export class PinterestAssetService {
           if (!result.upload_url || !result.upload_parameters) throw new Error('incomplete native upload instructions');
           await this.client.uploadVideo(result.upload_url, result.upload_parameters, file.bytes, file.name);
         } catch (error) {
+          if (error instanceof PinterestRefusal) throw error;
           const details = error instanceof AdportError && error.details && typeof error.details === 'object' ? error.details as Record<string, unknown> : {};
           const ids = mediaId ? [mediaId] : Array.isArray(details.resource_ids) ? details.resource_ids.filter((value): value is string => typeof value === 'string' && /^\d{1,30}$/.test(value)).slice(0, 2) : [];
           throw new AdportError('PROVIDER_ERROR', 'pinterest: native video registration/transfer was not confirmed; reconcile before retrying. No mutation was retried.', { resource_ids: ids });

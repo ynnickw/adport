@@ -86,9 +86,16 @@ describe('TikTok copies', () => {
       { path: 'ad/create', body: { advertiser_id: ACCOUNT, adgroup_id: 'n2', creatives: [{ ad_name: 'Video', operation_status: 'DISABLE', ad_format: 'SINGLE_VIDEO', identity_type: 'CUSTOMIZED_USER', identity_id: '55', video_id: 'v1', image_ids: ['i1'], ad_text: 'Read more', call_to_action: 'LEARN_MORE', landing_page_url: 'https://example.com/?a=1', utm_params: [{ key: 'utm_source', value: 'tiktok' }], creative_auto_enhancement_strategy_list: [] }] } },
     ]);
     expect(done.preview.budgetDeltas.map((item: Row) => [item.toMicros, item.currency])).toEqual([[500_500_000, 'EUR'], [20_250_000, 'EUR'], [350_000, 'EUR']]);
+    expect(done.preview.budgetDeltas[2]!.target).toMatch(/" bid$/);
     expect(done.notices).not.toContain('Not copied');
     expect(done.notices).toContain('no longer accepts a custom name');
     expect(done.result.details).toMatchObject({ campaign_id: 'n1', status: 'paused' });
+  });
+
+  it('says what every bid of an ad group is', async () => {
+    const words = [{ keyword: 'books', match_type: 'PHRASE', keyword_bid_type: 'CUSTOM', keyword_bid: 0.5 }, { keyword: 'novels', match_type: 'PHRASE', keyword_bid_type: 'CUSTOM', keyword_bid: 0.75 }];
+    const own = await setup({ 'adgroup/get': [{ ...group, conversion_bid_price: 7.5, search_keywords: words }] }), { preview } = await own.call('ad_group_duplicate', { ad_group_id: 'g1', include: 'nothing' });
+    expect(preview.review.fields.filter((field: Row) => field.format === 'money').map((field: Row) => [field.label, field.after])).toEqual([['Daily budget', 20_250_000], ['Bid', 350_000], ['Conversion bid', 7_500_000], ['Highest bid for keywords', 750_000]]);
   });
 
   it('copies an Upgraded Smart+ campaign through its own endpoints', async () => {
@@ -102,6 +109,7 @@ describe('TikTok copies', () => {
       { path: 'smart_plus/ad/create', body: { advertiser_id: ACCOUNT, adgroup_id: 'n2', ad_name: 'Post', operation_status: 'ENABLE', landing_page_url_list: [{ landing_page_url: 'https://example.com/' }], creative_list: [{ creative_info: { ad_format: 'SINGLE_VIDEO', tiktok_item_id: '777', identity_type: 'TT_USER', identity_id: 'tt1' } }], ad_configuration: { call_to_action_id: '4242', creative_auto_enhancement_strategy_list: [], tracking_info: { tracking_pixel_id: '99' } } } },
     ]);
     expect(done.preview.budgetDeltas.map((item: Row) => item.toMicros)).toEqual([50_000_000, 7_500_000]);
+    expect(done.preview.budgetDeltas[1]!.target).toBe('copied ad group "Buyers" conversion bid');
     expect(done.notices).toContain('may raise the daily budget of campaign "Sales" by 25');
     expect(done.notices).toContain('1 of 2 creatives of ad "Post" are off and not copied');
     expect(done.notices).not.toContain('Not copied');
@@ -157,6 +165,12 @@ describe('TikTok copies', () => {
     expect(own.writes[0]!.body).toMatchObject({ budget: 30, budget_mode: 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET', targeting_optimization_mode: 'MANUAL', targeting_spec: { location_ids: ['6252001'], age_groups: ['AGE_18_24'], spending_power: 'ALL', actions: [{ action_scene: 'VIDEO_RELATED', action_period: 0, action_category_ids: ['13'], video_user_actions: ['LIKED'] }] } });
     expect(own.writes[0]!.body).not.toHaveProperty('suggestion_audience_enabled');
     expect(notices).toContain('Not copied: the inventory filter');
+  });
+
+  it('keeps every suggestion of automatic targeting', async () => {
+    const targeting_spec = { location_ids: ['6252001'], age_groups: ['AGE_18_24'], purchase_intention_keyword_ids: ['71'], actions: [{ action_scene: 'VIDEO_RELATED', action_period: 7 }] }, own = await setup({ ...SMART, 'smart_plus/adgroup/get': [{ ...smartGroup, suggestion_audience_enabled: true, targeting_spec }] });
+    await own.run('ad_group_duplicate', { ad_group_id: 'g1', include: 'nothing' });
+    expect(own.writes[0]!.body).toMatchObject({ suggestion_audience_enabled: true, targeting_spec });
   });
 
   it('copies an ad from a post without repeating what the post brings', async () => {

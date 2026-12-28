@@ -137,7 +137,7 @@ export function ebayCopies(client: Api, campaign: (accountId: string, id: string
           budgets: [{ kind: 'daily', micros: micros(daily.value), currency: daily.currency }, ...(smart && cap.success ? [{ kind: 'bid' as const, micros: micros(cap.data[0]!.maxCpc.amount.value), currency: cap.data[0]!.maxCpc.amount.currency }] : [])],
           // Without a start: a copy that waits for its start date could not be paused.
           schedule: { end: row.endDate ?? null },
-          notices: ['eBay cannot create a paused campaign. Adport creates the copy empty, pauses it and adds the listings only after that. This can take a few minutes. A later start_time is not possible.'],
+          notices: ['eBay cannot create a paused campaign. Adport creates the copy empty and then pauses it. This can take a few minutes. A later start_time is not possible.'],
           settings: {
             marketplaceId: row.marketplaceId, channels: ['ON_SITE'], campaignTargetingType: smart ? 'SMART' : 'MANUAL', budget: { daily: { amount: money(daily) } },
             fundingStrategy: { fundingModel, ...(smart && cap.success ? { bidPreferences: cap.data.map(entry => ({ maxCpc: { amount: money(entry.maxCpc.amount) } })) } : biddingStrategy ? { biddingStrategy } : {}) },
@@ -152,7 +152,7 @@ export function ebayCopies(client: Api, campaign: (accountId: string, id: string
         const bids = [...groups.map(group => group.defaultBid), ...keywords.flatMap(keyword => keyword.bid ?? [])].sort((a, b) => micros(b.value) - micros(a.value));
         source.settings.content = inside;
         if (bids[0]) source.budgets!.push({ kind: 'bid', micros: micros(bids[0].value), currency: bids[0].currency });
-        source.notices!.push(`The copy gets ${plural(listings.length, 'listing')}${campaignTargetingType === 'SMART' ? '' : `, ${plural(groups.length, 'ad group')}, ${plural(keywords.length, 'keyword')} and ${plural(negatives.length, 'negative keyword')}`}.${bids.length > 1 ? ' The bid shown is the highest one.' : ''}`,
+        source.notices!.push('Adport adds the listings only after eBay has paused the copy.', `The copy gets ${plural(listings.length, 'listing')}${campaignTargetingType === 'SMART' ? '' : `, ${plural(groups.length, 'ad group')}, ${plural(keywords.length, 'keyword')} and ${plural(negatives.length, 'negative keyword')}`}.${bids.length > 1 ? ' The bid shown is the highest one.' : ''}`,
           ...(mixed ? [`${plural(mixed, 'listing')} with only some variations paused will be paused as a whole.`] : []));
         return [];
       },

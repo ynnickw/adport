@@ -1,4 +1,4 @@
-export interface CampaignBudgetMapping {
+interface CampaignBudgetMapping {
   idField: 'campaign_id' | 'object_id';
   amountField: string;
   unit: 'whole' | 'cents' | 'micros';
@@ -51,7 +51,7 @@ export interface EntityStatusMapping {
   requiresAdGroupId?: boolean;
 }
 
-export interface AdGroupMapping {
+interface AdGroupMapping {
   list: string;
   collection?: 'rows' | 'ad_groups' | 'result' | 'items' | 'ad_sets';
   fields?: readonly [id: string, name: string, status: string, campaignId: string];
@@ -61,7 +61,7 @@ export interface AdGroupMapping {
   rename: RenameMapping;
 }
 
-export interface AdMapping {
+interface AdMapping {
   list: string;
   creativeTool?: string;
   collection?: 'rows' | 'creatives' | 'items';
@@ -71,7 +71,7 @@ export interface AdMapping {
   statusInput?: EntityStatusMapping;
 }
 
-export const CAMPAIGN_MAPPINGS = {
+const CAMPAIGN_MAPPINGS = {
   apple: { list: 'apple_campaigns', collection: 'campaigns', activation: ['status', 'ENABLED'], budget: { idField: 'campaign_id', amountField: 'daily_budget', unit: 'whole' }, rename: { tool: 'apple_rename_campaign', idField: 'campaign_id' } },
   ebay: { list: 'ebay_list_campaigns', collection: 'items', fields: ['campaignId', 'campaignName', 'campaignStatus'], activation: ['status', 'active'], budget: { idField: 'campaign_id', amountField: 'budget_micros', unit: 'micros' }, rename: { tool: 'ebay_rename_campaign', idField: 'campaign_id' } },
   google: { list: 'google_gaql', collection: 'rows', activation: ['status', 'ENABLED'], budget: { idField: 'campaign_id', amountField: 'daily_budget_micros', unit: 'micros' }, rename: { tool: 'google_rename_campaign', idField: 'campaign_id' } },
@@ -88,7 +88,7 @@ export const CAMPAIGN_MAPPINGS = {
   x: { list: 'x_list_campaigns', fields: ['id', 'name', 'entity_status'], budget: { idField: 'campaign_id', amountField: 'budget_micros', unit: 'micros', extra: { budget_type: 'DAILY' }, totalExtra: { budget_type: 'TOTAL' } }, rename: { tool: 'x_rename_campaign', idField: 'campaign_id' } },
 } satisfies Record<string, CampaignMapping>;
 
-export const AD_GROUP_MAPPINGS = {
+const AD_GROUP_MAPPINGS = {
   apple: { list: 'apple_adgroups', collection: 'result', fields: ['id', 'name', 'status', 'campaignId'], statusTool: 'apple_set_ad_group_status', statusInput: { idField: 'ad_group_id', field: 'status', active: 'ENABLED', paused: 'PAUSED' }, rename: { tool: 'apple_rename_ad_group', idField: 'ad_group_id' } },
   google: { list: 'google_gaql', collection: 'rows', statusTool: 'google_set_ad_group_status', statusInput: { idField: 'ad_group_id', field: 'status', active: 'ENABLED', paused: 'PAUSED' }, rename: { tool: 'google_rename_ad_group', idField: 'ad_group_id' } },
   gravity: { list: 'gravity_ad_groups', collection: 'items', fields: ['id', 'name', 'status', 'campaign_id'], statusTool: 'gravity_set_ad_group_status', statusInput: { idField: 'ad_group_id', field: 'status', active: 'active', paused: 'paused' }, rename: { tool: 'gravity_rename_ad_group', idField: 'ad_group_id' } },
@@ -103,9 +103,9 @@ export const AD_GROUP_MAPPINGS = {
   x: { list: 'x_list_line_items', fields: ['id', 'name', 'entity_status', 'campaign_id'], statusTool: 'x_set_line_item_status', statusInput: { idField: 'line_item_id', field: 'status', active: 'ACTIVE', paused: 'PAUSED' }, budget: { tool: 'x_set_line_item_budget', idField: 'line_item_id', amountField: 'budget_micros', unit: 'micros', extra: { budget_type: 'DAILY' }, totalExtra: { budget_type: 'TOTAL' } }, rename: { tool: 'x_update_line_item', idField: 'line_item_id', editsMore: true } },
 } satisfies Record<string, AdGroupMapping>;
 
-export const AD_MAPPINGS = {
+const AD_MAPPINGS = {
   apple: { list: 'apple_ads', collection: 'creatives', fields: ['id', 'name', 'status', 'campaign_id', 'ad_group_id'], creativeCard: true, statusTool: 'apple_set_ad_status', statusInput: { idField: 'ad_id', field: 'status', active: 'ENABLED', paused: 'PAUSED' } },
-  ebay: { list: 'ebay_ads', collection: 'items', fields: ['adId', 'listingId', 'adStatus', 'campaignId'], statusTool: 'ebay_set_ad_status', statusInput: { idField: 'ad_id', field: 'status', active: 'active', paused: 'paused', requiresCampaignId: true } },
+  ebay: { list: 'ebay_ads', collection: 'items', fields: ['adId', 'listingId', 'adStatus', 'campaignId', 'adGroupId'], statusTool: 'ebay_set_ad_status', statusInput: { idField: 'ad_id', field: 'status', active: 'active', paused: 'paused', requiresCampaignId: true } },
   google: { list: 'google_gaql', creativeTool: 'google_ads', collection: 'rows', creativeCard: true, statusTool: 'google_set_ad_status', statusInput: { idField: 'ad_id', field: 'status', active: 'ENABLED', paused: 'PAUSED', requiresAdGroupId: true } },
   gravity: { list: 'gravity_ads', collection: 'items', fields: ['id', 'title', 'status', 'campaign_id', 'ad_group_id'], statusTool: 'gravity_set_ad_status', statusInput: { idField: 'ad_id', field: 'status', active: 'active', paused: 'paused' } },
   linkedin: { list: 'linkedin_creatives', collection: 'creatives', fields: ['id', 'name', 'status', 'campaign_id'], creativeCard: true, statusTool: 'linkedin_set_creative_status', statusInput: { idField: 'creative_id', field: 'status', paused: 'PAUSED' } },

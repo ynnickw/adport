@@ -1,4 +1,4 @@
-import { AdportError, BROWSER_DATA, LocalMediaResolver, collectConversions, conversionIdentity, conversionIds, conversionInput, conversionNames, conversionPreview, conversionText, guardedWriteTool, sendConversions, type AnyToolDefinition, type Conversion, type ConversionPayload, type ConversionPlatform, type MediaResolver, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
+import { AdportError, BROWSER_DATA, LocalMediaResolver, collectConversions, conversionIdentity, conversionIds, conversionInput, conversionNames, conversionPreview, conversionText, guardedWriteTool, leftOutWarnings, sendConversions, type AnyToolDefinition, type Conversion, type ConversionPayload, type ConversionPlatform, type MediaResolver, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import type { GravityClient } from './client.js';
 import type { GravityAdvertiser } from './schemas.js';
@@ -17,7 +17,9 @@ const input = conversionInput(platform, {
 });
 type Input = ConversionPayload & { event_source: keyof typeof WHERE; test_event_code?: string };
 
-function problem({ customer }: Conversion): string | undefined {
+/** Gravity refuses all events of a request for one like these, so they do not leave Adport. */
+function problem({ id, customer }: Conversion): string | undefined {
+  if (id && id.length > 128) return 'with an event ID longer than 128 characters';
   if (!Object.keys(customer).length) return 'without an email, phone, click ID or other data to match a person';
   return undefined;
 }
@@ -50,7 +52,7 @@ export async function planGravityEvents(op: WriteOperation, { client, advertiser
         if (!accepted) throw new AdportError('PROVIDER_ERROR', `Gravity took none of the events. ${errors[0] ?? ''}`.trim());
         return accepted;
       });
-      return { applied: true, resourceIds: [account], details: { event_source: where, events_sent: events.length, events_received: received, ...(refused.length ? { events_refused: refused.length, reasons: [...new Set(refused)].slice(0, 5) } : {}), ...(test ? { test: true } : {}) } };
+      return { applied: true, resourceIds: [account], details: { event_source: where, events_sent: events.length, events_received: received, ...(refused.length ? { events_refused: refused.length, reasons: [...new Set(refused)].slice(0, 5) } : {}), ...(test ? { test: true } : {}) }, warnings: leftOutWarnings('Gravity', received, events.length) };
     },
   };
 }

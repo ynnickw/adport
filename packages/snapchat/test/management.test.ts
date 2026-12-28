@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { snapchatTools } from '../src/tools.js';
 import { body as json, envelope, guard, mockSnapchat, op, writes, type Call, type Handler } from './client-fixture.js';
 
 // Current official customer-list, website/mobile/ad/profile engagement, lookalike,
@@ -65,6 +66,10 @@ describe('Snapchat audience identifiers', () => {
     const preview = await provider.previewWrite(operation, guard); expect(JSON.stringify(preview)).not.toContain(hashes[0]); expect(writes(calls)).toEqual([]);
     expect(await provider.applyWrite(operation, guard)).toMatchObject({ resourceIds: [SEG], details: { uploaded_identifiers: 2 } });
     expect(writes(calls)[0]!.init.method).toBe(remove ? 'DELETE' : 'POST'); expect(json(writes(calls)[0]!)).toEqual({ users: [{ ...(remove ? { id: SEG } : {}), schema: ['EMAIL_SHA256'], data: hashes.map(h => [h]) }] });
+  });
+  it('keeps the identifiers of both member tools out of the approval card', () => {
+    const tools = snapchatTools(fixture().provider);
+    for (const name of ['snapchat_add_audience_users', 'snapchat_remove_audience_users']) expect(tools.find(tool => tool.name === name)!.sensitiveInputs).toEqual(['hashes']);
   });
   it.each([{ hashes: ['person@example.com'] }, { hashes: ['a'.repeat(64), 'a'.repeat(64)] }, { hashes: ['A'.repeat(64)] }])('rejects raw, duplicated or unnormalized identifiers: %j', async invalid => {
     const { provider, calls } = fixture(); await expect(provider.previewWrite(op('snapchat_add_audience_users', { segment_id: SEG, schema: 'EMAIL_SHA256', hashes: invalid.hashes }), guard)).rejects.toThrow(); expect(writes(calls)).toEqual([]);

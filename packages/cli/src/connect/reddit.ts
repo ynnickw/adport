@@ -19,8 +19,8 @@ export async function connectReddit(input: { openBrowser: boolean; conversions?:
     const conversions = input.conversions === true || existing?.data.scopes?.split(/[\s,]+/).includes('adsconversions') === true;
     const clientId = (await rl.question(`App/client ID${existing?.data.client_id ? ' (Enter to reuse stored)' : ''}: `)).trim()
       || existing?.data.client_id || '';
-    const clientSecret = (await rl.question(`App secret${existing?.data.client_secret ? ' (Enter to reuse stored)' : ''}: `)).trim()
-      || existing?.data.client_secret || '';
+    const storedSecret = existing?.data.client_id === clientId ? existing.data.client_secret : undefined;
+    const clientSecret = (await rl.question(`App secret${storedSecret ? ' (Enter to reuse stored)' : ''}: `)).trim() || storedSecret || '';
     const redirectUri = (await rl.question('Exact redirect URI [http://localhost:53682]: ')).trim()
       || 'http://localhost:53682';
     const userAgent = (await rl.question(

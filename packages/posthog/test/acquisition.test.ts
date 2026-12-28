@@ -118,6 +118,21 @@ it.each([
   expect(body().query.query).not.toContain('revenue_event');
 });
 
+it('says how many saved goals it left out, and accepts every listed goal ID', async () => {
+  const filtered = { kind: 'EventsNode', event: 'purchase', properties: [{ key: 'value', operator: 'gt', value: 100, type: 'event' }] };
+  const report = async (conversion_goals: unknown[], args = {}) => {
+    const { call } = await fixture(settings({ marketing_analytics_config: { conversion_goals } }));
+    return await call('analytics_acquisition_report', { ...query, ...args }) as { notes: string[] };
+  };
+  const none = await report([filtered, { kind: 'ActionsNode', id: 99 }]);
+  expect(none.notes).toEqual(expect.arrayContaining([expect.stringMatching(/left out 2 of 2 saved conversion goals/)]));
+  expect(none.notes.join()).not.toMatch(/no saved conversion goals/);
+  const long = 'e'.repeat(400), plain = { kind: 'EventsNode', event: long };
+  expect((await report([filtered, plain])).notes).toEqual(expect.arrayContaining([expect.stringMatching(/left out 1 of 2/)]));
+  expect((await report([plain])).notes.join()).not.toMatch(/left out/);
+  expect((await report([filtered, plain], { goal_ids: ['event:' + long] })).notes.join()).not.toMatch(/left out/);
+});
+
 it('validates goals, cursors and the result shape', async () => {
   const { call, send } = await fixture();
   await expect(call('analytics_acquisition_report', { ...query, goal_ids: ['action:12'] })).rejects.toMatchObject({ code: 'INVALID_INPUT' });

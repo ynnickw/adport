@@ -162,7 +162,7 @@ A conversion action can be `ENABLED` or removed. Google decides whether a remove
 
 Google checks each change with `validateOnly: true` in the preview and again at approval. Fields you leave out stay as they are. For the next page of actions, pass `next_cursor` as `after_action_id` with the same account, filters and limit.
 
-Local connections ask for the scope `https://www.googleapis.com/auth/datamanager` only with `--data-manager`. In Adport Cloud, Google must confirm both permissions before the connection is replaced.
+Local connections ask for the scope `https://www.googleapis.com/auth/datamanager` only with `--data-manager`. When you connect again, they ask for it again if the stored connection has it. Connections saved with Adport 0.24.0 or older need `--data-manager` once more. To drop the permission, run `adport disconnect google` first. In Adport Cloud, Google must confirm both permissions before the connection is replaced.
 
 ### Google references
 

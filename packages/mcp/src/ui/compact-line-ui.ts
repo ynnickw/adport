@@ -15,6 +15,7 @@ export const COMPACT_LINE_STYLES = String.raw`
     .line-row > .line-caret { font-size:12px; transform:rotate(-90deg); transition:transform .15s }
     details.line[open] .line-caret { transform:none }
     .line-details { padding:2px 14px 12px }
+    .line-actions { padding:0 14px 12px }
 `;
 
 export const COMPACT_LINE_UI = String.raw`

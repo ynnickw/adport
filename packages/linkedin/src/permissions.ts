@@ -3,7 +3,7 @@ import type { LinkedInAdsClient } from './client.js';
 
 /** LinkedIn gives these to an app only after a review, separately from the Advertising API. */
 const USES = { rw_dmp_segments: 'customer lists', rw_conversions: 'sending conversions' } as const;
-export type ReviewedScope = keyof typeof USES;
+type ReviewedScope = keyof typeof USES;
 
 const missing = (scope: ReviewedScope, more = ''): AdportError => new AdportError('NOT_CONNECTED', `This LinkedIn connection has no permission for ${USES[scope]} (${scope}). LinkedIn gives it to an app only after a review. Once the app has it, connect LinkedIn again.${more}`, { missing_permission: scope });
 

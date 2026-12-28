@@ -93,6 +93,12 @@ export interface ManagedMediaLibrary extends MediaLibrary {
   applyWrite(op: WriteOperation): Promise<WriteResult>;
 }
 
+/** Brands registered at https://mp4ra.org/registered-types/brands. */
+const HEIC_BRANDS = /^(?:hei[cxms]|hev[cxms])$/, MP4_BRANDS = /^(?:iso[\da-z]|mp4[12]|avc1|M4V |MSNV|dash|cmf[\da-z]|3g[\da-z]{2})$/i;
+/** An MPEG audio frame of layer II or III. Text in UTF-16 starts with the same two bytes as layer I, which nobody uses for ads. */
+const isMpegAudioFrame = ([sync = 0, version = 0, rates = 0]: Uint8Array): boolean =>
+  sync === 0xff && (version & 0xe0) === 0xe0 && (version & 0x18) !== 0x08 && [0x02, 0x04].includes(version & 0x06) && (rates & 0xf0) !== 0xf0 && (rates & 0x0c) !== 0x0c;
+
 export function mediaContentType(bytes: Uint8Array): string | undefined {
   const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (/^%PDF-(?:1\.[0-7]|2\.0)[\r\n]/.test(b.subarray(0, 10).toString('ascii'))) return 'application/pdf';
@@ -101,11 +107,14 @@ export function mediaContentType(bytes: Uint8Array): string | undefined {
   if (b.subarray(0, 4).toString() === 'RIFF' && b.subarray(8, 12).toString() === 'WEBP') return 'image/webp';
   if (['GIF87a', 'GIF89a'].includes(b.subarray(0, 6).toString())) return 'image/gif';
   if (b.subarray(4, 8).toString() === 'ftyp') {
-    const brand = b.subarray(8, 12).toString();
-    if (['heic', 'heix', 'hevc', 'hevx'].includes(brand)) return 'image/heic';
-    return brand === 'qt  ' ? 'video/quicktime' : 'video/mp4';
+    // The main brand and a version, then the brands that the file is compatible with.
+    const brand = b.subarray(8, 12).toString('latin1'), compatible = b.subarray(16, Math.min(b.readUInt32BE(0), 256)).toString('latin1').match(/[^]{4}/g) ?? [];
+    if (brand === 'qt  ') return 'video/quicktime';
+    if (HEIC_BRANDS.test(brand) || /^(?:mif1|msf1)$/.test(brand) && compatible.some(value => HEIC_BRANDS.test(value))) return 'image/heic';
+    if (/^(?:mif1|msf1|avif|avis|M4[ABP] )$/.test(brand)) return undefined;
+    return [brand, ...compatible].some(value => MP4_BRANDS.test(value)) ? 'video/mp4' : undefined;
   }
-  if (b.subarray(0, 3).toString() === 'ID3' || (b[0] === 255 && ((b[1] ?? 0) & 0xe0) === 0xe0)) return 'audio/mpeg';
+  if (b.subarray(0, 3).toString() === 'ID3' || isMpegAudioFrame(b)) return 'audio/mpeg';
   if (b.subarray(0, 4).toString() === 'RIFF' && b.subarray(8, 12).toString() === 'WAVE') return 'audio/wav';
   if (b.subarray(0, 4).toString() === 'OggS') return 'audio/ogg';
   if (b.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]))) return 'video/webm';

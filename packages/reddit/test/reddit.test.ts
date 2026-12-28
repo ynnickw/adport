@@ -1,6 +1,11 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { CredentialStore } from '@adport/core';
 import { describe, expect, it, vi } from 'vitest';
 import { fakeFetch } from '../../core/test/fixtures/fake-fetch.js';
 import { RedditAdsClient } from '../src/client.js';
+import { resolveRedditCredentials } from '../src/index.js';
 import { REDDIT_MICROS, RedditAdsProvider } from '../src/provider.js';
 
 const TOKEN_ROUTE = {
@@ -68,6 +73,26 @@ describe('RedditAdsClient', () => {
       vi.useRealTimers();
     }
   });
+
+  it('saves a renewed token without bringing back a removed or replaced connection', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'adport-reddit-store-'));
+    try {
+      const store = new CredentialStore(dir), data = { client_id: 'app', client_secret: 'secret', refresh_token: 'old', user_agent: 'agent' };
+      await store.set({ provider: 'reddit', source: 'byo', data });
+      const credentials = await resolveRedditCredentials(store);
+      await credentials!.onRefreshToken!('renewed');
+      expect((await store.get('reddit'))!.data).toEqual({ ...data, refresh_token: 'renewed' });
+      const replaced = { ...data, client_id: 'new-app', refresh_token: 'new-sign-in' };
+      await store.set({ provider: 'reddit', source: 'byo', data: replaced });
+      await credentials!.onRefreshToken!('late');
+      expect((await store.get('reddit'))!.data).toEqual(replaced);
+      await store.delete('reddit');
+      await credentials!.onRefreshToken!('late');
+      expect(await store.get('reddit')).toBeUndefined();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('RedditAdsProvider reads', () => {
@@ -94,6 +119,8 @@ describe('RedditAdsProvider reads', () => {
           pagination: {},
         },
       },
+      { match: (url) => url.includes('/ad_accounts/a2_acme/campaigns'), reply: { data: [{ id: 'campaign-1', name: 'Spring sale', configured_status: 'ACTIVE', effective_status: 'PENDING_BILLING_INFO' }], pagination: {} } },
+      { match: (url) => url.endsWith('/ad_accounts/a2_acme'), reply: { data: { id: 'a2_acme', name: 'Acme Reddit', time_zone_id: 'America/Los_Angeles' } } },
     ]);
     const provider = new RedditAdsProvider(new RedditAdsClient(CREDS, impl));
     const report = await provider.report({
@@ -102,14 +129,15 @@ describe('RedditAdsProvider reads', () => {
       dateRange: { start: '2026-08-01', end: '2026-08-07' },
     });
     expect(report.rows[0]).toMatchObject({
-      entity: { level: 'campaign', id: 'campaign-1', name: 'campaign-1' },
+      entity: { level: 'campaign', id: 'campaign-1', name: 'Spring sale', status: 'PENDING_BILLING_INFO' },
       metrics: { spend: 12.5, impressions: 50_000, clicks: 100, conversions: 4, conversion_value: 25, roas: 2 },
     });
     const apiCall = calls.find((call) => call.url.includes('/reports'))!;
     const body = JSON.parse(String(apiCall.init.body));
     expect(body.data).toMatchObject({
-      breakdowns: ['CAMPAIGN_ID'], starts_at: '2026-08-01T00:00:00Z', ends_at: '2026-08-08T00:00:00Z', time_zone_id: 'UTC',
+      breakdowns: ['CAMPAIGN_ID'], starts_at: '2026-08-01T07:00:00Z', ends_at: '2026-08-08T07:00:00Z', time_zone_id: 'UTC',
     });
+    expect(new URL(calls.at(-1)!.url).searchParams.get('id')).toBe('campaign-1');
     expect(body.data.fields).toContain('SPEND');
   });
 });

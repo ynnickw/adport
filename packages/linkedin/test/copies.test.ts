@@ -1,4 +1,4 @@
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +8,7 @@ import { LinkedInAdsProvider } from '../src/provider.js';
 import { NON_POLITICAL_CONSENT } from '../src/schemas.js';
 import { linkedinTools } from '../src/tools.js';
 
+const dirs: string[] = [];
 // Shapes from LinkedIn's docs create-and-manage-campaigns, create-and-manage-creatives, document-ads and spotlight-ads, read on 2026-12-26.
 type Row = Record<string, any>;
 const A = '551000001', AU = `urn:li:sponsoredAccount:${A}`, DAY = 86_400_000, NOW = Date.parse('2026-12-26T10:00:00Z');
@@ -43,6 +44,7 @@ async function setup(change: { campaign?: Row; group?: Row; account?: Row; ads?:
     return one ? Response.json(one) : Response.json({ message: 'not found' }, { status: 404 });
   }) as unknown as typeof fetch;
   const provider = new LinkedInAdsProvider(new LinkedInAdsClient({ accessToken: 'token' }, fetchImpl)), dir = await mkdtemp(path.join(tmpdir(), 'adport-linkedin-copies-'));
+  dirs.push(dir);
   const runtime = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(path.join(dir, 'pending')), new AuditLog(path.join(dir, 'audit'))), providerModules: [{ provider, tools: linkedinTools(provider) }] });
   const call = (tool: string, input: Row) => runtime.registry.call(tool, { provider: 'linkedin', account_id: A, ...input }, runtime.ctx) as Promise<Row>;
   return { call, writes, run: async (tool: string, input: Row) => call(tool, { ...input, pending_operation_id: (await call(tool, input)).pending_operation_id }), notices: async (tool: string, input: Row) => (await call(tool, input)).preview.review.notices.join('\n') as string };
@@ -52,16 +54,20 @@ const { id: _id, account: _account, name: _name, status: _status, runSchedule: _
 const copy = { campaign_id: '101', name: 'Copy' }, soon = NOW + 5 * 60_000;
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: NOW }); });
-afterEach(() => { vi.useRealTimers(); });
+afterEach(async () => {
+  vi.useRealTimers();
+  await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })));
+});
 
 describe('copies on LinkedIn', () => {
   it('shows a campaign copy with the political statement first and sends nothing', async () => {
     const own = await setup(), { preview } = await own.call('campaign_duplicate', copy);
     expect(own.writes).toEqual([]);
-    expect(preview.budgetDeltas).toEqual([{ target: 'new campaign "Copy" daily budget', toMicros: 25_000_000, currency: 'EUR' }, { target: 'new campaign "Copy" bid', toMicros: 4_500_000, currency: 'EUR' }]);
+    expect(preview.budgetDeltas).toEqual([{ target: 'new campaign "Copy" daily budget', kind: 'daily', toMicros: 25_000_000, currency: 'EUR' }, { target: 'new campaign "Copy" bid', kind: 'bid', toMicros: 4_500_000, currency: 'EUR' }]);
     expect(preview.review.notices.join()).toContain(NON_POLITICAL_CONSENT);
     expect(preview.review.notices.join()).toContain('same post or message');
     expect(preview.review.notices.join()).not.toContain('Not copied');
+    expect(await own.notices('campaign_duplicate', { ...copy, include: 'ad_groups' })).toContain('settings of the campaign and nothing inside');
   });
 
   it('creates the campaign paused in the same group, links its conversions, then adds the ads', async () => {

@@ -1,12 +1,12 @@
-import { defineTool, guardedWriteTool, type AnyToolDefinition } from '@adport/core';
+import { defineTool, guardedWriteTool, unixMillis, type AnyToolDefinition } from '@adport/core';
 import { z } from 'zod';
 import type { LinkedInAdsProvider } from './provider.js';
 import { linkedinId as id, NON_DISCRIMINATION_NOTICE, NON_POLITICAL_CONSENT, targetingSchema } from './schemas.js';
 
-const micros = z.number().int().positive().safe(), time = z.number().int().positive().safe();
+const micros = z.number().int().positive().safe();
 const name = z.string().trim().min(1).refine(value => Buffer.byteLength(value, 'utf8') <= 200, 'Name must fit 200 UTF-8 bytes');
-export const groupCreate = z.object({ name, start_time: time, end_time: time.optional(), total_budget_micros: micros.optional(), status: z.enum(['DRAFT', 'ACTIVE']).default('DRAFT'), non_political_consent: z.literal(true).optional().describe(`Required for ACTIVE creation: ${NON_POLITICAL_CONSENT}`) }).refine(v => !v.end_time || v.end_time > v.start_time, 'End must follow start').refine(v => !v.total_budget_micros || Boolean(v.end_time), 'Group total budget requires end_time');
-export const metadata = { name: name.optional(), start_time: time.optional(), end_time: time.optional() };
+export const groupCreate = z.object({ name, start_time: unixMillis, end_time: unixMillis.optional(), total_budget_micros: micros.optional(), status: z.enum(['DRAFT', 'ACTIVE']).default('DRAFT'), non_political_consent: z.literal(true).optional().describe(`Required for ACTIVE creation: ${NON_POLITICAL_CONSENT}`) }).refine(v => !v.end_time || v.end_time > v.start_time, 'End must follow start').refine(v => !v.total_budget_micros || Boolean(v.end_time), 'Group total budget requires end_time');
+export const metadata = { name: name.optional(), start_time: unixMillis.optional(), end_time: unixMillis.optional() };
 export const updateCampaign = z.object({ campaign_id: id, ...metadata }).refine(v => Object.keys(v).length > 1, 'Provide campaign changes');
 const isoTime = z.iso.datetime({ offset: true });
 export const setCampaignSchedule = z.object({ campaign_id: id, start_time: isoTime.optional(), end_time: isoTime.optional() }).refine(v => v.start_time !== undefined || v.end_time !== undefined, 'Provide start_time or end_time');
@@ -41,11 +41,11 @@ export function linkedinManagementTools(provider: LinkedInAdsProvider): AnyToolD
     write('linkedin_update_campaign_group', 'Edit supplied group name/start/end fields, preserving the existing schedule. Does not change status or budgeting mode.', updateGroup),
     write('linkedin_set_campaign_group_status', 'Pause, activate or archive an owned group. Activation requires explicit advertiser confirmation; affects eligibility of all contained campaigns.', z.object({ campaign_group_id: id, status: z.enum(['ACTIVE', 'PAUSED', 'ARCHIVED']), non_political_consent: z.literal(true).optional() })),
     write('linkedin_set_campaign_group_budget', 'Change an existing ordinary group lifetime cap in micros, preserving currency and end time. Dynamic group-budget mode is rejected.', z.object({ campaign_group_id: id, budget_micros: micros })),
-    write('linkedin_delete_campaign_group', 'Delete an empty draft group or request PENDING_DELETION for other states. Rejects groups containing non-removed campaigns; clean children first.', z.object({ campaign_group_id: id }), 'remove'),
+    write('linkedin_delete_campaign_group', 'Delete an empty draft group or request PENDING_DELETION for other states. Remove its campaigns first; canceled ones do not count.', z.object({ campaign_group_id: id }), 'remove'),
     write('linkedin_update_campaign', 'Edit supplied campaign name/start/end fields, preserving omitted settings and status.', updateCampaign),
     write('linkedin_set_campaign_schedule', 'Change LinkedIn campaign start/end times (ISO 8601 with UTC offset) without changing its status. Omitted fields stay unchanged. An end time can be moved but not removed.', setCampaignSchedule),
     write('linkedin_update_targeting', `Replace supplied include clauses while preserving an omitted exclusion clause. Expansion changes must be explicit. To target or leave out customer lists and website visitors, use targeting_facet and targeting_urn from linkedin_matched_audiences. ${NON_DISCRIMINATION_NOTICE}`, targetingUpdate),
     write('linkedin_set_bid', 'Change an existing campaign unitCost in integer micros, preserving its currency, pricing model and bidding strategy. Current value is required for policy checks.', z.object({ campaign_id: id, bid_micros: micros })),
-    write('linkedin_delete_campaign', 'Delete a draft campaign or request PENDING_DELETION for a non-draft. Rejects campaigns with non-removed creatives; clean children first.', z.object({ campaign_id: id }), 'remove'),
+    write('linkedin_delete_campaign', 'Delete a draft campaign or request PENDING_DELETION for a non-draft. Remove its creatives first; canceled ones do not count.', z.object({ campaign_id: id }), 'remove'),
   ];
 }

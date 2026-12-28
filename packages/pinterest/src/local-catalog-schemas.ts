@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AdportError, asRecord as localObject, canonicalHash as localHash, canonicalJson as localCanonical, type MediaResolver } from '@adport/core';
+import { AdportError, ConnectionError, asRecord as localObject, canonicalHash as localHash, canonicalJson as localCanonical, type MediaResolver } from '@adport/core';
 import { pinterestId } from './schemas.js';
 import { groupHash, groupId } from './product-group-schemas.js';
 import { filterEnums } from './product-group-filter-spec.js';
@@ -13,12 +13,15 @@ export type LocalScope = z.infer<typeof localScope>;
 export const localFailure = (error?: unknown, ids: string[] = [], extra: LocalRow = {}) => { const detail = error instanceof AdportError ? localObject(error.details) : {};return new AdportError('PROVIDER_ERROR', 'Pinterest local catalog operation is unconfirmed. No mutation was retried. Reconcile known IDs before preparing another approval; native bodies and private links are hidden.', { ...(typeof detail.http_status === 'number' ? { http_status: detail.http_status } : {}), ...(ids.length ? { resource_ids: [...new Set(ids)] } : {}), ...extra }); };
 /** Reads change nothing, so a failed one must not sound like an uncertain write. Writes wrap their own readbacks in localFailure() or failure(). */
 export const catalogReadFailure = (error: unknown, ids: string[] = []) => {
+  if (error instanceof ConnectionError) return error;
   const detail = error instanceof AdportError ? localObject(error.details) : {}, status = typeof detail.http_status === 'number' ? detail.http_status : undefined, scope = Array.isArray(detail.missing_scopes);
   const reason = scope ? ' The connection is missing the catalogs:read permission. Ask its owner to review catalog access; refreshing the same grant cannot add permissions.'
     : status === 403 ? ' Pinterest denied access (HTTP 403). Check the app’s Trial/Standard access, its catalog scopes and the ad-account permissions; signing in again alone may not help.'
     : status !== undefined ? ` Pinterest returned HTTP ${status}.` : '';
   return new AdportError('PROVIDER_ERROR', `Pinterest catalog data could not be read, and nothing was changed.${reason} Pinterest’s own message stays hidden because it can contain private links.`, { ...(status !== undefined ? { http_status: status } : {}), ...(scope ? { missing_scopes: detail.missing_scopes } : {}), ...(ids.length ? { resource_ids: ids } : {}) });
 };
+/** A row that does not match Pinterest's schema makes the whole read unusable. */
+export const readRows = (read: () => void) => { try { read(); } catch (error) { throw error instanceof z.ZodError ? catalogReadFailure(undefined) : error; } };
 export const mediaScope = (media: MediaResolver): string => { const value = (media as { scopeId?: unknown }).scopeId;return typeof value === 'string' && value ? value : 'local'; };
 export function localBound(value: unknown) { if (Buffer.byteLength(localCanonical(value)) > 2 * 1024 * 1024) throw new AdportError('INVALID_INPUT', 'Local catalog request exceeds2MiB; split the batch.'); }
 export function publicLocal(value: unknown, key = ''): unknown {
@@ -32,14 +35,14 @@ export function publicLocal(value: unknown, key = ''): unknown {
 }
 const text = z.string().min(1).max(1024), address = z.string().max(4096);
 export const localStoreDefinition = z.object({ store_code: sourceId, name: text, country: z.enum(filterEnums.Country), address_primary: address.optional(), address_secondary: address.optional(), city: address.optional(), region: address.optional(), postal_code: address.optional(), latitude: z.number().min(-90).max(90).optional(), longitude: z.number().min(-180).max(180).optional() }).strict();
-export const localStoreChanges = localStoreDefinition.partial().extend({ id: groupId }).strict().refine(value => Object.keys(value).length > 1,'Supply a store setting');
+const localStoreChanges = localStoreDefinition.partial().extend({ id: groupId }).strict().refine(value => Object.keys(value).length > 1,'Supply a store setting');
 export const nativeLocalStore = localStoreDefinition.extend({ id: groupId, created_at: z.string().min(1).max(100), updated_at: z.string().min(1).max(100) }).loose();
-export const localStoreRemoval = z.object({ id: groupId, confirm_store_code: sourceId, confirm_name: text }).strict();
+const localStoreRemoval = z.object({ id: groupId, confirm_store_code: sourceId, confirm_name: text }).strict();
 const unique = <T>(values: T[], key: (value: T) => string) => new Set(values.map(key)).size === values.length;
 const createStores = z.array(localStoreDefinition).min(1).max(100).refine(rows => unique(rows,row => row.store_code),'Duplicate store code');
 const updateStores = z.array(localStoreChanges).min(1).max(100).refine(rows => unique(rows,row => row.id),'Duplicate store ID');
 const deleteStores = z.array(localStoreRemoval).min(1).max(100).refine(rows => unique(rows,row => row.id),'Duplicate store ID');
-export const localStoreAction = z.discriminatedUnion('kind', [z.object({ kind: z.literal('create'), stores: createStores }).strict(), z.object({ kind: z.literal('update'), stores: updateStores, acknowledge_store_code_change: z.literal(true).optional() }).strict(), z.object({ kind: z.literal('delete'), stores: deleteStores }).strict()]);
+const localStoreAction = z.discriminatedUnion('kind', [z.object({ kind: z.literal('create'), stores: createStores }).strict(), z.object({ kind: z.literal('update'), stores: updateStores, acknowledge_store_code_change: z.literal(true).optional() }).strict(), z.object({ kind: z.literal('delete'), stores: deleteStores }).strict()]);
 export const localStoreContext = localScope.extend({ action: localStoreAction });
 const storeWrite = localScope.omit({ account_id: true }).extend({ expected_context_hash: groupHash, acknowledge_catalog_effects: z.literal(true), confirm_publication: z.literal(true) });
 export const localStoreCreate = storeWrite.extend({ stores: createStores });

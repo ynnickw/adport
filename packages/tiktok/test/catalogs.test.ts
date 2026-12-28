@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, type WriteOperation } from '@adport/core';
 import { afterEach, describe, expect, it } from 'vitest';
-import { FileTikTokCatalogAccessStore, catalogGrant, catalogScopeKey, requireCatalogAccess, type TikTokCatalogAccessStore } from '../src/catalog-access.js';
+import { FileTikTokCatalogAccessStore, catalogGrant, catalogScopeKey, creationScope, migrationScope, requireCatalogAccess, type TikTokCatalogAccessStore } from '../src/catalog-access.js';
 import { TikTokClient } from '../src/client.js';
 import { TikTokAdsProvider } from '../src/provider.js';
 import { tiktokTools } from '../src/tools.js';
@@ -93,6 +93,16 @@ describe('TikTok exact catalog reads and native rename', () => {
   });
 });
 
+describe('answers that TikTok clearly refuses', () => {
+  it('says once that TikTok rejected the rename, with its code and request ID', async () => {
+    const dir = await directory(), f = fixture(await selected(), call => call.init.method === 'POST' ? Response.json({ code: 40001, message: 'PRIVATE native text', request_id: 'req-77' }) : undefined), runtime = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(dir, 'pending')), new AuditLog(join(dir, 'audit'))), providerModules: [{ provider: f.provider, tools: tiktokTools(f.provider) }] });
+    const args = { ...input, name: 'QA', expected_configuration_hash: (await f.service.get(input)).catalog.configuration_hash, acknowledge_shared_effects: true }, { pending_operation_id } = await runtime.registry.call('tiktok_update_catalog', args, runtime.ctx) as { pending_operation_id: string };
+    const error = await runtime.registry.call('tiktok_update_catalog', { ...args, pending_operation_id }, runtime.ctx).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ message: expect.stringMatching(/^TikTok rejected this change \(error 40001\)\. Nothing was changed\./), details: { apply_state: 'REFUSED', provider_code: 40001, request_id: 'req-77', resource_ids: [C] } });
+    expect(String(error)).not.toMatch(/unconfirmed|PRIVATE/);
+  });
+});
+
 describe('catalog access administration is separate from agent capabilities', () => {
   it('omits management tools from the default hosted catalog and rejects non-manager stores before native reads', async () => {
     const store = await selected(), reader = { canManage: false, canWrite: true, get: store.get.bind(store), authorize: store.authorize.bind(store), list: store.list.bind(store), compareAndSet: store.compareAndSet.bind(store) }, f = fixture(reader);
@@ -108,6 +118,12 @@ describe('catalog access administration is separate from agent capabilities', ()
     const grant = await store.get(scope);await store.compareAndSet(scope, grant.hash, 'read');await expect(runtime.registry.call('tiktok_update_catalog', { ...rename, pending_operation_id: pending.pending_operation_id }, runtime.ctx)).rejects.toThrow('write access');expect(writes(f.calls)).toHaveLength(0);
     const blocked = new PolicyEngine({ ...DEFAULT_POLICY, protected_accounts: [A] }, new PendingStore(join(dir, 'blocked')), audit), before = f.calls.length;await expect(blocked.validate(f.provider, f.op('tiktok_set_catalog_access', { bc_id: B, catalog_id: C, mode: 'none', expected_access_hash: (await store.get(scope)).hash }))).rejects.toThrow('protected');expect(f.calls).toHaveLength(before);
     const logs = (await Promise.all((await readdir(join(dir, 'audit'))).map(file => readFile(join(dir, 'audit', file), 'utf8')))).join('');expect(logs).toContain('tiktok_set_catalog_access');expect(logs).toContain('applied');
+  });
+  it('names every kind of access after what it allows', async () => {
+    const store = new FileTikTokCatalogAccessStore(join(await directory(), 'grants')), f = fixture(store);
+    for (const [grant, mode] of [[scope, 'read'], [migrationScope(A, B, C), 'migrate'], [creationScope(A, B), 'create']] as const) await store.compareAndSet(grant, catalogGrant(grant).hash, mode);
+    expect((await f.service.access(A)).records.map(record => [record.access, record.name]).sort()).toEqual([['create', 'Catalog creation'], ['migrate', 'Transfer catalog 222'], ['read', 'Catalog 222']]);
+    expect((await f.service.accessSnapshot({ ...input, resource_kind: 'catalog_migration' })).records).toMatchObject([{ name: 'Transfer catalog 222', access: 'migrate' }]);
   });
   it('can revoke a grant after native catalog permissions have been lost', async () => {
     const store = await selected(), current = await store.get(scope), f = fixture(store, () => { throw new Error('Native calls must not be made'); });expect(await f.provider.applyWrite(f.op('tiktok_set_catalog_access', { bc_id: B, catalog_id: C, mode: 'none', expected_access_hash: current.hash }), guard)).toMatchObject({ applied: true });expect(f.calls).toHaveLength(0);await expect(f.service.get(input)).rejects.toThrow('read access');

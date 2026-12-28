@@ -1,4 +1,9 @@
+import { z } from 'zod';
 import { AdportError } from './errors.js';
+
+/** Moments as platforms take them. The bounds turn away the other unit, which would be a date in 1970 or in the year 50000. */
+export const unixMillis = z.number().int().min(1_000_000_000_000, 'Use Unix milliseconds, such as 1893456000000 for 1 January 2030').max(8_640_000_000_000_000).describe('Unix milliseconds');
+export const unixSeconds = z.number().int().positive().max(9_999_999_999, 'Use Unix seconds, such as 1893456000 for 1 January 2030').describe('Unix seconds');
 
 export interface DeliveryDates { start?: string | null; end?: string | null }
 

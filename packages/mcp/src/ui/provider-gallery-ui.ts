@@ -44,7 +44,7 @@ export const PROVIDER_GALLERY_UI = String.raw`
       return galleryStable({tool:meta.tool,provider:meta.provider,account:meta.accountId,project:meta.context?.project_id,filters:args});
     }
     function galleryMatches(meta,expected) {return meta.tool===expected.tool && meta.provider===expected.provider && meta.accountId===expected.accountId && meta.context?.project_id===expected.context?.project_id;}
-    function galleryArgsMatchScope(args,meta) {return object(args) && args.account_id===meta.accountId && args.project_id===meta.context?.project_id && !Object.hasOwn(args,'pending_operation_id');}
+    function galleryArgsMatchScope(args,meta) {return object(args) && args.account_id===meta.refresh?.arguments?.account_id && args.project_id===meta.context?.project_id && !Object.hasOwn(args,'pending_operation_id');}
     function galleryActions(creative,meta) {
       if(meta.capabilities?.can_write!==true || !meta.provider || !meta.accountId || creative.provider!==meta.provider || creative.account_id!==meta.accountId) return [];
       return arr(creative.actions).filter(action=>object(action) && typeof action.tool==='string' && action.tool.startsWith(meta.provider+'_') && object(action.arguments) && action.arguments.account_id===creative.account_id && !Object.hasOwn(action.arguments,'pending_operation_id') && (!action.arguments.project_id || action.arguments.project_id===meta.context?.project_id) && Array.isArray(action.fields) && action.fields.every(field=>object(field) && typeof field.key==='string' && /^[a-z][a-z0-9_]*$/.test(field.key) && !['account_id','project_id','pending_operation_id','constructor','prototype','__proto__'].includes(field.key) && !Object.hasOwn(action.arguments,field.key) && ['text','text_list','url_list','select'].includes(field.type) && (typeof field.value==='string' || Array.isArray(field.value) && field.value.every(v=>typeof v==='string'))) && new Set(action.fields.map(field=>field.key)).size===action.fields.length).slice(0,8);
@@ -139,6 +139,7 @@ export const PROVIDER_GALLERY_UI = String.raw`
         const error=form.querySelector('[data-editor-error]'),args={...action.arguments,...(gallery.meta.context?.project_id?{project_id:gallery.meta.context.project_id}:{})};error.hidden=true;
         try {
           action.fields.forEach((field,index)=>{const raw=form.querySelector('[data-field="'+index+'"]').value,value=['text_list','url_list'].includes(field.type)?raw.split(/\r?\n/).map(v=>v.trim()).filter(Boolean):raw;
+            if(!value.length && !field.value.length) return;
             if(field.max_length && (Array.isArray(value)?value:[value]).some(v=>v.length>field.max_length)) throw new Error((field.label || field.key)+' is too long.');
             if(field.type==='select' && !arr(field.options).some(option=>option.value===value)) throw new Error('Choose a listed option.');args[field.key]=value;});
           gallery.busy={kind:'preview',tool:action.tool,args};form.querySelectorAll('button,input,textarea,select').forEach(node=>{node.disabled=true;});form.querySelector('[type="submit"]').textContent='Preparing preview…';
@@ -158,21 +159,22 @@ export const PROVIDER_GALLERY_UI = String.raw`
     function providerGalleryReviewControls(data,meta) {
       const gallery=providerGallery,review=gallery?.review;if(!review) return;
       if(meta.tool!==review.tool || meta.accountId!==gallery.meta.accountId || meta.context?.project_id!==gallery.meta.context?.project_id) {providerGallery=null;return;}
-      const footer=app.querySelector('.operation-footer');if(!footer) return;
+      // A preview approved or replaced elsewhere shrinks to one line without a footer.
+      let footer=app.querySelector('.operation-footer');if(!footer) {footer=document.createElement('div');footer.className='line-actions';app.querySelector('.content').append(footer);}
       const back=document.createElement('button');back.type='button';back.className='media-button';back.textContent='Back';back.setAttribute('aria-label','Back to creatives');back.disabled=attempts.get(review.pending)?.phase==='applying';footer.prepend(back);
       back.addEventListener('click',async()=>{
         if(providerGallery!==gallery || attempts.get(review.pending)?.phase==='applying') return;
-        cancelHold();clearTimeout(expiryTimer);const phase=attempts.get(review.pending)?.phase;app.replaceChildren(review.fragment);gallery.review=null;
+        cancelHold();clearTimeout(expiryTimer);const attempt=attempts.get(review.pending),outcome=attempt?.phase || attempt?.closed;app.replaceChildren(review.fragment);gallery.review=null;
         const root=app.querySelector('[data-provider-gallery]');root.scrollTop=review.scroll;state.result={structuredContent:{...gallery.data,creatives:[...gallery.items.values()],_adport:gallery.meta}};
         const card=[...root.querySelectorAll('[data-creative-key]')].find(node=>node.dataset.creativeKey===review.key);card?.querySelector('.creative-menu>summary')?.focus({preventScroll:true});
-        if(!['applied','unconfirmed','partial'].includes(phase)) return;
+        if(!['applied','recorded','used','unconfirmed','partial'].includes(outcome)) return;
         card?.querySelector('[data-creative-editor]')?.remove();const args=gallery.sources.get(review.key);
         if(!galleryArgsMatchScope(args,gallery.meta)) {renderProviderPages('Ask your assistant for a fresh view before editing again.');return;}
         gallery.busy={kind:'refresh',tool:gallery.meta.tool,args};renderProviderPages();
         try {
           const response=await callTool(gallery.meta.tool,args,60000),value=galleryPageValue(response,gallery,args);if(providerGallery!==gallery) return;
           const updated=galleryItems(value,value._adport).find(item=>galleryItemKey(item)===review.key);
-          if(!updated && !(phase==='applied' && review.kind==='remove')) throw new Error('The edited creative is outside this page. Ask your assistant for a fresh view.');
+          if(!updated && !(['applied','recorded'].includes(outcome) && review.kind==='remove')) throw new Error('The edited creative is outside this page. Ask your assistant for a fresh view.');
           if(!updated) {
             gallery.items.delete(review.key);gallery.sources.delete(review.key);card?.remove();gallery.seen.clear();
             renderProviderGallery(value,value._adport);root.scrollTop=review.scroll;root.focus({preventScroll:true});

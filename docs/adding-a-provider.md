@@ -43,7 +43,7 @@ The interface lives in [`packages/core/src/provider.ts`](../packages/core/src/pr
 - `id` is the connection ID.
 - `capabilities()` states whether the API supports a server-side dry run (`serverDryRun`).
 - `listAccounts()` returns the accounts the credentials can reach, with currency and time zone when the API provides them.
-- `report(query)` returns normalized metrics. State the currency and reporting time zone explicitly; never mix currencies in one total. See [reporting semantics](reporting-semantics.md).
+- `report(query)` returns normalized metrics. State the currency and reporting time zone explicitly; never mix currencies in one total. See [reporting semantics](reporting-semantics.md). Read several accounts with `reportAccounts()` from core, so a refused account does not hide the others, and add the provider to `packages/mcp/test/refused-accounts.test.ts`.
 - `previewWrite()` and `applyWrite()` back the guarded write tools. Only the policy engine calls `applyWrite()`.
 - `standardActions()` is optional. It maps cross-platform actions such as pausing a campaign to your native tools so recommendations can use them.
 

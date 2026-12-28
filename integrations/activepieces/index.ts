@@ -11,7 +11,8 @@ const auth = PieceAuth.SecretText({
 const report = createAction({
   name: "report",
   displayName: "Get ad performance",
-  description: "Return account metrics and currency totals.",
+  description:
+    "Return account metrics and currency totals. Check that summary.complete is true before you use them.",
   auth,
   props: {
     period: Property.StaticDropdown({
@@ -39,10 +40,21 @@ const report = createAction({
         level: "account",
         metrics: ["spend", "conversions", "conversion_value", "roas"],
         limit: 1000,
+        continue_on_error: true,
       }),
     });
     if (!response.ok) throw Error("Adport HTTP " + response.status);
-    return response.json();
+    const data = (await response.json()) as {
+      rows: unknown[];
+      errors: { provider: string }[];
+    };
+    if (data.errors.length && !data.rows.length)
+      throw Error(
+        "No ad performance. Adport could not read " +
+          [...new Set(data.errors.map(({ provider }) => provider))].join(", ") +
+          ". Check the connections in Adport.",
+      );
+    return data;
   },
 });
 export const adport = createPiece({

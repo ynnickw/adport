@@ -43,7 +43,7 @@ export async function changeHistory(report: (since: string, until: string) => Pr
   if (resumed === null) throw new AdportError('INVALID_INPUT', 'This cursor does not belong to microsoft_change_history.');
   // Somewhere it is already tomorrow. Microsoft accepts that day and returns what there is.
   const now = Date.now(), tomorrow = day(now + DAY_MS), since = resumed?.[1] ?? query.since ?? day(now - 7 * DAY_MS), until = resumed?.[2] ?? query.until ?? day(now), last = query.until || resumed ? until : tomorrow;
-  if (since > until || since > tomorrow) throw new AdportError('INVALID_INPUT', 'since must not be after until, or in the future.');
+  if (since > last || since > tomorrow) throw new AdportError('INVALID_INPUT', 'since must not be after until, or in the future.');
   const table = await report(since, last < tomorrow ? last : tomorrow), start = table.findIndex(cells => cells[0] === 'DateTime'), header = table[start] ?? [];
   if (table.length && start < 0) throw new AdportError('PROVIDER_ERROR', 'Microsoft returned a change history that Adport cannot read.');
   const zone = table.slice(0, Math.max(start, 0)).map(cells => /^Time Zone: (.+)$/.exec(cells[0] ?? '')?.[1]).find(Boolean);
@@ -52,7 +52,8 @@ export async function changeHistory(report: (since: string, until: string) => Pr
   // Several changes can share one minute, so the cursor also counts how many of them were shown.
   const shown = Number(resumed?.[4] ?? 0), rest = resumed ? all.filter(line => line.time <= resumed[3]!).slice(shown) : all, page = rest.slice(0, query.limit), end = page.at(-1)?.time;
   const next = rest.length > page.length ? `${since}|${last}|${end}|${page.filter(line => line.time === end).length + (end === resumed?.[3] ? shown : 0)}` : undefined;
-  return { changes: page.map(line => written(line, currency)), ...(zone ? { time_zone: zone } : {}), since, until: until < tomorrow ? until : day(now), truncated: Boolean(next), ...(next ? { next_cursor: next } : {}) };
+  const covered = until < tomorrow ? until : day(now);
+  return { changes: page.map(line => written(line, currency)), ...(zone ? { time_zone: zone } : {}), since, until: covered < since ? since : covered, truncated: Boolean(next), ...(next ? { next_cursor: next } : {}) };
 }
 
 type Verb = 'removed' | 'changed' | 'added';
@@ -94,7 +95,7 @@ function time(value: string): string {
 }
 
 function written(line: Line, currency: string): Change {
-  const { object, verb, name, campaign, group } = line, names = [...line.parts.keys()], only = names.length === 1 && /^(?:pause )?status$/i.test(names[0]!) ? STATUS_VERBS[line.parts.get(names[0]!)!.after[0] ?? ''] : undefined;
+  const { object, verb, name, campaign, group } = line, names = [...line.parts.keys()], only = verb === 'changed' && names.length === 1 && /^(?:pause )?status$/i.test(names[0]!) ? STATUS_VERBS[line.parts.get(names[0]!)!.after[0] ?? ''] : undefined;
   const labels = names.map(value => value.replace(/\b[A-Z][a-z]*\b/g, word => word.toLowerCase()));
   const side = (key: 'before' | 'after') => {
     const all = [...line.parts].flatMap(([attribute, values]) => values[key].length ? [`${names.length > 1 || verb !== 'changed' ? `${attribute}: ` : ''}${values[key].map(value => readable(attribute, value, currency)).join(' / ')}`] : []).join('; ');

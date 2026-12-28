@@ -3,7 +3,7 @@ import { AdportError, CredentialStore, GA4_SCOPES, GSC_SCOPES } from '@adport/co
 import { AnalyticsClient, Ga4Provider, SearchConsoleProvider } from '@adport/provider-analytics';
 import { buildGoogleAuthUrl, exchangeGoogleCode } from '@adport/provider-google';
 import type { ProgramIO } from '../program.js';
-import { authorizeInBrowser } from './authorize.js';
+import { authorizeInBrowser, resolveOAuthApp } from './authorize.js';
 import { printLocalConnectionIntro, printLocalConnectionSaved } from './local.js';
 import { generatePkce } from './oauth.js';
 
@@ -15,8 +15,7 @@ export async function connectAnalytics(provider: 'ga4' | 'gsc', input: { openBro
     input.io.out(provider === 'ga4' ? 'Enable Google Analytics Data API and Google Analytics Admin API in your Google project.' : 'Enable Google Search Console API in your Google project.');
     input.io.out('Use an OAuth Desktop app client. This connection requests read-only access.');
     const existing = (await store.get(provider))?.data;
-    const clientId = (await rl.question('OAuth client ID (Enter to reuse stored/environment): ')).trim() || existing?.client_id || process.env[`${prefix}_CLIENT_ID`] || '';
-    const clientSecret = (clientId === existing?.client_id ? existing.client_secret : undefined) || process.env[`${prefix}_CLIENT_SECRET`] || '';
+    const { clientId, clientSecret } = resolveOAuthApp(prefix, await rl.question('OAuth client ID (Enter to reuse stored/environment): '), existing);
     if (!clientId || !clientSecret) throw new AdportError('INVALID_INPUT', `Set ${prefix}_CLIENT_SECRET securely in your terminal and provide the OAuth client ID.`);
     const pkce = generatePkce();
     const { refreshToken } = await authorizeInBrowser({

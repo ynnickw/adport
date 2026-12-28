@@ -1,7 +1,8 @@
 import { AdportError, canonicalHash, canonicalJson, type Creative, type ReviewField, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
+import { failureDetails } from './association-inventory.js';
 import { cardButtonLabel, cardComponents, cardSlides, cardWrites, createCard, deleteCard, listCards, nativeCard, updateCard, type CardLayout, type NativeCard } from './card-schemas.js';
-import type { XParams } from './client.js';
+import { isRefusedWrite, type XParams } from './client.js';
 import { snowflake } from './creative-tools.js';
 import type { XCreativeService } from './creatives.js';
 import type { XAdsEntities } from './entities.js';
@@ -150,9 +151,8 @@ export class XCardService {
           if (observed.card_uri !== receipt.card_uri || (removing ? !observed.deleted : !equal(content(observed), { ...expected, id: receipt.id, card_uri: receipt.card_uri }))) throw new Error('x: independent card readback differs from the approved content');
           return [receipt.id];
         } catch (error) {
-          const details = error instanceof AdportError && error.details && typeof error.details === 'object' ? error.details as Record<string, unknown> : {};
-          const previous = Array.isArray(details.resource_ids) ? details.resource_ids.filter((v): v is string => typeof v === 'string') : [];
-          throw new AdportError('PROVIDER_ERROR', `${error instanceof Error ? error.message : 'x: card mutation was not confirmed'}. Reconcile the original card IDs before another mutation; no write was retried.`, { ...details, resource_ids: [...new Set([...(current ? [current.id] : []), ...(knownId ? [knownId] : []), ...previous])] });
+          if (isRefusedWrite(error)) throw error;
+          throw new AdportError('PROVIDER_ERROR', `${error instanceof Error ? error.message : 'x: card mutation was not confirmed'}. Reconcile the original card IDs before another mutation; no write was retried.`, failureDetails(error, [...(current ? [current.id] : []), ...(knownId ? [knownId] : [])]));
         }
       } };
   }

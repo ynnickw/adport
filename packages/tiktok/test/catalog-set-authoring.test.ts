@@ -97,6 +97,24 @@ describe('TikTok guarded product-set creation', () => {
   });
 });
 
+describe('TikTok product-set answers', () => {
+  const asText = { and: [{ ...updated.and[0]!, value: '50.5' }, updated.and[1]!] };
+  it('accepts filter numbers that TikTok returns as text, for a new and a changed set', async () => {
+    const f = await fixture('write', (call, state) => state.writes && call.url.pathname.endsWith('/catalog/set/get/') ? { list: [...state.rows.values()].filter(row => row.product_set_id === call.url.searchParams.get('product_set_id')).map(row => ({ ...row, conditions: asText })) } : undefined), target = (await f.targets())[0]!;
+    expect(await f.provider.applyWrite(f.op('tiktok_create_product_set', 'create', await f.createArgs()), guard)).toHaveProperty('resourceIds', [NEW]);
+    const g = await fixture('write', (call, state) => state.writes && call.url.pathname.endsWith('/catalog/set/get/') ? { list: [{ ...state.rows.get(target.product_set_id)!, conditions: asText }] } : undefined);
+    expect(await g.provider.applyWrite(g.op('tiktok_update_product_set_conditions', 'update', { bc_id: B, catalog_id: C, ...target, conditions: updated, acknowledge_shared_effects: true }), guard)).toHaveProperty('resourceIds', [target.product_set_id]);
+  });
+  it.each([
+    ['tiktok_create_product_set', 'create'], ['tiktok_rename_product_set', 'update'], ['tiktok_update_product_set_conditions', 'update'], ['tiktok_delete_product_sets', 'remove'],
+  ] as const)('%s reports a refusal with its code and request ID instead of an open outcome', async (tool, kind) => {
+    const f = await fixture('write', call => call.init.method === 'POST' ? Response.json({ code: 40002, message: 'PRIVATE native text', request_id: 'req-88' }) : undefined), target = (await f.targets())[0]!, base = { bc_id: B, catalog_id: C, acknowledge_shared_effects: true };
+    const payload = { tiktok_create_product_set: await f.createArgs(), tiktok_rename_product_set: { ...base, ...target, product_set_name: 'New' }, tiktok_update_product_set_conditions: { ...base, ...target, conditions: updated }, tiktok_delete_product_sets: { ...base, sets: [target] } }[tool];
+    await expect(f.provider.applyWrite(f.op(tool, kind, payload), guard)).rejects.toMatchObject({ message: 'TikTok rejected this change (error 40002).', details: { provider_code: 40002, request_id: 'req-88' } });
+    expect(posts(f.calls)).toHaveLength(1);
+  });
+});
+
 describe('TikTok guarded product-set filter replacement', () => {
   it('shows the shared live-ad selection effect and preserves name when replacing all conditions', async () => {
     const f = await fixture(), target = (await f.targets())[0]!, args = { bc_id: B, catalog_id: C, ...target, conditions: updated, acknowledge_shared_effects: true }, operation = f.op('tiktok_update_product_set_conditions', 'update', args);

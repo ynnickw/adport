@@ -130,4 +130,14 @@ describe('X native draft/media creative management', () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'x-creatives-')); dirs.push(directory); const { provider, calls } = fixture(), audit = new AuditLog(path.join(directory, 'audit')), engine = new PolicyEngine(DEFAULT_POLICY, new PendingStore(path.join(directory, 'pending')), audit), runtime = await createContext({ engine, providerModules: [{ provider, tools: xTools(provider) }] });
     const args = { account_id: A, as_user_id: U, text: 'Approved draft' }, pending = await runtime.registry.call('x_create_draft_tweet', args, runtime.ctx) as { pending_operation_id: string }; expect(mutations(calls)).toEqual([]); await expect(runtime.registry.call('x_create_draft_tweet', { ...args, text: 'Other', pending_operation_id: pending.pending_operation_id }, runtime.ctx)).rejects.toThrow('differs'); await runtime.registry.call('x_create_draft_tweet', { ...args, pending_operation_id: pending.pending_operation_id }, runtime.ctx); expect(mutations(calls)).toHaveLength(1);
   });
+  it.each([
+    ['media-library edit', 'PUT', operation('x_update_media_library', { media_key: V, title: 'New title' }), { media_key: '13_111' }, [V, '13_111']],
+    ['media-library deletion', 'DELETE', operation('x_delete_media_library_item', { media_key: V }, 'remove'), { media_key: '13_111', deleted: true }, [V, '13_111']],
+    ['draft edit', 'PUT', operation('x_update_draft_tweet', { draft_tweet_id: D, text: 'Approved' }), { id: '999' }, [D, '999']],
+  ] as const)('names both IDs when X answers a %s with another ID, and keeps the HTTP status of a refusal', async (_label, method, write, receipt, ids) => {
+    const other = fixture(call => call.init.method === method ? { data: receipt } : undefined);
+    await expect(other.provider.applyWrite(write, guard)).rejects.toMatchObject({ details: { resource_ids: ids } });
+    const refused = fixture(call => call.init.method === method ? Response.json({}, { status: 403 }) : undefined);
+    await expect(refused.provider.applyWrite(write, guard)).rejects.toMatchObject({ details: { http_status: 403, resource_ids: [ids[0]] } });
+  });
 });

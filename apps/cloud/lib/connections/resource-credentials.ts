@@ -1,4 +1,5 @@
 import 'server-only';
+import type postgres from 'postgres';
 import { AdportError, resourceSecretKey, type ResourceSecretScope, type ResourceSecretStore } from '@adport/core';
 import { db } from '@/lib/db';
 import { decryptSecret, encryptSecret } from '@/lib/crypto';
@@ -26,17 +27,24 @@ export class PostgresResourceSecretStore implements ResourceSecretStore {
     if (typeof value.secret !== 'string' || !value.secret.length) throw new Error('Invalid stored resource credential.');
     return value.secret;
   }
-  async putIfAbsent(scope: ResourceSecretScope, secret: string) {
+  async putIfAbsent(scope: ResourceSecretScope, secret: string, sql: postgres.Sql | postgres.TransactionSql = db()) {
     const key = this.key(scope, true);
     if (typeof secret !== 'string' || !secret.length || secret.length > 65536) throw new Error('Invalid resource credential.');
-    const rows = await db()<Array<{ resourceKey: string }>>`insert into private.provider_resource_credentials (organization_id, resource_key, provider, account_id, business_id, resource_id, credential_id, ciphertext)
+    const rows = await sql<Array<{ resourceKey: string }>>`insert into private.provider_resource_credentials (organization_id, resource_key, provider, account_id, business_id, resource_id, credential_id, ciphertext)
       values (${this.principal.organizationId}, ${key}, ${scope.provider}, ${scope.accountId}, ${scope.businessId}, ${scope.resourceId}, ${scope.credentialId}, ${encryptSecret({ secret }, this.aad(key))})
       on conflict (organization_id, resource_key) do nothing returning resource_key`;
     return rows.length === 1;
   }
-  async delete(scope: ResourceSecretScope) {
+  /** One transaction, because the backend role may not update these rows. */
+  async replace(scope: ResourceSecretScope, secret: string) {
+    await db().begin(async sql => {
+      await this.delete(scope, sql);
+      if (!await this.putIfAbsent(scope, secret, sql)) throw new Error('Another change stored this resource credential first.');
+    });
+  }
+  async delete(scope: ResourceSecretScope, sql: postgres.Sql | postgres.TransactionSql = db()) {
     const key = this.key(scope, true);
-    const rows = await db()<Array<{ resourceKey: string }>>`delete from private.provider_resource_credentials where organization_id = ${this.principal.organizationId} and resource_key = ${key} returning resource_key`;
+    const rows = await sql<Array<{ resourceKey: string }>>`delete from private.provider_resource_credentials where organization_id = ${this.principal.organizationId} and resource_key = ${key} returning resource_key`;
     return rows.length === 1;
   }
 }

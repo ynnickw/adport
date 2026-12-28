@@ -37,6 +37,11 @@ beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-2
 afterEach(() => { vi.useRealTimers(); });
 
 describe('LinkedIn conversion events', () => {
+  it('says when phone numbers in a file may have no country code', async () => {
+    const own = setup({ csv: 'phone,date\n491701234567,2026-12-22T10:00:00Z\n' });
+    expect((await own.preview({ ...file })).review!.notices).toContainEqual(expect.stringContaining('1 phone number has no + or 00 in front.'));
+  });
+
   it('sends leads from a file, hashed and with an ID that stays the same', async () => {
     const csv = 'Bestellnummer;Datum;E-Mail;Vorname;Nachname;Firma;Position;Land;Betrag;Notiz\n1;22.12.2026;Mary@Example.com;Mary;Smith;Example  GmbH;CEO;de;"1.250,00";x\n2;1.12.2026;tom@example.com;Tom;;Example GmbH;;de;;x\n3;1.9.2026;old@example.com;;;;;;;x\n4;22.12.2026;;Ann;;;;;;x\n';
     const own = setup({ csv }), payload = { ...file, time_zone: 'Europe/Berlin', defaults: { currency: 'eur' } }, preview = await own.preview(payload);
@@ -47,10 +52,11 @@ describe('LinkedIn conversion events', () => {
     });
     expect(preview.review!.notices).toEqual([
       'LinkedIn uses these events for reports and to optimize your ads. They cannot be taken back.', 'Adport hashes the data before it goes to LinkedIn, except: company, job title, country. You need the right to use it for ads.',
-      'Send each event only once. LinkedIn may count it again if you send it twice.', 'It can take up to 72 hours until the events show in reports.',
+      'Send each event only once. LinkedIn may count it again if you send it twice.',
+      'Events without an event ID may count twice if the Insight Tag on your website reports them too.', 'It can take up to 72 hours until the events show in reports.',
     ]);
     expect(own.writes()).toEqual([]);
-    await expect(own.apply(payload)).resolves.toEqual({ applied: true, resourceIds: [RULE], details: { conversion_id: RULE, events_sent: 2, events_received: 2 } });
+    await expect(own.apply(payload)).resolves.toEqual({ applied: true, resourceIds: [RULE], details: { conversion_id: RULE, events_sent: 2, events_received: 2 }, warnings: [] });
     expect(own.writes().map(({ path, body }) => ({ path, body }))).toEqual([{ path: 'conversionEvents', body: { elements: [
       { conversion: `urn:lla:llaPartnerConversion:${RULE}`, conversionHappenedAt: Date.UTC(2026, 11, 22, 11), eventId: expect.stringMatching(/^adport-[a-f0-9]{32}$/), conversionValue: { currencyCode: 'EUR', amount: '1250' },
         user: { userIds: [{ idType: 'SHA256_EMAIL', idValue: sha('mary@example.com') }], userInfo: { hashedFirstName: sha('mary'), hashedLastName: sha('smith'), companyName: 'Example GmbH', title: 'CEO', countryCode: 'DE' } } },
@@ -91,12 +97,17 @@ describe('LinkedIn conversion events', () => {
     expect(shown(await own.preview({ ...file, event_name: 'won' }))).toMatchObject({ Events: '1 Won', 'Counted as': 'Qualified lead', 'Left out': '1 with another event name than won' });
   });
 
+  it('leaves out rows with a currency that does not exist', async () => {
+    const own = setup({ csv: 'email,date,value,currency\na@example.com,2026-12-22,5,EUR\nb@example.com,2026-12-22,5,EUX\n' });
+    expect(shown(await own.preview(file))).toMatchObject({ Events: '1 Qualified lead', 'Total value': '5.00 EUR', 'Left out': '1 in a currency that does not exist (EUX)' });
+  });
+
   it.each([
     ['a website conversion', { conversionMethod: 'INSIGHT_TAG' }, 'counts visits to your website through the Insight Tag'], ['a conversion that is off', { enabled: false }, 'is switched off'],
   ])('refuses %s', async (_name, change, message) => { await expect(setup({ rule: change }).preview({ events: [call] })).rejects.toThrow(message); });
 
   it.each([
-    [{ event_time: '2026-09-20T10:00:00Z' }, 'Event 1 is older than 90 days'], [{ event_time: '2026-12-25T10:00:00Z' }, 'Event 1 is in the future'], [{ currency: undefined }, 'with a value but no currency'], [{ customer: { first_name: 'Mary', company: 'Example' } }, 'without an email, phone, full name'],
+    [{ event_time: '2026-09-20T10:00:00Z' }, 'Event 1 is older than 90 days'], [{ event_time: '2026-12-25T10:00:00Z' }, 'Event 1 is in the future'], [{ currency: undefined }, 'with a value but no currency'], [{ currency: 'EUX' }, 'in a currency that does not exist (EUX)'], [{ customer: { first_name: 'Mary', company: 'Example' } }, 'without an email, phone, full name'],
   ])('checks events before the approval %#', async (change, message) => { await expect(setup().preview({ events: [{ ...call, ...change }] })).rejects.toThrow(message); });
 
   it('says what keeps events from counting', async () => {

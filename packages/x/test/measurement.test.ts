@@ -144,10 +144,12 @@ describe('X guarded third-party tracking configuration', () => {
     const input = kind === 'create' ? { line_item_id: 'l1', tracking_tag_type: 'IMPRESSION_TAG', tracking_tag_url: source.tracking_tag_url } : { tracking_tag_id: resourceId, expected_configuration_hash: hash, ...(kind === 'update' ? { tracking_tag_url: 'https://tracker.example.test/new' } : {}) };
     await expect(f.provider.applyWrite(f.op(`x_${kind}_tracking_tag`, input), guard)).rejects.toMatchObject({ code: 'PROVIDER_ERROR', details: { resource_ids: [resourceId] } });expect(writes(f.calls)).toHaveLength(1);
   });
-  it('retains an ID from a malformed native success and distinguishes pre-acceptance 403', async () => {
+  it('retains an ID from a malformed native success and distinguishes a refusal', async () => {
     const input = { line_item_id: 'l1', tracking_tag_type: 'IMPRESSION_TAG', tracking_tag_url: source.tracking_tag_url };
     const malformed = fixture({ handler: call => call.init.method === 'POST' ? { data: { id: resourceId }, request: 'invalid-envelope' } : undefined });await expect(malformed.provider.applyWrite(malformed.op('x_create_tracking_tag', input), guard)).rejects.toMatchObject({ details: { resource_ids: [resourceId] } });expect(writes(malformed.calls)).toHaveLength(1);
-    const denied = fixture({ handler: call => call.init.method === 'POST' ? Response.json({}, { status: 403 }) : undefined });await expect(denied.provider.applyWrite(denied.op('x_create_tracking_tag', input), guard)).rejects.toMatchObject({ details: { http_status: 403 } });expect(writes(denied.calls)).toHaveLength(1);
+    for (const status of [400, 403, 404]) {
+      const denied = fixture({ handler: call => call.init.method === 'POST' ? Response.json({}, { status }) : undefined });await expect(denied.provider.applyWrite(denied.op('x_create_tracking_tag', input), guard)).rejects.toMatchObject({ details: { http_status: status } });expect(writes(denied.calls)).toHaveLength(1);
+    }
   });
 });
 
@@ -160,11 +162,24 @@ describe('X native conversion reporting', () => {
   it('requests mobile conversions separately and verifies a promoted post parent', async () => {
     recent();const f = fixture(), result = await f.service.conversions({ ...report, entity: 'PROMOTED_TWEET', entity_ids: ['p1'], metric_group: 'MOBILE_CONVERSION' });expect(result.data[0]!.id_data[0]!.metrics).toEqual({ mobile_conversion_installs: { post_view: [3], post_engagement: [4], assisted: [9] } });expect(f.calls.find(call => call.url.pathname.includes('/stats/'))!.url.searchParams.get('metric_groups')).toBe('MOBILE_CONVERSION');expect(f.calls.some(call => call.url.pathname.endsWith('/line_items/l1'))).toBe(true);
   });
+  it.each([['CAMPAIGN', 'c1'], ['LINE_ITEM', 'l1'], ['PROMOTED_TWEET', 'p1']] as const)('reports a deleted %s as X lists it', async (entity, deletedId) => {
+    recent();
+    const rows: Record<string, Row> = { c1: campaign, l1: line, p1: { id: 'p1', line_item_id: 'l1', tweet_id: '123456789123456789', entity_status: 'PAUSED' } };
+    // X answers 404 for a deleted row unless the request has with_deleted.
+    const f = fixture({ handler: call => {
+      const row = rows[call.url.pathname.split('/').at(-1)!];
+      if (!row) return undefined;
+      return call.url.searchParams.get('with_deleted') === 'true' ? { data: { ...row, deleted: true } } : new Response(null, { status: 404 });
+    } });
+    expect((await f.service.conversions({ ...report, entity, entity_ids: [deletedId] })).data).toHaveLength(1);
+  });
   it('preserves unknown conversion fields through trusted async download on historical reports', async () => {
     recent();const f = fixture(), result = await f.service.conversions({ ...report, entity: 'LINE_ITEM', entity_ids: ['l1'], start_date: '2026-09-01', end_date: '2026-09-30' });expect(result.data[0]!.id_data[0]!.metrics).toHaveProperty('conversion_purchases.sale_amount', [99.25]);expect(f.calls.filter(call => call.init.method === 'POST')).toHaveLength(1);expect(f.calls.find(call => call.url.hostname === 'ton.twimg.com')!.init.headers).toBeUndefined();
   });
   it('uses exact account-local DST boundaries and rejects unknown historical timezone scope', async () => {
     recent();const f = fixture({ handler: call => call.url.pathname === '/12/accounts/a1' ? { data: { ...account, timezone: 'Europe/Berlin' } } : undefined });await f.service.conversions({ ...report, start_date: '2026-10-25', end_date: '2026-10-25' });const stats = f.calls.find(call => call.url.pathname.includes('/stats/'))!;expect(stats.url.searchParams.get('start_time')).toBe('2026-10-24T22:00:00.000Z');expect(stats.url.searchParams.get('end_time')).toBe('2026-10-25T23:00:00.000Z');
+    const half = fixture({ handler: call => call.url.pathname === '/12/accounts/a1' ? { data: { ...account, timezone: 'Asia/Kolkata' } } : undefined });await half.service.conversions(report);
+    expect(half.calls.find(call => call.url.pathname.includes('/stats/'))!.url.searchParams.get('start_time')).toBe('2026-11-01T00:00:00+05:30');
     const switched = fixture({ handler: call => call.url.pathname === '/12/accounts/a1' ? { data: { ...account, timezone_switch_at: '2026-11-02T00:00:00Z' } } : undefined });await expect(switched.service.conversions(report)).rejects.toThrow('timezone switch');expect(switched.calls.some(call => call.url.pathname.includes('/stats/'))).toBe(false);
   });
   it('rejects incorrect entity/scope results without returning partial conversions', async () => {

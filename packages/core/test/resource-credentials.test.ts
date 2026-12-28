@@ -1,7 +1,8 @@
+import { promises as fs } from 'node:fs';
 import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FileResourceSecretStore, resourceSecretKey } from '../src/credentials/resources.js';
 
 const scope = { provider: 'spotify', accountId: 'account', businessId: 'business', resourceId: 'integration', credentialId: 'token' };
@@ -29,6 +30,25 @@ describe('local resource credential store', () => {
   it('removes only the selected local copy and returns absence honestly', async () => {
     const { store } = await fixture();expect(await store.has(scope)).toBe(false);
     await store.putIfAbsent(scope, 'secret');expect(await store.delete(scope)).toBe(true);expect(await store.delete(scope)).toBe(false);expect(await store.get(scope)).toBeUndefined();
+  });
+  it('replaces a secret in one step and keeps the old one when that fails', async () => {
+    const { root, store } = await fixture(), file = path.join(root, resourceSecretKey(scope) + '.json');
+    await store.replace(scope, 'first');
+    await store.replace(scope, 'second');
+    expect(await store.get(scope)).toBe('second');
+    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    await expect(store.replace(scope, '')).rejects.toThrow('Invalid resource credential.');
+    vi.spyOn(fs, 'rename').mockRejectedValueOnce(new Error('disk full'));
+    await expect(store.replace(scope, 'third')).rejects.toThrow('disk full');
+    expect(await store.get(scope)).toBe('second');
+    expect(await readdir(root)).toEqual([path.basename(file)]);
+  });
+  it('removes every secret of one provider and keeps the others', async () => {
+    const { store } = await fixture(), other = { ...scope, provider: 'openai' };
+    expect(await store.deleteProvider('spotify')).toBe(0);
+    for (const value of [scope, { ...scope, credentialId: 'second' }, other]) await store.putIfAbsent(value, 'secret');
+    expect(await store.deleteProvider('spotify')).toBe(2);
+    expect(await store.has(scope)).toBe(false);expect(await store.has(other)).toBe(true);
   });
   it('uses deterministic ordered scope keys rather than path input', async () => {
     const { root, store } = await fixture(), nested = { ...scope, credentialId: '../../outside' };

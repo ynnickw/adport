@@ -1,7 +1,7 @@
 import { AdportError, invalid, type CopySource, type CopyTarget } from '@adport/core';
 import { z } from 'zod';
 import type { GravityClient } from './client.js';
-import { adGroupSchema, adSchema, campaignSchema, gravityId, type GravityAdGroup, type GravityCampaign } from './schemas.js';
+import { AD_LIMITS, adGroupSchema, adSchema, campaignSchema, gravityId, type GravityAdGroup, type GravityCampaign } from './schemas.js';
 
 type Row = Record<string, unknown>;
 type Ad = z.infer<typeof adSchema>;
@@ -14,7 +14,9 @@ const AD = ['headline', 'copy', 'cta', 'description', 'landing_page', 'image_url
 /** The example answers in the docs leave these out, so a missing one does not mean that it is not set. */
 const MAY_BE_HIDDEN: Record<string, string> = { geo_targets: 'regions', english_only: 'English only', include_audience_ids: 'included audiences', exclude_audience_ids: 'excluded audiences', demographics: 'demographics', conversion_type: 'conversion event', bid_strategy: 'bid strategy', max_cpa: 'highest cost per conversion' };
 const NAME_LIMITS = { campaign: 255, ad_group: 500, ad: 500 } as const;
-const AD_LIMITS = { headline: 50, copy: 100, cta: 30 } as const;
+
+/** A campaign can carry several bids, and its copy takes all of them. */
+const BIDS = { max_cpa: 'highest cost per conversion', max_cpm: 'highest cost per 1,000 impressions', max_cpc: 'highest cost per click' } as const;
 
 const micros = (dollars: number) => Math.round(dollars * 1_000_000);
 const isSet = (value: unknown) => value !== undefined && value !== null && value !== '' && !(Array.isArray(value) && !value.length);
@@ -34,7 +36,7 @@ export function gravityCopies(client: Pick<GravityClient, 'get' | 'post' | 'patc
 
     function campaignSource(row: GravityCampaign, groups: GravityAdGroup[] | undefined): CopySource {
       const type = row.budget_type ?? (typeof row.total_budget === 'number' && typeof row.daily_budget !== 'number' ? 'total' : 'daily'), amount = type === 'total' ? row.total_budget : row.daily_budget;
-      const cap = typeof row.max_cpa === 'number' && row.max_cpa > 0 ? row.max_cpa : typeof row.max_cpm === 'number' && row.max_cpm > 0 ? row.max_cpm : undefined, first = groups?.[0];
+      const first = groups?.[0];
       const settings: Row = {
         ...pick(row, CAMPAIGN), budget_type: type, ...(typeof amount === 'number' ? { [`${type}_budget`]: amount } : {}),
         ...(first ? { ad_groups: [{ name: first.name, status: first.status, ...pick(first, GROUP) }] } : {}),
@@ -42,7 +44,11 @@ export function gravityCopies(client: Pick<GravityClient, 'get' | 'post' | 'patc
       const hidden = Object.keys(MAY_BE_HIDDEN).filter(key => row[key] === undefined && !(key === 'conversion_type' && row.campaign_objective !== 'conversions') && !(key === 'max_cpa' && row.bid_strategy !== 'target_cpa')).map(key => MAY_BE_HIDDEN[key]!);
       return {
         id: row.campaign_id, name: row.name, active: on(row), settings: { ...settings, ...(isSet(row.custom_favicon_url) ? { custom_favicon_url: row.custom_favicon_url } : {}) },
-        budgets: [...(typeof amount === 'number' ? [{ kind: type as 'daily' | 'total', micros: micros(amount), currency: 'USD' }] : []), ...(cap ? [{ kind: 'bid' as const, micros: micros(cap), currency: 'USD' }] : [])],
+        budgets: [
+          ...(typeof amount === 'number' ? [{ kind: type as 'daily' | 'total', micros: micros(amount), currency: 'USD' }] : []),
+          ...(Object.keys(BIDS) as Array<keyof typeof BIDS>).flatMap(key => typeof settings[key] === 'number' ? [{ kind: 'bid' as const, label: BIDS[key], micros: micros(settings[key]), currency: 'USD' }] : []),
+        ],
+        ...(first ? { included: [{ level: 'ad_group' as const, source: groupSource(first) }] } : {}),
         schedule: { ...(row.start_time ? { start: iso(row.start_time) } : {}), end: row.end_time ? iso(row.end_time) : null },
         notices: [
           ...(first ? [`Gravity creates no campaign without an ad group, so "${first.name}" is always copied.`] : []),

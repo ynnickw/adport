@@ -63,6 +63,14 @@ describe('Meta A/B tests', () => {
     expect(shown(await own.provider.previewWrite(own.create({ ad_ids: ['43', '44'], lifetime_budget_percentage: 20 }), guard))).toContainEqual(['Test budget', '20% of the lifetime budget']);
   });
 
+  it('starts right away when the start passes while the approval waits', async () => {
+    const own = setup(), op = own.create({ ad_set_ids: ['30', '31'], start_time: '2026-12-23T10:02:00Z' }), preview = await own.provider.previewWrite(op, guard), applying = { ...guard, applying: true };
+    vi.setSystemTime(new Date('2026-12-23T10:05:00Z'));
+    expect((await own.provider.previewWrite(op, applying)).changes).toEqual(preview.changes);
+    await own.provider.applyWrite(op, applying);
+    expect(own.writes()[0]!.body.start_time).toBe(String(Date.UTC(2026, 11, 23, 10, 6) / 1000));
+  });
+
   it.each<[string, Row, Parameters<typeof setup>[0]?]>([
     ['Choose what to compare', {}],
     ['Choose what to compare', { campaign_ids: ['20', '21'], ad_set_ids: ['30', '31'] }],
@@ -78,6 +86,7 @@ describe('Meta A/B tests', () => {
     ['Pass daily_test_budget_cents', { ad_ids: ['40', '41'], lifetime_budget_percentage: 20 }],
     ['end_time is in the past', { ad_set_ids: ['30', '31'], end_time: '2026-12-01T10:00:00Z' }],
     ['at least a full day', { ad_set_ids: ['30', '31'], end_time: '2026-12-24T09:59:00Z' }],
+    ['start_time is in the past. Leave it out to start right away.', { ad_set_ids: ['30', '31'], start_time: '2026-12-23T09:59:00Z' }],
     ['does not belong to the selected ad account', { ad_set_ids: ['30', '31'] }, { objects: { 31: { account_id: '9' } } }],
     ['already archived', { ad_set_ids: ['30', '31'] }, { objects: { 31: { status: 'ARCHIVED' } } }],
     ['is not a Meta campaign', { campaign_ids: ['20', '30'] }],
@@ -117,6 +126,7 @@ describe('Meta A/B tests', () => {
     ['meta_update_ab_test', 'Pass a new name or a new end_time', { test_id: '500' }],
     ['meta_update_ab_test', 'already has this name and end', { test_id: '500', name: 'Audience test' }],
     ['meta_update_ab_test', 'end_time is in the past', { test_id: '500', end_time: '2026-12-22T08:00:00Z' }],
+    ['meta_update_ab_test', 'This test starts on 28 Dec 2026, 09:00. end_time must be at least a full day later.', { test_id: '500', end_time: '2026-12-29T07:59:00Z' }, { studies: [study({ start_time: '2026-12-28T08:00:00+0000' })] }],
   ])('%s refuses: %s', async (tool, message, payload, options) => {
     const own = setup(options);
     await expect(own.provider.previewWrite(own.operation(tool, tool.includes('cancel') ? 'remove' : 'update', payload), guard)).rejects.toThrow(message);

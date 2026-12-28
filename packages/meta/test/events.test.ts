@@ -63,11 +63,22 @@ describe('Meta conversion events', () => {
     expect((await own.provider.previewWrite(op, guard)).fingerprint).not.toBe(fingerprint);
   });
 
+  it('says when phone numbers in a file may have no country code', async () => {
+    const own = setup({ csv: 'phone,date\n491701234567,2026-12-22T10:00:00Z\n' }), op = own.operation({ ...file, defaults: { event_name: 'Lead', action_source: 'phone_call' } });
+    expect((await own.provider.previewWrite(op, guard)).review!.notices).toContainEqual(expect.stringContaining('1 phone number has no + or 00 in front.'));
+  });
+
   it('numbers equal rows instead of losing them', async () => {
     const own = setup({ csv: 'email,date,value\nmary@example.com,2026-12-22,5\nmary@example.com,2026-12-22,5\n' });
     await own.provider.applyWrite(own.operation({ ...file, defaults: { event_name: 'Purchase', action_source: 'phone_call', currency: 'EUR' } }), guard);
     const [first, second] = own.sent();
     expect(second!.event_id).toBe(`${String(first!.event_id)}-2`);
+  });
+
+  it.each([['website', undefined, true], ['website', 'order-1', false], ['physical_store', undefined, false]])('warns about counting twice only for website events without an ID: %s, %s', async (action_source, event_id, warned) => {
+    const own = setup(), event = { ...sale, action_source, ...(event_id ? { event_id } : {}), event_source_url: 'https://shop.example/thanks', customer: { email: 'mary@example.com', user_agent: 'Mozilla/5.0' } };
+    const { notices } = (await own.provider.previewWrite(own.operation({ events: [event] }), guard)).review!;
+    expect(notices.includes('Website events without an event ID may count twice if your pixel reported them too.')).toBe(warned);
   });
 
   it('sends a website event with its browser data and exact lead ID', async () => {
@@ -88,6 +99,11 @@ describe('Meta conversion events', () => {
     expect(own.sent()[0]).not.toHaveProperty('custom_data');
   });
 
+  it('warns when Meta takes fewer events than it got', async () => {
+    const own = setup({ answers: [{ events_received: 1, messages: ['Check the time zone'] }] });
+    await expect(own.provider.applyWrite(own.operation({ events: [sale, { ...sale, value: 30 }] }), guard)).resolves.toMatchObject({ warnings: ['Meta took 1 of 2 events.', 'Check the time zone'] });
+  });
+
   it('sends 1,000 events at a time and says how far it came', async () => {
     const csv = `email,date\n${Array.from({ length: 2001 }, (_, index) => `p${index}@example.com,2026-12-22`).join('\n')}`, defaults = { event_name: 'Lead', action_source: 'email' };
     const own = setup({ csv });
@@ -100,7 +116,7 @@ describe('Meta conversion events', () => {
 
   it.each([
     ['old web events', { event_time: '2026-12-10T10:00:00Z', action_source: 'phone_call' }, 'Event 1 (Purchase) is older than 7 days.'], ['future events', { event_time: '2026-12-24T10:00:00Z' }, 'is in the future'], ['purchases without a value', { value: undefined }, 'value and currency'],
-    ['a value without currency', { event_name: 'Lead', currency: undefined }, 'with a value but no currency'], ['website events without a page', { action_source: 'website' }, 'event_source_url and user_agent'], ['people Meta cannot tell apart', { customer: { city: 'Berlin', country: 'DE' } }, 'without an email, phone'],
+    ['a value without currency', { event_name: 'Lead', currency: undefined }, 'with a value but no currency'], ['unknown currencies', { currency: 'EUX' }, 'in a currency that does not exist (EUX)'], ['website events without a page', { action_source: 'website' }, 'event_source_url and user_agent'], ['people Meta cannot tell apart', { customer: { city: 'Berlin', country: 'DE' } }, 'without an email, phone'],
   ])('refuses %s', async (_name, change, message) => {
     const own = setup();
     await expect(own.provider.previewWrite(own.operation({ events: [{ ...sale, ...change }] }), guard)).rejects.toThrow(message);
@@ -120,6 +136,12 @@ describe('Meta conversion events', () => {
     await expect(preview('email,date\na@example.com,2026-12-22', { defaults: { action_source: 'email' } })).rejects.toThrow('Say what happened');
     await expect(preview('email,date\na@example.com,2026-12-22', { defaults: { event_name: 'Lead' } })).rejects.toThrow('Say where it happened');
     await expect(preview('email,date\na@example.com,2025-12-22', { defaults })).rejects.toThrow('No event in the file can be sent: 1 older than 7 days.');
+  });
+
+  it('leaves out rows with a currency that does not exist', async () => {
+    const own = setup({ csv: 'email,date,value,currency\na@example.com,2026-12-22,5,EUR\nb@example.com,2026-12-22,5,EUX\n' });
+    const preview = await own.provider.previewWrite(own.operation({ ...file, defaults: { event_name: 'Purchase', action_source: 'phone_call' } }), guard);
+    expect(shown(preview)).toMatchObject({ Events: '1 Purchase', 'Total value': '5.00 EUR', 'Left out': '1 in a currency that does not exist (EUX)' });
   });
 
   it('hides plain customer data from approval cards and stored requests', () => {

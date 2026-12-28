@@ -1,7 +1,7 @@
 import { AdportError, creativesOutput, defineTool, guardedWriteTool, landingUrl, type AnyToolDefinition, type Creative, type WriteGuard, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
 import { type MicrosoftAdsClient, type RequestScope } from './client.js';
-import { MicrosoftNativeService, microsoftId as id, microsoftNativeId as nativeId, microsoftRow as row, microsoftRows as rows, type MicrosoftPlan, type MicrosoftRow as Row } from './native.js';
+import { MicrosoftNativeService, microsoftChosenStatus, microsoftId as id, microsoftNativeId as nativeId, microsoftRow as row, microsoftRows as rows, type MicrosoftPlan, type MicrosoftRow as Row } from './native.js';
 import type { MicrosoftAdsProvider } from './provider.js';
 
 const extensionType = z.enum(['CalloutAdExtension', 'SitelinkAdExtension', 'StructuredSnippetAdExtension', 'ImageAdExtension']);
@@ -103,11 +103,11 @@ export class MicrosoftExtensionService extends MicrosoftNativeService {
   private async entity(account: string, value: Target) {
     if (value.type === 'Account') return { entityId: account, paused: false };
     const campaign = await this.campaign(account, value.campaign_id);
-    if (value.type === 'Campaign') return { entityId: value.campaign_id, paused: campaign.Status === 'Paused' };
+    if (value.type === 'Campaign') return { entityId: value.campaign_id, paused: microsoftChosenStatus(campaign.Status) === 'Paused' };
     const result = await this.request(account, 'AdGroups/QueryByIds', { CampaignId: value.campaign_id, AdGroupIds: [value.ad_group_id] });
     const groups = rows(result.AdGroups);
     if (groups.length !== 1 || nativeId(groups[0]!.Id) !== value.ad_group_id) throw new AdportError('INVALID_INPUT', 'microsoft: ad group was not found in the selected campaign/account');
-    return { entityId: value.ad_group_id, paused: campaign.Status === 'Paused' || groups[0]!.Status === 'Paused' };
+    return { entityId: value.ad_group_id, paused: microsoftChosenStatus(campaign.Status) === 'Paused' || groups[0]!.Status === 'Paused' };
   }
 
   async associations(input: { account_id: string; target: Target; extension_type: z.infer<typeof extensionType> }) {
@@ -124,11 +124,13 @@ export class MicrosoftExtensionService extends MicrosoftNativeService {
   private nativeContent(value: Record<string, unknown>) {
     const result: Row = { Type: value.extension_type };
     for (const [key, native] of Object.entries(fields)) if (value[key] !== undefined) result[native] = value[key];
-    if (result.Type === 'SitelinkAdExtension') {
-      const first = String(result.Description1 ?? ''), second = String(result.Description2 ?? '');
-      if (Boolean(first) !== Boolean(second) || ((first || second) && String(result.DisplayText).length > 25)) throw new AdportError('INVALID_INPUT', 'microsoft: sitelink descriptions must be supplied together; links with descriptions have a 25-character text limit');
-    }
     return result;
+  }
+
+  private checkSitelink(value: Row) {
+    if (value.Type !== 'SitelinkAdExtension') return;
+    const first = String(value.Description1 ?? ''), second = String(value.Description2 ?? '');
+    if (Boolean(first) !== Boolean(second) || ((first || second) && String(value.DisplayText).length > 25)) throw new AdportError('INVALID_INPUT', 'microsoft: a sitelink needs both descriptions or none; links with descriptions have a 25-character text limit');
   }
 
   async plan(op: WriteOperation, guard: WriteGuard): Promise<MicrosoftPlan> {
@@ -136,6 +138,7 @@ export class MicrosoftExtensionService extends MicrosoftNativeService {
     if (op.provider !== 'microsoft' || !MICROSOFT_EXTENSION_WRITES.has(op.tool) || op.kind !== expectedKind) throw new AdportError('INVALID_INPUT', 'microsoft: extension operation kind mismatch');
     if (op.tool === 'microsoft_create_ad_extension') {
       const input = content.parse(op.payload.content), value = this.nativeContent(input);
+      this.checkSitelink(value);
       await this.verifyImages(op.accountId, value);
       return { summary: `Create unattached Microsoft ${input.extension_type}`, changes: [`+ ${JSON.stringify(value)}`, 'Extension status is natively Active; it cannot serve until associated. No association is created.', ...(input.extension_type === 'ImageAdExtension' ? ['Microsoft validates placement crop dimensions: an accepted library image can still be too small for an extension. This preview is not server-validated.'] : [])], coercions: [], budgetDeltas: [], execute: async () => {
         const result = await this.request(op.accountId, 'AdExtensions', { AccountId: op.accountId, AdExtensions: [value] });
@@ -161,7 +164,7 @@ export class MicrosoftExtensionService extends MicrosoftNativeService {
         return { Asset: Object.fromEntries(allowed.filter(key => asset[key] !== undefined).map(key => [key, asset[key]])), ...(current.PinnedField != null ? { PinnedField: current.PinnedField } : {}) };
       });
       await this.verifyImages(op.accountId, value);
-      if (input.extension_type === 'SitelinkAdExtension') this.nativeContent({ extension_type: input.extension_type, display_text: value.DisplayText, description1: value.Description1, description2: value.Description2 });
+      this.checkSitelink(value);
       const impact = 'Every entity using this extension can change, including active ads. Existing scheduling, device preference and tracking fields are preserved. Native extension Version is read-only.';
       const fieldChanges = Object.keys(supplied).filter(key => key !== 'Type').flatMap(key => {
         const before = key === 'ImageMediaIds' ? this.imageIds(current) : current[key], after = supplied[key];

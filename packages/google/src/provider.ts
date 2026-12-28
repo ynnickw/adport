@@ -6,7 +6,11 @@ import {
   creativesOutput,
   AdportError,
   addRatios,
+  limitRows,
   metricInputs,
+  pickMetrics,
+  providerFailure,
+  reportAccounts,
   resolveDateRange,
   roundMetrics,
   scheduleChanges,
@@ -47,6 +51,9 @@ const LEVEL_RESOURCE = {
   ad_group: 'ad_group',
   ad: 'ad_group_ad',
 } as const;
+
+/** Google refuses every query to an account in one of these states. */
+const CLOSED_ACCOUNT = new Set(['CANCELED', 'CLOSED']);
 
 /** Base metrics fetched from the API; ratio metrics are derived client-side for consistency. */
 const BASE_METRIC_FIELDS = {
@@ -194,11 +201,18 @@ export class GoogleAdsProvider implements AdProvider {
         const managerId = pending.shift()!;
         if (visited.has(managerId)) continue;
         visited.add(managerId);
-        const rows = await this.client.search(
-          managerId,
-          'SELECT customer_client.client_customer, customer_client.id, customer_client.level, customer_client.manager, customer_client.descriptive_name, customer_client.currency_code, customer_client.status FROM customer_client WHERE customer_client.level <= 1',
-          { maxRows: 10_000, loginCustomerId: rootManagerId },
-        );
+        let rows: Array<Record<string, unknown>>;
+        try {
+          rows = await this.client.search(
+            managerId,
+            'SELECT customer_client.client_customer, customer_client.id, customer_client.level, customer_client.manager, customer_client.descriptive_name, customer_client.currency_code, customer_client.status FROM customer_client WHERE customer_client.level <= 1',
+            { maxRows: 10_000, loginCustomerId: rootManagerId },
+          );
+        } catch (error) {
+          // One manager account that this login may not read must not hide the others.
+          if (providerFailure(error) !== 'permission') throw error;
+          continue;
+        }
         for (const row of rows) {
           const customer = (row.customerClient ?? {}) as {
             clientCustomer?: string;
@@ -213,7 +227,7 @@ export class GoogleAdsProvider implements AdProvider {
           const customerId = customer.clientCustomer?.replace('customers/', '') ?? String(customer.id ?? '');
           if (!/^\d{10}$/.test(customerId)) continue;
           if (customer.manager) {
-            pending.push(customerId);
+            if (!CLOSED_ACCOUNT.has(customer.status ?? '')) pending.push(customerId);
             continue;
           }
           if (!directlyAccessible.has(customerId)) {
@@ -241,7 +255,8 @@ export class GoogleAdsProvider implements AdProvider {
   async report(query: NormalizedQuery): Promise<Report> {
     const range = resolveDateRange(query.dateRange);
     const resource = LEVEL_RESOURCE[query.level];
-    const accountIds = query.accountIds ?? (await this.listAccounts()).map((a) => a.id);
+    const accountIds = query.accountIds?.map(normalizeCustomerId) ?? (await this.listAccounts()).filter((a) => !CLOSED_ACCOUNT.has(a.status ?? '')).map((a) => a.id);
+    const limit = query.limit ?? 1000;
 
     const baseMetrics = new Set(metricInputs(query.metrics).map((metric) => BASE_METRIC_FIELDS[metric]));
 
@@ -257,14 +272,10 @@ export class GoogleAdsProvider implements AdProvider {
       `WHERE segments.date BETWEEN '${range.start}' AND '${range.end}' ` +
       `PARAMETERS omit_unselected_resource_names=true`;
 
-    const rows: ReportRow[] = [];
-    for (const accountId of accountIds) {
-      const results = await this.client.search(accountId, gaql, { maxRows: query.limit ?? 1000 });
-      for (const row of results) {
-        rows.push(this.toReportRow(row, accountId, query));
-      }
-    }
-    return { rows };
+    return reportAccounts(accountIds, limit, async (accountId, room) => {
+      const results = await this.client.search(accountId, gaql, { maxRows: room + 1 });
+      return { rows: results.map((row) => this.toReportRow(row, accountId, query)) };
+    });
   }
 
   private toReportRow(row: Record<string, unknown>, accountId: string, query: NormalizedQuery): ReportRow {
@@ -276,7 +287,7 @@ export class GoogleAdsProvider implements AdProvider {
     const conversions = num('conversions');
     const conversionValue = num('conversionsValue');
     const base = { spend, impressions, clicks, conversions, conversion_value: conversionValue };
-    const all = { ...roundMetrics(addRatios(base, 0)), conversions };
+    const all = { ...roundMetrics(addRatios(base)), conversions };
 
     let entity: ReportRow['entity'];
     switch (query.level) {
@@ -305,7 +316,7 @@ export class GoogleAdsProvider implements AdProvider {
       provider: this.id,
       accountId,
       entity,
-      metrics: Object.fromEntries(query.metrics.map((m) => [m, all[m]])),
+      metrics: pickMetrics(all, query.metrics),
     };
   }
 
@@ -317,13 +328,13 @@ export class GoogleAdsProvider implements AdProvider {
     order_by?: string[];
     limit?: number;
     include_drafts?: boolean;
-  }): Promise<Array<Record<string, unknown>>> {
+  }): Promise<{ rows: Array<Record<string, unknown>>; truncated?: true }> {
     const limit = Math.min(input.limit ?? 200, 10_000);
     let query = `SELECT ${input.fields.join(', ')} FROM ${input.resource}`;
     if (input.conditions?.length) query += ` WHERE ${input.conditions.join(' AND ')}`;
     if (input.order_by?.length) query += ` ORDER BY ${input.order_by.join(', ')}`;
-    query += ` LIMIT ${limit} PARAMETERS omit_unselected_resource_names=true`;
-    return this.client.search(input.customer_id, query, { maxRows: limit, includeDrafts: input.include_drafts });
+    query += ` LIMIT ${limit + 1} PARAMETERS omit_unselected_resource_names=true`;
+    return limitRows(await this.client.search(input.customer_id, query, { maxRows: limit + 1, includeDrafts: input.include_drafts }), limit);
   }
 
   async previewWrite(op: WriteOperation, guard: WriteGuard): Promise<WritePreview> {
@@ -951,45 +962,36 @@ export class GoogleAdsProvider implements AdProvider {
     const current = await this.lookupCampaignBidding(cid, payload.campaign_id);
     const resourceName = `customers/${cid}/campaigns/${payload.campaign_id}`;
 
+    // Google refuses a mask that names a whole strategy. A path below it without a value selects the strategy and leaves that setting empty.
     let strategyField: Record<string, unknown>;
     let updateMask: string;
-    const details: string[] = [];
+    let detail: string | undefined;
     switch (payload.strategy) {
       case 'MANUAL_CPC':
-        strategyField = { manualCpc: {} };
-        updateMask = 'manual_cpc';
+        strategyField = {};
+        updateMask = 'manual_cpc.enhanced_cpc_enabled';
         break;
       case 'MAXIMIZE_CLICKS':
-        strategyField = {
-          targetSpend: payload.cpc_bid_ceiling_micros
-            ? { cpcBidCeilingMicros: String(payload.cpc_bid_ceiling_micros) }
-            : {},
-        };
-        updateMask = payload.cpc_bid_ceiling_micros ? 'target_spend.cpc_bid_ceiling_micros' : 'target_spend';
-        if (payload.cpc_bid_ceiling_micros) details.push(`ceiling ${payload.cpc_bid_ceiling_micros} micros`);
+        strategyField = payload.cpc_bid_ceiling_micros ? { targetSpend: { cpcBidCeilingMicros: String(payload.cpc_bid_ceiling_micros) } } : {};
+        updateMask = 'target_spend.cpc_bid_ceiling_micros';
+        detail = payload.cpc_bid_ceiling_micros ? `ceiling ${payload.cpc_bid_ceiling_micros} micros` : 'no ceiling';
         break;
       case 'MAXIMIZE_CONVERSIONS':
-        strategyField = {
-          maximizeConversions: payload.target_cpa_micros
-            ? { targetCpaMicros: String(payload.target_cpa_micros) }
-            : {},
-        };
-        updateMask = payload.target_cpa_micros ? 'maximize_conversions.target_cpa_micros' : 'maximize_conversions';
-        if (payload.target_cpa_micros) details.push(`target CPA ${payload.target_cpa_micros} micros`);
+        strategyField = payload.target_cpa_micros ? { maximizeConversions: { targetCpaMicros: String(payload.target_cpa_micros) } } : {};
+        updateMask = 'maximize_conversions.target_cpa_micros';
+        detail = payload.target_cpa_micros ? `target CPA ${payload.target_cpa_micros} micros` : 'no target CPA';
         break;
       case 'MAXIMIZE_CONVERSION_VALUE':
-        strategyField = {
-          maximizeConversionValue: payload.target_roas ? { targetRoas: payload.target_roas } : {},
-        };
-        updateMask = payload.target_roas ? 'maximize_conversion_value.target_roas' : 'maximize_conversion_value';
-        if (payload.target_roas) details.push(`target ROAS ${payload.target_roas}`);
+        strategyField = payload.target_roas ? { maximizeConversionValue: { targetRoas: payload.target_roas } } : {};
+        updateMask = 'maximize_conversion_value.target_roas';
+        detail = payload.target_roas ? `target ROAS ${payload.target_roas}` : 'no target ROAS';
         break;
     }
     return {
       summary:
         `Switch "${current.name}" bidding ${current.strategyType} → ${payload.strategy}` +
-        (details.length > 0 ? ` (${details.join(', ')})` : ''),
-      changes: [`~ campaign ${payload.campaign_id} bidding_strategy ${current.strategyType} → ${payload.strategy}`],
+        (detail ? ` (${detail})` : ''),
+      changes: [`~ campaign ${payload.campaign_id} bidding_strategy ${current.strategyType} → ${payload.strategy}${detail ? ` (${detail})` : ''}`],
       coercions: [],
       budgetDeltas: [],
       execute: this.mutation(cid, 'campaigns', [{ update: { resourceName, ...strategyField }, updateMask }], resourceName),
@@ -1095,6 +1097,6 @@ function collectGoogleBudgetCreates(creates: Array<Record<string, unknown>>): Wr
         `google: campaignBudgets create ${index} must include a positive integer amountMicros and no other amount for policy checks`,
       );
     }
-    return { target: `new campaign budget ${String(create.name ?? index)}`, toMicros: amount };
+    return { target: `new campaign budget "${String(create.name ?? index)}"`, toMicros: amount };
   });
 }

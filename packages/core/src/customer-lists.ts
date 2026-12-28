@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { AdportError, invalid } from './errors.js';
 import type { MediaResolver, MediaSource } from './media.js';
-import { LIST_HEADERS, LIST_KEYS, PERSON_LABELS, count, hashed, isHash, normalized, personProblem, readTable, reasons, showNumber, type ListKey } from './people.js';
+import { LIST_HEADERS, LIST_KEYS, PERSON_LABELS, count, hashed, isHash, normalized, personProblem, phoneNotices, readTable, reasons, showNumber, type ListKey } from './people.js';
+import { lastWriteUnconfirmed } from './policy/write-outcome.js';
 import type { WriteOperation, WritePreview, WriteResult } from './provider.js';
 import type { ReviewField } from './tools/review.js';
 
@@ -10,9 +11,9 @@ export type ListedPerson = Partial<Record<ListKey, string>>;
 export interface NewCustomerList { name: string; customer_file_source?: 'USER_PROVIDED_ONLY' | 'PARTNER_PROVIDED_ONLY' | 'BOTH_USER_AND_PARTNER_PROVIDED' }
 
 /** Google takes customer data only with these two answers. Only the user can give them. */
-export interface GoogleListAnswers { customer_match_terms: 'accepted'; consent: 'granted' | 'not_required' }
+interface GoogleListAnswers { customer_match_terms: 'accepted'; consent: 'granted' | 'not_required' }
 /** Microsoft takes customer data only when its terms are accepted. Only the user can do that. */
-export interface MicrosoftListAnswers { customer_match_terms: 'accepted' }
+interface MicrosoftListAnswers { customer_match_terms: 'accepted' }
 
 export interface CustomerListTransfer {
   action: CustomerListAction;
@@ -61,7 +62,7 @@ export interface CustomerListTarget {
   send(transfer: CustomerListTransfer): Promise<void>;
 }
 
-export interface ListReview { fields?: ReviewField[]; notices?: string[] }
+interface ListReview { fields?: ReviewField[]; notices?: string[] }
 
 export const NOT_A_CUSTOMER_LIST = 'People can only be added to a customer list. This audience is built from other data.';
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
@@ -121,7 +122,7 @@ function prepare(target: CustomerListTarget, allowed: readonly ListKey[], given:
   return { people, keys: keys.filter(key => people.some(person => person[key])), skipped, unused };
 }
 
-export interface CustomerListRequest extends Partial<MediaSource> {
+interface CustomerListRequest extends Partial<MediaSource> {
   audience_id?: string; new_audience?: NewCustomerList; action: CustomerListAction; people?: ListedPerson[];
   columns?: Partial<Record<ListKey, string>>; phone_country_code?: string; limited_data_use?: boolean; google?: GoogleListAnswers; microsoft?: MicrosoftListAnswers;
 }
@@ -138,12 +139,13 @@ export async function planCustomerList(target: CustomerListTarget, op: WriteOper
     input.people ? undefined : media.read(input as MediaSource, { maxBytes: MAX_FILE_BYTES, contentTypes: ['text/csv'] }),
   ]);
   const allowed = target.keys.filter(key => !current?.keys || current.keys.includes(key));
-  let given = input.people ?? [], unused = labels(LIST_KEYS.filter(key => !allowed.includes(key) && given.some(person => person[key])));
+  let given = input.people ?? [], unused = labels(LIST_KEYS.filter(key => !allowed.includes(key) && given.some(person => person[key]))), phones: string[] = [];
   if (file) {
     const table = readTable<ListKey>(file.bytes, Object.fromEntries(allowed.map(key => [key, LIST_HEADERS[key]])) as Record<ListKey, readonly string[]>, input.columns);
     if (!table.columns.size) invalid(`${current?.keys ? 'This audience' : platform} matches people by ${either(labels(allowed))}, and the file has no such column. It has: ${table.unused.join(', ')}. Name the columns with columns, such as {"${allowed[0]}": "Contact"}.`);
     given = table.rows.map(cells => Object.fromEntries([...table.columns].flatMap(([key, index]) => { const value = valueFor(target, key, cells[index]!, input.phone_country_code); return value ? [[key, value]] : []; })));
     unused = table.unused;
+    phones = phoneNotices(table, input.phone_country_code);
   }
   const list = prepare(target, allowed, given, unused), total = list.people.length;
   if (!total) invalid(`Nobody in the list can be used${list.skipped.size ? `: ${reasons(list.skipped)}` : ''}.${allowed.includes('phone') && !input.phone_country_code ? ' If phone numbers have no country code, pass phone_country_code.' : ''}`);
@@ -168,7 +170,7 @@ export async function planCustomerList(target: CustomerListTarget, op: WriteOper
       provider: op.provider, accountId: op.accountId, kind: action === 'remove' ? 'remove' : newAudience ? 'create' : 'update', subject: name, fields,
       title: { add: 'Add people to audience', remove: 'Remove people from audience', replace: 'Replace people in audience' }[action],
       notices: [
-        ...(action === 'replace' ? ['Everyone who is not in this list is removed from the audience.'] : []), ...current?.notices ?? [], ...extra.notices ?? [],
+        ...(action === 'replace' ? ['Everyone who is not in this list is removed from the audience.'] : []), ...current?.notices ?? [], ...extra.notices ?? [], ...(list.keys.includes('phone') ? phones : []),
         ...(action !== 'remove' && target.minimum && total < target.minimum && (newAudience || action === 'replace') ? [`${platform} shows ads to a list once it matches at least ${showNumber(target.minimum)} people. This one is shorter.`] : []),
         `Adport hashes ${readable.length ? `everything except the ${either(readable)}` : 'the data'} before it goes to ${platform}. You need the right to use it for ads.`,
         `${platform} needs ${target.processing ?? 'some time'} to update the audience.`,
@@ -195,11 +197,23 @@ export async function planCustomerList(target: CustomerListTarget, op: WriteOper
   };
 }
 
-function interrupted(platform: string, { action, newAudience, progress }: CustomerListTransfer, error: unknown): AdportError {
-  const reason = error instanceof AdportError ? error.message : `The connection to ${platform} was interrupted.`, { audienceId, sent, total } = progress;
-  const next = action === 'replace' && sent ? progress.kept
-    ? 'The audience can still hold the people from before. Send the whole list again.'
-    : `The audience now holds only the people sent so far. Send the whole list again once ${platform} has finished updating it.`
-    : `${newAudience && audienceId ? `The audience was created. Send the same list again with audience_id ${audienceId}.` : newAudience ? 'No new audience was confirmed. Check your audiences before you send the list again.' : 'You can send the same list again.'} Nobody is counted twice.`;
-  return new AdportError('PROVIDER_ERROR', `${platform} took ${sent ? `${showNumber(sent)} of ${showNumber(total)} entries, then stopped` : 'none of the people'}: ${reason}\n  ${next}`, { ...(audienceId ? { resourceIds: [audienceId] } : {}), entries_sent: sent });
+function interrupted(platform: string, transfer: CustomerListTransfer, error: unknown): AdportError {
+  const reason = error instanceof AdportError ? error.message : `The connection to ${platform} was interrupted.`, { audienceId, sent, total } = transfer.progress;
+  const unknown = !(error instanceof AdportError) || lastWriteUnconfirmed();
+  const taken = sent ? `took ${showNumber(sent)} of ${showNumber(total)} entries, then stopped` : unknown ? 'did not confirm the upload' : 'took none of the people';
+  const next = `${unknown && sent && sent < total ? 'It is not known whether it took the next ones. ' : ''}${nextStep(platform, transfer, unknown)}`;
+  return new AdportError('PROVIDER_ERROR', `${platform} ${taken}: ${reason}\n  ${next}`, { ...(audienceId ? { resourceIds: [audienceId] } : {}), entries_sent: sent });
+}
+
+function nextStep(platform: string, { action, newAudience, progress: { audienceId, sent, kept } }: CustomerListTransfer, unknown: boolean): string {
+  if (action === 'replace' && (sent || unknown)) {
+    if (kept) return 'The audience can still hold the people from before. Send the whole list again.';
+    return sent
+      ? `The audience now holds only the people sent so far. Send the whole list again once ${platform} has finished updating it.`
+      : 'The audience may already hold only people from the new list. Send the whole list again.';
+  }
+  const again = newAudience && audienceId ? `The audience was created. Send the same list again with audience_id ${audienceId}.`
+    : newAudience ? 'No new audience was confirmed. Check your audiences before you send the list again.'
+    : `${unknown && !sent ? 'The audience may already have changed. ' : ''}You can send the same list again.`;
+  return `${again} Nobody is counted twice.`;
 }

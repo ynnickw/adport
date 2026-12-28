@@ -2,7 +2,7 @@ import { AdportError, asRecord as row, contentHash, conversionReview, matchedBy,
 import { RedditAdsClient } from './client.js';
 import type { RedditCreativePlan, RedditCreativeService } from './creatives.js';
 import { audienceUsers, createSaved, customAudience, savedTargeting, sendEvents, updateSaved } from './management-tools.js';
-import { redditId as id } from './schemas.js';
+import { redditAudienceId as audienceId, redditId as id } from './schemas.js';
 
 type Row = Record<string, unknown>;
 type Collection = 'custom_audiences' | 'saved_audiences' | 'pixels';
@@ -12,11 +12,11 @@ export class RedditManagementService {
   constructor(private readonly client: RedditAdsClient, private readonly creatives: RedditCreativeService) {}
   async list(input: { account_id: string; page_size: number; cursor?: string; name?: string }, collection: Collection) {
     const result = await this.creatives.page(`ad_accounts/${id.parse(input.account_id)}/${collection}`, input, { name: input.name });
-    if (result.items.some(value => !id.safeParse(value.id).success)) throw new AdportError('PROVIDER_ERROR', 'reddit: malformed audience/Pixel collection');
+    if (result.items.some(value => !audienceId.safeParse(value.id).success)) throw new AdportError('PROVIDER_ERROR', 'reddit: malformed audience/Pixel collection');
     return result;
   }
   private async available(account: string, collection: Collection, resource: string) {
-    id.parse(account); id.parse(resource);
+    id.parse(account); audienceId.parse(resource);
     const rows = await this.client.getPaged<unknown>(`ad_accounts/${account}/${collection}`, { 'page.size': 1000 }, 5000);
     const found = rows.map(row).find(value => value.id === resource);
     if (!found) throw new AdportError('INVALID_INPUT', 'reddit: resource is not in the account’s first 5,000 available audience/Pixel entries');
@@ -48,7 +48,7 @@ export class RedditManagementService {
   }
   private async receipt(path: string, method: 'POST' | 'PATCH', fields: Row, account: string, resource?: string): Promise<WriteResult> {
     const result = method === 'POST' ? await this.client.post<unknown>(path, { data: fields }) : await this.client.patch<unknown>(path, { data: fields }), value = row(result.data);
-    const ids = id.safeParse(value.id).success ? [String(value.id)] : [];
+    const ids = audienceId.safeParse(value.id).success ? [String(value.id)] : [];
     if (ids.length !== 1 || (resource && value.id !== resource) || value.ad_account_id !== account || Object.entries(fields).some(([key, expected]) => !matches(value[key], expected))) throw new AdportError('PROVIDER_ERROR', 'reddit: audience receipt ID/account/settings mismatch; reconcile before retrying', { resource_ids: ids });
     return { applied: true, resourceIds: ids };
   }
@@ -80,7 +80,7 @@ export class RedditManagementService {
         return plan(`${data.action_type} ${data.user_data.length} Reddit audience rows`, [`Audience ${audience_id}; columns ${data.column_order.join(',')}; payload SHA-256 ${sha256}. Changes affect targeting using this audience; identifiers are omitted from preview.`], async () => { const result = this.empty((await this.client.patch(`custom_audiences/${audience_id}/users`, { data })).data, audience_id); return { ...result, details: { submitted_rows: data.user_data.length, action_type: data.action_type, payload_sha256: sha256 } }; });
       }
       case 'reddit_delete_audience': {
-        const audience = await this.audience(account, id.parse(p.audience_id), true);
+        const audience = await this.audience(account, audienceId.parse(p.audience_id), true);
         return plan(`Permanently delete Reddit audience ${audience.id}`, [`${audience.name}; type ${audience.type}; targeting using this shared resource can lose eligibility.`], async () => this.empty((await this.client.delete(`custom_audiences/${audience.id}`)).data, String(audience.id)));
       }
       case 'reddit_create_saved_audience': {

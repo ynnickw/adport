@@ -1,6 +1,6 @@
 import { AdportError, asRecord as object, canonicalHash, creativesOutput, defineTool, guardedWriteTool, landingUrl, type AnyToolDefinition, type Creative, type WriteOperation, type WritePlan, type WritePreview } from '@adport/core';
 import { z } from 'zod';
-import type { PinterestAdsClient } from './client.js';
+import { PinterestRefusal, type PinterestAdsClient } from './client.js';
 import type { PinterestAdsProvider } from './provider.js';
 import { pinterestId as id } from './schemas.js';
 
@@ -170,6 +170,7 @@ export class PinterestAudienceService {
     let result: z.infer<typeof customerList>;
     try { result = await this.client.mutate(`${this.base(account)}/customer_lists${resource ? `/${resource}` : ''}`, resource ? 'PATCH' : 'POST', body, customerList); }
     catch (error) {
+      if (error instanceof PinterestRefusal) throw error.withoutMessage('customer data', { resource_ids: resource ? [resource] : [] });
       const details = error instanceof AdportError ? object(error.details) : {}, ids = Array.isArray(details.resource_ids) ? details.resource_ids.filter(v => id.safeParse(v).success) : resource ? [resource] : [];
       throw new AdportError('PROVIDER_ERROR', 'pinterest: customer-list write was not confirmed; reconcile before retrying. Identifiers/native error text are withheld.', { ...(typeof details.http_status === 'number' ? { http_status: details.http_status } : {}), ...(typeof details.api_code === 'number' || typeof details.api_code === 'string' && /^[A-Z0-9_]{1,64}$/.test(details.api_code) ? { api_code: details.api_code } : {}), resource_ids: ids });
     }
@@ -222,13 +223,13 @@ export class PinterestAudienceService {
       if (input.definition.audience_type === 'ACTALIKE' && input.definition.seeds.some(seed => seed.audience_id === input.audience_id || context.references.some(ref => ref.kind === 'derived_audience' && ref.id === seed.audience_id))) throw new AdportError('INVALID_INPUT', 'pinterest: an audience cannot use itself or a direct derived audience as a seed');
       body.rule = await this.rule(account, input.definition); changes.push({ field: 'Rule', before: JSON.stringify(current.audience.rule ?? null), after: JSON.stringify(body.rule) });
     } else {
-      for (const key of ['name', 'description'] as const) if (input[key] !== undefined) { body[key] = input[key]; if ((current.audience[key] ?? null) !== input[key]) changes.push({ field: key === 'name' ? 'Name' : 'Description', before: String(current.audience[key] ?? '(not set)'), after: String(input[key] ?? '(cleared)') }); }
+      for (const key of ['name', 'description'] as const) if (input[key] !== undefined) { body[key] = input[key]; if ((current.audience[key] ?? '') !== (input[key] ?? '')) changes.push({ field: key === 'name' ? 'Name' : 'Description', before: String(current.audience[key] ?? '(not set)'), after: String(input[key] ?? '(cleared)') }); }
     }
     return this.planWrite(`Edit Pinterest audience “${current.audience.name ?? input.audience_id}”`, [replacement ? 'Replaces the complete definition and can affect every visible linked ad group. Usage is rechecked; source type and sharing are preserved.' : 'Only supplied copy fields change. Rules, membership sources and delivery are preserved.', JSON.stringify(body)], async () => this.receipt(account, input.audience_id, body, await this.client.mutate(`${this.base(account)}/audiences/${input.audience_id}`, 'PATCH', body, audience), current.audience), changes);
   }
   private receipt(account: string, resource: string | undefined, expected: Row, current: z.infer<typeof audience>, previous?: z.infer<typeof audience>) {
     const fields = Object.entries(expected).filter(([key]) => key !== 'operation_type');
-    if (current.ad_account_id !== account || resource && current.id !== resource || fields.some(([key, value]) => key === 'rule' ? !includesFields(normalizeRule(current.rule), normalizeRule(value)) : digest(current[key] ?? null) !== digest(value)) || previous && ['name', 'description', 'rule', 'audience_type', 'is_nca'].some(key => expected[key] === undefined && digest(current[key] ?? null) !== digest(previous[key] ?? null))) throw new AdportError('PROVIDER_ERROR', 'pinterest: audience receipt differs from approved fields or preserved ownership/configuration; reconcile before retrying', { resource_ids: [current.id] });
+    if (current.ad_account_id !== account || resource && current.id !== resource || fields.some(([key, value]) => key === 'rule' ? !includesFields(normalizeRule(current.rule), normalizeRule(value)) : digest(current[key] ?? '') !== digest(value ?? '')) || previous && ['name', 'description', 'rule', 'audience_type', 'is_nca'].some(key => expected[key] === undefined && digest(current[key] ?? null) !== digest(previous[key] ?? null))) throw new AdportError('PROVIDER_ERROR', 'pinterest: audience receipt differs from approved fields or preserved ownership/configuration; reconcile before retrying', { resource_ids: [current.id] });
     return [current.id];
   }
 }
@@ -236,7 +237,7 @@ export class PinterestAudienceService {
 export function pinterestAudienceTools(provider: PinterestAdsProvider): AnyToolDefinition[] {
   const account = { account_id: id }, page = { page_size: z.number().int().min(1).max(250).default(50), bookmark: z.string().min(1).max(4096).optional() };
   const read = <T extends z.ZodRawShape>(name: string, description: string, input: z.ZodObject<T>, handler: (input: z.output<z.ZodObject<T>>) => Promise<unknown>) => defineTool({ name, namespace: 'pinterest', description, input, annotations: { readOnly: true }, handler });
-  const write = (name: string, description: string, payload: z.ZodObject, kind: WriteOperation['kind']) => guardedWriteTool({ name, namespace: 'pinterest', provider: 'pinterest', description, payload, kind });
+  const write = (name: string, description: string, payload: z.ZodObject, kind: WriteOperation['kind'], sensitiveInputs?: string[]) => guardedWriteTool({ name, namespace: 'pinterest', provider: 'pinterest', description, payload, kind, sensitiveInputs });
   return [
     read('pinterest_audiences', 'List native OWNED or RECEIVED audiences with ownership labels and snapshots. Received audiences remain read-only. Uses native bookmark pagination; processing status is not ad delivery.', z.object({ ...account, ...page, ownership_type: z.enum(['OWNED', 'RECEIVED']).default('OWNED') }), v => provider.audiences.list(v)),
     defineTool({ name: 'pinterest_get_audience', namespace: 'pinterest', description: 'Read an owned audience, rule, native processing status and snapshot, with read-only record view. Size/status can change independently; ownership must be explicit.', input: z.object({ ...account, audience_id: id }), output: creativesOutput.passthrough(), presentation: 'records', annotations: { readOnly: true }, handler: v => provider.audiences.get(v.account_id, v.audience_id) }),
@@ -248,7 +249,7 @@ export function pinterestAudienceTools(provider: PinterestAdsProvider): AnyToolD
     write('pinterest_update_audience', 'Edit supplied owned-audience name/description after matching its snapshot. Null clears description; omitted copy, rules, source type and membership remain unchanged. Shared audiences are rejected.', updateAudience, 'update'),
     write('pinterest_replace_audience_rule', 'Replace a complete audience rule of the SAME type after matching configuration and complete usage context. Source ownership is reverified; shared rules are blocked. Existing linked ad groups can be affected.', replaceRule, 'update'),
     write('pinterest_remove_audience', 'Request native permanent audience REMOVE only after snapshot-bound complete usage/sharing scans find no references. Requires confirm_permanent_removal; does not delete a customer-list container. No atomic provider usage freeze.', removeAudience, 'remove'),
-    write('pinterest_create_customer_list', 'For a normal customer file, use customer_list_upload. Upload up to10,000 unique pre-normalized SHA-256 EMAIL/IDFA/MAID identifiers into a named list. Requires data rights confirmation; is_nca defaults false. Preview shows only count/digest. Acceptance is not matching success; native lists have no container-delete endpoint.', createList, 'create'),
-    write('pinterest_update_customer_list_records', 'For a normal customer file, use customer_list_upload. ADD/REMOVE up to10,000 SHA-256 records on an owned, snapshot-bound customer list. Confirms data rights, preserves list type and matching mode, and previews count/digest only. Native errors cannot expose identifiers. No automatic retry.', updateRecords, 'update'),
+    write('pinterest_create_customer_list', 'For a normal customer file, use customer_list_upload. Upload up to10,000 unique pre-normalized SHA-256 EMAIL/IDFA/MAID identifiers into a named list. Requires data rights confirmation; is_nca defaults false. Preview shows only count/digest. Acceptance is not matching success; native lists have no container-delete endpoint.', createList, 'create', ['records_sha256']),
+    write('pinterest_update_customer_list_records', 'For a normal customer file, use customer_list_upload. ADD/REMOVE up to10,000 SHA-256 records on an owned, snapshot-bound customer list. Confirms data rights, preserves list type and matching mode, and previews count/digest only. Native errors cannot expose identifiers. No automatic retry.', updateRecords, 'update', ['records_sha256']),
   ];
 }

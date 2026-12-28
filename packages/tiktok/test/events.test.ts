@@ -44,7 +44,7 @@ describe('TikTok conversion events', () => {
       'Left out': '1 older than 28 days, which TikTok does not count, 1 without a usable email or phone number, 1 without a clear time, such as 2026-12-20 14:30, 1 with a value that is not clear, such as 1.234' });
     expect(preview.review!.notices).toEqual(['TikTok uses these events for reports and to optimize your ads. They cannot be taken back.', 'Adport hashes the data before it goes to TikTok. You need the right to use it for ads.', 'TikTok counts store sales only for ads that track this event set.']);
     expect(own.writes()).toEqual([]);
-    await expect(own.provider.applyWrite(op, guard)).resolves.toEqual({ applied: true, resourceIds: [store], details: { event_source: 'offline', event_source_id: store, events_sent: 2, events_received: 2 } });
+    await expect(own.provider.applyWrite(op, guard)).resolves.toEqual({ applied: true, resourceIds: [store], details: { event_source: 'offline', event_source_id: store, events_sent: 2 } });
     expect(own.writes()).toEqual([{ method: 'POST', path: 'event/track', query: {}, body: { event_source: 'offline', event_source_id: store, data: [
       { event: 'Purchase', event_time: Date.UTC(2026, 11, 22, 11) / 1000, event_id: expect.stringMatching(/^adport-[a-f0-9]{32}$/), user: { email: ALICE, phone: sha('+491701234567') }, properties: { value: 49.9, currency: 'EUR', order_id: '1' } },
       { event: 'Purchase', event_time: Date.UTC(2026, 11, 1, 11) / 1000, event_id: expect.any(String), user: { email: sha('tom@example.com') }, properties: { value: 1234.5, currency: 'EUR', order_id: '2' } },

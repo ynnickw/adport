@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuditLog, createContext, GTM_SCOPES, PolicyEngine, policySchema } from '@adport/core';
+import { AuditLog, createContext, GTM_SCOPES, PolicyEngine, policySchema, providerFailure } from '@adport/core';
 import { GtmClient, GtmProvider, gtmTools } from '../src/index.js';
 
 // Wire contracts verified 2026-11-06 against Google's official GTM API v2 REST
@@ -39,6 +39,10 @@ describe('GTM configuration integration', () => {
     expect(await rt.registry.call('gtm_get_installation_snippet', input, rt.ctx)).toMatchObject({ snippet: '<!-- Google Tag Manager -->' });
     expect(writes()).toHaveLength(0);
   });
+  it.each([[400, 'authorization'], [503, 'temporary']] as const)('tells a refused sign-in (%s) from an outage', async (status, failure) => {
+    fetchMock.mockImplementation(async () => Response.json({ error: status === 400 ? 'invalid_grant' : 'fixture' }, { status }));
+    expect(providerFailure(await provider.listAccounts().catch(error => error))).toBe(failure);
+  });
   it('refreshes with form encoding, caches tokens, and reads every account page', async () => {
     responses['https://tagmanager.googleapis.com/tagmanager/v2/accounts'] = { account: [{ accountId: '1', name: 'Shop' }], nextPageToken: 'next' };
     responses['https://tagmanager.googleapis.com/tagmanager/v2/accounts?pageToken=next'] = { account: [{ accountId: '5', name: 'Other' }] };
@@ -50,6 +54,48 @@ describe('GTM configuration integration', () => {
     expect(new URLSearchParams(init.body as string).get('refresh_token')).toBe('refresh-test');
     expect(fetchMock.mock.calls.filter(([u]) => u === url)).toHaveLength(1);
     expect(fetchMock.mock.calls[1]![1].headers).toMatchObject({ authorization: 'Bearer access-test' });
+  });
+
+  it.each([
+    ['a revoked grant', Response.json({ error: 'invalid_grant' }, { status: 400 }), /revoked. Connect Google Tag Manager again/, 'authorization'],
+    ['an outage of the sign-in service', new Response('busy', { status: 503 }), /\(HTTP 503\). Try again later/, 'temporary'],
+    ['a sign-in answer that is not JSON', new Response('<html>', { status: 200 }), /Google Tag Manager did not answer/, 'temporary'],
+  ])('tells %s from other token failures', async (_name, answer, message, kind) => {
+    fetchMock.mockResolvedValueOnce(answer);
+    const error = await provider.listAccounts().catch((e: unknown) => e as Error);
+    expect(error).toMatchObject({ code: 'PROVIDER_ERROR', message: expect.stringMatching(message) });
+    expect(providerFailure(error)).toBe(kind);
+  });
+
+  it.each([
+    [403, 'rateLimitExceeded', /quota is used up \(HTTP 403\)/, 'rate_limit'], [429, undefined, /quota is used up \(HTTP 429\)/, 'rate_limit'],
+    [403, 'insufficientPermissions', /Check GTM permissions/, 'permission'], [503, 'backendError', /temporarily unavailable \(HTTP 503\)/, 'temporary'],
+  ])('explains HTTP %s with reason %s without the upstream text', async (status, reason, message, kind) => {
+    fetchMock.mockResolvedValueOnce(Response.json({ access_token: 'access-test' }))
+      .mockResolvedValueOnce(Response.json({ error: { message: 'private-container', errors: [{ reason }] } }, { status }));
+    const error = await provider.listAccounts().catch((e: unknown) => e as Error);
+    expect(error).toMatchObject({ code: 'PROVIDER_ERROR', message: expect.stringMatching(message), details: { status } });
+    expect(String(error)).not.toContain('private-container');
+    expect(providerFailure(error)).toBe(kind);
+  });
+
+  it('limits every request to 30 seconds and never reads a cut-off answer as an empty account', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    fetchMock.mockResolvedValueOnce(Response.json({ access_token: 'access-test' })).mockResolvedValueOnce(new Response('{"account":[{"acc'))
+      .mockRejectedValueOnce(new DOMException('The operation timed out.', 'TimeoutError'));
+    for (let i = 0; i < 2; i++) await expect(provider.listAccounts()).rejects.toMatchObject({ code: 'PROVIDER_ERROR', message: expect.stringMatching(/Google Tag Manager did not answer.* Try again/) });
+    expect(timeout.mock.calls).toEqual([[30_000], [30_000], [30_000]]);
+    expect(fetchMock.mock.calls.every(([, init]) => init.signal instanceof AbortSignal)).toBe(true);
+    timeout.mockRestore();
+  });
+
+  it('leaves a write unconfirmed when the answer is cut off', async () => {
+    const rt = await runtime();
+    const preview = await rt.registry.call('gtm_create_tag', { ...input, tag }, rt.ctx) as { pending_operation_id: string };
+    fetchMock.mockResolvedValueOnce(Response.json(responses[`${base}/workspaces/3`])).mockResolvedValueOnce(new Response('{"path":"accounts/1/cont'));
+    await expect(rt.registry.call('gtm_create_tag', { ...input, tag, pending_operation_id: preview.pending_operation_id }, rt.ctx))
+      .rejects.toMatchObject({ message: expect.stringMatching(/may have been applied/), details: { apply_state: 'UNCONFIRMED' } });
+    expect(writes()).toHaveLength(1);
   });
 
   it.each([
@@ -149,8 +195,7 @@ describe('GTM configuration integration', () => {
 
   it('keeps GTM out of cross-platform reports and performance audits', async () => {
     const rt = await runtime();
-    expect(await rt.registry.call('report', {}, rt.ctx)).toMatchObject({ rows: [], errors: [] });
-    expect(await rt.registry.call('audit_preview', {}, rt.ctx)).toMatchObject({ findings: [], evaluatedAccounts: 0 });
+    for (const tool of ['report', 'audit_preview']) await expect(rt.registry.call(tool, {}, rt.ctx)).rejects.toMatchObject({ code: 'NOT_CONNECTED' });
     await expect(rt.registry.call('report', { provider: 'gtm' }, rt.ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
     expect(fetchMock).not.toHaveBeenCalled();
   });

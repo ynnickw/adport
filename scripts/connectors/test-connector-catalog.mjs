@@ -32,11 +32,15 @@ test('rejects missing and added tools, not just equal counts', () => {
   assert.ok(result.errors.some(error => error.includes('absent from production')));
 });
 
-for (const field of ['description', 'inputSchema', 'annotations', '_meta', 'securitySchemes']) {
+for (const [field, value] of Object.entries({
+  description: 'Different behavior.',
+  inputSchema: { type: 'object', properties: { customer_id: { type: 'string' } } },
+  annotations: { ...tool().annotations, readOnlyHint: false },
+  _meta: { changed: true },
+  securitySchemes: { changed: true },
+})) {
   test(`detects ${field} drift in the saved review snapshot`, () => {
-    const changed = tool();
-    changed[field] = field === 'description' ? 'Different behavior.' : { changed: true };
-    assert.equal(check(catalog(changed)).ok, false);
+    assert.deepEqual(check(catalog({ ...tool(), [field]: value })).errors, ['Review: metadata differs for google_gaql (including schemas, annotations and UI/security metadata).']);
   });
 }
 

@@ -11,7 +11,7 @@ const PIXEL = { id: P, integration_id: I, dataset_id: D, name: 'QA Pixel', domai
 const CAPI = { capi_connection_id: C, integration_id: CI, dataset_id: D, name: 'QA CAPI', events_received: [], access_token: 'native-capi-secret-must-not-escape' };
 const APP = { id: M, name: 'QA Mobile', platform: 'IOS', platform_app_id: '123456789', mobile_measurement_partner: 'SINGULAR', shared_ad_accounts: [{ id: A, name: 'Selected' }], link_token: 'native-link-secret-must-not-escape' };
 type Row = Record<string, unknown>;
-type Options = { empty?: boolean; foreignShares?: boolean; missingShares?: boolean; missingPaging?: boolean; nullPixelMetadata?: boolean; nullPixelBindingOnRead?: boolean; nullCapiBindingOnRead?: boolean; pixelMatchingEnabled?: boolean; pixelMatchingUnknown?: boolean; badIdentity?: boolean; shareFailure?: boolean; updateIgnored?: boolean; readbackDenied?: boolean; postDenied?: boolean; corruptRouting?: boolean; retainDatasetSource?: boolean; datasetResponse?: Row; mobileResponse?: Row; diagnosticResponse?: Row };
+type Options = { empty?: boolean; foreignShares?: boolean; missingShares?: boolean; missingPaging?: boolean; nullPixelMetadata?: boolean; nullPixelBindingOnRead?: boolean; nullCapiBindingOnRead?: boolean; pixelMatchingEnabled?: boolean; pixelMatchingUnknown?: boolean; badIdentity?: boolean; shareFailure?: boolean; updateIgnored?: boolean; readbackDenied?: boolean; refusal?: number; shareDenied?: boolean; corruptRouting?: boolean; retainDatasetSource?: boolean; datasetResponse?: Row; mobileResponse?: Row; diagnosticResponse?: Row };
 function fixture(options: Options = {}) {
   const pixels = new Map<string, Row>(), capis = new Map<string, Row>(), apps = new Map<string, Row>(), datasets = new Map<string, Row>();
   if (!options.empty) {
@@ -28,7 +28,7 @@ function fixture(options: Options = {}) {
     if (url.hostname === 'accounts.spotify.com') return Response.json({ access_token: 'inert-access', expires_in: 3600 });
     const path = url.pathname.replace('/ads/v3/', ''), base = `businesses/${B}`;
     if (path === `ad_accounts/${A}`) return Response.json({ id: options.badIdentity ? F : A, business_id: business });
-    if (method !== 'GET' && options.postDenied) return Response.json({ messages: ['Permission denied'] }, { status: 403 });
+    if (method !== 'GET' && options.refusal) return Response.json({ messages: ['Try later'] }, { status: options.refusal });
     if (method === 'GET' && written && options.readbackDenied) return Response.json({}, { status: 403 });
     if (path === `${base}/ad_accounts/${A}/datasets` && method === 'GET') {
       const rows = [...datasets.values()].filter(d => !Array.isArray(d.shared_ad_accounts) || (d.shared_ad_accounts as Row[]).some(a => a.id === A));
@@ -59,6 +59,7 @@ function fixture(options: Options = {}) {
     }
     const share = path.match(/^businesses\/([^/]+)\/(datasets|mobile_apps)\/([^/]+)\/ad_accounts\/([^/]+)$/);
     if (share && method !== 'GET') {
+      if (options.shareDenied) return Response.json({ messages: ['Not an admin'] }, { status: 403 });
       written = true;const row = (share[2] === 'datasets' ? datasets : apps).get(share[3]!)!;
       row.shared_ad_accounts = [...(row.shared_ad_accounts as Row[]).filter(a => a.id !== share[4]), ...(method === 'POST' ? [{ id: share[4], name: 'Selected' }] : [])];
       return options.shareFailure ? Response.json({}, { status: 503 }) : new Response(null, { status: 204 });
@@ -234,6 +235,32 @@ describe('Spotify account-scoped measurement resources', () => {
     const error = await f.provider.applyWrite(f.op('spotify_create_pixel', { name: 'QA', domain: 'https://example.com' }), guard).catch(e => e);
     expect(error.details).toMatchObject({ resource_ids: [P, N], resource_receipt: expect.any(String) });expect(f.writes()).toHaveLength(2);
     expect(await f.provider.measurement.created({ account_id: A, resource_receipt: error.details.resource_receipt })).toMatchObject({ needs_dataset_sharing: false });expect(f.writes()).toHaveLength(2);
+  });
+  it('says why Spotify refused to share a dataset that it just created', async () => {
+    const f = fixture({ empty: true, shareDenied: true }), error = await f.provider.applyWrite(f.op('spotify_create_pixel', { name: 'QA', domain: 'https://example.com' }), guard).catch(e => e);
+    expect(error.message).toContain('unconfirmed');expect(error.message).toContain('Cause: HTTP 403. Check Ads API terms/allowlisting and ad-account permissions');
+    expect(error.details).toMatchObject({ resource_ids: [P, N], http_status: 403, resource_receipt: expect.any(String) });expect(f.writes()).toHaveLength(2);
+  });
+  it('names the failed read after Spotify regrouped or moved an integration', async () => {
+    const f = fixture({ readbackDenied: true }), current = (await f.provider.measurement.getDataset({ account_id: A, dataset_id: D })).dataset, expected_configuration_hash = current.configuration_hash!;
+    await expect(f.provider.applyWrite(f.op('spotify_remove_dataset_integration', { dataset_id: D, integration_id: I, expected_configuration_hash, acknowledge_measurement_effects: true }), guard)).rejects.toMatchObject({ details: { resource_ids: [D, N], http_status: 403 } });
+    const g = fixture({ readbackDenied: true });
+    await expect(g.provider.applyWrite(g.op('spotify_create_dataset', { name: 'QA Regroup', sources: [{ dataset_id: D, integration_id: I, expected_configuration_hash }], acknowledge_measurement_effects: true }), guard)).rejects.toMatchObject({ details: { resource_ids: [N], http_status: 403 } });
+  });
+  it.each([403, 409, 410, 429])('passes on that Spotify refused every kind of measurement change with HTTP %i', async status => {
+    const f = fixture({ refusal: status }), current = (await f.provider.measurement.getDataset({ account_id: A, dataset_id: D })).dataset, expected_configuration_hash = current.configuration_hash!;
+    const changes: Array<[string, Row]> = [
+      ['spotify_create_pixel', { name: 'QA', domain: 'https://example.com' }],
+      ['spotify_update_dataset', { dataset_id: D, expected_configuration_hash, name: 'New' }],
+      ['spotify_set_dataset_sharing', { dataset_id: D, expected_configuration_hash, shared: false, acknowledge_measurement_effects: true }],
+      ['spotify_create_dataset', { name: 'QA Regroup', sources: [{ dataset_id: D, integration_id: I, expected_configuration_hash }], acknowledge_measurement_effects: true }],
+      ['spotify_remove_dataset_integration', { dataset_id: D, integration_id: I, expected_configuration_hash, acknowledge_measurement_effects: true }],
+    ];
+    for (const [tool, payload] of changes) {
+      const error = await f.provider.applyWrite(f.op(tool, payload), guard).catch(e => e);
+      expect(error.message, tool).toContain(`spotify: HTTP ${status}`);expect(error.message).not.toContain('unconfirmed');
+    }
+    expect(f.writes()).toHaveLength(changes.length);
   });
   it('does not claim a Pixel creation succeeded with a missing native dataset binding', async () => {
     const f = fixture({ empty: true, corruptRouting: true });const error = await f.provider.applyWrite(f.op('spotify_create_pixel', { name: 'QA', domain: 'https://example.com' }), guard).catch(e => e);

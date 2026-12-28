@@ -27,7 +27,7 @@ To disconnect, remove the connection in Adport. This deletes the stored key, but
    adport connect openai
    ```
 
-`adport disconnect openai` removes only the local copy. Revoke the key in Ads Manager.
+`adport disconnect openai` removes only the local copies of this key and of a [conversions key](#send-conversions). Revoke both in Ads Manager.
 
 <!-- /tabs -->
 
@@ -70,7 +70,7 @@ You cannot yet edit the bid or context hints of an ad group, edit an ad, manage 
 | `openai_ads` | Lists ads with their review status. Filter with `ad_group_id` |
 | `openai_conversion_sources` | Lists pixel and Conversions API sources with their `pixel_id` |
 | `openai_conversion_event_settings` | Lists conversion goals: event type, window, sources and the campaigns that use them |
-| `openai_conversion_events` | Shows the latest events one source received, so you can check that tracking arrives. Event payloads are left out |
+| `openai_conversion_events` | Shows a sample of the events one source received in about the last 15 minutes, so you can check a test. A missing event does not prove that tracking is broken. OpenAI offers this only to accounts it has enabled. Event payloads are left out |
 | `openai_conversion_insights` | Returns click and view conversions, attributed sales and optional counts per event, for each entity or the whole account |
 | `openai_change_history` | Lists what changed in the account and when, with the value before and after |
 
@@ -90,7 +90,7 @@ You cannot yet edit the bid or context hints of an ad group, edit an ad, manage 
 | `openai_archive_entity` | Archives one campaign, ad group or ad for good. OpenAI has no delete, and archived items can never run again |
 | `openai_set_budget` | Changes the existing daily or lifetime limit. It cannot switch between the two |
 
-A new campaign can also have a schedule, countries or location IDs, and either a bidding type or an objective with a billing event. Conversion bidding needs one event setting.
+A new campaign can also have a schedule, countries or location IDs, and either a bidding type or an objective with a billing event. Conversion bidding needs one event setting. Without countries or location IDs, OpenAI uses the default places of your account. The preview says so, and the result shows the places OpenAI saved if it returns them.
 
 ## Ad groups and ads
 

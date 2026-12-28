@@ -1,4 +1,4 @@
-import { AdportError, type CredentialStore, type ProviderModule } from '@adport/core';
+import { AdportError, renewedTokenWriter, type CredentialStore, type ProviderModule } from '@adport/core';
 import { LinkedInAdsClient, type LinkedInCredentials, type LinkedInTokens } from './client.js';
 import { LinkedInAdsProvider } from './provider.js';
 import { linkedinTools } from './tools.js';
@@ -21,7 +21,10 @@ export async function resolveLinkedInCredentials(store: CredentialStore): Promis
   const source = complete(data) ? data : { access_token: process.env.LINKEDIN_ACCESS_TOKEN ?? '', refresh_token: process.env.LINKEDIN_REFRESH_TOKEN ?? '', client_id: process.env.LINKEDIN_CLIENT_ID ?? '', client_secret: process.env.LINKEDIN_CLIENT_SECRET ?? '', ...(process.env.LINKEDIN_EXPIRES_AT ? { expires_at: process.env.LINKEDIN_EXPIRES_AT } : {}), ...(process.env.LINKEDIN_REFRESH_EXPIRES_AT ? { refresh_expires_at: process.env.LINKEDIN_REFRESH_EXPIRES_AT } : {}) };
   if (!complete(source)) return undefined;
   const credentials: LinkedInCredentials = { accessToken: source?.access_token || undefined, expiresAt: timestamp(source?.expires_at), refreshToken: source?.refresh_token || undefined, refreshExpiresAt: timestamp(source?.refresh_expires_at), clientId: source?.client_id || undefined, clientSecret: source?.client_secret || undefined };
-  if (source === data) credentials.onTokens = async tokens => { const latest = await store.get('linkedin'); if (latest) await store.set({ provider: 'linkedin', source: latest.source, data: { ...latest.data, ...linkedInTokensData(tokens) } }); };
+  if (source === data) {
+    const save = renewedTokenWriter('linkedin', store, source!);
+    credentials.onTokens = tokens => save(linkedInTokensData(tokens));
+  }
   return credentials;
 }
 export async function createLinkedInModule(store: CredentialStore): Promise<ProviderModule | undefined> {

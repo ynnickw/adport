@@ -66,6 +66,10 @@ describe('Microsoft change history', () => {
     [row('Account', 'Changed', 'Financial status', 'No hold', 'Hold', { ChangedBy: 'Administrator', Tool: 'Other' }), { by: 'Microsoft', change: 'Account changed: financial status' }],
   ])('writes values the way people read them %#', async (event, expected) => { expect(await one(event)).toMatchObject(expected); });
 
+  it.each(['Paused', 'Active'])('calls a new object with the status %s added', async status => {
+    expect(await one(row('Ad group', 'Added', 'None', '', 'Shoes'), row('Ad group', 'Added', 'Status', '', status))).toMatchObject({ change: 'Ad group added', after: `Status: ${status}` });
+  });
+
   it('keeps two changes of one setting in the same minute apart, and the newest state first', async () => {
     const bids = (from: string, to: string) => row('Ad group', 'Changed', 'Default bid', from, to);
     const { changes } = await setup([row('Ad group', 'Added', 'None', '', 'Shoes'), bids('1', '2'), bids('2', '3'), row('Ad group', 'Changed', 'Status', 'Active', 'Deleted'), row('Ad group', 'Changed', 'Status', 'Active', 'Paused', { DateTime: '12/22/2026 23:59:00' })]).run();
@@ -94,5 +98,13 @@ describe('Microsoft change history', () => {
     expect(await setup(undefined).run({ since: '2025-01-01', until: '2025-01-05' })).toEqual({ since: '2025-01-01', until: '2025-01-05', truncated: false, changes: [] });
     await expect(setup([]).run({ since: '2026-12-20', until: '2026-12-10' })).rejects.toThrow('since must not be after until');
     await expect(setup([], 'Date').run()).rejects.toThrow('cannot read');
+  });
+
+  it('accepts a day that has already started where the account is', async () => {
+    vi.setSystemTime(new Date('2026-12-23T23:30:00Z'));
+    const own = setup([row('Ad group', 'Added', 'None', '', 'Shoes', { DateTime: '12/24/2026 00:20:00' })]), day = { Day: 24, Month: 12, Year: 2026 };
+    for (const input of [{ since: '2026-12-24' }, { since: '2026-12-24', until: '2026-12-24' }]) expect(await own.run(input)).toMatchObject({ since: '2026-12-24', until: '2026-12-24', changes: [{ time: '2026-12-24 00:20' }] });
+    expect(own.requests.map(request => request.Time)).toEqual([0, 1].map(() => ({ CustomDateRangeStart: day, CustomDateRangeEnd: day })));
+    await expect(own.run({ since: '2026-12-25' })).rejects.toThrow('in the future');
   });
 });

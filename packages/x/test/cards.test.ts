@@ -176,4 +176,8 @@ describe('native X card lifecycle and shared widgets', () => {
     await expect(runtime.registry.call('x_create_card', request, runtime.ctx)).rejects.toMatchObject({ code: 'PENDING_NOT_FOUND' });expect(writes(f.calls)).toHaveLength(1);
     const tools = xTools(f.provider);expect(tools.find(t => t.name === 'x_create_card')!.annotations).toMatchObject({ readOnly: false, destructive: false });expect(tools.find(t => t.name === 'x_delete_card')!.annotations.destructive).toBe(true);
   });
+  it('passes on a clear refusal by X without calling the change unconfirmed', async () => {
+    const f = fixture({ handler: call => call.init.method === 'DELETE' ? Response.json({ errors: [{ code: 'INVALID_PARAMETER' }] }, { status: 400 }) : undefined });
+    await expect(f.provider.applyWrite(operation(await editInput(f), 'x_delete_card'), guard)).rejects.toThrow(/^x: HTTP 400\. [^.]+\. The write was not retried\.$/);
+  });
 });

@@ -40,7 +40,7 @@ describe('Spotify conversion events', () => {
     expect(preview).toMatchObject({ serverValidated: false, summary: 'Send 1 conversion event to Spotify dataset "Shop"' });
     expect(own.calls).toEqual([]);
     const result = await own.provider.applyWrite(op, guard);
-    expect(result).toEqual({ applied: true, resourceIds: [D], details: { event_source_id: D, event_source: 'web', events_sent: 1, events_received: 1 } });
+    expect(result).toEqual({ applied: true, resourceIds: [D], details: { event_source_id: D, event_source: 'web', events_sent: 1 } });
     expect(own.calls).toEqual([{ url: 'https://capi.spotify.com/capi-direct/events/', auth: `Bearer ${KEY}`, body: { conversion_events: { capi_connection_id: C, events: [{ event_name: 'PURCHASE', event_id: 'order-1', event_time: '2026-12-22T13:30:00.000Z', action_source: 'WEB', event_source_url: 'https://shop.example/thanks',
       user_data: { ip_address: '203.0.113.7', hashed_emails: [sha('person@example.com')], hashed_phone_number: sha('+4930123456') }, event_details: { currency: 'EUR', amount: 49.9 } }] } } }]);
     expect(JSON.stringify([preview, result])).not.toMatch(/capi-secret|person@/i);

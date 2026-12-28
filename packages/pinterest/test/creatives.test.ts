@@ -31,7 +31,8 @@ describe('Pinterest account-owned child workflows', () => {
     const { provider, calls } = fixture(call => call.init.method === 'POST' ? successful(call, group) : undefined);
     const operation = op('pinterest_create_ad_group', { name: 'QA group', campaign_id: C, billable_event: 'IMPRESSION', bid_strategy_type: 'MAX_BID', bid_in_micro_currency: 1_000_000, budget_in_micro_currency: 100_000_000, targeting_spec: { LOCATION: ['DE'] }, status: 'ACTIVE' }, 'create');
     const preview = await provider.previewWrite(operation, guard); expect(writes(calls)).toEqual([]); expect(preview.coercions).toContain('status coerced to PAUSED by policy (paused_creation)');
-    expect(preview.budgetDeltas.map(d => d.toMicros)).toEqual([100_000_000, 1_000_000]);
+    // The name stands in quotes, so a name with "bid" does not turn the budget into a bid.
+    expect(preview.budgetDeltas).toEqual([{ target: 'new ad group "QA group" daily budget', toMicros: 100_000_000 }, { target: 'new ad group "QA group" bid_in_micro_currency', toMicros: 1_000_000 }]);
     await provider.applyWrite(operation, guard);
     const request = writes(calls)[0]!; expect(request.url.pathname).toBe(`/v5/ad_accounts/${A}/ad_groups`);
     expect(body(request)).toEqual([{ ...operation.payload, status: 'PAUSED', budget_type: 'DAILY', pacing_delivery_type: 'STANDARD', auto_targeting_enabled: false }]);
@@ -49,7 +50,7 @@ describe('Pinterest account-owned child workflows', () => {
   it('checks nested string micro CPA targets against the current value and preserves the tag ID', async () => {
     const { provider, calls } = fixture(call => call.init.method === 'PATCH' ? successful(call, group) : undefined);
     const operation = op('pinterest_update_ad_group', { ad_group_id: G, optimization_goal_metadata: { conversion_tag_v3_goal_metadata: { cpa_goal_value_in_micro_currency: '6000000' } } });
-    expect((await provider.previewWrite(operation, guard)).budgetDeltas).toEqual([{ target: `ad group ${G} cpa_goal_value_in_micro_currency`, fromMicros: 5_000_000, toMicros: 6_000_000 }]);
+    expect((await provider.previewWrite(operation, guard)).budgetDeltas).toEqual([{ target: `ad group ${G} cpa_goal_value_in_micro_currency`, kind: 'bid', fromMicros: 5_000_000, toMicros: 6_000_000 }]);
     await provider.applyWrite(operation, guard);
     expect(body(writes(calls)[0]!)[0].optimization_goal_metadata.conversion_tag_v3_goal_metadata).toEqual({ conversion_tag_id: '9', cpa_goal_value_in_micro_currency: '6000000' });
   });
@@ -83,6 +84,64 @@ describe('Pinterest account-owned child workflows', () => {
     const mismatch = fixture(call => call.init.method === 'PATCH' ? { items: [{ data: group, exceptions: [] }] } : undefined);
     await expect(mismatch.provider.applyWrite(op('pinterest_set_ad_group_budget', { ad_group_id: G, budget_micros: 110_000_000 }), guard)).rejects.toThrow('money mismatch');
     await expect(mismatch.provider.applyWrite(op('pinterest_update_ad_group', { ad_group_id: G, optimization_goal_metadata: { conversion_tag_v3_goal_metadata: { cpa_goal_value_in_micro_currency: '6000000' } } }), guard)).rejects.toThrow('optimization receipt mismatch');
+  });
+  it.each([
+    ['one object', { code: 2885, message: 'Bid too low.' }],
+    ['a list', [{ code: 2885, message: 'Bid too low.' }]],
+  ])('shows why Pinterest refused a batch item whose exceptions are %s', async (_, exceptions) => {
+    const { provider } = fixture(call => call.init.method === 'PATCH' ? { items: [{ data: null, exceptions }] } : undefined);
+    for (const operation of [op('pinterest_update_ad', { ad_id: AD, name: 'New' }), op('pinterest_update_ad_group', { ad_group_id: G, name: 'New' }), op('pinterest_rename_campaign', { campaign_id: C, name: 'New' })]) {
+      await expect(provider.applyWrite(operation, guard)).rejects.toThrow('Bid too low.');
+    }
+  });
+  it.each([
+    ['pinterest_update_ad_group', { ad_group_id: G, end_time: 4_000_000_000 }, group, 'end_time'],
+    ['pinterest_update_ad_group', { ad_group_id: G, name: 'New', start_time: 3_000_000_000 }, group, 'name, start_time'],
+    ['pinterest_update_ad', { ad_id: AD, name: 'New', destination_url: 'https://example.com/new' }, ad, 'name, destination_url'],
+    ['pinterest_update_ad', { ad_id: AD, click_tracking_url: 'https://example.com/click', view_tracking_url: 'https://example.com/view' }, ad, 'click_tracking_url, view_tracking_url'],
+  ])('%s with %j does not count as applied while the answer has the old values', async (tool, payload, current, fields) => {
+    const { provider } = fixture(call => call.init.method === 'PATCH' ? { items: [{ data: current }] } : undefined);
+    await expect(provider.applyWrite(op(tool, payload), guard)).rejects.toThrow(`without the new ${fields}.`);
+  });
+  it.each([
+    ['pinterest_create_campaign', { name: 'Spring', objective_type: 'AWARENESS', budget_micros: 5_000_000 }],
+    ['pinterest_set_campaign_schedule', { campaign_id: C }],
+    ['pinterest_create_ad_group', { campaign_id: C, name: 'Gardeners', targeting_spec: { LOCATION: ['DE'] }, billable_event: 'IMPRESSION', bid_strategy_type: 'AUTOMATIC_BID' }],
+    ['pinterest_update_ad_group', { ad_group_id: G }],
+  ])('%s takes dates in seconds and refuses milliseconds', (tool, payload) => {
+    const { input } = pinterestTools(fixture().provider).find(item => item.name === tool)!;
+    expect(input.safeParse({ account_id: A, ...payload, start_time: 1_893_456_000, end_time: 1_893_542_400 }).success).toBe(true);
+    expect(input.safeParse({ account_id: A, ...payload, start_time: 1_893_456_000_000, end_time: 1_893_542_400_000 }).error?.issues).toMatchObject(['start_time', 'end_time'].map(field => ({ path: [field], message: expect.stringContaining('Use Unix seconds') })));
+  });
+  it('says before a date change that a campaign budget (CBO) can override ad group dates', async () => {
+    const preview = async (cbo: boolean, payload: object) => (await fixture(call => call.url.pathname.endsWith(`/campaigns/${C}`) ? { ...campaign, is_campaign_budget_optimization: cbo } : undefined).provider.previewWrite(op('pinterest_update_ad_group', { ad_group_id: G, ...payload }), guard)).changes;
+    expect(await preview(true, { end_time: 4_000_000_000 })).toContainEqual(expect.stringContaining('pinterest_set_campaign_schedule'));
+    expect(await preview(true, { lifetime_frequency_cap: 3 })).toHaveLength(1);
+    expect(await preview(false, { end_time: 4_000_000_000 })).toHaveLength(1);
+  });
+  it('leaves out unset fields of the current targeting and optimization goal', async () => {
+    const current = { ...group, targeting_spec: { LOCATION: ['DE'], INTEREST: null, MINIMUM_AGE: null }, optimization_goal_metadata: { conversion_tag_v3_goal_metadata: { conversion_tag_id: '9', cpa_goal_value_in_micro_currency: null, reporting_event: null }, scrollup_goal_metadata: null } };
+    const { provider, calls } = fixture(call => call.url.pathname.endsWith(`/ad_groups/${G}`) ? current : call.init.method === 'PATCH' ? successful(call, current) : undefined);
+    await provider.applyWrite(op('pinterest_update_ad_group', { ad_group_id: G, targeting_spec: { GENDER: ['male'] }, optimization_goal_metadata: { conversion_tag_v3_goal_metadata: { conversion_event: 'SIGNUP' } } }), guard);
+    expect(body(writes(calls)[0]!)).toEqual([{ id: G, targeting_spec: { LOCATION: ['DE'], GENDER: ['male'] }, optimization_goal_metadata: { conversion_tag_v3_goal_metadata: { conversion_tag_id: '9', conversion_event: 'SIGNUP' } } }]);
+  });
+  // OpenAPI 5.32.0: SET null removes MINIMUM_AGE and MAXIMUM_AGE; targeting_spec cannot be sent with operations.
+  const ages = { MINIMUM_AGE: '25', MAXIMUM_AGE: '44' }, noAges = [{ field: 'MINIMUM_AGE', operation: 'SET', value: null }, { field: 'MAXIMUM_AGE', operation: 'SET', value: null }];
+  it.each([
+    ['age buckets replace the age limits', ages, { AGE_BUCKET: ['25-34'], GENDER: ['male'] }, { targeting_spec_operations: [{ field: 'AGE_BUCKET', operation: 'SET', values: ['25-34'] }, { field: 'GENDER', operation: 'SET', values: ['male'] }, ...noAges] }],
+    ['null removes the age limits', ages, { MINIMUM_AGE: null, MAXIMUM_AGE: null }, { targeting_spec_operations: noAges }],
+    ['age limits replace the age buckets', { AGE_BUCKET: ['25-34'] }, ages, { targeting_spec: { LOCATION: ['DE'], AGE_BUCKET: [], ...ages } }],
+  ])('%s', async (_, targeting, change, sent) => {
+    const current = { ...group, targeting_spec: { LOCATION: ['DE'], ...targeting } };
+    const { provider, calls } = fixture(call => call.url.pathname.endsWith(`/ad_groups/${G}`) ? current : call.init.method === 'PATCH' ? successful(call, current) : undefined);
+    const operation = op('pinterest_update_ad_group', { ad_group_id: G, targeting_spec: change });
+    expect((await provider.previewWrite(operation, guard)).changes).toEqual([`PATCH ad_groups: ${JSON.stringify({ id: G, ...sent })}`]);
+    await provider.applyWrite(operation, guard);
+    expect(body(writes(calls)[0]!)).toEqual([{ id: G, ...sent }]);
+  });
+  it.each([[{ MINIMUM_AGE: null }], [{ AGE_BUCKET: ['25-34'], ...ages }]])('still refuses the contradictory ages %j', async change => {
+    const { provider } = fixture(call => call.url.pathname.endsWith(`/ad_groups/${G}`) && call.init.method === 'GET' ? { ...group, targeting_spec: { LOCATION: ['DE'], ...ages } } : undefined);
+    await expect(provider.previewWrite(op('pinterest_update_ad_group', { ad_group_id: G, targeting_spec: change }), guard)).rejects.toThrow(/age/);
   });
   it('uses native bookmark parameters and exposes explicit truncation on advertiser configuration reads', async () => {
     const { provider, calls } = fixture(() => ({ items: [group], bookmark: 'next+page=' }));

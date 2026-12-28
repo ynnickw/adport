@@ -66,6 +66,7 @@ Adport cannot change GA4 settings, submit sitemaps or ask Google to index a page
 | Completeness | See [website analytics](website-analytics.md) | Top rows, not every query |
 
 - **Search Console** may leave out anonymized queries. CTR is a fraction, and position is an average.
+- **The newest days** are included, but Google can still change them for a few days. The result has a note when that is the case, and `first_incomplete_date` when you split by date.
 - **URL inspection** shows Google's stored view of a page. It does not request indexing.
 
 [Website analytics](website-analytics.md) has examples, the comparison with ad spend, and the move from the earlier GA4 tools.

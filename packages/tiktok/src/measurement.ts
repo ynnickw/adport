@@ -8,19 +8,19 @@ const id = z.string().regex(/^\d+$/);
 const nativeId = z.union([id, z.number().int().positive().safe()]).transform(String);
 const matching = z.object({ email: z.boolean(), phone_number: z.boolean() }).strict();
 const name = z.string().trim().min(1);
-export const pixelList = z.object({
+const pixelList = z.object({
   account_id: id, pixel_id: id.optional(), code: z.string().min(1).optional(), name: name.optional(),
   order_by: z.enum(['EARLIEST_CREATE', 'LATEST_CREATE']).optional(),
   filtering: z.object({ available_for_catalog_only: z.boolean() }).strict().optional(),
   page: z.number().int().positive().safe().default(1), page_size: z.number().int().positive().max(20).default(20),
 });
-export const pixelCreate = z.object({ pixel_name: name, pixel_category: z.enum(['CONTACTS', 'CUSTOMIZE_EVENTS', 'FILLING_FORM', 'LANDING_PAGE', 'ONLINE_STORE']).optional(), partner_name: z.string().min(1).optional() }).strict();
-export const pixelUpdate = z.object({
+const pixelCreate = z.object({ pixel_name: name, pixel_category: z.enum(['CONTACTS', 'CUSTOMIZE_EVENTS', 'FILLING_FORM', 'LANDING_PAGE', 'ONLINE_STORE']).optional(), partner_name: z.string().min(1).optional() }).strict();
+const pixelUpdate = z.object({
   pixel_id: id, expected_configuration_hash: z.string().regex(/^[a-f0-9]{64}$/),
   pixel_name: name.optional(), advanced_matching_fields: matching.optional(),
 }).strict().refine(value => value.pixel_name !== undefined || value.advanced_matching_fields !== undefined, 'Provide a pixel name or both matching settings');
 const date = z.iso.date();
-export const pixelStats = z.object({
+const pixelStats = z.object({
   account_id: id, pixel_ids: z.array(id).min(1).max(20).refine(values => new Set(values).size === values.length, 'Pixel IDs must be unique; Adport allows 20 per request'),
   date_range: z.object({ start_date: date, end_date: date }).strict().refine(value => value.start_date <= value.end_date, 'End date must not precede start date'),
 });

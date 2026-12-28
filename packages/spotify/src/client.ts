@@ -1,4 +1,4 @@
-import { AdportError, errorCode, isRefusedStatus, OAuthGrant, oauthTokenSchema, openReceipt, requestOAuthToken, signReceipt, statusCode, trackWriteRequest } from '@adport/core';
+import { AdportError, errorCode, FILE_TIMEOUT_MS, isRefusedStatus, OAuthGrant, oauthTokenSchema, openReceipt, REQUEST_TIMEOUT_MS, requestOAuthToken, signReceipt, statusCode, trackWriteRequest, unansweredBy } from '@adport/core';
 import { createHmac } from 'node:crypto';
 import { z } from 'zod';
 
@@ -19,17 +19,24 @@ export function buildSpotifyAuthUrl(clientId: string, redirectUri: string, state
 }
 
 export async function exchangeSpotifyCode(input: { clientId: string; clientSecret: string; code: string; redirectUri: string }, fetchImpl: typeof fetch = fetch): Promise<string> {
-  const token = await requestOAuthToken('spotify', SPOTIFY_TOKEN_URL, oauthTokenSchema, input, new URLSearchParams({ grant_type: 'authorization_code', code: input.code, redirect_uri: input.redirectUri }), fetchImpl);
+  const token = await requestOAuthToken('Spotify', SPOTIFY_TOKEN_URL, oauthTokenSchema, input, new URLSearchParams({ grant_type: 'authorization_code', code: input.code, redirect_uri: input.redirectUri }), fetchImpl);
   if (!token.refresh_token) throw new AdportError('PROVIDER_ERROR', 'spotify: OAuth exchange did not return a refresh token');
   return token.refresh_token;
 }
+
+export const httpStatus = (error: unknown): number | undefined => error instanceof AdportError ? (error.details as { http_status?: number } | undefined)?.http_status : undefined;
+/** Spotify refused the request. For a conflict (409) it gives a reason too. */
+export const isRefusal = (error: unknown): boolean => {
+  const status = httpStatus(error);
+  return status !== undefined && (status === 409 || isRefusedStatus(status));
+};
 
 export class SpotifyAdsClient {
   private readonly grant: OAuthGrant;
   constructor(private readonly credentials: SpotifyCredentials, private readonly fetchImpl: typeof fetch = fetch) {
     this.grant = new OAuthGrant(
       credentials.refreshToken,
-      refreshToken => requestOAuthToken('spotify', SPOTIFY_TOKEN_URL, oauthTokenSchema, credentials, new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refreshToken }), fetchImpl),
+      refreshToken => requestOAuthToken('Spotify', SPOTIFY_TOKEN_URL, oauthTokenSchema, credentials, new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refreshToken }), fetchImpl),
       credentials.onRefreshToken,
     );
   }
@@ -78,11 +85,11 @@ export class SpotifyAdsClient {
     const token = await this.grant.accessToken();
     // Estimates and the check of a draft are POST requests that change nothing.
     const reads = method === 'GET' || path.startsWith('estimates/') || (body as { action?: unknown } | undefined)?.action === 'VALIDATE';
-    const refuse = reads ? undefined : trackWriteRequest();
+    const refuse = reads ? undefined : trackWriteRequest(), unanswered = unansweredBy('Spotify', refuse);
     const response = await this.fetchImpl(url.href, {
       method, headers: { authorization: `Bearer ${token}`, ...(body !== undefined && !(body instanceof FormData) ? { 'content-type': 'application/json' } : {}) },
-      ...(body !== undefined ? { body: body instanceof FormData ? body : JSON.stringify(body) } : {}), redirect: 'error', signal: AbortSignal.timeout(60_000),
-    });
+      ...(body !== undefined ? { body: body instanceof FormData ? body : JSON.stringify(body) } : {}), redirect: 'error', signal: AbortSignal.timeout(body instanceof FormData ? FILE_TIMEOUT_MS : REQUEST_TIMEOUT_MS),
+    }).catch(unanswered);
     if (response.status === 401 && method === 'GET' && retry) {
       if (this.grant.token?.access_token === token) this.grant.token = undefined;
       return this.request(path, method, schema, body, params, false);
@@ -107,7 +114,7 @@ export class SpotifyAdsClient {
       const messages = Array.isArray(details.messages) ? ` ${details.messages.join('; ')}` : '';
       throw new AdportError('PROVIDER_ERROR', `spotify: HTTP ${response.status}.${advice}${messages}`, details);
     }
-    const parsed = schema.safeParse(response.status === 204 ? undefined : await response.json());
+    const parsed = schema.safeParse(response.status === 204 ? undefined : await response.json().catch(unanswered));
     if (!parsed.success) throw new AdportError('PROVIDER_ERROR', 'spotify: malformed API response', { api_path: path, response_issues: parsed.error.issues.map(issue => ({ path: issue.path, code: issue.code })) });
     return parsed.data;
   }

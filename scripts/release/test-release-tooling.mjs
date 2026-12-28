@@ -174,7 +174,9 @@ test('unconfirmed write errors fail without retrying publication or continuing t
 test('only an explicit existing-version conflict permits visibility recovery', () => {
   assert(isExistingVersionConflict(stagedConflict()));
   assert(isExistingVersionConflict({ status: 1, stderr: 'npm error code E403\nnpm error You cannot publish over the previously published versions: 1.2.3.' }));
+  assert(isExistingVersionConflict({ status: 1, stderr: 'npm error You cannot publish over the previously published versions: 1.2.3.\n' }));
   assert(!isExistingVersionConflict(npmFailure('E403')));
+  assert(!isExistingVersionConflict({ status: 1, stderr: 'npm error Missing script' }));
   assert(!isExistingVersionConflict({ status: 1, stdout: '[E409] Unrelated conflict' }));
 });
 
@@ -185,6 +187,21 @@ test('prerelease publication retains its next tag during recovery changes', asyn
     run(command, args) { if (args[0] === 'view') return missingVersion(); calls.push(args); return { status: 0 }; },
   });
   assert.equal(calls[0][calls[0].indexOf('--tag') + 1], 'next');
+});
+
+test('a stable release moves latest forward only', async () => {
+  for (const [latest, tag] of [[publishedVersion('1.2.4'), 'previous'], [publishedVersion('1.2.2'), 'latest'], [publishedVersion('1.2.3-rc.1'), 'latest'], [missingVersion(), 'latest']]) {
+    const calls = [];
+    await publishPackages({
+      version: '1.2.3', packages: [packageFixture('adport')], env: publisherEnv, pack, ...fakeClock(),
+      run(command, args) {
+        if (args[0] === 'view') return args[1] === 'adport' ? latest : missingVersion();
+        calls.push(args);
+        return { status: 0 };
+      },
+    });
+    assert.equal(calls[0][calls[0].indexOf('--tag') + 1], tag);
+  }
 });
 
 function installFixture(directory, { cliVersion = '1.2.3', dependencyVersion = '1.2.3' } = {}) {

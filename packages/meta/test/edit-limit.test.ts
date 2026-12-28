@@ -17,7 +17,7 @@ function setup() {
   const edits = new Map<string, number>(), posts: Array<{ id: string; dryRun: boolean; refused: boolean }> = [];
   const fetcher = vi.fn(async (raw: string | URL | Request, init?: RequestInit) => {
     const id = new URL(String(raw)).pathname.split('/').at(-1)!;
-    if (init?.method !== 'POST') return Response.json({ id, account_id: account, campaign_id: '10', name: 'Shoes', status: 'ACTIVE', daily_budget: '1000', lifetime_budget: '9000', bid_strategy: 'LOWEST_COST_WITHOUT_CAP' });
+    if (init?.method !== 'POST') return Response.json({ id, account_id: account, campaign_id: '10', objective: 'OUTCOME_SALES', name: 'Shoes', status: 'ACTIVE', daily_budget: '1000', lifetime_budget: '9000', bid_strategy: 'LOWEST_COST_WITHOUT_CAP' });
     const refused = Date.now() - (edits.get(id) ?? -Infinity) < 30_000;
     posts.push({ id, dryRun: String(init.body).includes('validate_only'), refused });
     if (refused) return refusal();
@@ -69,7 +69,7 @@ describe('Meta accepts one edit per object every 30 seconds', () => {
 
   it('stops after one repetition and says that nothing changed', async () => {
     clock();
-    const fetcher = vi.fn(async (_raw: unknown, init?: RequestInit) => init?.method === 'POST' ? refusal() : Response.json({ id: '30', account_id: account, status: 'ACTIVE' }));
+    const fetcher = vi.fn(async (_raw: unknown, init?: RequestInit) => init?.method === 'POST' ? refusal() : Response.json({ id: '30', account_id: account, campaign_id: '10', status: 'ACTIVE' }));
     const provider = new MetaAdsProvider(new MetaGraphClient({ accessToken: 'test' }, 'v26.0', fetcher as unknown as typeof fetch));
     const failed = provider.applyWrite(pause, guard).catch((error: unknown) => error);
     await vi.advanceTimersByTimeAsync(31_000);
@@ -89,7 +89,7 @@ describe('Meta accepts one edit per object every 30 seconds', () => {
 
   it('does not repeat other failures or new objects', async () => {
     const fetcher = vi.fn(async (_raw: unknown, init?: RequestInit) => init?.method === 'POST'
-      ? Response.json({ error: { message: 'Invalid parameter', code: 100 } }, { status: 400 }) : Response.json({ id: '30', account_id: account, status: 'ACTIVE' }));
+      ? Response.json({ error: { message: 'Invalid parameter', code: 100 } }, { status: 400 }) : Response.json({ id: '30', account_id: account, campaign_id: '10', status: 'ACTIVE' }));
     const provider = new MetaAdsProvider(new MetaGraphClient({ accessToken: 'test' }, 'v26.0', fetcher as unknown as typeof fetch));
     await expect(provider.previewWrite(pause, guard)).rejects.toThrow('Invalid parameter');
     await expect(provider.applyWrite(pause, guard)).rejects.toThrow('Invalid parameter');

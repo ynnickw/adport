@@ -17,8 +17,10 @@ const AUTOMATIC = new Set(['INTERNAL_TOOL', 'GOOGLE_ADS_RECOMMENDATIONS_SUBSCRIP
 const STATUS_VERBS: Record<string, string> = { ENABLED: 'enabled', PAUSED: 'paused', REMOVED: 'removed' };
 /** What names an object or links it to another one, and says nothing about the change. */
 const IDENTITY = /^(?:resourceName|id|criterionId|campaign|adGroup|asset|assetSet|campaignBudget|name|keyword\.(?:text|matchType)|negative|type)$/;
-/** Text that people wrote. Everything else in capitals is a value of Google. */
-const WRITTEN = /(?:name|text|url|urls|template|suffix|path1|path2|headlines?|descriptions?|domain)$/i;
+/** Text that people wrote, and codes such as EUR. Everything else in capitals is a value of Google. */
+const WRITTEN = /(?:name|text|url|urls|template|suffix|path1|path2|headlines?|descriptions?[12]?|domain|header|key|values?|promotionTarget|feedLabel|code)$/i;
+/** Shares that Google counts in millionths: 1,000,000 is 100%. */
+const SHARE = /(?:locationFractionMicros|commissionRateMicros|percentCpcBidMicros|percentOff)$/;
 const ABBREVIATIONS = /\b(cpc|cpa|cpm|cpv|roas|url|id|eu)(s?)\b/gi;
 
 const id = z.string().regex(/^\d{1,20}$/), time = z.iso.datetime({ offset: true });
@@ -142,6 +144,7 @@ function written(path: string, value: unknown, currency: string): string[] {
   if (typeof value === 'boolean') return [value ? 'Yes' : 'No'];
   const plain = text(value);
   if (!plain || /^customers\/\d+\//.test(plain)) return [];
+  if (SHARE.test(path) && Number.isFinite(Number(plain))) return [`${Number(plain) / 1e4}%`];
   if (/micros$/i.test(path) && Number.isFinite(Number(plain))) return [`${(Number(plain) / 1e6).toFixed(2)} ${currency}`.trim()];
   if (/roas$/i.test(path) && Number.isFinite(Number(plain))) return [`${Number((Number(plain) * 100).toFixed(2))}%`];
   return [!WRITTEN.test(path) && /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$/.test(plain) ? readable(plain) : plain];

@@ -48,7 +48,10 @@ it('gives every change and decision aid a card, leaves lookups without one, and 
     for (const name of ['projects_list', 'accounts_list', 'campaigns_list', 'google_gaql', 'meta_insights', 'google_conversion_actions', 'google_conversion_request_status']) {
       expect(carded(name), name).toBe(false);
     }
-    for (const name of ['report', 'recommendations_list', 'meta_list_ads', 'google_keyword_ideas', 'media_distribution_plan', 'apple_recommendations']) {
+    for (const name of ['report', 'recommendations_list', 'meta_list_ads', 'media_distribution_plan', 'apple_recommendations',
+      'google_keyword_ideas', 'microsoft_keyword_ideas', 'pinterest_keyword_metrics', 'apple_suggestions', 'apple_search_suggestions',
+      'linkedin_budget_pricing', 'linkedin_supply_forecast', 'meta_delivery_estimate', 'pinterest_audience_estimate', 'snapchat_audience_size',
+      'spotify_audience_estimate', 'spotify_bid_estimate']) {
       expect(carded(name), name).toBe(true);
     }
     // Exercise each actual guarded handler without making network requests or

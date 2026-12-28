@@ -1,4 +1,4 @@
-import { AdportError, isRefusedStatus, statusCode, trackWriteRequest } from '@adport/core';
+import { AdportError, FILE_TIMEOUT_MS, isRefusedStatus, oauthAnswer, statusCode, trackWriteRequest, unansweredBy } from '@adport/core';
 import { z } from 'zod';
 import { linkedinErrorDetails } from './native-errors.js';
 
@@ -30,9 +30,7 @@ export function buildLinkedInAuthUrl(clientId: string, redirectUri: string, stat
   return `https://www.linkedin.com/oauth/v2/authorization?${new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: redirectUri, state, scope: LINKEDIN_SCOPES.join(' ') })}`;
 }
 async function tokenRequest(body: URLSearchParams, fetchImpl: typeof fetch): Promise<LinkedInTokens> {
-  const response = await fetchImpl(LINKEDIN_TOKEN_URL, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body, redirect: 'error', signal: AbortSignal.timeout(30_000) });
-  if (!response.ok) throw new AdportError('PROVIDER_ERROR', `linkedin: OAuth ${body.get('grant_type')} failed (HTTP ${response.status}); reauthorize your own app if the grant expired`);
-  const result = tokenSchema.safeParse(await response.json());
+  const result = tokenSchema.safeParse(await oauthAnswer('LinkedIn', body.get('grant_type')!, fetchImpl(LINKEDIN_TOKEN_URL, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body, redirect: 'error', signal: AbortSignal.timeout(30_000) })));
   if (!result.success) throw new AdportError('PROVIDER_ERROR', 'linkedin: malformed OAuth response');
   const token = result.data, now = Date.now();
   return { accessToken: token.access_token, expiresAt: now + token.expires_in * 1000,
@@ -72,7 +70,10 @@ export class LinkedInAdsClient {
   }
   async get<T>(path: string, schema: z.ZodType<T>, params: Record<string, RestliValue> = {}): Promise<T> {
     const response = await this.request(path, 'GET', params);
-    const raw = exactJson(await response.text()), parsed = schema.safeParse(raw);
+    const unanswered = unansweredBy('LinkedIn'), text = await response.text().catch(unanswered);
+    let raw: unknown;
+    try { raw = exactJson(text); } catch (error) { if (error instanceof AdportError) throw error; return unanswered(error); }
+    const parsed = schema.safeParse(raw);
     if (!parsed.success) {
       const issues = parsed.error.issues.slice(0, 12).flatMap(issue => {
         if (!issue.path.every(part => typeof part === 'number' && Number.isSafeInteger(part) && part >= 0 || typeof part === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,80}$/.test(part))) return [];
@@ -132,7 +133,7 @@ export class LinkedInAdsClient {
     // Metadata exists only on single-creative GETs from 202610. Do not project it
     // on the older finder schema or change unrelated mutation API versions.
     const response = await this.request(path, 'GET', { fields: 'id,account,campaign,name,intendedStatus,content,leadgenCallToAction,metadata' }, undefined, undefined, true, LINKEDIN_CREATIVE_METADATA_VERSION);
-    const parsed = schema.safeParse(await response.json());
+    const parsed = schema.safeParse(await response.json().catch(unansweredBy('LinkedIn')));
     if (!parsed.success) throw new AdportError('PROVIDER_ERROR', 'linkedin: malformed creative metadata response');
     return parsed.data;
   }
@@ -147,7 +148,7 @@ export class LinkedInAdsClient {
     return ['image/jpeg','image/png','image/webp','image/gif','image/avif'].includes(mime ?? '') ? 'image' : ['video/mp4','video/webm','video/quicktime'].includes(mime ?? '') ? 'video' : undefined;
   }
   async action<T>(path: string, action: string, body: unknown, schema: z.ZodType<T>): Promise<T> {
-    const response = await this.request(path, 'POST', { action }, body), parsed = schema.safeParse(await response.json());
+    const response = await this.request(path, 'POST', { action }, body), parsed = schema.safeParse(await response.json().catch(unansweredBy('LinkedIn', true)));
     if (!parsed.success) throw new AdportError('PROVIDER_ERROR', 'linkedin: malformed action response; inspect the account before retrying');
     return parsed.data;
   }
@@ -167,7 +168,7 @@ export class LinkedInAdsClient {
     if (target.origin !== 'https://www.linkedin.com' || !target.pathname.startsWith('/dms-uploads/') || target.username || target.password || target.hash) throw new AdportError('PROVIDER_ERROR', 'linkedin: unrecognized native image upload destination');
     const token = await this.accessToken();
     trackWriteRequest();
-    const response = await this.fetchImpl(target.href, { method: 'PUT', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream' }, body: bytes, redirect: 'error', signal: AbortSignal.timeout(60_000) });
+    const response = await this.fetchImpl(target.href, { method: 'PUT', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream' }, body: bytes, redirect: 'error', signal: AbortSignal.timeout(FILE_TIMEOUT_MS) });
     if (!response.ok) throw new AdportError('PROVIDER_ERROR', `linkedin: image upload HTTP ${response.status}; inspect its initialized image before retrying`);
   }
   validateMediaUpload(url: string, kind: 'video' | 'document', resource: string): URL {
@@ -181,7 +182,7 @@ export class LinkedInAdsClient {
   async uploadMedia(url: string, bytes: Uint8Array<ArrayBuffer>, kind: 'video' | 'document', resource: string): Promise<string> {
     const target = this.validateMediaUpload(url, kind, resource);
     trackWriteRequest();
-    const response = await this.fetchImpl(target.href, { method: 'PUT', headers: { 'content-type': 'application/octet-stream', ...(kind === 'document' ? { authorization: `Bearer ${await this.accessToken()}` } : {}) }, body: bytes, redirect: 'error', signal: AbortSignal.timeout(90_000) });
+    const response = await this.fetchImpl(target.href, { method: 'PUT', headers: { 'content-type': 'application/octet-stream', ...(kind === 'document' ? { authorization: `Bearer ${await this.accessToken()}` } : {}) }, body: bytes, redirect: 'error', signal: AbortSignal.timeout(FILE_TIMEOUT_MS) });
     if (response.status !== (kind === 'video' ? 200 : 201)) throw new AdportError('PROVIDER_ERROR', 'linkedin: native media transfer was not acknowledged');
     const etag = response.headers.get('etag')?.replace(/^"(.*)"$/, '$1');
     if (kind === 'video' && (!etag || etag.length > 8192 || /[\r\n]/.test(etag))) throw new AdportError('PROVIDER_ERROR', 'linkedin: video part ETag was not acknowledged');
@@ -202,7 +203,7 @@ export class LinkedInAdsClient {
       method, headers: { authorization: `Bearer ${token}`, 'Linkedin-Version': version, 'X-Restli-Protocol-Version': '2.0.0',
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...(restliMethod ? { 'X-RestLi-Method': restliMethod } : method === 'DELETE' ? { 'X-RestLi-Method': 'DELETE' } : params.q ? { 'X-RestLi-Method': 'FINDER' } : {}) },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}), redirect: 'error', signal: AbortSignal.timeout(restliMethod === 'BATCH_CREATE' ? 60_000 : 30_000),
-    });
+    }).catch(unansweredBy('LinkedIn', refuse));
     if (response.status === 401 && method === 'GET' && retry && this.canRefresh()) {
       if (this.tokens.accessToken === token) this.tokens.expiresAt = 0;
       return this.request(path, method, params, body, restliMethod, false, version);

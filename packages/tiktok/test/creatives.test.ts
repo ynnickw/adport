@@ -41,6 +41,19 @@ describe('TikTok child authoring and edits', () => {
     expect(calls.at(-1)!.body).toMatchObject({ advertiser_id: '1', campaign_id: '3', budget: 50, bid_price: 1, location_ids: ['6252001'], age_groups: ['AGE_25_34'], operation_status: 'DISABLE' });
     expect(calls.at(-1)!.body.targeting).toBeUndefined();
   });
+  // adgroup/create, v1.3 reference read 2026-12-28: with budget_optimize_on, budget, budget_mode and pacing are ignored.
+  it('needs no budget in a manual campaign that shares its budget, and says when a given one is not used', async () => {
+    const { provider, calls, op } = fixture({ 'campaign/get': { list: [{ ...campaign, budget_optimize_on: true }] }, 'adgroup/create': { adgroup_id: '2' } }), base = { campaign_id: '3', adgroup_name: 'QA', promotion_type: 'WEBSITE', placement_type: 'PLACEMENT_TYPE_AUTOMATIC', optimization_goal: 'CLICK', billing_event: 'CPC', bid_type: 'BID_TYPE_NO_BID', schedule_type: 'SCHEDULE_FROM_NOW', schedule_start_time: '2026-11-03 00:00:00', targeting: { location_ids: ['6252001'] }, operation_status: 'DISABLE' };
+    const create = op('tiktok_create_ad_group', base, 'create');
+    expect(await provider.previewWrite(create, guard)).toMatchObject({ coercions: [], budgetDeltas: [] });
+    await provider.applyWrite(create, guard);
+    expect(calls.at(-1)!.body).toMatchObject({ budget_mode: 'BUDGET_MODE_INFINITE', budget: 0, pacing: 'PACING_MODE_SMOOTH' });
+    const given = await provider.previewWrite(op('tiktok_create_ad_group', { ...base, budget: 50, budget_mode: 'BUDGET_MODE_DAY', pacing: 'PACING_MODE_FAST' }, 'create'), guard);
+    expect(given.coercions).toEqual(['budget, budget_mode, pacing not used: this campaign shares its budget across ad groups']);
+    expect(given.budgetDeltas).toEqual([]);
+    const own = fixture({ 'campaign/get': { list: [campaign] } });
+    await expect(own.provider.previewWrite(create, guard)).rejects.toThrow('budget, budget_mode and pacing are required');
+  });
   it('creates all ad creatives paused and extracts only created ad IDs', async () => {
     const { provider, calls, op } = fixture({ 'campaign/get': { list: [campaign] }, 'adgroup/get': { list: [group] }, 'ad/create': { ad_ids: ['4', '5'], advertiser_id: '1', adgroup_id: '2' } });
     const input = op('tiktok_create_ads', { ad_group_id: '2', creatives: [{ ad_name: 'QA', ad_format: 'SINGLE_VIDEO', ad_text: 'Copy', video_id: 'video1', image_ids: ['cover1'], identity_type: 'TT_USER', identity_id: 'identity1', operation_status: 'ENABLE' }] }, 'create');
@@ -128,11 +141,24 @@ describe('TikTok child authoring and edits', () => {
     expect(calls.at(-1)!.body.creatives).toEqual([{ ad_name: 'Default status', operation_status: 'DISABLE' }]);
     await expect(provider.previewWrite({ tool: 'tiktok_api_update', provider: 'tiktok', accountId: '1', kind: 'update', payload: { path: 'adgroup/update', body: { adgroup_id: '2', bid_price: 999 } } }, guard)).rejects.toThrow('typed budget tool');
   });
+  it('keeps long IDs exact that TikTok sends as numbers', async () => {
+    const provider = new TikTokAdsProvider(new TikTokClient({ accessToken: 'test-token' }, (async () => new Response('{"code":0,"data":{"list":[{"ad_id":"4","advertiser_id":"1","adgroup_id":"2","ad_name":"Form","page_id":7300000000000000123}]}}')) as unknown as typeof fetch), { appId: 'test', secret: 'test' });
+    const tool = tiktokTools(provider).find(tool => tool.name === 'tiktok_ads')!;
+    expect(await tool.handler(tool.input.parse({ account_id: '1' }) as never, {} as never)).toMatchObject({ ads: [{ page_id: '7300000000000000123' }] });
+  });
+  // file/video/ad/search: page_size 1 to 100. file/video/ad/info: up to 60 IDs. v1.3 reference read 2026-12-28.
+  it('asks only for as many videos as TikTok returns at once', () => {
+    const { tools } = fixture(), accepts = (name: string, input: Record<string, unknown>) => tools.find(tool => tool.name === name)!.input.safeParse({ account_id: '1', ...input }).success, ids = (length: number) => Array.from({ length }, (_, index) => `video${index}`);
+    expect([accepts('tiktok_videos', { page_size: 100 }), accepts('tiktok_videos', { page_size: 101 })]).toEqual([true, false]);
+    expect([accepts('tiktok_video_info', { video_ids: ids(60) }), accepts('tiktok_video_info', { video_ids: ids(61) })]).toEqual([true, false]);
+  });
   it('returns configuration and safe creative actions with correct pagination; POST search is read-only', async () => {
     const { calls, tools } = fixture({ 'ad/get': { list: [ad], page_info: { total_page: 2 } } });
     const tool = tools.find(tool => tool.name === 'tiktok_ads')!;
     const result = await tool.handler(tool.input.parse({ account_id: '1' }) as never, {} as never);
     expect(tool.output!.parse(result)).toMatchObject({ ads: [ad], truncated: true, creatives: [{ descriptions: ['Actual copy'], actions: expect.arrayContaining([expect.objectContaining({ tool: 'tiktok_update_ad', arguments: { account_id: '1', ad_group_id: '2', ad_id: '4' } })]) }] });
+    await tool.handler(tool.input.parse({ account_id: '1', campaign_ids: ['3'], ad_group_ids: ['2'] }) as never, {} as never);
+    expect(JSON.parse(calls.at(-1)!.url.searchParams.get('filtering')!)).toEqual({ campaign_ids: ['3'], adgroup_ids: ['2'] });
     const search = tools.find(tool => tool.name === 'tiktok_search_targeting')!;
     await search.handler(search.input.parse({ account_id: '1', keywords: ['Germany'], placements: ['PLACEMENT_TIKTOK'], objective_type: 'TRAFFIC', promotion_type: 'WEBSITE' }) as never, {} as never);
     expect(search.annotations.readOnly).toBe(true);

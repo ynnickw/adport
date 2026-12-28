@@ -1,8 +1,10 @@
-import { AdportError, asRecord as row, canonicalHash as hash, type Creative, type WriteGuard, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
+import { AdportError, ConnectionError, asRecord as row, canonicalHash as hash, type Creative, type WriteGuard, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import { LinkedInAdsClient } from './client.js';
 import { creativeUrn } from './creative-tools.js';
+import { acceptsFormat, plainFormat } from './lead-creatives.js';
 import { decodeCommentary, encodeCommentary } from './little.js';
+import { causeOf } from './native-errors.js';
 import type { LinkedInAdsProvider } from './provider.js';
 import { accountUrn, linkedinId, NON_DISCRIMINATION_NOTICE, NON_POLITICAL_CONSENT, postUrn, sponsoredAccountUrn } from './schemas.js';
 import { archiveSponsoredPost, createReference, createSponsored, deleteSponsoredPost, LINKEDIN_SPONSORED_WRITES, organizationUrn, postCta, postSelection, updateSponsoredPost } from './sponsored-tools.js';
@@ -77,7 +79,10 @@ export class LinkedInSponsoredService {
       if (post.id !== resource) throw new AdportError('PROVIDER_ERROR', 'linkedin: post readback returned a different ID');
       return post;
     }
-    catch (error) { throw new AdportError('PROVIDER_ERROR', `linkedin: sponsored post read failed. Posts need the r_organization_social permission and a role on the LinkedIn Page. Connections made before Adport asked for it must connect LinkedIn Ads again. ${error instanceof Error ? error.message : ''}`); }
+    catch (error) {
+      if (error instanceof ConnectionError) throw error;
+      throw new AdportError('PROVIDER_ERROR', `linkedin: sponsored post read failed. Posts need the r_organization_social permission and a role on the LinkedIn Page. Connections made before Adport asked for it must connect LinkedIn Ads again. ${error instanceof Error ? error.message : ''}`);
+    }
   }
 
   private ownDarkPost(account: string, post: Post, author: string) {
@@ -134,7 +139,7 @@ export class LinkedInSponsoredService {
 
   private campaignFormat(campaign: Row, expected: string, lead = false) {
     if (lead) { this.provider.leadCreatives.campaign(campaign, expected); return; }
-    if (campaign.type !== 'SPONSORED_UPDATES' || campaign.format !== expected) throw new AdportError('INVALID_INPUT', `linkedin: this content requires a SPONSORED_UPDATES campaign with format ${expected}`);
+    if (campaign.type !== 'SPONSORED_UPDATES' || !acceptsFormat(campaign, expected)) throw new AdportError('INVALID_INPUT', `linkedin: this content requires a SPONSORED_UPDATES campaign with format ${expected}`);
     if (campaign.objectiveType === 'LEAD_GENERATION') throw new AdportError('INVALID_INPUT', 'linkedin: lead-generation creation/reuse requires dedicated account-owned form and single-use document checks');
     if (['REMOVED', 'CANCELED', 'PENDING_DELETION', 'ARCHIVED'].includes(String(campaign.status))) throw new AdportError('INVALID_INPUT', 'linkedin: parent campaign is archived, removed, canceled or pending deletion');
   }
@@ -170,7 +175,7 @@ export class LinkedInSponsoredService {
         fields = { creative: { campaign: `urn:li:sponsoredCampaign:${input.campaign_id}`, intendedStatus: status, name: input.name, ...(formCta ? { leadgenCallToAction: formCta } : {}), inlineContent: { post } } };
       } else {
         const source = await this.provider.creatives.owned(account, input.source_creative_id), parent = await this.provider.getCampaign(account, source.campaign.split(':').at(-1)!);
-        const format = String(parent.format), leadFormats: Record<string, string> = { LEAD_GENERATION_FORM_SPONSORED_CONTENT: 'STANDARD_UPDATE', VIDEO_LEAD_GENERATION_FORM_SPONSORED_CONTENT: 'SINGLE_VIDEO', LEAD_GENERATION_FORM_CAROUSEL_SPONSORED_CONTENT: 'CAROUSEL' }, sourceFormat = leadFormats[format] ?? format;
+        const sourceFormat = String(plainFormat(parent));
         this.campaignFormat(parent, sourceFormat, parent.objectiveType === 'LEAD_GENERATION' && Boolean(input.lead_form)); this.campaignFormat(campaign, sourceFormat, Boolean(input.lead_form));
         if (!Object.values(formats).includes(sourceFormat as typeof formats[keyof typeof formats]) || !organizationUrn.safeParse(parent.associatedEntity).success || parent.associatedEntity !== campaign.associatedEntity) throw new AdportError('INVALID_INPUT', 'linkedin: source and destination sponsored campaigns must use a supported matching format and organization');
         if (input.lead_form) {
@@ -205,21 +210,21 @@ export class LinkedInSponsoredService {
         } catch (error) {
           if (!postId || !inline || !formCta) throw error;
           const existing = error instanceof AdportError && Array.isArray((error.details as Row | undefined)?.resource_ids) ? (error.details as Row).resource_ids as string[] : [];
-          throw new AdportError('PROVIDER_ERROR', 'linkedin: lead-ad creation was not fully confirmed; a dark post may exist. Reconcile these IDs before any new approval; no automatic replay.', { resource_ids: [postId, ...existing] });
+          throw new AdportError('PROVIDER_ERROR', 'linkedin: lead-ad creation was not fully confirmed; a dark post may exist. Reconcile these IDs before any new approval; no automatic replay.', { ...causeOf(error), resource_ids: [postId, ...existing] });
         }
         let postState: string | undefined;
         try {
           const value = await this.provider.creatives.owned(account, resource);
-          if (value.campaign !== `urn:li:sponsoredCampaign:${input.campaign_id}` || value.intendedStatus !== status || value.name !== input.name || postId && reference(value.content) !== postId) throw new Error('creative receipt mismatch');
-          if (formCta && !contains(value.leadgenCallToAction, formCta)) throw new Error('lead form association did not match');
-          if (documentToCheck && input.lead_form?.gated_preview_page_count !== undefined && row(value.content?.documentAd).gatedLeadgenPreviewPageCount !== input.lead_form.gated_preview_page_count) throw new Error('gated preview did not match');
+          if (value.campaign !== `urn:li:sponsoredCampaign:${input.campaign_id}` || value.intendedStatus !== status || value.name !== input.name || postId && reference(value.content) !== postId) throw new AdportError('PROVIDER_ERROR', 'linkedin: the new creative does not show the requested campaign, name, status or post');
+          if (formCta && !contains(value.leadgenCallToAction, formCta)) throw new AdportError('PROVIDER_ERROR', 'linkedin: the new creative does not show the requested lead form');
+          if (documentToCheck && input.lead_form?.gated_preview_page_count !== undefined && row(value.content?.documentAd).gatedLeadgenPreviewPageCount !== input.lead_form.gated_preview_page_count) throw new AdportError('PROVIDER_ERROR', 'linkedin: the new creative does not show the requested number of preview pages');
           postId = reference(value.content);
           if (inlinePost) {
             const post = await this.readPost(postId); this.ownDarkPost(account, post, String(inlinePost.author));
-            if (!['PUBLISHED','PUBLISH_REQUESTED'].includes(post.lifecycleState) || post.visibility !== 'PUBLIC' || post.isReshareDisabledByAuthor !== true || post.commentary !== decodeCommentary(String(inlinePost.commentary)) || !contains(post.content, inlinePost.content) || ['contentLandingPage','contentCallToActionLabel'].some(key => inlinePost![key] !== undefined && post[key] !== inlinePost![key])) throw new Error('post copy, distribution, media or lifecycle did not match');
+            if (!['PUBLISHED','PUBLISH_REQUESTED'].includes(post.lifecycleState) || post.visibility !== 'PUBLIC' || post.isReshareDisabledByAuthor !== true || post.commentary !== decodeCommentary(String(inlinePost.commentary)) || !contains(post.content, inlinePost.content) || ['contentLandingPage','contentCallToActionLabel'].some(key => inlinePost![key] !== undefined && post[key] !== inlinePost![key])) throw new AdportError('PROVIDER_ERROR', 'linkedin: the new post does not show the requested text, media, destination or visibility');
             postState = post.lifecycleState;
           }
-        } catch { throw new AdportError('PROVIDER_ERROR', 'linkedin: sponsored creative was created but creative/post readback was not confirmed; post reads require native Page permission. Reconcile these IDs before any retry', { resource_ids: [resource, ...(postId ? [postId] : [])] }); }
+        } catch (error) { throw new AdportError('PROVIDER_ERROR', 'linkedin: sponsored creative was created but creative/post readback was not confirmed; post reads require native Page permission. Reconcile these IDs before any retry', { ...causeOf(error), resource_ids: [resource, ...(postId ? [postId] : [])] }); }
         return { applied: true, resourceIds: [resource, ...(inline && formCta && postId ? [postId] : [])], details: { post_id: postId, intended_status: status, ...(postState ? { post_lifecycle_state: postState, post_readback_verified: true } : {}), next_tool: formCta ? 'linkedin_creative_lead_form' : 'linkedin_creative_preview', note: inline ? `The dark post is URL-accessible; no organic feed distribution was requested. Creative delivery is separate and remains ${status}.` : 'Existing post reused without another publication.' } };
       }, input.status !== status ? ['intendedStatus coerced to PAUSED by policy (paused_creation)'] : []);
     }
@@ -243,9 +248,9 @@ export class LinkedInSponsoredService {
       await this.client.partialUpdate(path, patch);
       try {
         const updated = await this.readPost(input.post_id); this.ownDarkPost(account, updated, input.author_organization);
-        if (Object.entries(fields).some(([key, value]) => updated[key] !== (key === 'commentary' ? decodeCommentary(value) : value)) || Object.entries(adFields).some(([key, value]) => row(updated.adContext)[key] !== value) || updated.lifecycleState !== context.post.lifecycleState || hash(updated.content) !== hash(context.post.content) || hash(updated.distribution) !== hash(context.post.distribution)) throw new Error('post readback mismatch');
-        if (changes) { const linked = await this.associations(account, input.post_id); if (hash(linked.map(value => ({ id: value.id, campaign: value.campaign, intendedStatus: value.intendedStatus, content: value.content }))) !== context.associations_snapshot_hash) throw new Error('linked creative settings changed'); }
-      } catch { throw new AdportError('PROVIDER_ERROR', 'linkedin: post mutation acknowledged but readback unconfirmed; reconcile before retrying', { resource_ids: [input.post_id] }); }
+        if (Object.entries(fields).some(([key, value]) => updated[key] !== (key === 'commentary' ? decodeCommentary(value) : value)) || Object.entries(adFields).some(([key, value]) => row(updated.adContext)[key] !== value) || updated.lifecycleState !== context.post.lifecycleState || hash(updated.content) !== hash(context.post.content) || hash(updated.distribution) !== hash(context.post.distribution)) throw new AdportError('PROVIDER_ERROR', 'linkedin: the post does not show the requested values');
+        if (changes) { const linked = await this.associations(account, input.post_id); if (hash(linked.map(value => ({ id: value.id, campaign: value.campaign, intendedStatus: value.intendedStatus, content: value.content }))) !== context.associations_snapshot_hash) throw new AdportError('PROVIDER_ERROR', 'linkedin: the linked creatives changed at the same time'); }
+      } catch (error) { throw new AdportError('PROVIDER_ERROR', 'linkedin: post mutation acknowledged but readback unconfirmed; reconcile before retrying', { ...causeOf(error), resource_ids: [input.post_id] }); }
       return { applied: true, resourceIds: [input.post_id], details: { ...(op.tool === 'linkedin_archive_sponsored_post' ? { dsc_status: 'ARCHIVED', irreversible: true, linked_creative_cancellation: 'REQUESTED' } : { shared_post_updated: true }), affected_creative_ids: context.associations.map(value => value.id) } };
     });
   }

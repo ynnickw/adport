@@ -91,6 +91,14 @@ describe('Google experiment setup and ownership', () => {
     await expect(f.provider.applyWrite(await createOp(f), guard)).rejects.toMatchObject({ code: 'PROVIDER_ERROR', details: { resource_ids: [experiment, `${prefix}/experimentArms/42~100`, `${prefix}/experimentArms/42~101`] } });
     expect(mutations(f)).toHaveLength(1);
   });
+  it.each<[string, (f: ReturnType<typeof fixture>) => void, Row]>([
+    ['Google confirms nothing', f => f.respond((url, body) => url.pathname.endsWith('/campaigns:mutate') && !body.validateOnly ? {} : undefined), {}],
+    ['Google refuses the pause', f => f.respond(url => url.pathname.endsWith('/campaigns:mutate') ? Response.json({ error: { code: 400, status: 'INVALID_ARGUMENT', message: 'Refused' } }, { status: 400 }) : undefined), { error: { status: 'INVALID_ARGUMENT' } }],
+    ['a draft has a higher budget', f => { f.state.campaigns[1].budget.amountMicros = '1000001'; }, {}],
+  ])('names the generated drafts when %s', async (_name, prepare, details) => {
+    const f = fixture(), arms = [`${prefix}/experimentArms/42~100`, `${prefix}/experimentArms/42~101`]; prepare(f);
+    await expect(f.provider.applyWrite(await createOp(f), guard)).rejects.toMatchObject({ code: 'PROVIDER_ERROR', details: { ...details, resource_ids: [experiment, ...arms, `${prefix}/campaigns/8`] } });
+  });
   it('never pauses a generated campaign reporting foreign type EXPERIMENT', async () => {
     const f = fixture(); f.state.campaigns[1].campaign.experimentType = 'EXPERIMENT';
     await expect(f.provider.applyWrite(await createOp(f), guard)).rejects.toThrow('ownership/type mismatch');
@@ -157,17 +165,19 @@ describe('Google experiment edits and native lifecycle', () => {
     expect(body.operations[2]).toEqual({ create: { experiment, control: false, name: 'Second variant', trafficSplit: '30' } });
     expect(preview).toMatchObject({ serverValidated: false, budgetDeltas: [{ fromMicros: 0, toMicros: 1000000 }] });
   });
-  it('confirms added arm ownership and pauses only its new draft after the native atomic mutation', async () => {
+  it.each([true, false])('confirms added arm ownership and pauses only its new draft after the native atomic mutation (pause confirmed: %s)', async confirmed => {
     const f = fixture();
     f.respond((url, body) => {
+      if (url.pathname.endsWith('/campaigns:mutate') && !confirmed && !body.validateOnly) return {};
       if (!url.pathname.endsWith('/experimentArms:mutate') || body.validateOnly) return undefined;
       f.state.arms[0].trafficSplit = '40'; f.state.arms[1].trafficSplit = '30';
       f.state.arms.push({ resourceName: `${prefix}/experimentArms/42~102`, experiment, name: 'Second variant', control: false, trafficSplit: '30', inDesignCampaigns: [`${prefix}/campaigns/10`] });
       f.state.campaigns.push(campaign('10', 'DRAFT'));
       return undefined;
     });
-    const result = await f.provider.applyWrite(await op(f, 'google_add_experiment_arms', { existing_arms: [{ arm_id: '100', traffic_split_percent: 40 }, { arm_id: '101', traffic_split_percent: 30 }], treatments: [{ name: 'Second variant', traffic_split_percent: 30 }] }), guard);
-    expect(result).toMatchObject({ details: { status: 'SETUP', scheduled: false, draft_campaign_ids: [`${prefix}/campaigns/10`] } });
+    const operation = await op(f, 'google_add_experiment_arms', { existing_arms: [{ arm_id: '100', traffic_split_percent: 40 }, { arm_id: '101', traffic_split_percent: 30 }], treatments: [{ name: 'Second variant', traffic_split_percent: 30 }] }), applying = f.provider.applyWrite(operation, guard);
+    if (confirmed) await expect(applying).resolves.toMatchObject({ details: { status: 'SETUP', scheduled: false, draft_campaign_ids: [`${prefix}/campaigns/10`] } });
+    else await expect(applying).rejects.toMatchObject({ details: { resource_ids: [experiment, `${prefix}/experimentArms/42~100`, `${prefix}/experimentArms/42~101`, `${prefix}/experimentArms/42~102`, `${prefix}/campaigns/10`] } });
     expect(mutations(f).map(value => value.body.validateOnly)).toEqual([false, true, false]);
     expect(mutations(f)[2]!.body.operations[0].update.resourceName).toBe(`${prefix}/campaigns/10`);
     expect(f.state.campaigns[1].campaign.status).toBe('ENABLED');
@@ -189,9 +199,12 @@ describe('Google experiment edits and native lifecycle', () => {
     expect(mutations(f)).toHaveLength(0);
   });
   it.each(['google_schedule_experiment', 'google_promote_experiment'])('previews %s natively and distinguishes asynchronous acceptance from completion', async tool => {
-    const f = fixture(), operation = await op(f, tool, { confirm_serving_changes: true });
+    const f = fixture(); f.state.campaigns[0].campaign.name = 'Smart bidding test';
+    const operation = await op(f, tool, { confirm_serving_changes: true });
     const preview = await f.provider.previewWrite(operation, { forcePausedCreation: false });
     expect(preview.serverValidated).toBe(true);
+    // Policy ignores words in quotes, so a name with "bid" does not turn the budget into a bid.
+    expect(preview.budgetDeltas[0]!.target).toBe('campaign "Smart bidding test" native lifecycle daily budget ceiling');
     expect(mutations(f)[0]!.body).toEqual({ validateOnly: true });
     const result = await f.provider.applyWrite(operation, { forcePausedCreation: false });
     expect(result).toMatchObject({ details: { status: 'ACCEPTED_FOR_PROCESSING', processed: false, experiment_id: '42', next_tool: 'google_experiment_operation' } });
@@ -272,7 +285,7 @@ describe('Google experiment observation, adapters and policy', () => {
   it('adds the explicit draft parameter alongside existing GAQL parameters and leaves normal queries unchanged', async () => {
     const f = fixture();
     await f.provider.gaqlSearch({ customer_id: account, resource: 'customer', fields: ['customer.id'], include_drafts: true });
-    expect(f.calls.at(-1)!.body.query).toBe('SELECT customer.id FROM customer LIMIT 200 PARAMETERS omit_unselected_resource_names=true, include_drafts=true');
+    expect(f.calls.at(-1)!.body.query).toBe('SELECT customer.id FROM customer LIMIT 201 PARAMETERS omit_unselected_resource_names=true, include_drafts=true');
     await f.provider.gaqlSearch({ customer_id: account, resource: 'customer', fields: ['customer.id'] });
     expect(f.calls.at(-1)!.body.query).not.toContain('include_drafts');
     await f.provider.listAds({ account_id: account, limit: 10, include_drafts: true });

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import {
   renamePreview,
-  AdportError, addRatios, resolveDateRange, scheduleChanges, type Account, type AdProvider, type CopyTarget, type EntityLevel, type MediaResolver, type MetricName,
+  AdportError, addRatios, pickMetrics, resolveDateRange, scheduleChanges, type Account, type AdProvider, type CopyTarget, type EntityLevel, type MediaResolver, type MetricName,
   type NormalizedQuery, type Report, type ReportRow, type StandardActions,
   type WriteGuard, type WriteOperation, type WritePlan, type WritePreview, type WriteResult,
   writePlanFor,
@@ -20,6 +20,7 @@ import {
 const CURRENCY = 'USD';
 /** Report days are cut in this IANA zone (the API default); `tz` is sent explicitly. */
 const REPORT_TZ = 'UTC';
+const MAX_AD_GROUPS = 2000;
 const STATUS_TOOLS = {
   gravity_set_campaign_status: { path: 'campaigns', label: 'campaign', schema: setCampaignStatusSchema, key: 'campaign_id', entity: campaignSchema, id: (value: { campaign_id: string }) => value.campaign_id },
   gravity_set_ad_group_status: { path: 'ad-groups', label: 'ad group', schema: setAdGroupStatusSchema, key: 'ad_group_id', entity: adGroupSchema, id: (value: { id: string }) => value.id },
@@ -74,7 +75,9 @@ export class GravityProvider implements AdProvider {
   }
   async listAdGroups(accountId: string, campaignId?: string, includeArchived = false) {
     await this.assertAccount(accountId);
-    return { items: await this.client.get('ad-groups', z.array(adGroupSchema), { campaign_id: campaignId, include_archived: includeArchived ? 'true' : undefined }) };
+    const items = await this.client.get('ad-groups', z.array(adGroupSchema), { campaign_id: campaignId, include_archived: includeArchived ? 'true' : undefined });
+    // Without campaign_id, Gravity cuts the list and does not say so.
+    return { items, truncated: !campaignId && items.length >= MAX_AD_GROUPS };
   }
 
   async report(query: NormalizedQuery): Promise<Report> {
@@ -122,11 +125,12 @@ export class GravityProvider implements AdProvider {
     const seen = new Set<string>();
     for (let offset = 0, pages = 0; ; pages++) {
       if (pages >= 100) throw new AdportError('PROVIDER_ERROR', 'gravity: pagination did not terminate; refusing incomplete results');
-      const page = await this.client.get('ad-group-metrics', adGroupMetricsSchema, { ...window, offset: String(offset) });
+      const page = await this.client.get('ad-group-metrics', adGroupMetricsSchema, { ...window, include_archived: 'true', offset: String(offset) });
       if (page.offset !== undefined && page.offset !== offset) throw new AdportError('PROVIDER_ERROR', 'gravity: ad group metrics returned the wrong page offset');
       for (const group of page.ad_groups) {
         if (seen.has(group.ad_group_id)) throw new AdportError('PROVIDER_ERROR', 'gravity: ad group metrics returned overlapping rows');
         seen.add(group.ad_group_id);
+        if (group.status === 'archived' && !group.total_impressions && !group.total_clicks && !group.total_spend && !group.total_conversions) continue;
         const entry = row('ad_group', group.ad_group_id, group.name, group.status, group);
         entry.entity.campaignId = group.campaign_id;
         rows.push(entry);
@@ -373,7 +377,5 @@ function normalize(totals: GravityTotals, metrics: MetricName[]): Partial<Record
     const value = totals[field];
     if (typeof value === 'number') mapped[metric as MetricName] = value;
   }
-  // A zero denominator leaves the ratio absent rather than reporting a misleading 0.
-  addRatios(mapped);
-  return Object.fromEntries(metrics.filter(metric => mapped[metric] !== undefined).map(metric => [metric, mapped[metric]]));
+  return pickMetrics(addRatios(mapped), metrics);
 }

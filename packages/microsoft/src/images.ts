@@ -40,16 +40,11 @@ export class MicrosoftImageService extends MicrosoftNativeService {
     return { found, missing, complete: !missing.size };
   }
 
-  private async find(account: string, imageId: string): Promise<Row | undefined> {
+  private async owned(account: string, imageId: string): Promise<Row> {
     const { found, complete } = await this.scan(account, [imageId]);
     if (!complete) throw new AdportError('PROVIDER_ERROR', 'microsoft: cannot verify image ownership within the 5000-image library scan limit');
+    if (!found[0]) throw new AdportError('INVALID_INPUT', 'microsoft: image was not found in the selected account library');
     return found[0];
-  }
-
-  private async owned(account: string, imageId: string): Promise<Row> {
-    const result = await this.find(account, imageId);
-    if (!result) throw new AdportError('INVALID_INPUT', 'microsoft: image was not found in the selected account library');
-    return result;
   }
 
   private gallery(account: string, images: Row[], truncated: boolean, nextPage?: number) {
@@ -105,13 +100,21 @@ export class MicrosoftImageService extends MicrosoftNativeService {
       const input = upload.parse(op.payload);
       // The native Image.Data limit is 102400 base64 characters.
       const file = await this.media.read(input, { maxBytes: 76800, contentTypes: ['image/png', 'image/jpeg', 'image/gif'] });
-      return { summary: `Upload Microsoft image ${file.name}`, changes: [`+ ${input.image_type}; ${file.contentType}; ${file.bytes.byteLength} bytes; SHA-256 ${file.sha256}`, ...(input.alt_text !== undefined ? [`Image alt text: ${JSON.stringify(input.alt_text)}`] : []), 'Creates an unattached image. Microsoft validates dimensions and rejects animation; PNG images are converted to JPEG.'], coercions: [], budgetDeltas: [], execute: async () => {
+      const warnings: string[] = [];
+      return { summary: `Upload Microsoft image ${file.name}`, changes: [`+ ${input.image_type}; ${file.contentType}; ${file.bytes.byteLength} bytes; SHA-256 ${file.sha256}`, ...(input.alt_text !== undefined ? [`Image alt text: ${JSON.stringify(input.alt_text)}`] : []), 'Creates an unattached image. Microsoft validates dimensions and rejects animation; PNG images are converted to JPEG.'], coercions: [], budgetDeltas: [], resultWarnings: () => warnings, execute: async () => {
         const result = await this.request(op.accountId, 'Media', { AccountId: op.accountId, Media: [{ Type: 'Image', MediaType: input.image_type, ...(input.alt_text !== undefined ? { Text: input.alt_text } : {}), Data: Buffer.from(file.bytes).toString('base64') }] });
         const created = Array.isArray(result.MediaIds) ? result.MediaIds.filter(value => value !== null).map(nativeId) : [];
         if (created.length !== 1) throw new AdportError('PROVIDER_ERROR', 'microsoft: image upload receipt mismatch; reconcile before retrying', { resourceIds: created });
-        let readback: Row;
-        try { readback = await this.owned(op.accountId, created[0]!); }
-        catch { throw new AdportError('PROVIDER_ERROR', `microsoft: image ${created[0]} upload was accepted but library readback failed; reconcile before retrying`, { resourceIds: created }); }
+        let readback: Row | undefined;
+        try {
+          const { found, complete } = await this.scan(op.accountId, created);
+          if (!complete) {
+            warnings.push(`Microsoft accepted the upload. The library has 5000 images or more, so Adport could not check image ${created[0]} there. Check it in Microsoft Advertising.`);
+            return created;
+          }
+          readback = found[0];
+        } catch { /* Reported below, like an image that is missing. */ }
+        if (!readback) throw new AdportError('PROVIDER_ERROR', `microsoft: image ${created[0]} upload was accepted but library readback failed; reconcile before retrying`, { resourceIds: created });
         if (input.alt_text !== undefined && readback.Text !== input.alt_text) throw new AdportError('PROVIDER_ERROR', 'microsoft: uploaded image alt text was not confirmed; reconcile before retrying', { resourceIds: created });
         return created;
       } };
@@ -119,9 +122,12 @@ export class MicrosoftImageService extends MicrosoftNativeService {
     const input = image.parse(op.payload), current = await this.owned(op.accountId, input.image_id);
     const uses = await this.extensionUses({ account_id: op.accountId, image_id: input.image_id });
     if (uses.associations.length) throw new AdportError('INVALID_INPUT', 'microsoft: image is assigned to an image extension; remove the reference before deletion');
-    return { summary: `Delete Microsoft image ${input.image_id}`, changes: [`- ${input.image_id}; type ${String(current.MediaType)}; alt text ${JSON.stringify(current.Text ?? null)}`, 'Permanent deletion. Microsoft atomically rejects images assigned to any image extension or responsive ad. The preflight association API covers image extensions only.'], coercions: [], budgetDeltas: [], execute: async () => {
+    const warnings: string[] = [];
+    return { summary: `Delete Microsoft image ${input.image_id}`, changes: [`- ${input.image_id}; type ${String(current.MediaType)}; alt text ${JSON.stringify(current.Text ?? null)}`, 'Permanent deletion. Microsoft atomically rejects images assigned to any image extension or responsive ad. The preflight association API covers image extensions only.'], coercions: [], budgetDeltas: [], resultWarnings: () => warnings, execute: async () => {
       await this.request(op.accountId, 'Media', { AccountId: op.accountId, MediaIds: [input.image_id] }, 'DELETE');
-      if (await this.find(op.accountId, input.image_id)) throw new AdportError('PROVIDER_ERROR', 'microsoft: image deletion was not confirmed; reconcile before retrying', { resourceIds: [input.image_id] });
+      const { found, complete } = await this.scan(op.accountId, [input.image_id]);
+      if (!complete) warnings.push(`Microsoft accepted the deletion. The library has 5000 images or more, so Adport could not check that image ${input.image_id} is gone. Check it in Microsoft Advertising.`);
+      if (found.length) throw new AdportError('PROVIDER_ERROR', 'microsoft: image deletion was not confirmed; reconcile before retrying', { resourceIds: [input.image_id] });
       return [input.image_id];
     } };
   }

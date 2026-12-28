@@ -30,6 +30,8 @@ export interface WriteOperation {
 export interface BudgetDelta {
   /** Human-readable target, e.g. "campaign c1 daily budget". */
   target: string;
+  /** What the amount is, when the words of the target do not say it, such as "target CPA". */
+  kind?: 'bid' | 'daily' | 'total';
   /** Native budget ID when several campaigns can share it. */
   resource?: string;
   /** Currency reported by the provider; omit when unknown. */
@@ -40,12 +42,17 @@ export interface BudgetDelta {
   additional?: boolean;
 }
 
-/** What a budget delta limits. Names inside a target can contain "daily" or "bid", so only the words around them count. */
-export function budgetKind({ target }: Pick<BudgetDelta, 'target'>): 'bid' | 'daily' | 'total' | 'other' {
+/** Budget deltas and policy caps are whole micros. 1.1 * 1,000,000 is not a whole number in floating point. */
+export const toMicros = (units: number): number => Math.round(units * 1_000_000);
+
+/** What a budget delta limits. Names inside a target can contain "daily" or "bid", so they stand in quotes and only the words around them count. */
+export function budgetKind({ target, kind }: Pick<BudgetDelta, 'target' | 'kind'>): 'bid' | 'daily' | 'total' | 'other' {
+  if (kind) return kind;
   // Cut from the first opening to the last closing quote. An expression for this can backtrack on long names.
   const start = target.search(/["“]/), end = Math.max(target.lastIndexOf('"'), target.lastIndexOf('”'));
   const words = start >= 0 && end > start ? target.slice(0, start) + target.slice(end + 1) : target;
-  return /bid/i.test(words) ? 'bid' : /daily/i.test(words) ? 'daily' : /total|lifetime/i.test(words) ? 'total' : 'other';
+  // As a word of its own or of a field name, because IDs can contain these three letters.
+  return /(?<![A-Za-z0-9])[Bb]id(?![a-z0-9])/.test(words) ? 'bid' : /daily/i.test(words) ? 'daily' : /total|lifetime/i.test(words) ? 'total' : 'other';
 }
 
 /** One change of a reviewed set, with the values its platform reported. */
@@ -69,6 +76,8 @@ export interface WritePreview {
   budgetDeltas: BudgetDelta[];
   /** True when the platform validated the operation server-side (dry run). */
   serverValidated: boolean;
+  /** Further accounts that the change reaches, as the provider read them. They must be open to changes too. */
+  affectedAccountIds?: string[];
   /** Stands for what the write sends but the review does not list one by one, such as copied settings or the events of a file. Applying refuses when it differs. */
   fingerprint?: string;
   /** Structured review, shared by the CLI and every graphical adapter. */
@@ -175,4 +184,12 @@ export function selectConnectedProviders(registry: ProviderRegistry, providerId?
     );
   }
   return providers;
+}
+
+/** Select the connected ad platforms. Analytics and tag integrations have no ad results. */
+export function selectReportingProviders(registry: ProviderRegistry, providerId?: string): AdProvider[] {
+  const providers = selectConnectedProviders(registry, providerId).filter((provider) => provider.capabilities().reporting !== false);
+  if (providers.length) return providers;
+  if (providerId) throw new AdportError('INVALID_INPUT', 'This integration exposes configuration; use its native read tools.');
+  throw new AdportError('NOT_CONNECTED', 'No ad platform is connected. Connect one first. Analytics and tag integrations have their own tools.');
 }

@@ -5,6 +5,10 @@ import {
   isRecord,
   LocalMediaResolver,
   addRatios,
+  limitRows,
+  pickMetrics,
+  providerFailure,
+  reportAccounts,
   resolveDateRange,
   trimSlashes,
   roundMetrics,
@@ -14,6 +18,7 @@ import {
   type NormalizedQuery,
   type ProviderCapabilities,
   type Report,
+  type ReportGap,
   type ReportRow,
   type StandardActions,
   type WriteGuard,
@@ -222,7 +227,7 @@ export class MetaAdsProvider implements AdProvider {
   async report(query: NormalizedQuery): Promise<Report> {
     const range = resolveDateRange(query.dateRange);
     const level = INSIGHTS_LEVEL[query.level];
-    const accountIds = query.accountIds ?? (await this.listAccounts()).map((a) => a.id);
+    const accountIds = (query.accountIds ?? (await this.listAccounts()).map((a) => a.id)).map(normalizeAccountId);
 
     const idFields = {
       account: ['account_id'],
@@ -230,29 +235,44 @@ export class MetaAdsProvider implements AdProvider {
       adset: ['adset_id', 'adset_name'],
       ad: ['ad_id', 'ad_name'],
     }[level];
-    const fields = [...idFields, 'spend', 'impressions', 'clicks', 'actions', 'action_values'].join(',');
+    const params = {
+      level,
+      fields: [...idFields, 'spend', 'impressions', 'clicks', 'actions', 'action_values'].join(','),
+      time_range: JSON.stringify({ since: range.start, until: range.end }),
+      limit: '100',
+    };
+    const limit = query.limit ?? 1000;
 
-    const rows: ReportRow[] = [];
-    for (const accountId of accountIds) {
-      const act = normalizeAccountId(accountId);
-      const results = await this.client.getPaged<InsightsRow>(
-        `act_${act}/insights`,
-        {
-          level,
-          fields,
-          time_range: JSON.stringify({ since: range.start, until: range.end }),
-          limit: '100',
-        },
-        query.limit ?? 1000,
-      );
-      for (const row of results) {
-        rows.push(this.toReportRow(row, act, query));
-      }
-    }
-    return { rows };
+    return reportAccounts(accountIds, limit, async (act, room) => {
+      const refused: string[] = [];
+      const insights = (filter: Record<string, string> = {}) => this.client.getPaged<InsightsRow>(`act_${act}/insights`, { ...params, ...filter }, room + 1);
+      // Meta leaves archived and deleted objects out of a list unless a filter asks for them.
+      const ended = async (status: string): Promise<ReportRow[]> => {
+        if (level === 'account') return [];
+        try {
+          const filtering = JSON.stringify([{ field: `${level}.effective_status`, operator: 'IN', value: [status] }]);
+          return (await insights({ filtering })).map((row) => this.toReportRow(row, act, query, status));
+        } catch (error) {
+          if (!['unknown', 'permission'].includes(providerFailure(error))) throw error;
+          refused.push(status.toLowerCase());
+          return [];
+        }
+      };
+      const [live, statuses, archived, deleted] = await Promise.all([
+        insights(), level === 'campaign' ? this.campaignStatuses(act) : undefined, ended('ARCHIVED'), ended('DELETED'),
+      ]);
+      const found = [...live.map((row) => this.toReportRow(row, act, query, statuses?.get(row.campaign_id ?? ''))), ...archived, ...deleted];
+      const errors: ReportGap[] = refused.length ? [{ missing: `Meta did not return the results of ${refused.sort().join(' and ')} ${{ account: 'accounts', campaign: 'campaigns', adset: 'ad sets', ad: 'ads' }[level]} in account ${act}. The totals can be too low.` }] : [];
+      return { rows: [...new Map(found.map((row) => [row.entity.id, row])).values()], errors };
+    });
   }
 
-  private toReportRow(row: InsightsRow, accountId: string, query: NormalizedQuery): ReportRow {
+  private async campaignStatuses(account: string): Promise<Map<string, string>> {
+    const campaigns = await this.client.getPaged<{ id: string; effective_status: string }>(`act_${account}/campaigns`, { fields: 'id,effective_status', limit: '500' }, 5000);
+    return new Map(campaigns.map((campaign) => [campaign.id, campaign.effective_status]));
+  }
+
+  private toReportRow(row: InsightsRow, accountId: string, query: NormalizedQuery, status?: string): ReportRow {
     // Insights values are strings; spend is whole currency units (not cents).
     const spend = Number(row.spend ?? 0);
     const impressions = Number(row.impressions ?? 0);
@@ -261,22 +281,22 @@ export class MetaAdsProvider implements AdProvider {
     const conversions = actionValue(row.actions, 'omni_purchase');
     const conversionValue = actionValue(row.action_values, 'omni_purchase');
     const base = { spend, impressions, clicks, conversions, conversion_value: conversionValue };
-    const all = { ...roundMetrics(addRatios(base, 0)), conversions };
+    const all = { ...roundMetrics(addRatios(base)), conversions };
 
     const entity: ReportRow['entity'] =
       query.level === 'account'
         ? { level: 'account', id: accountId, name: accountId }
         : query.level === 'campaign'
-          ? { level: 'campaign', id: row.campaign_id ?? '', name: row.campaign_name ?? '' }
+          ? { level: 'campaign', id: row.campaign_id ?? '', name: row.campaign_name ?? '', status }
           : query.level === 'ad_group'
-            ? { level: 'ad_group', id: row.adset_id ?? '', name: row.adset_name ?? '' }
-            : { level: 'ad', id: row.ad_id ?? '', name: row.ad_name ?? `ad ${row.ad_id ?? '?'}` };
+            ? { level: 'ad_group', id: row.adset_id ?? '', name: row.adset_name ?? '', status }
+            : { level: 'ad', id: row.ad_id ?? '', name: row.ad_name ?? `ad ${row.ad_id ?? '?'}`, status };
 
     return {
       provider: this.id,
       accountId,
       entity,
-      metrics: Object.fromEntries(query.metrics.map((m) => [m, all[m]])),
+      metrics: pickMetrics(all, query.metrics),
     };
   }
 
@@ -288,7 +308,7 @@ export class MetaAdsProvider implements AdProvider {
     time_range?: { since: string; until: string };
     breakdowns?: string[];
     limit?: number;
-  }): Promise<Array<Record<string, unknown>>> {
+  }): Promise<{ rows: Array<Record<string, unknown>>; truncated?: true }> {
     const act = normalizeAccountId(input.account_id);
     const campaignFields = input.level === 'adset' || input.level === 'ad' ? ['campaign_id', 'campaign_name'] : [];
     const fields = input.fields ?? [...campaignFields, input.level + '_id', input.level + '_name', 'account_currency', 'spend', 'impressions', 'clicks'];
@@ -300,7 +320,8 @@ export class MetaAdsProvider implements AdProvider {
     if (input.time_range) params.time_range = JSON.stringify(input.time_range);
     else params.date_preset = input.date_preset ?? 'last_30d';
     if (input.breakdowns?.length) params.breakdowns = input.breakdowns.join(',');
-    return this.client.getPaged(`act_${act}/insights`, params, Math.min(input.limit ?? 200, 5000));
+    const limit = Math.min(input.limit ?? 200, 5000);
+    return limitRows(await this.client.getPaged<Record<string, unknown>>(`act_${act}/insights`, params, limit + 1), limit);
   }
 
   async apiRead(input: {
@@ -422,7 +443,7 @@ export class MetaAdsProvider implements AdProvider {
       case 'meta_create_ad_set':
         return this.adSets.planCreate(act, payload, guard);
       case 'meta_set_ad_set_status':
-        return this.planSetStatus(act, payload, 'ad set');
+        return this.planSetStatus(act, payload, 'ad_set');
       case 'meta_set_lifetime_budget':
         return this.planSetBudget(act, payload, 'lifetime');
       case 'meta_api_create':
@@ -434,7 +455,7 @@ export class MetaAdsProvider implements AdProvider {
       default:
         if (this.management.supports(op.tool)) return this.management.plan(op);
         if (this.ads.supports(op.tool)) return this.ads.plan(op, guard);
-        if (this.abTests.supports(op.tool)) return this.abTests.plan(op);
+        if (this.abTests.supports(op.tool)) return this.abTests.plan(op, guard);
         if (this.events.supports(op.tool)) return this.events.plan(op);
         return this.conversions.supports(op.tool) ? this.conversions.plan(op) : this.audiences.supports(op.tool) ? this.audiences.plan(op) : this.creatives.plan(op, guard);
     }
@@ -585,14 +606,13 @@ export class MetaAdsProvider implements AdProvider {
     };
   }
 
-  private async planSetStatus(
+  private async planSetStatus<Level extends 'campaign' | 'ad_set'>(
     act: string,
-    payload: { object_id?: string; campaign_id?: string; ad_set_id?: string; status: 'ACTIVE' | 'PAUSED' },
-    kind: string,
+    payload: { status: 'ACTIVE' | 'PAUSED' } & Record<`${Level}_id`, string>,
+    level: Level,
   ): Promise<WritePlan> {
-    const objectId = payload.campaign_id ?? payload.ad_set_id ?? payload.object_id;
-    if (!objectId) throw new AdportError('INVALID_INPUT', `meta: missing id for ${kind} status change`);
-    const current = await this.creatives.owned(objectId, act, 'id,account_id,name,status');
+    const objectId = payload[`${level}_id`], kind = level === 'campaign' ? 'campaign' : 'ad set';
+    const current = await this.management.owned(act, level, objectId);
     return {
       summary: `Set ${kind} "${current.name ?? objectId}" status ${current.status ?? '?'} → ${payload.status}`,
       changes: [`~ ${kind} ${objectId} status ${current.status ?? '?'} → ${payload.status}`],
@@ -622,8 +642,9 @@ export class MetaAdsProvider implements AdProvider {
       fields: `account_id,name,${field}`,
     });
     if (normalizeAccountId(current.account_id ?? '') !== act) throw new AdportError('INVALID_INPUT', 'Meta object does not belong to the selected ad account.');
-    const fromCents = current[field] !== undefined ? Number(current[field]) : undefined;
-    if (fromCents === undefined) {
+    // Meta reports the budget type that is not used as "0".
+    const fromCents = Number(current[field] ?? 0);
+    if (fromCents === 0) {
       throw new AdportError(
         'PROVIDER_ERROR',
         `meta: object ${objectId} ("${current.name ?? '?'}") has no ${field}. ` +

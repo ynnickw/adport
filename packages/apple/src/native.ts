@@ -1,4 +1,4 @@
-import { AdportError, asRecord as object, creativeStatusAction, type Creative, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, asRecord as object, creativeStatusAction, mapBounded, type Creative, type WriteOperation, type WritePreview } from '@adport/core';
 import type { AppleAdsClient } from './client.js';
 
 type ObjectData = Record<string, unknown>;
@@ -26,6 +26,12 @@ export async function owned<T extends { id?: unknown; adAccountId?: unknown; del
   return result;
 }
 
+/** Apple changes and deletes only location groups that it has evaluated. */
+export function assertLocationGroupReady({ systemStatus }: ObjectData): void {
+  if (systemStatus === 'PENDING') throw new AdportError('INVALID_INPUT', 'Apple is still evaluating this location group. Wait until apple_location_groups shows it as VALID, then try again.');
+  if (systemStatus === 'INVALID') throw new AdportError('INVALID_INPUT', 'Apple marks this location group as INVALID and does not allow changing or deleting it. Create a new one instead.');
+}
+
 /** Wire contracts: Apple's official v1 Node SDK, e81717d1 (checked 2026-11-03). */
 export class AppleNativeService {
   constructor(private readonly client: AppleAdsClient) {}
@@ -48,12 +54,28 @@ export class AppleNativeService {
   }
 
   async searchApps(input: AppSearchInput) {
+    if (input.adam_ids) return this.appDetails(input.account_id, input.adam_ids);
     const params = new URLSearchParams({ offset: String(input.offset), limit: String(input.limit) });
     if (input.query !== undefined) params.set('query', input.query);
     if (input.owned_only !== undefined) params.set('returnOwnedApps', String(input.owned_only));
-    if (input.adam_ids) params.set('cpids', input.adam_ids.join(','));
     for (const storefront of input.storefronts ?? []) params.append('storeFronts', storefront);
     return this.client.request('GET', `search/apps?${params}`, { adAccountId: input.account_id });
+  }
+
+  /** The search takes no app IDs. Its cpids are the IDs of developers. */
+  private async appDetails(accountId: string, adamIds: string[]) {
+    const missing: string[] = [];
+    const found = await mapBounded(adamIds, 5, async id => {
+      try {
+        const { result } = await this.client.request<ObjectData | null>('GET', `apps/${id}`, { adAccountId: accountId });
+        if (result) return [result];
+      } catch (error) {
+        if (!(error instanceof AdportError && error.message.includes('ENTITY_NOT_FOUND'))) throw error;
+      }
+      missing.push(id);
+      return [];
+    });
+    return { result: found.flat(), ...(missing.length ? { not_found: missing } : {}) };
   }
 
   async searchGeo(input: GeoSearchInput) {
@@ -147,6 +169,7 @@ export class AppleNativeService {
         if (!p.enabled && current.automatedKeywordsRequired) throw new AdportError('INVALID_INPUT', 'apple: this ad group requires automated keywords');
         body = { automatedKeywordsOptIn: p.enabled }; break;
       case 'apple_delete_resource':
+        if (collection === 'location-groups') assertLocationGroupReady(current);
         if (collection === 'creatives' && current.creativeType === 'DEFAULT_PRODUCT_PAGE') throw new AdportError('INVALID_INPUT', 'apple: default product-page creatives cannot be deleted; reuse the existing creative or rename it');
         if (collection === 'ads' && current.creativeId !== undefined) {
           const creative = await owned(this.client, op.accountId, 'creatives', String(current.creativeId));

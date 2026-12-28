@@ -1,7 +1,7 @@
 import { AdportError, canonicalHash as hash, type Creative, type ReviewField, type WriteGuard, type WriteOperation, type WritePlan } from '@adport/core';
 import { z } from 'zod';
 import { completeInventory, existingPools, pageState, reportedIds } from './association-inventory.js';
-import type { XParams } from './client.js';
+import { isRefusedWrite, type XParams } from './client.js';
 import { isCdn, safeUrl } from './creative-tools.js';
 import type { XAdsEntities } from './entities.js';
 import { equal, type XPostService } from './posts.js';
@@ -77,9 +77,11 @@ export class XDirectMediaService {
       const destination = row.creative_type === 'PREROLL' || row.creative_type === 'VAST_PREROLL' ? undefined : safeUrl(row.landing_url, parsed => ['https:', 'http:'].includes(parsed.protocol));
       return { id: row.id, provider: 'x', account_id: input.account_id, campaign_id: parent.campaign.id, ad_group_id: row.line_item_id, name: `Media ad ${row.id}`, type: `${row.creative_type}_ASSOCIATION`, status: row.deleted ? 'DISASSOCIATED' : row.entity_status, headlines: [], descriptions: [], landing_urls: destination ? [destination] : [], media: matching ? this.visual(source) : [], actions: row.deleted ? [] : [{ label: 'Remove from ad group', tool: 'x_delete_media_creative', arguments: { account_id: input.account_id, media_creative_id: row.id, expected_context_hash: this.associationHash(input.account_id, row, parent.snapshot) }, fields: [] }] };
     });
-    return { items: result.data.map(row => ({ ...row, context_hash: this.associationHash(input.account_id, row, parent.snapshot) })), parent: parent.snapshot, creatives, warnings, notes: ['Native ACTIVE is association state, not evidence of ad delivery. Removing an association retains its Account Media source.', 'Preroll CTA settings are separate; this gallery does not infer a preroll destination from landing_url.'], ...pageState('direct-media', result.data.map(row => row.id), result.next_cursor, input.cursor) };
+    const paging = pageState('direct-media', result.data.map(row => row.id), result.next_cursor, input.cursor);
+    return { items: result.data.map(row => ({ ...row, context_hash: this.associationHash(input.account_id, row, parent.snapshot) })), parent: parent.snapshot, creatives, warnings, ...paging, notes: ['Native ACTIVE is association state, not evidence of ad delivery. Removing an association retains its Account Media source.', 'Preroll CTA settings are separate; this gallery does not infer a preroll destination from landing_url.', ...paging.notes ?? []] };
   }
   private unconfirmed(error: unknown, known: string[]): never {
+    if (isRefusedWrite(error)) throw error;
     throw new AdportError('PROVIDER_ERROR', 'x: direct-media association outcome was not confirmed. Reconcile known IDs and current inventory before another mutation; no write was retried.', { resource_ids: [...new Set([...known, ...reportedIds(error)])] });
   }
   async plan(op: WriteOperation, guard: WriteGuard): Promise<WritePlan> {

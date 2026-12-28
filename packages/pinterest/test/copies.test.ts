@@ -66,6 +66,12 @@ describe('Pinterest copies', () => {
     expect(result.notices.join(' ')).not.toContain('does not know');
   });
 
+  it('says what every bid of an ad group is', async () => {
+    const own = await setup({ groups: [{ ...group, optimization_goal_metadata: { conversion_tag_v3_goal_metadata: { cpa_goal_value_in_micro_currency: '6000000' } } }], promotions: [{ ...products, bid_in_micro_currency: 300_000 }, { ...products, id: '56', bid_in_micro_currency: 900_000 }] });
+    const { preview } = await own.preview('ad_group_duplicate', { ad_group_id: '11', include: 'nothing' });
+    expect(preview.review.fields.filter((field: Row) => field.format === 'money').map((field: Row) => [field.label, field.after])).toEqual([['Daily budget', 20_000_000], ['Bid', 1_500_000], ['CPA goal', 6_000_000], ['Highest bid for product groups', 900_000]]);
+  });
+
   it('leaves budget and dates with a campaign that holds the budget', async () => {
     const own = await setup({
       campaigns: [{ ...campaign, objective_type: 'WEB_CONVERSION', intended_promotion_type: 'LEGACY', is_campaign_budget_optimization: true, is_performance_plus: true, daily_spend_cap: 50_000_000 }],

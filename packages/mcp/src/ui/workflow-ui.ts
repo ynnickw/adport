@@ -185,7 +185,7 @@ export const WORKFLOW_UI = String.raw`
       }
       const hasRows=tool==='pinterest_event_quality'?workflowRows(data.items).length:tool==='spotify_dataset_diagnostics'?workflowRows(data.datasources).length:true;
       app.innerHTML=chrome(operationHeader('Measurement health',subject,meta.provider)+notices(data)+
-        (tool==='openai_conversion_events'?workflowNote('Recent event sample. Counts cover the rows shown. (Sample size: '+arr(data.events).length+')'):'')+
+        (tool==='openai_conversion_events'?workflowNote('Sample of about the last 15 minutes. A missing event does not prove that tracking is broken. Counts cover the rows shown. (Sample size: '+arr(data.events).length+')'):'')+
         (body&&hasRows?body:workflowEmpty('No matching observations were returned.'))+workflowDetails(data),'');
     }
 
@@ -280,7 +280,7 @@ export const WORKFLOW_UI = String.raw`
     function distributionIgnoreEcho(data) {
       const pending=distributionReview,actual=data?._adport;
       return !!pending&&actual?.tool===pending.item.tool&&actual.context?.project_id===pending.args.project_id&&
-        actual.accountId===pending.args.account_id&&galleryStable(actual.approval?.arguments)===galleryStable(pending.args);
+        galleryStable(actual.approval?.arguments)===galleryStable(pending.args);
     }
 
     function renderDistribution(data,meta) {

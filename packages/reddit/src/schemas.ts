@@ -3,6 +3,8 @@ import { z } from 'zod';
 
 // Reddit-owned v3 OpenAPI, reviewed2026-11-03 (post-Sep2026 objective migration).
 export const redditId = z.string().regex(/^[A-Za-z0-9_-]+$/);
+/** Custom audience IDs contain a dot, as in ca.129482487242828. */
+export const redditAudienceId = z.string().regex(/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/);
 export const micros = z.number().int().nonnegative().safe();
 export const status = z.enum(['ACTIVE', 'PAUSED']);
 export const objective = z.enum(['APP_INSTALLS', 'BRAND_AWARENESS', 'CATALOG_SALES', 'CLICKS', 'CONVERSIONS', 'IMPRESSIONS', 'LEAD_GENERATION', 'SALES', 'VIDEO_VIEWABLE_IMPRESSIONS']);

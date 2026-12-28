@@ -1,4 +1,4 @@
-import { AdportError, asRecord as fields, errorCode, isRefusedStatus, safeJson, trackWriteRequest } from '@adport/core';
+import { AdportError, asRecord as fields, errorCode, FILE_TIMEOUT_MS, isRefusedStatus, oauthAnswer, REQUEST_TIMEOUT_MS, safeJson, trackWriteRequest, unansweredBy } from '@adport/core';
 
 export interface MicrosoftCredentials {
   developerToken: string;
@@ -78,21 +78,12 @@ export class MicrosoftAdsClient {
       grant_type: 'refresh_token',
     });
     if (this.credentials.clientSecret) body.set('client_secret', this.credentials.clientSecret);
-    const response = await this.fetchImpl(TOKEN_URL, {
+    const data = await oauthAnswer('Microsoft Advertising', 'refresh_token', this.fetchImpl(TOKEN_URL, {
       method: 'POST',
       signal: AbortSignal.timeout(12_000),
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body,
-    });
-    const raw = await response.text();
-    if (!response.ok) {
-      throw new AdportError(
-        'PROVIDER_ERROR',
-        `Microsoft OAuth refresh failed (${response.status}). Public-client refresh tokens expire after ~90 days. Run \`adport connect microsoft\`.`,
-        safeJson(raw),
-      );
-    }
-    const data = JSON.parse(raw) as { access_token: string; expires_in: number; refresh_token?: string };
+    })) as { access_token: string; expires_in: number; refresh_token?: string };
     if (!data.access_token || !Number.isFinite(data.expires_in) || data.expires_in <= 0) {
       throw new AdportError('PROVIDER_ERROR', 'Invalid Microsoft OAuth token response.');
     }
@@ -117,13 +108,15 @@ export class MicrosoftAdsClient {
     if (scope.customerId) headers.CustomerId = scope.customerId;
     if (scope.customerAccountId) headers.CustomerAccountId = scope.customerAccountId;
     // Reads are also POST requests, to paths such as Campaigns/QueryByIds. Only Campaign Management changes something.
-    const refuse = method === 'GET' || service !== 'campaign' || /\/Query[A-Za-z]*$/.test(path) ? undefined : trackWriteRequest();
+    const refuse = method === 'GET' || service !== 'campaign' || /\/Query[A-Za-z]*$/.test(path) ? undefined : trackWriteRequest(), unanswered = unansweredBy('Microsoft Advertising', refuse);
     const response = await this.fetchImpl(`${hosts(this.sandbox)[service]}/${path.replace(/^\//, '')}`, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    const raw = await response.text();
+      // Images, conversions and customer lists are uploaded as JSON.
+      signal: AbortSignal.timeout(/^(?:Media|(?:OfflineConversion\w+|CustomerListUserData)\/Apply)$/.test(path) ? FILE_TIMEOUT_MS : REQUEST_TIMEOUT_MS),
+    }).catch(unanswered);
+    const raw = await response.text().catch(unanswered);
     const refusal = refuse && microsoftRefusal(response.status, safeJson(raw), body);
     if (refusal) refuse(refusal);
     if (!response.ok || options.privatePayload && response.status !== 200) {
@@ -136,16 +129,18 @@ export class MicrosoftAdsClient {
         return JSON.parse(raw) as T;
       } catch { throw new AdportError('PROVIDER_ERROR', 'microsoft: private request returned an unrecognized JSON receipt; native values omitted'); }
     }
-    return (raw ? JSON.parse(raw) : {}) as T;
+    if (!raw && refuse) return {} as T;
+    try { return JSON.parse(raw) as T; } catch (error) { return unanswered(error); }
   }
 
-  /** Plain authorized download (report files); returns raw bytes. */
+  /** Downloads a report from the URL that Microsoft returned. That URL is enough, so no credentials are sent. */
   async download(url: string): Promise<Uint8Array> {
-    const response = await this.fetchImpl(url, {});
+    const unanswered = unansweredBy('Microsoft Advertising');
+    const response = await this.fetchImpl(url, { signal: AbortSignal.timeout(FILE_TIMEOUT_MS) }).catch(unanswered);
     if (!response.ok) {
       throw new AdportError('PROVIDER_ERROR', `Microsoft report download failed (HTTP ${response.status})`);
     }
-    return new Uint8Array(await response.arrayBuffer());
+    return new Uint8Array(await response.arrayBuffer().catch(unanswered));
   }
 }
 

@@ -21,6 +21,8 @@ Adport lists the accounts your login can reach. Check in the ad platform that th
 
 Platforms end a sign-in when it expires, when a password changes or when someone removes the app. Connect the platform again under **Accounts → Ad platforms**, or run `adport connect` for it.
 
+Connecting again does not help if the message says to try again later or to check your platform app. In the first case, wait a few minutes. In the second, correct the client ID and client secret of your own app.
+
 ### The sign-in window closed too early
 
 Remove the Adport server from your assistant and add it again. See [Connect an assistant](connect-an-assistant.md).
@@ -48,7 +50,7 @@ If a tool is still missing, check the platform's guide. It lists what is possibl
 
 Check these in order:
 
-1. **Dates and time zone:** Adport's presets use complete days in UTC.
+1. **Dates and time zone:** Adport's presets use the current date in UTC. On eBay, Reddit, Snapchat and X they use the date in the account's time zone.
 2. **Conversions:** compare the same conversion action and attribution window.
 3. **Recent days:** platforms add late conversions for some days.
 4. **Currency:** each account reports in its own currency.

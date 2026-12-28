@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, reviewWrite, type WriteOperation } from '@adport/core';
+import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, reviewWrite, type ToolContext, type WriteOperation } from '@adport/core';
 import { RedditAdsClient, REDDIT_TOKEN_URL } from '../src/client.js';
 import { RedditAdsProvider } from '../src/provider.js';
 import { audienceUsers, sendEvents } from '../src/management-tools.js';
@@ -11,7 +11,7 @@ import { redditTools } from '../src/tools.js';
 
 // Native paths, envelopes, enums and units verified against Reddit's current v3
 // OpenAPI fetched2026-11-03; pre-hashed keys follow Reddit's About Match Keys.
-const A = 'a2_test', C = 'campaign-1', U = 'audience-1', S = 'saved-1', P = 'pixel-1', H = 'a'.repeat(64), J = 'b'.repeat(64);
+const A = 'a2_test', C = 'campaign-1', U = 'ca.129482487242828', S = 'saved-1', P = 'pixel-1', H = 'a'.repeat(64), J = 'b'.repeat(64);
 const audience = { id: U, ad_account_id: A, name: 'Customers', type: 'CUSTOMER_LIST', status: 'VALID' };
 const saved = { id: S, ad_account_id: A, name: 'Saved', type: 'REDDIT_AUDIENCE', status: 'VALID', active_ad_groups_count: 3, targeting: { communities: ['t5_keep'], geolocations: ['US'], expand_targeting: false } };
 type Call = { url: URL; init: RequestInit };
@@ -49,7 +49,7 @@ describe('Reddit native custom and saved audiences', () => {
     const input = { name: 'Visitors', pixel_audience_config: { pixel_ids: [P], targetings: ['PAGE_VISIT', 'CUSTOM'], custom_targetings: ['pricing'], lookback_window_days: 30 } };
     await provider.applyWrite(op('reddit_create_pixel_audience', input, 'create'), guard); expect(body(mutations(calls)[0]!)).toEqual({ data: { ...input, type: 'PIXEL_RETARGETING' } });
     await expect(provider.previewWrite(op('reddit_create_pixel_audience', { ...input, pixel_audience_config: { ...input.pixel_audience_config, pixel_ids: ['foreign'] } }, 'create'), guard)).rejects.toThrow('not in the account');
-    await expect(provider.previewWrite(op('reddit_create_pixel_audience', { ...input, pixel_audience_config: { ...input.pixel_audience_config, lookback_window_days: 91 } }, 'create'), guard)).rejects.toThrow();
+    for (const change of [{ lookback_window_days: 91 }, { custom_targetings: undefined }, { custom_targetings: [] }, { targetings: ['PAGE_VISIT'] }]) await expect(provider.previewWrite(op('reddit_create_pixel_audience', { ...input, pixel_audience_config: { ...input.pixel_audience_config, ...change } }, 'create'), guard)).rejects.toThrow('targetings' in change || 'custom_targetings' in change ? 'need each other' : undefined);
   });
   it('verifies engagement campaign ownership and uses native uppercase tracking types', async () => {
     const { provider, calls } = fixture(call => call.init.method === 'POST' ? { data: { id: U, ad_account_id: A, ...body(call).data } } : undefined);
@@ -76,6 +76,11 @@ describe('Reddit native custom and saved audiences', () => {
   ])('rejects foreign or externally managed membership before writes', async value => {
     const { provider, calls } = fixture(call => call.url.pathname === `/api/v3/custom_audiences/${U}` ? { data: value } : undefined); await expect(provider.previewWrite(op('reddit_update_audience_users', users), guard)).rejects.toThrow(); expect(mutations(calls)).toEqual([]);
   });
+  it('lists and reads audiences by the ID that Reddit gives them', async () => {
+    const { provider } = fixture(), tools = redditTools(provider), call = (name: string, input: Record<string, unknown>) => { const tool = tools.find(entry => entry.name === name)!; return tool.handler(tool.input.parse({ account_id: A, ...input }) as never, {} as ToolContext); };
+    expect(await call('reddit_audiences', {})).toMatchObject({ items: [audience] }); expect(await call('reddit_get_audience', { audience_id: U })).toEqual(audience);
+    for (const audience_id of ['..', '.', 'ca..1', 'ca/1']) expect(audienceUsers.safeParse({ ...users, audience_id }).success).toBe(false);
+  });
   it('permits an available shared audience read and denies deletion of it', async () => {
     const { provider, calls } = fixture(call => call.url.pathname === `/api/v3/custom_audiences/${U}` ? { data: { ...audience, ad_account_id: 'foreign' } } : undefined);
     expect(await provider.management.audience(A, U)).toMatchObject({ ad_account_id: 'foreign' }); await expect(provider.previewWrite(op('reddit_delete_audience', { audience_id: U }, 'remove'), guard)).rejects.toThrow('shared audiences'); expect(mutations(calls)).toEqual([]);
@@ -91,10 +96,19 @@ describe('Reddit native custom and saved audiences', () => {
     const operation = op('reddit_update_saved_audience', { saved_audience_id: S, targeting: { geolocations: ['CA'] } }); expect((await provider.previewWrite(operation, guard)).changes[0]).toContain('Active ad groups: 3'); await provider.applyWrite(operation, guard); expect(body(mutations(calls)[1]!)).toEqual({ data: { targeting: { ...saved.targeting, geolocations: ['CA'] } } });
     await provider.applyWrite(op('reddit_delete_saved_audience', { saved_audience_id: S }, 'remove'), guard); expect(mutations(calls)[2]!.init.method).toBe('PATCH'); expect(body(mutations(calls)[2]!)).toEqual({ data: { status: 'DELETED' } });
   });
+  it('edits saved targeting with as many entries as Reddit allows', async () => {
+    const list = (length: number) => Array.from({ length }, (_, index) => `entry ${index}`), targeting = { communities: list(1500), keywords: list(1000), excluded_keywords: list(2000), geolocations: list(3000) };
+    const { provider, calls } = fixture(call => call.url.pathname !== `/api/v3/saved_audiences/${S}` ? undefined : { data: { ...saved, targeting, ...(call.init.method === 'PATCH' ? body(call).data : {}) } });
+    await provider.applyWrite(op('reddit_update_saved_audience', { saved_audience_id: S, targeting: { geolocations: ['CA'] } }), guard); expect(body(mutations(calls)[0]!)).toEqual({ data: { targeting: { ...targeting, geolocations: ['CA'] } } });
+    await expect(provider.previewWrite(op('reddit_update_saved_audience', { saved_audience_id: S, targeting: { keywords: list(1001) } }), guard)).rejects.toThrow('1000');
+  });
   it('refuses unknown saved targeting and unavailable audience references instead of resetting them', async () => {
     const unknown = fixture(call => call.url.pathname === `/api/v3/saved_audiences/${S}` ? { data: { ...saved, targeting: { ...saved.targeting, future_dimension: ['value'] } } } : undefined);
     await expect(unknown.provider.previewWrite(op('reddit_update_saved_audience', { saved_audience_id: S, targeting: { communities: [] } }), guard)).rejects.toThrow('unsupported fields'); expect(mutations(unknown.calls)).toEqual([]);
     const { provider, calls } = fixture(); await expect(provider.previewWrite(op('reddit_create_saved_audience', { name: 'Foreign reference', targeting: { custom_audience_ids: ['foreign'] } }, 'create'), guard)).rejects.toThrow('not available'); expect(mutations(calls)).toEqual([]);
+  });
+  it.each([['reddit_update_audience_users', 'user_data'], ['reddit_send_conversion_events', 'events']])('%s keeps %s out of the approval data', (name, input) => {
+    expect(redditTools(fixture().provider).find(tool => tool.name === name)?.sensitiveInputs).toEqual([input]);
   });
   it('keeps the shared policy gate exact and stores no audience identifiers in its audit summaries', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'reddit-audience-')); dirs.push(directory);
@@ -139,6 +153,7 @@ describe('Reddit measurement and native conversion events', () => {
     { pixel_id: P, test_id: 'test', events: [{ ...event, user: { email: 'person@example.com' } }] },
     { pixel_id: P, test_id: 'test', events: [{ ...event, metadata: { conversion_id: 'id', value: 12.34 } }] },
     { pixel_id: P, test_id: 'test', events: [{ ...event, type: { tracking_type: 'CUSTOM' } }] },
+    { pixel_id: P, test_id: 'test', events: [{ ...event, event_at: 1_793_620_800 }] },
   ])('rejects ambiguous modes, duplicate/missing IDs and invalid event/match-key fields', input => { expect(sendEvents.safeParse(input).success).toBe(false); });
   it('does not submit to unavailable Pixels or report success from a malformed native receipt', async () => {
     const { provider, calls } = fixture(call => call.init.method === 'POST' ? { data: {} } : undefined);

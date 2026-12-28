@@ -45,5 +45,5 @@ export const insightsOutput = z.object({
     actions: z.array(actionMetric).optional(), action_values: z.array(actionMetric).optional(),
     purchase_roas: z.array(actionMetric).optional(),
   }).passthrough()),
-  row_count: z.number().int().nonnegative(),
+  row_count: z.number().int().nonnegative(), truncated: z.boolean().optional(),
 });

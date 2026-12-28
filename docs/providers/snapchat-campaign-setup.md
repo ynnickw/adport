@@ -49,6 +49,7 @@ An ad squad can have its own end time and then stops before its campaign. The pr
 
 - **What you leave out** stays. A list you supply replaces the old list.
 - **Several countries** need a demographic entry with a single language.
+- **Long targeting:** Snapchat stores more than 500 targeting entries separately. Change such an ad squad in Snapchat Ads Manager.
 - **Review:** a targeting change triggers a review by Snapchat and can briefly interrupt delivery.
 
 ## Creatives
@@ -152,7 +153,7 @@ Fields you leave out stay. Adport checks whether the button fits the attachment 
 
 ### Audience data
 
-Previews and the audit log show only counts and a checksum. The approved data is kept privately for the 15 minutes in which you can approve. Snapchat's error messages are shown without hashes and logins. Event audiences must include past events (prefill).
+Previews and the audit log show only counts and a checksum. The preview card for `snapchat_add_audience_users` and `snapchat_remove_audience_users` has no approve button, so approve in the chat. The approved data is kept privately for the 15 minutes in which you can approve. Snapchat's error messages are shown without hashes and logins. Event audiences must include past events (prefill).
 
 Campaigns, profiles, apps and Pixels used by an audience must already be available to the account.
 

@@ -19,15 +19,18 @@ export class FindingsStore implements FindingsRepository {
   constructor(private readonly dir: string = path.join(adportHome(), 'findings')) {}
 
   private file(id: string): string {
-    return path.join(this.dir, `${id.replace(/[^a-zA-Z0-9_.:-]/g, '_')}.json`);
+    const name = id.replace(/[^a-zA-Z0-9_.:-]/g, '_');
+    // Windows does not allow colons in file names.
+    return path.join(this.dir, `${process.platform === 'win32' ? name.replaceAll(':', '%3A') : name}.json`);
   }
 
   async list(filter: { status?: FindingStatus; provider?: string } = {}): Promise<AuditFinding[]> {
     let names: string[];
     try {
       names = await fs.readdir(this.dir);
-    } catch {
-      return [];
+    } catch (err: unknown) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw err;
     }
     const findings: AuditFinding[] = [];
     for (const name of names) {

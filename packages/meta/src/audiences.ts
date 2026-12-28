@@ -1,6 +1,6 @@
 import { AdportError, asRecord as object, canonicalHash as digest, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation, type WritePreview } from '@adport/core';
 import { z } from 'zod';
-import { MetaGraphClient, normalizeAccountId, type Row } from './client.js';
+import { MetaGraphClient, normalizeAccountId, ownedElsewhere, type Row } from './client.js';
 import { EXISTING_AD_SETS, inventory } from './plan.js';
 import type { MetaAdsProvider } from './provider.js';
 
@@ -25,13 +25,16 @@ const fields = 'id,account_id,name,description,subtype,customer_file_source,pixe
 const configurationFields = ['id', 'account_id', 'name', 'description', 'subtype', 'customer_file_source', 'pixel_id', 'retention_days', 'rule', 'rule_v2', 'lookalike_spec', 'seed_audience', 'is_value_based', 'permission_for_actions', 'sharing_status', 'lookalike_audience_ids'];
 const writes = new Set(['meta_create_custom_audience', 'meta_update_custom_audience', 'meta_delete_custom_audience', 'meta_create_website_audience', 'meta_update_website_audience', 'meta_create_lookalike_audience']);
 const nativeId = (value: unknown): string | undefined => typeof value === 'string' && /^\d+$/.test(value) ? value : typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? String(value) : undefined;
+/** Meta returns audience rules as JSON text. A rule that cannot be read could hide a reference. Other text, such as a name, holds none. */
 function contains(value: unknown, audience: string): boolean {
+  if (typeof value !== 'string' || !/^[\[{]/.test(value)) return refersTo(value, audience);
+  try { return refersTo(JSON.parse(value), audience); } catch { throw new AdportError('PROVIDER_ERROR', 'Meta returned an audience rule that could not be inspected.'); }
+}
+function refersTo(value: unknown, audience: string): boolean {
   if (typeof value === 'number' && Number.isInteger(value) && !Number.isSafeInteger(value)) throw new AdportError('PROVIDER_ERROR', 'Meta returned an audience reference outside the safe integer range.');
   if (value === audience || (typeof value === 'number' && nativeId(value) === audience)) return true;
-  if (Array.isArray(value)) return value.some(item => contains(item, audience));
-  if (value !== null && typeof value === 'object') return Object.values(value).some(item => contains(item, audience));
-  // Native audience rules are JSON strings; never execute their content.
-  if (typeof value === 'string' && /^[\[{]/.test(value)) { try { return contains(JSON.parse(value), audience); } catch { throw new AdportError('PROVIDER_ERROR', 'Meta returned an audience rule that could not be inspected.'); } }
+  if (Array.isArray(value)) return value.some(item => refersTo(item, audience));
+  if (value !== null && typeof value === 'object') return Object.values(value).some(item => refersTo(item, audience));
   return false;
 }
 
@@ -48,7 +51,8 @@ export class MetaAudienceService {
     const account = normalizeAccountId(input.account_id);
     const page = await this.client.getPage<Row>(`act_${account}/customaudiences`, { fields, limit: String(input.limit), ...(input.cursor ? { after: input.cursor } : {}) });
     if (page.rows.length > input.limit) throw new AdportError('PROVIDER_ERROR', 'Meta returned an oversized audience page.');
-    return { rows: page.rows.map(value => this.owned(value, account)), truncated: Boolean(page.next_cursor), ...(page.next_cursor ? { next_cursor: page.next_cursor } : {}) };
+    const own = page.rows.filter(value => !ownedElsewhere(value, account)), hidden = page.rows.length - own.length;
+    return { rows: own.map(value => this.owned(value, account)), truncated: Boolean(page.next_cursor), ...(page.next_cursor ? { next_cursor: page.next_cursor } : {}), ...(hidden ? { other_accounts_hidden: hidden } : {}) };
   }
   async get(accountId: string, audienceId: string) {
     const account = normalizeAccountId(accountId);
@@ -81,7 +85,7 @@ export class MetaAudienceService {
       if (contains(value.targeting, audienceId)) add('saved_audience', value);
     }
     for (const value of audiences.rows) {
-      this.owned(value, account);
+      if (!ownedElsewhere(value, account)) this.owned(value, account);
       if (value.id !== audienceId && [value.seed_audience, value.lookalike_spec, value.rule, value.rule_v2].some(item => contains(item, audienceId))) add('audience', value);
     }
     const sharedAccounts = sharing.rows.map(value => {
@@ -175,7 +179,7 @@ export class MetaAudienceService {
 export function metaAudienceTools(provider: MetaAdsProvider): AnyToolDefinition[] {
   const write = (tool: string, description: string, payload: z.ZodObject, kind: 'create' | 'update' | 'remove') => guardedWriteTool({ name: tool, namespace: 'meta', provider: 'meta', kind, destructive: kind !== 'create', description, payload });
   return [
-    defineTool({ name: 'meta_list_custom_audiences', namespace: 'meta', description: 'List owned audience configuration and native readiness/count bounds. Continue next_cursor as cursor; no customer records are returned.', input: z.object({ account_id: accountId, limit: z.number().int().positive().max(200).default(50), cursor: cursor.optional() }), output: z.object({ rows: z.array(row), truncated: z.boolean(), next_cursor: cursor.optional() }), pagination: { cursorInput: 'cursor' }, annotations: { readOnly: true }, handler: input => provider.audiences.list(input) }),
+    defineTool({ name: 'meta_list_custom_audiences', namespace: 'meta', description: 'List owned audience configuration and native readiness/count bounds. other_accounts_hidden counts audiences shared by other accounts. Continue next_cursor as cursor; no customer records are returned.', input: z.object({ account_id: accountId, limit: z.number().int().positive().max(200).default(50), cursor: cursor.optional() }), output: z.object({ rows: z.array(row), truncated: z.boolean(), next_cursor: cursor.optional(), other_accounts_hidden: z.number().int().positive().optional() }), pagination: { cursorInput: 'cursor' }, annotations: { readOnly: true }, handler: input => provider.audiences.list(input) }),
     defineTool({ name: 'meta_get_custom_audience', namespace: 'meta', description: 'Read owned audience configuration and snapshot_hash for edits/lookalike creation. Volatile size/readiness values are excluded from the hash.', input: z.object({ account_id: accountId, audience_id: id }), output: audienceView, annotations: { readOnly: true }, handler: input => provider.audiences.get(input.account_id, input.audience_id) }),
     defineTool({ name: 'meta_custom_audience_usage', namespace: 'meta', description: 'Inspect selected-account ad-set, saved-audience and audience references, derived lookalikes and native sharing before deletion. Returns context_hash and bounded scan completeness; no global or atomic usage guarantee.', input: z.object({ account_id: accountId, audience_id: id }), output: usageView, annotations: { readOnly: true }, handler: input => provider.audiences.usage(input.account_id, input.audience_id) }),
     write('meta_create_custom_audience', 'Create an empty customer list. To create one with people in it, use customer_list_upload. Not attached to delivery.', createCustomer, 'create'),

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { TikTokClient } from './client.js';
 import type { TikTokAdsProvider } from './provider.js';
 
-const DAY = 86_400, MAX_DAYS = 28, WAIT_MS = 40_000, MAX_TEXT = 400;
+const DAY = 86_400, MAX_DAYS = 28, MAX_REQUEST = 30 * DAY, WAIT_MS = 40_000, MAX_TEXT = 400;
 const KINDS = { status: 'STATUS', budget: 'BUDGET', bidding: 'BIDDING_AND_OPTIMIZATION', targeting: 'TARGETING' } as const;
 const SCOPES = ['campaign_id', 'ad_group_id', 'ad_id'] as const;
 const id = z.string().regex(/^\d+$/);
@@ -28,13 +28,16 @@ const unreadable = (file = '') => {
  */
 export async function changeHistory(client: TikTokClient, timezone: string | undefined, query: TikTokHistoryQuery, wait: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms))): Promise<HistoryResult> {
   const timeZone = knownTimeZone(timezone), window = historyWindow('tiktok_change_history', query, timeZone), advertiser_id = query.account_id;
-  if (window.until - window.since > MAX_DAYS * DAY) throw new AdportError('INVALID_INPUT', `TikTok returns up to ${MAX_DAYS} days at a time. Choose a later since or an earlier until.`);
+  const length = window.until - window.since;
+  // An hour more, for days that contain the autumn clock change.
+  if (length > MAX_DAYS * DAY + 3600) throw new AdportError('INVALID_INPUT', `TikTok returns up to ${MAX_DAYS} days at a time. Choose a later since or an earlier until.`);
   const resumed = window.position ? /^(\d+)\.(\d{1,7})$/.exec(window.position) : undefined;
   if (resumed === null) throw new AdportError('INVALID_INPUT', 'This cursor does not belong to tiktok_change_history.');
   const clock = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 19).replace('T', ' ');
-  // The docs do not say in which time zone TikTok reads the period. A day more on each side covers all of them.
+  // The docs do not say in which time zone TikTok reads the period. A day more on each side covers all of them, within the 30 days that TikTok allows.
+  const margin = Math.min(DAY, (MAX_REQUEST - length) / 2);
   const task = resumed?.[1] ?? (await client.post<{ task_id?: string | number }>('changelog/task/create', {
-    advertiser_id, start_time: clock(window.since - DAY), end_time: clock(window.until + DAY), timezone: timeZone,
+    advertiser_id, start_time: clock(window.since - margin), end_time: clock(window.until + margin), timezone: timeZone,
     ...(query.kind ? { module: KINDS[query.kind] } : {}), ...(query.ad_id ? { object_type: 'AD', object_ids: [query.ad_id] } : {}),
   })).task_id;
   if (!task || !/^\d+$/.test(String(task))) throw unreadable();
@@ -55,11 +58,11 @@ export async function changeHistory(client: TikTokClient, timezone: string | und
   return historyPage('tiktok_change_history', rows, query.limit, own, timeZone);
 }
 
-/** TikTok filters by IDs of one level only, so a campaign is widened to what is inside. TikTok does not list deleted ones. */
+/** TikTok filters by IDs of one level only, so a campaign is widened to what is inside, with deleted ones, which TikTok leaves out by default. */
 async function family(client: TikTokClient, { account_id, campaign_id, ad_group_id }: TikTokHistoryQuery): Promise<Set<string> | undefined> {
   const parent = campaign_id ?? ad_group_id;
   if (!parent) return undefined;
-  const filtering = campaign_id ? { campaign_ids: [campaign_id] } : { adgroup_ids: [ad_group_id] }, found = new Set([parent]);
+  const filtering = { ...(campaign_id ? { campaign_ids: [campaign_id] } : { adgroup_ids: [ad_group_id] }), primary_status: 'STATUS_ALL' }, found = new Set([parent]);
   for (const [path, key] of [...(campaign_id ? [['adgroup/get', 'adgroup_id']] : []), ['ad/get', 'ad_id']] as Array<[string, string]>) {
     for (let page = 1, pages = 1; page <= pages; page++) {
       const data = await client.get<{ list?: Array<Record<string, unknown>>; page_info?: { total_page?: number } }>(path, { advertiser_id: account_id, filtering, fields: [key], page, page_size: 1000 });

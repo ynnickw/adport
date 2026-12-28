@@ -46,7 +46,7 @@ An advertising ID is the ID a phone uses for ads, called IDFA on iPhones and GAI
 Any CSV with a header row works, for example an export from your shop or from Excel. It can have up to 100,000 rows.
 
 - **Columns:** Adport knows the usual names in English and German, such as `Email`, `Phone` or `Telefonnummer`. Use `columns` for others.
-- **Phone numbers** need a country code. If yours have none, pass `phone_country_code`, such as `49`.
+- **Phone numbers** need a country code. If yours have none, pass `phone_country_code`, such as `49`. Numbers that can be read in two ways are left out.
 - **Already hashed?** Values that are SHA-256 stay as they are.
 - **Other columns** are ignored. The preview names them.
 
@@ -86,7 +86,9 @@ Short lists can be passed as `people` instead of a file. Adport hashes them befo
 
 Large lists are sent in several requests. If a platform stops in the middle, you see how many entries it took and the ID of a new audience. You can send the same list again. Nobody is counted twice.
 
-If this happens while you replace a list on Meta or Microsoft, the audience holds only the people sent so far. On Google Ads, it can still hold the people from before. In both cases, send the whole list again.
+If the answer of a platform gets lost, the message says that it did not confirm the upload. The audience may already have changed.
+
+If an upload stops in the middle while you replace a list on Meta or Microsoft, the audience holds only the people sent so far. On Google Ads, it can still hold the people from before. In both cases, send the whole list again.
 
 ### Previews
 

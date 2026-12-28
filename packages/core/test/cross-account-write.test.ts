@@ -30,6 +30,13 @@ describe('cross-account structural policy metadata', () => {
   it('rejects any protected destination before provider preview or execution, including canonical IDs', async () => {
     const f = await fixture(['2222222222']);await expect(f.runtime.registry.call(f.tool.name, { account_id: '1111111111', recipients: ['222-222-2222'] }, f.runtime.ctx)).rejects.toMatchObject({ code: 'POLICY_VIOLATION' });expect(f.provider.previewWrite).not.toHaveBeenCalled();expect(f.provider.applyWrite).not.toHaveBeenCalled();
   });
+  it('rejects a protected account that only the provider can see, at preview and at apply', async () => {
+    const f = await fixture(['2222222222']), input = { account_id: '1111111111', recipients: ['3333333333'] }, plan = await f.provider.previewWrite({} as WriteOperation, { forcePausedCreation: true });
+    const preview: any = await f.runtime.registry.call(f.tool.name, input, f.runtime.ctx);
+    vi.mocked(f.provider.previewWrite).mockResolvedValue({ ...plan, affectedAccountIds: ['222-222-2222'] });
+    for (const call of [input, { ...input, pending_operation_id: preview.pending_operation_id }]) await expect(f.runtime.registry.call(f.tool.name, call, f.runtime.ctx)).rejects.toThrow('protected by policy');
+    expect(f.provider.applyWrite).not.toHaveBeenCalled();
+  });
   it('invalidates an approval if affected accounts change even with identical payload', async () => {
     const f = await fixture(), op: WriteOperation = { provider: 'google', accountId: '1111111111', tool: 'google_test_share', kind: 'update', payload: {}, affectedAccountIds: ['2222222222'] }, pending = await f.engine.validate(f.provider, op);
     for (const affectedAccountIds of [undefined, ['3333333333']]) await expect(f.engine.apply(f.provider, { ...op, affectedAccountIds }, pending.pendingOperationId)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });expect(f.provider.applyWrite).not.toHaveBeenCalled();

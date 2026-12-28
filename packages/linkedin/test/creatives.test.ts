@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, creativesOutput, verifyMedia, type MediaResolver, type WriteOperation } from '@adport/core';
 import { LinkedInAdsClient, LINKEDIN_API_VERSION } from '../src/client.js';
 import { LinkedInAdsProvider } from '../src/provider.js';
@@ -79,6 +79,12 @@ describe('LinkedIn creative wire contracts and review forms', () => {
     const { provider, calls } = fixture(call => decodeURIComponent(call.url.pathname).endsWith(`/creatives/${U}`) ? { ...creative, content: { textAd: { ...creative.content.textAd, futureField: 'keep' } } } : undefined);
     await expect(provider.previewWrite(op('linkedin_update_text_ad', { creative_id: U, headline: 'Edited' }), guard)).rejects.toThrow('unsupported fields'); expect(writes(calls)).toEqual([]);
   });
+  it('creates a requested draft as a draft', async () => {
+    const { provider, calls } = fixture(), operation = op('linkedin_create_text_ad', { ...create, status: 'DRAFT' }, 'create');
+    expect((await provider.previewWrite(operation, guard)).coercions).toEqual([]);
+    await provider.applyWrite(operation, guard);
+    expect(body(writes(calls)[0]!).intendedStatus).toBe('DRAFT');
+  });
   it.each([
     ['foreign', { image: { owner: 'urn:li:organization:999' } }, 'not owned by or registered in'],
     ['not-ready', { image: { status: 'PROCESSING' } }, 'image is not AVAILABLE'],
@@ -110,8 +116,9 @@ describe('LinkedIn checksum-bound image transfer', () => {
   const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), sha256 = createHash('sha256').update(bytes).digest('hex'), input = { name: 'QA image', media_id: '00000000-0000-4000-8000-000000000001', expected_sha256: sha256 };
   const media: MediaResolver = { read: async (source, options) => verifyMedia(bytes, 'qa.png', source.expected_sha256, options) };
   it('initializes only on apply, binds the account library, transfers exact bytes and leaves readiness for a later read', async () => {
-    const { provider, calls } = fixture(undefined, media), operation = op('linkedin_upload_image', input, 'create'); const preview = await provider.previewWrite(operation, guard); expect(writes(calls)).toEqual([]); expect(preview.changes[0]).toContain('named "QA image"');
+    const { provider, calls } = fixture(undefined, media), operation = op('linkedin_upload_image', input, 'create'), timeout = vi.spyOn(AbortSignal, 'timeout'); const preview = await provider.previewWrite(operation, guard); expect(writes(calls)).toEqual([]); expect(preview.changes[0]).toContain('named "QA image"');
     expect(await provider.applyWrite(operation, guard)).toMatchObject({ resourceIds: [I], details: { status: 'UPLOAD_ACCEPTED', next_tool: 'linkedin_get_library_image' } }); const [init, transfer] = writes(calls); expect(init!.url.searchParams.get('action')).toBe('initializeUpload'); expect(body(init!)).toEqual({ initializeUploadRequest: { owner: AU, mediaLibraryMetadata: { associatedAccount: AU, assetName: 'QA image' } } }); expect(transfer!.init.body).toEqual(bytes); expect(transfer!.init.redirect).toBe('error'); expect(transfer!.init.headers).toMatchObject({ authorization: 'Bearer private-access', 'content-type': 'application/octet-stream' });
+    expect(timeout).toHaveBeenLastCalledWith(240_000); timeout.mockRestore();
   });
   it.each(['https://evil.example/dms-uploads/file', 'https://www.linkedin.com/not-an-upload', 'https://www.linkedin.com/dms-uploads/file#fragment'])('rejects unsafe upload destination %s without sending bytes or a bearer token', async uploadUrl => {
     const { provider, calls } = fixture(call => call.init.method === 'POST' ? { value: { image: I, uploadUrl, uploadUrlExpiresAt: Date.now() + 60_000 } } : undefined, media); await expect(provider.applyWrite(op('linkedin_upload_image', input, 'create'), guard)).rejects.toMatchObject({ details: { resource_ids: [I] } }); expect(calls.filter(call => call.init.method === 'PUT')).toEqual([]);
@@ -127,6 +134,10 @@ describe('LinkedIn native image library', () => {
   it('uses the associatedAccount finder and renders native processing/ownership/name', async () => {
     const { provider, calls } = fixture(call => call.url.pathname === '/rest/images' ? { elements: [libraryImage], paging: { start: 0, count: 1, links: [{ rel: 'next', href: 'https://api.linkedin.com/rest/images?ignored=true' }] } } : undefined);
     const result = await provider.creatives.images({ account_id: A, library_status: 'ACTIVE', start: 0, count: 1 }); expect(creativesOutput.safeParse(result).success).toBe(true); expect(result.next_start).toBe(1); expect(result.creatives[0]).toMatchObject({ name: 'Native library image', type: 'IMAGE_ASSET', status: 'AVAILABLE', media: [{ type: 'image', url: image.downloadUrl }] }); expect(Object.fromEntries(calls.at(-1)!.url.searchParams)).toMatchObject({ q: 'associatedAccount', associatedAccount: AU, mediaLibraryStatus: '(value:ACTIVE)', start: '0', count: '1' });
+  });
+  it.each([{ total: 40 }, { links: [{ rel: 'next' }] }])('refuses an empty page that claims more images: %j', async more => {
+    const { provider } = fixture(call => call.url.pathname === '/rest/images' ? { elements: [], paging: { start: 20, count: 20, ...more } } : undefined);
+    await expect(provider.creatives.images({ account_id: A, library_status: 'ACTIVE', start: 20, count: 20 })).rejects.toThrow('did not advance');
   });
   it('updates nested library metadata with an account-bound native partial patch and readback', async () => {
     let current = structuredClone(libraryImage);

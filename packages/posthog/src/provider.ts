@@ -8,12 +8,14 @@ export const POSTHOG_READ_SCOPES = ['project:read', 'action:read', 'event_defini
 
 type Row = Record<string, unknown>;
 
+const isEventName = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 400 && !/[\u0000-\u001f]/.test(value);
+
 /** Stable goal IDs: `action:<id>` for Actions and `event:<name>` for custom events. */
 export function posthogGoalId(value: string): PostHogGoal {
   const action = /^action:([1-9]\d{0,15})$/.exec(value);
   if (action) return { id: value, kind: 'action', actionId: Number(action[1]) };
-  const event = /^event:(.{1,400})$/s.exec(value);
-  if (event && !/[\u0000-\u001f]/.test(event[1]!)) return { id: value, kind: 'event', event: event[1]! };
+  const event = value.startsWith('event:') ? value.slice('event:'.length) : undefined;
+  if (isEventName(event)) return { id: value, kind: 'event', event };
   throw new AdportError('INVALID_INPUT', 'PostHog goal IDs look like action:<id> or event:<name>. Use analytics_goals.');
 }
 
@@ -45,11 +47,11 @@ function project(raw: Row, id: string): PostHogProject {
   const revenueConfig = raw.revenue_analytics_config;
   const base = currencyCode(object(revenueConfig) ? revenueConfig.base_currency : undefined) ?? currencyCode(raw.base_currency);
   return { id, name: typeof raw.name === 'string' ? raw.name : id, timezone: typeof raw.timezone === 'string' ? raw.timezone : undefined,
-    currency: base, revenue: revenueEvents(revenueConfig, base), configuredGoals: configuredGoals(raw) };
+    currency: base, revenue: revenueEvents(revenueConfig, base), ...savedConversionGoals(raw) };
 }
 
 /** Web and marketing analytics conversion goals saved on the project: a plain event or an Action without extra filters. */
-function configuredGoals(raw: Row): Array<AnalyticsGoal & PostHogGoal> {
+function savedConversionGoals(raw: Row): Pick<PostHogProject, 'configuredGoals' | 'savedGoals'> {
   const config = object(raw.marketing_analytics_config) ? raw.marketing_analytics_config : {};
   const goals = Array.isArray(config.conversion_goals) ? config.conversion_goals.filter(object) : [];
   const result: Array<AnalyticsGoal & PostHogGoal> = [];
@@ -59,11 +61,14 @@ function configuredGoals(raw: Row): Array<AnalyticsGoal & PostHogGoal> {
     const name = typeof goal.conversion_goal_name === 'string' && goal.conversion_goal_name ? goal.conversion_goal_name : undefined;
     if (goal.kind === 'ActionsNode' && /^[1-9]\d{0,15}$/.test(String(goal.id)))
       result.push({ ...posthogGoalId('action:' + goal.id), name: name ?? (typeof goal.name === 'string' ? goal.name : 'Action ' + goal.id), counting_method: COUNTING });
-    else if (goal.kind === 'EventsNode' && typeof goal.event === 'string' && goal.event)
+    else if (goal.kind === 'EventsNode' && isEventName(goal.event))
       result.push({ ...posthogGoalId('event:' + goal.event), name: name ?? goal.event, counting_method: COUNTING });
   }
-  return result;
+  return { configuredGoals: result, savedGoals: goals.length };
 }
+
+/** The project was deleted, or the credentials no longer reach it. */
+const isUnreadableProject = (error: unknown) => error instanceof AdportError && object(error.details) && ['not_found', 'access_denied'].includes(String(error.details.reason));
 
 export class PostHogProvider implements AdProvider {
   readonly id = 'posthog';
@@ -75,11 +80,19 @@ export class PostHogProvider implements AdProvider {
   async applyWrite(_op: WriteOperation): Promise<WriteResult> { throw new AdportError('POLICY_VIOLATION', 'Website analytics is read-only.'); }
 
   async listAccounts(): Promise<Account[]> {
-    return (await this.client.projects()).map(raw => {
-      const id = String(raw.id);
-      const { name, timezone, currency } = project(raw, id);
-      return { provider: this.id, id, name, ...(currency ? { currency } : {}), ...(timezone ? { timezone } : {}) };
-    });
+    const unreadable: unknown[] = [];
+    const accounts = await Promise.all([...this.client.projectIds].map(async (id): Promise<Account> => {
+      try {
+        const { name, timezone, currency } = await this.project(id);
+        return { provider: this.id, id, name, ...(currency ? { currency } : {}), ...(timezone ? { timezone } : {}) };
+      } catch (error) {
+        if (!isUnreadableProject(error)) throw error;
+        unreadable.push(error);
+        return { provider: this.id, id, name: '(details unavailable)', status: 'UNKNOWN' };
+      }
+    }));
+    if (unreadable.length === accounts.length) throw unreadable[0];
+    return accounts;
   }
 
   private async project(accountId: string): Promise<PostHogProject> {
@@ -105,7 +118,7 @@ export class PostHogProvider implements AdProvider {
     for (const definition of events) {
       if (typeof definition.name !== 'string') throw new AdportError('PROVIDER_ERROR', 'PostHog returned an invalid event definition.');
       // Built-in events start with $. Custom events are the ones a project designates as conversions.
-      if (!definition.name || definition.name.startsWith('$') || definition.name.length > 400) continue;
+      if (!isEventName(definition.name) || definition.name.startsWith('$')) continue;
       const goal = posthogGoalId('event:' + definition.name);
       if (!goals.has(goal.id)) goals.set(goal.id, { ...goal, name: definition.name, counting_method: COUNTING });
     }

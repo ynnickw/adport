@@ -22,7 +22,8 @@ export function registryCommandError(result, action, { missingIsTransient = fals
 
 export function isExistingVersionConflict(result) {
   const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`;
-  return ['E409', 'E403'].includes(npmErrorCode(result)) && /cannot publish over (?:the )?previously (?:staged|published) versions?\b/i.test(output);
+  // npm's own check before the upload reports the conflict without a code.
+  return ['E409', 'E403', undefined].includes(npmErrorCode(result)) && /cannot publish over (?:the )?previously (?:staged|published) versions?\b/i.test(output);
 }
 
 export async function retryRegistry(operation, {

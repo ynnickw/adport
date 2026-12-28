@@ -119,7 +119,7 @@ describe('X native custom-audience lifecycle', () => {
     const f = fixture({ handler: call => call.url.pathname.endsWith('/users') ? response : undefined }), current = (await f.service.get({ account_id: accountId, custom_audience_id: audienceId })).audience;
     await expect(f.provider.applyWrite(f.op('x_update_custom_audience_users', { custom_audience_id: audienceId, expected_configuration_hash: current.configuration_hash, operations: members }), guard)).rejects.toMatchObject({ details: { resource_ids: [audienceId], batch_sha256: expect.stringMatching(/^[a-f0-9]{64}$/) } });expect(writes(f.calls)).toHaveLength(1);
   });
-  it.each([401, 403, 429])('preserves an actionable native HTTP%s rejection without retry', async status => {
+  it.each([400, 401, 403, 404, 429])('preserves an actionable native HTTP%s rejection without retry', async status => {
     const f = fixture({ handler: call => call.init.method === 'POST' ? Response.json({}, { status }) : undefined });
     await expect(f.provider.applyWrite(f.op('x_create_custom_audience', { name: 'QA' }), guard)).rejects.toMatchObject({ details: { http_status: status } });expect(writes(f.calls)).toHaveLength(1);
   });

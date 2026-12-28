@@ -8,9 +8,13 @@ import {
   LocalMediaResolver,
   METRICS,
   addRatios,
+  noAnswer,
+  pickMetrics,
+  reportAccounts,
   resolveDateRange,
   trimSlashes,
   roundMetrics,
+  toMicros,
   type Account,
   type AdProvider,
   type CustomerListTarget,
@@ -52,7 +56,19 @@ import { MicrosoftExperimentService, MICROSOFT_EXPERIMENT_WRITES } from './exper
 /** DailyBudget is a double in whole account-currency units. */
 export const UNITS_TO_MICROS = 1_000_000;
 // Omitting CampaignType silently returns Search only. REST flags are comma-separated.
-export const MICROSOFT_CAMPAIGN_TYPES = 'App, Audience, DynamicSearchAds, Hotel, ObjectiveBased, PerformanceMax, Search, Shopping';
+const MICROSOFT_CAMPAIGN_TYPES = 'App, Audience, DynamicSearchAds, Hotel, ObjectiveBased, PerformanceMax, Search, Shopping';
+
+/** The most accounts that Accounts/Search returns at once. */
+const ACCOUNT_PAGE = 1000;
+
+interface MicrosoftAccount {
+  Id: number | string;
+  Name?: string;
+  Number?: string;
+  CurrencyCode?: string;
+  AccountLifeCycleStatus?: string;
+  ParentCustomerId?: number | string;
+}
 
 interface MicrosoftCampaign {
   Id: number | string;
@@ -136,20 +152,16 @@ export class MicrosoftAdsProvider implements AdProvider {
     if (userId === undefined) {
       throw new AdportError('PROVIDER_ERROR', 'microsoft: GetUser returned no user id');
     }
-    const search = await this.client.request<{
-      Accounts?: Array<{
-        Id: number | string;
-        Name?: string;
-        Number?: string;
-        CurrencyCode?: string;
-        AccountLifeCycleStatus?: string;
-        ParentCustomerId?: number | string;
-      }>;
-    }>('customer', 'POST', 'Accounts/Search', {
-      Predicates: [{ Field: 'UserId', Operator: 'Equals', Value: String(userId) }],
-      PageInfo: { Index: 0, Size: 100 },
-    });
-    const accounts = search.Accounts ?? [];
+    const accounts: MicrosoftAccount[] = [];
+    let page: MicrosoftAccount[];
+    do {
+      const search = await this.client.request<{ Accounts?: MicrosoftAccount[] | null }>('customer', 'POST', 'Accounts/Search', {
+        Predicates: [{ Field: 'UserId', Operator: 'Equals', Value: String(userId) }],
+        PageInfo: { Index: accounts.length / ACCOUNT_PAGE, Size: ACCOUNT_PAGE },
+      });
+      page = search.Accounts ?? [];
+      accounts.push(...page);
+    } while (page.length === ACCOUNT_PAGE);
     for (const account of accounts) {
       if (account.CurrencyCode) this.currencies.set(String(account.Id), account.CurrencyCode);
       if (account.ParentCustomerId !== undefined) {
@@ -198,21 +210,12 @@ export class MicrosoftAdsProvider implements AdProvider {
   async report(query: NormalizedQuery): Promise<Report> {
     const range = resolveDateRange(query.dateRange);
     const accountIds = query.accountIds ?? (await this.listAccounts()).map((a) => a.id);
-    const rows: ReportRow[] = [];
-    for (const accountId of accountIds) {
+    return reportAccounts(accountIds, query.limit ?? 1000, async (accountId) => {
       const providerRows = await this.performanceReport(accountId, range.start, range.end, query.level === 'account' ? { ...query, level: 'campaign', metrics: [...METRICS] } : query);
-      if (query.level === 'account') {
-        if (providerRows.length > 0) {
-          const aggregate = aggregateAccountRows(providerRows, this.id, accountId);
-          aggregate.metrics = Object.fromEntries(query.metrics.filter(metric => aggregate.metrics[metric] !== undefined).map(metric => [metric, aggregate.metrics[metric]]));
-          rows.push(aggregate);
-        }
-      } else {
-        rows.push(...providerRows);
-      }
-    }
-    const limit = query.limit ?? 1000;
-    return { rows: rows.slice(0, limit), truncated: rows.length > limit };
+      if (query.level !== 'account' || !providerRows.length) return { rows: providerRows };
+      const aggregate = aggregateAccountRows(providerRows, this.id, accountId);
+      return { rows: [{ ...aggregate, metrics: pickMetrics(aggregate.metrics, query.metrics) }] };
+    });
   }
 
   private async performanceReport(accountId: string, start: string, end: string, query: NormalizedQuery): Promise<ReportRow[]> {
@@ -302,7 +305,8 @@ export class MicrosoftAdsProvider implements AdProvider {
   }
 
   private reportTable(zipBytes: Uint8Array): string[][] {
-    const files = unzipSync(zipBytes);
+    let files: ReturnType<typeof unzipSync>;
+    try { files = unzipSync(zipBytes); } catch { throw noAnswer('Microsoft Advertising'); }
     const selected = Object.entries(files).find(([name]) => name.toLowerCase().endsWith('.csv'))?.[1] ?? Object.values(files)[0];
     return selected ? parseCsv(new TextDecoder().decode(selected).replace(/^\uFEFF/, '')) : [];
   }
@@ -321,10 +325,10 @@ export class MicrosoftAdsProvider implements AdProvider {
         const number = Number(text);
         return Number.isFinite(number) ? number : undefined;
       };
-      const metrics = roundMetrics(addRatios({ spend: numeric('Spend'), impressions: numeric('Impressions'), clicks: numeric('Clicks'), conversions: numeric('Conversions'), conversion_value: numeric('Revenue') }, 0));
+      const metrics = roundMetrics(addRatios({ spend: numeric('Spend'), impressions: numeric('Impressions'), clicks: numeric('Clicks'), conversions: numeric('Conversions'), conversion_value: numeric('Revenue') }));
       const identity = query.level === 'ad_group' ? ['AdGroupId', 'AdGroupName', 'Status'] : query.level === 'ad' ? ['AdId', 'AdTitle', 'AdStatus'] : ['CampaignId', 'CampaignName', 'CampaignStatus'];
       return { provider: this.id, accountId, entity: { level: query.level, id: row[identity[0]!] ?? '', name: row[identity[1]!] ?? '', status: row[identity[2]!] || undefined },
-        metrics: Object.fromEntries(query.metrics.filter(metric => metrics[metric] !== undefined).map(metric => [metric, metrics[metric]])) };
+        metrics: pickMetrics(metrics, query.metrics) };
     });
   }
 
@@ -482,10 +486,11 @@ export class MicrosoftAdsProvider implements AdProvider {
     };
     return {
       summary: `Create Microsoft Advertising campaign "${payload.name}" (${status}), daily budget ${payload.daily_budget}`,
-      changes: [`+ campaign "${payload.name}" type=Search daily_budget=${payload.daily_budget} status=${status}`],
+      changes: [`+ campaign "${payload.name}" type=Search daily_budget=${payload.daily_budget} status=${status} time_zone=${campaign.TimeZone}`],
+      ...(payload.time_zone !== undefined ? {} : { notes: ['No time zone was chosen, so the campaign uses US Pacific time for reports and dates. Pass time_zone to choose another one. It cannot be changed once the campaign has ad groups.'] }),
       coercions,
       budgetDeltas: [
-        { target: `new campaign "${payload.name}" daily budget`, toMicros: payload.daily_budget * UNITS_TO_MICROS },
+        { target: `new campaign "${payload.name}" daily budget`, toMicros: toMicros(payload.daily_budget) },
       ],
       execute: async () =>
         this.executeMicrosoftMutation(accountId, 'POST', 'Campaigns', { AccountId: accountId, Campaigns: [campaign] }, 'AddCampaigns'),
@@ -560,8 +565,8 @@ export class MicrosoftAdsProvider implements AdProvider {
       budgetDeltas: [
         {
           target: `campaign "${current.Name}" daily budget`,
-          ...(current.DailyBudget !== undefined ? { fromMicros: current.DailyBudget * UNITS_TO_MICROS } : {}),
-          toMicros: payload.daily_budget * UNITS_TO_MICROS,
+          ...(current.DailyBudget !== undefined ? { fromMicros: toMicros(current.DailyBudget) } : {}),
+          toMicros: toMicros(payload.daily_budget),
         },
       ],
       execute: async () => {
@@ -577,7 +582,7 @@ function aggregateAccountRows(rows: ReportRow[], provider: string, accountId: st
   for (const metric of ['spend', 'impressions', 'clicks', 'conversions', 'conversion_value'] as const) {
     if (rows.every(row => row.metrics[metric] !== undefined)) totals[metric] = rows.reduce((sum, row) => sum + row.metrics[metric]!, 0);
   }
-  return { provider, accountId, entity: { level: 'account', id: accountId, name: accountId }, metrics: roundMetrics(addRatios(totals, 0)) };
+  return { provider, accountId, entity: { level: 'account', id: accountId, name: accountId }, metrics: roundMetrics(addRatios(totals)) };
 }
 
 function validateMicrosoftReadPath(path: string): string {

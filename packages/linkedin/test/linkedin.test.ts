@@ -2,7 +2,7 @@ import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AuditLog, CredentialStore, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, type NormalizedQuery, type WriteOperation } from '@adport/core';
+import { AuditLog, CredentialStore, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, reviewWrite, type NormalizedQuery, type WriteOperation } from '@adport/core';
 import { LinkedInAdsClient, LINKEDIN_API_VERSION, LINKEDIN_TOKEN_URL, buildLinkedInAuthUrl, exchangeLinkedInCode, restli } from '../src/client.js';
 import { LinkedInAdsProvider, decimalToMicros, microsToDecimal } from '../src/provider.js';
 import { accountSchema, NON_DISCRIMINATION_NOTICE, NON_POLITICAL_CONSENT } from '../src/schemas.js';
@@ -135,10 +135,15 @@ describe('LinkedIn discovery and reporting', () => {
     const { provider } = fixture(() => response);
     await expect(provider.listCampaigns(ACCOUNT)).rejects.toThrow('linkedin:');
   });
+  it('leaves out a cost per click or conversion when there were none', async () => {
+    const { provider } = fixture(({ url }) => url.pathname.endsWith('/adAnalytics') ? { elements: [{ ...row, clicks: 0, externalWebsiteConversions: 0 }], paging: { count: 10, start: 0, links: [] } } : url.pathname.endsWith('/adCampaigns') ? { elements: [campaign] } : account);
+    expect((await provider.report(query)).rows[0]!.metrics).toEqual({ spend: 20.5, impressions: 1000, clicks: 0, conversions: 0, conversion_value: 82, ctr: 0, cpm: 20.5, roas: 4 });
+  });
   it('uses the documented analytics fields, Rest.li query and local-currency decimal strings', async () => {
     const { provider, calls } = fixture(({ url }) => url.pathname.endsWith('/adAnalytics') ? { elements: [row], paging: { count: 10, start: 0, links: [] } } : url.pathname.endsWith('/adCampaigns') ? { elements: [campaign] } : account);
     const result = await provider.report(query);
     expect(result.rows[0]!.metrics).toEqual({ spend: 20.5, impressions: 1000, clicks: 20, conversions: 2, conversion_value: 82, ctr: 2, cpc: 1.025, cpm: 20.5, cpa: 10.25, roas: 4 });
+    expect(result.rows[0]!.entity).toMatchObject({ name: campaign.name, status: campaign.status });
     const request = calls.at(-1)!.url;
     expect(request.href).toContain(`accounts=List(urn%3Ali%3AsponsoredAccount%3A${ACCOUNT})`);
     expect(request.href).toContain('dateRange=(start:(year:2026,month:8,day:1),end:(year:2026,month:8,day:7))');
@@ -243,8 +248,12 @@ describe('LinkedIn safety, money and credentials', () => {
   });
   it('creates lifetime-paced campaigns with an explicit schedule and total budget', async () => {
     const { provider, calls } = fixture(({ url, init }) => init.method === 'POST' ? new Response(null, { status: 201, headers: { 'x-restli-id': CAMPAIGN } }) : url.pathname.includes('/adCampaignGroups/') ? group : account);
-    await provider.applyWrite({ ...createOp, payload: { ...createOp.payload, daily_budget_micros: undefined, total_budget_micros: 200_000_000, start_time: 1893456000000, end_time: 1894060800000 } }, guard);
+    const lifetime = { ...createOp, payload: { ...createOp.payload, daily_budget_micros: undefined, total_budget_micros: 200_000_000, start_time: 1893456000000, end_time: 1894060800000 } };
+    await expect(provider.previewWrite({ ...lifetime, payload: { ...lifetime.payload, start_time: 1893456000 } }, guard)).rejects.toThrow('Unix milliseconds');
+    const preview = await provider.previewWrite(lifetime, guard);
+    await provider.applyWrite(lifetime, guard);
     const body = JSON.parse(String(calls.at(-1)!.init.body));
+    expect(reviewWrite(lifetime, preview).fields).toEqual(expect.arrayContaining([expect.objectContaining({ label: 'Start time', after: '2030-01-01T00:00:00.000Z' }), expect.objectContaining({ label: 'End time', after: '2030-01-08T00:00:00.000Z' })]));
     expect(body).toMatchObject({ totalBudget: { amount: '200.000000', currencyCode: 'EUR' }, pacingStrategy: 'LIFETIME', runSchedule: { start: 1893456000000, end: 1894060800000 } });
     expect(body.dailyBudget).toBeUndefined();
   });
@@ -282,6 +291,14 @@ describe('LinkedIn safety, money and credentials', () => {
     await credentials!.onTokens!({ accessToken: 'new', expiresAt: 456, refreshToken: 'refresh', refreshExpiresAt: 789 });
     expect((await store.get('linkedin'))!.data).toEqual({ access_token: 'new', expires_at: '456', refresh_token: 'refresh', refresh_expires_at: '789', custom: 'keep' });
     expect((await stat(path.join(dir, 'credentials.json'))).mode & 0o777).toBe(0o600);
+  });
+  it('keeps a connection that was replaced while the old one was refreshed', async () => {
+    const store = new CredentialStore(await temp()), old = { client_id: 'app', client_secret: 'secret', refresh_token: 'old' };
+    await store.set({ provider: 'linkedin', source: 'byo', data: old });
+    const credentials = await resolveLinkedInCredentials(store), replaced = { ...old, refresh_token: 'new-sign-in' };
+    await store.set({ provider: 'linkedin', source: 'byo', data: replaced });
+    await credentials!.onTokens!({ accessToken: 'renewed', refreshToken: 'old' });
+    expect((await store.get('linkedin'))!.data).toEqual(replaced);
   });
   it('never mixes stored partial refresh credentials with environment secrets', async () => {
     const store = new CredentialStore(await temp());

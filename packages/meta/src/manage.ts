@@ -1,6 +1,6 @@
-import { AdportError, asRecord as object, guardedWriteTool, invalid, scheduleChanges, showTime, type AnyToolDefinition, type ReviewField, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, asRecord as object, canonicalHash, concernsNext, guardedWriteTool, invalid, scheduleChanges, showTime, type AnyToolDefinition, type ReviewField, type WriteOperation, type WritePreview } from '@adport/core';
 import { z } from 'zod';
-import { MetaGraphClient, normalizeAccountId, withinEditLimit, type Row } from './client.js';
+import { creationFailure, isUnclear, LOOK_FIRST, MetaGraphClient, normalizeAccountId, withinEditLimit, type Row } from './client.js';
 import { CENTS_TO_MICROS, count, inParallel, type WritePlan } from './plan.js';
 import { accountTimeZone, checkSchedule, time, type Schedule } from './schedule.js';
 
@@ -15,7 +15,13 @@ const LEVELS = {
 } as const;
 /** What the advertiser can choose for an ad besides its name and status. */
 const AD_SETTINGS = ['conversion_domain', 'creative_asset_groups_spec', 'ad_schedule_start_time', 'ad_schedule_end_time'];
-const COPIED_AD_FIELDS = `${LEVELS.ad.fields},creative{id},tracking_specs,${AD_SETTINGS.join(',')}`;
+
+/** What a copy takes over and an edit could change between preview and approval. */
+const COPIED_FIELDS: Record<Level, string> = {
+  campaign: `${LEVELS.campaign.fields},bid_strategy,spend_cap`,
+  ad_set: `${LEVELS.ad_set.fields},targeting,optimization_goal,billing_event,bid_strategy,bid_amount,bid_constraints,promoted_object`,
+  ad: `${LEVELS.ad.fields},creative{id},tracking_specs,${AD_SETTINGS.join(',')}`,
+};
 
 /** One approval must stay reviewable, and hosted requests end after five minutes. */
 const MAX_COPIES = 50;
@@ -123,6 +129,8 @@ export class MetaManagementService {
       summary: `Permanently delete ${label} "${title}"`,
       changes: [`- ${label} ${objectId} "${title}" (${text(current.effective_status) || text(current.status)})`, ...(level === 'campaign' ? [`- ${size(adSets)} ad sets`] : []), ...(level === 'ad' ? [] : [`- ${size(ads)} ads`])],
       coercions: [], budgetDeltas: [], serverValidated: false,
+      // More ad sets or ads, or a campaign that was turned on since the preview, needs a new approval.
+      fingerprint: canonicalHash([current.status, current.effective_status, ...[adSets, ads].map(rows => rows.map(row => text(row.id)).sort())]),
       review: { provider: 'meta', accountId: act, kind: 'remove', title: `Delete ${label}`, subject: title, fields, notices },
       execute: async () => {
         await this.remove(objectId, label);
@@ -148,11 +156,11 @@ export class MetaManagementService {
 
   private async planDuplicate(act: string, level: Level, payload: DuplicatePayload): Promise<WritePlan> {
     const { label, payload: key } = LEVELS[level], sourceId = text(payload[key as 'campaign_id']);
-    const source = await this.owned(act, level, sourceId, level === 'ad' ? COPIED_AD_FIELDS : undefined), title = text(source.name) || sourceId, copyName = payload.name ?? `${title} - Copy`;
+    const source = await this.owned(act, level, sourceId, COPIED_FIELDS[level]), title = text(source.name) || sourceId, copyName = payload.name ?? `${title} - Copy`;
     const include = level === 'ad' ? undefined : payload.include ?? 'ads', notices: string[] = [];
     const [adSets, ads] = await Promise.all([
-      level === 'campaign' && include !== 'campaign' ? this.within(act, 'campaign', sourceId, 'ad_set', MAX_COPIES + 1) : [],
-      include === 'ads' ? this.within(act, level as 'campaign' | 'ad_set', sourceId, 'ad', MAX_COPIES + 1, COPIED_AD_FIELDS) : [],
+      level === 'campaign' && include !== 'campaign' ? this.within(act, 'campaign', sourceId, 'ad_set', MAX_COPIES + 1, COPIED_FIELDS.ad_set) : [],
+      include === 'ads' ? this.within(act, level as 'campaign' | 'ad_set', sourceId, 'ad', MAX_COPIES + 1, COPIED_FIELDS.ad) : [],
     ]);
     if (1 + adSets.length + ads.length > MAX_COPIES) invalid(`One approval copies up to ${MAX_COPIES} objects, and this ${label} has more. Leave out the ads or ad sets with include, or copy its ad sets one by one.`);
 
@@ -188,10 +196,8 @@ export class MetaManagementService {
     const times: ReviewField[] = [...(payload.start_time ? [{ label: 'Start', after: `${showTime(payload.start_time, zone)} (${zone})` }] : []),
       ...(payload.end_time === undefined ? [] : [{ label: 'End', after: payload.end_time ? `${showTime(payload.end_time, zone)} (${zone})` : 'No end date' }])];
 
-    const budgetDeltas: WritePreview['budgetDeltas'] = [source, ...adSets].flatMap((row, index) => {
-      const budget = budgetOf(row);
-      return budget ? [{ target: `${index ? 'copied ad set' : `new ${label}`} "${index ? text(row.name) : copyName}" ${budget.kind} budget`, toMicros: budget.cents * CENTS_TO_MICROS }] : [];
-    });
+    const amounts = [source, ...adSets].flatMap((row, index) => amountsOf(row).map(amount => ({ ...amount, inside: index ? text(row.name) : undefined })));
+    const budgetDeltas: WritePreview['budgetDeltas'] = amounts.map(({ what, kind, micros, inside }) => ({ target: `${inside === undefined ? `new ${label}` : 'copied ad set'} "${inside ?? copyName}" ${what}`, kind, toMicros: micros }));
     const below = adSets.length + ads.length;
     notices.unshift(below ? `The new ${label} starts paused, so nothing is delivered until you turn it on. What is inside keeps its on or off setting.` : `The new ${label} starts paused.`);
     if (level !== 'ad') notices.push('Meta does not check these copies in advance. If a part cannot be copied, the result lists it.');
@@ -203,9 +209,11 @@ export class MetaManagementService {
       changes: [`+ ${label} "${copyName}" from ${sourceId}, status PAUSED`, ...(Object.values(target).length ? [`+ into ${level === 'ad' ? 'ad set' : 'campaign'} ${Object.values(target)[0]}`] : []),
         ...adSets.map(row => `+ ad set "${text(row.name)}" from ${text(row.id)}, status ${text(row.status)}`), ...ads.map(row => `+ ad "${text(row.name)}" from ${text(row.id)}, status ${text(row.status)}`), ...times.map(({ label: when, after }) => `+ ${when.toLowerCase()} ${after}`)],
       coercions: [], budgetDeltas, serverValidated: level === 'ad',
+      // A change to the original after the preview needs a new approval.
+      fingerprint: canonicalHash([source, ...[adSets, ads].map(rows => [...rows].sort((a, b) => text(a.id) < text(b.id) ? -1 : 1))].flat().map(({ effective_status: _delivery, ...row }) => ({ ...row, tracking_specs: ownTracking(row) }))),
       review: { provider: 'meta', accountId: act, kind: 'create', title: `Copy ${label}`, subject: copyName, notices, fields: [
         { label: 'Copy of', after: title },
-        ...[source, ...adSets].flatMap((row, index): ReviewField[] => { const budget = budgetOf(row); return budget ? [{ label: `${budget.kind === 'daily' ? 'Daily' : 'Lifetime'} budget${index ? ` of "${text(row.name)}"` : ''}`, after: budget.cents * CENTS_TO_MICROS, format: 'money' }] : []; }),
+        ...amounts.map(({ what, micros, inside }): ReviewField => ({ label: `${what.charAt(0).toUpperCase()}${what.slice(1)}${inside === undefined ? '' : ` of "${inside}"`}`, after: micros, format: 'money' })),
         ...(level === 'campaign' ? [{ label: 'Ad sets', after: String(adSets.length) }] : []), ...(level === 'ad' ? [] : [{ label: 'Ads', after: String(ads.length) }]), ...times,
       ] },
       execute: async validateOnly => {
@@ -219,7 +227,7 @@ export class MetaManagementService {
         try { await this.confirmPaused(root, copyName); } catch (error) {
           // Children keep their on setting, so they only go into a parent that is known to be paused.
           warnings.push(`The new ${label} exists, but its name and paused status could not be confirmed.${below ? ' Its ad sets and ads were not copied.' : ''} Check it in Ads Manager.`);
-          created.failed.push({ type: level, id: root, message: message(error) });
+          created.failed.push({ type: level, id: root, message: error instanceof AdportError ? error.message : 'Meta did not confirm this copy.' });
           return [root];
         }
         const parents = new Map<string, string>(level === 'ad_set' ? [[sourceId, root]] : []);
@@ -236,14 +244,19 @@ export class MetaManagementService {
               inARow = 0;
               if (kind === 'ad_set') parents.set(text(row.id), copied);
               created[kind === 'ad_set' ? 'ad_sets' : 'ads'].push({ source_id: text(row.id), id: copied, name: text(row.name) });
-            } catch (error) { inARow++; created.failed.push({ ...entry, message: message(error) }); }
+            } catch (error) {
+              const missing = { ...entry, message: creationFailure(error, LEVELS[kind].label) };
+              created.failed.push(missing);
+              inARow = concernsNext(error, isUnclear(missing)) ? inARow + 1 : 0;
+            }
           });
         };
         await run('ad_set', adSets, () => ({ campaign_id: root, ...dates }));
         await run('ad', ads, row => { const adSet = parents.get(text(row.adset_id)); return adSet ? { adset_id: adSet } : undefined; });
         const missing = (kind: string) => created.failed.filter(item => item.type === kind).length;
         const parts = [...(missing('ad_set') ? [`${missing('ad_set')} of ${count(adSets.length, 'ad set')}`] : []), ...(missing('ad') ? [`${missing('ad')} of ${count(ads.length, 'ad')}`] : [])];
-        if (parts.length) warnings.push(`Not copied: ${parts.join(' and ')}. The reasons are in the result. Copy them into the new ${label} one by one, or delete it and start again.`);
+        const unclear = created.failed.filter(isUnclear).length;
+        if (parts.length) warnings.push(`Not copied: ${parts.join(' and ')}. The reasons are in the result.${unclear ? ` Meta may have copied ${unclear} of them anyway. Check Ads Manager first.` : ''} Copy them into the new ${label} one by one, or delete it and start again.`);
         return [root, ...created.ad_sets, ...created.ads].map(item => typeof item === 'string' ? item : text(item.id));
       },
       resultDetails: () => ({ [key]: created.root, name: copyName, status: 'PAUSED', ...(adSets.length ? { ad_sets: created.ad_sets } : {}), ...(ads.length ? { ads: created.ads } : {}), ...(created.failed.length ? { failed: created.failed } : {}) }),
@@ -258,17 +271,16 @@ export class MetaManagementService {
   private async copyAd(act: string, source: Row, adSetId: string, name: string, status: 'ACTIVE' | 'PAUSED', validateOnly = false): Promise<string> {
     const creative = text(object(source.creative).id);
     if (!creative) invalid(`Meta returned no creative for ad "${text(source.name)}".`);
-    // Meta adds its own tracking to every ad. Only what names a pixel, an app or a data set is a choice of the advertiser.
-    const tracking = (Array.isArray(source.tracking_specs) ? source.tracking_specs : []).filter(spec => ['fb_pixel', 'application', 'dataset'].some(key => key in object(spec)));
+    const tracking = ownTracking(source);
     const kept = Object.fromEntries(AD_SETTINGS.flatMap(key => source[key] ? [[key, source[key]]] : []));
     const result = await this.client.post<Row>(`act_${act}/ads`, { name, adset_id: adSetId, creative: { creative_id: creative }, status, ...(tracking.length ? { tracking_specs: tracking } : {}), ...kept, ...(validateOnly ? { execution_options: ['validate_only'] } : {}) });
-    if (!validateOnly && !/^\d+$/.test(text(result.id))) throw new AdportError('PROVIDER_ERROR', 'Meta did not return the ID of the copied ad. Look for it in Ads Manager before trying again.');
+    if (!validateOnly && !/^\d+$/.test(text(result.id))) throw new AdportError('PROVIDER_ERROR', `Meta did not return the ID of the copied ad. ${LOOK_FIRST}`);
     return text(result.id);
   }
 
   private async copy(level: 'campaign' | 'ad_set', sourceId: string, fields: Row): Promise<string> {
     const result = await this.client.post<Row>(`${sourceId}/copies`, fields), copied = text(result[LEVELS[level].copied]);
-    if (!/^\d+$/.test(copied)) throw new AdportError('PROVIDER_ERROR', `Meta did not return the ID of the copied ${LEVELS[level].label}. Look for it in Ads Manager before trying again.`);
+    if (!/^\d+$/.test(copied)) throw new AdportError('PROVIDER_ERROR', `Meta did not return the ID of the copied ${LEVELS[level].label}. ${LOOK_FIRST}`);
     return copied;
   }
 
@@ -279,13 +291,23 @@ export class MetaManagementService {
   }
 }
 
-const message = (error: unknown) => error instanceof AdportError ? error.message : 'Meta did not confirm this copy.';
+/** Meta adds its own tracking to every ad. Only what names a pixel, an app or a data set is a choice of the advertiser. */
+const ownTracking = (ad: Row): unknown[] => (Array.isArray(ad.tracking_specs) ? ad.tracking_specs : []).filter(spec => ['fb_pixel', 'application', 'dataset'].some(key => key in object(spec)));
 const words = (status: string) => status.charAt(0) + status.slice(1).toLowerCase().replaceAll('_', ' ');
 
 /** Meta reports the budget type that is not used as "0". */
 function budgetOf(row: Row): { kind: 'daily' | 'lifetime'; cents: number } | undefined {
   const daily = Number(row.daily_budget), lifetime = Number(row.lifetime_budget);
   return lifetime > 0 ? { kind: 'lifetime', cents: lifetime } : daily > 0 ? { kind: 'daily', cents: daily } : undefined;
+}
+
+/** The budget and the bid that a copy takes over. */
+function amountsOf(row: Row) {
+  const budget = budgetOf(row), bid = Number(row.bid_amount ?? 0);
+  return [
+    ...(budget ? [{ what: `${budget.kind} budget`, kind: budget.kind === 'daily' ? 'daily' as const : 'total' as const, micros: budget.cents * CENTS_TO_MICROS }] : []),
+    ...(bid > 0 ? [{ what: row.bid_strategy === 'COST_CAP' ? 'cost per result' : 'bid', kind: 'bid' as const, micros: bid * CENTS_TO_MICROS }] : []),
+  ];
 }
 
 /** Meta builds names only from a prefix and a suffix. Any other name is set after the copy. */

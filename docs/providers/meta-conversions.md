@@ -40,7 +40,7 @@ An empty statistics page means Meta returned no data. It does not prove that the
 
 - **The rule, pixel and category** cannot be changed. Create a new conversion instead.
 - **Fields you leave out** stay as they are. An empty description clears it.
-- **Shared conversions** that belong to another account cannot be read or changed.
+- **Shared conversions** that belong to another account cannot be read or changed. The list leaves them out and says how many there are.
 
 ### Default value
 

@@ -117,6 +117,18 @@ const pick = (value: unknown, fields: string[]): Row => {
   return object(chosen(Object.fromEntries(Object.entries(object(value)).filter(([key]) => wanted.has(key)))));
 };
 const positive = (value: unknown) => Number(value ?? 0) > 0;
+/** The amounts of money in a bid strategy, an ad group or a criterion. Percent CPC is a share of the price, not an amount. */
+const BIDS = { cpcBidMicros: 'CPC bid', cpmBidMicros: 'CPM bid', targetCpaMicros: 'target CPA', cpcBidCeilingMicros: 'maximum CPC bid', cpcBidFloorMicros: 'minimum CPC bid' };
+const bids = (values: Row, currency?: string) => Object.entries(BIDS).flatMap(([field, label]) => positive(values[field]) ? [{ kind: 'bid' as const, label, micros: Number(values[field]), ...(currency ? { currency } : {}) }] : []);
+/** Keywords, product groups and other targeting can bid for themselves. One amount per kind keeps the preview readable, and the caps need only the highest. */
+function highestBids(operations: Operation[], currency?: string) {
+  const highest = new Map<string, number>();
+  for (const { create = {} } of operations.flatMap(operation => Object.values(operation))) {
+    const what = `highest bid for ${create.keyword ? 'keywords' : create.listingGroup ? 'product groups' : 'other targeting'}`;
+    highest.set(what, Math.max(highest.get(what) ?? 0, Number(create.cpcBidMicros ?? create.cpmBidMicros ?? 0)));
+  }
+  return [...highest].flatMap(([label, micros]) => micros > 0 ? [{ kind: 'bid' as const, label, micros, ...(currency ? { currency } : {}) }] : []);
+}
 /** Google reads and writes dates as local time of the account. */
 const local = (time: string | number, timeZone: unknown) => new Intl.DateTimeFormat('sv-SE', { timeZone: String(timeZone), dateStyle: 'short', timeStyle: 'medium' }).format(new Date(time));
 const NAME_LENGTH = 256;
@@ -161,7 +173,8 @@ class GoogleCopies implements CopyTarget {
 
   async children(level: Child, source: CopySource, limit: number) {
     if (level === 'campaign') return (await this.adGroups(`campaign.id = ${source.id}`, limit)).map(child => ({ level: 'ad_group' as const, source: child }));
-    const ads = await this.ads(`ad_group.id = ${source.id}`, limit), old = ads.filter(ad => ad.unsupported);
+    // Without a limit: ads that Google no longer creates must not push out the ones to copy.
+    const ads = await this.ads(`ad_group.id = ${source.id}`), old = ads.filter(ad => ad.unsupported);
     // The core shows the notices of an object after it has read what is inside.
     if (old.length) (source.notices ??= []).push(`${old.length} ad${old.length === 1 ? '' : 's'} in "${source.name}" ${old.length === 1 ? 'is' : 'are'} left out, because Google no longer creates ads of this type.`);
     return ads.filter(ad => !ad.unsupported).map(child => ({ level: 'ad' as const, source: child }));
@@ -222,7 +235,7 @@ class GoogleCopies implements CopyTarget {
     const at = (value: unknown) => new Date(fromLocalTime(String(value).replace(' ', 'T'), timeZone)).toISOString();
     return {
       id, name: String(campaign.name ?? id), active: campaign.status === 'ENABLED', settings, notices,
-      ...(shared ? {} : { budgets: [{ kind: total ? 'total' as const : 'daily' as const, micros: amount, ...(currency ? { currency } : {}) }] }),
+      budgets: [...(shared ? [] : [{ kind: total ? 'total' as const : 'daily' as const, micros: amount, ...(currency ? { currency } : {}) }]), ...bids(bidding, currency)],
       // Google writes "no end date" as a day in 2037.
       schedule: { ...(campaign.startDateTime ? { start: at(campaign.startDateTime) } : {}), end: campaign.endDateTime && !String(campaign.endDateTime).startsWith('2037-12-30') ? at(campaign.endDateTime) : null },
     };
@@ -246,18 +259,17 @@ class GoogleCopies implements CopyTarget {
       // Google fills in bids that the campaign does not use, and refuses some of them.
       for (const key of ['cpcBidMicros', 'cpmBidMicros', 'percentCpcBidMicros', 'targetCpaMicros', 'targetRoas']) if (!positive(copied[key]) || (key === 'cpmBidMicros') !== (bidding === 'MANUAL_CPM') && key.endsWith('BidMicros')) delete copied[key];
       if (channel !== 'DISPLAY') delete copied.optimizedTargetingEnabled;
-      const bid = copied.cpmBidMicros ?? (['MANUAL_CPC', 'ENHANCED_CPC'].includes(bidding) ? copied.cpcBidMicros : undefined);
       const operations = [...own?.operations ?? [], ...parts.get(id) ?? [], ...labels('ad_group', adGroup.labels)];
       if (operations.length + 1 > MAX_OPERATIONS) invalid(TOO_MANY);
       return {
         id, name, active: adGroup.status === 'ENABLED', parentId: String(object(row.campaign).id), settings: { channel, biddingType: bidding, adGroup: copied, parts: operations },
-        ...(positive(bid) ? { budgets: [{ kind: 'bid' as const, micros: Number(bid), ...(currency ? { currency } : {}) }] } : {}),
+        budgets: [...bids(copied, currency), ...highestBids(own?.operations ?? [], currency)],
         notices: [...own?.notices ?? [], ...(owners.has(id) ? ['Text that replaces parts of an ad for single keywords is not copied.'] : [])],
       };
     });
   }
 
-  private async ads(where: string, limit: number): Promise<Array<CopySource & { unsupported?: string }>> {
+  private async ads(where: string, limit?: number): Promise<Array<CopySource & { unsupported?: string }>> {
     const found = await this.rows('ad_group_ad', [
       ...['status', 'labels', 'start_date_time', 'end_date_time', 'ad_group_ad_asset_automation_settings', 'ad.id', 'ad.name', 'ad.type', 'ad.display_url', ...AD_FIELDS.map(field => `ad.${field}`), ...adContentFields].map(field => `ad_group_ad.${field}`),
       'ad_group.id', 'ad_group.type', 'campaign.id', 'campaign.advertising_channel_type', 'campaign.advertising_channel_sub_type', 'customer.time_zone',
@@ -360,7 +372,7 @@ class GoogleCopies implements CopyTarget {
     if (level === 'ad_group') return this.mutate('adGroup', [{ adGroupOperation: { create: { resourceName, name: into.name, campaign: this.name('campaigns', into.parentId!), status, ...object(settings.adGroup) } } }, ...below]);
     const start = at(into.start, '00:00:00'), end = at(into.end, '23:59:59'), budget = this.name('campaignBudgets', -2);
     return this.mutate('campaign', [
-      ...(settings.budget ? [{ campaignBudgetOperation: { create: { resourceName: budget, name: `Budget for ${into.name.slice(0, 50)} (${Date.now()})`, explicitlyShared: false, ...object(settings.budget) } } }] : []),
+      ...(settings.budget ? [{ campaignBudgetOperation: { create: { resourceName: budget, name: `Budget for ${[...into.name].slice(0, 50).join('')} (${Date.now()})`, explicitlyShared: false, ...object(settings.budget) } } }] : []),
       { campaignOperation: { create: { resourceName, name: into.name, status, campaignBudget: settings.sharedBudget ?? budget, ...object(settings.campaign), ...(start ? { startDateTime: start } : {}), ...(end ? { endDateTime: end } : {}) } } }, ...below,
     ]);
   }

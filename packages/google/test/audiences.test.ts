@@ -45,6 +45,10 @@ describe('google_audiences', () => {
     expect((await own.read({ audience_id: '70' })).audiences[0].used_in).toEqual([
       { level: 'campaign', id: '20', name: 'Spring', use: 'observe', status: 'enabled' }, { level: 'campaign', id: '21', name: 'Brand', use: 'exclude', status: 'paused' }, { level: 'ad group', id: '30', name: 'Shoes', campaign: 'Spring', use: 'target', status: 'enabled' }]);
     await expect(setup({}).read({ audience_id: '70' })).rejects.toThrow('Google has no audience 70 in this account');
+    for (const [places, truncated] of [[50, false], [51, true]] as const) {
+      const many = await setup({ user_list: [list()], campaign_criterion: Array.from({ length: places }, (_, index) => ({ campaign: campaign({ id: String(index + 1) }), campaignCriterion: { negative: false } })) }).read({ audience_id: '70' });
+      expect([many.audiences[0].used_in.length, many.truncated]).toEqual([50, truncated]);
+    }
   });
 });
 

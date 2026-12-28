@@ -68,7 +68,7 @@ PostHog does not store the conversion goal you pick on the web analytics dashboa
 
 - **Every matching event counts** as one conversion.
 - **If you select goals,** `conversions` counts events that match any of them, and `goal_counts` shows each goal. An event that matches two goals counts once in `conversions` and once for each goal.
-- **If you select none,** Adport uses the saved conversion goals. If there are none, `conversions` is `null` and a note asks you to select goals.
+- **If you select none,** Adport uses the saved conversion goals. A note says if some of them were left out. If there are none, `conversions` is `null` and a note asks you to select goals.
 
 ## Read the reports
 
@@ -97,7 +97,7 @@ If only some events in a row have another currency, revenue is `null` for that r
 ### Connection rules
 
 - **`POSTHOG_HOST`:** `us.i.posthog.com` and `eu.i.posthog.com` are changed to their API hosts. Other `*.posthog.com` hosts are rejected.
-- **Projects:** Adport reads only the projects you list, even if the key can see more.
+- **Projects:** Adport reads only the projects you list, even if the key can see more. If PostHog deletes one or refuses access to it, it stays in the account list as `(details unavailable)` and the others keep working. To remove it, change `POSTHOG_PROJECT_ID` and connect again.
 - **Unusable values,** such as an `http` host or a missing project ID, skip PostHog. Other platforms still load.
 - **Stored credentials** have file mode `0600`. Without them, the CLI and MCP server read the three variables.
 

@@ -49,6 +49,10 @@ describe('TikTok catalog product-set scope and reads', () => {
     expect(call.url.pathname).toBe('/open_api/v1.3/catalog/set/get/');expect(Object.fromEntries(call.url.searchParams)).toEqual({ bc_id: B, catalog_id: C, return_product_count: 'false' });expect(call.init.method).toBe('GET');expect(call.init.redirect).toBe('error');expect(result.sets[0]).toMatchObject({ ...set, configuration_hash: expect.stringMatching(/^[a-f0-9]{64}$/) });expect(result.complete).toBe(true);expect(result.truncated).toBe(false);expect(writes(f.calls)).toHaveLength(0);
     await f.service.list({ ...input, product_set_id: S, return_product_count: true });expect(f.calls.at(-1)!.url.searchParams.get('product_set_id')).toBe(S);expect(f.calls.at(-1)!.url.searchParams.get('return_product_count')).toBe('true');
   });
+  it('keeps long product IDs exact that TikTok sends as numbers', async () => {
+    const f = await fixture('read', call => call.url.pathname.endsWith('/catalog/set/product/get/') ? new Response(`{"code":0,"data":{"catalog_id":"${C}","product_set_id":"${S}","product_count":1,"products":[{"product_id":7300000000000000123,"product_name":"QA product"}],"page_info":{"page":1,"page_size":20,"total_number":1,"total_page":1}}}`) : undefined);
+    expect((await f.service.products({ ...input, product_set_id: S })).products).toMatchObject([{ product_id: '7300000000000000123' }]);
+  });
   it('pages a stable snapshot locally and invalidates changed selections/configuration while ignoring product counts', async () => {
     let changed = false, count = 1;const rows = () => [set, { ...set, product_set_id: '444', product_set_name: changed ? 'Changed' : 'Second', product_count: count }];
     const f = await fixture('read', call => call.url.pathname.endsWith('/catalog/set/get/') ? { list: rows().filter(row => !call.url.searchParams.has('product_set_id') || row.product_set_id === call.url.searchParams.get('product_set_id')) } : undefined);
@@ -60,7 +64,7 @@ describe('TikTok catalog product-set scope and reads', () => {
   it.each(['wrong-catalog', 'wrong-bc', 'wrong-set', 'empty-exact', 'partial', 'unsafe-filter-number', 'conflicting-name'])('rejects %s set responses', async fault => {
     const f = await fixture('read', call => {
       if (!call.url.pathname.endsWith('/catalog/set/get/')) return;
-      let list: unknown[] = [{ ...set, ...(fault === 'wrong-catalog' ? { catalog_id: '999' } : {}), ...(fault === 'wrong-bc' ? { bc_id: '999' } : {}), ...(fault === 'wrong-set' ? { product_set_id: '999' } : {}), ...(fault === 'unsafe-filter-number' ? { conditions: { or: [{ field: 'item_id', operation: 'EQUAL', value: Number.MAX_SAFE_INTEGER + 1 }] } } : {}), ...(fault === 'conflicting-name' ? { name: 'Different' } : {}) }];
+      let list: unknown[] = [{ ...set, ...(fault === 'wrong-catalog' ? { catalog_id: '999' } : {}), ...(fault === 'wrong-bc' ? { bc_id: '999' } : {}), ...(fault === 'wrong-set' ? { product_set_id: '999' } : {}), ...(fault === 'unsafe-filter-number' ? { conditions: { or: [{ field: 'item_id', operation: 'EQUAL', value: 1e300 }] } } : {}), ...(fault === 'conflicting-name' ? { name: 'Different' } : {}) }];
       if (fault === 'empty-exact') list = [];
       return { list, ...(fault === 'partial' ? { page_info: { page: 1, total_page: 2 } } : {}) };
     });await expect(f.service.list({ ...input, product_set_id: S })).rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
@@ -75,7 +79,7 @@ describe('TikTok catalog product-set scope and reads', () => {
   it.each(['wrong-set', 'wrong-catalog', 'wrong-product-parent', 'wrong-page', 'unsafe-id', 'duplicate'])('rejects %s product responses', async fault => {
     const f = await fixture('read', call => call.url.pathname.endsWith('/catalog/set/product/get/') ? {
       catalog_id: fault === 'wrong-catalog' ? '999' : C, product_set_id: fault === 'wrong-set' ? '999' : S, product_count: 1,
-      products: fault === 'duplicate' ? [{ product_id: '44', product_name: 'A' }, { product_id: '44', product_name: 'B' }] : [{ product_id: fault === 'unsafe-id' ? Number.MAX_SAFE_INTEGER + 1 : '44', product_name: 'A', ...(fault === 'wrong-product-parent' ? { catalog_id: '999' } : {}) }],
+      products: fault === 'duplicate' ? [{ product_id: '44', product_name: 'A' }, { product_id: '44', product_name: 'B' }] : [{ product_id: fault === 'unsafe-id' ? -2 : '44', product_name: 'A', ...(fault === 'wrong-product-parent' ? { catalog_id: '999' } : {}) }],
       page_info: { page: fault === 'wrong-page' ? 2 : 1, page_size: 20, total_number: 1, total_page: 1 },
     } : undefined);await expect(f.service.products({ ...input, product_set_id: S })).rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
   });

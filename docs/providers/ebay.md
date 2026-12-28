@@ -114,7 +114,7 @@ You see only marketplaces where the seller can use General or Priority. If there
 | Days | Start at midnight in the marketplace's time zone |
 
 - **Only ads on eBay itself** are included. Draft and deleted campaigns are left out.
-- **Missing values stay empty,** never zero. A report without data has no rows.
+- **Missing values stay empty,** never zero. If eBay leaves out the ad fees of one day with sales, the total for the campaign stays empty too. A report without data has no rows.
 - **Reports take time.** Adport waits up to about 90 seconds. eBay allows 200 report calls per hour for each seller.
 
 ## Technical details
@@ -182,8 +182,8 @@ Adport creates a report with `createReportTask` (`reportFormat: TSV_GZIP`), chec
 
 - **Batches:** General reports send up to 1,000 `campaignIds` at a time. Campaign lists use `getCampaigns` with `limit=500` and `offset`, filtered by `marketplaceId`.
 - **Currency:** eBay does not label the currency of `ad_fees` and `sale_amount` in General reports.
-- **Dates:** `dateFrom` and `dateTo` carry the marketplace's offset, for example `2026-11-01T00:00:00-07:00` on `EBAY_US`. A range that ends today stops at the last full minute, because eBay rejects future times.
-- **Coverage:** `ON_SITE` data only. The account level adds up the campaign rows. `ad_group` and `ad` are not supported.
+- **Dates:** `dateFrom` and `dateTo` carry the marketplace's offset, for example `2026-11-01T00:00:00-07:00` on `EBAY_US`. A range that ends today stops at the last full minute, because eBay rejects future times. Presets such as `today` use UTC. In the hours before that day starts in the marketplace, the report has no rows.
+- **Coverage:** `ON_SITE` data only. The account level adds up the campaign rows. If eBay leaves a value empty for one campaign, the account total of that metric stays empty too. `ad_group` and `ad` are not supported.
 - **Calculated metrics:** CTR, CPC, CPM, CPA and ROAS stay empty when their denominator is missing or zero.
 - **Unknown columns or values** cause an error with the column names. Adport does not guess.
 

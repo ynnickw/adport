@@ -64,7 +64,7 @@ describe('Google keyword planning', () => {
     const reads = rt.calls.filter(call => call.url.endsWith('/googleAds:search'));
     expect(reads.map(call => call.url)).toEqual(['1234567890', '2222222222'].map(id => 'https://googleads.googleapis.com/v25/customers/' + id + '/googleAds:search'));
     expect(reads[0]?.init.headers).toMatchObject({ 'login-customer-id': '8888888888' });
-    expect(JSON.parse(String(reads[0]?.init.body)).query).toMatch(/^SELECT customer\.currency_code FROM customer LIMIT 1\b/);
+    expect(JSON.parse(String(reads[0]?.init.body)).query).toMatch(/^SELECT customer\.currency_code FROM customer LIMIT 2\b/);
   });
 
   it('keeps native bids when customer metadata is unavailable and retries the lookup on a later call', async () => {

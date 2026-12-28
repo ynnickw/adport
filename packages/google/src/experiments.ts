@@ -137,21 +137,23 @@ export class GoogleExperimentService {
   private armInput(experiment: string, controlName: string, controlSplit: number, base: string, treatments: z.infer<typeof treatment>[]) {
     return [{ name: controlName, control: true, trafficSplit: String(controlSplit), campaigns: [base], experiment }, ...treatments.map(value => ({ name: value.name, control: false, trafficSplit: String(value.traffic_split_percent), experiment, ...(value.performance_max ? { performanceMaxExperimentArmInfo: { experimentalPerformanceMaxCampaignSettings: Object.fromEntries(Object.entries(value.performance_max).map(([key, item]) => [camel(key), /_micros$/.test(key) ? String(item) : item])) } } : {}) }))];
   }
-  private async pauseDrafts(selected: string, experimentId: string, createdArms: string[], base: Campaign, treatmentBounds: number[], forcePaused: boolean) {
+  /** Adds the drafts to `known` as soon as they are found, so an error after that can name them. */
+  private async pauseDrafts(selected: string, experimentId: string, createdArms: string[], base: Campaign, treatmentBounds: number[], forcePaused: boolean, known: string[]) {
     const context = await this.context({ account_id: selected, experiment_id: experimentId }), fresh = createdArms.map(resource => context.arms!.find(value => value.resourceName === resource)), treatments = fresh.filter((value): value is Row => Boolean(value) && !value!.control), drafts = treatments.flatMap(value => list(value.inDesignCampaigns).map(String));
-    if (context.experiment!.status !== 'SETUP' || fresh.some(value => !value) || fresh.some(value => value?.control && (list(value.campaigns).length !== 1 || list(value.campaigns)[0] !== base.campaign.resourceName)) || treatments.length !== treatmentBounds.length || treatments.some(value => list(value.inDesignCampaigns).length !== 1 || list(value.campaigns).length > 0) || drafts.length !== treatments.length || new Set(drafts).size !== drafts.length || drafts.includes(String(base.campaign.resourceName))) throw new AdportError('PROVIDER_ERROR', 'google: generated treatment drafts were not confirmed; inspect the SETUP experiment before retrying', { resource_ids: [String(context.experiment!.resourceName), ...createdArms] });
+    if (context.experiment!.status !== 'SETUP' || fresh.some(value => !value) || fresh.some(value => value?.control && (list(value.campaigns).length !== 1 || list(value.campaigns)[0] !== base.campaign.resourceName)) || treatments.length !== treatmentBounds.length || treatments.some(value => list(value.inDesignCampaigns).length !== 1 || list(value.campaigns).length > 0) || drafts.length !== treatments.length || new Set(drafts).size !== drafts.length || drafts.includes(String(base.campaign.resourceName))) throw new AdportError('PROVIDER_ERROR', 'google: generated treatment drafts were not confirmed; inspect the SETUP experiment before retrying');
+    known.push(...drafts);
     const copies = context.campaigns!.filter(value => drafts.includes(String(value.campaign.resourceName)));
-    if (copies.length !== drafts.length || copies.some(value => value.campaign.experimentType !== 'DRAFT' || value.campaign.baseCampaign && value.campaign.baseCampaign !== base.campaign.resourceName)) throw new AdportError('PROVIDER_ERROR', 'google: native generated campaign ownership/type mismatch; SETUP was not scheduled', { resource_ids: [...createdArms, ...drafts] });
+    if (copies.length !== drafts.length || copies.some(value => value.campaign.experimentType !== 'DRAFT' || value.campaign.baseCampaign && value.campaign.baseCampaign !== base.campaign.resourceName)) throw new AdportError('PROVIDER_ERROR', 'google: native generated campaign ownership/type mismatch; SETUP was not scheduled');
     if (forcePaused) {
       const operations = copies.filter(value => value.campaign.status !== 'PAUSED').map(value => ({ update: { resourceName: value.campaign.resourceName, status: 'PAUSED' }, updateMask: 'status' }));
       if (operations.length) {
         await this.client.mutate(selected, 'campaigns', operations, { validateOnly: true });
         const result = await this.client.mutate(selected, 'campaigns', operations, { validateOnly: false }), names = result.results?.map(value => value.resourceName);
-        if (!names || names.length !== operations.length || names.some((value, index) => value !== operations[index]!.update.resourceName)) throw new AdportError('PROVIDER_ERROR', 'google: draft pause was not confirmed; inspect these SETUP drafts before retrying', { resource_ids: drafts });
+        if (!names || names.length !== operations.length || names.some((value, index) => value !== operations[index]!.update.resourceName)) throw new AdportError('PROVIDER_ERROR', 'google: draft pause was not confirmed; inspect these SETUP drafts before retrying');
       }
     }
     const after = await this.campaigns(selected, drafts);
-    if (after.some(value => forcePaused && value.campaign.status !== 'PAUSED' || value.budget_micros > treatmentBounds[drafts.indexOf(String(value.campaign.resourceName))]!)) throw new AdportError('PROVIDER_ERROR', 'google: copied draft status or budget exceeds the approved plan; the experiment remains unscheduled', { resource_ids: drafts });
+    if (after.some(value => forcePaused && value.campaign.status !== 'PAUSED' || value.budget_micros > treatmentBounds[drafts.indexOf(String(value.campaign.resourceName))]!)) throw new AdportError('PROVIDER_ERROR', 'google: copied draft status or budget exceeds the approved plan; the experiment remains unscheduled');
     return drafts;
   }
   async plan(op: WriteOperation, guard: WriteGuard): Promise<WritePlan> {
@@ -182,7 +184,7 @@ export class GoogleExperimentService {
       payload = { campaignBudgetMappings: [{ experimentCampaign: target, campaignBudget: budget.resourceName }] };
     } else if (op.tool !== 'google_end_experiment') {
       const maximum = Math.max(0, ...context.campaigns!.map(value => value.budget_micros));
-      deltas = context.campaigns!.map(value => ({ target: `${String(value.campaign.name)} native lifecycle daily budget ceiling`, fromMicros: value.budget_micros, toMicros: maximum }));
+      deltas = context.campaigns!.map(value => ({ target: `campaign "${String(value.campaign.name)}" native lifecycle daily budget ceiling`, fromMicros: value.budget_micros, toMicros: maximum }));
     }
     let details: unknown;
     return { summary: `${method.replace('Experiment', '')} Google experiment “${String(experiment.name)}”`, changes: [`~ ${resource}: ${method}.`, ...(method === 'endExperiment' ? ['Ends native experiment serving immediately; treatment campaigns are not deleted.'] : ['This native action can change serving, bidding, campaign configuration or budget allocation. Explicit serving confirmation was supplied.', 'Scheduling/promotion applies native behavior, including changes below campaign level; the snapshot is not a complete immutable copy of all ads, keywords or targeting.']), ...(Object.keys(payload).length ? [`~ ${JSON.stringify(payload)}`] : [])], notes: ['Dates use the customer timezone. Native validation does not promise future eligibility or successful asynchronous processing.', 'Budget deltas use a conservative configured daily ceiling for lifecycle effects; native traffic splitting is not an additional independent spend guarantee.', 'No automatic retry. Check experiment context, the current long-running operation and asynchronous errors after submission.'], coercions: [], budgetDeltas: deltas, resultDetails: () => details, execute: async validateOnly => {
@@ -213,14 +215,14 @@ export class GoogleExperimentService {
       const response = result.mutateOperationResponses, experiment = object(response?.[0]?.experimentResult), resource = experiment.resourceName;
       const created = response?.slice(1).map(value => object(value.experimentArmResult).resourceName);
       if (!response || response.length !== operations.length || typeof resource !== 'string' || !new RegExp(`^customers/${selected}/experiments/[1-9]\\d*$`).test(resource) || !created || created.some(value => typeof value !== 'string' || !new RegExp(`^customers/${selected}/experimentArms/${resource.split('/').at(-1)}~[1-9]\\d*$`).test(value)) || new Set(created).size !== created.length) throw new AdportError('PROVIDER_ERROR', 'google: atomic experiment creation receipt was not confirmed; find this experiment before another create', { resource_ids: [resource, ...(created ?? [])].filter(value => typeof value === 'string') });
-      const experimentId = resource.split('/').at(-1)!, ids = created as string[];
+      const experimentId = resource.split('/').at(-1)!, ids = created as string[], known = [resource, ...ids];
       try {
         const current = await this.context({ account_id: selected, experiment_id: experimentId });
         if (current.experiment!.name !== input.name || current.experiment!.type !== input.type || current.experiment!.status !== 'SETUP' || ids.some((value, index) => { const arm = current.arms!.find(arm => arm.resourceName === value), wanted = arms[index]!; return !arm || arm.name !== wanted.name || arm.control !== wanted.control || arm.trafficSplit !== wanted.trafficSplit; })) throw new AdportError('PROVIDER_ERROR', 'google: experiment creation readback differs from the approved setup');
-        const drafts = await this.pauseDrafts(selected, experimentId, ids, base, bounds, guard.forcePausedCreation);
+        const drafts = await this.pauseDrafts(selected, experimentId, ids, base, bounds, guard.forcePausedCreation, known);
         details = { status: 'SETUP', experiment_id: experimentId, arm_ids: ids, draft_campaign_ids: drafts, paused_by_policy: guard.forcePausedCreation, scheduled: false, next_tool: 'google_experiment_context' };
-        return [resource, ...ids, ...drafts];
-      } catch (error) { throw new AdportError('PROVIDER_ERROR', `${error instanceof Error ? error.message : 'google: setup follow-up was not confirmed'}. Creation was acknowledged but not retried; inspect this unscheduled experiment and its drafts.`, { resource_ids: [resource, ...ids] }); }
+        return known;
+      } catch (error) { throw new AdportError('PROVIDER_ERROR', `${error instanceof Error ? error.message : 'google: setup follow-up was not confirmed'}. Creation was acknowledged but not retried; inspect this unscheduled experiment and its drafts.`, { ...object(object(error).details), resource_ids: known }); }
     } };
   }
 
@@ -272,12 +274,12 @@ export class GoogleExperimentService {
     return { ...plan, serverValidated: !guard.forcePausedCreation, coercions: guard.forcePausedCreation ? ['New generated treatment draft campaigns are coerced to PAUSED while SETUP remains unscheduled (paused_creation).'] : [], budgetDeltas: bounds.map((value, index) => ({ target: `new treatment “${String(newArms[index]!.name)}” daily configuration upper bound`, fromMicros: 0, toMicros: value })), notes: [...(plan.notes ?? []), 'The generated draft pause can only be native-validated after the server assigns draft IDs; serverValidated=false reports this deferred policy follow-up. Partial creation is never retried or scheduled automatically.'], resultDetails: () => details, execute: async validateOnly => {
       const ids = await plan.execute(validateOnly);
       if (validateOnly) return [];
-      const created = ids.slice(ids.length - newArms.length);
+      const created = ids.slice(ids.length - newArms.length), known = [...ids];
       try {
-        const drafts = await this.pauseDrafts(selected, input.experiment_id, created, base!, bounds, guard.forcePausedCreation);
+        const drafts = await this.pauseDrafts(selected, input.experiment_id, created, base!, bounds, guard.forcePausedCreation, known);
         details = { status: 'SETUP', experiment_id: input.experiment_id, arm_ids: created, draft_campaign_ids: drafts, paused_by_policy: guard.forcePausedCreation, scheduled: false, next_tool: 'google_experiment_context' };
-        return [...ids, ...drafts];
-      } catch (error) { throw new AdportError('PROVIDER_ERROR', `${error instanceof Error ? error.message : 'google: arm follow-up was not confirmed'}. The native arm request was acknowledged; inspect SETUP before retrying.`, { resource_ids: [String(experiment.resourceName), ...ids] }); }
+        return known;
+      } catch (error) { throw new AdportError('PROVIDER_ERROR', `${error instanceof Error ? error.message : 'google: arm follow-up was not confirmed'}. The native arm request was acknowledged; inspect SETUP before retrying.`, { ...object(object(error).details), resource_ids: [String(experiment.resourceName), ...known] }); }
     } };
   }
 

@@ -15,7 +15,11 @@ Adport puts reports from every platform into the same shape. The numbers still f
 
 Each row also names the `provider`, the `accountId` and the entity with its `level`, `id`, `name` and, if known, `status`.
 
-A missing metric stays missing. Adport does not turn it into zero.
+On Google Ads, Meta, TikTok and Gravity, campaigns, ad groups and ads that were deleted or archived since then still count when they spent money in the period. If Meta refuses to return them, the report says so.
+
+If a platform refuses one of several accounts, the report keeps the other accounts and names the refused one. Totals then leave that account out.
+
+A missing metric stays missing. Adport does not turn it into zero. A ratio without a base is missing too: a campaign without conversions has no `cpa`, and a campaign without spend has no `roas`.
 
 ## Currencies
 
@@ -26,7 +30,7 @@ Adport does not convert currencies.
 
 ## Dates
 
-A range such as `2026-11-01..2026-11-30` includes both days. The presets use UTC:
+A range such as `2026-11-01..2026-11-30` includes both days. The presets use the current date in UTC. For eBay, Reddit, Snapchat and X, Adport sends exact times, so there they use the current date in the account's time zone:
 
 | Preset | Days |
 | --- | --- |

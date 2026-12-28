@@ -1,4 +1,4 @@
-import { creativesOutput, defineTool, guardedWriteTool, type AnyToolDefinition } from '@adport/core';
+import { creativesOutput, defineTool, guardedWriteTool, landingUrl, type AnyToolDefinition } from '@adport/core';
 import { z } from 'zod';
 import type { MicrosoftAdsProvider } from './provider.js';
 
@@ -6,10 +6,13 @@ const id = z.string().regex(/^\d+$/);
 const parent = { campaign_id: id, ad_group_id: id };
 const status = z.enum(['Active', 'Paused']);
 export const microsoftAdTypes = ['ResponsiveSearch', 'ResponsiveAd', 'DynamicSearch', 'ExpandedText', 'AppInstall', 'Product'] as const;
-const headlines = z.array(z.string().min(1).max(30)).min(3).max(15).refine(value => new Set(value).size === value.length, 'Headlines must be unique');
-const descriptions = z.array(z.string().min(1).max(90)).min(2).max(4).refine(value => new Set(value).size === value.length, 'Descriptions must be unique');
-const urls = z.array(z.string().url().refine(value => ['http:', 'https:'].includes(new URL(value).protocol))).min(1).max(10);
-const copy = { headlines, descriptions, final_urls: urls, path1: z.string().max(15).optional(), path2: z.string().max(15).optional() };
+/** Microsoft takes 1,000 characters and limits what people see: {KeyWord:shoes} shows "shoes" when the keyword does not fit. Functions such as {=IF(...)} are left to Microsoft. */
+const adText = (limit: number, min = 0) => z.string().min(min).max(1000).refine(value => value.includes('{=') || value.replace(/\{[^{}:]*(?::([^{}]*))?\}/g, '$1').length <= limit, `Use up to ${limit} characters. {KeyWord:default} counts as its default text`)
+  .describe(`Up to ${limit} characters. {KeyWord:default} counts as its default text`);
+const headlines = z.array(adText(30, 1)).min(3).max(15).refine(value => new Set(value).size === value.length, 'Headlines must be unique');
+const descriptions = z.array(adText(90, 1)).min(2).max(4).refine(value => new Set(value).size === value.length, 'Descriptions must be unique');
+const urls = z.array(landingUrl).min(1).max(10);
+const copy = { headlines, descriptions, final_urls: urls, path1: adText(15).optional(), path2: adText(15).optional() };
 const rows = z.object({ rows: z.array(z.record(z.string(), z.unknown())), truncated: z.boolean() });
 
 export function microsoftChildTools(provider: MicrosoftAdsProvider): AnyToolDefinition[] {

@@ -108,7 +108,9 @@ Meta checks new ad sets, new names, new dates and the copy of a single ad during
 
 ### How copies work
 
-Adport copies the campaign first and confirms that it is paused. Then it copies the ad sets and the ads one by one. If a part cannot be copied, the rest stays, and `details.failed` in the result lists the part with Meta's reason. After three failures in a row, or after three minutes, Adport stops.
+Adport copies the campaign first and confirms that it is paused. Then it copies the ad sets and the ads one by one. If a part cannot be copied, the rest stays, and `details.failed` in the result lists the part with Meta's reason.
+
+A refused ad does not stop the others. Adport stops when three copies in a row fail for a reason that concerns the next one too, such as a rate limit, missing access or no clear answer, and after three minutes.
 
 A copied ad is a new ad with the same creative, so it keeps the post with its likes and comments. Meta reviews it again.
 

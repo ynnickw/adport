@@ -23,6 +23,8 @@ Which platforms are available in Adport Cloud depends on each platform's approva
 | [GA4 and Search Console](providers/google-analytics.md), [Tag Manager](providers/google-tag-manager.md) | Your own Google OAuth client |
 | [Matomo](providers/matomo.md), [PostHog](providers/posthog.md) | A read-only token or API key |
 
+If the setup offers to reuse the stored or environment client ID, press Enter to use the one from your environment variables, or else the stored one. Adport never uses the stored secret with a different client ID.
+
 ### Check a connection
 
 ```sh
@@ -37,7 +39,7 @@ adport report --provider google
 adport disconnect google
 ```
 
-This deletes the credentials on your machine. The token stays valid at the platform until you revoke it there.
+This deletes the credentials on your machine, including a conversions key that Adport stored for OpenAI or Spotify. Tokens and keys stay valid at the platform until you revoke them there.
 
 > [!IMPORTANT]
 > The command line stores credentials in `~/.config/adport/credentials.json`, readable only by your user. Do not paste them into issues, commit them to Git or put them in your shell history.

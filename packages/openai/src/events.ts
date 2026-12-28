@@ -68,12 +68,9 @@ export class OpenAIEventService {
       ] },
       execute: async () => {
         const created = await this.client.post('conversions/api_keys', createdKey, { name: KEY_NAME });
-        try {
-          if (replaces) await vault.delete(scope);
-          if (!await vault.putIfAbsent(scope, created.api_key)) throw new Error('taken');
-        } catch {
+        try { await vault.replace(scope, created.api_key); } catch {
           // The cause could contain the key.
-          throw new AdportError('PROVIDER_ERROR', `OpenAI created the key, but Adport could not store it. Revoke "${KEY_NAME}" in OpenAI Ads Manager, then try again.`, created.api_key_id ? { resourceIds: [created.api_key_id] } : undefined);
+          throw new AdportError('PROVIDER_ERROR', `OpenAI created the key, but Adport could not store it. ${replaces ? `Adport still has the old key. Revoke the newest "${KEY_NAME}"` : `Revoke "${KEY_NAME}"`} in OpenAI Ads Manager, then try again.`, created.api_key_id ? { resourceIds: [created.api_key_id] } : undefined);
         }
         return { applied: true, resourceIds: [created.api_key_id ?? account.id], details: { stored_in_adport: true, next_tool: 'openai_send_conversion_events' } };
       },
@@ -92,8 +89,8 @@ export class OpenAIEventService {
       ...conversionPreview(platform, { account: account.id, sourceId: pixel, source: source.name, timeZone, collected, settings: `; ${where}`, fields: [{ label: 'Where', after: WHERE[where] }] }),
       validate: async () => { for (let start = 0; start < events.length; start += platform.batch) await post(true, events.slice(start, start + platform.batch)); },
       execute: async () => {
-        const received = await sendConversions('OpenAI', pixel, events, platform.batch, part => post(false, part), () => 'Correct the problem and send the same events again. Each one has an ID, so OpenAI counts it once. It only takes events from the last 7 days.');
-        return { applied: true, resourceIds: [pixel], details: { event_source_id: pixel, events_sent: events.length, events_received: received } };
+        await sendConversions('OpenAI', pixel, events, platform.batch, part => post(false, part), () => 'Correct the problem and send the same events again. Each one has an ID, so OpenAI counts it once. It only takes events from the last 7 days.');
+        return { applied: true, resourceIds: [pixel], details: { event_source_id: pixel, events_sent: events.length } };
       },
     };
   }

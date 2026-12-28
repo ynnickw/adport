@@ -51,13 +51,21 @@ async function changed(client: SnapchatAdsClient, creatives: SnapchatCreativeSer
   return [...(scope ? [{ entity: scope[1], id: id! }] : []), ...found.flat()];
 }
 
+/** A target such as 2.5, in millionths like the amounts but without a currency. Snapchat retired it in 2025, old logs still have it. */
+const ROAS = 'roas_value_micro';
 const VERBS: Record<string, string> = { CREATED: 'created', UPDATED: 'changed', DELETED: 'deleted' };
 function shown(log: z.infer<typeof logSchema>, at: number, timeZone: string, currency: string): HistoryChange {
   const object = log.entity_type.replaceAll('_', ' ').toLowerCase();
-  const fields = Object.entries(log.update_value_records ?? {}).map(([name, { before_value, after_value }]) => ({ name, before: parsed(before_value), after: parsed(after_value) }));
+  const fields = Object.entries(log.update_value_records ?? {}).map(([name, { before_value, after_value }]) => {
+    const [before, after] = [before_value, after_value].map(text => {
+      const value = parsed(text);
+      return name === ROAS && typeof value === 'number' ? value / 1_000_000 : value;
+    });
+    return { name, before, after };
+  });
   return {
     time: historyTime(at, timeZone), by: log.email || log.user_id || 'Unknown', ...(log.app_name ? { with: log.app_name } : {}), object,
-    ...historyDetails(object, VERBS[log.action] ?? log.action.toLowerCase(), fields, { timeZone, currency, isMoney: path => /_micros?$/.test(path.at(-1)!) }),
+    ...historyDetails(object, VERBS[log.action] ?? log.action.toLowerCase(), fields, { timeZone, currency, isMoney: path => path.at(-1) !== ROAS && /_micros?$/.test(path.at(-1)!) }),
     id: log.entity_id, ...(log.name ? { name: log.name } : {}),
   };
 }

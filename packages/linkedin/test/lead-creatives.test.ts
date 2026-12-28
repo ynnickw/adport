@@ -108,10 +108,14 @@ describe('LinkedIn lead creative association', () => {
     ['a form of another account', 'lead form owner or ID does not match', (state: Row) => { state.secondForm.owner = { sponsoredAccount: 'urn:li:sponsoredAccount:999' }; }],
     ['an archived form', 'lead form is not DRAFT or PUBLISHED', (state: Row) => { state.secondForm.state = 'ARCHIVED'; }],
     ['an archived creative', 'creative is archived', (state: Row) => { state.creative.intendedStatus = 'ARCHIVED'; }],
-    ['a campaign without lead generation', 'choose a supported sponsored-content LEAD_GENERATION campaign', (state: Row) => { state.campaign.objectiveType = 'WEBSITE_VISITS'; }],
+    ['a campaign without lead generation', 'choose a sponsored-content LEAD_GENERATION campaign', (state: Row) => { state.campaign.objectiveType = 'WEBSITE_VISITS'; }],
   ])('refuses %s', async (_name, message, change) => {
     const f = fixture(); change(f.state);
     await expect((async () => f.provider.previewWrite(op('linkedin_set_creative_lead_form', await update(f)), guard))()).rejects.toThrow(message); expect(writes(f.calls)).toEqual([]);
+  });
+  it.each([undefined, 'STANDARD_UPDATE', 'SPONSORED_UPDATE_EVENT'])('reads the form of an ad in a lead campaign with format %s', async format => {
+    const f = fixture(); f.state.campaign.format = format;
+    expect(await f.provider.leadCreatives.get(A, U)).toMatchObject({ form: { id: F } });
   });
   it('can repair a DRAFT creative pointing to an archived form', async () => {
     const f = fixture(); f.state.form.state = 'ARCHIVED';
@@ -134,8 +138,21 @@ describe('LinkedIn lead-ad creation', () => {
     expect(wire[0]!.body!.creative.inlineContent.post).toMatchObject({ visibility: 'PUBLIC', lifecycleState: 'PUBLISHED', distribution: { feedDistribution: 'NONE' }, isReshareDisabledByAuthor: true });
     expect(wire[0]!.body!.creative).toMatchObject({ campaign: `urn:li:sponsoredCampaign:${C2}`, name: input.name, intendedStatus: 'DRAFT', leadgenCallToAction: { destination: `urn:li:adForm:${F}`, label: 'LEARN_MORE' } });
   });
-  it.each(['VIDEO', 'CAROUSEL'] as const)('uses the native lead campaign/content mapping for %s', async kind => {
-    const f = fixture(); f.state.target.format = kind === 'VIDEO' ? 'VIDEO_LEAD_GENERATION_FORM_SPONSORED_CONTENT' : 'LEAD_GENERATION_FORM_CAROUSEL_SPONSORED_CONTENT';
+  // Campaign Objectives names the lead formats, while Campaign Formats and the validation table of
+  // Create and Manage Campaigns use the plain names. The first creative sets a missing format.
+  it.each([undefined, 'STANDARD_UPDATE'])('creates an image lead ad in a campaign with format %s', async format => {
+    const f = fixture(); f.state.target.format = format;
+    await f.provider.applyWrite(op('linkedin_create_sponsored_ad', await create(f), 'create'), guard); expect(writes(f.calls)).toHaveLength(1);
+  });
+  it.each([undefined, 'STANDARD_UPDATE', 'CAROUSEL'])('refuses a video lead ad in a campaign with format %s', async format => {
+    const f = fixture(); f.state.target.format = format;
+    await expect(f.provider.previewWrite(op('linkedin_create_sponsored_ad', await create(f, { type: 'VIDEO', video_id: V, title: 'QA video' }), 'create'), guard)).rejects.toThrow('needs SINGLE_VIDEO');
+  });
+  it.each([
+    ['VIDEO', 'SINGLE_VIDEO'], ['VIDEO', 'VIDEO_LEAD_GENERATION_FORM_SPONSORED_CONTENT'],
+    ['CAROUSEL', 'CAROUSEL'], ['CAROUSEL', 'LEAD_GENERATION_FORM_CAROUSEL_SPONSORED_CONTENT'],
+  ] as const)('creates a %s lead ad in a campaign with format %s', async (kind, format) => {
+    const f = fixture(); f.state.target.format = format;
     const content = kind === 'VIDEO' ? { type: kind, video_id: V, title: 'QA video' } : { type: kind, cards: [1, 2].map(index => ({ image_id: I, title: `QA card ${index}`, landing_page: 'https://example.invalid/qa' })) };
     await f.provider.applyWrite(op('linkedin_create_sponsored_ad', await create(f, content), 'create'), guard);
     const requests = writes(f.calls); expect(requests).toHaveLength(1); expect(requests[0]!.body!.creative.leadgenCallToAction).toEqual({ destination: `urn:li:adForm:${F}`, label: 'LEARN_MORE' });
@@ -159,8 +176,8 @@ describe('LinkedIn lead-ad creation', () => {
   });
   it('preserves the created post ID if the gated creative POST fails, with no replay', async () => {
     const f = fixture(); f.state.target.format = 'SPONSORED_UPDATE_NATIVE_DOCUMENT'; const input = await create(f, { type: 'DOCUMENT', document_id: D, title: 'QA document' }); input.lead_form = { ...input.lead_form, gated_preview_page_count: 2 } as typeof input.lead_form;
-    f.override(c => c.init.method === 'POST' && c.url.pathname.endsWith('/creatives') ? Response.json({ message: 'Rejected' }, { status: 400 }) : undefined);
-    await expect(f.provider.applyWrite(op('linkedin_create_sponsored_ad', input, 'create'), guard)).rejects.toMatchObject({ details: { resource_ids: [NP] } }); expect(writes(f.calls)).toHaveLength(2);
+    f.override(c => c.init.method === 'POST' && c.url.pathname.endsWith('/creatives') ? Response.json({ message: 'Rejected', errorDetails: { inputErrors: [{ code: 'TOO_LONG', input: { inputPath: { fieldPath: '/name' } } }] } }, { status: 400 }) : undefined);
+    await expect(f.provider.applyWrite(op('linkedin_create_sponsored_ad', input, 'create'), guard)).rejects.toMatchObject({ details: { resource_ids: [NP], reason: expect.stringContaining('HTTP 400'), input_errors: [{ code: 'TOO_LONG', field_path: '/name' }] } }); expect(writes(f.calls)).toHaveLength(2);
   });
   it('reuses an existing owned image post without another publication, with a source hash', async () => {
     const f = fixture(); f.state.campaign.format = 'STANDARD_UPDATE'; f.state.campaign.objectiveType = 'BRAND_AWARENESS';
@@ -180,6 +197,14 @@ describe('LinkedIn lead-ad creation', () => {
   it('rejects previously referenced document bytes even when the old creative is canceled', async () => {
     const f = fixture(); f.state.target.format = 'SPONSORED_UPDATE_NATIVE_DOCUMENT'; f.state.scan = [{ ...f.state.creative, intendedStatus: 'CANCELED', content: { documentAd: { reference: P } } }]; f.state.post.content = { media: { id: D } };
     await expect(f.provider.previewWrite(op('linkedin_create_sponsored_ad', await create(f, { type: 'DOCUMENT', document_id: D, title: 'QA' }), 'create'), guard)).rejects.toThrow('already referenced'); expect(writes(f.calls)).toEqual([]);
+  });
+  it('passes over message ads and deleted posts when it checks that a document is unused', async () => {
+    const f = fixture(); f.state.target.format = 'SPONSORED_UPDATE_NATIVE_DOCUMENT';
+    f.state.scan = [{ ...f.state.creative, content: { reference: 'urn:li:adInMailContent:5' } }, { ...f.state.creative, id: 'urn:li:sponsoredCreative:10', intendedStatus: 'REMOVED', content: { reference: 'urn:li:share:5' } }];
+    f.override(c => decodeURIComponent(c.url.pathname).endsWith('/posts/urn:li:share:5') ? Response.json({ code: 'NOT_FOUND' }, { status: 404 }) : undefined);
+    await f.provider.previewWrite(op('linkedin_create_sponsored_ad', await create(f, { type: 'DOCUMENT', document_id: D, title: 'QA' }), 'create'), guard);
+    f.state.scan.push({ ...f.state.creative, id: 'urn:li:sponsoredCreative:11', content: { reference: 'urn:li:activity:5' } });
+    await expect(f.provider.previewWrite(op('linkedin_create_sponsored_ad', await create(f, { type: 'DOCUMENT', document_id: D, title: 'QA' }), 'create'), guard)).rejects.toThrow('reference shape is unconfirmed');
   });
   it.each(['empty-next', 'repeated-id', 'foreign', 'post-read-denied'])('stops unconfirmed document-use scans before any upload/publication: %s', async reason => {
     const f = fixture(); f.state.target.format = 'SPONSORED_UPDATE_NATIVE_DOCUMENT';

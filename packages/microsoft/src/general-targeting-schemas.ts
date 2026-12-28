@@ -11,4 +11,5 @@ const change = z.discriminatedUnion('action', [
   z.object({ action: z.literal('set_location_intent'), criterion_id: id, intent_option: intent }).strict(),
   z.object({ action: z.literal('set_schedule_clock'), use_searcher_time_zone: z.boolean() }).strict(),
 ]);
-export const targetingWrite = z.object({ target: targetSelection, expected_context_hash: hash, acknowledge_delivery_effects: z.literal(true), change }).strict();
+export const targetingWrite = z.object({ target: targetSelection, expected_context_hash: hash, acknowledge_delivery_effects: z.literal(true), change }).strict()
+  .refine(({ target, change }) => target.type === 'AdGroup' || (change.action === 'add' ? change.targets : change.action === 'remove' ? change.criterion_ids : []).length <= 100, 'Microsoft changes up to 100 targets of a campaign at once. Split the list');

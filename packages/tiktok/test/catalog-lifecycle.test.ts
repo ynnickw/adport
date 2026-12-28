@@ -1,9 +1,10 @@
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, type WriteOperation } from '@adport/core';
+import { AdportError, AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, type WriteOperation } from '@adport/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { catalogGrant, creationScope, FileTikTokCatalogAccessStore, requireCatalogAccess } from '../src/catalog-access.js';
+import { TikTokCatalogService } from '../src/catalogs.js';
 import { TikTokClient } from '../src/client.js';
 import { TikTokAdsProvider } from '../src/provider.js';
 import { tiktokTools } from '../src/tools.js';
@@ -50,6 +51,13 @@ describe('catalog creation delegation and adoption', () => {
     const args = { account_id: A, bc_id: B, resource_kind: 'catalog_creation', mode: 'create', expected_access_hash: catalogGrant(creation).hash }, preview = await runtime.registry.call('tiktok_set_catalog_access', args, runtime.ctx) as Row;expect(JSON.stringify(preview)).toContain('Existing catalogs are excluded');expect(f.writes()).toHaveLength(0);expect(f.calls.every(c => c.url.pathname.endsWith('/catalog/available_country/get/'))).toBe(true);
     await runtime.registry.call('tiktok_set_catalog_access', { ...args, pending_operation_id: preview.pending_operation_id }, runtime.ctx);const granted = await f.store.get(creation);expect(granted.mode).toBe('create');f.calls.length = 0;
     const revoke = { ...args, mode: 'none', expected_access_hash: granted.hash }, pending = await runtime.registry.call('tiktok_set_catalog_access', revoke, runtime.ctx) as Row;await runtime.registry.call('tiktok_set_catalog_access', { ...revoke, pending_operation_id: pending.pending_operation_id }, runtime.ctx);expect(f.calls).toHaveLength(0);
+  });
+  it.each(['NOT_CONNECTED', 'POLICY_VIOLATION'] as const)('keeps the message that says how to restore access: %s', async code => {
+    const f = await setup(false), message = 'Reconnect TikTok', service = new TikTokCatalogService({ get: async () => { throw new AdportError(code, message); }, post: async () => { throw new Error('unexpected'); } }, f.store);
+    for (const resource of [{ resource_kind: 'catalog_creation', mode: 'create' }, { catalog_id: OLD, resource_kind: 'catalog_migration', mode: 'migrate', acknowledge_source_ownership: true, acknowledge_shared_effects: true }]) {
+      const { grant } = await service.accessSnapshot({ account_id: A, bc_id: B, resource_kind: resource.resource_kind, ...('catalog_id' in resource ? { catalog_id: resource.catalog_id } : {}) });
+      await expect(service.plan({ tool: 'tiktok_set_catalog_access', provider: 'tiktok', accountId: A, kind: 'update', payload: { bc_id: B, ...resource, expected_access_hash: grant.hash } })).rejects.toMatchObject({ code, message });
+    }
   });
   it('rejects arbitrary creation/catalog scope-mode combinations', async () => {
     const f = await setup();for (const payload of [{ bc_id: B, mode: 'create' }, { bc_id: B, catalog_id: OLD, mode: 'create' }, { bc_id: B, resource_kind: 'catalog_creation', catalog_id: OLD, mode: 'create' }, { bc_id: B, resource_kind: 'catalog_creation', mode: 'write' }]) await expect(f.provider.previewWrite({ tool: 'tiktok_set_catalog_access', provider: 'tiktok', accountId: A, kind: 'update', payload: { ...payload, expected_access_hash: 'a'.repeat(64) } }, guard)).rejects.toThrow();expect(f.writes()).toHaveLength(0);

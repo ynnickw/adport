@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { fakeFetch } from '../../core/test/fixtures/fake-fetch.js';
 import { MicrosoftAdsClient, SANDBOX_DEVELOPER_TOKEN, formatMicrosoftError } from '../src/client.js';
 import { parseCsv } from '../src/csv.js';
-import { MicrosoftAdsProvider, UNITS_TO_MICROS } from '../src/provider.js';
+import { MicrosoftAdsProvider } from '../src/provider.js';
 
 const CREDS = {
   developerToken: 'dev-token-prod',
@@ -109,6 +109,19 @@ describe('MicrosoftAdsProvider', () => {
     expect(body.Predicates).toEqual([{ Field: 'UserId', Operator: 'Equals', Value: '501' }]);
   });
 
+  it('lists every account of a user who has more than one page of them', async () => {
+    const all = Array.from({ length: 2000 }, (_, index) => ({ Id: 1000 + index, Name: `Account ${index}`, ParentCustomerId: 9001 }));
+    let page = 0;
+    const { impl, calls } = fakeFetch([
+      tokenRoute,
+      getUserRoute,
+      { match: url => url.includes('Accounts/Search'), reply: () => ({ Accounts: all.slice(page * 1000, ++page * 1000) }) },
+    ]);
+    const accounts = await new MicrosoftAdsProvider(new MicrosoftAdsClient(CREDS, undefined, impl)).listAccounts();
+    expect(accounts.map(account => account.id)).toEqual(all.map(account => String(account.Id)));
+    expect(calls.filter(call => call.url.includes('Accounts/Search')).map(call => (JSON.parse(String(call.init.body)) as { PageInfo: unknown }).PageInfo)).toEqual([0, 1, 2].map(Index => ({ Index, Size: 1000 })));
+  });
+
   it('runs the async report flow: Submit → Poll → download → unzip → parse', async () => {
     const csv = 'CampaignId,CampaignName,CampaignStatus,Spend,Impressions,Clicks,Conversions,Revenue\n8881,"Search - DE",Active,42.50,9000,310,12,180.00\n';
     const zip = zipSync({ 'report.csv': new TextEncoder().encode(csv) });
@@ -163,11 +176,16 @@ describe('MicrosoftAdsProvider', () => {
       provider: 'microsoft',
       accountId: '777',
       kind: 'create' as const,
-      payload: { name: 'New MS Campaign', daily_budget: 15 },
+      payload: { name: 'New MS Campaign', daily_budget: 16.1 },
     };
     const preview = await provider.previewWrite(op, { forcePausedCreation: true });
     expect(preview.serverValidated).toBe(false);
-    expect(preview.budgetDeltas[0]!.toMicros).toBe(15 * UNITS_TO_MICROS);
+    expect(preview.budgetDeltas[0]!.toMicros).toBe(16_100_000);
+    expect(preview.changes[0]).toContain('time_zone=PacificTimeUSCanadaTijuana');
+    expect(preview.notes).toEqual([expect.stringContaining('No time zone was chosen')]);
+    const chosen = await provider.previewWrite({ ...op, payload: { ...op.payload, time_zone: 'BerlinBernBrusselsRomeStockholmVienna' } }, { forcePausedCreation: true });
+    expect(chosen.changes[0]).toContain('time_zone=BerlinBernBrusselsRomeStockholmVienna');
+    expect(chosen.notes).toBeUndefined();
 
     const result = await provider.applyWrite(op, { forcePausedCreation: true });
     expect(result.resourceIds).toEqual(['9992']);
@@ -175,6 +193,7 @@ describe('MicrosoftAdsProvider', () => {
     const body = JSON.parse(String(addCall.init.body)) as { Campaigns: Array<Record<string, unknown>> };
     expect(body.Campaigns[0]!.Status).toBe('Paused');
     expect(body.Campaigns[0]!.BudgetType).toBe('DailyBudgetStandard');
+    expect(body.Campaigns[0]!.TimeZone).toBe('PacificTimeUSCanadaTijuana');
   });
 
   it('updates budgets via PUT and refuses shared budgets', async () => {
@@ -195,11 +214,11 @@ describe('MicrosoftAdsProvider', () => {
         provider: 'microsoft',
         accountId: '777',
         kind: 'update',
-        payload: { campaign_id: '8881', daily_budget: 30 },
+        payload: { campaign_id: '8881', daily_budget: 8.2 },
       },
       { forcePausedCreation: true },
     );
-    expect(preview.budgetDeltas[0]).toMatchObject({ fromMicros: 25 * UNITS_TO_MICROS, toMicros: 30 * UNITS_TO_MICROS });
+    expect(preview.budgetDeltas[0]).toMatchObject({ fromMicros: 25_000_000, toMicros: 8_200_000 });
 
     await provider.applyWrite(
       {
@@ -207,13 +226,13 @@ describe('MicrosoftAdsProvider', () => {
         provider: 'microsoft',
         accountId: '777',
         kind: 'update',
-        payload: { campaign_id: '8881', daily_budget: 30 },
+        payload: { campaign_id: '8881', daily_budget: 8.2 },
       },
       { forcePausedCreation: true },
     );
     const putCall = calls.find((c) => c.url.endsWith('/Campaigns') && c.init.method === 'PUT')!;
     const body = JSON.parse(String(putCall.init.body)) as { Campaigns: Array<Record<string, unknown>> };
-    expect(body.Campaigns[0]).toEqual({ Id: 8881, DailyBudget: 30 });
+    expect(body.Campaigns[0]).toEqual({ Id: 8881, DailyBudget: 8.2 });
 
     // Shared budget → clear refusal.
     const { impl: impl2 } = fakeFetch([tokenRoute, getUserRoute, searchAccountsRoute, { match: (url) => url.includes('QueryByAccountId'), reply: sharedCampaigns }]);

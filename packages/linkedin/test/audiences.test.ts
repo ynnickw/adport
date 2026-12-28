@@ -22,6 +22,7 @@ function fixture(handler?: (call: Call) => unknown | Response) {
     const call = { url: new URL(String(url)), init }; calls.push(call);
     const custom = handler?.(call); if (custom !== undefined) return custom instanceof Response ? custom : Response.json(custom);
     if (call.url.pathname === `/rest/adAccounts/${A}`) return Response.json({ id: Number(A), name: 'QA advertiser', currency: 'EUR', status: 'DRAFT' });
+    if (call.url.pathname === '/rest/adTargetingEntities') return Response.json({ elements: [] });
     if (call.url.pathname === '/rest/adTargetTemplates' && init.method === 'GET') return Response.json({ elements: [saved], paging: { start: Number(call.url.searchParams.get('start')), count: 50, total: 1, links: [] } });
     if (call.url.pathname === `/rest/adTargetTemplates/${T}` && init.method === 'GET') return Response.json(saved);
     throw new Error(`Unexpected ${init.method} ${call.url.pathname}`);
@@ -81,6 +82,17 @@ describe('LinkedIn saved-audience native reads', () => {
     const result = await provider.audiences.list({ account_id: A });
     expect(result.complete).toBeNull(); expect(result.next_start).toBeUndefined(); expect(result.notes.join(' ')).toContain('completeness is unknown');
     await expect(provider.audiences.list({ account_id: A, start: 50 })).rejects.toThrow('pagination');
+  });
+  // Values from LinkedIn's page on targeting facet URNs, and one of a kind that no page names.
+  it.each([
+    ['ageRanges', 'urn:li:ageRange:(18,24)'], ['ageRanges', 'urn:li:ageRange:(55, 2147483647)'], ['growthRate', 'urn:li:growthRate:(3,10)'], ['growthRate', 'urn:li:growthRate:(-2147483647,0)'],
+    ['staffCountRanges', 'urn:li:staffCountRange:(10001,2147483647)'], ['newFacet', 'urn:li:newKind:a/b,c'],
+  ])('lists and reads a saved audience with %s %s next to others', async (facet, value) => {
+    const ranged = { ...saved, id: Number(F), targetingCriteria: { include: { and: [...targeting.include.and, { or: { [`urn:li:adTargetingFacet:${facet}`]: [value] } }] } } };
+    const { provider } = fixture(call => call.url.pathname.endsWith('/adTargetTemplates') ? { elements: [saved, ranged], paging: { start: 0, count: 50, total: 2, links: [] } } : call.url.pathname.endsWith(`/${F}`) ? ranged : undefined);
+    const { elements } = await provider.audiences.list({ account_id: A });
+    expect(elements.map(element => element.id)).toEqual([T, F]); expect(elements[1]!.targetingCriteria).toEqual(ranged.targetingCriteria);
+    expect((await provider.audiences.get(A, F)).template.targetingCriteria).toEqual(ranged.targetingCriteria);
   });
   it('keeps snapshots stable across native set ordering and volatile reach, while binding editable fields and modification time', async () => {
     let reverse = false, changed = false, modified = false;

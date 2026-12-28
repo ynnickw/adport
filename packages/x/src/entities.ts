@@ -18,8 +18,9 @@ export class XAdsEntities {
   listCampaigns(accountId: string) {
     return this.client.list(`accounts/${xId.parse(accountId)}/campaigns`, campaignSchema, { with_deleted: true, with_draft: true });
   }
+  /** Deleted campaigns and line items are returned too, as in the lists. A write has to check `deleted`. */
   async getCampaign(accountId: string, campaignId: string) {
-    const { data } = await this.client.request('GET', `accounts/${xId.parse(accountId)}/campaigns/${xId.parse(campaignId)}`, z.object({ data: campaignSchema }));
+    const { data } = await this.client.request('GET', `accounts/${xId.parse(accountId)}/campaigns/${xId.parse(campaignId)}`, z.object({ data: campaignSchema }), { with_deleted: true });
     if (data.id !== campaignId) throw new AdportError('PROVIDER_ERROR', 'x: campaign ID mismatch');
     return data;
   }
@@ -37,7 +38,7 @@ export class XAdsEntities {
     return this.client.list(`accounts/${xId.parse(accountId)}/line_items`, lineItemSchema, { with_deleted: true, with_draft: true });
   }
   async getLineItem(accountId: string, resourceId: string) {
-    const { data } = await this.client.request('GET', `accounts/${xId.parse(accountId)}/line_items/${xId.parse(resourceId)}`, z.object({ data: lineItemSchema }));
+    const { data } = await this.client.request('GET', `accounts/${xId.parse(accountId)}/line_items/${xId.parse(resourceId)}`, z.object({ data: lineItemSchema }), { with_deleted: true });
     if (data.id !== resourceId) throw new AdportError('PROVIDER_ERROR', 'x: line-item ID mismatch');
     const campaign = await this.getCampaign(accountId, data.campaign_id);
     if (campaign.currency !== data.currency) throw new AdportError('PROVIDER_ERROR', 'x: line-item currency differs from its campaign');

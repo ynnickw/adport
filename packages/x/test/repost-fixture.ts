@@ -12,7 +12,7 @@ export function repostFixture(count = 2) {
   const original: NativePost = { id_str: REPOST_ID, user: { id_str: REPOST_SOURCE }, name: 'Source post', full_text: '<Source> + Unicode ✓', nullcast: false, tweet_type: 'PUBLISHED', truncated: false, entities: { urls: [] } };
   const sources = Array.from({ length: count }, (_, i) => ({ ...original, id_str: String(BigInt(REPOST_ID) + BigInt(i)), name: `Source ${i + 1}`, full_text: original.full_text + ` ${i + 1}` })), copies: NativePost[] = [], associations: Row[] = [], calls: RepostCall[] = [];
   const users: Row[] = [{ id: 'u1', user_id: REPOST_SOURCE, promotable_user_type: 'RETWEETS_ONLY', deleted: false }, { id: 'u2', user_id: REPOST_RECEIVER, promotable_user_type: 'FULL', deleted: false }];
-  const state = { users, sources, copies, associations, campaign, line, nativeDelay: 0, postInFlight: 0, peakPostInFlight: 0, hook: undefined as undefined | ((call: RepostCall) => unknown | Promise<unknown>) };
+  const state = { users, sources, copies, associations, campaign, line, nativeDelay: 0, postInFlight: 0, peakPostInFlight: 0, receipt: {} as Record<string, unknown>, hook: undefined as undefined | ((call: RepostCall) => unknown | Promise<unknown>) };
   const client = new XAdsClient({ consumerKey: 'inert', consumerSecret: 'inert', accessToken: 'inert', accessTokenSecret: 'inert' }, async (raw, init = {}) => {
     const call = { url: new URL(String(raw)), init };calls.push(call);const path = call.url.pathname.replace('/12/accounts/a1', ''), q = call.url.searchParams, write = path === '/promoted_tweets' && init.method === 'POST';
     if (write) { state.postInFlight++;state.peakPostInFlight = Math.max(state.peakPostInFlight, state.postInFlight); }
@@ -30,7 +30,7 @@ export function repostFixture(count = 2) {
       if (write) {
         if (state.nativeDelay) await new Promise(resolve => setTimeout(resolve, state.nativeDelay));
         const source = state.sources.find(row => row.id_str === q.get('tweet_ids'));if (!source) throw new Error('Synthetic copy request must identify one exact source');
-        const index = state.associations.length, copy = { ...source, id_str: String(BigInt(REPOST_ID) + 10000n + BigInt(index)), user: { id_str: REPOST_RECEIVER }, name: null, nullcast: true, full_text: 'RT @source: ' + source.full_text }, row = { id: 'pt' + index, line_item_id: 'l1', tweet_id: copy.id_str, entity_status: 'ACTIVE', deleted: false };state.copies.push(copy);state.associations.push(row);return Response.json({ data: [row] });
+        const index = state.associations.length, copy = { ...source, id_str: String(BigInt(REPOST_ID) + 10000n + BigInt(index)), user: { id_str: REPOST_RECEIVER }, name: null, nullcast: true, full_text: 'RT @source: ' + source.full_text }, row = { id: 'pt' + index, line_item_id: 'l1', tweet_id: copy.id_str, entity_status: 'ACTIVE', deleted: false };state.copies.push(copy);state.associations.push(row);return Response.json({ data: [{ ...row, ...state.receipt }] });
       }
       if (path.startsWith('/promoted_tweets/') && init.method === 'DELETE') { const row = state.associations.find(row => row.id === path.split('/').at(-1));if (!row) return new Response('', { status: 404 });row.deleted = true;return Response.json({ data: row }); }
       throw new Error(`Unexpected synthetic ${init.method} ${path}`);

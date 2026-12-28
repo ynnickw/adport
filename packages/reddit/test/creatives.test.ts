@@ -92,6 +92,19 @@ describe('Reddit named children and policy gates', () => {
     const preview = await provider.previewWrite(op('reddit_update_ad', { ad_id: AD, post_id: POST }), guard); expect(preview.changes[0]).toContain('preserves configured status PAUSED');
     await provider.applyWrite(op('reddit_update_ad', { ad_id: AD, post_id: POST }), guard); expect(body(writes(calls)[1]!).data).toEqual({ post_id: POST });
   });
+  it('sends URL tracking parameters as the list of names and values that Reddit documents', async () => {
+    const { provider, calls } = fixture(call => ['POST', 'PATCH'].includes(String(call.init.method)) ? { data: { ...ad, ...body(call).data } } : undefined);
+    const click_url_query_parameters = [{ name: 'utm_source', value: 'reddit' }, { name: 'utm_medium', value: '{{AD_ID}}' }];
+    const create = op('reddit_create_ad', { ad_group_id: G, post_id: POST, name: 'New ad', click_url: 'https://example.com', click_url_query_parameters }, 'create'), update = op('reddit_update_ad', { ad_id: AD, click_url_query_parameters });
+    for (const change of [create, update]) {
+      expect(JSON.stringify((await provider.previewWrite(change, guard)).changes)).toContain('utm_source');
+      await provider.applyWrite(change, guard);
+      expect(body(writes(calls).at(-1)!).data.click_url_query_parameters).toEqual(click_url_query_parameters);
+      await expect(provider.previewWrite({ ...change, payload: { ...change.payload, click_url_query_parameters: 'utm_source=reddit' } }, guard)).rejects.toThrow('expected array');
+    }
+    await provider.applyWrite(op('reddit_update_ad', { ad_id: AD, click_url_query_parameters: null }), guard);
+    expect(body(writes(calls).at(-1)!)).toEqual({ data: { click_url_query_parameters: null } });
+  });
   it('archives with PATCH and retains returned IDs when the server violates paused creation', async () => {
     const { provider, calls } = fixture(call => call.init.method === 'PATCH' ? { data: { ...ad, ...body(call).data } } : undefined);
     await provider.applyWrite(op('reddit_archive_entity', { entity: 'ads', resource_id: AD }), guard); expect(body(writes(calls)[0]!)).toEqual({ data: { configured_status: 'ARCHIVED' } });
@@ -141,6 +154,12 @@ describe('Reddit creative previews and async authoring', () => {
     await expect(foreign.provider.previewWrite(op('reddit_update_ad', { ad_id: AD, post_id: POST }), guard)).rejects.toThrow('not associated');
     await expect(foreign.provider.previewWrite(op('reddit_api_update', { path: `ads/${AD}`, body: { data: { post_id: POST } } }), guard)).rejects.toThrow('not associated'); expect(writes(foreign.calls)).toEqual([]);
     await expect(provider.previewWrite(op('reddit_api_update', { path: `ads/${AD}`, body: { data: { ad_group_id: 'foreign' } } }), guard)).rejects.toThrow('parent/account changes');
+  });
+  it('reads a single post of an associated profile through the generic read and refuses other posts', async () => {
+    const { provider } = fixture();
+    expect(await provider.apiRead({ account_id: A, path: `structured_posts/${POST}` })).toMatchObject({ data: post });
+    const foreign = fixture(call => call.url.pathname === `/api/v3/structured_posts/${POST}` ? { data: { ...post, profile_id: 't2_foreign' } } : undefined);
+    await expect(foreign.provider.apiRead({ account_id: A, path: `structured_posts/${POST}` })).rejects.toThrow('not associated');
   });
   it('checks scoped job receipts and current profile association before fetching account-less status', async () => {
     const { provider, client, calls } = fixture(call => call.url.pathname === '/api/v3/structured_posts/jobs/job-1' ? { data: { id: 'job-1', status: 'SUCCESS', post_id: POST, error_message: null } } : undefined), receipt = client.resourceReceipt('post_job', A, P, 'job-1');

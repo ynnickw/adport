@@ -37,6 +37,7 @@ describe('Pinterest audiences and customer sources', () => {
     const tool = tools.find(t => t.name === 'pinterest_create_customer_list')!;
     expect(tool.input.safeParse({ account_id: A, name: 'QA', records_sha256: hashes, confirm_data_rights: true }).success).toBe(true);
     for (const input of [{ account_id: A, name: 'QA', records_sha256: ['someone@example.com'], confirm_data_rights: true }, { account_id: A, name: 'QA', records_sha256: hashes }, { account_id: A, name: 'QA', records_sha256: [hashes[0], hashes[0]], confirm_data_rights: true }]) expect(tool.input.safeParse(input).success).toBe(false);
+    for (const name of ['pinterest_create_customer_list', 'pinterest_update_customer_list_records']) expect(tools.find(t => t.name === name)?.sensitiveInputs).toEqual(['records_sha256']);
     const create = tools.find(t => t.name === 'pinterest_create_audience')!;
     expect(create.input.safeParse({ account_id: A, name: 'QA', definition: visitor }).success).toBe(true);
     expect(create.input.safeParse({ account_id: A, name: 'QA', definition: { ...visitor, prefill: undefined } }).success).toBe(false);
@@ -83,6 +84,11 @@ describe('Pinterest audiences and customer sources', () => {
     const delegated = fixture(call => call.url.pathname === '/v5/user_account' ? { username: 'other-owner' } : undefined);
     await expect(delegated.provider.previewWrite(operation, guard)).rejects.toThrow('website inventory'); expect(writes(delegated.calls)).toEqual([]); expect(delegated.calls.some(c => c.url.pathname.endsWith('/websites'))).toBe(false);
     const wrongDomain = fixture(); await expect(wrongDomain.provider.previewWrite(op('pinterest_create_audience', { name: 'Wrong', definition: { audience_type: 'ENGAGEMENT', engagement_domains: ['unowned.example'] } }), guard)).rejects.toThrow('website inventory');
+  });
+  it('accepts an audience that comes back without the description that was sent empty', async () => {
+    const { provider } = fixture(call => call.init.method === 'PATCH' ? { ...audience, name: 'Renamed', description: null } : undefined);
+    const current = await provider.audiences.get(A, U);
+    expect((await provider.applyWrite(op('pinterest_update_audience', { audience_id: U, expected_snapshot_hash: current.snapshot_hash, name: 'Renamed', description: '' }, 'update'), guard)).resourceIds).toEqual([U]);
   });
   it('PATCHes only supplied audience copy, preserves rules/type, and detects stale or altered receipts', async () => {
     const { provider, calls } = fixture(call => call.init.method === 'PATCH' ? { ...audience, ...body(call) } : undefined), current = await provider.audiences.get(A, U);
@@ -158,7 +164,7 @@ describe('Pinterest audiences and customer sources', () => {
   it('withholds native error text that reflects identifiers and never retries a rejected customer-list mutation', async () => {
     const { provider, calls } = fixture(call => call.init.method === 'POST' ? new Response(JSON.stringify({ message: `Bad record ${hashes[0]}`, code: 12 }), { status: 400 }) : undefined);
     let failure: unknown; try { await provider.applyWrite(op('pinterest_create_customer_list', { name: 'QA', records_sha256: hashes, confirm_data_rights: true }), guard); } catch (error) { failure = error; }
-    expect(failure).toMatchObject({ details: { http_status: 400 } }); expect(JSON.stringify(failure)).not.toContain(hashes[0]); expect(String(failure)).not.toContain(hashes[0]); expect(writes(calls)).toHaveLength(1);
+    expect(failure).toMatchObject({ message: 'Pinterest refused this request (HTTP 400, error 12). Its message stays hidden because it can contain customer data.', details: { http_status: 400, api_code: 12 } }); expect(JSON.stringify(failure)).not.toContain(hashes[0]); expect(String(failure)).not.toContain(hashes[0]); expect(writes(calls)).toHaveLength(1);
   });
   it('keeps audience registry writes subject to preview/apply, account protection and single-use approval', async () => {
     const { provider, calls } = fixture(call => call.init.method === 'PATCH' ? { ...audience, ...body(call) } : undefined), current = await provider.audiences.get(A, U);

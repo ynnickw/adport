@@ -116,7 +116,7 @@ Spotify has no test mode, so Adport checks the events by itself.
 
 ### Connection credentials
 
-Local credentials are saved in a file that only your user can read. When you connect again, Adport reuses the stored client ID and secret.
+Local credentials are saved in a file that only your user can read. When you connect again, Adport reuses the stored client ID and secret, unless you set others in your environment.
 
 For scripts, set `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` and `SPOTIFY_REFRESH_TOKEN` together. Complete stored credentials take priority. Renewed refresh tokens are saved for stored connections only. Do not commit credentials or paste them into logs.
 
@@ -125,7 +125,7 @@ For scripts, set `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` and `SPOTIFY_REFRE
 - **On your machine:** separate files under `ADPORT_HOME/resource-credentials`, with directory mode `0700` and file mode `0600`.
 - **In hosted Adport:** encrypted in a private table, tied to the project and the exact dataset. Browser sessions cannot read it.
 - **Never shown:** secrets do not appear in previews, results, pending changes or the audit log.
-- **Separate from sign-in:** reconnecting Spotify does not overwrite them.
+- **Separate from sign-in:** reconnecting Spotify does not overwrite them. `adport disconnect spotify` deletes the copies on your machine, but they stay valid at Spotify until you revoke them.
 
 Developers who create the provider directly must supply a private `ResourceSecretStore` first.
 

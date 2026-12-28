@@ -1,4 +1,4 @@
-import { AdportError, canonicalHash as digest, canonicalJson as canonical, type WriteOperation, type WritePlan } from '@adport/core';
+import { AdportError, ConnectionError, canonicalHash as digest, canonicalJson as canonical, type WriteOperation, type WritePlan } from '@adport/core';
 import { z } from 'zod';
 import type { RedditAdsClient } from './client.js';
 import { catalogScopeKey, creationScope, redditBusinessId, redditCatalogId, requireCatalogAccess, requireCatalogCreationAccess, type RedditCatalogAccessStore, type RedditCatalogScope } from './catalog-access.js';
@@ -25,7 +25,7 @@ export class RedditCatalogService {
   private manager() { if (!this.store?.canManage) throw new AdportError('POLICY_VIOLATION', 'Only the local owner or a signed-in project owner/admin can administer catalog access.');return this.store; }
   private async read(path: string, absent = false) {
     try { return (await this.client.get<unknown>(path)).data; } catch (error) {
-      if (error instanceof AdportError && ['POLICY_VIOLATION', 'NOT_CONNECTED'].includes(error.code)) throw error;
+      if (error instanceof ConnectionError || error instanceof AdportError && ['POLICY_VIOLATION', 'NOT_CONNECTED'].includes(error.code)) throw error;
       if (absent && error instanceof AdportError && (error.details as Record<string, unknown> | undefined)?.http_status === 404) return undefined;
       throw failure(error, 'Reddit catalog read failed. Check native Business/catalog access.');
     }
@@ -42,7 +42,7 @@ export class RedditCatalogService {
   private async selectedSources(input: { account_id: string; business_id: string; catalog_id?: string }, ids: string[]) {
     const selected = [...ids].sort();if (selected.length) {
       let raw: unknown[];
-      try { raw = await this.client.getPaged<unknown>(`ad_accounts/${encodeURIComponent(input.account_id)}/pixels`, { 'page.size': 1000 }, 5000); } catch (error) { throw failure(error, 'Selected-account Pixel lookup failed.'); }
+      try { raw = await this.client.getPaged<unknown>(`ad_accounts/${encodeURIComponent(input.account_id)}/pixels`, { 'page.size': 1000 }, 5000); } catch (error) { throw error instanceof ConnectionError ? error : failure(error, 'Selected-account Pixel lookup failed.'); }
       const parsed = z.array(z.object({ id: redditCatalogId, ad_account_id: redditCatalogId.optional() })).max(5000).safeParse(raw);
       if (!parsed.success || parsed.data.some(row => row.ad_account_id !== undefined && row.ad_account_id !== input.account_id) || new Set(parsed.data.map(row => row.id)).size !== parsed.data.length) throw invalid();
       if (selected.some(id => !parsed.data.some(row => row.id === id))) throw new AdportError('INVALID_INPUT', 'Every selected event-source Pixel must be available to the selected ad account within the bounded native lookup.');

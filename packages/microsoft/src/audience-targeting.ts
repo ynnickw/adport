@@ -1,7 +1,7 @@
 import { AdportError, canonicalHash as digest, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteGuard, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
 import { microsoftAudienceType } from './audiences.js';
-import { MicrosoftNativeService, microsoftId as id, microsoftNativeId as nativeId, microsoftRow as row, microsoftRows as rows, microsoftHash as hash, type MicrosoftPlan, type MicrosoftRow as Row } from './native.js';
+import { MicrosoftNativeService, microsoftChosenStatus, microsoftId as id, microsoftNativeId as nativeId, microsoftRow as row, microsoftRows as rows, microsoftHash as hash, type MicrosoftPlan, type MicrosoftRow as Row } from './native.js';
 import type { MicrosoftAdsProvider } from './provider.js';
 
 const audienceType = microsoftAudienceType.exclude(['CustomSegment']);
@@ -113,7 +113,7 @@ export class MicrosoftAudienceTargetingService extends MicrosoftNativeService {
       const input = add.parse(op.payload), current = await this.entity(account, input.target, true), source = await this.source(account, input.audience_id, input.audience_type);
       if (source.snapshot_hash !== input.expected_audience_snapshot_hash) throw new AdportError('PENDING_MISMATCH', 'microsoft: audience definition changed; read its current snapshot and request a fresh preview');
       if (current.campaign.CampaignType === 'PerformanceMax' && !input.exclude) throw new AdportError('INVALID_INPUT', 'microsoft: Performance Max audience criteria support exclusions only; positive audiences use asset-group signals');
-      if (guard.forcePausedCreation && current.campaign.Status !== 'Paused' && current.group?.Status !== 'Paused') throw new AdportError('POLICY_VIOLATION', 'microsoft: audience criteria are natively Active; paused_creation requires a paused campaign or ad group');
+      if (guard.forcePausedCreation && microsoftChosenStatus(current.campaign.Status) !== 'Paused' && current.group?.Status !== 'Paused') throw new AdportError('POLICY_VIOLATION', 'microsoft: audience criteria are natively Active; paused_creation requires a paused campaign or ad group');
       if (!input.exclude && current.context.target_and_bid !== input.expected_target_and_bid) throw new AdportError('PENDING_MISMATCH', 'microsoft: audience target mode changed; request a fresh preview');
       if ((await this.query(account, input.target, input.audience_type)).some(value => nativeId(row(value.Criterion).AudienceId) === input.audience_id)) throw new AdportError('INVALID_INPUT', 'microsoft: this audience is already associated or excluded at the selected level');
       if (!input.exclude) await this.exclusive(account, input.target);

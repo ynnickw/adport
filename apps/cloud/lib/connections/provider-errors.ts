@@ -7,21 +7,21 @@ const HTTP_PATTERN = /HTTP\s+(\d{3})|\((\d{3})\)/;
 
 export const PROVIDER_ERROR_REASONS = ['account_access', 'permission', 'authorization', 'rate_limit', 'temporary', 'request', 'not_connected', 'read'] as const;
 
-export interface ProviderErrorSummary {
+interface ProviderErrorSummary {
   provider?: string;
   reason: (typeof PROVIDER_ERROR_REASONS)[number];
   status?: string;
 }
 
 /** Reduce a provider failure to its reason, without any text from the provider. */
-export function summarizeProviderError(error: unknown, fallbackProvider?: string): ProviderErrorSummary {
+export function summarizeProviderError(error: unknown, knownProvider?: string): ProviderErrorSummary {
   const raw = error instanceof Error ? error.message : String(error);
-  const providerMatch = raw.match(PROVIDER_PATTERN)?.[1]?.toLowerCase();
-  const provider = providerMatch === 'facebook' ? 'meta' : providerMatch ?? fallbackProvider;
+  const named = raw.match(PROVIDER_PATTERN)?.[1]?.toLowerCase();
+  const provider = knownProvider ?? (named === 'facebook' ? 'meta' : named);
   const http = raw.match(HTTP_PATTERN);
   const status = http?.[1] ?? http?.[2];
   if (provider === 'google' && GOOGLE_ACCOUNT_ACCESS_PATTERN.test(raw)) return { provider, reason: 'account_access', status };
-  const kind = providerFailure(raw);
+  const kind = providerFailure(error);
   if (kind !== 'unknown') return { provider, reason: kind, status };
   if (error instanceof AdportError && error.code === 'PROVIDER_ERROR') return { provider, reason: 'request', status };
   if (/No ad providers/i.test(raw)) return { provider, reason: 'not_connected', status };
@@ -48,6 +48,6 @@ export function providerErrorText({ provider, reason, status }: ProviderErrorSum
  * echoed tokens, no CLI instructions, no raw upstream bodies. The full error
  * is still available server-side for logging.
  */
-export function describeProviderError(error: unknown, fallbackProvider?: string): string {
-  return providerErrorText(summarizeProviderError(error, fallbackProvider));
+export function describeProviderError(error: unknown, provider?: string): string {
+  return providerErrorText(summarizeProviderError(error, provider));
 }

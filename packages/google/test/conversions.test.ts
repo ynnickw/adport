@@ -200,6 +200,23 @@ describe('Google conversion management', () => {
     expect(error).toMatchObject({ code: 'PROVIDER_ERROR', details: { errors: [{ codes: ['notAllowlistedError.CUSTOMER_NOT_ALLOWLISTED_FOR_THIS_FEATURE'] }] } });
     expect(writes(f)).toHaveLength(2);
   });
+  it.each([[401, 'UNAUTHENTICATED'], [403, 'PERMISSION_DENIED'], [429, 'RESOURCE_EXHAUSTED'], [503, 'UNAVAILABLE']])('says why a preview failed when Google answers %i without an error list', async (code, status) => {
+    const f = fixture(), operation = await upload(f);
+    f.respond(path => path.endsWith(':uploadClickConversions') ? Response.json({ error: { code, status, message: `private ${click.gclid}` } }, { status: code }) : undefined);
+    const error = await f.provider.previewWrite(operation, guard).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ code: 'PROVIDER_ERROR', message: `google: the conversion request failed (HTTP ${code}; ${status}). No events were submitted.`, details: { http_status: code, status, errors: [] } });
+    expect(JSON.stringify(error)).not.toContain(click.gclid);
+  });
+  it('says that Google did not answer when the network fails, and does not name the cause it cannot know', async () => {
+    const f = fixture(), operation = await upload(f);
+    f.respond(path => { if (path.endsWith(':uploadClickConversions')) throw new TypeError(`private ${click.gclid}`); return undefined; });
+    const error = await f.provider.applyWrite(operation, guard).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ message: 'google: the conversion request failed without a readable answer from Google. It was not retried.' });
+    expect(error).not.toHaveProperty('details.http_status'); expect(JSON.stringify(error)).not.toContain(click.gclid);
+  });
+  it.each([['google_upload_click_conversions', 'conversions'], ['google_upload_call_conversions', 'conversions'], ['google_upload_conversion_adjustments', 'adjustments'], ['google_ingest_conversion_events', 'events']])('keeps the records of %s out of the approval card', (name, records) => {
+    expect(googleTools(fixture().provider).find(tool => tool.name === name)!.sensitiveInputs).toEqual([records]);
+  });
   it('does not confirm a mismatched native identity or an unmapped batch error', async () => {
     const f = fixture(), operation = await upload(f);
     f.respond(path => path.endsWith(':uploadClickConversions') ? { results: [{ conversionAction: resource, gclid: 'different-captured-click' }] } : undefined);

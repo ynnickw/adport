@@ -33,6 +33,14 @@ describe('Pinterest keyword ownership, native lifecycle and planning', () => {
     expect(result.creatives[0]?.actions[0]).toMatchObject({ tool: 'pinterest_archive_keywords', arguments: { account_id: A, parent, expected_parent_hash: result.parent_snapshot_hash, keywords: [{ keyword_id: K, expected_snapshot_hash: result.items[0]!.snapshot_hash }] }, fields: [] });
     expect(writes(calls)).toEqual([]);
   });
+  it('reads, filters and creates broad negative keywords, and reads match types that Adport does not know yet', async () => {
+    const parent = { type: 'campaign', campaign_id: C } as const, negative = { ...row, parent_id: C, parent_type: 'campaign', match_type: 'BROAD_NEGATIVE' };
+    const { provider, calls } = fixture(call => call.url.pathname.endsWith('/keywords') ? call.init.method === 'POST' ? { keywords: [negative], errors: [] } : { items: call.url.searchParams.has('match_types') ? [negative] : [negative, { ...negative, id: '7', match_type: 'FUTURE_TYPE' }] } : undefined);
+    expect((await provider.keywords.list({ account_id: A, parent, page_size: 25 })).creatives.map(item => item.type)).toEqual(['BROAD_NEGATIVE_KEYWORD', 'FUTURE_TYPE_KEYWORD']);
+    expect((await provider.keywords.list({ account_id: A, parent, page_size: 25, match_types: ['BROAD_NEGATIVE'] })).items).toHaveLength(1); expect(calls.at(-1)!.url.searchParams.get('match_types')).toBe('BROAD_NEGATIVE');
+    const context = await provider.keywords.context(A, parent), keywords = [{ value: row.value, match_type: 'BROAD_NEGATIVE' }];
+    await provider.applyWrite(op('pinterest_create_keywords', { parent, expected_parent_hash: context.parent_snapshot_hash, keywords }), guard); expect(body(writes(calls)[0]!)).toEqual({ parent_id: C, keywords });
+  });
   it('keeps the account default at account-level exclusions and scopes campaign reads separately', async () => {
     const { provider, calls } = fixture(call => call.url.pathname.endsWith('/keywords') ? { items: [{ ...row, parent_id: call.url.searchParams.get('campaign_id') ?? A, parent_type: call.url.searchParams.has('campaign_id') ? 'campaign' : 'advertiser', match_type: 'EXACT_NEGATIVE' }] } : undefined);
     await provider.keywords.list({ account_id: A, parent: { type: 'account' }, page_size: 10 }); expect(Object.fromEntries(calls.at(-1)!.url.searchParams)).toEqual({ page_size: '10' });
@@ -78,6 +86,10 @@ describe('Pinterest keyword ownership, native lifecycle and planning', () => {
   it.each([{ keywords: [row], errors: [{ data: { id: null }, error_messages: ['native failure'] }] }, { keywords: [{ id: K }], errors: [] }, { keywords: [{ ...row, parent_id: A }], errors: [] }])('retains returned IDs on partial/incomplete/foreign receipts without mutation retries %#', async data => {
     const { provider, calls } = fixture(call => call.init.method === 'POST' ? data : undefined), context = await provider.keywords.context(A, parent);
     await expect(provider.applyWrite(op('pinterest_create_keywords', { parent, expected_parent_hash: context.parent_snapshot_hash, keywords: [{ value: row.value, match_type: 'EXACT' }] }), guard)).rejects.toMatchObject({ details: { resource_ids: [K] } }); expect(writes(calls)).toHaveLength(1);
+  });
+  it('says why Pinterest refused all keywords', async () => {
+    const { provider } = fixture(call => call.init.method === 'POST' ? { keywords: [], errors: [{ data: { id: null }, error_messages: ['Too many words.'] }] } : undefined), context = await provider.keywords.context(A, parent);
+    await expect(provider.applyWrite(op('pinterest_create_keywords', { parent, expected_parent_hash: context.parent_snapshot_hash, keywords: [{ value: row.value, match_type: 'EXACT' }] }), guard)).rejects.toThrow('Pinterest refused these keywords. Too many words.');
   });
   it('preserves native frequency ranges and missing metrics rather than inventing volumes', async () => {
     const { provider, calls } = fixture(call => call.url.pathname.endsWith('/keywords/metrics') ? { data: [{ keyword: 'qa one', metrics: { keyword_query_volume: '5M+' } }] } : undefined);

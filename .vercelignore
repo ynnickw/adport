@@ -4,6 +4,7 @@
 private/
 .codex/
 .local-test/
+.pnpm-store/
 output/
 tmp/
 artifacts/

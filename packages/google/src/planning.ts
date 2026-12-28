@@ -78,7 +78,7 @@ export function googlePlanningTools(provider: GoogleAdsProvider): AnyToolDefinit
     let currency = currencies.get(account);
     if (!currency) {
       // Google omits currency from planning responses. The customer currency is immutable.
-      const [row] = await provider.gaqlSearch({ customer_id: account, resource: 'customer', fields: ['customer.currency_code'], limit: 1 }).catch(() => []);
+      const row = await provider.gaqlSearch({ customer_id: account, resource: 'customer', fields: ['customer.currency_code'], limit: 1 }).then(({ rows }) => rows[0], () => undefined);
       const code = (row?.customer as { currencyCode?: unknown } | undefined)?.currencyCode;
       if (typeof code === 'string' && /^[A-Z]{3}$/.test(code)) {
         currency = code;

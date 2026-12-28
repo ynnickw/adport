@@ -5,7 +5,7 @@ import { sha256Hex as postHash, xId } from './schemas.js';
 const unique = (values: string[]) => new Set(values).size === values.length;
 const mediaKeys = z.array(mediaKey).max(4).refine(unique, 'Use unique media keys');
 // X ignores seconds. Reject sub-minute input instead of silently changing approval.
-export const scheduledTime = z.iso.datetime().regex(/T\d{2}:\d{2}:00Z$/, 'Use a UTC minute, ending in :00Z');
+const scheduledTime = z.iso.datetime().regex(/T\d{2}:\d{2}:00Z$/, 'Use a UTC minute, ending in :00Z');
 export const scheduledFields = z.object({
   as_user_id: snowflake, scheduled_at: scheduledTime,
   text: z.string().max(10_000).optional(), name: z.string().min(1).max(80).optional(),

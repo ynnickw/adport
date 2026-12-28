@@ -21,6 +21,17 @@ export function trackWriteRequest(): (codes: readonly unknown[]) => void {
   return codes => { request.refused = codes; };
 }
 
+const unconfirmed = (last: WriteRequest | undefined): boolean => last !== undefined && !last.refused;
+
+/** Whether the platform may have carried out the latest request of the running apply, because it did not refuse it. */
+export const lastWriteUnconfirmed = (): boolean => unconfirmed(requests.getStore()?.at(-1));
+
+/** The same for one of several objects: only requests that were sent after this call count. */
+export function followWrite(): () => boolean {
+  const sent = requests.getStore(), before = sent?.length ?? 0;
+  return () => unconfirmed(sent?.slice(before).at(-1));
+}
+
 /** A 4xx answer means the request was not carried out, except for a timeout, a conflict, a lock or a closed connection. */
 export const isRefusedStatus = (status: number): boolean => status >= 400 && status < 500 && ![408, 409, 423, 499].includes(status);
 
@@ -41,15 +52,21 @@ function readable(codes: readonly unknown[]): string | undefined {
   return [...new Set(known)].slice(0, 3).map(code => code.charAt(0) + code.slice(1).toLowerCase().replaceAll('_', ' ').replace(/\be(?=\d)/g, 'E')).join(', ') || undefined;
 }
 
-/** Follow the requests of one provider apply. One request that was accepted, or whose result is unknown, rules out a refusal. */
+/** One request that was accepted, or whose result is unknown, rules out a refusal. */
+function refusalOf(sent: readonly WriteRequest[]): WriteRefusal | undefined {
+  if (!sent.length || sent.some(request => !request.refused)) return undefined;
+  const reason = readable(sent.at(-1)!.refused!);
+  return reason ? { reason } : {};
+}
+
+/** The refusal of the provider apply that is still running, for a record that is saved before the apply returns. */
+export const writeRefusal = (): WriteRefusal | undefined => refusalOf(requests.getStore() ?? []);
+
+/** Follow the requests of one provider apply. */
 export function observeWrite() {
   const sent: WriteRequest[] = [];
   return {
     run: <T>(write: () => Promise<T>): Promise<T> => requests.run(sent, write),
-    refusal(): WriteRefusal | undefined {
-      if (!sent.length || sent.some(request => !request.refused)) return undefined;
-      const reason = readable(sent.at(-1)!.refused!);
-      return reason ? { reason } : {};
-    },
+    refusal: () => refusalOf(sent),
   };
 }

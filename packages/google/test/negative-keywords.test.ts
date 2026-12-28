@@ -148,6 +148,14 @@ describe('Google negative keyword tools', () => {
     expect(f.state.criteria.filter(row => row.set === '100000')).toHaveLength(2500);
   });
 
+  it.each([1, 999, 1000, 1999, 2000, 2500])('names the number of requests that a list of %i keywords takes', async size => {
+    const f = fixture(), operation = op('google_create_negative_keyword_list', { name: 'Bulk', keywords: Array.from({ length: size }, (_, i) => kw(`term ${i}`)), campaign_ids: ['11'] }, 'create');
+    const preview = await f.provider.previewWrite(operation, guard);
+    f.calls.length = 0;
+    await f.provider.applyWrite(operation, guard);
+    expect(preview.review!.notices!.join(' ')).toContain(`Applied in ${mutates(f).filter(call => !call.body.validateOnly).length} atomic requests`);
+  });
+
   it('rejects duplicate list names ignoring case and unknown campaigns before any mutate, leaving the list count to the dry run', async () => {
     const f = fixture();
     await expect(f.provider.previewWrite(op('google_create_negative_keyword_list', { name: 'Brand exclusions', keywords: [kw('x')] }, 'create'), guard)).rejects.toThrow('already exists');

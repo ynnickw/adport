@@ -1,7 +1,7 @@
 import { AdportError, canonicalHash as hash, canonicalJson, type Creative, type ReviewField, type WriteGuard, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import { completeInventory, existingPools, pageState, reportedIds } from './association-inventory.js';
-import type { XParams } from './client.js';
+import { isRefusedWrite, type XParams } from './client.js';
 import type { XCreativeService } from './creatives.js';
 import { isCdn, isHttps, safeUrl, snowflake } from './creative-tools.js';
 import type { XAdsEntities } from './entities.js';
@@ -10,6 +10,8 @@ import { promotedTweetSchema, xId } from './schemas.js';
 
 const nativePromotion = promotedTweetSchema.extend({ account_id: xId.optional(), approval_status: z.string().optional() });
 type Promotion = z.infer<typeof nativePromotion>;
+/** X can change the review state at any time, so it is not part of what was approved. */
+const association = (row: Promotion) => ({ id: row.id, line_item_id: row.line_item_id, tweet_id: row.tweet_id, entity_status: row.entity_status, deleted: row.deleted });
 const pageSchema = <T extends z.ZodType>(item: T) => z.object({ data: z.array(item).max(1000), next_cursor: z.string().nullable().optional() });
 // Compares text, not hashes: a field can be missing on one side.
 export const equal = (a: unknown, b: unknown) => canonicalJson(a) === canonicalJson(b);
@@ -143,6 +145,7 @@ export class XPostService {
     return { items: result.data.map(row => ({ ...row, context_hash: this.promotionHash(input.account_id, row, parents.snapshot) })), parent: parents.snapshot, creatives, warnings, ...pageState('post', result.data.map(row => row.id), result.next_cursor, input.cursor) };
   }
   private unconfirmed(error: unknown, known: string[]): never {
+    if (isRefusedWrite(error)) throw error;
     throw new AdportError('PROVIDER_ERROR', 'x: post/promotion outcome was not confirmed. Reconcile known IDs and current inventory before another mutation; no write was retried.', { resource_ids: [...new Set([...known, ...reportedIds(error)])] });
   }
   async plan(op: WriteOperation, guard: WriteGuard): Promise<WritePlan<string[] | WriteResult>> {
@@ -159,8 +162,8 @@ export class XPostService {
       return { ...review('Create promoted repost copies', fields, context.notes), budgetDeltas, execute: async () => {
         type Mapping = { source_tweet_id: string; copied_tweet_id: string; promoted_tweet_id: string };
         const mappings = new Map<string, Mapping>(), knownIds = new Set<string>(), knownCopies = new Set<string>(), attempted = new Set<string>(), ambiguous = new Set<string>(), failures: string[] = [];
-        const receiptSources = new Map<string, Set<string>>();
-        let next = 0, stopped = false;
+        const receiptSources = new Map<string, Set<string>>(), refused = new Set<string>();
+        let next = 0, stopped = false, refusal: unknown;
         const record = (kind: 'association' | 'post', id: string, source: string) => {
           const key = `${kind}:${id}`, sources = receiptSources.get(key) ?? new Set<string>();sources.add(source);receiptSources.set(key, sources);
           if (sources.size > 1) { stopped = true;for (const value of sources) { ambiguous.add(value);mappings.delete(value); } }
@@ -181,8 +184,8 @@ export class XPostService {
               }
               const rows = z.array(nativePromotion.extend({ tweet_id: snowflake })).length(1).parse(body.data), row = rows[0]!;
               if (ambiguous.has(source) || row.line_item_id !== input.line_item_id || row.deleted || row.entity_status !== 'ACTIVE' || row.account_id !== undefined && row.account_id !== account || input.tweet_ids.includes(row.tweet_id) || baselineIds.has(row.id) || baselineTweets.has(row.tweet_id)) throw new Error('repost receipt scope/state/mapping mismatch');
-              const association = await this.getPromotion(account, row.id);
-              if (!equal(nativePromotion.parse(association), row) || !equal(association.parent, context.parent)) throw new Error('repost association readback mismatch');
+              const observed = await this.getPromotion(account, row.id);
+              if (!equal(association(observed), association(row)) || !equal(observed.parent, context.parent)) throw new Error('repost association readback mismatch');
               const copy = (await this.exactPosts(account, receivingUser, [row.tweet_id]))[0]!;
               if (!copy.nullcast || copy.truncated) throw new Error('copied publication metadata mismatch');
               // Check uniqueness again after awaits, before accepting this concurrent result.
@@ -190,6 +193,10 @@ export class XPostService {
               mappings.set(source, { source_tweet_id: source, copied_tweet_id: row.tweet_id, promoted_tweet_id: row.id });
             } catch (error) {
               stopped = true;failures.push(source);
+              if (isRefusedWrite(error)) {
+                refused.add(source);
+                refusal = error;
+              }
               for (const id of reportedIds(error)) {
                 knownIds.add(id);
                 record('association', id, source);
@@ -199,8 +206,9 @@ export class XPostService {
           }
         };
         await Promise.all(Array.from({ length: Math.min(4, input.tweet_ids.length) }, worker));
+        if (refused.size && refused.size === attempted.size) throw refusal;
         const confirmed = input.tweet_ids.flatMap(id => mappings.has(id) ? [mappings.get(id)!] : []);
-        if (failures.length || confirmed.length !== input.tweet_ids.length) throw new AdportError('PROVIDER_ERROR', 'x: repost promotion was not fully confirmed. Reconcile the confirmed mappings and reported IDs before another preview; no request was retried and no rollback was attempted.', { resource_ids: [...knownIds], reported_tweet_ids: [...knownCopies], confirmed_source_copy_mappings: confirmed, ambiguous_source_ids: input.tweet_ids.filter(id => ambiguous.has(id)), source_outcomes: input.tweet_ids.filter(id => !mappings.has(id)).map(id => ({ source_tweet_id: id, state: attempted.has(id) ? 'UNCONFIRMED' : 'NOT_STARTED' })), unattempted_source_ids: input.tweet_ids.filter(id => !attempted.has(id)) });
+        if (failures.length || confirmed.length !== input.tweet_ids.length) throw new AdportError('PROVIDER_ERROR', 'x: repost promotion was not fully confirmed. Reconcile the confirmed mappings and reported IDs before another preview; no request was retried and no rollback was attempted.', { resource_ids: [...knownIds], reported_tweet_ids: [...knownCopies], confirmed_source_copy_mappings: confirmed, ambiguous_source_ids: input.tweet_ids.filter(id => ambiguous.has(id)), source_outcomes: input.tweet_ids.filter(id => !mappings.has(id)).map(id => ({ source_tweet_id: id, state: refused.has(id) ? 'REFUSED' : attempted.has(id) ? 'UNCONFIRMED' : 'NOT_STARTED' })), unattempted_source_ids: input.tweet_ids.filter(id => !attempted.has(id)) });
         return { applied: true, resourceIds: confirmed.map(row => row.promoted_tweet_id), details: { source_copy_mappings: confirmed, mapping_basis: 'ONE_SOURCE_PER_NATIVE_REQUEST', copied_post_metadata_verified: true, source_copy_content_equivalence_verified: false, parent_status_or_budget_changed: false, next_tool: 'x_promoted_posts', next_arguments: { account_id: account, line_item_id: input.line_item_id, user_id: receivingUser } }, warnings: ['Mapping follows the documented native copy-promotion request and independently observed association/copy metadata. Source-content and attachment rendering equivalence was not certified; inspect the copied posts before delivery.'] };
       } };
     }
@@ -248,7 +256,7 @@ export class XPostService {
         try {
           const rows = (await this.entities.client.request('POST', `${this.base(account)}/promoted_tweets`, z.object({ data: z.array(nativePromotion).min(1).max(50) }), { line_item_id: input.line_item_id, tweet_ids: input.tweet_ids.join(',') })).data;known = rows.map(row => row.id);
           if (rows.length !== input.tweet_ids.length || new Set(known).size !== rows.length || new Set(rows.map(row => row.tweet_id)).size !== rows.length || rows.some(row => row.deleted || row.entity_status !== 'ACTIVE' || row.line_item_id !== input.line_item_id || !input.tweet_ids.includes(row.tweet_id) || row.account_id !== undefined && row.account_id !== account)) throw new Error('association receipt mismatch');
-          for (const row of rows) { const observed = await this.getPromotion(account, row.id);if (!equal({ id: observed.id, line_item_id: observed.line_item_id, tweet_id: observed.tweet_id, entity_status: observed.entity_status, deleted: observed.deleted }, { id: row.id, line_item_id: row.line_item_id, tweet_id: row.tweet_id, entity_status: row.entity_status, deleted: row.deleted }) || !equal(observed.parent, context.parent)) throw new Error('association readback mismatch'); }
+          for (const row of rows) { const observed = await this.getPromotion(account, row.id);if (!equal(association(observed), association(row)) || !equal(observed.parent, context.parent)) throw new Error('association readback mismatch'); }
           return known;
         } catch (error) { return this.unconfirmed(error, known); }
       } };

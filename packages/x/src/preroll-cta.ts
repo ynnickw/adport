@@ -1,6 +1,7 @@
 import { AdportError, canonicalHash as hash, type Creative, type CreativeAction, type ReviewField, type WriteGuard, type WriteOperation, type WritePlan } from '@adport/core';
 import { z } from 'zod';
 import { completeInventory, existingPools, pageState, reportedIds } from './association-inventory.js';
+import { isRefusedWrite } from './client.js';
 import type { XAdsEntities } from './entities.js';
 import { equal, type XPostService } from './posts.js';
 import { createPrerollCta, deletePrerollCta, nativePrerollCta, prerollCtaLabels, prerollCtaList, prerollCtaSelection, prerollCtaValues, updatePrerollCta } from './preroll-cta-schemas.js';
@@ -72,6 +73,7 @@ export class XPrerollCtaService {
     return { items: records.map(({ row, contextHash }) => ({ ...row, ...(contextHash ? { context_hash: contextHash } : {}) })), ...(parent ? { parent } : {}), creatives: records.map(({ row, contextHash }) => this.card(input.account_id, row, parent, contextHash)), warnings, ...paging, notes: [...notices, ...paging.notes ?? []] };
   }
   private unconfirmed(error: unknown, known: string[]): never {
+    if (isRefusedWrite(error)) throw error;
     throw new AdportError('PROVIDER_ERROR', 'x: preroll CTA outcome was not confirmed. Reconcile known IDs and current ad-group settings before another mutation; no write was retried.', { resource_ids: [...new Set([...known, ...reportedIds(error)])] });
   }
   async plan(op: WriteOperation, guard: WriteGuard): Promise<WritePlan> {
@@ -80,7 +82,7 @@ export class XPrerollCtaService {
     const review = (title: string, parent: Parent, fields: ReviewField[]): Omit<WritePlan, 'execute'> => {
       const scope: ReviewField[] = [{ label: 'Ad group', after: String(parent.line.name ?? parent.line.id) }, { label: 'Parent delivery', after: String(parent.line.entity_status) }, { label: 'Scope', after: 'All preroll ads in this ad group' }];
       const notes = remove ? ['Removing a CTA does not pause preroll ads. Media and ad associations remain.', ...notices] : notices;
-      return { summary: title, changes: [...fields, ...scope].map(field => `${field.label}: ${JSON.stringify(field.before)} → ${JSON.stringify(field.after)}`), coercions: [], budgetDeltas: [], notes, review: { provider: 'x', accountId: account, kind: op.kind, title, fields: [...fields, ...scope], notices: notes } };
+      return { summary: title, changes: [...fields, ...scope].map(field => `${field.label}: ${field.before === undefined ? '' : `${JSON.stringify(field.before)} → `}${JSON.stringify(field.after)}`), coercions: [], budgetDeltas: [], notes, review: { provider: 'x', accountId: account, kind: op.kind, title, fields: [...fields, ...scope], notices: notes } };
     };
     if (create) {
       const { expected_context_hash, acknowledge_ad_group_scope: _ack, ...input } = createPrerollCta.parse(op.payload), context = await this.context(account, input);

@@ -83,7 +83,7 @@ An ad shows your App Store page. To show a different version, use a custom produ
 | `apple_recommendations` | Apple's budget and target CPA ideas for an app or brand. Reading them changes nothing |
 | `apple_apply_recommendations`, `apple_dismiss_recommendations` | Apply or dismiss those ideas after your approval |
 | `apple_change_history` | Shows who changed what. Needs the entity types and a time range in UTC |
-| `apple_search_geo`, `apple_supported_languages` | Look up locations, languages and locales |
+| `apple_search_geo`, `apple_supported_languages` | Look up locations, languages and locales. States, cities and postal codes need a `country_code` |
 
 Some combinations are not possible:
 
@@ -123,8 +123,8 @@ After that, link the creative with `apple_create_ad`. A change to a creative can
 - **Filters:** `apple_adgroups`, `apple_keywords`, `apple_negative_keywords` and `apple_product_pages` accept `EQUALS` with a list that holds one value. Newer tools accept Apple's other operators and single values.
 - **Long lists** use `offset` and `limit`.
 - **The app or Maps setting** of a campaign (supply source) cannot be changed.
-- **Location groups** keep their type, fixed or by rules. An ad group only accepts groups of the same brand that are `VALID`.
-- **Shared budgets** can be read with `apple_shared_budgets` and changed with `apple_set_shared_budget`.
+- **Location groups** keep their type, fixed or by rules. An ad group accepts up to 25 groups, all of the same brand and `VALID`. A group by rules can have up to 25 rules. You can change or delete a group only while it is `VALID`.
+- **Shared budgets** can be read with `apple_shared_budgets` and changed with `apple_set_shared_budget`. Apple keeps them for the whole organization, so changing one needs a role for the organization and not only for one ad account. If the budget covers more ad accounts, the preview names them, and all of them must be open to changes in Adport.
 
 ### If a batch fails
 
@@ -134,7 +134,7 @@ Batches use `allowPartialSuccess: false`, so all items should succeed or fail to
 
 | Tool | Endpoint |
 | --- | --- |
-| `apple_search_apps` | `GET search/apps` |
+| `apple_search_apps` | `GET search/apps`, or `GET apps/{adamId}` for each of the `adam_ids` |
 | `apple_search_geo` | `GET search/geo` |
 | `apple_app_eligibility` | `POST eligibilities/apps/query`, with a numeric Adam ID |
 | `apple_supported_languages` | `POST metadata/apps/supported-languages/query` |
@@ -146,7 +146,7 @@ Batches use `allowPartialSuccess: false`, so all items should succeed or fail to
 | `apple_search_term_popularity` | `POST insights/apps/search-term-popularity/query` |
 | `apple_change_history` | `POST change-history/query` |
 
-The cross-platform `report` tool reads accounts, campaigns, ad groups and ads. It looks up the campaigns first.
+The cross-platform `report` tool reads accounts, campaigns, ad groups and ads. It looks up the campaigns first and reads Apple Maps campaigns from `POST reports/business-brands/{entity}/query`. Days follow the account's reporting time zone (`ORTZ`).
 
 ### Creatives
 

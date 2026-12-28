@@ -166,6 +166,9 @@ importers:
 
   apps/docs:
     devDependencies:
+      jsdom:
+        specifier: ^31.3.0
+        version: 31.3.0(@napi-rs/canvas@1.2.1)
       marked:
         specifier: 18.4.4
         version: 18.4.4

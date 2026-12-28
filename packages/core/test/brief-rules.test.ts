@@ -98,6 +98,12 @@ describe('monthly budgets', () => {
     expect(run([[setBudget, budget(50, 60)]], { budgets: [plan()], blockOverBudget: true })).toEqual({ violations: [{ change: 0, reason: text }], notices: [] });
   });
 
+  it('counts the budget of a campaign with any name or ID, and never the amounts that a platform calls bids', () => {
+    const value = { budgets: [plan()] }, notices = (delta: Partial<WritePreview['budgetDeltas'][number]>) => run([[setBudget, preview({ budgetDeltas: [{ target: '', currency: 'EUR', fromMicros: 50_000_000, toMicros: 60_000_000, ...delta }] })]], value).notices.length;
+    for (const target of ['campaign "Bid lovers" daily budget', 'line item 7bid8 daily_budget_amount_local_micro']) expect(notices({ target })).toBe(1);
+    expect(notices({ target: 'ad group "Shoes" target CPA', kind: 'bid' })).toBe(0);
+  });
+
   it('judges a set by its net effect', () => {
     const value = { budgets: [plan()], blockOverBudget: true };
     expect(run([[setBudget, budget(50, 60)], [setBudget, budget(30, 20)]], value).violations).toEqual([]);

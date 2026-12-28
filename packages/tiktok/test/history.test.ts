@@ -97,7 +97,7 @@ it('leaves out the extra day, and widens a campaign to what is inside', async ()
   const lines = [line('2026-12-19 10:59', 'Ad group', '30', 'Budget', BUDGET), budget, line('2026-12-25 16:00', 'Ad', '40', 'Settings', BUDGET), line('2026-12-25 17:00', 'Campaign', '99', 'Settings', BUDGET)], own = setup(wrapped(...lines));
   expect((await own.run()).changes.map(change => change.id)).toEqual(['99', '40', '30']);
   expect((await own.run({ campaign_id: '20' })).changes.map(change => change.id)).toEqual(['40', '30']);
-  expect(JSON.parse(own.calls.find(call => call.path === 'ad/get')!.query.filtering!)).toEqual({ campaign_ids: ['20'] });
+  expect(JSON.parse(own.calls.find(call => call.path === 'ad/get')!.query.filtering!)).toEqual({ campaign_ids: ['20'], primary_status: 'STATUS_ALL' });
   await own.run({ ad_id: '40', kind: 'bidding' });
   expect(own.calls.filter(call => call.body).at(-1)!.body).toMatchObject({ module: 'BIDDING_AND_OPTIMIZATION', object_type: 'AD', object_ids: ['40'] });
   await expect(own.run({ since: '2026-11-01' })).rejects.toThrow('up to 28 days');
@@ -123,4 +123,12 @@ it('hands back a cursor when TikTok needs longer, and says when it failed', asyn
   expect((await later.run({ cursor: waiting.next_cursor })).changes).toHaveLength(1);
   expect(later.paths()).not.toContain('changelog/task/create');
   await expect(setup('', ['FAILED']).run()).rejects.toThrow('could not prepare');
+});
+
+// changelog/task/create allows up to 30 days, v1.3 reference read 2026-12-28.
+it('accepts 28 days with the autumn clock change and stays within the 30 days of TikTok', async () => {
+  const own = setup(wrapped(budget));
+  await own.run({ since: '2026-10-05', until: '2026-11-01' });
+  const { start_time, end_time } = own.calls.find(call => call.path === 'changelog/task/create')!.body as Record<string, string>;
+  expect([start_time, end_time]).toEqual(['2026-10-03 22:30:00', '2026-11-02 22:30:00']);
 });

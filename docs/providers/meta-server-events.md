@@ -28,7 +28,7 @@ They are purchases in euros. Show me the preview first.
 - **The same for all rows:** pass the name, place and currency once in `defaults`.
 - **Other column names:** Adport knows the usual names in English and German. Use `columns` for others.
 - **Times** without an offset are read in the time zone of the ad account. Write `2026-12-20 14:30` or `20.12.2026`. Dates with slashes are left out, because day and month can be confused.
-- **Phone numbers** need a country code. If yours have none, pass `phone_country_code`, such as `49`.
+- **Phone numbers** need a country code. If yours have none, pass `phone_country_code`, such as `49`. Numbers that can be read in two ways are left out.
 
 ### What Meta accepts
 
@@ -69,7 +69,7 @@ Adport sends what you approve. It does not run on your website and does not forw
 
 ### Sending the same event twice
 
-Each event has an ID. If your data has none, Adport makes one from the event itself, so the same row always gets the same ID. Within 48 hours, Meta keeps only the first copy of an event with the same name and ID. If your pixel also reports the event, send the ID your pixel uses. Otherwise Meta counts it twice.
+Each event has an ID. If your data has none, Adport makes one from the event itself, so the same row always gets the same ID. Within 48 hours, Meta keeps only the first copy of an event with the same name and ID. If your pixel also reports the event, send the ID your pixel uses. Otherwise Meta may count it twice, and the preview says so.
 
 ### Limits
 

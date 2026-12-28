@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createContext, withProjectRouting, type MediaResolver, type WriteOperation } from '@adport/core';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MetaGraphClient } from '../src/client.js';
 import { MetaAdsProvider } from '../src/provider.js';
 import { metaTools } from '../src/tools.js';
@@ -27,6 +27,7 @@ const operation = (tool: string, payload: Record<string, unknown>, kind: WriteOp
 const fields = (init: RequestInit) => new URLSearchParams(String(init.body));
 
 describe('Meta creative lifecycle', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
   it('never forwards the account token to an external pagination URL', async () => {
     const { provider, calls } = setup(() => ({ data: [], paging: { next: 'https://untrusted.example/next' } }));
     await expect(provider.creatives.library('images', { account_id: account, limit: 3 })).rejects.toThrow('pagination destination');
@@ -101,6 +102,14 @@ describe('Meta creative lifecycle', () => {
     expect(calls.every(call => call.init.method === 'GET')).toBe(true);
   });
 
+  it.each([['utm_source=facebook&utm_campaign=x'], ['']])('copies a creative with the tracking "%s" of the original', async url_tags => {
+    const { provider, calls } = setup(url => url.pathname.endsWith('/adcreatives') ? { data: [{ id: '40', account_id: account, name: 'Creative', ...(url_tags ? { url_tags } : {}), object_story_spec: { page_id: '50', link_data: { image_hash: 'abc', link: 'https://example.com', name: 'Headline', message: 'Copy' } } }] } : { data: [{ id: '50', name: 'Page' }] });
+    const action = (await provider.creatives.listCreatives({ account_id: account, limit: 5 })).creatives[0]!.actions.find(item => item.tool === 'meta_create_link_creative')!;
+    const { account_id: _account, ...payload } = metaTools(provider).find(tool => tool.name === 'meta_create_link_creative')!.input.parse({ ...action.arguments, ...Object.fromEntries(action.fields.map(field => [field.key, field.value])) }) as Record<string, unknown>;
+    await provider.applyWrite(operation('meta_create_link_creative', payload, 'create'), guard);
+    expect(fields(calls.at(-1)!.init).get('url_tags')).toBe(url_tags || null);
+  });
+
   it('replaces only ad name/creative and reports the current serving state', async () => {
     const { provider, calls } = setup((url, init) => init.method === 'GET' ? { id: url.pathname.split('/').at(-1), account_id: account, name: 'Old', status: 'ACTIVE', creative: { id: '39' } } : { success: true });
     const preview = await provider.previewWrite(operation('meta_update_ad', { ad_id: '10', creative_id: '40', name: 'New' }), guard);
@@ -135,10 +144,11 @@ describe('Meta creative lifecycle', () => {
     try {
       const file = join(directory, 'image.png'); await writeFile(file, png);
       const { provider, calls } = setup(() => ({ images: { 'image.png': { hash: 'image-hash' } } }));
-      const op = operation('meta_upload_image', { file_path: file, expected_sha256: hash }, 'create');
+      const limit = vi.spyOn(AbortSignal, 'timeout'), op = operation('meta_upload_image', { file_path: file, expected_sha256: hash }, 'create');
       await expect(provider.previewWrite(op, guard)).resolves.toMatchObject({ serverValidated: false }); expect(calls).toHaveLength(0);
       await expect(provider.applyWrite(op, guard)).resolves.toMatchObject({ resourceIds: ['image-hash'] });
       expect(fields(calls[0]!.init).get('bytes')).toBe(png.toString('base64'));
+      expect(limit.mock.calls).toEqual([[180_000]]); expect(calls[0]!.init.signal).toBe(limit.mock.results[0]!.value);
       await writeFile(file, Buffer.concat([png, Buffer.from('change')]));
       await expect(provider.applyWrite(op, guard)).rejects.toThrow('SHA-256 mismatch'); expect(calls).toHaveLength(1);
     } finally { await rm(directory, { recursive: true, force: true }); }
@@ -152,6 +162,13 @@ describe('Meta creative lifecycle', () => {
     await provider.applyWrite(op, guard);
     expect(calls.at(-1)!.url.pathname).toBe('/v25.0/act_1234/adimages'); expect(calls.at(-1)!.init.method).toBe('DELETE');
     expect(Object.fromEntries(fields(calls.at(-1)!.init))).toEqual({ hash: 'image-hash' });
+  });
+
+  it('gives every request a time limit that ends before a hosted request does', async () => {
+    const limit = vi.spyOn(AbortSignal, 'timeout'), { calls } = setup(() => ({ data: [], id: '1' })), client = new MetaGraphClient({ accessToken: 'test' }, 'v25.0', (async (_url: unknown, init: RequestInit) => { calls.push({ url: new URL('https://example.com'), init }); return Response.json({}); }) as typeof fetch);
+    await client.get('1'); await client.post('1', {}); await client.delete('1'); await client.postMultipart('1', new FormData());
+    expect(limit.mock.calls).toEqual([[60_000], [60_000], [60_000], [180_000]]);
+    expect(calls.map(call => call.init.signal)).toEqual(limit.mock.results.map(result => result.value));
   });
 
   it('uses scoped media IDs and multipart source for video uploads without setting a boundary header', async () => {
@@ -174,6 +191,18 @@ describe('Meta creative lifecycle', () => {
     const runtime = await createContext({ providerModules: [{ provider, tools: [tool] }] });
     const routed = withProjectRouting(runtime, { list: async () => [], resolve: async () => runtime });
     expect(routed.registry.get(tool.name).input.safeParse({ account_id: account, name: 'Invalid', project_id: '00000000-0000-4000-8000-000000000001' }).success).toBe(false);
+  });
+
+  it.each([
+    ['meta_create_link_creative', 'link', (url: string) => ({ link: url })],
+    ['meta_create_ads', 'link', (url: string) => ({ link: url })],
+    ['meta_preview_ad', 'draft.link', (url: string) => ({ draft: { link: url } })],
+    ['meta_create_campaign', 'promoted_object.object_store_url', (url: string) => ({ promoted_object: { application_id: '1', object_store_url: url } })],
+  ])('%s names the field of an address it cannot read', (name, field, payload) => {
+    const { input } = metaTools(setup(() => ({})).provider).find(tool => tool.name === name)!;
+    const wrong = (url: string) => input.safeParse({ account_id: account, ...payload(url) }).error!.issues.map(issue => issue.path.join('.'));
+    for (const url of ['example.com', 'https://exa mple.com', 'ftp://example.com']) expect(wrong(url), url).toContain(field);
+    expect(wrong('https://example.com/a')).not.toContain(field);
   });
 
   it('sends an ad status through the shared registry as a dry run first, then as a live write', async () => {

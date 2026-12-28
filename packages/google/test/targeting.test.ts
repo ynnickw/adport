@@ -144,6 +144,19 @@ describe('typed native targeting edits and independent readback', () => {
     } });
     const op = await operation(f, { locations: { include: { add_ids: ['2826'], remove_ids: ['2840'] } } });await expect(f.provider.applyWrite(op, guard)).rejects.toMatchObject({ code: 'PROVIDER_ERROR', details: { resourceIds: expect.arrayContaining([`${ROOT}/campaignCriteria/42~201`]) } });expect(mutations(f)).toHaveLength(1);
   });
+  const refusal = { error: { code: 400, message: 'Request contains an invalid argument.', status: 'INVALID_ARGUMENT', details: [{ errors: [{ errorCode: { criterionError: 'CANNOT_TARGET_CRITERION' }, message: 'Cannot target criterion.' }], requestId: 'req-1' }] } };
+  it('passes on why Google refused a change, and does not call it unconfirmed', async () => {
+    const f = fixture({ handler: url => url.pathname.endsWith('googleAds:mutate') ? Response.json(refusal, { status: 400 }) : undefined });
+    const op = await operation(f, { locations: { include: { add_ids: ['2826'], remove_ids: ['2840'] } } }), error = await f.provider.applyWrite(op, guard).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ message: expect.stringContaining('Cannot target criterion.') });
+    expect(error).not.toHaveProperty('details.resourceIds'); expect(mutations(f)).toHaveLength(1);
+  });
+  it('keeps an accepted change unconfirmed when Google refuses the read after it', async () => {
+    let applied = false;
+    const f = fixture({ handler: (url, body) => { if (applied && body.query) return Response.json(refusal, { status: 400 }); applied ||= url.pathname.endsWith('googleAds:mutate'); return undefined; } });
+    const op = await operation(f, { locations: { include: { add_ids: ['2826'], remove_ids: ['2840'] } } });
+    await expect(f.provider.applyWrite(op, guard)).rejects.toMatchObject({ message: expect.stringContaining('not confirmed'), details: { resourceIds: [`${ROOT}/campaignCriteria/42~201`, `${ROOT}/campaignCriteria/42~900`] } });
+  });
   it('refuses current Search creation language arguments before any native call while retaining eligible Display fields', async () => {
     const f = fixture();await expect(f.provider.previewWrite({ provider: 'google', accountId: A, kind: 'create', tool: 'google_create_campaign', payload: { name: 'Search', daily_budget_micros: 1000000, language_ids: ['1000'] } }, guard)).rejects.toThrow(/Search no longer supports/);expect(f.calls).toEqual([]);
     await f.provider.previewWrite({ provider: 'google', accountId: A, kind: 'create', tool: 'google_create_campaign', payload: { name: 'Display', channel_type: 'DISPLAY', daily_budget_micros: 1000000, language_ids: ['1000'] } }, guard);expect(mutations(f)[0]!.body.mutateOperations.some((value: Row) => value.campaignCriterionOperation?.create?.language?.languageConstant === 'languageConstants/1000')).toBe(true);

@@ -82,6 +82,14 @@ describe('creating many Meta ads with one approval', () => {
     expect(posts().map(call => call.body.name)).toEqual(['Spring - Image 1', 'Spring - Image 2']);
   });
 
+  it('sends the description a flexible ad shows for approval, also when the first text has none', async () => {
+    const { provider, posts } = setup(), op = create({ texts: [texts[1]!, texts[0]!, { primary_text: 'Slow brewed', headline: 'Taste it', description: 'Free shipping' }], combine: 'flexible' }), preview = await provider.previewWrite(op, guard);
+    expect(shown(preview)).toMatchObject({ Description: 'From 9 euros' });
+    expect(preview.review!.notices).toContain('Meta mixes only primary texts and headlines in a flexible ad. The first description is used for all of them.');
+    await provider.applyWrite(op, guard);
+    expect(json(posts('/ads').at(-1)!.body.creative)).toMatchObject({ object_story_spec: { link_data: { message: 'Roasted today', description: 'From 9 euros' } } });
+  });
+
   it('puts everything into one flexible ad whose creative matches the first image', async () => {
     const { provider, posts } = setup(), op = create({ media: [{ video_id: '70', thumbnail_hash: 'c' }, { image_hash: 'b' }, { image_hash: 'a' }], texts, combine: 'flexible' });
     const preview = await provider.previewWrite(op, guard), sent = posts('/ads')[0]!.body;
@@ -124,14 +132,29 @@ describe('creating many Meta ads with one approval', () => {
     expect((error as Error).message).not.toContain('fbtrace');
   });
 
-  it('keeps what worked when Meta refuses some ads, and stops after three failures in a row', async () => {
+  it('keeps what worked when Meta refuses some ads, and stops when three in a row fail for a reason that concerns all', async () => {
     const some = setup({ post: call => call.body.name === 'Spring - Image 2' ? refused('Too small.') : undefined }), op = create({ media: [{ image_hash: 'a' }, { image_hash: 'b' }, { image_hash: 'c' }] });
     const result = await some.provider.applyWrite(op, guard);
     expect(result).toMatchObject({ warnings: ['Meta created 2 of 3 ads. The others and their reasons are in the result.'], details: { failed: [{ name: 'Spring - Image 2', ad_set_id: '30', message: expect.stringContaining('Too small.') as string }] } });
     expect(result.resourceIds).toHaveLength(2);
-    const none = setup({ post: () => refused('Account closed.') });
-    await expect(none.provider.applyWrite(create({ media: ['a', 'b', 'c'].map(hash => ({ image_hash: hash })), texts: Array.from({ length: 10 }, (_, index) => ({ primary_text: `Text ${index}`, headline: 'Same' })) }), guard)).rejects.toThrow(/^Meta created none of the ads\. [^]*Account closed\./);
+    const many = create({ media: ['a', 'b', 'c'].map(hash => ({ image_hash: hash })), texts: Array.from({ length: 10 }, (_, index) => ({ primary_text: `Text ${index}`, headline: 'Same' })) });
+    const none = setup({ post: () => refused('There have been too many calls from this ad-account. Wait a bit and try again.') });
+    await expect(none.provider.applyWrite(many, guard)).rejects.toThrow(/^Meta created none of the ads\. [^]*too many calls from this ad-account/);
     expect(none.posts().length).toBeLessThan(10);
+    // A refused ad says nothing about the next one.
+    const last = setup({ post: call => call.body.name!.includes('Image 3') ? undefined : refused('Too small.') });
+    expect((await last.provider.applyWrite(many, guard)).resourceIds).toHaveLength(10);
+  });
+
+  it.each<[string, () => Response]>([
+    ['an unknown error', () => Response.json({ error: { message: 'An unknown error occurred', code: 1 } }, { status: 500 })],
+    ['a temporary error', () => Response.json({ error: { message: 'Try again', code: 100, is_transient: true } }, { status: 400 })],
+    ['a dropped connection', () => { throw new TypeError('fetch failed'); }],
+  ])('says that an ad may exist after %s', async (_name, answer) => {
+    const media = [{ image_hash: 'a' }, { image_hash: 'b' }, { image_hash: 'c' }], some = setup({ post: call => call.body.name === 'Spring - Image 2' ? answer() : undefined }), result = await some.provider.applyWrite(create({ media }), guard);
+    expect(result).toMatchObject({ warnings: ['Meta created 2 of 3 ads. The others and their reasons are in the result. Meta may have created 1 of them as well. Check Ads Manager before trying again.'],
+      details: { failed: [{ name: 'Spring - Image 2', message: expect.stringMatching(/Look for it in Ads Manager before trying again\.$/) as string }] } });
+    await expect(setup({ post: answer }).provider.applyWrite(create({ media }), guard)).rejects.toThrow(/^Meta confirmed none of the ads\. [^]*Look for it in Ads Manager/);
   });
 
   it.each<[string, Row, Parameters<typeof setup>[0]]>([

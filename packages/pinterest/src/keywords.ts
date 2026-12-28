@@ -2,15 +2,15 @@ import { AdportError, contentHash, creativesOutput, defineTool, guardedWriteTool
 import { z } from 'zod';
 import type { PinterestAdsClient } from './client.js';
 import type { PinterestAdsProvider } from './provider.js';
-import { pinterestId as id } from './schemas.js';
+import { pinterestId as id, refusalText } from './schemas.js';
 
 type Row = Record<string, unknown>;
 const hash = z.string().regex(/^[a-f0-9]{64}$/), cursor = z.string().min(1).max(4096);
 const parent = z.discriminatedUnion('type', [z.object({ type: z.literal('account') }).strict(), z.object({ type: z.literal('campaign'), campaign_id: id }).strict(), z.object({ type: z.literal('ad_group'), ad_group_id: id }).strict()]);
-const match = z.enum(['BROAD', 'PHRASE', 'EXACT', 'EXACT_NEGATIVE', 'PHRASE_NEGATIVE']);
+const match = z.enum(['BROAD', 'PHRASE', 'EXACT', 'EXACT_NEGATIVE', 'PHRASE_NEGATIVE', 'BROAD_NEGATIVE']);
 // The native metrics endpoint rejects other ISO markets (live verified2026-11-04).
 const metricsCountry = z.enum(['CA', 'GB', 'US', 'IE', 'AU', 'NZ']);
-const keyword = z.looseObject({ id, parent_id: id, parent_type: z.string().optional(), match_type: match.nullable(), value: z.string(), archived: z.boolean().optional(), bid: z.number().int().nullable().optional() });
+const keyword = z.looseObject({ id, parent_id: id, parent_type: z.string().optional(), match_type: z.string().nullable(), value: z.string(), archived: z.boolean().optional(), bid: z.number().int().nullable().optional() });
 type Keyword = z.infer<typeof keyword>;
 const reference = { parent, expected_parent_hash: hash };
 const create = z.object({ ...reference, keywords: z.array(z.object({ value: z.string().trim().min(1).max(120), match_type: match }).strict()).min(1).max(100) }).strict().superRefine((v, ctx) => {
@@ -51,7 +51,7 @@ export class PinterestKeywordService {
     if (matches) params.set('match_types', matches.join(','));
     const data = await this.client.get(this.base(account), z.object({ items: z.array(keyword), bookmark: z.string().nullable().optional() }), params);
     if (data.items.length > size || new Set(data.items.map(v => v.id)).size !== data.items.length || data.bookmark && (!data.items.length || data.bookmark === bookmark)) throw new AdportError('PROVIDER_ERROR', 'pinterest: keyword pagination did not advance or returned duplicate/oversized rows');
-    if (matches && data.items.some(v => v.match_type === null || !matches.includes(v.match_type))) throw new AdportError('PROVIDER_ERROR', 'pinterest: keyword collection ignored the match-type selection');
+    if (matches && data.items.some(v => !matches.some(type => type === v.match_type))) throw new AdportError('PROVIDER_ERROR', 'pinterest: keyword collection ignored the match-type selection');
     return { ...data, items: data.items.map(v => this.scoped(v, context)), truncated: Boolean(data.bookmark), ...(data.bookmark ? { next_cursor: data.bookmark } : {}) };
   }
   private view(account: string, scope: Parent, parentHash: string, item: Keyword): Creative {
@@ -91,6 +91,7 @@ export class PinterestKeywordService {
     const data = await this.client.mutate(this.base(account), method, body, z.object({ keywords: z.array(z.unknown()), errors: z.array(z.unknown()) }));
     const ids = data.keywords.flatMap(value => { const parsed = z.object({ id }).safeParse(value); return parsed.success ? [parsed.data.id] : []; });
     const parsed = z.array(keyword).safeParse(data.keywords);
+    if (data.errors.length && !data.keywords.length) throw new AdportError('PROVIDER_ERROR', `pinterest: Pinterest refused these keywords. ${refusalText(data.errors)}`.trim(), { resource_ids: [] });
     if (data.errors.length || !parsed.success || parsed.data.length !== expected.length || new Set(ids).size !== ids.length) throw new AdportError('PROVIDER_ERROR', 'pinterest: keyword batch was partial or incomplete; reconcile returned IDs before retrying', { resource_ids: ids });
     const unmatched = [...expected];
     for (const row of parsed.data) {
@@ -121,7 +122,7 @@ export function pinterestKeywordTools(provider: PinterestAdsProvider): AnyToolDe
   const account = { account_id: id }, selected = { ...account, parent: parent.default({ type: 'account' }) };
   return [
     defineTool({ name: 'pinterest_keyword_context', namespace: 'pinterest', description: 'Read an explicit account/campaign/ad-group keyword parent and its snapshot. Account scope means account exclusions only, not all campaign/group keywords. Keywords have no pause flag; bids are deprecated.', input: z.object(selected), annotations: { readOnly: true }, handler: v => provider.keywords.context(v.account_id, v.parent) }),
-    defineTool({ name: 'pinterest_keywords', namespace: 'pinterest', description: 'List one verified parent’s native keywords, copy snapshots and guarded archive actions. Native bookmark pagination; UNARCHIVED is keyword state, not delivery. Account scope excludes campaign/ad-group keywords.', input: z.object({ ...selected, page_size: z.number().int().min(1).max(250).default(50), bookmark: cursor.optional(), match_types: z.array(match).min(1).max(5).optional() }), output: creativesOutput.passthrough(), presentation: 'records', pagination: { cursorInput: 'bookmark' }, annotations: { readOnly: true }, handler: v => provider.keywords.list(v) }),
+    defineTool({ name: 'pinterest_keywords', namespace: 'pinterest', description: 'List one verified parent’s native keywords, copy snapshots and guarded archive actions. Native bookmark pagination; UNARCHIVED is keyword state, not delivery. Account scope excludes campaign/ad-group keywords.', input: z.object({ ...selected, page_size: z.number().int().min(1).max(250).default(50), bookmark: cursor.optional(), match_types: z.array(match).min(1).max(match.options.length).optional() }), output: creativesOutput.passthrough(), presentation: 'records', pagination: { cursorInput: 'bookmark' }, annotations: { readOnly: true }, handler: v => provider.keywords.list(v) }),
     defineTool({ name: 'pinterest_get_keyword', namespace: 'pinterest', description: 'Find an exact keyword in one owned parent, with a current snapshot. Native API has no GET-by-keyword-ID; lookup is bounded to 10,000 rows. Archived keywords disappear and cannot be safely unarchived here.', input: z.object({ ...selected, keyword_id: id }), output: creativesOutput.passthrough(), presentation: 'records', annotations: { readOnly: true }, handler: v => provider.keywords.get(v.account_id, v.parent, v.keyword_id) }),
     defineTool({ name: 'pinterest_keyword_metrics', namespace: 'pinterest', description: 'Read native search-frequency ranges for up to 100 keywords in CA, GB, US, IE, AU or NZ. Other markets are unavailable. Keeps values such as 5M+ as strings; no account-performance, bid or delivery change.', input: z.object({ ...account, country_code: metricsCountry, keywords: z.array(z.string().trim().min(1).max(120).refine(v => !v.includes(','), 'Commas cannot be represented within the native CSV keyword query')).min(1).max(100).refine(v => new Set(v).size === v.length, 'Use unique keywords') }), output: z.object({ planning: planningViewSchema }).passthrough(), presentation: 'planning', annotations: { readOnly: true }, handler: v => provider.keywords.metrics(v) }),
     guardedWriteTool({ name: 'pinterest_create_keywords', namespace: 'pinterest', provider: 'pinterest', kind: 'create', description: 'Create up to 100 keywords on a snapshot-bound owned parent. Accounts/campaigns accept only negatives; positive group keywords require a paused group or campaign under paused_creation. No keyword bid input: native bids are deprecated. Partial receipts retain IDs and are never retried.', payload: create }),

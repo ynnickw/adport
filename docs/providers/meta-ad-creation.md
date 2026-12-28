@@ -63,7 +63,7 @@ During the preview, Meta checks one complete ad per ad set, and each further ima
 
 ### When single ads fail
 
-Ads that Meta created stay. The others are in `details.failed` with Meta's reason. After three failures in a row, or after three minutes, Adport stops.
+Ads that Meta created stay. The others are in `details.failed` with Meta's reason. A refused ad does not stop the others. Adport stops when three ads in a row fail for a reason that concerns the next one too, such as a rate limit, missing access or no clear answer, and after three minutes.
 
 ### Several ad sets
 

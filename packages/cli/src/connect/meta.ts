@@ -4,7 +4,7 @@ import { MetaAdsProvider, MetaGraphClient, type MetaCredentials } from '@adport/
 import type { ProgramIO } from '../program.js';
 import { printLocalConnectionIntro, printLocalConnectionSaved } from './local.js';
 
-export interface ConnectMetaOptions {
+interface ConnectMetaOptions {
   io: ProgramIO;
 }
 

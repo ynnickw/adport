@@ -1,6 +1,6 @@
 import { AdportError, asRecord as object, canonicalHash as digest, defineTool, guardedWriteTool, type AnyToolDefinition, type ReviewField, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
-import { GoogleAdsRestClient, normalizeCustomerId } from './client.js';
+import { GoogleAdsRestClient, isGoogleAdsRejection, normalizeCustomerId } from './client.js';
 import type { WritePlan } from './experiments.js';
 import type { GoogleAdsProvider } from './provider.js';
 import { adSchedule, nativeTargetingCriterion, targetingList, targetingUpdate } from './targeting-schemas.js';
@@ -140,8 +140,10 @@ export class GoogleTargetingService {
     return { summary: `Update Google campaign targeting · ${before.campaign.name}`, changes: reviewFields.map(field => `${field.label}: ${JSON.stringify(field.after)}`), coercions: [], budgetDeltas: [], notes: reviewNotes, review: { provider: 'google', accountId: before.account_id, kind: 'update', title: 'Update campaign targeting', fields: reviewFields, notices: reviewNotes }, resultDetails: () => details,
       execute: async validateOnly => {
         const known = new Set<string>([...removals, ...updates.keys(), ...(geoMask.length ? [campaign] : [])]);
+        let answered = false;
         try {
           const result = await this.client.googleAdsMutate(before.account_id, operations, { validateOnly });
+          answered = true;
           if (!result || typeof result !== 'object' || Array.isArray(result)) throw new AdportError('PROVIDER_ERROR', 'google: targeting mutate response envelope could not be verified');
           const responses = result.mutateOperationResponses;
           if (Array.isArray(responses)) for (const response of responses) for (const value of Object.values(object(response))) if (typeof object(value).resourceName === 'string') known.add(String(object(value).resourceName));
@@ -176,7 +178,7 @@ export class GoogleTargetingService {
           details = { snapshot_hash: after.snapshot_hash, created_criteria: created.map(row => row.id), removed_criteria: [...removals], updated_criteria: [...updates.keys()], independent_scoped_readback_verified: true, other_criterion_types_submitted: false };
           return [...known];
         } catch (error) {
-          if (validateOnly) throw error;
+          if (validateOnly || !answered && isGoogleAdsRejection(error)) throw error;
           throw new AdportError('PROVIDER_ERROR', 'google: targeting mutation outcome was not confirmed. Reconcile acknowledged IDs and current targeting before another change; no write was retried.', { resourceIds: [...known] });
         }
       } };

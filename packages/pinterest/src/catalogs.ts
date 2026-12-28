@@ -9,7 +9,7 @@ const type = z.enum(['RETAIL', 'HOTEL', 'CREATIVE_ASSETS']), format = z.enum(['T
 const state = z.enum(['ACTIVE', 'INACTIVE']);
 const name = z.string().trim().min(1).max(1024), currency = z.string().regex(/^[A-Z]{3}$/).nullable();
 const credentials = z.object({ username: z.string().min(1).max(4096), password: z.string().min(1).max(8192) }).strict().nullable();
-const location = z.string().url().max(16384).refine(value => { const url = new URL(value); return ['http:', 'https:', 'ftp:', 'sftp:'].includes(url.protocol) && !url.username && !url.password && !url.hash; }, 'Use an HTTP(S), FTP or SFTP URL without inline credentials or fragments');
+const location = z.string().url().max(16384).refine(value => { if (!URL.canParse(value)) return false; const url = new URL(value); return ['http:', 'https:', 'ftp:', 'sftp:'].includes(url.protocol) && !url.username && !url.password && !url.hash; }, 'Use an HTTP(S), FTP or SFTP URL without inline credentials or fragments');
 const schedule = z.object({ time: z.string().regex(/^(0[0-9]|1[0-9]|2[0-3]):[0-5][0-9]$/), timezone: z.string().min(1).max(100) }).strict().nullable();
 const availability = z.enum(['IN_STOCK', 'OUT_OF_STOCK', 'PREORDER']).nullable();
 const account = { account_id: pinterestId }, selected = { catalog_id: id }, reference = { ...selected, feed_id: id }, bound = { ...reference, expected_snapshot_hash: hash };
@@ -37,7 +37,7 @@ const hostedCreateFeed = createFeed.extend({ feed: z.discriminatedUnion('catalog
 const hostedUpdateFeed = updateFeed.extend({ changes: feedChangeFields.omit({ credentials: true }).extend({ location: hostedFeedUrl.optional() }) });
 const deleteFeed = z.object({ ...bound, confirm_permanent_deletion: z.literal(true) }).strict();
 const ingestFeed = z.object({ ...bound, confirm_source_access: z.literal(true), confirm_publication: z.literal(true) }).strict();
-const processing = z.looseObject({ id, status: z.enum(['COMPLETED', 'FAILED', 'PROCESSING']), created_at: z.string(), updated_at: z.string(), ingestion_details: z.record(z.string(), z.unknown()), product_counts: z.record(z.string(), z.unknown()), validation_details: z.record(z.string(), z.unknown()) });
+const processing = z.looseObject({ id, status: z.enum(['COMPLETED', 'FAILED', 'PROCESSING']), created_at: z.string(), updated_at: z.string(), ingestion_details: z.record(z.string(), z.unknown()), product_counts: z.record(z.string(), z.unknown()).nullable(), validation_details: z.record(z.string(), z.unknown()) });
 const ingestion = z.object({ id, feed_id: id, status: z.enum(['COMPLETED', 'FAILED', 'PROCESSING']), created_at: z.string() });
 const writeKinds = { pinterest_create_catalog: 'create', pinterest_create_feed: 'create', pinterest_update_feed: 'update', pinterest_delete_feed: 'remove', pinterest_ingest_feed: 'update' } as const;
 const same = (a: unknown, b: unknown) => digest(a) === digest(b);
@@ -205,7 +205,7 @@ export class PinterestCatalogService {
     if ((changes.status ?? current.status) === 'ACTIVE' && Object.keys(changes).some(key => key !== 'name') && !update.confirm_publication) throw new AdportError('INVALID_INPUT', 'pinterest: changes to an active feed may affect public product Pins; confirm publication');
     if (!Object.entries(changes).some(([key, value]) => key === 'credentials' || !same(current[key], value))) throw new AdportError('INVALID_INPUT', 'pinterest: no supplied feed settings would change');
     const body = { catalog_type: current.catalog_type, ...changes }, visible = fields(current, changes);
-    return { ...base, summary: `Update Pinterest feed ${current.id}`, changes: visible.map(field => `~ ${field.label}: ${JSON.stringify(field.before)} → ${JSON.stringify(field.after)}`), review: review('Update feed', current.name ?? current.id, visible, ['Only supplied fields are patched. Existing credential values and source paths are hidden. Credentials are replaced only when explicitly supplied; the snapshot cannot detect password-only changes made elsewhere.']), execute: async () => {
+    return { ...base, summary: `Update Pinterest feed ${current.id}`, changes: visible.map(field => `~ ${field.label}: ${field.before === undefined ? '' : `${JSON.stringify(field.before)} → `}${JSON.stringify(field.after)}`), review: review('Update feed', current.name ?? current.id, visible, ['Only supplied fields are patched. Existing credential values and source paths are hidden. Credentials are replaced only when explicitly supplied; the snapshot cannot detect password-only changes made elsewhere.']), execute: async () => {
       const result = await this.safe(current, () => this.client.mutate(`catalogs/feeds/${current.id}`, 'PATCH', body, feed, this.params(op.accountId)));
       if (result.id !== current.id) throw new AdportError('PROVIDER_ERROR', 'pinterest: feed update receipt ID mismatch', { resource_ids: [current.id] });
       await this.verify(current.id, async () => this.matches(await this.ownedFeed(op.accountId, input.catalog_id, current.id), changes));

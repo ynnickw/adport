@@ -1,5 +1,5 @@
 import { gunzipSync } from 'node:zlib';
-import { AdportError, isRefusedStatus, OAuthGrant, statusCode, trackWriteRequest, type OAuthToken } from '@adport/core';
+import { AdportError, isRefusedStatus, noAnswer, oauthAnswer, OAuthGrant, statusCode, trackWriteRequest, type OAuthToken, unansweredBy } from '@adport/core';
 import { z } from 'zod';
 
 // OAuth contract verified 2026-12 against
@@ -27,7 +27,7 @@ export const EBAY_HOSTS = {
 } as const satisfies Record<EbayEnvironment, { api: string; auth: string; identity: string }>;
 
 const BASES = { marketing: '/sell/marketing/v1/', account: '/sell/account/v1/' } as const;
-export type EbayApi = keyof typeof BASES;
+type EbayApi = keyof typeof BASES;
 
 export interface EbayApplication {
   clientId: string;
@@ -39,7 +39,7 @@ export interface EbayCredentials extends EbayApplication {
 }
 
 export function ebayEnvironment(value: string | undefined): EbayEnvironment {
-  const normalized = (value ?? 'production').trim().toLowerCase();
+  const normalized = value?.trim().toLowerCase() || 'production';
   if (normalized === 'production' || normalized === 'sandbox') return normalized;
   throw new AdportError('INVALID_INPUT', 'ebay: environment must be production or sandbox');
 }
@@ -61,36 +61,18 @@ const tokenSchema = z.object({
   refresh_token_expires_in: z.number().positive().optional(),
   token_type: z.string().optional(),
 });
-const tokenErrorSchema = z.object({ error: z.string().max(100), error_description: z.string().max(500).optional() });
 
 async function tokenRequest(app: EbayApplication, body: URLSearchParams, fetchImpl: typeof fetch) {
   const url = new URL('/identity/v1/oauth2/token', EBAY_HOSTS[app.environment ?? 'production'].api);
-  let response: Response;
-  try {
-    response = await fetchImpl(url.href, {
-      method: 'POST',
-      headers: {
-        authorization: `Basic ${Buffer.from(`${app.clientId}:${app.clientSecret}`).toString('base64')}`,
-        'content-type': 'application/x-www-form-urlencoded',
-        accept: 'application/json',
-      },
-      body, redirect: 'error', signal: AbortSignal.timeout(30_000),
-    });
-  } catch {
-    throw new AdportError('PROVIDER_ERROR', 'ebay: the OAuth token request failed before a response was received. Check connectivity and retry.');
-  }
-  const raw: unknown = await response.json().catch(() => undefined);
-  if (!response.ok) {
-    const failure = tokenErrorSchema.safeParse(raw);
-    const code = failure.success ? failure.data.error : undefined;
-    const advice = code === 'invalid_grant'
-      ? ' The refresh token or authorization code is expired, revoked or belongs to another application. Reconnect with `adport connect ebay`.'
-      : code === 'invalid_client' ? ' Check the eBay App ID (client ID), Cert ID (client secret) and environment.' : '';
-    throw new AdportError('PROVIDER_ERROR', `ebay: OAuth ${body.get('grant_type')} failed (HTTP ${response.status}${code ? `, ${code}` : ''}).${advice}`, {
-      http_status: response.status, ...(code ? { provider_code: code } : {}),
-    });
-  }
-  const parsed = tokenSchema.safeParse(raw);
+  const parsed = tokenSchema.safeParse(await oauthAnswer('eBay', body.get('grant_type')!, fetchImpl(url.href, {
+    method: 'POST',
+    headers: {
+      authorization: `Basic ${Buffer.from(`${app.clientId}:${app.clientSecret}`).toString('base64')}`,
+      'content-type': 'application/x-www-form-urlencoded',
+      accept: 'application/json',
+    },
+    body, redirect: 'error', signal: AbortSignal.timeout(30_000),
+  }), 'Check the eBay App ID (client ID), Cert ID (client secret) and environment.'));
   if (!parsed.success) throw new AdportError('PROVIDER_ERROR', 'ebay: malformed OAuth token response');
   return parsed.data;
 }
@@ -142,13 +124,13 @@ export async function getEbayUserId(input: { accessToken: string; environment?: 
 }
 
 type Params = Record<string, string | undefined>;
-export interface EbayRequest {
+interface EbayRequest {
   params?: Params;
   body?: unknown;
   /** Sent only where eBay documents it (the Account API eligibility call). */
   marketplaceId?: string;
 }
-export interface EbayResponse<T> { status: number; data: T; location?: string }
+interface EbayResponse<T> { status: number; data: T; location?: string }
 
 const apiErrorSchema = z.looseObject({
   errorId: z.number().int().optional(),
@@ -174,6 +156,9 @@ const REFUSALS: Record<number, string> = {
   35077: 'SELLER_NOT_ELIGIBLE', 35078: 'SELLER_NOT_ELIGIBLE', 35089: 'PRIORITY_CAMPAIGNS_ARE_INVITE_ONLY', 35061: 'CAMPAIGN_IS_STILL_SYNCING', 35063: 'CAMPAIGN_IS_ENDING',
   36168: 'DAILY_BUDGET_CHANGE_LIMIT_REACHED', 36170: 'DAILY_BUDGET_CHANGE_LIMIT_REACHED', 36408: 'NEW_PRICING_POLICY_NOT_ACCEPTED',
 };
+
+/** Reports are requested with POST and change nothing. */
+const isRead = (method: string, path: string) => method === 'GET' || path === 'ad_report_task';
 
 export class EbayClient {
   private readonly grant: OAuthGrant;
@@ -208,9 +193,11 @@ export class EbayClient {
   /** Report files are gzip-compressed TSV (`.tsv.gz`); decompress when the transport has not already done so. */
   async download(path: string): Promise<string> {
     const response = await this.raw('marketing', 'GET', path, {}, 'text/tab-separated-values, application/octet-stream');
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    const data = bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes) : bytes;
-    return new TextDecoder('utf-8').decode(data);
+    try {
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      const data = bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes) : bytes;
+      return new TextDecoder('utf-8').decode(data);
+    } catch { throw noAnswer('eBay'); }
   }
 
   private url(api: EbayApi, path: string, params: Params = {}): URL {
@@ -227,9 +214,9 @@ export class EbayClient {
 
   private async send<T>(api: EbayApi, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, request: EbayRequest, schema: z.ZodType<T>): Promise<EbayResponse<T>> {
     const response = await this.raw(api, method, path, request, 'application/json');
-    const text = await response.text();
+    const unanswered = unansweredBy('eBay', !isRead(method, path)), text = await response.text().catch(unanswered);
     let raw: unknown;
-    try { raw = text ? JSON.parse(text) : undefined; } catch { raw = undefined; }
+    try { raw = text ? JSON.parse(text) : undefined; } catch (error) { unanswered(error); }
     const parsed = schema.safeParse(raw);
     if (!parsed.success) {
       throw new AdportError('PROVIDER_ERROR', `ebay: malformed API response for ${path}`, {
@@ -243,8 +230,7 @@ export class EbayClient {
   private async raw(api: EbayApi, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, request: EbayRequest, accept: string, retry = true): Promise<Response> {
     const url = this.url(api, path, request.params);
     const token = await this.grant.accessToken();
-    // Reports are requested with POST and change nothing.
-    const refuse = method === 'GET' || path === 'ad_report_task' ? undefined : trackWriteRequest();
+    const refuse = isRead(method, path) ? undefined : trackWriteRequest();
     let response: Response;
     try {
       response = await this.fetchImpl(url.href, {
@@ -259,7 +245,7 @@ export class EbayClient {
         redirect: 'error', signal: AbortSignal.timeout(60_000),
       });
     } catch {
-      throw new AdportError('PROVIDER_ERROR', `ebay: request failed before a response was received. Check connectivity${method !== 'GET' ? ' and reconcile the change in Seller Hub before retrying' : ''}.`);
+      throw refuse ? new AdportError('PROVIDER_ERROR', 'ebay: request failed before a response was received. Check connectivity and reconcile the change in Seller Hub before retrying.') : noAnswer('eBay');
     }
     // eBay rejects an expired User access token with 401 before acting, so one refresh and retry is safe.
     if (response.status === 401 && retry) {

@@ -72,7 +72,7 @@ describe('TikTok Pixel management and statistics', () => {
   it.each([{ pixels: [] }, { pixels: [source], page_info: { page: 1, page_size: 20, total_page: 0, total_number: 0 } }, { pixels: [], page_info: { page: 1, page_size: 20, total_page: 0, total_number: 1 } }, { pixels: [], page_info: { page: 1, page_size: 20, total_page: 1, total_number: 1 } }])('does not claim completeness from missing or contradictory native paging: %o', async list => {
     expect(await fixture({ list }).provider.measurement.list({ account_id: account })).toMatchObject({ complete: null, truncated: true });
   });
-  it.each([{}, { pixels: [source, source] }, { pixels: [{ ...source, pixel_id: 9007199254740992 }] }, { pixels: [{ ...source, advertiser_id: '123' }] }, { pixels: [source], page_info: { page: 2, page_size: 20, total_page: 2 } }])('rejects unverifiable native rows or page identity: %o', async list => {
+  it.each([{}, { pixels: [source, source] }, { pixels: [{ ...source, pixel_id: -2 }] }, { pixels: [{ ...source, advertiser_id: '123' }] }, { pixels: [source], page_info: { page: 2, page_size: 20, total_page: 2 } }])('rejects unverifiable native rows or page identity: %o', async list => {
     const f = fixture({ list }); await expect(f.provider.measurement.list({ account_id: account })).rejects.toThrow('tiktok:');expect(f.calls.every(value => value.init.method === 'GET')).toBe(true);
   });
   it('rejects ignored ID filters and distinguishes missing data from unknown absence', async () => {

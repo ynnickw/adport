@@ -42,8 +42,9 @@ Pin previews in `pinterest_ads` need the `boards:read` and `pins:read` permissio
 | `pinterest_archive_entity` | Archives a campaign, ad group or ad |
 
 - **Targeting:** what you leave out stays. A list you supply replaces the old list.
+- **Age:** Pinterest takes age buckets or a minimum and maximum age. The kind you supply replaces the other one. `null` for both `MINIMUM_AGE` and `MAXIMUM_AGE` removes the age limits.
 - **Dates:** an end date can be moved but not removed. An ad group with an earlier end date stops first, and the preview names it.
-- **Dates with CBO:** Pinterest uses the campaign's dates and can ignore the dates of its ad groups.
+- **Dates with CBO:** Pinterest uses the campaign's dates and can ignore the dates of its ad groups. The preview says so. If Pinterest answers with the old date, Adport does not report the change as applied.
 - **Automatic targeting** is off by default and always shown in the preview.
 - **Bids:** `MAX_BID` needs a bid. CBO supports `STANDARD` pacing only.
 - **Another Pin:** Pinterest only lets you replace `pin_id` on a `DRAFT` ad. For a published ad, create a new paused ad.
@@ -61,7 +62,7 @@ Pin previews in `pinterest_ads` need the `boards:read` and `pins:read` permissio
 
 | Level | Allowed match types |
 | --- | --- |
-| Account, campaign | `EXACT_NEGATIVE`, `PHRASE_NEGATIVE` |
+| Account, campaign | `EXACT_NEGATIVE`, `PHRASE_NEGATIVE`, `BROAD_NEGATIVE` |
 | Ad group | The same, plus `BROAD`, `PHRASE` and `EXACT` |
 
 > [!WARNING]

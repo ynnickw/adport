@@ -18,7 +18,7 @@ describe('Reddit manual catalog products', () => {
     const base = { business_id: productScope.business_id, catalog_id: PRODUCT_CATALOG, expected_selection_hash: 'a'.repeat(64), acknowledge_shared_effects: true }, row = newProduct();
     expect(productsCreate.safeParse({ ...base, products: [row] }).success).toBe(true);
     for (const change of [{ title: null }, { description: '' }, { link: 'javascript:alert(1)' }, { image_link: 'https://user:pass@merchant.example.test/img' }, { price: 'EUR 20' }, { reddit: { id: 'internal' } }]) expect(productsCreate.safeParse({ ...base, products: [{ ...row, ...change }] }).success).toBe(false);
-    expect(productsCreate.safeParse({ ...base, products: [row, row] }).success).toBe(false);expect(productsUpdate.safeParse({ ...base, products: [{ id: 'sku' }] }).success).toBe(false);expect(productsDelete.safeParse({ ...base, product_ids: ['sku'], acknowledge_permanent_deletion: false }).success).toBe(false);
+    expect(productsCreate.safeParse({ ...base, products: [row, row] }).success).toBe(false);for (const change of [{}, { title: null }, { price: null }, { link: '' }]) expect(productsUpdate.safeParse({ ...base, products: [{ id: 'sku', ...change }] }).success).toBe(false);expect(productsDelete.safeParse({ ...base, product_ids: ['sku'], acknowledge_permanent_deletion: false }).success).toBe(false);
   });
   it('reads exact opaque SKUs with repeated parameters and distinguishes missing SKUs from internal IDs', async () => {
     const f = await fixture(), id = f.state.products[0]!.id, result = await f.context([id, 'missing', 'native_product_1']);
@@ -56,6 +56,14 @@ describe('Reddit manual catalog products', () => {
   it('merges selected changes with every known writable field and sends no Reddit metadata', async () => {
     const f = await fixture(), row = structuredClone(f.state.products[0]!), args = { ...await f.args([row.id]), products: [{ id: row.id, title: 'New title', custom_label_0: null }] };
     await f.provider.applyWrite(operation(updateTool, args), guard);const wire = f.writes()[0]!.body!.data[0];expect(wire).toMatchObject({ id: row.id, title: 'New title', description: row.description, price: row.price, brand: row.brand, custom_label_0: null });expect(wire).not.toHaveProperty('reddit');expect(f.state.products[0]!.brand).toBe(row.brand);
+  });
+  it('names the fields that Reddit does not have when an update needs them', async () => {
+    const f = await fixture(), row = f.state.products[0]!, update = async (change: Record<string, unknown>) => operation(updateTool, { ...await f.args([row.id]), products: [{ id: row.id, ...change }] });
+    row.availability = null;
+    await expect(f.provider.previewWrite(await update({ price: '9.00 EUR' }), guard)).rejects.toMatchObject({ code: 'INVALID_INPUT', message: `Product ${row.id} has no valid availability in Reddit. Send this field with the change.` });
+    delete row.availability;delete row.title;
+    await expect(f.provider.previewWrite(await update({ price: '9.00 EUR' }), guard)).rejects.toThrow('no valid title, availability in Reddit. Send these fields');expect(f.writes()).toHaveLength(0);
+    await f.provider.applyWrite(await update({ price: '9.00 EUR', title: 'Title', availability: 'IN_STOCK' }), guard);expect(f.writes()[0]!.body!.data[0]).toMatchObject({ price: '9.00 EUR', title: 'Title', availability: 'IN_STOCK' });
   });
   it.each(['title', 'internal-id', 'parent', 'absence'])('rejects stale %s state before mutation', async change => {
     const f = await fixture(), row = f.state.products[0]!, args = { ...await f.args([row.id]), products: [{ id: row.id, title: 'Change' }] };

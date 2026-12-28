@@ -75,12 +75,16 @@ export function capabilityTools(providers: readonly ToolProvider[] = TOOL_PROVID
             && toolInSelection(candidate, selection, catalog?.includeRawTools))) {
             next_steps.push('Use ' + shared + ' with provider ' + tool.namespace + ' for the shared campaign workflow.');
           }
-          if (selection.profile === 'standard' && !shared) {
-            next_steps.push(`Enable the ${TOOL_CATEGORIES[metadata.category]} (${metadata.category}) category or choose Full under Tool access for this connection.`);
-          } else if (selection.profile === 'reporting' && tool.annotations.readOnly && !shared) {
-            next_steps.push(`Enable the ${TOOL_CATEGORIES[metadata.category]} (${metadata.category}) category under Reporting, or choose Standard or Full under Tool access for this connection.`);
+          const category = `the ${TOOL_CATEGORIES[metadata.category]} (${metadata.category}) category`;
+          const profile = `${metadata.exposure === 'standard' ? 'Standard or ' : ''}Full under Tool access for this connection.`;
+          if (selection.profile === 'full') {
+            next_steps.push(`Enable ${category} under Tool access for this connection.`);
+          } else if (selection.profile === 'standard' && !shared) {
+            next_steps.push(`Enable ${category} or choose ${profile}`);
+          } else if (tool.annotations.readOnly && !shared) {
+            next_steps.push(`Enable ${category} under Reporting, or choose ${profile}`);
           } else {
-            next_steps.push(`Choose ${tool.annotations.readOnly ? 'Reporting (read-only) or Full' : metadata.exposure === 'standard' ? 'Standard or Full' : 'Full'} under Tool access for this connection.`);
+            next_steps.push(`Choose ${profile}`);
           }
         }
         if (!tool.annotations.readOnly && catalog?.canWrite === false) {

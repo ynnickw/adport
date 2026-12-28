@@ -20,6 +20,14 @@ export const conversionFields = {
   value: z.number().nonnegative().optional().describe('In whole units of the currency, such as 49.90'), currency: currencyField.optional(), order_id: z.string().min(1).max(100).optional(),
   content_ids: z.array(z.string().min(1).max(100)).min(1).max(100).optional(), content_type: z.enum(['product', 'product_group']).optional(),
 };
+const CURRENCIES = new Set(Intl.supportedValuesOf('currency'));
+/** Why the amount of an event cannot be sent, on any platform. */
+export function moneyProblem({ value, currency }: Pick<Conversion, 'value' | 'currency'>): string | undefined {
+  // Some platforms read an amount without a currency as US dollars.
+  if (value !== undefined && !currency) return 'with a value but no currency';
+  if (currency && !CURRENCIES.has(currency)) return `in a currency that does not exist (${currency})`;
+  return undefined;
+}
 /** Platforms take "purchase" for a custom event that no ad set optimizes for. */
 export function standardNames(names: readonly string[]): (value: string) => string {
   const known = new Map(names.map(name => [name.toLowerCase(), name]));
@@ -45,13 +53,13 @@ export function amount(raw: string, money: string | undefined): number | undefin
 
 // Kept between calls: creating a formatter is slow, and a file can have thousands of rows in one time zone.
 let localFormat: { timeZone: string; format: Intl.DateTimeFormat } | undefined;
-
-/** A clock time such as 2026-12-20T14:30:00 in a time zone. The second round corrects days on which the clocks change. */
+/** A clock time such as 2026-12-20T14:30:00 in a time zone. The second round corrects days on which the clocks change, and a time that the clocks skip moves forward by the same gap. */
 export function fromLocalTime(clock: string, timeZone: string): number {
   if (localFormat?.timeZone !== timeZone) localFormat = { timeZone, format: new Intl.DateTimeFormat('sv-SE', { timeZone, dateStyle: 'short', timeStyle: 'medium' }) };
   const { format } = localFormat, wanted = Date.parse(`${clock}Z`);
   const offset = (at: number) => Date.parse(`${format.format(at).replace(' ', 'T')}Z`) - at;
-  return wanted - offset(wanted - offset(wanted));
+  const found = wanted - offset(wanted - offset(wanted));
+  return Math.max(found, wanted - offset(found));
 }
 export const showTime = (value: string | number, timeZone: string): string => new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(value));
 /** The name of a time zone if it is one, otherwise UTC. */
@@ -68,16 +76,15 @@ export function moment(raw: string, timeZone: string, now: number): { at: number
   if (!day) return undefined;
   const [date, month, year] = day.split('.'), iso = month ? `${year}-${month.padStart(2, '0')}-${date!.padStart(2, '0')}` : day, seconds = clock?.length === 5 ? `${clock}:00` : clock;
   if (Number.isNaN(Date.parse(`${iso}T${seconds ?? '00:00:00'}Z`)) || new Date(`${iso}T00:00:00Z`).toISOString().slice(0, 10) !== iso) return undefined;
-  if (offset) return { at: Date.parse(`${iso}T${seconds}${/^(?:Z|UTC)$/i.test(offset) ? 'Z' : offset.replace(/^([+-]\d\d):?(\d\d)$/, '$1:$2')}`) };
+  if (offset) {
+    const at = Date.parse(`${iso}T${seconds}${/^(?:Z|UTC)$/i.test(offset) ? 'Z' : offset.replace(/^([+-]\d\d):?(\d\d)$/, '$1:$2')}`);
+    return Number.isNaN(at) ? undefined : { at };
+  }
   if (seconds) return { at: fromLocalTime(`${iso}T${seconds}`, timeZone) };
   const noon = fromLocalTime(`${iso}T12:00:00`, timeZone);
   return { at: noon <= now ? noon : fromLocalTime(`${iso}T00:00:00`, timeZone), day: iso };
 }
-
-/**
- * Reads each row of a file. `finish` adds what one platform needs, or says why it cannot take the row. A platform refuses a whole
- * request for one bad event, so rows with a problem are left out and counted.
- */
+/** * Reads each row of a file. `finish` adds what one platform needs, or says why it cannot take the row. A platform refuses a whole * request for one bad event, so rows with a problem are left out and counted. */
 export function readConversions<K extends string, T extends Conversion>({ rows, columns, unused }: Table<K | ConversionKey>, options: {
   timeZone: string; now: number; defaults?: { event_name?: string; currency?: string }; name: (value: string) => string; finish: (event: Omit<Conversion, 'customer'>, cell: (key: K | ConversionKey) => string) => T | string;
 }): { found: T[]; skipped: Map<string, number> } {
@@ -135,6 +142,9 @@ export function conversionIds<T extends Conversion>(events: readonly T[], identi
     return `adport-${base}${seen.get(base)! > 1 ? `-${seen.get(base)}` : ''}`;
   });
 }
+
+/** A platform can accept a request and still leave some of its events out. */
+export const leftOutWarnings = (platform: string, received: number, sent: number): string[] => received < sent ? [`${platform} took ${showNumber(received)} of ${showNumber(sent)} events.`] : [];
 
 /** Sends the events in parts. `send` returns how many the platform took. `next` says what to do after a stop when the platform may count an event twice. */
 export async function sendConversions<T>(platform: string, sourceId: string, events: readonly T[], size: number, send: (part: T[], start: number) => Promise<number>, next?: (received: number) => string): Promise<number> {

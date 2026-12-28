@@ -1,3 +1,5 @@
+import { spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 import { buildGoogleAuthUrl, exchangeGoogleCode, GOOGLE_ADS_SCOPE, GOOGLE_DATA_MANAGER_SCOPE } from '@adport/provider-google';
 import { buildMicrosoftAuthUrl } from '@adport/provider-microsoft';
@@ -6,9 +8,12 @@ import { authorizeInBrowser } from '../src/connect/authorize.js';
 import {
   generateOAuthState,
   generatePkce,
+  openInBrowser,
   parseClientSecretJson,
   startLoopbackServer,
 } from '../src/connect/oauth.js';
+
+vi.mock('node:child_process', () => ({ spawn: vi.fn() }));
 
 describe('buildGoogleAuthUrl', () => {
   it('requests offline access with the adwords scope', () => {
@@ -98,6 +103,26 @@ describe('startLoopbackServer', () => {
     expect(response.status).toBe(400);
     await expect(codeResult).resolves.toMatchObject({ message: expect.stringMatching(/state validation failed/) });
     server.close();
+  });
+});
+
+describe('openInBrowser', () => {
+  const url = 'https://provider.example/authorize?client_id=client&state=state';
+  it.each([
+    ['darwin', 'open', [url]],
+    ['win32', 'cmd', ['/c', 'start', '""', `"${url}"`]],
+    ['linux', 'xdg-open', [url]],
+  ])('passes the whole address on %s and survives a missing opener', (platform, command, args) => {
+    const child = Object.assign(new EventEmitter(), { unref: vi.fn() });
+    vi.mocked(spawn).mockReturnValueOnce(child as never);
+    vi.stubGlobal('process', { ...process, platform });
+    try {
+      openInBrowser(url);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(spawn).toHaveBeenLastCalledWith(command, args, expect.objectContaining({ windowsVerbatimArguments: true }));
+    expect(() => child.emit('error', new Error(`spawn ${command} ENOENT`))).not.toThrow();
   });
 });
 

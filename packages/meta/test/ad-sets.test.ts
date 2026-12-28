@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { WriteOperation, WritePreview } from '@adport/core';
+import { createContext, DEFAULT_POLICY, PolicyEngine, type PendingOperation, type WriteOperation, type WritePreview } from '@adport/core';
 import { MetaGraphClient } from '../src/client.js';
 import { MetaAdsProvider } from '../src/provider.js';
 import { metaTools } from '../src/tools.js';
@@ -24,6 +24,7 @@ function setup(options: { objective?: string; pixels?: unknown[]; conversion?: R
     if (path.endsWith('/targetingvalidation')) return Response.json({ data: (JSON.parse(new URL(String(raw)).searchParams.get('targeting_list')!) as Array<{ type: string; id: string }>).map(({ type, id }) => id === '111' ? { id, type, valid: false } : { id, type, valid: true, name: id === '6002714895372' ? 'Frequent Travelers' : 'Yoga' }) });
     if (path === 'search') return Response.json(raw.toString().includes('adlocale') ? { data: [{ name: 'English (US)', key: 6 }] } : { data: { cities: { 2418956: { key: '2418956', name: 'Austin', region: 'Texas', country_name: 'United States' } }, regions: {} } });
     if (path === '801') return Response.json({ id: '801', name: 'Past buyers' });
+    if (path === '802') return Response.json({ error: { message: 'Unsupported get request.', type: 'GraphMethodException', code: 100, error_subcode: 33 } }, { status: 400 });
     if (path === 'me/accounts') return Response.json({ data: [{ id: '50', name: 'Shop page' }] });
     throw new Error(`Unexpected call ${init.method} ${path}`);
   }) as typeof fetch), options.selectedPages && new Set(options.selectedPages));
@@ -158,6 +159,12 @@ describe('audience, budget and dates of a new ad set', () => {
     expect(preview.notes).toContain('Meta no longer offers 111 for targeting. Look for a replacement with meta_search_targeting.');
   });
 
+  it('shows audiences and other conditions next to interests and in the exclusions', async () => {
+    const preview = await setup().provider.previewWrite(create({ promoted_object: purchase, targeting: {
+      flexible_spec: [{ interests: [{ id: '7' }], custom_audiences: [{ id: '801', name: 'Something else' }], connections: [{ id: '55' }] }, { user_adclusters: [{ id: '66', name: 'Tech' }] }], exclusions: { interests: [{ id: '7' }], custom_audiences: [{ id: '801' }], connections: [{ id: '77' }] } } }), guard);
+    expect(shown(preview)).toMatchObject({ 'Interests and behaviors': 'Yoga or Custom audiences: Past buyers or Connections: ID 55; and also User adclusters: Tech (66)', 'Excluded interests and behaviors': 'Yoga or Custom audiences: Past buyers or Connections: ID 77' });
+  });
+
   it('sends a lifetime budget with dates and shows them in the time zone of the account', async () => {
     const { provider, posted } = setup();
     const preview = await provider.previewWrite(create({ daily_budget_cents: undefined, lifetime_budget_cents: 50_000, start_time: '2027-01-05T08:00:00Z', end_time: '2027-01-31T23:00:00+01:00', promoted_object: purchase,
@@ -201,7 +208,7 @@ describe('targeting search and updates', () => {
   ];
   function search() {
     const calls: URL[] = [];
-    const provider = new MetaAdsProvider(new MetaGraphClient({ accessToken: 'test' }, 'v26.0', (async (raw: string | URL | Request) => { calls.push(new URL(String(raw))); return Response.json({ data: rows }); }) as typeof fetch));
+    const provider = new MetaAdsProvider(new MetaGraphClient({ accessToken: 'test' }, 'v26.0', (async (raw: string | URL | Request) => { const url = new URL(String(raw)); calls.push(url); return Response.json({ data: rows.slice(0, Number(url.searchParams.get('limit') ?? rows.length)) }); }) as typeof fetch));
     const tool = metaTools(provider).find(item => item.name === 'meta_search_targeting')!;
     return { calls, tool, run: (args: Record<string, unknown>) => tool.handler(tool.input.parse({ account_id: `act_${account}`, ...args }) as never, undefined as never) as Promise<{ rows: Array<Record<string, unknown>>; truncated: boolean }> };
   }
@@ -222,11 +229,25 @@ describe('targeting search and updates', () => {
     expect(await run({ type: 'browse', limit: 1 })).toMatchObject({ truncated: true, rows: [{ id: '1' }] });
   });
 
+  it('asks for one place more than the limit, because Meta sends no paging for places', async () => {
+    const { calls, run } = search();
+    expect(await run({ type: 'adgeolocation', query: 'san', limit: 2 })).toMatchObject({ truncated: true, rows: [{ id: '1' }, { id: '2' }] });
+    expect(calls[0]!.searchParams.get('limit')).toBe('3');
+    expect(await run({ type: 'adgeolocation', query: 'san', limit: 3 })).toMatchObject({ truncated: false });
+  });
+
   it('suggests similar options within the limit of Meta', async () => {
     const { calls, run } = search();
     await run({ type: 'suggestions', related_to: [{ type: 'interests', id: '6003306084421' }], limit: 200 });
     expect(calls[0]!.pathname).toBe(`/v26.0/act_${account}/targetingsuggestions`);
     expect(Object.fromEntries(calls[0]!.searchParams)).toEqual({ targeting_list: '[{"type":"interests","id":"6003306084421"}]', limit: '45' });
+  });
+
+  it.each([{ type: 'suggestions', related_to: [{ type: 'interests', id: '6003306084421' }] }, { type: 'adinterest', query: 'yoga' }, { type: 'adgeolocation', query: 'berlin' }])('says when there are more results: %j', async args => {
+    const { calls, run } = search();
+    expect(await run({ ...args, limit: 2 })).toMatchObject({ truncated: true, rows: [{ id: '1' }, { id: '2' }] });
+    expect(calls.map(url => url.searchParams.get('limit'))).toEqual(['3']);
+    expect(await run({ ...args, limit: 3 })).toMatchObject({ truncated: false });
   });
 
   it('asks for what each search needs', () => {
@@ -245,5 +266,55 @@ describe('targeting search and updates', () => {
     expect(JSON.parse(body.get('targeting')!)).toEqual(sent);
     // Only what changes, so a widened audience cannot hide in a long list.
     expect(review).toMatchObject({ title: 'Change audience', subject: 'Buyers', fields: [{ label: 'Age', before: '25 and older', after: '30 and older' }, ...(before ? [{ label: 'Advantage+ audience', before: 'On', after: 'Meta decides' }] : [])] });
+  });
+
+  /** An ad set that has one audience and gets another. */
+  async function replace(current: Record<string, unknown>, targeting: Record<string, unknown>) {
+    const provider = new MetaAdsProvider(new MetaGraphClient({ accessToken: 'test' }, 'v26.0', (async (raw: string | URL | Request, init: RequestInit = {}) => {
+      const url = new URL(String(raw)), path = url.pathname.replace('/v26.0/', '');
+      if (init.method === 'POST') return Response.json({ success: true });
+      if (path.endsWith('/targetingvalidation')) return Response.json({ data: (JSON.parse(url.searchParams.get('targeting_list')!) as Array<{ type: string; id: string }>).map(item => ({ ...item, name: `Interest ${item.id}`, valid: item.id !== '111' })) });
+      return Response.json(path === '30' ? { id: '30', account_id: account, name: 'Buyers', targeting: current } : { id: path, name: `Audience ${path}` });
+    }) as typeof fetch));
+    return (await provider.previewWrite({ tool: 'meta_update_targeting', provider: 'meta', accountId: account, kind: 'update', payload: { ad_set_id: '30', targeting } }, guard)).review!;
+  }
+
+  it.each([
+    ['no connection', undefined], ['a server error', [500, 2]], ['a full quota', [400, 17]],
+  ] as const)('asks to try again and keeps the approval when Meta gives no names for a moment: %s', async (_reason, failure) => {
+    let down = false;
+    const sent: string[] = [], provider = new MetaAdsProvider(new MetaGraphClient({ accessToken: 'test' }, 'v26.0', (async (raw: string | URL | Request, init: RequestInit = {}) => {
+      const path = new URL(String(raw)).pathname.replace('/v26.0/', '');
+      if (init.method === 'POST') { if (!String(init.body).includes('validate_only')) sent.push(path); return Response.json({ success: true }); }
+      if (path === '30') return Response.json({ id: '30', account_id: account, name: 'Buyers', targeting: { custom_audiences: [{ id: '5' }] } });
+      if (down && !failure) throw new TypeError('fetch failed');
+      return down ? Response.json({ error: { message: 'Later', code: failure![1] } }, { status: failure![0] }) : Response.json({ id: path, name: `Audience ${path}` });
+    }) as typeof fetch));
+    const pending = new Map<string, PendingOperation>(), engine = new PolicyEngine(DEFAULT_POLICY, { async sweep() {}, async put(value) { pending.set(value.id, value); }, async get(id) { return pending.get(id); }, async delete(id) { pending.delete(id); }, async consume(id) { return pending.delete(id); } }, { async append() {} });
+    const { registry, ctx } = await createContext({ engine, providerModules: [{ provider, tools: metaTools(provider) }] }), change = { account_id: account, ad_set_id: '30', targeting: { custom_audiences: [{ id: '6' }] } };
+    const { pending_operation_id } = await registry.call('meta_update_targeting', change, ctx) as { pending_operation_id: string };
+    down = true;
+    await expect(registry.call('meta_update_targeting', { ...change, pending_operation_id }, ctx)).rejects.toThrow('Nothing was changed. Try again');
+    expect(sent).toEqual([]);
+    down = false;
+    await expect(registry.call('meta_update_targeting', { ...change, pending_operation_id }, ctx)).resolves.toMatchObject({ applied: true });
+    expect(sent).toEqual(['30']);
+  });
+
+  it('shows an audience that changes inside a combination', async () => {
+    const review = await replace({ flexible_spec: [{ custom_audiences: [{ id: '5' }] }], exclusions: { connections: [{ id: '8' }] } }, { flexible_spec: [{ custom_audiences: [{ id: '55' }] }] });
+    expect(review).toMatchObject({ notices: [], fields: [{ label: 'Interests and behaviors', before: 'Custom audiences: Audience 5', after: 'Custom audiences: Audience 55' }, { label: 'Excluded interests and behaviors', before: 'Connections: ID 8', after: 'None' }] });
+  });
+
+  it('calls an audience the same only when its settings are', async () => {
+    const audience = { age_min: 30, geo_locations: { countries: ['US'] } };
+    expect(await replace(audience, { geo_locations: { countries: ['US'] }, age_min: 30 })).toMatchObject({ fields: [], notices: ['The new audience is the same as the current one.'] });
+    expect(await replace(audience, { ...audience, age_max: 65 })).toMatchObject({ fields: [], notices: ['The new audience reads the same as the current one, but its settings are not identical. Compare them in the technical details.'] });
+  });
+
+  it('asks for a replacement only for options that the new audience still uses', async () => {
+    const gone = { interests: [{ id: '111' }] }, notice = 'Meta no longer offers Interest 111 for targeting. Look for a replacement with meta_search_targeting.';
+    expect((await replace(gone, { age_min: 30 })).notices).toEqual([]);
+    expect((await replace({ age_min: 30 }, { flexible_spec: [gone], exclusions: gone })).notices).toEqual([notice]);
   });
 });

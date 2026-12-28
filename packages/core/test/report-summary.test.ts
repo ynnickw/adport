@@ -33,6 +33,11 @@ describe('currency-separated report summaries', () => {
     expect(summarizeReport([row({ roas: 2 })], true).groups[0]?.metrics.roas).toBeNull();
   });
 
+  it('gives a row without spend no weight instead of dropping the ROAS of its group', () => {
+    const rows = [row({ spend: 100, roas: 4 }), row({ spend: 0 })];
+    expect(summarizeReport(rows, true).groups[0]).toMatchObject({ metrics: { spend: 100, roas: 4 }, roas_method: 'spend_weighted_reported_roas' });
+  });
+
   it('handles zero spend and non-finite values without non-finite JSON', () => {
     expect(summarizeReport([row({ spend: 0, conversion_value: 0 })], true).groups[0]?.metrics.roas).toBeNull();
     const result = summarizeReport([row({ spend: Number.MAX_VALUE, roas: Number.MAX_VALUE, clicks: NaN })], true);

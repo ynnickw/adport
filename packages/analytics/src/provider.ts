@@ -4,6 +4,8 @@ import { AdportError, gscReportSchema, searchConsoleSite,
 import { Ga4Acquisition, propertyId } from './acquisition.js';
 import { AnalyticsClient } from './client.js';
 
+const DAY_MS = 86_400_000, FRESH_DAYS = 4;
+
 abstract class ReadOnlyAnalytics implements AdProvider {
   abstract readonly id: string;
   abstract listAccounts(): Promise<Account[]>;
@@ -55,15 +57,20 @@ export class SearchConsoleProvider extends ReadOnlyAnalytics {
     const result = await this.client.request('search', `${this.path(i.account_id)}/searchAnalytics/query`, {
       startDate: i.start_date, endDate: i.end_date, dimensions: i.dimensions, type: i.type,
       ...(i.filters.length ? { dimensionFilterGroups: [{ groupType: 'and', filters: i.filters }] } : {}),
-      aggregationType: i.aggregation_type, rowLimit: i.limit, startRow: i.start_row,
+      aggregationType: i.aggregation_type, dataState: 'all', rowLimit: i.limit, startRow: i.start_row,
     });
     const rows = ((result.rows ?? []) as Array<{ keys?: string[]; clicks: number; impressions: number; ctr: number; position: number }>).map(row => ({
       dimensions: Object.fromEntries(i.dimensions.map((name, index) => [name, row.keys?.[index] ?? ''])),
       metrics: { clicks: row.clicks, impressions: row.impressions, ctr: row.ctr, position: row.position },
     }));
+    // Google names the first unfinished day only when the rows are split by date.
+    const { first_incomplete_date } = (result.metadata ?? {}) as { first_incomplete_date?: string };
+    const unfinished = first_incomplete_date ? `Google is still counting the days from ${first_incomplete_date}. Their numbers can change.`
+      : !i.dimensions.includes('date') && Date.parse(i.end_date) > Date.now() - FRESH_DAYS * DAY_MS ? 'Google may still be counting the newest days. Their numbers can change.' : undefined;
     return { provider: this.id, account_id: i.account_id, rows, start_row: i.start_row, limit: i.limit,
       ...(rows.length === i.limit ? { next_start_row: i.start_row + rows.length, truncated: true } : {}),
+      ...(first_incomplete_date ? { first_incomplete_date } : {}),
       aggregation_type: result.responseAggregationType, date_range: { start: i.start_date, end: i.end_date, timezone: 'America/Los_Angeles' },
-      notes: ['Organic Google Search data. The API returns top rows; privacy filtering and API limits can omit queries. CTR is a fraction; position is an average, not a total.'] };
+      notes: ['Organic Google Search data. The API returns top rows; privacy filtering and API limits can omit queries. CTR is a fraction; position is an average, not a total.', ...(unfinished ? [unfinished] : [])] };
   }
 }

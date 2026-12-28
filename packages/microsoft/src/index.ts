@@ -1,4 +1,4 @@
-import type { CredentialStore, ProviderModule } from '@adport/core';
+import { renewedTokenWriter, type CredentialStore, type ProviderModule } from '@adport/core';
 import { MicrosoftAdsClient, type MicrosoftCredentials } from './client.js';
 import { MicrosoftAdsProvider } from './provider.js';
 import { microsoftTools } from './tools.js';
@@ -43,13 +43,8 @@ export async function resolveMicrosoftCredentials(store: CredentialStore): Promi
 export async function createMicrosoftModule(store: CredentialStore): Promise<ProviderModule | undefined> {
   const credentials = await resolveMicrosoftCredentials(store);
   if (!credentials) return undefined;
-  const client = new MicrosoftAdsClient(credentials, async (rotated) => {
-    // Public-client refresh tokens rotate; persist the replacement immediately.
-    const record = await store.get('microsoft');
-    if (record) {
-      await store.set({ ...record, data: { ...record.data, refresh_token: rotated } });
-    }
-  });
+  const save = renewedTokenWriter('microsoft', store, { client_id: credentials.clientId, refresh_token: credentials.refreshToken });
+  const client = new MicrosoftAdsClient(credentials, rotated => save({ refresh_token: rotated }));
   const provider = new MicrosoftAdsProvider(client);
   return { provider, tools: microsoftTools(provider) };
 }

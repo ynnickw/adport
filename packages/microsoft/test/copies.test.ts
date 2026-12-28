@@ -32,6 +32,8 @@ const criteria = (): Record<string, Row[]> => ({
   'AdGroup Webpage': [criterion('AdGroup', '6', { Type: 'Webpage', Parameter: { CriterionName: 'Sale', Conditions: [{ Argument: '/sale', Operand: 'Url', Operator: 'Contains' }] } }, { Status: 'Paused', CriterionBid: { Type: 'FixedBid', Amount: 0.05 } })],
 });
 
+const parents = { campaign_id: '11', ad_group_id: '21' };
+
 interface Data { campaigns?: Row[]; groups?: Row[]; ads?: Row[]; criteria?: Record<string, Row[]>; keywords?: Row[]; bare?: boolean; answer?: (path: string, body: Row) => Row | undefined }
 async function setup(data: Data = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'adport-copies-')), writes: Array<{ path: string; body: Row; method?: string }> = [], reads: Array<{ path: string; body: Row }> = []; dirs.push(dir);
@@ -75,7 +77,10 @@ async function setup(data: Data = {}) {
 describe('Microsoft copies', () => {
   it('copies a campaign with its targeting, keywords, extensions, labels and ads', async () => {
     const own = await setup(), { preview, result } = await own.apply('campaign', { campaign_id: '11', name: 'Brand test' });
-    expect(preview.budgetDeltas).toEqual([{ target: 'new campaign "Brand test" daily budget', toMicros: 12_500_000, currency: 'EUR' }, { target: 'copied ad group "Shoes" bid', toMicros: 1_200_000, currency: 'EUR' }]);
+    expect(preview.budgetDeltas).toEqual([
+      { target: 'new campaign "Brand test" daily budget', kind: 'daily', toMicros: 12_500_000, currency: 'EUR' }, { target: 'copied ad group "Shoes" CPC bid', kind: 'bid', toMicros: 1_200_000, currency: 'EUR' },
+      { target: 'copied ad group "Shoes" highest bid for keywords', kind: 'bid', toMicros: 900_000, currency: 'EUR' },
+    ]);
     expect(preview.review.notices).toEqual(expect.arrayContaining([
       'Microsoft no longer takes a maximum cost per click for a new campaign. The copy runs without the limit of 2.5.', 'Microsoft does not take the business name of a campaign over its API, so the copy does not have it.', 'The verified tracking setting is not copied.', 'Labels on keywords are not copied.',
       '1 ad in "Shoes" is left out. Microsoft no longer creates ads of the type expanded text.', 'Microsoft counts dates in whole days of the time zone of the campaign.',
@@ -119,6 +124,41 @@ describe('Microsoft copies', () => {
     expect(result).toMatchObject({ resourceIds: ['100', '101', '102'], details: { campaign_id: '100', status: 'paused' } });
   });
 
+  it('copies what is still in review, and names the keywords that Microsoft disapproved', async () => {
+    const own = await setup({
+      bare: true, ads: [rsa, { ...rsa, Id: '37', Status: 'Inactive', EditorialStatus: 'Inactive', Path1: 'new' }],
+      keywords: [{ Id: '1', Text: 'in review', MatchType: 'Exact', Status: 'Inactive', EditorialStatus: 'Inactive' }, { Id: '2', Text: 'refused', MatchType: 'Exact', Status: 'Inactive', EditorialStatus: 'Disapproved' }],
+    });
+    const { preview } = await own.apply('ad_group', parents);
+    expect(preview.review.fields).toContainEqual({ label: 'Ads', after: '2' });
+    expect(preview.review.notices).toContain('1 keyword in "Shoes" is left out, because Microsoft disapproved it.');
+    expect(own.writes.map(({ path, body }) => [path, (body.Keywords ?? body.Ads)?.map((value: Row) => value.Text ?? value.Path1), (body.Keywords ?? body.Ads)?.[0].Status])).toEqual([['AdGroups', undefined, undefined], ['Keywords', ['in review'], 'Active'], ['Ads', ['shoes'], 'Active'], ['Ads', ['new'], 'Active']]);
+    const single = await setup({ bare: true, ads: [{ ...rsa, Status: 'Inactive', EditorialStatus: 'Disapproved' }] }); await single.apply('ad', { ...parents, ad_id: '31' });
+    expect(single.writes[0]!.body.Ads[0]).toMatchObject({ Path1: 'shoes', Status: 'Paused' });
+  });
+
+  it('counts only ads that can be copied towards the limit of one copy', async () => {
+    const old = Array.from({ length: 50 }, (_, index) => ({ Id: String(500 + index), Type: 'ExpandedText', Status: 'Active' }));
+    const own = await setup({ bare: true, ads: [...old, rsa] }), { preview } = await own.apply('ad_group', parents);
+    expect(preview.review.notices).toContain('50 ads in "Shoes" are left out. Microsoft no longer creates ads of the type expanded text.');
+    expect(own.writes.map(write => write.path)).toEqual(['AdGroups', 'Ads']);
+  });
+
+  it('shows every bid that a copied ad group takes over', async () => {
+    const own = await setup({ bare: true, groups: [{ ...group, McpaBid: { Amount: 1 }, CpcBid: { Amount: 50 } }] }), { preview } = await own.apply('ad_group', { ...parents, include: 'nothing' });
+    expect(preview.budgetDeltas.map((delta: Row) => [delta.target, delta.toMicros])).toEqual([['new ad group "Shoes - Copy" CPA bid', 1_000_000], ['new ad group "Shoes - Copy" CPC bid', 50_000_000]]);
+    expect(own.writes[0]!.body.AdGroups[0]).toMatchObject({ McpaBid: { Amount: 1 }, CpcBid: { Amount: 50 } });
+  });
+
+  // CampaignStatus of the Campaign Management v13 reference: Microsoft turns a campaign with a used up budget on again by itself.
+  it.each([['BudgetPaused', true], ['BudgetAndManualPaused', false]])('copies a campaign with the status %s', async (Status, on) => {
+    const own = await setup({ bare: true, campaigns: [{ ...campaign, Status }] });
+    await own.apply('campaign', { campaign_id: '11', include: 'nothing' });
+    expect(own.writes[0]!.body.Campaigns[0]).toMatchObject({ Name: 'Brand - Copy', Status: 'Paused' });
+    const inside = await own.call('ad_group', { ...parents, include: 'nothing' });
+    expect(inside.preview.review.notices.some((notice: string) => notice.startsWith('Campaign "Brand" is on.'))).toBe(on);
+  });
+
   it('uses a shared budget and bid strategy again, and moves an old target to the strategy Microsoft now takes', async () => {
     const shared = await setup({ bare: true, campaigns: [{ ...campaign, BudgetId: '8', BidStrategyId: '9', BidStrategyScope: 'Account', GoalIds: null }] }), { preview } = await shared.apply('campaign', { campaign_id: '11', include: 'nothing' });
     expect(preview.budgetDeltas).toEqual([]); expect(preview.review.notices).toEqual(expect.arrayContaining(['The copy uses the same shared budget as the original.', 'The copy uses the same shared bid strategy as the original.']));
@@ -131,12 +171,15 @@ describe('Microsoft copies', () => {
 
   // Type names as Microsoft returned and took them live on 2026-12-26, and as in its Java SDK.
   it.each([
-    [{ Type: 'EnhancedCpcBiddingScheme' }, { Type: 'EnhancedCpc' }], [{ Type: 'CostPerSale', TargetCostPerSale: 9 }, { Type: 'CostPerSale', TargetCostPerSale: 9 }],
+    [{ Type: 'EnhancedCpcBiddingScheme' }, { Type: 'EnhancedCpc' }], [{ Type: 'CostPerSale', TargetCostPerSale: 9 }, { Type: 'CostPerSale', TargetCostPerSale: 9 }, 'Target cost per sale', 9_000_000],
+    [{ Type: 'MaxConversions', TargetCpa: 20 }, { Type: 'MaxConversions', TargetCpa: 20 }, 'Target CPA', 20_000_000],
+    [{ Type: 'TargetImpressionShareBiddingScheme', MaxCpc: { Amount: 2.5 } }, { Type: 'TargetImpressionShareBiddingScheme', MaxCpc: { Amount: 2.5 } }, 'Maximum CPC', 2_500_000],
     [{ Type: 'TargetRoasBiddingScheme', TargetRoas: 3 }, { Type: 'MaxConversionValueBiddingScheme', TargetRoas: 3 }], [{ Type: 'TargetImpressionShareBiddingScheme', TargetImpressionShare: 50 }, { Type: 'TargetImpressionShareBiddingScheme', TargetImpressionShare: 50 }],
-  ])('sends the bid strategy %j under the name Microsoft takes', async (BiddingScheme, expected) => {
+  ])('sends the bid strategy %j under the name Microsoft takes, and shows its amount', async (BiddingScheme: Row, expected: Row, label?: string, micros?: number) => {
     const own = await setup({ bare: true, campaigns: [{ ...campaign, BiddingScheme, GoalIds: null }] });
-    await own.apply('campaign', { campaign_id: '11', include: 'nothing' });
+    const { preview } = await own.apply('campaign', { campaign_id: '11', include: 'nothing' });
     expect(own.writes[0]!.body.Campaigns[0].BiddingScheme).toEqual(expected);
+    expect(preview.review.fields.filter((field: Row) => field.format === 'money').slice(1).map((field: Row) => [field.label, field.after])).toEqual(label ? [[label, micros]] : []);
   });
 
   it('copies one ad group paused into another campaign, with new dates as days', async () => {
@@ -144,7 +187,7 @@ describe('Microsoft copies', () => {
     const { preview } = await own.apply('ad_group', { campaign_id: '11', ad_group_id: '21', to_campaign_id: '12', include: 'nothing', start_time: '2048-01-05T09:00:00+01:00', end_time: '2048-02-01T00:00:00+01:00' });
     expect(own.writes.map(write => write.path)).toEqual(['AdGroups']);
     expect(own.writes[0]!.body).toMatchObject({ CampaignId: '12', AdGroups: [{ Name: 'Shoes - Copy', Status: 'Paused', StartDate: { Day: 5, Month: 1, Year: 2048 }, EndDate: { Day: 31, Month: 1, Year: 2048 } }] });
-    expect(preview.budgetDeltas).toEqual([{ target: 'new ad group "Shoes - Copy" bid', toMicros: 1_200_000, currency: 'EUR' }]);
+    expect(preview.budgetDeltas).toEqual([{ target: 'new ad group "Shoes - Copy" CPC bid', kind: 'bid', toMicros: 1_200_000, currency: 'EUR' }]);
     expect(own.reads.filter(read => read.body.CampaignId === '12' && read.path.includes('Criterions'))).toEqual([]);
     const endless = await setup({ bare: true }); await endless.apply('ad_group', { campaign_id: '11', ad_group_id: '21', include: 'nothing', end_time: null });
     expect(endless.writes[0]!.body.AdGroups[0]).not.toHaveProperty('EndDate'); expect(endless.writes[0]!.body.AdGroups[0]).not.toHaveProperty('StartDate');
@@ -156,7 +199,8 @@ describe('Microsoft copies', () => {
       bare: true, campaigns: [{ ...campaign, CampaignType: 'Shopping', Settings: [{ Type: 'ShoppingSetting', StoreId: '4', Priority: 0, SalesCountryCode: 'DE', FeedLabel: null }], GoalIds: null }], groups: [{ ...group, AdGroupType: null }], ads: [{ Id: '34', Type: 'Product', Status: 'Paused', PromotionalText: null }],
       criteria: { 'AdGroup ProductPartition': [product('1', '9', 'Unit', { Operand: 'Brand', Attribute: 'Acme' }), product('2', '9', 'Unit', { Operand: 'Brand', Attribute: null }, { Type: 'NegativeAdGroupCriterion', CriterionBid: undefined }), product('9', null, 'Subdivision', { Operand: 'All', Attribute: null })] },
     });
-    await own.apply('ad_group', { campaign_id: '11', ad_group_id: '21' });
+    const { preview } = await own.apply('ad_group', { campaign_id: '11', ad_group_id: '21' });
+    expect(preview.review.fields).toContainEqual({ label: 'Highest bid for product groups', after: 300_000, format: 'money', currency: 'EUR' });
     expect(own.writes[0]!.body.AdGroups[0]).not.toHaveProperty('AdGroupType');
     expect(own.writes[1]).toMatchObject({ path: 'ProductPartitionActions/Apply', body: { CriterionActions: [
       { Action: 'Add', AdGroupCriterion: { AdGroupId: '100', Type: 'BiddableAdGroupCriterion', Id: '-1', Criterion: { Type: 'ProductPartition', PartitionType: 'Subdivision', ParentCriterionId: null, Condition: { Operand: 'All', Attribute: null } } } },
@@ -178,9 +222,9 @@ describe('Microsoft copies', () => {
     expect(whole.writes[1]!.body.AdGroups[0]).toEqual({ Name: 'Shoes', Status: 'Active', UsePredictiveTargeting: true, AdRotation: { Type: 'OptimizeForClicks' }, CpcBid: { Amount: 1.2 } });
   });
 
-  const parents = { campaign_id: '11', ad_group_id: '21' }, dynamic = { Id: '36', Type: 'DynamicSearch', Status: 'Active', Text: 'Buy', Path1: 'a' };
+  const dynamic = { Id: '36', Type: 'DynamicSearch', Status: 'Active', Text: 'Buy', Path1: 'a' };
   it.each([
-    ['campaign', { campaign_id: '99' }, {}, 'was not found in the account, or it was deleted'], ['campaign', { campaign_id: '11' }, { campaigns: [{ ...campaign, Status: 'Deleted' }] }, 'or it was deleted'], ['campaign', { campaign_id: '11' }, { campaigns: [{ ...campaign, CampaignType: 'PerformanceMax' }] }, 'This one is of the type performance max'],
+    ['campaign', { campaign_id: '99' }, {}, 'was not found in the account, or it was deleted'], ['campaign', { campaign_id: '11' }, { campaigns: [{ ...campaign, Status: 'Deleted' }] }, 'or it was deleted'], ['campaign', { campaign_id: '11' }, { campaigns: [{ ...campaign, Status: 'Suspended' }] }, 'Microsoft suspended this campaign'], ['campaign', { campaign_id: '11' }, { campaigns: [{ ...campaign, CampaignType: 'PerformanceMax' }] }, 'This one is of the type performance max'],
     ['campaign', { campaign_id: '11' }, { campaigns: [{ ...campaign, CampaignType: 'Shopping', SubType: 'ShoppingSmartAds' }] }, 'of the type shopping smart ads'], ['campaign', { campaign_id: '11' }, { campaigns: [{ ...campaign, ExperimentId: '4' }] }, 'belongs to an experiment'], ['campaign', { campaign_id: '11' }, { campaigns: [{ ...campaign, DealIds: ['4'] }] }, 'buys through deals'],
     ['campaign', { campaign_id: '11' }, { campaigns: [{ ...campaign, BiddingScheme: { Type: 'NewBiddingScheme' } }] }, 'The bid strategy "new" cannot be copied'], ['campaign', { campaign_id: 'x' }, {}, 'IDs are numbers'],
     ['ad_group', { ad_group_id: '21' }, {}, 'Pass the campaign_id'], ['ad_group', { ...parents, ad_group_id: '29' }, {}, 'This ad group was not found in the campaign'], ['ad_group', parents, { groups: [{ ...group, AdGroupType: 'HotelAds' }] }, 'shows hotel ads'],

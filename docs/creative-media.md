@@ -93,6 +93,7 @@ Some platforms need more before they accept a file:
 | Status | What it means |
 | --- | --- |
 | `ACCEPTED` | The platform took the upload. It can still be processing |
+| `REFUSED` | The platform refused the upload. Nothing was changed |
 | `STARTED`, `UNCONFIRMED` | The outcome is unknown. Check the platform before you upload again |
 
 ## Remove a file
@@ -178,7 +179,7 @@ Until the file is `READY`, its checksum is only what the sender declared.
 
 ### Preview links
 
-Links and previews expire after 15 minutes. Call `media_list` again for new ones. PDF files show their first page as an image. CSV files download and are not displayed. Lists have 48 files per page in the app.
+Links and previews expire after 15 minutes. Call `media_list` again for new ones. PDF files show their first page as an image. HEIC photos have no preview in the library, and only Apple Ads takes them. CSV files download and are not displayed. Lists have 48 files per page in the app.
 
 ### Files attached in ChatGPT
 
@@ -188,7 +189,7 @@ The complete import from ChatGPT is tested locally, but its live verification is
 
 ### Storage and cleanup
 
-Files are in private storage and cannot be overwritten. Uploads that were never finished are cleared later. When a project is deleted, its files are removed after three hours, because an upload address can be valid for two.
+Files are in private storage and cannot be overwritten. Deleted files and uploads that were never finished keep their space for up to three hours after the upload started. An hourly job then clears what is left of them. When a project is deleted, its files are removed after three hours, because an upload address can be valid for two.
 
 ### Platform upload records
 

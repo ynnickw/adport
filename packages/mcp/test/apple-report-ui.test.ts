@@ -44,6 +44,13 @@ describe('native Apple report presentation', () => {
     expect(document.querySelector('[data-apple-report] .record-list > .record-row > .record-fields')?.textContent).toContain('€1.96');
   });
 
+  it.each(['adminArea', 'locality'])('keeps results per %s apart in the chart', dimension => {
+    const rows = ['DE|Berlin', 'DE|Bavaria'].map(place => ({ metadata: { name: 'DE Search', countryOrRegion: 'DE', [dimension]: place }, totalMetrics: metrics('3', 2, 1) }));
+    expect([...mount({ result: { rows } }).document.querySelectorAll('.report-bar-label > span')].map(el => el.textContent)).toEqual(['DE Search · DE · DE|Berlin', 'DE Search · DE · DE|Bavaria']);
+    const daily = rows.map(row => ({ ...row, granularMetrics: ['2026-11-01', '2026-11-02'].map(date => ({ date, ...metrics('1', 1, 0) })) }));
+    expect([...mount({ result: { rows: daily } }).document.querySelectorAll('.report-legend > span')].map(el => el.textContent)).toEqual(['DE Search · DE · DE|Berlin', 'DE Search · DE · DE|Bavaria']);
+  });
+
   it.each([{ text: 'couple widgets', matchType: 'EXACT' }, { searchTermText: 'shared countdown', keyword: { text: 'couples', matchType: 'BROAD' } }, { name: 'Ad group' }])('uses native entity identity and escapes content: %j', metadata => {
     const { document } = mount({ result: { rows: [{ metadata, totalMetrics: metrics('2', 4, 1) }, campaign('<img src=x onerror=alert(1)>')] } });
     expect(document.querySelector('[data-apple-report] .record-heading strong')?.textContent).toBe('searchTermText' in metadata ? metadata.searchTermText : 'text' in metadata ? metadata.text : metadata.name);

@@ -1,14 +1,16 @@
 import { AdportError, canonicalHash as digest, creativesOutput, defineTool, guardedWriteTool, isRecord as object, type AnyToolDefinition, type Creative, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import type { LinkedInAdsClient } from './client.js';
+import { causeOf } from './native-errors.js';
 import type { LinkedInAdsProvider } from './provider.js';
 import { creativeUrn } from './creative-tools.js';
 import { accountUrn, linkedinId, postUrn, sponsoredAccountUrn } from './schemas.js';
 import { leadFormId } from './lead-forms.js';
+import { statusOf } from './permissions.js';
 
 type Row = Record<string, unknown>;
 const id = leadFormId, hash = z.string().regex(/^[a-f0-9]{64}$/);
-export const leadCta = z.enum(['APPLY', 'DOWNLOAD', 'VIEW_QUOTE', 'LEARN_MORE', 'SIGN_UP', 'SUBSCRIBE', 'REGISTER', 'REQUEST_DEMO', 'JOIN', 'ATTEND', 'UNLOCK_FULL_DOCUMENT', 'SHOP_NOW', 'BUY_NOW', 'SEE_MORE']);
+const leadCta = z.enum(['APPLY', 'DOWNLOAD', 'VIEW_QUOTE', 'LEARN_MORE', 'SIGN_UP', 'SUBSCRIBE', 'REGISTER', 'REQUEST_DEMO', 'JOIN', 'ATTEND', 'UNLOCK_FULL_DOCUMENT', 'SHOP_NOW', 'BUY_NOW', 'SEE_MORE']);
 export const leadBinding = z.object({ form_id: id, expected_form_hash: hash, expected_campaign_hash: hash, label: leadCta, gated_preview_page_count: z.number().int().nonnegative().max(2147483647).optional(), confirm_public_post: z.literal(true).optional(), expected_source_hash: hash.optional() }).strict();
 const selection = { creative_id: creativeUrn, expected_creative_hash: hash, form_id: id, expected_form_hash: hash, expected_campaign_hash: hash, label: leadCta };
 const updateInput = z.object(selection).strict();
@@ -16,7 +18,12 @@ const native = z.looseObject({ id: creativeUrn, account: accountUrn, campaign: z
 const select = (value: Row, keys: string[]) => Object.fromEntries(keys.filter(key => Object.hasOwn(value, key)).map(key => [key, value[key]]));
 const documentUrn = z.string().regex(/^urn:li:document:[A-Za-z0-9_-]+$/);
 const terminal = new Set(['REMOVED', 'CANCELED', 'PENDING_DELETION', 'ARCHIVED']);
-const formats: Record<string, string> = { STANDARD_UPDATE: 'LEAD_GENERATION_FORM_SPONSORED_CONTENT', SINGLE_VIDEO: 'VIDEO_LEAD_GENERATION_FORM_SPONSORED_CONTENT', CAROUSEL: 'LEAD_GENERATION_FORM_CAROUSEL_SPONSORED_CONTENT', SPONSORED_UPDATE_NATIVE_DOCUMENT: 'SPONSORED_UPDATE_NATIVE_DOCUMENT' };
+const formats = ['STANDARD_UPDATE', 'SINGLE_VIDEO', 'CAROUSEL', 'SPONSORED_UPDATE_NATIVE_DOCUMENT'];
+/** LinkedIn's Campaign Objectives page gives lead campaigns these names. Its Campaign Formats page knows only the plain ones. */
+const leadFormats: Record<string, string> = { LEAD_GENERATION_FORM_SPONSORED_CONTENT: 'STANDARD_UPDATE', VIDEO_LEAD_GENERATION_FORM_SPONSORED_CONTENT: 'SINGLE_VIDEO', LEAD_GENERATION_FORM_CAROUSEL_SPONSORED_CONTENT: 'CAROUSEL' };
+export const plainFormat = (campaign: Row) => leadFormats[String(campaign.format)] ?? campaign.format;
+/** The first creative sets a missing format, but video and carousel campaigns need one from the start. */
+export const acceptsFormat = (campaign: Row, format: string) => campaign.format === undefined ? !['SINGLE_VIDEO', 'CAROUSEL'].includes(format) : plainFormat(campaign) === format;
 const notices = ['Form configuration only; no submitted leads are accessed.', 'Changing an existing label can affect a serving ad. Changing the destination requires DRAFT; no creative or campaign is activated by this operation.'];
 
 /** LinkedIn-owned Creatives, Lead Forms, Document Ads and campaign-objective contracts, 202608; checked 2026-11-05. */
@@ -26,9 +33,13 @@ export class LinkedInLeadCreativeService {
   campaignHash(campaign: Row) { return digest(select(campaign, ['id', 'account', 'status', 'type', 'format', 'objectiveType', 'associatedEntity'])); }
   creativeHash(creative: Row) { return digest(select(creative, ['id', 'account', 'campaign', 'intendedStatus', 'content', 'name', 'leadgenCallToAction'])); }
   sourceHash(creative: Row) { return digest(select(creative, ['id', 'account', 'campaign', 'content'])); }
-  campaign(campaign: Row, contentFormat?: string) {
-    if (campaign.type !== 'SPONSORED_UPDATES' || campaign.objectiveType !== 'LEAD_GENERATION' || !Object.values(formats).includes(String(campaign.format)) || contentFormat && campaign.format !== formats[contentFormat]) throw new AdportError('INVALID_INPUT', 'linkedin: choose a supported sponsored-content LEAD_GENERATION campaign matching the selected content format');
+  private leadCampaign(campaign: Row) {
+    if (campaign.type !== 'SPONSORED_UPDATES' || campaign.objectiveType !== 'LEAD_GENERATION') throw new AdportError('INVALID_INPUT', 'linkedin: choose a sponsored-content LEAD_GENERATION campaign');
     if (terminal.has(String(campaign.status))) throw new AdportError('INVALID_INPUT', 'linkedin: lead-generation campaign is archived, canceled, removed or pending deletion');
+  }
+  campaign(campaign: Row, contentFormat?: string) {
+    this.leadCampaign(campaign);
+    if (!(contentFormat ? [contentFormat] : formats).some(format => acceptsFormat(campaign, format))) throw new AdportError('INVALID_INPUT', `linkedin: the campaign format ${campaign.format ?? '(not set)'} does not fit ${contentFormat ? `this ad, which needs ${contentFormat}` : 'a lead ad that Adport can create'}`);
   }
   private async form(account: string, formId: string, eligible = true) {
     const result = await this.provider.leadForms.get(account, id.parse(formId));
@@ -52,7 +63,7 @@ export class LinkedInLeadCreativeService {
   }
   async get(account: string, creativeId: string, includePreview = false) {
     const creative = native.parse(await this.provider.creatives.owned(account, creativeId)), campaign = await this.provider.getCampaign(account, creative.campaign.split(':').at(-1)!);
-    this.campaign(campaign);
+    this.leadCampaign(campaign);
     const form = creative.leadgenCallToAction ? await this.form(account, creative.leadgenCallToAction.destination.split(':').at(-1)!, false) : undefined;
     const hashes = { creative_snapshot_hash: this.creativeHash(creative), campaign_snapshot_hash: this.campaignHash(campaign) };
     const association = form ? [`Lead form: ${form.form.name}`, `Call to action: ${creative.leadgenCallToAction!.label.replaceAll('_', ' ')}`] : ['No lead form is attached.'];
@@ -81,6 +92,8 @@ export class LinkedInLeadCreativeService {
         if (Array.isArray(value)) { value.forEach(collect); return; }
         if (!object(value)) return;
         for (const [key, child] of Object.entries(value)) {
+          // Message content holds no document.
+          if (typeof child === 'string' && /^urn:li:adInMailContent:[1-9]\d*$/.test(child)) continue;
           if (key === 'reference' || key === 'post') { const parsed = postUrn.safeParse(child); if (!parsed.success) throw new AdportError('PROVIDER_ERROR', 'linkedin: document-use reference shape is unconfirmed'); references.add(parsed.data); }
           else collect(child);
         }
@@ -96,7 +109,11 @@ export class LinkedInLeadCreativeService {
             const media = object(post.content?.media) ? post.content.media : {};
             if (media.id === resource) throw new AdportError('INVALID_INPUT', 'linkedin: document is already referenced by a creative; upload a fresh document for this lead ad');
             checkedPosts.add(postId);
-          } catch (error) { failure = error; }
+          } catch (error) {
+            // A deleted post holds no document.
+            if (statusOf(error) === 404) checkedPosts.add(postId);
+            else failure = error;
+          }
         }
       }));
       if (failure) throw failure;
@@ -123,7 +140,7 @@ export class LinkedInLeadCreativeService {
         const readback = await this.provider.creatives.owned(op.accountId, input.creative_id);
         const expected = { ...current.creative, leadgenCallToAction: wanted };
         if (this.creativeHash(readback) !== this.creativeHash(expected)) throw new Error('creative config changed');
-      } catch { throw new AdportError('PROVIDER_ERROR', 'linkedin: lead creative write readback unconfirmed; reconcile resource ID before a new approval', { resource_ids: [input.creative_id] }); }
+      } catch (error) { throw new AdportError('PROVIDER_ERROR', 'linkedin: lead creative write readback unconfirmed; reconcile resource ID before a new approval', { ...causeOf(error), resource_ids: [input.creative_id] }); }
       return { applied: true, resourceIds: [input.creative_id], details: { lead_form_id: input.form_id, intended_status: current.creative.intendedStatus, next_tool: 'linkedin_creative_lead_form' } };
     } };
   }

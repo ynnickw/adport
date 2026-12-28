@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { AdportError, canonicalHash as digest, defineTool, guardedWriteTool, type AnyToolDefinition, type ReviewField, type WriteGuard, type WriteOperation } from '@adport/core';
-import { MicrosoftNativeService, microsoftNativeId as nativeId, microsoftRow as row, microsoftRows as rows, type MicrosoftPlan, type MicrosoftRow as Row } from './native.js';
+import { MicrosoftNativeService, microsoftChosenStatus, microsoftNativeId as nativeId, microsoftRow as row, microsoftRows as rows, type MicrosoftPlan, type MicrosoftRow as Row } from './native.js';
 import { criterionKind as kind, criterionType, identityFields, minutes, nativeTarget } from './targeting-schemas.js';
 import { targetSelection, targetingRead, targetingWrite } from './general-targeting-schemas.js';
 import type { MicrosoftAdsProvider } from './provider.js';
@@ -54,7 +54,7 @@ export class MicrosoftGeneralTargetingService extends MicrosoftNativeService {
     if (nativeId(nativeAccount.Id) !== account || nativeId(nativeAccount.ParentCustomerId) !== scope.customerId) throw new AdportError('PROVIDER_ERROR', 'microsoft: account/timezone ownership could not be verified');
     const accountContext = pick(nativeAccount, ['Id', 'ParentCustomerId', 'CurrencyCode', 'TimeZone', 'AccountLifeCycleStatus']);
     const parents = rows((await this.request(account, 'Campaigns/QueryByIds', { AccountId: account, CampaignIds: [target.campaign_id], CampaignType: known.CampaignType, ReturnAdditionalFields: 'TargetSetting, AdScheduleUseSearcherTimeZone' })).Campaigns);
-    if (parents.length !== 1 || nativeId(parents[0]!.Id) !== target.campaign_id || parents[0]!.CampaignType !== known.CampaignType || !['Active', 'Paused'].includes(String(parents[0]!.Status))) throw new AdportError('INVALID_INPUT', 'microsoft: campaign context is unavailable or mismatched');
+    if (parents.length !== 1 || nativeId(parents[0]!.Id) !== target.campaign_id || parents[0]!.CampaignType !== known.CampaignType) throw new AdportError('INVALID_INPUT', 'microsoft: campaign context is unavailable or mismatched');
     const campaign = pick(parents[0]!, ['Id', 'Name', 'Status', 'CampaignType', 'SubType', 'DailyBudget', 'BudgetType', 'BudgetId', 'BiddingScheme', 'ExperimentId', 'Settings', 'AdScheduleUseSearcherTimeZone']);
     let group: Row | undefined;
     if (target.type === 'AdGroup') {
@@ -101,7 +101,7 @@ export class MicrosoftGeneralTargetingService extends MicrosoftNativeService {
     let method: 'POST' | 'PUT' | 'DELETE' = 'PUT', path = `${prefix}Criterions`, body: Row = {}, creates: Row[] = [], removed: string[] = [], updated: Row | undefined, clock: boolean | undefined;
     const selected = (id: string) => { const found = before.ownCriteria.find(value => nativeId(value.Id) === id);if (!found) throw new AdportError('INVALID_INPUT', 'microsoft: criterion is not owned by the selected entity; inherited criterion IDs cannot be edited here');return found; };
     if (change.action === 'add') {
-      if (guard.forcePausedCreation && before.campaign.Status !== 'Paused' && before.group?.Status !== 'Paused') throw new AdportError('POLICY_VIOLATION', 'microsoft: new targets are natively Active; paused_creation requires an effectively paused parent');
+      if (guard.forcePausedCreation && microsoftChosenStatus(before.campaign.Status) !== 'Paused' && before.group?.Status !== 'Paused') throw new AdportError('POLICY_VIOLATION', 'microsoft: new targets are natively Active; paused_creation requires an effectively paused parent');
       creates = change.targets.map(value => nativeTarget({ [parentKey]: entityId(input.target) }, value));
       const seen = new Set(before.ownCriteria.map(identity));
       for (const value of creates) { if (seen.has(identity(value))) throw new AdportError('INVALID_INPUT', 'microsoft: target already exists or is duplicated in this request; use an explicit edit');seen.add(identity(value)); }
@@ -138,8 +138,8 @@ export class MicrosoftGeneralTargetingService extends MicrosoftNativeService {
     let details: unknown;const known = new Set<string>([...removed, ...(updated ? [nativeId(updated.Id)] : []), ...(clock !== undefined ? [entityId(input.target)] : [])]);
     return { summary: `Change targeting of Microsoft ${prefix === 'Campaign' ? `campaign "${before.campaign.Name ?? input.target.campaign_id}"` : `ad group "${before.group?.Name ?? entityId(input.target)}"`}`, changes: [`${method} ${path}; only approved target fields are submitted.`, `${creates.length} additions, ${removed.length} removals, ${updated ? 1 : 0} criterion updates.`, 'Other returned criteria and parent statuses/budgets/settings are preserved. Immutable schedule intervals require separate reviewed remove/add operations; pause delivery before a multi-step replacement.'], coercions: [], budgetDeltas: [], notes: notices, review: { provider: 'microsoft', accountId: op.accountId, kind: 'update', title: 'Update targeting', fields, notices }, resultDetails: () => details,
       execute: async () => {
+        const result = await this.request(op.accountId, path, body, method), acknowledged = result[`${prefix}CriterionIds`];
         try {
-          const result = await this.request(op.accountId, path, body, method), acknowledged = result[`${prefix}CriterionIds`];
           if (Array.isArray(acknowledged)) for (const id of acknowledged) try { known.add(nativeId(id)); } catch { /* Retain the other acknowledged IDs. */ }
           const createdIds = method === 'POST' && Array.isArray(acknowledged) ? acknowledged.map(nativeId) : [];
           if (method === 'POST' && (createdIds.length !== creates.length || new Set(createdIds).size !== createdIds.length || createdIds.some(id => before.ownCriteria.some(value => nativeId(value.Id) === id)))) throw new Error('Creation receipt mismatch');
@@ -155,8 +155,7 @@ export class MicrosoftGeneralTargetingService extends MicrosoftNativeService {
           }
           for (let i = 0; i < creates.length; i++) { const observed = after.ownCriteria.find(value => nativeId(value.Id) === createdIds[i]);if (!observed || !contains(observed, creates[i]!)) throw new Error('Created criterion mismatch'); }
           details = { snapshot_hash: after.context_hash, created_criterion_ids: createdIds, removed_criterion_ids: removed, updated_criterion_ids: updated ? [nativeId(updated.Id)] : [], independent_readback_verified: true, inheritance: this.inherited(after), schedule_clock: this.clock(after) };return [...known];
-        } catch (error) {
-          if (error instanceof AdportError && error.details && typeof error.details === 'object' && Array.isArray((error.details as Row).resourceIds)) for (const id of (error.details as Row).resourceIds as unknown[]) try { known.add(nativeId(id)); } catch { /* Ignore invalid IDs. */ }
+        } catch {
           throw new AdportError('PROVIDER_ERROR', 'microsoft: targeting outcome was not confirmed. Reconcile known IDs and current configuration before another mutation; no write was retried.', { resourceIds: [...known] });
         }
       },

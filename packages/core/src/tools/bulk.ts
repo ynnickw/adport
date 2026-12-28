@@ -17,7 +17,7 @@ import { guardedWriteTool } from './write.js';
 
 export const MAX_BULK_CHANGES = 100;
 
-export interface BulkSources {
+interface BulkSources {
   campaignStatus: readonly CampaignProvider[];
   campaignBudget: readonly CampaignProvider[];
   adGroupStatus: readonly AdGroupProvider[];

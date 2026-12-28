@@ -7,7 +7,7 @@ import { TikTokCatalogProductSets } from './catalog-product-sets.js';
 import { TikTokCatalogFeeds } from './catalog-feeds.js';
 import { TikTokCatalogProducts } from './catalog-products.js';
 import { TikTokCatalogProductAuthoring } from './catalog-product-authoring.js';
-import { catalogFailure, catalogInput, catalogPermissionSnapshot } from './catalog-schema.js';
+import { catalogFailure, catalogReadFailure, catalogInput, catalogPermissionSnapshot } from './catalog-schema.js';
 import { TikTokCatalogLifecycle } from './catalog-lifecycle.js';
 import { TikTokCatalogMigration } from './catalog-migration.js';
 import { TikTokCatalogVideos } from './catalog-videos.js';
@@ -19,7 +19,7 @@ type Catalog = z.infer<typeof nativeCatalog>;
 const config = (value: Catalog) => ({ catalog_id: value.catalog_id, catalog_name: value.catalog_name, catalog_type: value.catalog_type, bc_id: value.bc_info.bc_id, catalog_conf: value.catalog_conf });
 const configurationHash = (account: string, value: Catalog) => canonicalHash({ account_id: account, ...config(value) });
 const scopeOf = (input: { account_id: string; bc_id: string; catalog_id: string }): TikTokCatalogScope => ({ accountId: input.account_id, businessId: input.bc_id, resourceId: input.catalog_id, kind: 'catalog' });
-const nativeError = (error: unknown) => catalogFailure(error, 'TikTok catalog request failed. Check the token’s Business Center/catalog permissions and native API eligibility. No request was retried.');
+const grantName = ({ kind, resourceId }: TikTokCatalogScope) => kind === 'catalog_creation' ? 'Catalog creation' : `${kind === 'catalog_migration' ? 'Transfer catalog' : 'Catalog'} ${resourceId}`;
 
 /** Account scope and catalog-resource scope are independent authorization checks. */
 export class TikTokCatalogService {
@@ -54,7 +54,7 @@ export class TikTokCatalogService {
   private async native(input: z.infer<typeof catalogInput>, allowAbsent: true): Promise<Catalog | undefined>;
   private async native(input: z.infer<typeof catalogInput>, allowAbsent = false): Promise<Catalog | undefined> {
     let data: unknown;
-    try { data = await this.client.get('catalog/get', { bc_id: input.bc_id, catalog_id: input.catalog_id, page: 1, page_size: 1000 }); } catch (error) { if (error instanceof AdportError && ['POLICY_VIOLATION', 'NOT_CONNECTED'].includes(error.code)) throw error;throw nativeError(error); }
+    try { data = await this.client.get('catalog/get', { bc_id: input.bc_id, catalog_id: input.catalog_id, page: 1, page_size: 1000 }); } catch (error) { throw catalogReadFailure(error, 'TikTok catalog request failed. Check the token’s Business Center/catalog permissions and native API eligibility. No request was retried.'); }
     const result = z.looseObject({ list: allowAbsent ? z.array(nativeCatalog).max(1) : z.array(nativeCatalog).length(1), page_info: z.looseObject({ page: z.number().int().positive(), total_page: z.number().int().nonnegative() }).optional() }).safeParse(data);
     if (!result.success || result.data.list.some(row => row.catalog_id !== input.catalog_id || row.bc_info.bc_id !== input.bc_id) || result.data.page_info && (result.data.page_info.page !== 1 || result.data.page_info.total_page > 1 || !result.data.list.length && typeof result.data.page_info.total_number === 'number' && result.data.page_info.total_number !== 0)) throw new AdportError('PROVIDER_ERROR', 'TikTok returned an unexpected catalog/Business Center scope or incomplete exact-ID response.');
     return result.data.list[0]!;
@@ -63,11 +63,11 @@ export class TikTokCatalogService {
     id.parse(accountId);
     const grants = await this.store?.list(accountId) ?? [];
     if (grants.some(value => value.scope.accountId !== accountId)) throw new AdportError('POLICY_VIOLATION', 'Catalog grants do not match the selected advertiser.');
-    return { grants, records: grants.map(value => ({ id: value.scope.resourceId, name: value.scope.kind === 'catalog' ? 'Catalog ' + value.scope.resourceId : 'Catalog creation', business_center_id: value.scope.businessId, access: value.mode })), notes: ['Only explicit project grants are returned. An advertiser account does not implicitly authorize other Business Center assets.'] };
+    return { grants, records: grants.map(value => ({ id: value.scope.resourceId, name: grantName(value.scope), business_center_id: value.scope.businessId, access: value.mode })), notes: ['Only explicit project grants are returned. An advertiser account does not implicitly authorize other Business Center assets.'] };
   }
   async accessSnapshot(value: unknown) {
     const input = catalogPermissionSnapshot.parse(value), scope = input.resource_kind === 'catalog_migration' ? migrationScope(input.account_id, input.bc_id, input.catalog_id!) : input.resource_kind === 'catalog_creation' ? creationScope(input.account_id, input.bc_id) : scopeOf({ ...input, catalog_id: input.catalog_id! }), grant = await this.manager().get(scope);
-    return { grant, records: [{ id: scope.resourceId, name: scope.kind === 'catalog_creation' ? 'Creation delegation' : 'Catalog access', business_center_id: input.bc_id, access: grant.mode }] };
+    return { grant, records: [{ id: scope.resourceId, name: grantName(scope), business_center_id: input.bc_id, access: grant.mode }] };
   }
   async get(value: unknown) {
     const input = catalogInput.parse(value);await requireCatalogAccess(this.store, scopeOf(input));
@@ -112,8 +112,8 @@ export class TikTokCatalogService {
           const actual = await this.native(source);
           if (canonical(config(actual)) !== canonical({ ...config(current), catalog_name: input.name })) throw new Error('Configuration differs');
           return [input.catalog_id];
-        } catch {
-          throw new AdportError('PROVIDER_ERROR', 'TikTok catalog rename outcome is unconfirmed. Read the known catalog before another write; do not replay automatically.', { resource_ids: [input.catalog_id] });
+        } catch (error) {
+          throw catalogFailure(error, 'TikTok catalog rename outcome is unconfirmed. Read the known catalog before another write; do not replay automatically.', { resource_ids: [input.catalog_id] });
         }
       } };
   }

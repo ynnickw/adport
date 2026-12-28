@@ -1,4 +1,4 @@
-import { AdportError, CONVERSION_HEADERS, CONVERSION_KEYS, LIST_HEADERS, MAX_CONVERSION_FILE_BYTES, PERSON_HEADERS, PERSON_LABELS, contentHash, conversionFields, conversionIds, conversionReview, countryCodeField, currencyField, fileFields, fileOrEvents, guardedWriteTool, hashed, invalid, isHash, normalized, personField, readConversions, readTable, reasons, sendConversions, showNumber, showTime, type AnyToolDefinition, type Conversion, type MediaResolver, type MediaSource, type ReviewField, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
+import { AdportError, CONVERSION_HEADERS, CONVERSION_KEYS, LIST_HEADERS, MAX_CONVERSION_FILE_BYTES, PERSON_HEADERS, PERSON_LABELS, contentHash, conversionFields, conversionIds, conversionReview, countryCodeField, currencyField, fileFields, fileOrEvents, guardedWriteTool, hashed, invalid, isHash, leftOutWarnings, moneyProblem, normalized, personField, phoneNotices, readConversions, readTable, reasons, sendConversions, showNumber, showTime, type AnyToolDefinition, type Conversion, type MediaResolver, type MediaSource, type ReviewField, type WriteOperation, type WritePlan, type WriteResult } from '@adport/core';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { LINKEDIN_CONVERSION_EVENTS_VERSION, type LinkedInAdsClient } from './client.js';
@@ -75,8 +75,7 @@ function problem(now: number, { at, value, currency, customer }: Conversion): st
   if (at > now + 60_000) return 'in the future';
   if (at < now - 90 * DAY_MS) return 'older than 90 days, which LinkedIn does not take';
   if (!Object.keys(customer).length) return 'without an email, phone, full name, click ID or other data to match a person';
-  if (value !== undefined && !currency) return 'with a value but no currency';
-  return undefined;
+  return moneyProblem({ value, currency });
 }
 /** For example "Qualified lead" for QUALIFIED_LEAD. */
 const spoken = (type: string) => type.charAt(0) + type.slice(1).toLowerCase().replaceAll('_', ' ');
@@ -94,7 +93,7 @@ export class LinkedInEventService {
     const [{ conversion: rule }] = await Promise.all([this.measurement.getConversion(account, payload.conversion_id), requireScope(this.client, 'rw_conversions')]);
     if (rule.conversionMethod !== 'CONVERSIONS_API') invalid(`"${rule.name}" counts visits to your website through the Insight Tag. To send conversions, use one with the source CONVERSIONS_API. linkedin_create_conversion makes one.`);
     if (!rule.enabled) invalid(`"${rule.name}" is switched off, so LinkedIn takes no events for it. Switch it on with linkedin_update_conversion first.`);
-    const kind = spoken(rule.type), { found, skipped, unused } = payload.events ? { found: given(payload.events, kind, now), skipped: new Map<string, number>(), unused: [] } : await this.file(payload, kind, timeZone, now);
+    const kind = spoken(rule.type), { found, skipped, unused, notices } = payload.events ? { found: given(payload.events, kind, now), skipped: new Map<string, number>(), unused: [], notices: [] } : await this.file(payload, kind, timeZone, now);
     const { names, fields: summary } = conversionReview(found, timeZone), total = found.length;
     if (names.size > 1) invalid(`The file has several kinds of events (${[...names.keys()].slice(0, 5).join(', ')}), and "${rule.name}" counts one kind: ${kind}. Pass event_name to send only the rows with that name.`);
     const used = new Set(found.flatMap(item => Object.keys(item.customer))), keys = KEYS.filter(key => used.has(key)), plain = keys.filter(key => (PLAIN as readonly string[]).includes(key)), matched = keys.map(key => LABELS[key]).join(', ');
@@ -111,7 +110,9 @@ export class LinkedInEventService {
       review: { provider: 'linkedin', accountId: account, kind: 'create', title: 'Send conversions', subject: rule.name, fields, notices: [
         'LinkedIn uses these events for reports and to optimize your ads. They cannot be taken back.',
         `Adport hashes the data before it goes to LinkedIn${plain.length ? `, except: ${plain.map(key => LABELS[key]).join(', ')}` : ''}. You need the right to use it for ads.`,
+        ...notices,
         'Send each event only once. LinkedIn may count it again if you send it twice.',
+        ...(found.some(item => !item.id) ? ['Events without an event ID may count twice if the Insight Tag on your website reports them too.'] : []),
         ...(campaigns && !campaigns.length ? ['No campaign uses this conversion yet, so LinkedIn cannot credit the events to your ads. Connect one with linkedin_set_campaign_conversion first.'] : []),
         ...(['FIXED', 'NO_VALUE'].includes(rule.valueType ?? '') && worthless < total ? [`LinkedIn ignores these values. This conversion ${rule.valueType === 'FIXED' ? `always counts ${rule.value ? `${rule.value.amount} ${rule.value.currencyCode}` : 'a fixed value'}` : 'has no value'}.`] : []),
         ...(rule.type === 'PURCHASE' && worthless && !['FIXED', 'NO_VALUE'].includes(rule.valueType ?? '') ? [`${showNumber(worthless)} purchase${worthless === 1 ? ' has' : 's have'} no value, so ${worthless === 1 ? 'it is' : 'they are'} missing in the return on ad spend.`] : []),
@@ -132,12 +133,12 @@ export class LinkedInEventService {
           const [has, rest] = sent ? [`LinkedIn has the first ${showNumber(sent)} events of your list, up to the one of ${last(sent)}. `, 'only the rest'] : ['', 'the events again'];
           return `${has}${unclear ? `It is not known whether it took ${sent ? 'the next ones' : 'them'}. Check the conversion in LinkedIn Campaign Manager before you send ${rest}.` : `Correct the problem and send ${rest}.`} LinkedIn may count an event again if you send it twice.`;
         });
-        return { applied: true, resourceIds: [payload.conversion_id], details: { conversion_id: payload.conversion_id, events_sent: total, events_received: received }, ...(received < total ? { warnings: [`LinkedIn took ${showNumber(received)} of ${showNumber(total)} events.`] } : {}) };
+        return { applied: true, resourceIds: [payload.conversion_id], details: { conversion_id: payload.conversion_id, events_sent: total, events_received: received }, warnings: leftOutWarnings('LinkedIn', received, total) };
       },
     };
   }
 
-  private async file(payload: Input, kind: string, timeZone: string, now: number): Promise<{ found: Conversion[]; skipped: Map<string, number>; unused: string[] }> {
+  private async file(payload: Input, kind: string, timeZone: string, now: number): Promise<{ found: Conversion[]; skipped: Map<string, number>; unused: string[]; notices: string[] }> {
     const { bytes } = await this.media.read(payload as MediaSource, { maxBytes: MAX_CONVERSION_FILE_BYTES, contentTypes: ['text/csv'] }), { event_source_url: _page, ...known } = CONVERSION_HEADERS;
     const table = readTable<FileKey>(bytes, { ...known, ...HEADERS }, payload.columns);
     const finish = (item: Omit<Conversion, 'customer'>, cell: (key: Key) => string): Conversion | string => {
@@ -145,7 +146,7 @@ export class LinkedInEventService {
       const customer = matching(Object.fromEntries(KEYS.map(key => [key, usable(key, cell(key), payload.phone_country_code)]).filter(([, value]) => value)) as Customer), result = { ...item, customer: customer as Record<string, string> };
       return problem(now, result) ?? result;
     };
-    return { ...readConversions<Key, Conversion>(table, { timeZone, now, defaults: { event_name: kind, ...payload.defaults }, name: value => value.toLowerCase() === kind.toLowerCase() ? kind : value, finish }), unused: table.unused };
+    return { ...readConversions<Key, Conversion>(table, { timeZone, now, defaults: { event_name: kind, ...payload.defaults }, name: value => value.toLowerCase() === kind.toLowerCase() ? kind : value, finish }), unused: table.unused, notices: phoneNotices(table, payload.phone_country_code) };
   }
 }
 

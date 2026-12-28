@@ -3,8 +3,8 @@ import path from 'node:path';
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { checkVersions, registryHasVersion, releaseChannel } from './release-utils.mjs';
-import { isExistingVersionConflict, registryCommandError, registryFetchArgs, registryWaitMs, retryRegistry } from './registry-retry.mjs';
+import { checkVersions, isNewerVersion, registryHasVersion, releaseChannel } from './release-utils.mjs';
+import { isExistingVersionConflict, npmErrorCode, registryCommandError, registryFetchArgs, registryWaitMs, retryRegistry } from './registry-retry.mjs';
 
 function packForNpm(folder, env, run) {
   const dir = mkdtempSync(path.join(tmpdir(), 'adport-oidc-publish-'));
@@ -21,7 +21,6 @@ function packForNpm(folder, env, run) {
 }
 
 export async function publishPackages({ version, packages, env = process.env, run = spawnSync, pack = packForNpm, log = console.log, now = Date.now, timeoutMs = registryWaitMs, wait }) {
-  const channel = releaseChannel(version);
   if (env.NODE_AUTH_TOKEN || env.NPM_TOKEN) throw new Error('OIDC publishing must not receive a registry token.');
   if (env.GITHUB_ACTIONS !== 'true' || !env.ACTIONS_ID_TOKEN_REQUEST_URL || !env.ACTIONS_ID_TOKEN_REQUEST_TOKEN) {
     throw new Error('GitHub Actions OIDC credentials are required for trusted publishing.');
@@ -38,11 +37,21 @@ export async function publishPackages({ version, packages, env = process.env, ru
         throw registryCommandError(result, `Registry lookup for ${name}`);
       }
     };
+    const readChannel = () => {
+      const channel = releaseChannel(version);
+      if (channel !== 'latest') return channel;
+      const result = run('npm', ['view', manifest.name, 'dist-tags.latest', '--json', ...registryFetchArgs], { encoding: 'utf8', env: anonymousEnv, timeout: 30000 });
+      if (npmErrorCode(result) === 'E404') return channel;
+      if (result.status !== 0 || result.error) throw registryCommandError(result, `Registry lookup for ${manifest.name}`);
+      return isNewerVersion(JSON.parse(result.stdout), version) ? 'previous' : channel;
+    };
     const retryOptions = () => ({ description: name, timeoutMs: Math.max(0, deadline - now()), now, wait, log });
     if (await retryRegistry(readVersion, retryOptions())) {
       log(`Already published: ${name}`);
       continue;
     }
+    const channel = await retryRegistry(readChannel, retryOptions());
+    if (channel === 'previous') log(`A newer ${manifest.name} is already published. ${name} gets the previous tag, so latest does not move back.`);
     let result;
     // pnpm pack resolves workspace:* to actual registry versions. npm's own CLI
     // performs the trusted-publisher exchange; there is never a token fallback.

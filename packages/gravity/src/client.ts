@@ -1,4 +1,4 @@
-import { AdportError, errorCode, isRefusedStatus, statusCode, trackWriteRequest } from '@adport/core';
+import { AdportError, errorCode, isRefusedStatus, noAnswer, statusCode, trackWriteRequest } from '@adport/core';
 import { z } from 'zod';
 
 export const GRAVITY_API_BASE = 'https://platform.trygravity.com/advertiser-dashboard/';
@@ -67,7 +67,7 @@ export class GravityClient {
         redirect: 'error', signal: AbortSignal.timeout(30_000),
       });
     } catch {
-      throw new AdportError('PROVIDER_ERROR', 'gravity: request failed before a response was received. Check connectivity and reconcile any pending write.');
+      throw refuse ? new AdportError('PROVIDER_ERROR', 'gravity: request failed before a response was received. Check connectivity and reconcile any pending write.') : noAnswer('Gravity');
     }
     const raw: unknown = await response.json().catch(() => undefined);
     if (!response.ok) {
@@ -84,6 +84,7 @@ export class GravityClient {
         http_status: response.status, ...(code ? { provider_code: code } : {}),
       });
     }
+    if (raw === undefined && !refuse) throw noAnswer('Gravity');
     return raw;
   }
 }
