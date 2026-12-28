@@ -37,6 +37,17 @@ If LinkedIn does not allow Adport to read an image or detail, the ad is still li
 > [!WARNING]
 > The post is not a private draft. LinkedIn publishes it, so anyone with the link can open it. It does not appear in the organic feed and cannot be reshared.
 
+### Write the post text
+
+Write the text as people should read it. Brackets, asterisks and other special characters need no escaping.
+
+- **Hashtags:** `#coding` becomes a hashtag. `#1` stays plain text.
+- **Mentions:** write `@[Devtestco](urn:li:organization:2414183)`. The name must match the name of the Page exactly, or LinkedIn shows it as normal text.
+
+The preview and the edit form show the same text. Mentions keep this form.
+
+### Use a post again
+
 To use the same post in another campaign, call `linkedin_create_reference_ad`. The other ad must be in the same account, and the campaign needs the same organization and format. It creates no second post.
 
 ## Change or stop an ad
@@ -148,7 +159,7 @@ Reading ad details with API version `202610`, sponsored content, edits to shared
 
 - [Creatives](https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/account-structure/create-and-manage-creatives?view=li-lms-2026-08) and [ad details](https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/account-structure/create-and-manage-creatives?view=li-lms-2026-10#retrieve-creative-metadata)
 - [Text ads](https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/advertising-targeting/version/text-ads-integrations?view=li-lms-2026-08), [document ads](https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/advertising-targeting/version/document-ads?view=li-lms-2026-08) and [carousel ads](https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/advertising-targeting/version/carousel-ads-integrations?view=li-lms-2026-08)
-- [Posts](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api?view=li-lms-2026-08), [post fields and buttons](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/post-api-schema?view=li-lms-2026-08) and [campaign formats](https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/account-structure/campaign-objectives?view=li-lms-2026-08)
+- [Post text format](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/little-text-format?view=li-lms-2026-08), [posts](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api?view=li-lms-2026-08), [post fields and buttons](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/post-api-schema?view=li-lms-2026-08) and [campaign formats](https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/account-structure/campaign-objectives?view=li-lms-2026-08)
 - [Images](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/images-api?view=li-lms-2026-08), [videos](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/videos-api?view=li-lms-2026-08) and [documents](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/documents-api?view=li-lms-2026-08)
 
 <!-- /accordion -->

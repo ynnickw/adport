@@ -392,6 +392,7 @@ export class MetaAdsProvider implements AdProvider {
       coercions: plan.coercions,
       budgetDeltas: money ? plan.budgetDeltas.map(delta => ({ ...delta, ...(delta.fromMicros === undefined ? {} : { fromMicros: delta.fromMicros * money.scale }), toMicros: delta.toMicros * money.scale, ...money.unit })) : plan.budgetDeltas,
       serverValidated,
+      ...(plan.fingerprint ? { fingerprint: plan.fingerprint } : {}),
       ...(plan.fieldChanges ? { fieldChanges: plan.fieldChanges } : {}),
       ...(notes.length ? { notes } : {}),
       ...(plan.review ? { review: money ? { ...plan.review, fields: plan.review.fields.map(field => field.format === 'money' && typeof field.after === 'number' ? { ...field, ...(typeof field.before === 'number' ? { before: field.before * money.scale } : {}), after: field.after * money.scale, ...money.unit } : field) } : plan.review } : {}),
@@ -476,11 +477,18 @@ export class MetaAdsProvider implements AdProvider {
     guard: WriteGuard,
   ): Promise<WritePlan> {
     const edge = validateMetaEdge(payload.edge);
+    if (UNREADABLE_EDGES.test(edge)) {
+      throw new AdportError('INVALID_INPUT', `meta: ${edge} can start ads or change budgets that no preview can show. Create campaigns, ad sets and ads with meta_create_campaign, meta_create_ad_set and meta_create_ads, or one at a time with meta_api_create.`);
+    }
+    requirePlainFieldNames(payload.fields);
     const fields = structuredClone(payload.fields);
     const coercions: string[] = [];
-    if (guard.forcePausedCreation && /^(campaigns|adsets|ads)$/.test(edge) && fields.status !== 'PAUSED') {
-      fields.status = 'PAUSED';
-      coercions.push(PAUSED_BY_POLICY);
+    if (guard.forcePausedCreation && /^(campaigns|adsets|ads)$/.test(edge)) {
+      if (fields.status !== 'PAUSED') {
+        fields.status = 'PAUSED';
+        coercions.push(PAUSED_BY_POLICY);
+      }
+      pauseNestedSpecs(fields, coercions);
     }
     const budgetDeltas = collectMetaCreateBudgets(fields);
     return {
@@ -503,8 +511,13 @@ export class MetaAdsProvider implements AdProvider {
     act: string,
     payload: { object_id: string; fields: Record<string, unknown> },
   ): Promise<WritePlan> {
+    requirePlainFieldNames(payload.fields);
     if (containsMetaBudget(payload.fields)) {
       throw new AdportError('INVALID_INPUT', 'meta: budget updates require a typed budget tool for policy checks');
+    }
+    // Only rules have these fields and this status.
+    if (['execution_spec', 'evaluation_spec', 'schedule_spec'].some((key) => key in payload.fields) || payload.fields.status === 'ENABLED') {
+      throw new AdportError('INVALID_INPUT', 'meta: an automated rule can start ads or change budgets that no preview can show. Edit the rule in Meta Ads Manager.');
     }
     if (payload.fields.status === 'DELETED') {
       throw new AdportError('INVALID_INPUT', 'meta: deleting is not an update; use meta_delete_campaign, meta_delete_ad_set, meta_delete_ad or meta_api_delete');
@@ -709,9 +722,41 @@ function validateMetaEdge(edge: string): string {
   return normalized;
 }
 
+/** Batches carry encoded requests, rules and recommendations act later, and a message campaign takes no status. */
+const UNREADABLE_EDGES = /^(?:async_batch_requests|asyncadrequestsets|adrules_library|recommendations|message_campaign)(?:\/|$)/;
+
+/** A form can also spell a nested field as `targeting[geo_locations]`. The checks for status and budgets read objects. */
+function requirePlainFieldNames(fields: Record<string, unknown>): void {
+  const name = Object.keys(fields).find((key) => !/^\w+$/.test(key));
+  if (name !== undefined) throw new AdportError('INVALID_INPUT', `meta: field name "${name}" is not supported; pass nested fields as an object`);
+}
+
+/** Forms carry objects as JSON text, so Meta reads both the same way. */
+function parseJsonText(value: unknown): unknown {
+  if (typeof value !== 'string' || !/^\s*[[{]/.test(value)) return value;
+  try { return JSON.parse(value); } catch { return value; }
+}
+
+/** An ad can create its ad set, and an ad set its campaign. */
+function pauseNestedSpecs(fields: Record<string, unknown>, coercions: string[], path = 'fields'): void {
+  for (const key of ['adset_spec', 'campaign_spec']) {
+    if (fields[key] === undefined) continue;
+    const spec = parseJsonText(fields[key]);
+    if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw new AdportError('INVALID_INPUT', `meta: ${path}.${key} must be an object`);
+    const values = spec as Record<string, unknown>;
+    fields[key] = values;
+    if (values.status !== 'PAUSED') {
+      values.status = 'PAUSED';
+      coercions.push(`${path}.${key}.status set to PAUSED by policy (paused_creation)`);
+    }
+    pauseNestedSpecs(values, coercions, `${path}.${key}`);
+  }
+}
+
 function collectMetaCreateBudgets(fields: Record<string, unknown>): WritePreview['budgetDeltas'] {
   const deltas: WritePreview['budgetDeltas'] = [];
-  const visit = (value: unknown, path: string): void => {
+  const visit = (raw: unknown, path: string): void => {
+    const value = parseJsonText(raw);
     if (Array.isArray(value)) return value.forEach((item, index) => visit(item, `${path}[${index}]`));
     if (!value || typeof value !== 'object') return;
     for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
@@ -729,7 +774,8 @@ function collectMetaCreateBudgets(fields: Record<string, unknown>): WritePreview
   return deltas;
 }
 
-function containsMetaBudget(value: unknown): boolean {
+function containsMetaBudget(raw: unknown): boolean {
+  const value = parseJsonText(raw);
   if (Array.isArray(value)) return value.some(containsMetaBudget);
   if (!value || typeof value !== 'object') return false;
   return Object.entries(value as Record<string, unknown>)

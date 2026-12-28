@@ -19,7 +19,7 @@ const AUTOMATIC_LIMITS = ['location_ids', 'languages', 'operating_systems', 'exc
 const AUTOMATIC_SUGGESTIONS = ['age_groups', 'gender', 'audience_ids', 'interest_category_ids', 'interest_keyword_ids'];
 
 const invalid = (message: string) => new AdportError('INVALID_INPUT', `tiktok: ${message}`);
-const filled = (value: unknown) => value !== undefined && value !== null && value !== '' && !(Array.isArray(value) && !value.length);
+export const filled = (value: unknown) => value !== undefined && value !== null && value !== '' && !(Array.isArray(value) && !value.length);
 
 export const isSmartPlus = (row: Row): boolean => String(row.campaign_automation_type ?? '').startsWith('UPGRADED_SMART_PLUS');
 export const usesSmartPlus = (objective: string): boolean => SMART_PLUS_OBJECTIVES.includes(objective);

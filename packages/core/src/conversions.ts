@@ -110,6 +110,18 @@ export function conversionReview(found: readonly Conversion[], timeZone: string)
   ] };
 }
 
+/** Which of the labelled keys the events carry, without their values. */
+export function matchedBy(events: readonly unknown[], labels: Readonly<Record<string, string>>): ReviewField {
+  const used = new Set<string>();
+  const read = (value: unknown): void => {
+    if (value === null || typeof value !== 'object') return;
+    for (const [key, item] of Object.entries(value)) { if (item !== undefined) used.add(key); read(item); }
+  };
+  read(events);
+  const names = [...new Set(Object.entries(labels).filter(([key]) => used.has(key)).map(([, label]) => label))].join(', ');
+  return { label: 'Matched by', after: names ? names.charAt(0).toUpperCase() + names.slice(1) : 'No customer data' };
+}
+
 export const contentHash = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 /** Events without an ID get one from their content, so the same list sent twice is recognized. Equal rows are numbered. */
 export function conversionIds<T extends Conversion>(events: readonly T[], identity: (event: T) => unknown): string[] {

@@ -44,6 +44,14 @@ describe('Snapchat conversion events', () => {
     expect(JSON.stringify([preview, own.calls, op])).not.toMatch(/person@|4124653/i);
   });
 
+  it('binds the approval to the rows that could be sent at the time of the preview', async () => {
+    const own = setup({ csv: 'email,date\na@example.com,2026-12-22T10:00:00Z\nb@example.com,2026-12-23T10:10:00Z\n' }), op = own.operation({ ...target, event_source: 'offline', ...file, defaults: { event_name: 'sign up' } }), { fingerprint } = await own.provider.previewWrite(op, guard);
+    vi.setSystemTime(new Date('2026-12-23T10:05:00Z'));
+    expect((await own.provider.previewWrite(op, guard)).fingerprint).toBe(fingerprint);
+    vi.setSystemTime(new Date('2026-12-23T10:12:00Z'));
+    expect((await own.provider.previewWrite(op, guard)).fingerprint).not.toBe(fingerprint);
+  });
+
   it('reads store sales from a file and can only test them', async () => {
     const own = setup({ csv: 'order id,date,email,total\n1,2026-12-01,a@example.com,5.00\n2,2026-11-01,b@example.com,5.00\n3,2026-12-01,,5.00\n4,2026-12-01,c@example.com,\n' }), op = own.operation({ event_source_id: 'pixel-1', event_source: 'offline', ...file, defaults: { event_name: 'purchase', currency: 'EUR' }, test_event_code: 'try-1' }), preview = await own.provider.previewWrite(op, guard);
     expect(shown(preview)).toMatchObject({ Events: '1 PURCHASE', Where: 'Store, phone or email', 'Test code': 'try-1', 'Left out': '1 older than 28 days, which Snapchat does not count, 1 without a usable email or phone number, 1 without a value and currency, which Snapchat needs for purchases' });

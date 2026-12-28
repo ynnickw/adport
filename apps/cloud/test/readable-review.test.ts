@@ -66,6 +66,18 @@ describe('the values of an approval', () => {
       .toEqual({ 'Bidding strategy': 'Maximize conversions', Channel: 'Search', Languages: 'All', Status: 'Paused' });
   });
 
+  it.each([
+    ['a cost goal', { label: 'Cost per result', after: 20_000_000, format: 'money' as const }, { 'Cost per result': '€20.00' }],
+    ['a bid', { label: 'Bid', after: 20_000_000, format: 'money' as const }, { Bid: '€20.00' }],
+    ['a target CPA from the request', { label: 'Bidding target CPA micros', after: 20_000_000 }, { 'Bidding target CPA': '€20.00' }],
+    ['a unit cost from the request', { label: 'Unit cost micros', after: 20_000_000 }, { 'Unit cost': '€20.00' }],
+    ['only what the large amount does not say', { label: 'Daily budget micros', after: 20_000_000 }, {}],
+  ])('shows %s that is as high as the budget', (_name, field, expected) => {
+    for (const label of ['new ad set "Bid war" daily budget', 'new campaign budget Low cost']) {
+      expect(rows({ currency: 'EUR', kind: 'create', shown: { label, after: 20_000_000 }, fields: [{ label: 'Daily budget', after: 20_000_000, format: 'money' }, field] })).toEqual(expected);
+    }
+  });
+
   it('shows amounts in the account currency, countries and dates in words', () => {
     expect(rows({ currency: 'EUR', fields: [{ label: 'bid_micro', before: 1_000_000, after: 1_250_000 }, { label: 'Countries', after: ['DE', 'AT'] }, { label: 'Start time', after: '2026-12-01T00:00:00Z' }, { label: 'Status', before: 'ACTIVE', after: 'DISABLED' }] }))
       .toEqual({ Bid: ['€1.00', '€1.25'], Countries: 'Germany, Austria', 'Start time': 'Dec 1, 2026, 00:00 UTC', Status: ['Active', 'Paused'] });

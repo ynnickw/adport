@@ -497,6 +497,38 @@ describe('MetaAdsProvider writes', () => {
     expect(body.get('execution_options')).toBeNull();
   });
 
+  it.each([['an object', (value: unknown) => value], ['JSON text', (value: unknown) => JSON.stringify(value)]])('reads budgets and status in specs given as %s', async (_name, write) => {
+    const { impl, calls } = fakeFetch([{ match: (url) => url.includes('/ads'), reply: { id: '1' } }]);
+    const provider = new MetaAdsProvider(new MetaGraphClient(CREDS, 'v25.0', impl));
+    const op = {
+      tool: 'meta_api_create', provider: 'meta', accountId: '426197654150180', kind: 'create' as const,
+      payload: { edge: 'ads', fields: { name: 'Ad', adset_spec: write({ name: 'Set', daily_budget: 2500, status: 'ACTIVE', campaign_spec: write({ name: 'Campaign', lifetime_budget: '9000' }) }) } },
+    };
+    const preview = await provider.previewWrite(op, { forcePausedCreation: true });
+    expect(preview.coercions).toEqual([
+      'status coerced to PAUSED by policy (paused_creation)',
+      'fields.adset_spec.status set to PAUSED by policy (paused_creation)',
+      'fields.adset_spec.campaign_spec.status set to PAUSED by policy (paused_creation)',
+    ]);
+    expect(preview.budgetDeltas.map(delta => [delta.target, delta.toMicros])).toEqual([['fields.adset_spec.daily_budget', 25_000_000], ['fields.adset_spec.campaign_spec.lifetime_budget', 90_000_000]]);
+    await provider.applyWrite(op, { forcePausedCreation: true });
+    const body = new URLSearchParams(String(calls.at(-1)!.init.body));
+    expect(body.get('status')).toBe('PAUSED');
+    expect(JSON.parse(body.get('adset_spec')!)).toEqual({ name: 'Set', daily_budget: 2500, status: 'PAUSED', campaign_spec: { name: 'Campaign', lifetime_budget: '9000', status: 'PAUSED' } });
+    const text = { ...op, payload: { edge: 'adsets', fields: { budget_schedule_specs: write([{ budget_value: 500, budget_value_type: 'ABSOLUTE' }]) } } };
+    expect((await provider.previewWrite(text, { forcePausedCreation: false })).budgetDeltas).toMatchObject([{ target: 'fields.budget_schedule_specs[0].budget_value', toMicros: 5_000_000 }]);
+  });
+
+  // Edges and parameters: AdAccount in Meta's Business SDK, read on 2026-12-28.
+  it.each([
+    ['async_batch_requests', { adbatch: [{ name: 'a', relative_url: 'act_426197654150180/ads', body: 'status=ACTIVE' }] }], ['asyncadrequestsets', { ad_specs: [{ name: 'a' }] }],
+    ['adrules_library', { execution_spec: { execution_type: 'CHANGE_BUDGET' } }], ['recommendations', { recommendation_signature: 'a' }], ['message_campaign', { name: 'a' }],
+  ])('refuses %s, because its effect cannot be previewed', async (edge, fields) => {
+    const { impl, calls } = fakeFetch([]), provider = new MetaAdsProvider(new MetaGraphClient(CREDS, 'v25.0', impl));
+    await expect(provider.previewWrite({ tool: 'meta_api_create', provider: 'meta', accountId: '426197654150180', kind: 'create', payload: { edge, fields } }, { forcePausedCreation: false })).rejects.toThrow('no preview can show');
+    expect(calls).toEqual([]);
+  });
+
   it('checks object ownership and does not delete during client-side preview', async () => {
     const { impl, calls } = fakeFetch([
       { match: (url) => url.includes('/123?fields=account_id'), reply: { account_id: '426197654150180' } },
@@ -527,6 +559,23 @@ describe('MetaAdsProvider writes', () => {
       tool: 'meta_api_update', provider: 'meta', accountId: '426197654150180', kind: 'update',
       payload: { object_id: '123', fields: { lifetime_budget: 1 } },
     }, { forcePausedCreation: true })).rejects.toThrow('budget updates require a typed budget tool');
+    await expect(provider.previewWrite({
+      tool: 'meta_api_update', provider: 'meta', accountId: '426197654150180', kind: 'update',
+      payload: { object_id: '123', fields: { spec: '{"daily_budget":1}' } },
+    }, { forcePausedCreation: true })).rejects.toThrow('budget updates require a typed budget tool');
+    await expect(provider.previewWrite({
+      tool: 'meta_api_update', provider: 'meta', accountId: '426197654150180', kind: 'update',
+      payload: { object_id: '123', fields: { execution_spec: { execution_type: 'UNPAUSE' } } },
+    }, { forcePausedCreation: true })).rejects.toThrow('automated rule');
+    await expect(provider.previewWrite({
+      tool: 'meta_api_update', provider: 'meta', accountId: '426197654150180', kind: 'update',
+      payload: { object_id: '123', fields: { status: 'ENABLED' } },
+    }, { forcePausedCreation: true })).rejects.toThrow('automated rule');
+    for (const [tool, kind, target] of [['meta_api_create', 'create', { edge: 'ads' }], ['meta_api_update', 'update', { object_id: '123' }]] as const) {
+      await expect(provider.previewWrite({
+        tool, provider: 'meta', accountId: '426197654150180', kind, payload: { ...target, fields: { 'adset_spec[status]': 'ACTIVE' } },
+      }, { forcePausedCreation: true })).rejects.toThrow('pass nested fields as an object');
+    }
     await expect(provider.previewWrite({
       tool: 'meta_api_update', provider: 'meta', accountId: '426197654150180', kind: 'update',
       payload: { object_id: '123', fields: { status: 'DELETED' } },

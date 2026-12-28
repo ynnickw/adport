@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
@@ -8,7 +8,7 @@ import { AdportError } from '../src/errors.js';
 import { AuditLog } from '../src/policy/audit.js';
 import { PolicyEngine, hashOperation } from '../src/policy/engine.js';
 import { PendingStore, replacesPreview } from '../src/policy/pending.js';
-import { approvesInDashboard, policySchema, requiresDashboardApproval } from '../src/policy/policy.js';
+import { approvesInDashboard, loadPolicy, policySchema, requiresDashboardApproval } from '../src/policy/policy.js';
 import type { WriteOperation } from '../src/provider.js';
 import { MockProvider } from './fixtures/mock-provider.js';
 
@@ -460,6 +460,34 @@ describe('file-backed atomic approval consumption', () => {
 
 it('does not allow the preview gate to be disabled in configuration', () => {
   expect(policySchema.safeParse({ require_validation: false }).success).toBe(false);
+});
+
+describe('policy file', () => {
+  const file = () => path.join(home, 'policy.yaml');
+
+  it('uses the defaults only when there is no file', async () => {
+    expect(await loadPolicy()).toMatchObject({ source: 'defaults' });
+    writeFileSync(file(), 'protected_accounts: ["1"]\nmax_daily_budget_micros: 5000000\n');
+    expect(await loadPolicy()).toMatchObject({ source: file(), policy: { protected_accounts: ['1'], max_daily_budget_micros: 5_000_000 } });
+    await expect(loadPolicy(path.join(home, 'missing.yaml'))).rejects.toThrow('Policy file not found');
+  });
+
+  it.each([
+    ['a misspelled setting', 'protected_account: ["1"]\n', 'protected_account'],
+    ['a wrong value', 'max_daily_budget_micros: "5"\n', 'max_daily_budget_micros'],
+    ['broken YAML', 'protected_accounts: ["1"\n', 'Cannot read the policy file'],
+  ])('stops on %s', async (_, content, message) => {
+    writeFileSync(file(), content);
+    await expect(loadPolicy()).rejects.toThrow(message);
+    await expect(loadPolicy()).rejects.toThrow(file());
+    await expect(loadPolicy()).rejects.toBeInstanceOf(AdportError);
+  });
+
+  it('stops when the file exists but cannot be read', async () => {
+    mkdirSync(file());
+    await expect(loadPolicy()).rejects.toThrow(`Cannot read the policy file ${file()}`);
+    await expect(loadPolicy(file())).rejects.toThrow('Cannot read the policy file');
+  });
 });
 
 describe('hashOperation', () => {

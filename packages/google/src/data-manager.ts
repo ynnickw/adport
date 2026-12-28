@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { AdportError, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation } from '@adport/core';
 import { z } from 'zod';
 import { GoogleAdsRestClient, isDataManagerFieldPath, normalizeCustomerId } from './client.js';
-import { GoogleConversionService, type GoogleConversionPlan } from './conversions.js';
+import { GoogleConversionService, recordsReview, type GoogleConversionPlan } from './conversions.js';
 import type { GoogleAdsProvider } from './provider.js';
 
 type Row = Record<string, unknown>;
@@ -96,8 +96,9 @@ export class GoogleDataManagerService {
     const target = destination.parse({ operatingAccount: { accountType: 'GOOGLE_ADS', accountId: current.context.conversion_customer.slice('customers/'.length) }, loginAccount: { accountType: 'GOOGLE_ADS', accountId: this.client.dataManagerLoginAccount(selected) }, productDestinationId: input.conversion_action_id });
     const body = { destinations: [target], events: wire(input.events), ...(input.consent ? { consent: wire(input.consent) } : {}), ...(input.events.some(value => value.user_data) ? { encoding: 'HEX' } : {}) };
     const batchHash = digest(body), notes = ['Preview uses native validateOnly=true and ingests no events. It checks initial validation only; later matching, attribution and processing can still fail.', 'Apply accepts a request for asynchronous processing. Use its signed receipt with google_conversion_request_status after the provider-recommended 30 minutes; acceptance is not proof of processed conversions.', 'Repeated native transaction IDs may adjust previous events. Event data can affect conversion reporting and automated bidding. Values are whole currency units, not budget micros.', 'Preview and audit summaries omit event/user identifiers. The complete payload, destination and snapshot remain bound to the approval token. No automatic retry, permission expansion or terms acceptance.'];
+    const review = recordsReview(op, action, input.events.map(value => ({ ...value, consent: value.consent ?? input.consent })), record => ({ name: String(action.name), at: Date.parse(String(record.event_timestamp)), value: record.conversion_value as number | undefined, currency: record.currency as string | undefined }), notes);
     let details: unknown, resultWarnings: string[] = [];
-    return { summary: `Ingest ${input.events.length} Google conversion event${input.events.length === 1 ? '' : 's'} with Data Manager`, changes: [`+ ${input.events.length} ${action.type} events to conversion action ${input.conversion_action_id}; operating owner ${target.operatingAccount.accountId}; login ${target.loginAccount.accountId}; selected account ${selected}.`, `Approved batch SHA-256: ${batchHash}. Processing is asynchronous.`], notes, coercions: [], budgetDeltas: [], resultDetails: () => details, resultWarnings: () => resultWarnings, execute: async validateOnly => {
+    return { summary: `Ingest ${input.events.length} Google conversion event${input.events.length === 1 ? '' : 's'} with Data Manager`, changes: [`+ ${input.events.length} ${action.type} events to conversion action ${input.conversion_action_id}; operating owner ${target.operatingAccount.accountId}; login ${target.loginAccount.accountId}; selected account ${selected}.`, `Approved batch SHA-256: ${batchHash}. Processing is asynchronous.`], notes, review, coercions: [], budgetDeltas: [], resultDetails: () => details, resultWarnings: () => resultWarnings, execute: async validateOnly => {
       const result = await this.client.dataManagerRequest('ingest', { ...body, validateOnly });
       resultWarnings = warnings(result.fieldWarnings);
       if (validateOnly) { notes.push(...resultWarnings); return []; }

@@ -69,7 +69,7 @@ export interface WritePreview {
   budgetDeltas: BudgetDelta[];
   /** True when the platform validated the operation server-side (dry run). */
   serverValidated: boolean;
-  /** Stands for current settings that the write takes over but the review does not list one by one. Applying refuses when it differs. */
+  /** Stands for what the write sends but the review does not list one by one, such as copied settings or the events of a file. Applying refuses when it differs. */
   fingerprint?: string;
   /** Structured review, shared by the CLI and every graphical adapter. */
   review?: WriteReview;

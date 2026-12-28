@@ -56,6 +56,14 @@ describe('TikTok conversion events', () => {
     expect((await own.provider.previewWrite(op, { ...guard, applying: true })).changes).toEqual(preview.changes);
   });
 
+  it('binds the approval to the rows that could be sent at the time of the preview', async () => {
+    const own = setup({ csv: 'email,date\na@example.com,2026-12-22T10:00:00Z\nb@example.com,2026-12-23T10:10:00Z\n' }), op = own.operation({ event_source: 'offline', event_source_id: store, ...file, defaults: { event_name: 'Purchase' } }), { fingerprint } = await own.provider.previewWrite(op, guard);
+    vi.setSystemTime(new Date('2026-12-23T10:05:00Z'));
+    expect((await own.provider.previewWrite(op, guard)).fingerprint).toBe(fingerprint);
+    vi.setSystemTime(new Date('2026-12-23T10:12:00Z'));
+    expect((await own.provider.previewWrite(op, guard)).fingerprint).not.toBe(fingerprint);
+  });
+
   it('sends website events to the code of the pixel with their browser data', async () => {
     const own = setup(), op = own.operation({ event_source: 'web', event_source_id: pixel, test_event_code: 'TEST1', limited_data_use: true, events: [
       { ...sale, event_id: 'order-1', event_source_url: 'https://shop.example/thanks', content_ids: ['sku-1'], content_type: 'product', customer: { ...sale.customer, external_id: 'user_123', ip_address: '203.0.113.7', user_agent: 'Mozilla/5.0', ttclid: 'E.C.P.x', ttp: 'cookie' } },

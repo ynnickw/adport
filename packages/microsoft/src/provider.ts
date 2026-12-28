@@ -21,7 +21,7 @@ import {
   type WriteResult,
 } from '@adport/core';
 import { unzipSync } from 'fflate';
-import { formatPartialErrors, MicrosoftAdsClient, type MicrosoftService } from './client.js';
+import { formatPartialErrors, MicrosoftAdsClient, refusedItems, type MicrosoftService } from './client.js';
 import { parseCsv } from './csv.js';
 import { MicrosoftChildService } from './children.js';
 import { MicrosoftImageService, MICROSOFT_IMAGE_WRITES } from './images.js';
@@ -390,6 +390,7 @@ export class MicrosoftAdsProvider implements AdProvider {
   ): Promise<WritePlan> {
     const resource = validateMicrosoftResource(payload.resource);
     requireTypedMutationTool(resource, payload.body);
+    refuseImport(resource);
     const body = structuredClone(payload.body);
     validateMicrosoftAccountScope(body, accountId);
     const coercions: string[] = [];
@@ -424,6 +425,7 @@ export class MicrosoftAdsProvider implements AdProvider {
   ): Promise<WritePlan> {
     const resource = validateMicrosoftResource(payload.resource);
     requireTypedMutationTool(resource, payload.body);
+    refuseImport(resource);
     validateMicrosoftAccountScope(payload.body, accountId);
     if (containsMicrosoftBudget(payload.body)) {
       throw new AdportError('INVALID_INPUT', 'microsoft: budget updates require microsoft_set_budget for policy checks');
@@ -461,8 +463,10 @@ export class MicrosoftAdsProvider implements AdProvider {
   ): Promise<string[]> {
     const scope = await this.scopeFor(accountId);
     const result = await this.client.request<Record<string, unknown>>('campaign', method, resource, body, scope);
-    const partial = formatPartialErrors(result.PartialErrors as Parameters<typeof formatPartialErrors>[0]);
-    if (partial) throw new AdportError('PROVIDER_ERROR', `microsoft: ${resource} partial errors: ${partial}`);
+    const partial = formatPartialErrors(refusedItems(result));
+    if (partial) {
+      throw new AdportError('PROVIDER_ERROR', `microsoft: ${resource} partial errors: ${partial}. Other items may have changed, so read them again before you retry.`, { resourceIds: extractMicrosoftIds(result) });
+    }
     return extractMicrosoftIds(result);
   }
 
@@ -659,6 +663,13 @@ function requireTypedMutationTool(resource: string, body: unknown): void {
   if (collection === 'budgets' || referencesSharedBudget(body)) throw new AdportError('INVALID_INPUT', 'microsoft: shared-budget changes require the typed microsoft shared-budget tools for membership, snapshot and monetary policy checks');
 }
 
+/** By default, an import starts new campaigns as active and changes the budgets of existing ones. The request names neither. */
+function refuseImport(resource: string): void {
+  if (resource.toLowerCase() === 'importjobs') {
+    throw new AdportError('INVALID_INPUT', 'microsoft: an import can start campaigns and change budgets that no preview can show. Run it in Microsoft Advertising, or create campaigns with microsoft_create_campaign.');
+  }
+}
+
 function validateMicrosoftAccountScope(value: unknown, accountId: string): void {
   if (Array.isArray(value)) return value.forEach((item) => validateMicrosoftAccountScope(item, accountId));
   if (!isRecord(value)) return;
@@ -718,7 +729,7 @@ function extractMicrosoftIds(value: unknown): string[] {
     if (!isRecord(item)) return;
     for (const [key, child] of Object.entries(item)) {
       if (/Ids?$/.test(key)) {
-        if (Array.isArray(child)) child.forEach((id) => { if (id !== null) ids.push(String(id)); });
+        if (Array.isArray(child)) child.forEach((id) => { if (isRecord(id)) visit(id); else if (id !== null) ids.push(String(id)); });
         else if (typeof child === 'string' || typeof child === 'number') ids.push(String(child));
       } else visit(child);
     }

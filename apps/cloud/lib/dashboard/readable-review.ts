@@ -162,6 +162,10 @@ const raw = /[[{]["{[\]]|\{\}|\b(?:POST|PUT|PATCH|DELETE|GET) \/?[\w/]/;
 /** What an amount is for, without the campaign that the heading already names. */
 export const amountLabel = (target: string) => { const leaf: Leaf = { label: spacedLabel(target), after: 0 }; return moneyLabels([leaf]).get(leaf)!; };
 
+const isBid = (label: string) => /^(?!.*\bbudget\b).*\b(?:bid|bidding|cost|cp[acmv]|price)\b/i.test(amountLabel(label.replace(/["“].*["”]/, '')));
+/** A budget and a bid can have the same amount without being the same setting. */
+export const sameSetting = (label: string, other: string) => isBid(label) === isBid(other);
+
 /** A line a person can read: no request, no JSON, no checksum. */
 export const isReadable = (value: string) => !raw.test(value) && !/\b[a-f0-9]{32,}\b/i.test(value);
 
@@ -231,12 +235,12 @@ export function readableReview({ fields: given, changes = [], notices = [], kind
   /** The sentence above the change. What it says is not repeated. */
   headline?: string;
   /** An amount that is already shown large. */
-  shown?: { after: number };
+  shown?: { label: string; after: number };
 }): ReadableReview {
   const grouped: Array<{ title: string; leaves: Leaf[] }> = [], fields = given.map(field => ({ ...field, label: spacedLabel(field.label) }));
   const amounts = fields.filter(field => field.format === 'money'), labels = moneyLabels(amounts), known = amounts.find(field => field.currency)?.currency ?? currency ?? fields.map(field => field.after).find((value, index): value is string => typeof value === 'string' && /^[A-Z]{3}$/.test(value) && /\bcurrency(?: code)?$/i.test(fields[index]!.label));
   const isRepeated = (leaf: Leaf) => leaf.format !== 'money' && /\b(?:bid|budget|amount|cap|limit|price|cost|cpc|value|goal|micros?|currency)\b/i.test(leaf.label)
-    && amounts.some(({ before, after }) => [1, 1e4, 1e6].some(scale => typeof after === 'number' && Math.round(Number(leaf.after) * scale) === after
+    && amounts.some(({ label, before, after }) => sameSetting(label, leaf.label) && [1, 1e4, 1e6].some(scale => typeof after === 'number' && Math.round(Number(leaf.after) * scale) === after
       && (leaf.before === undefined || Math.round(Number(leaf.before) * scale) === before)));
   const isKnownCurrency = (leaf: Leaf) => /\bcurrency(?: code)?$/i.test(leaf.label) && leaf.after === known && amounts.length > 0;
   const isTitle = (leaf: Leaf) => leaf.before === undefined && leaf.after === subject && /\b(?:name|text|keyword)$/i.test(leaf.label);
@@ -254,7 +258,7 @@ export function readableReview({ fields: given, changes = [], notices = [], kind
   const isReference = (leaf: Leaf) => isUnreadable(leaf.after) || leaf.before === undefined && (/^expected\b/i.test(leaf.label) || /^customers\/\d+\/\w+\/\S+$/.test(String(leaf.after)) || (reference.test(leaf.label) && opaque(leaf.after)));
   // `Campaign status: "PAUSED"` is one value, not a sentence.
   const stated = new Map(changes.flatMap((change): Array<[string, Leaf]> => { const [, label, value] = /^([A-Z][A-Za-z -]{1,30}): ("(?:[^"\\]|\\.)*"|true|false|\d{1,9})$/.exec(change) ?? []; return value === undefined ? [] : [[change, { label: label!, after: JSON.parse(value) as unknown }]]; }));
-  const all = withoutRepeats([...fields, ...stated.values()].filter(field => !(shown && field.format === 'money' && field.after === shown.after)).flatMap(field => field.format === 'money' ? labels.has(field) ? [field] : [] : open(field.before === '(new)' ? { label: field.label, after: field.after } : field, grouped)).filter(useful));
+  const all = withoutRepeats([...fields, ...stated.values()].filter(field => !(shown && field.format === 'money' && field.after === shown.after && sameSetting(field.label, shown.label))).flatMap(field => field.format === 'money' ? labels.has(field) ? [field] : [] : open(field.before === '(new)' ? { label: field.label, after: field.after } : field, grouped)).filter(useful));
   const rows = all.filter(leaf => !isReference(leaf)).map(toRow), references = all.filter(isReference).map(toRow);
   const groups = grouped.map(group => {
     const items = withoutRepeats(group.leaves.filter(useful));

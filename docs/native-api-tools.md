@@ -40,6 +40,11 @@ The separate `adport-mcp` command accepts the same option. Adport Cloud never of
 
 The input has the shape of the platform's own API, so keep its reference open. Every change still needs a [preview and approval](approving-changes.md) and is recorded.
 
-- **New campaigns** are always created paused.
-- **Budgets** are rejected here. Use the platform's budget tool, because Adport must read the current value to check your limits.
+- **New campaigns, ad groups and ads** are created paused as long as your [policy](write-safety.md#policy) asks for it, which is the default. The preview names every status that Adport sets.
+- **Budgets of new items** are checked against your limits and shown in the preview.
+- **Budgets of existing items** are rejected here. Use the platform's budget tool, because Adport must read the current value to check your limits.
+- **TikTok updates** can reset what you leave out. `adgroup/update` and `ad/update` without `patch_update` replace the whole ad group or ad. The [dedicated tools](providers/tiktok-campaign-setup.md) keep the current settings.
+- **Requests that hide their effect** are rejected, because no preview could show which campaigns start or which budgets change. These are Google imports in Microsoft Advertising, automated rules on Meta and TikTok, batches, recommendations and message campaigns on Meta, and campaign copies on TikTok.
+- **Ads without a paused state** are rejected while new items must be paused. On TikTok, these are GMV Max campaigns and sessions, Spark Ads created in one step, Smart Creative ads and Reach & Frequency ad groups.
+- **Partly refused changes** on Apple Ads and Microsoft are reported as errors. Read the current values before you try again.
 - **Deleting** is checked by Adport only, if the platform has no way to test it first.

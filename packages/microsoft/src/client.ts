@@ -160,6 +160,8 @@ function safeJson(raw: string): unknown {
 type Fields = Record<string, unknown>;
 const fields = (value: unknown): Fields => value && typeof value === 'object' && !Array.isArray(value) ? value as Fields : {};
 const present = (value: unknown): Fields[] => Array.isArray(value) ? value.filter(item => item !== null).map(fields) : [];
+/** What a successful answer says was refused: whole items, or parts of one such as a single negative keyword. */
+export const refusedItems = (result: Fields): Fields[] => [...present(result.PartialErrors), ...present(result.NestedPartialErrors).flatMap(error => present(error.BatchErrors).length ? present(error.BatchErrors) : [error])];
 
 /**
  * The error codes if Microsoft carried out nothing. An error answer rejects the whole request. A successful one lists
@@ -181,7 +183,7 @@ function microsoftRefusal(status: number, answer: unknown, body: unknown): unkno
       return !parts.length || !Array.isArray(children) || children.every((_child, child) => parts.some(part => part.Index === child));
     });
     if (lists.length !== 1 || !items.length || !items.every((_item, index) => failed(index))) return undefined;
-    errors = [...partial, ...nested.flatMap(error => present(error.BatchErrors).length ? present(error.BatchErrors) : [error])];
+    errors = refusedItems(result);
   }
   if (!errors.length || errors.some(error => error.Code === 0)) return undefined;
   return errors.map(error => errorCode(typeof error.ErrorCode === 'string' ? error.ErrorCode.replace(/^CampaignService(?=[A-Z])/, '') : undefined) ?? (typeof error.Code === 'number' ? `ERROR_${error.Code}` : undefined));

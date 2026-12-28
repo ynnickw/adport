@@ -214,7 +214,7 @@ export function appleTools(provider: AppleAdsProvider): AnyToolDefinition[] {
       description:
         'Create a documented Apple Ads Platform API v1 entity using a relative endpoint and API-shaped body. ' +
         'For adgroups, v1 requires pricingModel and bidStrategy.bid Money; defaultBid and defaultBidAmount are not v1 fields. ' +
-        'Also supports keyword and negative-keyword bulk-create. Created ENABLED statuses are coerced to PAUSED; budget/bid Money fields are reported to policy.',
+        'Also supports keyword and negative-keyword bulk-create. New campaigns, ad groups, ads and keywords are set to PAUSED; budget/bid Money fields are reported to policy.',
       provider: 'apple',
       kind: 'create',
       payload: z.object({

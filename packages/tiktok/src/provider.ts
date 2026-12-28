@@ -64,8 +64,8 @@ interface TikTokCampaign {
   campaign_automation_type?: string;
 }
 
-/** Create a whole campaign but accept no status, so it would start running at once. */
-const ALWAYS_ACTIVE = ['campaign/gmv_max/create', 'business/spark_ad/create'];
+/** Create something that can deliver but accept no status for it, so it could start running at once. */
+const ALWAYS_ACTIVE = ['campaign/gmv_max/create', 'campaign/gmv_max/session/create', 'business/spark_ad/create', 'ad/aco/create', 'adgroup/rf/create'];
 
 type WritePlan = Omit<WritePreview, 'serverValidated'> & { execute: () => Promise<string[] | WriteResult> };
 
@@ -393,7 +393,7 @@ export class TikTokAdsProvider implements AdProvider {
       if (ALWAYS_ACTIVE.includes(path)) {
         throw new AdportError('POLICY_VIOLATION', `tiktok: /${path} cannot create anything paused, which your policy (paused_creation) requires`);
       }
-      if (['campaign/create', 'adgroup/create', 'smart_plus/campaign/create', 'smart_plus/adgroup/create', 'smart_plus/ad/create'].includes(path) && body.operation_status !== 'DISABLE') {
+      if (['campaign/create', 'adgroup/create', 'campaign/spc/create', 'smart_plus/campaign/create', 'smart_plus/adgroup/create', 'smart_plus/ad/create'].includes(path) && body.operation_status !== 'DISABLE') {
         body.operation_status = 'DISABLE';
         coercions.push('operation_status set to DISABLE by policy (paused_creation)');
       }
@@ -594,6 +594,9 @@ function validateTikTokMutationPath(path: string, kind: 'create' | 'update' | 'd
   const normalized = validateTikTokPath(path);
   if (normalized.startsWith('optimizer/rule/')) {
     throw new AdportError('INVALID_INPUT', 'tiktok: automated-rule mutations require a verified direct-advertiser workflow with scheduled-action budget and account checks; raw dispatch cannot enforce these limits');
+  }
+  if (normalized.endsWith('campaign/copy/task/create')) {
+    throw new AdportError('INVALID_INPUT', 'tiktok: a copy takes over budgets that the request does not name; use campaign_duplicate, which shows and checks them');
   }
   if (!normalized.endsWith(`/${kind}`)) {
     throw new AdportError('INVALID_INPUT', `tiktok: ${kind} tool requires an endpoint ending in /${kind}`);

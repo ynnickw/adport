@@ -4,7 +4,7 @@ Tell your ad platforms about sales and leads their pixels do not see, such as pu
 
 ## Send a file
 
-1. **Prepare a CSV** with one row for each sale or lead. It needs a time and something to match the person, best an email and a phone number.
+1. **Prepare a CSV** with a header row and one row for each sale or lead. It needs a time and something to match the person, best an email and a phone number.
 2. **Add it** to your [media library](creative-media.md). On the command line, you can also pass the path of a local file.
 3. **Ask for the preview.** It shows the events, their total value, the period and the rows that are left out.
 4. **Approve it.** The platform uses the events for reports and to optimize your ads.

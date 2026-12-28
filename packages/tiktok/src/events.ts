@@ -152,9 +152,10 @@ export class TikTokEventService {
       ...(skipped.size ? [{ label: 'Left out', after: reasons(skipped) }] : []), ...(unused.length ? [{ label: 'Columns not used', after: unused.join(', ') }] : []),
       ...(limited ? [{ label: 'Limited Data Use', after: 'On' }] : []), ...(testCode ? [{ label: 'Test code', after: testCode }] : []),
     ];
+    const change = `+ ${total} ${source} events to ${sourceId}: ${[...names].map(([key, value]) => `${value} ${key}`).join(', ')}; prepared events ${contentHash(found.map(identity))}${limited ? '; Limited Data Use' : ''}${testCode ? `; test code ${testCode}` : ''}`;
     return {
       summary: `Send ${number(total)} conversion event${total === 1 ? '' : 's'} to TikTok ${source === 'web' ? 'pixel' : 'event set'} "${name}"`, coercions: [], budgetDeltas: [],
-      changes: [`+ ${total} ${source} events to ${sourceId}: ${[...names].map(([key, value]) => `${value} ${key}`).join(', ')}; prepared events ${contentHash(found.map(identity))}${limited ? '; Limited Data Use' : ''}${testCode ? `; test code ${testCode}` : ''}`],
+      changes: [change], fingerprint: change,
       review: { provider: 'tiktok', accountId: account, kind: 'create', title: 'Send conversions', subject: name, fields, notices: [
         'TikTok uses these events for reports and to optimize your ads. They cannot be taken back.',
         `Adport hashes the data before it goes to TikTok${plain.length ? `, except: ${plain.map(key => LABELS[key]).join(', ')}` : ''}. You need the right to use it for ads.`,

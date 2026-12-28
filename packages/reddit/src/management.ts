@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { AdportError, type WriteGuard, type WriteOperation, type WriteResult } from '@adport/core';
+import { AdportError, conversionReview, matchedBy, type WriteGuard, type WriteOperation, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import { RedditAdsClient } from './client.js';
 import type { RedditCreativePlan, RedditCreativeService } from './creatives.js';
@@ -8,6 +8,7 @@ import { redditId as id } from './schemas.js';
 
 type Row = Record<string, unknown>;
 type Collection = 'custom_audiences' | 'saved_audiences' | 'pixels';
+const MATCH_KEYS = { click_id: 'Reddit click ID', email: 'email', phone_number: 'phone', external_id: 'customer ID', aaid: 'advertising ID', idfa: 'advertising ID', uuid: 'Reddit pixel ID', ip_address: 'IP address', user_agent: 'browser' };
 const row = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
@@ -110,11 +111,16 @@ export class RedditManagementService {
         const input = sendEvents.parse(p); await this.available(account, 'pixels', input.pixel_id);
         const data = { ...(input.test_id ? { test_id: input.test_id } : {}), events: input.events }, sha256 = digest(data), counts: Record<string, number> = {};
         for (const event of input.events) counts[event.type.tracking_type] = (counts[event.type.tracking_type] ?? 0) + 1;
-        return plan(`Submit ${input.events.length} ${input.mode} Reddit conversion events`, [`Pixel ${input.pixel_id}; event types ${JSON.stringify(counts)}; payload SHA-256 ${sha256}. ${input.mode === 'LIVE' ? 'Real measurement submission can affect attribution and optimization.' : 'Uses the supplied Events Manager test ID.'} Event identifiers, match keys and source URLs are omitted from preview.`], async () => {
+        const { fields } = conversionReview(input.events.map(event => ({ name: event.type.custom_event_name ?? event.type.tracking_type, at: event.event_at, value: event.metadata.value, currency: event.metadata.currency, customer: {} })), 'UTC');
+        const review = { provider: 'reddit', accountId: account, kind: op.kind, title: input.mode === 'TEST' ? 'Test conversions' : 'Send conversions', subject: `Pixel ${input.pixel_id}`, fields: [...fields, matchedBy(input.events, MATCH_KEYS)], notices: [
+          input.mode === 'TEST' ? 'These are test events. They go to Reddit Events Manager with your test ID.' : 'Reddit uses these events for reports and to optimize your ads. They cannot be taken back.',
+          'Page addresses, match keys and event IDs are left out of this preview.',
+        ] };
+        return { ...plan(`Submit ${input.events.length} ${input.mode} Reddit conversion events`, [`Pixel ${input.pixel_id}; event types ${JSON.stringify(counts)}; payload SHA-256 ${sha256}. ${input.mode === 'LIVE' ? 'Real measurement submission can affect attribution and optimization.' : 'Uses the supplied Events Manager test ID.'} Event identifiers, match keys and source URLs are omitted from preview.`], async () => {
           const result = row((await this.client.post(`pixels/${input.pixel_id}/conversion_events`, { data })).data);
           if (typeof result.message !== 'string' || !result.message.trim()) throw new AdportError('PROVIDER_ERROR', 'reddit: conversion receipt has no processing message; reconcile deduplicated IDs before retrying', { resource_ids: [input.pixel_id] });
           return { applied: true, resourceIds: [input.pixel_id], details: { mode: input.mode, submitted_events: input.events.length, payload_sha256: sha256, message: this.client.diagnostic(result.message), note: 'Native acceptance does not prove attribution or final processing.' } };
-        });
+        }), review };
       }
       default: throw new AdportError('INVALID_INPUT', `reddit: unsupported management write ${type}`);
     }

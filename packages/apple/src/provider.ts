@@ -5,6 +5,7 @@ import {
   LocalMediaResolver,
   type MediaResolver,
   type MediaSource,
+  providerFailure,
   resolveDateRange,
   type Account,
   type AdProvider,
@@ -20,7 +21,7 @@ import {
   type WritePreview,
   type WriteResult,
 } from '@adport/core';
-import { AppleAdsClient } from './client.js';
+import { AppleAdsClient, type AppleEnvelope } from './client.js';
 import { AppleNativeService } from './native.js';
 import { AppleMapsService } from './maps.js';
 import { appleCopies } from './copies.js';
@@ -157,8 +158,14 @@ export class AppleAdsProvider implements AdProvider {
   }
 
   async accountMetadata(accountId: string): Promise<Pick<Account, 'currency' | 'timezone'>> {
-    const detail = await this.client.request<{ currency?: string; timezone?: string }>('GET', `ad-accounts/${accountId}`, { adAccountId: accountId });
-    return { currency: detail.result?.currency, timezone: detail.result?.timezone };
+    try {
+      const detail = await this.client.request<{ currency?: string; timezone?: string }>('GET', `ad-accounts/${accountId}`, { adAccountId: accountId });
+      return { currency: detail.result?.currency, timezone: detail.result?.timezone };
+    } catch (error) {
+      // A role without access to the details of one ad account must not hide the others.
+      if (providerFailure(error) === 'permission') return {};
+      throw error;
+    }
   }
 
   async listCampaigns(adAccountId: string, limit = 100, offset = 0): Promise<AppleCampaign[]> {
@@ -697,7 +704,10 @@ export class AppleAdsProvider implements AdProvider {
     const path = validateMutationPath(payload.path, 'create');
     const body = structuredClone(payload.body);
     const coercions: string[] = [];
-    if (guard.forcePausedCreation && !path.startsWith('negative-keywords')) coerceCreatedStatuses(body, coercions);
+    if (guard.forcePausedCreation && !path.startsWith('negative-keywords')) {
+      coerceCreatedStatuses(body, coercions);
+      pauseMissingStatuses(path, body, coercions);
+    }
     const budgetDeltas = collectCreatedMoney(body);
     return {
       summary: `Create Apple Ads ${resourceName(path)}`,
@@ -711,9 +721,7 @@ export class AppleAdsProvider implements AdProvider {
           ...(path === 'ad-accounts' ? {} : { adAccountId }),
           body,
         });
-        if (Array.isArray(envelope.result) && envelope.result.some((item) => isRecord(item) && item.success === false)) {
-          throw new AdportError('PROVIDER_ERROR', 'Apple bulk create returned failed items. Read back keywords before retrying to avoid duplicates.', envelope.result);
-        }
+        assertAllAccepted(envelope, path);
         return extractResourceIds(envelope.result);
       },
     };
@@ -738,6 +746,7 @@ export class AppleAdsProvider implements AdProvider {
       execute: async () => {
         const method = path.endsWith('/bulk-update') ? 'POST' : 'PUT';
         const envelope = await this.client.request<unknown>(method, path, { adAccountId, body: payload.body });
+        assertAllAccepted(envelope, path);
         return extractResourceIds(envelope.result, path);
       },
     };
@@ -990,6 +999,35 @@ function coerceCreatedStatuses(value: unknown, coercions: string[], path = 'body
       coerceCreatedStatuses(child, coercions, `${path}.${key}`);
     }
   }
+}
+
+/** Apple does not document what it does without a status, and its own examples start such ad groups and keywords. */
+function pauseMissingStatuses(path: string, body: Record<string, unknown>, coercions: string[]): void {
+  const pause = (item: Record<string, unknown>, itemPath: string) => {
+    if (item.status === 'PAUSED') return;
+    item.status = 'PAUSED';
+    coercions.push(`${itemPath}.status set to PAUSED by policy (paused_creation)`);
+  };
+  if (/^(?:campaigns|adgroups|ads|keywords)$/.test(path)) pause(body, 'body');
+  if (path !== 'keywords/bulk-create') return;
+  if (!Array.isArray(body.items)) throw new AdportError('INVALID_INPUT', 'apple: keywords/bulk-create needs an items array');
+  for (const [index, item] of body.items.entries()) {
+    if (!isRecord(item) || !isRecord(item.data)) throw new AdportError('INVALID_INPUT', `apple: items[${index}] needs a data object`);
+    pause(item.data, `body.items[${index}].data`);
+  }
+}
+
+/** With allowPartialSuccess, Apple answers 200 and names refused items only in the result. */
+function assertAllAccepted({ result, error }: AppleEnvelope<unknown>, path: string): void {
+  const items = Array.isArray(result) ? result : [], accepted = items.filter((item) => !isRecord(item) || item.success !== false);
+  if (accepted.length === items.length && !error) return;
+  throw new AdportError(
+    'PROVIDER_ERROR',
+    accepted.length < items.length
+      ? `Apple refused ${items.length - accepted.length} of ${items.length} ${resourceName(path)}. The others may have changed, so read them again before you retry.`
+      : 'Apple refused this change. Read the current values again before you retry.',
+    { resourceIds: extractResourceIds(accepted), result: result ?? error },
+  );
 }
 
 function isMoneyKey(key: string): boolean {

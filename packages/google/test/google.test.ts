@@ -415,6 +415,13 @@ describe('GoogleAdsProvider writes', () => {
     expect(preview.budgetDeltas).toEqual([{ target: 'new campaign budget Native budget', toMicros: 7_500_000 }]);
     await expect(provider.previewWrite(
       {
+        tool: 'google_api_create', provider: 'google', accountId: '1234567890', kind: 'create',
+        payload: { service: 'campaignBudgets', creates: [{ name: 'Two amounts', amountMicros: '1', amount_micros: '7500000' }] },
+      },
+      { forcePausedCreation: true },
+    )).rejects.toThrow('no other amount');
+    await expect(provider.previewWrite(
+      {
         tool: 'google_api_update', provider: 'google', accountId: '1234567890', kind: 'update',
         payload: { service: 'campaignBudgets', updates: [{ update: { resourceName: 'customers/1234567890/campaignBudgets/42', amountMicros: '9' }, update_mask: 'amount_micros' }] },
       },

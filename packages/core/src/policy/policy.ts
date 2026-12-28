@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import { z } from 'zod';
+import { AdportError } from '../errors.js';
 import { adportHome } from '../paths.js';
 
 export const policySchema = z.object({
@@ -51,8 +52,8 @@ export interface LoadedPolicy {
 /**
  * Resolution order: explicit path → $ADPORT_POLICY → ./adport.policy.yaml →
  * ${ADPORT_HOME}/policy.yaml → built-in defaults.
- * A file that exists but fails validation is a hard error. Never silently
- * fall back to weaker rails.
+ * A file that exists but cannot be read, or has an unknown or invalid setting,
+ * is a hard error. Never silently fall back to weaker rails.
  */
 export async function loadPolicy(explicitPath?: string): Promise<LoadedPolicy> {
   const candidates = [
@@ -63,18 +64,23 @@ export async function loadPolicy(explicitPath?: string): Promise<LoadedPolicy> {
   ].filter((p): p is string => Boolean(p));
 
   for (const candidate of candidates) {
-    let raw: string;
+    let settings: unknown;
     try {
-      raw = await fs.readFile(candidate, 'utf8');
-    } catch {
+      settings = YAML.parse(await fs.readFile(candidate, 'utf8')) ?? {};
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        throw new AdportError('INVALID_INPUT', `Cannot read the policy file ${candidate}. Correct the file or its permissions, then try again. ${(error as Error).message}`);
+      }
       if (candidate === explicitPath || candidate === process.env.ADPORT_POLICY) {
-        throw new Error(`Policy file not found: ${candidate}`);
+        throw new AdportError('INVALID_INPUT', `Policy file not found: ${candidate}`);
       }
       continue;
     }
-    const parsed = policySchema.safeParse(YAML.parse(raw) ?? {});
+    // Stored Cloud policies use the plain schema, so only a file rejects unknown settings.
+    const parsed = policySchema.strict().safeParse(settings);
     if (!parsed.success) {
-      throw new Error(`Invalid policy file ${candidate}: ${parsed.error.message}`);
+      const problems = parsed.error.issues.map((issue) => [...issue.path, issue.message].join(': ')).join('. ');
+      throw new AdportError('INVALID_INPUT', `Invalid policy file ${candidate}. ${problems}. Correct the file, then try again.`);
     }
     return { policy: parsed.data, source: candidate };
   }

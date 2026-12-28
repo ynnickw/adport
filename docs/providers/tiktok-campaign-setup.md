@@ -68,6 +68,7 @@ If Adport cannot read the current budget or bid, it rejects the preview.
 - **Dates belong to the ad group** at TikTok, not to the campaign.
 - **Start time:** it is fixed once it has passed.
 - **No end date:** send `end_time: null`. An ad group with a total budget always needs an end date.
+- **Delivery hours, languages and ages:** in a manual campaign, TikTok resets these when a change leaves them out. Adport sends the current values again with every change to an ad group, together with app retargeting audiences, automated keywords and deep funnel optimization. The preview names them. Afterwards Adport reads the ad group again and tells you if any other setting differs.
 - **Deleting is permanent.** TikTok cannot restore it, and reports leave out deleted items unless you filter for them.
 - **Landing pages:** in a manual campaign, TikTok cannot change only the landing page of an ad. Create a new ad and pause the old one. In Upgraded Smart+ you can change it, but TikTok names changed landing pages as a common reason for suspending ad accounts.
 - **Upgraded Smart+ ads** can hold several videos or images. `tiktok_ads` shows each ad once, with the ID that the other tools need. Reports list the IDs of the single creatives instead.
@@ -145,7 +146,7 @@ Save locations, interests, audiences, devices and actions as a template to use a
 | Status tools for ad groups and ads | `adgroup/status/update`, `ad/status/update` |
 | `tiktok_delete_entity` | `{campaign,adgroup,ad}/status/update` with `operation_status:DELETE` |
 | `tiktok_update_ad` | `POST ad/update` with `patch_update:true` and `creatives` |
-| `tiktok_update_targeting`, `tiktok_set_ad_group_schedule` | `POST adgroup/update` |
+| `tiktok_update_targeting`, `tiktok_set_ad_group_schedule`, `tiktok_set_ad_group_budget`, `tiktok_set_ad_group_bidding` | `POST adgroup/update`, then `GET adgroup/get` |
 | `campaign_rename`, `ad_group_rename` | `POST campaign/update`, `POST adgroup/update` |
 | `tiktok_search_targeting` | `POST tool/targeting/search`, which only reads |
 | Upload tools | `file/{image,video}/ad/upload` with an MD5 signature |

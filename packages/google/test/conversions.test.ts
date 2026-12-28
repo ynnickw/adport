@@ -1,4 +1,4 @@
-import { createContext, DEFAULT_POLICY, PolicyEngine, type PendingOperation, type WriteOperation } from '@adport/core';
+import { createContext, DEFAULT_POLICY, PolicyEngine, reviewWrite, type PendingOperation, type WriteOperation } from '@adport/core';
 import { describe, expect, it, vi } from 'vitest';
 import { GoogleAdsRestClient } from '../src/client.js';
 import { GoogleAdsProvider } from '../src/provider.js';
@@ -160,6 +160,22 @@ describe('Google conversion management', () => {
       { adjustmentType: 'ENHANCEMENT', orderId: 'enhanced-order', adjustmentDateTime: later, userIdentifiers: [{ hashedEmail: 'a'.repeat(64), userIdentifierSource: 'FIRST_PARTY' }], conversionAction: resource },
     ]);
     expect(JSON.stringify(preview)).not.toContain(click.gclid); expect(JSON.stringify(preview)).not.toContain('original-order');
+  });
+  it('shows counts, values, period and match keys of uploads on the approval card, but no identifier', async () => {
+    const f = fixture(), card = async (operation: WriteOperation) => reviewWrite(operation, await f.provider.previewWrite(operation, guard));
+    const clicks = await card(await upload(f, undefined, { conversions: [{ ...click, consent: { ad_user_data: 'GRANTED' } }, { ...click, order_id: 'private-order-2', gclid: undefined, wbraid: 'private-wbraid', conversion_date_time: later }] }));
+    expect(clicks).toMatchObject({ title: 'Send conversions', subject: action.name, fields: [
+      { label: 'Events', after: '2 Offline leads' }, { label: 'Total value', after: '5.00 EUR' }, { label: 'Happened', after: expect.stringMatching(/20 Oct 2026.*21 Oct 2026.*UTC/) }, { label: 'Matched by', after: 'Google click ID' }, { label: 'Consent to use the data for ads', after: 'Granted for 1 of 2' },
+    ] });
+    const adjusted = await card({ ...await upload(f, 'google_upload_conversion_adjustments', { conversions: undefined, adjustments: [
+      { adjustment_type: 'RESTATEMENT', order_id: 'private-order-1', adjustment_date_time: later, restatement_value: { adjusted_value: 1.25 } },
+      { adjustment_type: 'RETRACTION', gclid_date_time_pair: { gclid: click.gclid, conversion_date_time: when }, adjustment_date_time: later },
+    ] }), kind: 'update' });
+    expect(adjusted).toMatchObject({ title: 'Adjust conversions', fields: [{ after: '1 RESTATEMENT, 1 RETRACTION' }, { after: '1.25 without a currency' }, { label: 'Happened' }, { after: 'Google click ID, order ID' }] });
+    f.setAction({ ...action, type: 'UPLOAD_CALLS' });
+    const calls = await card(await upload(f, 'google_upload_call_conversions', { conversions: [{ caller_id: '+16502531234', call_start_date_time: when, conversion_date_time: later, conversion_value: 3, currency_code: 'USD' }] }));
+    expect(calls.fields).toContainEqual({ label: 'Matched by', after: 'Phone' });
+    for (const hidden of ['private-', '+16502531234']) expect(JSON.stringify([clicks, adjusted, calls])).not.toContain(hidden);
   });
   it('handles HTTP-200 partial errors during native validation without issuing an approval token', async () => {
     const f = fixture(), operation = await upload(f);

@@ -4,13 +4,26 @@ import type { z } from 'zod';
 import type { groupPayload } from './creative-tools.js';
 import type { TikTokClient } from './client.js';
 import { profileNotices } from './profiles.js';
-import { adBody, chooseCallsToAction, closingCampaignNotice, createCallToActionPortfolio, groupBody, isSmartPlus, needsCallToActionPortfolio, newRequestId, recommendedCallsToAction, smartPlusAds, targetingUpdate, updateStatus, type CallToAction, type CreativePayload } from './smart-plus.js';
+import { adBody, chooseCallsToAction, closingCampaignNotice, createCallToActionPortfolio, filled, groupBody, isSmartPlus, needsCallToActionPortfolio, newRequestId, recommendedCallsToAction, smartPlusAds, targetingUpdate, updateStatus, type CallToAction, type CreativePayload } from './smart-plus.js';
 
 type Row = Record<string, unknown>;
 type PageInfo = { total_page?: number; total_number?: number };
 interface Page { account_id: string; page: number; page_size: number }
 interface List { list?: Row[]; page_info?: PageInfo }
 interface Plan { summary: string; changes: string[]; coercions: string[]; budgetDeltas: WritePreview['budgetDeltas']; execute: () => Promise<string[] | WriteResult> }
+
+/**
+ * adgroup/update is a full replacement. The v1.3 reference, read 2026-12-28, gives these settings another value when they are left out:
+ * delivery at all hours (also written as all 0 or all 1), all languages, all ages, an empty retargeting audience, or off.
+ */
+const RESET_WHEN_LEFT_OUT: Array<{ label: string; fields: string[]; used: (group: Row) => boolean }> = [
+  { label: 'delivery hours', fields: ['dayparting'], used: group => /01|10/.test(String(group.dayparting)) },
+  { label: 'languages', fields: ['languages'], used: group => filled(group.languages) },
+  { label: 'ages', fields: ['age_groups'], used: group => filled(group.age_groups) },
+  { label: 'app retargeting audience', fields: ['audience_type', 'audience_ids', 'excluded_audience_ids'], used: group => group.audience_type === 'NEW_CUSTOM_AUDIENCE' },
+  { label: 'automated keywords', fields: ['automated_keywords_enabled'], used: group => group.automated_keywords_enabled === true },
+  { label: 'deep funnel optimization', fields: ['deep_funnel_optimization_status', 'deep_funnel_event_source', 'deep_funnel_event_source_id', 'deep_funnel_optimization_event'], used: group => group.deep_funnel_optimization_status === 'ON' },
+];
 
 /** Contracts checked against TikTok-owned SDK f809c396 and v1.3 OpenAPI files. */
 export class TikTokCreativeService {
@@ -127,15 +140,8 @@ export class TikTokCreativeService {
         // Upgraded Smart+ has its own endpoints; the regular ones refuse it.
         if (isSmartPlus(current!)) return { ...plan, execute: async () => { await this.client.post(`smart_plus/${entity}/update`, fields); return [id]; } };
         if (entity === 'campaign') return { ...plan, execute: async () => { await this.client.post('campaign/update', fields); return [id]; } };
-        // adgroup/update is documented as a full replacement. Hours and languages left out mean "no limit", so both are sent again,
-        // and everything else is compared afterwards.
-        const kept = Object.fromEntries(['dayparting', 'languages'].filter(key => (current![key] as string | string[] | null | undefined)?.length).map(key => [key, current![key]]));
-        return { ...plan, execute: async () => {
-          await this.client.post('adgroup/update', { ...fields, ...kept });
-          const [after] = await this.owned(op.accountId, entity, [id]);
-          const changed = Object.keys(current!).filter(key => !['adgroup_name', 'modify_time', 'secondary_status'].includes(key) && JSON.stringify(after![key]) !== JSON.stringify(current![key]));
-          return { applied: true, resourceIds: [id], ...(changed.length ? { warnings: [`These ad group settings read differently after the rename: ${changed.join(', ')}. Check them in TikTok.`] } : {}) };
-        } };
+        const update = this.groupUpdate(op.accountId, current!, { adgroup_name: name });
+        return { ...plan, changes: [...plan.changes, ...update.notices], execute: update.execute };
       }
       case 'tiktok_update_ad': {
         const [ad] = await this.owned(op.accountId, 'ad', [String(p.ad_id)]);
@@ -166,7 +172,11 @@ export class TikTokCreativeService {
         }
         name = current!.adgroup_name;
         if (smart && op.tool === 'tiktok_set_ad_group_bidding') notes.push('! TikTok applies this to every ad group in the campaign.');
-        path = smart ? 'smart_plus/adgroup/update' : 'adgroup/update'; body = { advertiser_id: op.accountId, adgroup_id: p.ad_group_id, ...fields }; ids = [group];
+        if (!smart) {
+          const update = this.groupUpdate(op.accountId, current!, fields);
+          return { summary: operationSummary('TikTok', op, name), changes: [`~ POST /adgroup/update ${JSON.stringify(update.body)}`, ...update.notices], budgetDeltas, coercions, execute: update.execute };
+        }
+        path = 'smart_plus/adgroup/update'; body = { advertiser_id: op.accountId, adgroup_id: p.ad_group_id, ...fields }; ids = [group];
         break;
       }
       case 'tiktok_set_ad_group_schedule': {
@@ -185,8 +195,11 @@ export class TikTokCreativeService {
         const retyped = type !== current!.schedule_type, nextStart = start ?? before.start;
         if (retyped && !nextStart) throw new AdportError('PROVIDER_ERROR', 'tiktok: current start time is unavailable; provide start_time');
         const changes = scheduleChanges({ provider: 'tiktok', entity: `ad group ${group}`, active: current!.operation_status === 'ENABLE', current: before, change: { start, end }, time: value => Date.parse(`${value.replace(' ', 'T')}Z`) });
-        body = { advertiser_id: op.accountId, adgroup_id: group, ...(retyped ? { schedule_type: type } : {}), ...(start || retyped ? { schedule_start_time: nextStart } : {}), ...(end ? { schedule_end_time: end } : {}) };
-        return { summary: `Change dates of TikTok ad group "${current!.adgroup_name ?? group}" (UTC)`, changes, budgetDeltas, coercions, execute: async () => { await this.client.post(isSmartPlus(current!) ? 'smart_plus/adgroup/update' : 'adgroup/update', body); return [group]; } };
+        const change = { ...(retyped ? { schedule_type: type } : {}), ...(start || retyped ? { schedule_start_time: nextStart } : {}), ...(end ? { schedule_end_time: end } : {}) };
+        const plan = { summary: `Change dates of TikTok ad group "${current!.adgroup_name ?? group}" (UTC)`, budgetDeltas, coercions };
+        if (isSmartPlus(current!)) return { ...plan, changes, execute: async () => { await this.client.post('smart_plus/adgroup/update', { advertiser_id: op.accountId, adgroup_id: group, ...change }); return [group]; } };
+        const update = this.groupUpdate(op.accountId, current!, change);
+        return { ...plan, changes: [...changes, ...update.notices], execute: update.execute };
       }
       default: throw new AdportError('PROVIDER_ERROR', `tiktok: unsupported creative tool ${op.tool}`);
     }
@@ -197,6 +210,31 @@ export class TikTokCreativeService {
       if (!created.length) throw new AdportError('PROVIDER_ERROR', 'tiktok: creation returned no resource IDs; read configuration before retrying');
       return created;
     } };
+  }
+
+  /** Changes a manual ad group. The settings that TikTok would reset are sent again, and everything else is compared afterwards. */
+  private groupUpdate(account: string, current: Row, change: Row): { body: Row; notices: string[]; execute: () => Promise<WriteResult> } {
+    const id = String(current.adgroup_id), kept: Row = {}, labels: string[] = [];
+    for (const { label, fields, used } of RESET_WHEN_LEFT_OUT) {
+      const again = used(current) ? fields.filter(key => !(key in change) && filled(current[key])) : [];
+      for (const key of again) kept[key] = current[key];
+      if (again.length) labels.push(label);
+    }
+    const body = { advertiser_id: account, adgroup_id: id, ...kept, ...change };
+    return {
+      body,
+      notices: labels.length ? [`! TikTok resets settings that are left out of this request, so the current values are sent again: ${labels.join(', ')}.`] : [],
+      execute: async () => {
+        await this.client.post('adgroup/update', body);
+        const [after] = await this.owned(account, 'adgroup', [id]).catch(() => []);
+        if (!after) return { applied: true, resourceIds: [id], warnings: ['TikTok accepted the change, but the ad group could not be read again. Check its settings in TikTok.'] };
+        // Without an end date TikTok sets one ten years after the start.
+        const openEnded = (change.schedule_type ?? current.schedule_type) === 'SCHEDULE_FROM_NOW';
+        const expected = ['modify_time', 'secondary_status', ...Object.keys(change), ...(openEnded ? ['schedule_end_time'] : [])];
+        const changed = Object.keys(current).filter(key => !expected.includes(key) && JSON.stringify(after[key]) !== JSON.stringify(current[key]));
+        return { applied: true, resourceIds: [id], ...(changed.length ? { warnings: [`These ad group settings read differently after the change: ${changed.join(', ')}. Check them in TikTok.`] } : {}) };
+      },
+    };
   }
 
   /** Smart+ creates one ad per request, so a refusal can leave the earlier ones in place. */

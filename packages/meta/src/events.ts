@@ -110,10 +110,11 @@ export class MetaEventService {
       ...(payload.limited_data_use ? [{ label: 'Limited Data Use', after: 'On' }] : []),
       ...(payload.test_event_code ? [{ label: 'Test code', after: payload.test_event_code }] : []),
     ];
+    const change = `+ ${total} events to pixel ${payload.pixel_id}: ${[...names].map(([key, value]) => `${value} ${key}`).join(', ')}; prepared events ${contentHash(found.map(item => ({ ...item, ...identity(item) })))}${payload.limited_data_use ? '; Limited Data Use' : ''}${payload.test_event_code ? `; test code ${payload.test_event_code}` : ''}`;
     let details: Row = {}, warnings: string[] = [];
     return {
       summary: `Send ${number(total)} conversion event${total === 1 ? '' : 's'} to Meta pixel "${name}"`, coercions: [], budgetDeltas: [], serverValidated: false,
-      changes: [`+ ${total} events to pixel ${payload.pixel_id}: ${[...names].map(([key, value]) => `${value} ${key}`).join(', ')}; prepared events ${contentHash(found.map(item => ({ ...item, ...identity(item) })))}${payload.limited_data_use ? '; Limited Data Use' : ''}${payload.test_event_code ? `; test code ${payload.test_event_code}` : ''}`],
+      changes: [change], fingerprint: change,
       review: { provider: 'meta', accountId: act, kind: 'create', title: 'Send conversions', subject: name, fields, notices: [
         'Meta uses these events for reports and to optimize your ads. They cannot be taken back.',
         `Adport hashes ${plainKeys.length ? `the data before it goes to Meta, except: ${plainKeys.map(key => LABELS[key]).join(', ')}` : 'the data before it goes to Meta'}. You need the right to use it for ads.`,

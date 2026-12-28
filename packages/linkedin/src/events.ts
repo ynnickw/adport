@@ -112,9 +112,10 @@ export class LinkedInEventService {
       ...(skipped.size ? [{ label: 'Left out', after: reasons(skipped) }] : []), ...(unused.length ? [{ label: 'Columns not used', after: unused.join(', ') }] : []),
     ];
     const last = (count: number) => { const { at, order_id } = found[count - 1]!; return `${showTime(at, timeZone)}${order_id ? `, order ${order_id}` : ''}`; };
+    const change = `+ ${total} events to conversion ${payload.conversion_id}; prepared events ${contentHash(found.map(identity))}`;
     return {
       summary: `Send ${number(total)} conversion event${total === 1 ? '' : 's'} to LinkedIn conversion "${rule.name}"`, coercions: [], budgetDeltas: [],
-      changes: [`+ ${total} events to conversion ${payload.conversion_id}; prepared events ${contentHash(found.map(identity))}`],
+      changes: [change], fingerprint: change,
       review: { provider: 'linkedin', accountId: account, kind: 'create', title: 'Send conversions', subject: rule.name, fields, notices: [
         'LinkedIn uses these events for reports and to optimize your ads. They cannot be taken back.',
         `Adport hashes the data before it goes to LinkedIn${plain.length ? `, except: ${plain.map(key => LABELS[key]).join(', ')}` : ''}. You need the right to use it for ads.`,

@@ -131,6 +131,13 @@ describe('customer_list_upload', () => {
     await expect(own.run({ audience_id: '900', people: [{ email: 'mary@example.com' }, { email: 'tom@example.com' }] })).resolves.toMatchObject({ result: { details: { people_sent: 2, entries_received: 1, entries_not_read: 1 }, warnings: ['Reddit could not read 1 of the entries.', 'Reddit confirmed 1 of 2 entries.'] } });
   });
 
+  it.each([
+    ['mary@example.com,Mary,Miller', {}], ['mary@example.com,Mary,Miller', { columns: { email: 'Email' } }], ['Mary,+49 170 1234567', {}], ['+49 170 1234567', {}],
+    [`Mary,${MARY}`, {}], ['ab1234cd-e123-12fa-a123-123456789012,DE', {}],
+  ])('does not repeat the first person of a file without a header row: %s %o', async (csv, more) => {
+    await expect((await setup({ csv })).call({ audience_id: '900', ...file, ...more })).rejects.toThrow(/^The first row of the file contains data\. Add a header row that names each column, such as Email or Date\.$/);
+  });
+
   it('explains a file it cannot use', async () => {
     const preview = async (csv: string, more: Row = {}) => (await setup({ csv })).call({ audience_id: '900', ...file, ...more });
     await expect(preview('Name;Contact\nMary;mary@example.com')).rejects.toThrow('It has: Name, Contact.');
