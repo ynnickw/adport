@@ -1160,10 +1160,6 @@ details.connection-form[open] summary { margin-bottom: 0.8rem; }
 .account-picker-footer p { margin: 0; }
 
 .selection-back { display: inline-flex; align-items: center; gap: .35rem; margin-bottom: 1rem; color: var(--muted); font-size: .8125rem; }
-.account-selection-step { display: grid; gap: 1rem; }
-.provider-handoff-steps { display: flex; flex-wrap: wrap; gap: .3rem 1rem; padding: 0; margin: 0; list-style: none; color: var(--muted); font-size: .8125rem; }
-.provider-handoff-steps li { padding-block: .3rem; border-bottom: 2px solid transparent; }
-.provider-handoff-steps li[aria-current="step"] { font-weight: 650; color: var(--ink); border-bottom-color: var(--orange-dark); }
 .provider-handoff .plan-kicker { margin: .25rem 0 .7rem; }
 .provider-handoff-status { display: flex; align-items: flex-start; gap: .8rem; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); margin: 1rem 0; padding: 1rem; }
 .provider-handoff-status p { margin: .4rem 0 0; color: var(--muted); font-size: .875rem; }

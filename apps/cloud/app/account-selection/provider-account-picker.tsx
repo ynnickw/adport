@@ -7,7 +7,6 @@ import type { Account } from '@adport/core';
 import { Provider, sentenceCase } from '@/components/ui/ui';
 import { accountSelectionSavedPath } from '@/lib/connections/account-selection-path';
 import { Button, Checkbox } from '@/components/ui/controls';
-import { ConnectionSteps } from '@/components/connections/connection-steps';
 import { DataCell, DataTable } from '@/components/ui/data-table';
 import { Notice } from '@/components/ui/feedback';
 import { SearchField } from '@/components/ui/list-controls';
@@ -31,7 +30,7 @@ export interface ProviderAccountSelection {
   pages?: Array<{ id: string; name: string; category?: string }>;
 }
 
-export function ProviderAccountPicker({ organizationId, selectionId, provider, accounts, initialSelectedIds, initialEnabledIds = [], draft, initialPageIds = [], maxActiveAccounts = null, organizationActiveCount = 0, pages, backHref = '/dashboard/connections', nextPath, showProgress = true }: {
+export function ProviderAccountPicker({ organizationId, selectionId, provider, accounts, initialSelectedIds, initialEnabledIds = [], draft, initialPageIds = [], maxActiveAccounts = null, organizationActiveCount = 0, pages, backHref = '/dashboard/connections', nextPath }: {
   organizationId: string; selectionId: string; provider: string;
   accounts: Account[]; initialSelectedIds: string[];
   pages?: Array<{ id: string; name: string; category?: string }>;
@@ -42,7 +41,6 @@ export function ProviderAccountPicker({ organizationId, selectionId, provider, a
   initialPageIds?: string[];
   maxActiveAccounts?: number | null;
   organizationActiveCount?: number;
-  showProgress?: boolean;
 }) {
   const router = useRouter();
   const { planId } = useUpgradeContext();
@@ -118,7 +116,7 @@ export function ProviderAccountPicker({ organizationId, selectionId, provider, a
     });
   }
 
-  return <div className="account-selection-step">{showProgress ? <ConnectionSteps active={pending ? 'save' : 'choose'} resources={resource} /> : null}<section className="card account-selection-card">
+  return <section className="card account-selection-card account-selection-step">
     {confirmationDialog}
     {isCloudProvider(provider) ? <>
       <FunnelStep interaction={{ event: 'account_picker_progress', provider, stage: accounts.length ? 'discovered' : 'empty' }} />
@@ -178,5 +176,5 @@ export function ProviderAccountPicker({ organizationId, selectionId, provider, a
         </Button>
       </div>
     </div>
-  </section></div>;
+  </section>;
 }
