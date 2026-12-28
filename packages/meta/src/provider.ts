@@ -1,3 +1,4 @@
+import { writePlanFor } from '@adport/core';
 import {
   AdportError,
   LocalMediaResolver,
@@ -369,7 +370,7 @@ export class MetaAdsProvider implements AdProvider {
   }
 
   async previewWrite(op: WriteOperation, guard: WriteGuard): Promise<WritePreview> {
-    const plan = await this.plan(op, guard);
+    const plan = await writePlanFor(guard, () => this.plan(op, guard));
     const notes = [...(plan.notes ?? [])], money = plan.budgetDeltas.length || plan.review?.fields.some(field => field.format === 'money') ? await this.accountMoney(normalizeAccountId(op.accountId)) : undefined;
     let serverValidated = plan.serverValidated ?? true;
     // A dry run counts as an edit, so it would block the approved edit that follows.
@@ -404,7 +405,7 @@ export class MetaAdsProvider implements AdProvider {
   }
 
   async applyWrite(op: WriteOperation, guard: WriteGuard): Promise<WriteResult> {
-    const plan = await this.plan(op, guard);
+    const plan = await writePlanFor(guard, () => this.plan(op, guard));
     const resourceIds = await (plan.edit ? withinEditLimit(() => plan.execute(false)) : plan.execute(false));
     const warnings = plan.resultWarnings?.();
     return { applied: true, resourceIds, ...(plan.resultDetails ? { details: plan.resultDetails() } : {}), ...(warnings?.length ? { warnings } : {}) };

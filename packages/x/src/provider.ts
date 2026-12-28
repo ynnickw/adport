@@ -1,3 +1,4 @@
+import { writePlanFor } from '@adport/core';
 import { z } from 'zod';
 import { AdportError, LocalMediaResolver, resolveDateRange, type AdProvider, type CopyTarget, type CustomerListTarget, type MediaResolver, type MetricName, type NormalizedQuery, type Report, type ReportRow, type StandardActions, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
 import { XAdsClient } from './client.js';
@@ -56,10 +57,10 @@ export class XAdsProvider extends XAdsEntities implements AdProvider {
   capabilities() { return { serverDryRun: false }; }
   standardActions(): StandardActions { return { pauseCampaign: (accountId, campaignId) => ({ tool: 'x_set_campaign_status', input: { account_id: accountId, campaign_id: campaignId, status: 'PAUSED' } }) }; }
   async previewWrite(op: WriteOperation, guard: WriteGuard): Promise<WritePreview> {
-    const { execute: _execute, ...preview } = await this.writePlan(op, guard); return { ...preview, serverValidated: false };
+    const { execute: _execute, ...preview } = await writePlanFor(guard, () => this.writePlan(op, guard)); return { ...preview, serverValidated: false };
   }
   async applyWrite(op: WriteOperation, guard: WriteGuard): Promise<WriteResult> {
-    const result = await (await this.writePlan(op, guard)).execute(); return Array.isArray(result) ? { applied: true, resourceIds: result } : result;
+    const result = await (await writePlanFor(guard, () => this.writePlan(op, guard))).execute(); return Array.isArray(result) ? { applied: true, resourceIds: result } : result;
   }
   private writePlan(op: WriteOperation, guard: WriteGuard) { if (op.tool === 'x_send_conversion_events' && op.kind === 'create') return this.events.plan(op); if (promotedAccountWrites.has(op.tool)) return this.promotedAccounts.plan(op, guard); if (op.tool === 'x_delete_account_media') return this.accountMedia.plan(op); if (prerollCtaWrites.has(op.tool)) return this.prerollCtas.plan(op, guard); if (directMediaWrites.has(op.tool)) return this.directMedia.plan(op, guard); if (scheduledWrites.has(op.tool)) return this.scheduled.plan(op, guard); if (postWrites.has(op.tool)) return this.posts.plan(op, guard); if (/^x_(?:create|update|delete)_tracking_tag$/.test(op.tool)) return this.measurement.plan(op); if (/^x_(?:create_custom_audience|update_custom_audience|update_custom_audience_users|delete_custom_audience)$/.test(op.tool)) return this.audiences.plan(op); if (cardWrites.has(op.tool)) return this.cards.plan(op); if (['x_upload_media', 'x_register_uploaded_media'].includes(op.tool)) return this.mediaUploads.plan(op); if (/^x_(?:create_draft_tweet|update_draft_tweet|delete_draft_tweet|update_media_library|delete_media_library_item)$/.test(op.tool)) return this.creatives.plan(op, guard); if (['x_add_targeting_criterion', 'x_remove_targeting_criterion', 'x_update_targeting'].includes(op.tool)) return this.targeting.plan(op, guard); return /^x_(?:create_line_item|update_line_item|set_line_item_(?:status|budget|bidding|schedule)|delete_line_item)$/.test(op.tool) ? this.management.plan(op, guard) : planXWrite(this, op, guard); }
   async report(query: NormalizedQuery): Promise<Report> {

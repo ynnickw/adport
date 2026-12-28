@@ -1,3 +1,4 @@
+import { writePlanFor } from '@adport/core';
 import {
   renamePreview,
   creativeStatusAction,
@@ -353,7 +354,7 @@ export class GoogleAdsProvider implements AdProvider {
   }
 
   async previewWrite(op: WriteOperation, guard: WriteGuard): Promise<WritePreview> {
-    const plan = await this.plan(op, guard);
+    const plan = await writePlanFor(guard, () => this.plan(op, guard));
     await plan.execute(true); // server-side dry run that throws on invalid operations
     return {
       summary: plan.summary,
@@ -368,7 +369,7 @@ export class GoogleAdsProvider implements AdProvider {
   }
 
   async applyWrite(op: WriteOperation, guard: WriteGuard): Promise<WriteResult> {
-    const plan = await this.plan(op, guard);
+    const plan = await writePlanFor(guard, () => this.plan(op, guard));
     const resourceIds = await plan.execute(false);
     return { applied: true, resourceIds, ...(plan.resultDetails ? { details: plan.resultDetails() } : {}), ...(plan.resultWarnings ? { warnings: plan.resultWarnings() } : {}) };
   }

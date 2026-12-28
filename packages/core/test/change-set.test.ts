@@ -8,7 +8,7 @@ import { runChangeSet, type ChangeSet, type ChangeSetItem } from '../src/policy/
 import { PolicyEngine, type ChangeReviewer } from '../src/policy/engine.js';
 import { PendingStore } from '../src/policy/pending.js';
 import { policySchema } from '../src/policy/policy.js';
-import { budgetKind, type WriteOperation } from '../src/provider.js';
+import { writePlanFor, budgetKind, type WriteOperation } from '../src/provider.js';
 import { MockProvider } from './fixtures/mock-provider.js';
 
 let home: string, provider: MockProvider, audit: AuditLog;
@@ -31,6 +31,26 @@ const operation = (items: readonly ChangeSetItem[]): WriteOperation => ({
   tool: 'campaigns_bulk_update', provider: 'multiple', accountId: 'multiple', kind: 'update', payload: { changes: items.map(item => item.op) },
 });
 const campaign = (id: string, account = 'mock-1') => provider.listCampaigns(account).find(value => value.id === id)!;
+
+it('keeps each rechecked batch plan separate and consumes it exactly once', async () => {
+  const engine = engineWith(), set = setOf(pause('c1'), pause('c2')), op = operation(set.items);
+  const preview = provider.previewWrite.bind(provider);
+  let builds = 0;
+  provider.previewWrite = async (item, guard) => {
+    await writePlanFor(guard, async () => ({ id: item.payload.campaign_id, build: ++builds }));
+    return preview(item, guard);
+  };
+  const executed: unknown[] = [];
+  provider.applyWrite = async (item, guard) => {
+    const rebuild = async () => ({ id: item.payload.campaign_id, build: ++builds });
+    executed.push(await writePlanFor(guard, rebuild));
+    await expect(writePlanFor(guard, rebuild)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });
+    return { applied: true, resourceIds: [] };
+  };
+  await engine.applySet(op, set, (await engine.validateSet(op, set)).pendingOperationId);
+  expect(builds).toBe(4);
+  expect(executed).toEqual([{ id: 'c1', build: 3 }, { id: 'c2', build: 4 }]);
+});
 
 it('tells providers that the second reading belongs to an approved change', async () => {
   const engine = engineWith(), read = vi.spyOn(provider, 'previewWrite'), one = budget('c1', 12_000_000), set = setOf(pause('c1'), pause('c2')), op = operation(set.items);

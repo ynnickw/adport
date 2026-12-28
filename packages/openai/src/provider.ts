@@ -1,3 +1,4 @@
+import { writePlanFor } from '@adport/core';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
@@ -126,12 +127,12 @@ export class OpenAIAdsProvider implements AdProvider {
   }
 
   async previewWrite(op: WriteOperation, guard: WriteGuard): Promise<WritePreview> {
-    const { execute: _execute, validate, ...preview } = await this.plan(op, guard);
+    const { execute: _execute, validate, ...preview } = await writePlanFor(guard, () => this.plan(op, guard));
     await validate?.();
     return { ...preview, serverValidated: Boolean(validate) };
   }
   async applyWrite(op: WriteOperation, guard: WriteGuard): Promise<WriteResult> {
-    return (await this.plan(op, guard)).execute();
+    return (await writePlanFor(guard, () => this.plan(op, guard))).execute();
   }
 
   private async plan(op: WriteOperation, guard: WriteGuard): Promise<Plan> {

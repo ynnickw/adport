@@ -1,3 +1,4 @@
+import { assistantAccess } from '@/lib/connections/assistant-access';
 import { dashboardPage } from '../load';
 import { PiArrowLeft } from 'react-icons/pi';
 import { DashboardLink as Link } from '@/components/dashboard/dashboard-navigation';
@@ -29,8 +30,8 @@ async function AnalyticsPage({ searchParams }: { searchParams: Promise<{
 }> }) {
   const tenant = await requireDashboardTenant();
   if (isSyntheticReviewer(tenant.organizationId)) return <SyntheticReviewer tenant={tenant} />;
-  const [connections, inventory, params] = await Promise.all([
-    listConnections(tenant.organizationId, tenant.userId), listOrganizationAdAccounts(tenant.organizationId), searchParams,
+  const [connections, inventory, params, assistants] = await Promise.all([
+    listConnections(tenant.organizationId, tenant.userId), listOrganizationAdAccounts(tenant.organizationId), searchParams, assistantAccess(tenant.organizationId, tenant.userId),
   ]);
   const canManage = canAdminister(tenant);
   const analyticsConnections = connections.filter(connection => !usesAdAccountSlot(connection.provider));
@@ -48,7 +49,7 @@ async function AnalyticsPage({ searchParams }: { searchParams: Promise<{
       backHref="/dashboard/analytics" nextPath="/dashboard/analytics" />
   </main>;
   const providers = platformOptions(tenant.organizationId, 'analytics');
-  const views = analyticsConnections.map(connectionView);
+  const views = analyticsConnections.map(connection => ({ ...connectionView(connection), assistantCount: assistants?.[connection.provider] }));
   const pending = analyticsConnections.filter(connection => connection.accountSelectionId && connection.status === 'connected');
   const addSource = canManage ? <AddProviderDialog projectId={tenant.organizationId} projectName={tenant.organizationName}
     providers={providers} connections={views} category="analytics" /> : undefined;

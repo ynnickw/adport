@@ -1,3 +1,4 @@
+import { writePlanFor } from '@adport/core';
 import { z } from 'zod';
 import {
   renamePreview, scheduleChanges,
@@ -125,11 +126,11 @@ export class SpotifyAdsProvider implements AdProvider {
   }
 
   async previewWrite(op: WriteOperation, guard: WriteGuard): Promise<WritePreview> {
-    const { execute: _execute, ...preview } = await this.plan(op, guard);
+    const { execute: _execute, ...preview } = await writePlanFor(guard, () => this.plan(op, guard));
     return { ...preview, serverValidated: false };
   }
   async applyWrite(op: WriteOperation, guard: WriteGuard): Promise<WriteResult> {
-    const result = await (await this.plan(op, guard)).execute();
+    const result = await (await writePlanFor(guard, () => this.plan(op, guard))).execute();
     return Array.isArray(result) ? { applied: true, resourceIds: result } : result;
   }
 

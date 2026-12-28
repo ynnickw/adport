@@ -1,3 +1,4 @@
+import { writePlanFor } from '@adport/core';
 import { z } from 'zod';
 import { AdportError, LocalMediaResolver, resolveDateRange, type Account, type AdProvider, type CopyTarget, type CustomerListTarget, type MediaResolver, type MetricName, type NormalizedQuery, type Report, type ReportRow, type StandardActions, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
 import { LinkedInAdsClient, type RestliValue } from './client.js';
@@ -145,10 +146,10 @@ export class LinkedInAdsProvider implements AdProvider {
     return { rows, ...(capped ? { truncated: true } : {}) };
   }
   async previewWrite(op: WriteOperation, guard: WriteGuard): Promise<WritePreview> {
-    const { execute: _execute, targeting, audiences, ...plan } = await this.plan(op, guard), preview = { ...plan, serverValidated: false };
+    const { execute: _execute, targeting, audiences, ...plan } = await writePlanFor(guard, () => this.plan(op, guard)), preview = { ...plan, serverValidated: false };
     return targeting ? { ...preview, review: await targetingReview(this.client, op, preview, targeting, audiences) } : preview;
   }
-  async applyWrite(op: WriteOperation, guard: WriteGuard): Promise<WriteResult> { const result = await (await this.plan(op, guard)).execute(); return Array.isArray(result) ? { applied: true, resourceIds: result } : result; }
+  async applyWrite(op: WriteOperation, guard: WriteGuard): Promise<WriteResult> { const result = await (await writePlanFor(guard, () => this.plan(op, guard))).execute(); return Array.isArray(result) ? { applied: true, resourceIds: result } : result; }
   private async plan(op: WriteOperation, guard: WriteGuard): Promise<Plan> {
     if (this.leadCreatives.supports(op.tool)) return this.leadCreatives.plan(op);
     if (this.leadForms.supports(op.tool)) return this.leadForms.plan(op);

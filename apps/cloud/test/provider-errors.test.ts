@@ -46,3 +46,10 @@ describe('browser-safe provider errors', () => {
     expect(text).not.toContain('invalid, expired, or revoked');
   });
 });
+
+it.each([['OAuth refresh failed (HTTP 400)', 'authorization'], ['HTTP 403', 'permission'],
+  ['HTTP 429 token expired', 'rate_limit'], ['HTTP 503 invalid_grant', 'temporary'], ['unknown', 'unknown']])
+('returns a stable failure class in CLI and MCP JSON for %s', (message, kind) => {
+  expect(new AdportError('PROVIDER_ERROR', message).toJSON()).toMatchObject({ provider_failure: kind });
+  expect(new AdportError('POLICY_VIOLATION', message).toJSON()).not.toHaveProperty('provider_failure');
+});

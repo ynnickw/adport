@@ -1,3 +1,4 @@
+import { writePlanFor } from '@adport/core';
 import {
   renamePreview,
   AdportError,
@@ -200,13 +201,13 @@ export class RedditAdsProvider implements AdProvider {
   }
 
   async previewWrite(op: WriteOperation, guard: WriteGuard): Promise<WritePreview> {
-    const plan = await this.plan(op, guard);
+    const plan = await writePlanFor(guard, () => this.plan(op, guard));
     const { execute: _execute, ...preview } = plan;
     return { ...preview, serverValidated: false };
   }
 
   async applyWrite(op: WriteOperation, guard: WriteGuard): Promise<WriteResult> {
-    const plan = await this.plan(op, guard);
+    const plan = await writePlanFor(guard, () => this.plan(op, guard));
     const result = await plan.execute();
     return Array.isArray(result) ? { applied: true, resourceIds: result } : result;
   }

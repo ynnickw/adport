@@ -1,3 +1,4 @@
+import { writePlanFor } from '@adport/core';
 import {
   renamePreview,
   AdportError,
@@ -275,7 +276,7 @@ export class AppleAdsProvider implements AdProvider {
   }
 
   async previewWrite(op: WriteOperation, guard: WriteGuard): Promise<WritePreview> {
-    const plan = await this.plan(op, guard);
+    const plan = await writePlanFor(guard, () => this.plan(op, guard));
     return {
       summary: plan.summary,
       changes: plan.changes,
@@ -286,7 +287,7 @@ export class AppleAdsProvider implements AdProvider {
   }
 
   async applyWrite(op: WriteOperation, guard: WriteGuard): Promise<WriteResult> {
-    const plan = await this.plan(op, guard);
+    const plan = await writePlanFor(guard, () => this.plan(op, guard));
     const resourceIds = await plan.execute();
     return { applied: true, resourceIds };
   }

@@ -187,6 +187,15 @@ it('keeps the full hosted tools/list response within its wire budget on both tra
     const selection = { profile: 'full', providers: null } as const;
     const modern = await listCatalog(selection, true);
     const legacy = await listCatalog(selection, false);
+    // Detect removals, permission changes and drift in shared provider support even if total counts match.
+    const manifest = modern.tools.map(tool => {
+      const fields = tool.inputSchema.properties;
+      const provider = fields?.provider as { enum?: string[] } | undefined;
+      const providers = provider?.enum?.slice().sort().join(',') ?? '';
+      const mode = tool.annotations?.readOnlyHint ? 'read' : fields?.pending_operation_id ? 'guarded' : 'other';
+      return [tool.name, mode, providers].filter(Boolean).join(' ');
+    }).sort();
+    await expect(manifest.join('\n') + '\n').toMatchFileSnapshot('./fixtures/hosted-tools.txt');
     for (const [transport, result] of Object.entries({ modern, legacy })) {
       expect(result.serverVersion).toBe(mcpPackage.version);
       expect(result.wireBytes).toBeLessThan(2_850_000);

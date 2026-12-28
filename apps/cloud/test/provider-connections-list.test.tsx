@@ -297,3 +297,11 @@ it('prioritizes issues, shows enabled counts and rechecks only the unavailable c
     expect(view.getByText('Reconnect needed')).toBeTruthy();
   } finally { view.unmount(); vi.unstubAllGlobals(); }
 });
+
+it('links assistant selections to access settings without claiming a successful client sync', () => {
+  const html = render({ connections: [{ ...connection, assistantCount: 2 }] });
+  expect(html).toContain('Selected in 2 assistants');
+  expect(html).toContain('/dashboard/agents#connected-assistants');
+  expect(render({ connections: [{ ...connection, assistantCount: 0 }] })).toContain('No assistant selected');
+  expect(render()).not.toContain('No assistant selected');
+});
