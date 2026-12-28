@@ -104,7 +104,13 @@ try {
     await new Promise(resolve => setTimeout(resolve, 500));
   }
   command('pnpm', ['--filter', '@adport/cloud', 'exec', 'vitest', 'run', '--maxWorkers=1', 'database', 'integration'], { env, stdio: 'inherit' });
-  if (process.argv.includes('--restore-drill')) restoreDrill(command, project);
+  if (process.argv.includes('--restore-drill')) restoreDrill(command, project, (phase, database) => {
+    const target = new URL(dbUrl);
+    target.pathname = '/' + database;
+    command('pnpm', ['--filter', '@adport/cloud', 'exec', 'vitest', 'run', 'recovery-drill'], {
+      env: { ...env, SUPABASE_DB_URL: target.href, ADPORT_DB_ROLE: 'postgres', ADPORT_RECOVERY_PHASE: phase }, stdio: 'inherit',
+    });
+  });
   exitCode = 0;
 } finally {
   app?.kill('SIGTERM');
