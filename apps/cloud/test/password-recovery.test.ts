@@ -29,8 +29,15 @@ describe('password recovery', () => {
     expect(await requestPasswordReset({}, new FormData())).toEqual({ error: 'Enter a valid email address.' });
     expect(mocks.reset).not.toHaveBeenCalled();
     const form = new FormData(); form.set('email', 'client@example.test');
+    mocks.reset.mockResolvedValueOnce({ error: { code: 'unexpected_failure', message: 'sensitive internal provider detail' } });
+    expect(await requestPasswordReset({}, form)).toEqual({ error: 'The reset email could not be sent. Wait a minute and try again.' });
     mocks.reset.mockRejectedValueOnce(new Error('sensitive internal provider detail'));
     expect(await requestPasswordReset({}, form)).toEqual({ error: 'The reset email could not be sent. Check your connection and try again.' });
+  });
+  it('answers a repeated request the same way with and without an account', async () => {
+    const form = new FormData(); form.set('email', 'client@example.test');
+    mocks.reset.mockResolvedValueOnce({ error: { code: 'over_email_send_rate_limit', message: 'internal account information' } });
+    expect(await requestPasswordReset({}, form)).toEqual({ sent: true });
   });
   it('handles an expired PKCE reset link without losing the original destination', async () => {
     mocks.exchange.mockResolvedValue({ error: new Error('expired') });

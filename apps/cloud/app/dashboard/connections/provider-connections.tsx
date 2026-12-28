@@ -103,11 +103,12 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
     setNotice(undefined);
     try {
       const response = await fetch(`/api/connections/${provider}?organization_id=${organizationId}`, { method: 'DELETE' });
-      const result = await response.json().catch(() => ({})) as { error?: string; providerRevocationRequired?: boolean };
+      const result = await response.json().catch(() => ({})) as { error?: string; providerRevocationRequired?: boolean; sharedLogin?: boolean };
       if (!response.ok) {
         setNotice({ message: result.error ?? `Unable to disconnect ${label}. Please retry.`, error: true });
       } else {
-        if (result.providerRevocationRequired) setNotice({ message: `${label} removed. Revoke Adport's access in your ${label} account settings as well.` });
+        if (result.sharedLogin) setNotice({ message: `${label} removed from this project. ${label} still allows Adport, because another connection may use the same login. If none does, remove Adport in your ${label} account settings.` });
+        else if (result.providerRevocationRequired) setNotice({ message: `${label} removed. Revoke Adport's access in your ${label} account settings as well.` });
         else toast(`${label} disconnected.`);
         router.refresh();
       }

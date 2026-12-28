@@ -113,7 +113,15 @@ describe('optional policy settings', () => {
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
     expect(JSON.parse(fetch.mock.calls[0]![1].body)).toMatchObject({
       organizationId: 'project', policy: { protected_accounts: ['editable', 'readonly', 'unlisted'], require_validation: true, require_dashboard_approval: true },
+      openedPolicy: { ...DEFAULT_POLICY, protected_accounts: ['readonly'] },
     });
+    // The next save starts from what was just saved.
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save policy' })).toBeNull());
+    fireEvent.click(screen.getByRole('switch', { name: 'Require approval in Adport' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save policy' }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    const [first, second] = fetch.mock.calls.map(([, init]) => JSON.parse(init.body));
+    expect(second.openedPolicy).toEqual(first.policy);
   });
 });
 

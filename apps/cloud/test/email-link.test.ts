@@ -23,7 +23,7 @@ describe('email-link sign in', () => {
     expect(await requestEmailLink({}, request(email))).toEqual({ error: 'Enter a valid email address.' });
     expect(mocks.otp).not.toHaveBeenCalled();
   });
-  it.each(['otp_disabled', 'user_not_found', 'signup_disabled'])('does not expose whether an account exists for %s', async code => {
+  it.each(['otp_disabled', 'user_not_found', 'signup_disabled', 'over_email_send_rate_limit'])('does not expose whether an account exists for %s', async code => {
     mocks.otp.mockResolvedValue({ error: { code, message: 'internal account information' } });
     expect(await requestEmailLink({}, request())).toEqual({ sent: true });
   });
@@ -32,7 +32,7 @@ describe('email-link sign in', () => {
     expect(mocks.otp.mock.calls[0]![0].options.emailRedirectTo).toBe('https://app.adport.dev/auth/callback?return_to=%2Fdashboard');
   });
   it('reports provider and network failures without leaking details', async () => {
-    mocks.otp.mockResolvedValueOnce({ error: { code: 'over_email_send_rate_limit', message: 'private detail' } });
+    mocks.otp.mockResolvedValueOnce({ error: { code: 'unexpected_failure', message: 'private detail' } });
     expect(await requestEmailLink({}, request())).toEqual({ error: 'The sign-in email could not be sent. Wait a minute and try again.' });
     mocks.otp.mockRejectedValueOnce(new Error('private detail'));
     expect(await requestEmailLink({}, request())).toEqual({ error: 'The sign-in email could not be sent. Check your connection and try again.' });
@@ -48,7 +48,7 @@ describe('email-link sign in', () => {
     const response = await callback(new Request('https://app.adport.dev/auth/callback?code=expired&return_to=%2Fauth%2Finvite%3Fproject_id%3Dfixture'));
     const target = new URL(response.headers.get('location')!);
     expect(target.pathname).toBe('/login');
-    expect(target.searchParams.get('error')).toContain('invalid or expired');
+    expect(target.searchParams.get('error')).toBe('link');
     expect(target.searchParams.get('return_to')).toBe('/auth/invite?project_id=fixture');
   });
 });

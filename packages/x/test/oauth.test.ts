@@ -95,4 +95,13 @@ describe('X hosted OAuth wire contracts', () => {
     });
     await expect(revokeXToken({ ...app, ...grant }, async () => Response.json({ access_token: 'different-token' }))).rejects.toThrow(/not confirmed/);
   });
+
+  // Error body from X's reference for POST oauth/invalidate_token.
+  it('counts a token that X already invalidated as revoked, and no other refusal', async () => {
+    const refused = (code: number, status = 401) => async () => Response.json({ errors: [{ code, message: 'fixture' }] }, { status });
+    await expect(revokeXToken({ ...app, ...grant }, refused(89))).resolves.toBeUndefined();
+    await expect(revokeXToken({ ...app, ...grant }, refused(32))).rejects.toThrow('HTTP 401');
+    await expect(revokeXToken({ ...app, ...grant }, refused(89, 503))).rejects.toThrow('HTTP 503');
+    await expect(revokeXToken({ ...app, ...grant }, async () => new Response('', { status: 401 }))).rejects.toThrow('HTTP 401');
+  });
 });

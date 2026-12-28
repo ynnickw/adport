@@ -3,6 +3,7 @@ import { sessionPrincipal } from '@/lib/auth/principal';
 import { createApiKey, revokeApiKey } from '@/lib/repository';
 import { listAssistantGrants } from '@/lib/assistants/assistant-tool-catalog';
 import { db } from '@/lib/db';
+import { refuseWithoutEditingSeat } from '@/lib/organizations/member-capacity';
 import { apiError, noStoreJson } from '@/lib/http';
 import { connectedCatalogProviders, loadToolSelection, saveToolSelection } from '@/lib/assistants/tool-catalog';
 import { toolSelectionSchema } from '@/lib/mcp/tool-selection';
@@ -48,8 +49,7 @@ export async function POST(request: Request) {
     const input = inputSchema.parse(await request.json());
     const principal = await sessionPrincipal(input.organization_id);
     if (!['owner', 'admin'].includes(principal.role ?? '')) throw new Error('Owner or admin access is required.');
-    const scopes = input.scopes.filter((scope) => principal.scopes.includes(scope));
-    if (!scopes.length) throw new Error('Your current plan does not grant any of the requested API-key scopes.');
+    if (input.scopes.includes('tools:write') && !principal.scopes.includes('tools:write')) await refuseWithoutEditingSeat(principal);
     const selection = input.selection ?? {
       profile: 'standard' as const,
       providers: (await connectedCatalogProviders([principal.organizationId]))[principal.organizationId] ?? [],
@@ -58,7 +58,7 @@ export async function POST(request: Request) {
       organizationId: principal.organizationId,
       userId: principal.userId!,
       name: input.name,
-      scopes,
+      scopes: input.scopes,
     });
     try {
       await saveToolSelection({ ...principal, apiKeyId: created.id }, selection);

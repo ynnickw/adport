@@ -5,6 +5,7 @@ import { HttpError } from '@/lib/http';
 import { getOrganizationEntitlement, recommendedUpgradePlan } from '../billing/plans';
 import { PlanLimitError } from '../billing/plan-limit';
 import { capturePlanLimitReached } from '../product-analytics/plan-limit-analytics';
+import type { TenantPrincipal } from '../types';
 
 export async function editingMemberCapacity(projectId: string, userId?: string, sql: postgres.Sql | postgres.TransactionSql = db()) {
   const [capacity] = await sql<Array<{ count: number; existing: boolean }>>`
@@ -39,4 +40,16 @@ export async function requireEditingSeat(sql: postgres.TransactionSql, projectId
     capturePlanLimitReached({ userId: actorUserId, organizationId: projectId }, error.details, 'dashboard');
     throw error;
   }
+}
+
+export async function refuseWithoutEditingSeat(principal: TenantPrincipal): Promise<never> {
+  const [{ plan }, members] = await Promise.all([
+    getOrganizationEntitlement(principal.organizationId),
+    editingMemberCapacity(principal.organizationId),
+  ]);
+  const error = new PlanLimitError({ kind: 'members', currentPlan: plan.name,
+    recommendedPlan: recommendedUpgradePlan(plan.id, { members: members.count }),
+    message: 'You do not have an editing seat on this plan, so your key cannot change ads. Upgrade or free an editing seat, or create the key without ad changes.' });
+  capturePlanLimitReached(principal, error.details, 'dashboard');
+  throw error;
 }

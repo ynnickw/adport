@@ -1,3 +1,4 @@
+import { connectionErrorText } from '@/lib/connections/connection-error';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { getAccountSelection } from '@/lib/connections/account-selection';
@@ -75,7 +76,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
         pendingSelection={selection ? { id: selection.id, provider: selection.provider, accounts: selection.accounts, pages: selection.pages, draft: selection.draft, initialPageIds: selection.initialPageIds, replacesInventory: selection.replacesInventory } : undefined}
         accountsSaved={Boolean(params.accounts_saved)}
         accountsEnabled={accountsEnabled}
-        oauthError={params.error ?? (selectionUnavailable ? 'This account selection is no longer available. Reconnect the platform to choose accounts again.' : undefined)}
+        oauthError={connectionErrorText(params.error) ?? (selectionUnavailable ? 'This account selection is no longer available. Reconnect the platform to choose accounts again.' : undefined)}
         providers={providers}
         connections={connections.map(connectionView)}
         accounts={accounts.map((account) => ({

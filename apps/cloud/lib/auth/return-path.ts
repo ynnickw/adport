@@ -6,13 +6,20 @@ export function safeDashboardReturnPath(value: FormDataEntryValue | null): strin
   return pathname === '/dashboard' || pathname.startsWith('/dashboard/') ? path : '/dashboard';
 }
 
-export function safeProjectSwitchReturnPath(value: FormDataEntryValue | null): string {
-  const path = safeReturnPath(value);
-  const url = new URL(path, 'https://adport.invalid');
-  if (url.pathname !== '/onboarding') return safeDashboardReturnPath(path);
-  // Selection IDs, OAuth results, and forced steps belong to the previous project.
-  const params = new URLSearchParams({ resume: '1', return_to: safeDashboardReturnPath(url.searchParams.get('return_to')) });
-  return `/onboarding?${params}`;
+// Page state that means the same in every project. Everything else names a record or a result of one project.
+const SHARED_PAGE_STATE = new Set(['filter', 'range', 'from', 'to', 'show', 'view', 'billing', 'plan', 'agency']);
+
+function sharedDashboardPath(value: string | null): string {
+  const url = new URL(safeDashboardReturnPath(value), 'https://adport.invalid');
+  for (const key of [...url.searchParams.keys()]) if (!SHARED_PAGE_STATE.has(key)) url.searchParams.delete(key);
+  return url.pathname + url.search;
+}
+
+/** The current page for another project, without state that belongs to the project the user leaves. */
+export function projectSwitchPath(value: string): string {
+  const url = new URL(safeReturnPath(value), 'https://adport.invalid');
+  if (url.pathname !== '/onboarding') return sharedDashboardPath(value);
+  return '/onboarding?' + new URLSearchParams({ resume: '1', return_to: sharedDashboardPath(url.searchParams.get('return_to')) });
 }
 
 export function safeReturnPath(value: FormDataEntryValue | null): string {
@@ -20,7 +27,9 @@ export function safeReturnPath(value: FormDataEntryValue | null): string {
   if (!path.startsWith('/') || path.startsWith('//') || path.includes('\\')) return '/dashboard';
   try {
     const parsed = new URL(path, 'https://adport.invalid');
-    return parsed.origin === 'https://adport.invalid' ? `${parsed.pathname}${parsed.search}${parsed.hash}` : '/dashboard';
+    // Resolving dot segments can leave a leading "//", which a browser reads as another host.
+    if (parsed.origin !== 'https://adport.invalid' || parsed.pathname.startsWith('//')) return '/dashboard';
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
   } catch {
     return '/dashboard';
   }

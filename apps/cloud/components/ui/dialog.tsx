@@ -27,7 +27,13 @@ export function Dialog({ title, headerAction, children, onClose, className = '',
   }, [ready, registerToastHost]);
   if (!ready) return null;
   const content = <dialog ref={ref} className={`app-dialog ${className}`} aria-labelledby={titleId} tabIndex={-1}
-    onCancel={event => { event.preventDefault(); onClose(); }}
+    // React also bubbles these events from dialogs opened inside this one, and cancel from file inputs.
+    onSubmit={event => event.stopPropagation()}
+    onCancel={event => {
+      if (event.target !== event.currentTarget) return;
+      event.preventDefault();
+      onClose();
+    }}
     onMouseDown={event => {
       if (event.target !== event.currentTarget) return;
       const rect = event.currentTarget.getBoundingClientRect();

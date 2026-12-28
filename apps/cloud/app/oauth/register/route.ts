@@ -1,12 +1,12 @@
 import { ZodError } from 'zod';
+import { clientAddress } from '@/lib/http';
 import { enforceRateLimit } from '@/lib/repository';
 import { registerMcpOAuthClient } from '@/lib/mcp/oauth-repository';
 import { clientRegistrationSchema, oauthError, validateRedirectUris } from '@/lib/mcp/oauth';
 
 export async function POST(request: Request) {
   try {
-    const source = request.headers.get('x-vercel-forwarded-for') ?? request.headers.get('x-forwarded-for') ?? 'unknown';
-    if (!(await enforceRateLimit(`mcp-oauth-register:${source}`, 20))) {
+    if (!(await enforceRateLimit(`mcp-oauth-register:${clientAddress(request)}`, 20))) {
       return oauthError('temporarily_unavailable', 'Client registration rate limit exceeded.', 429);
     }
     const input = clientRegistrationSchema.parse(await request.json());

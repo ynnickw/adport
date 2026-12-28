@@ -5,6 +5,8 @@ import { sessionPrincipal } from '@/lib/auth/principal';
 import { matomoRedirectUri } from '@/lib/connections/platforms/matomo-oauth';
 import { oauthAdapter } from '@/lib/connections/provider-oauth';
 import { providerAllowedForOrganization } from '@/lib/connections/provider-rollout';
+import { shareAppleGrant } from '@/lib/connections/platforms/apple-shared-login';
+import { connectionFailedCode, verificationFailedCode } from '@/lib/connections/connection-error';
 import { describeProviderError } from '@/lib/connections/provider-errors';
 import {
   consumeOAuthTransaction,
@@ -12,7 +14,7 @@ import {
 } from '@/lib/repository';
 import { discoverProviderAccounts } from '@/lib/runtime/runtime';
 import { getConnectionRevision, stageAccountSelection } from '@/lib/connections/account-selection';
-import { isOAuthProvider, type OAuthProvider } from '@/lib/types';
+import { isOAuthProvider, type OAuthProvider, type StoredAppleCredential } from '@/lib/types';
 import { providerLabel } from '@/lib/connections/providers';
 import { env } from '@/lib/env';
 import { popupReturnPath, unwrapPopupReturnPath } from '@/lib/connections/oauth-popup';
@@ -30,7 +32,7 @@ function back(_request: Request, path: string, query: Record<string, string>, po
  */
 export async function GET(request: Request, { params }: RouteContext<'/api/oauth/[provider]/callback'>) {
   const { provider: raw } = await params;
-  if (!isOAuthProvider(raw)) return back(request, '/dashboard/connections', { error: 'Unknown OAuth provider.' });
+  if (!isOAuthProvider(raw)) return back(request, '/dashboard/connections', { error: 'unknown_provider' });
   const provider: OAuthProvider = raw;
   const adapter = oauthAdapter(provider);
   const label = providerLabel(provider);
@@ -70,6 +72,8 @@ export async function GET(request: Request, { params }: RouteContext<'/api/oauth
     const previous = await getConnectionRevision(principal.organizationId, provider);
     const exchangeAdapter = oauthAdapter(provider, { gravityAccess: transaction.gravityAccess, matomoApplication: transaction.matomoApplication, posthogRegion: transaction.posthogRegion, googleDataManager: transaction.googleDataManager === true, redditConversions: transaction.redditConversions === true, pinterestPinManagement: transaction.pinterestPinManagement === true, pinterestSecretPins: transaction.pinterestSecretPins === true, pinterestCatalogManagement: transaction.pinterestCatalogManagement === true });
     const credential = await exchangeAdapter.exchange({ code: code!, verifier: transaction.verifier, state });
+    // Apple ended the previous grant with this exchange, so the other projects cannot wait for account discovery.
+    if (provider === 'apple') await shareAppleGrant(principal.userId!, credential as StoredAppleCredential);
     const selectionId = randomUUID();
     try {
       const verified = await discoverProviderAccounts(principal, provider, credential);
@@ -101,12 +105,12 @@ export async function GET(request: Request, { params }: RouteContext<'/api/oauth
         event: 'note', provider, tool: 'oauth_verification', accountId: '*',
         summary: `Could not verify and stage the ${label} grant`,
       });
-      return back(request, returnPath, { error: `${label} was authorized, but account verification failed. ${describeProviderError(error, provider)}` }, popupId);
+      return back(request, returnPath, { error: verificationFailedCode(provider, error) }, popupId);
     }
     return back(request, '/account-selection', { selection_id: selectionId }, popupId);
   } catch (error) {
     if (analyticsPrincipal) captureProductEvent(analyticsPrincipal, { event: 'provider_connection_failed', provider, stage: 'authorization' });
     console.error(`${provider} OAuth callback failed:`, describeProviderError(error, provider));
-    return back(request, returnPath, { error: `${label} connection failed. Please retry.` }, popupId);
+    return back(request, returnPath, { error: connectionFailedCode(provider) }, popupId);
   }
 }

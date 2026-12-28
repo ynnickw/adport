@@ -40,6 +40,14 @@ describe('X conversion events', () => {
     expect(JSON.stringify([preview, own.calls, op])).not.toMatch(/test@x|1234567890/i);
   });
 
+  it('binds the approval to the rows that could be sent at the time of the preview', async () => {
+    const own = setup({ csv: 'email,date\na@example.com,2026-12-22T10:00:00Z\nb@example.com,2026-12-23T10:10:00Z\n' }), op = own.operation({ ...file, defaults: { event_name: 'Newsletter' } }), { fingerprint } = await own.provider.previewWrite(op, guard);
+    vi.setSystemTime(new Date('2026-12-23T10:05:00Z'));
+    expect((await own.provider.previewWrite(op, guard)).fingerprint).toBe(fingerprint);
+    vi.setSystemTime(new Date('2026-12-23T10:12:00Z'));
+    expect((await own.provider.previewWrite(op, guard)).fingerprint).not.toBe(fingerprint);
+  });
+
   it('reads a file, 500 events at a time, by type or ID of the event', async () => {
     const own = setup({ csv: `email,date,event\n${Array.from({ length: 501 }, (_, index) => `p${index}@example.com,2026-12-22,${index ? 'purchase' : 'ol289'}`).join('\n')}\nx@example.com,2026-12-22,sign up\ny@example.com,2026-12-22,Old\n` }), op = own.operation({ ...file });
     expect(shown(await own.provider.previewWrite(op, guard))).toMatchObject({ Events: '1 Newsletter, 500 Checkout done', 'Left out': expect.stringContaining('1 with an event that does not match exactly one event of this account (sign up)') });

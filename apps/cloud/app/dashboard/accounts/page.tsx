@@ -1,3 +1,4 @@
+import { connectionErrorText } from '@/lib/connections/connection-error';
 import { assistantAccess } from '@/lib/connections/assistant-access';
 import { dashboardPage } from '../load';
 import { PiArrowLeft } from 'react-icons/pi';
@@ -75,7 +76,7 @@ async function AccountsPage({ searchParams }: { searchParams: Promise<{ connecte
           <a className="link-button" href="#account-access">Manage access</a>
         </div>
       </section> : <SuccessToast message={params.accounts_saved ? 'Selection saved.' : undefined} />}
-      {params.error ? <div className="error-callout" role="alert">{params.error}</div> : null}
+      {params.error ? <div className="error-callout" role="alert">{connectionErrorText(params.error)}</div> : null}
       <PendingAccountSelections connections={pendingConnections} canManage={['owner', 'admin'].includes(tenant.role)} />
       {!hasAccounts && pendingConnections.length ? null : !hasAccounts ? <section className="card">
         <div className="empty"><h2>{providerFilter ? `No ${providerLabel(providerFilter)} accounts added` : 'No ad accounts yet'}</h2>

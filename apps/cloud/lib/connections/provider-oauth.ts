@@ -159,6 +159,8 @@ const meta: OAuthAdapter<'meta'> = {
 // ── TikTok Ads (TikTok for Business) ──────────────────────────────────────
 
 const TIKTOK_BASE = `https://business-api.tiktok.com/open_api/${TIKTOK_API_VERSION}`;
+/** Expired, and invalid or incorrect access token. */
+const TIKTOK_DEAD_TOKEN_CODES = [40102, 40105];
 
 function tiktokApp(): { appId: string; secret: string } {
   const value = env();
@@ -200,6 +202,7 @@ const tiktok: OAuthAdapter<'tiktok'> = {
       cache: 'no-store',
     });
     const body = (await response.json().catch(() => ({}))) as { code?: number };
+    if (body.code && TIKTOK_DEAD_TOKEN_CODES.includes(body.code)) return true;
     if (!response.ok || body.code !== 0) {
       throw providerMessage('TikTok', 'token revocation', body.code ? `code ${body.code}` : String(response.status));
     }

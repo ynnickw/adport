@@ -36,6 +36,11 @@ describe('authorized project selection', () => {
     expect(mocks.resolveMembership.mock.invocationCallOrder[0]).toBeLessThan(mocks.setCookie.mock.invocationCallOrder[0]!);
   });
 
+  it('keeps the record that a link to another project names', async () => {
+    await expect(selectProjectAction(selection('/dashboard/alerts?alert=one'))).rejects.toThrow('redirect:/dashboard/alerts?alert=one');
+    await expect(selectProjectAction(selection('//other.example'))).rejects.toThrow('redirect:/dashboard');
+  });
+
   it('does not change selection when a project is unassigned or archived', async () => {
     mocks.resolveMembership.mockRejectedValue(new Error('No project access'));
     await expect(selectProjectAction(selection())).rejects.toThrow('No project access');

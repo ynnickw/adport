@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createClient } from '@supabase/supabase-js';
-import { AdportError, DEFAULT_POLICY, PolicyEngine, hashOperation, type PendingOperation, type WriteOperation, trackWriteRequest } from '@adport/core';
+import { AdportError, DEFAULT_POLICY, PolicyEngine, hashOperation, type PendingOperation, type Policy, type WriteOperation, trackWriteRequest } from '@adport/core';
 import { createMockContext, MockProvider } from '../../../packages/core/test/fixtures/mock-provider.js';
 import { createMcpServer } from '@adport/mcp';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
@@ -104,6 +104,8 @@ describeDatabase('atomic project approval consumption', () => {
     await store().delete(value.id);
   });
 
+  const savePolicy = async (policy: Policy) => updateOrganizationSettings(principal(), policy, await getOrganizationPolicy(projects[0]!));
+
   it('blocks agent claims from a stale runtime after dashboard approval is enabled', async () => {
     const policy = { ...DEFAULT_POLICY, require_dashboard_approval: true };
     const provider = new MockProvider();
@@ -112,8 +114,8 @@ describeDatabase('atomic project approval consumption', () => {
     const agent = new PolicyEngine(DEFAULT_POLICY, store(), audit);
     const old = await agent.validate(provider, op);
     try {
-      await updateOrganizationSettings(principal(), policy);
-      await updateOrganizationSettings(principal(), DEFAULT_POLICY);
+      await savePolicy(policy);
+      await savePolicy(DEFAULT_POLICY);
       expect((await getOrganizationPolicy(projects[0]!)).require_dashboard_approval).toBe(true);
       await expect(agent.apply(provider, op, old.pendingOperationId)).rejects.toMatchObject({ code: 'POLICY_VIOLATION' });
       expect(await store().get(old.pendingOperationId)).toBeDefined();
@@ -128,7 +130,7 @@ describeDatabase('atomic project approval consumption', () => {
       expect(apply).toHaveBeenCalledOnce();
       expect(await store().get(pendingOperationId)).toBeUndefined();
     } finally {
-      await updateOrganizationSettings(principal(), { ...DEFAULT_POLICY, require_dashboard_approval: false });
+      await savePolicy({ ...DEFAULT_POLICY, require_dashboard_approval: false });
     }
   });
 
@@ -137,9 +139,9 @@ describeDatabase('atomic project approval consumption', () => {
     const provider = new MockProvider(), audit = new PostgresAuditStore(principal());
     const apply = vi.spyOn(provider, 'applyWrite');
     try {
-      await updateOrganizationSettings(principal(), policy);
+      await savePolicy(policy);
       // A page from before this setting saves a policy without it.
-      await updateOrganizationSettings(principal(), { ...DEFAULT_POLICY, require_dashboard_approval: true });
+      await savePolicy({ ...DEFAULT_POLICY, require_dashboard_approval: true });
       expect((await getOrganizationPolicy(projects[0]!)).dashboard_approvers).toBe('admins');
       const { pendingOperationId } = await new PolicyEngine(policy, store(), audit).validate(provider, op);
       // The member's runtime may still hold the policy from before the change.
@@ -151,7 +153,7 @@ describeDatabase('atomic project approval consumption', () => {
       await as('admin', policy);
       expect(apply).toHaveBeenCalledOnce();
     } finally {
-      await updateOrganizationSettings(principal(), { ...DEFAULT_POLICY, require_dashboard_approval: false, dashboard_approvers: 'members' });
+      await savePolicy({ ...DEFAULT_POLICY, require_dashboard_approval: false, dashboard_approvers: 'members' });
     }
   });
 

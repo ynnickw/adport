@@ -49,7 +49,7 @@ describeDatabase('editing seats and competitive account allowances', () => {
 
   it('rejects API and direct-SQL viewer promotions beyond the quota', async () => {
     await expect(save(2, 'member')).rejects.toThrow('editing-member limit');
-    await expect(changeOrganizationMemberRole(principal(), users[2]!, 'member')).rejects.toThrow('Organization member limit');
+    await expect(changeOrganizationMemberRole(principal(), users[2]!, 'member')).rejects.toMatchObject({ code: 'PLAN_LIMIT', details: { kind: 'members', recommendedPlan: 'growth' } });
     await expect(db()`update public.organization_group_memberships set role = 'admin'
       where organization_group_id = ${company} and user_id = ${users[3]!}`).rejects.toThrow('Organization member limit');
     expect((await resolveMembership(users[2]!, project)).role).toBe('viewer');
@@ -68,7 +68,7 @@ describeDatabase('editing seats and competitive account allowances', () => {
     expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
     expect(results.filter(result => result.status === 'rejected')).toHaveLength(1);
     const rejected = results.find(result => result.status === 'rejected') as PromiseRejectedResult;
-    expect(String(rejected.reason)).toContain('Organization member limit');
+    expect(rejected.reason).toMatchObject({ code: 'PLAN_LIMIT' });
     expect((await editingMemberCapacity(project)).count).toBe(2);
   });
 

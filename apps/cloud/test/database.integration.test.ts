@@ -23,6 +23,7 @@ import {
   upsertProviderConnection,
   createOAuthTransaction,
   consumeOAuthTransaction,
+  getOrganizationPolicy,
 } from '@/lib/repository';
 import { createTenantRuntime } from '@/lib/runtime/runtime';
 import { processStripeEvent, stripeClient } from '@/lib/billing/billing';
@@ -391,7 +392,10 @@ describeDatabase('Supabase tenant boundary', () => {
     await expect(changeOrganizationMemberRole(owner, firstUserId, 'member')).rejects.toThrow('Organization settings');
 
     const updatedPolicy = { ...DEFAULT_POLICY, protected_accounts: ['protected-123'], pending_ttl_minutes: 8 };
-    await updateOrganizationSettings(owner, updatedPolicy);
+    const opened = await getOrganizationPolicy(firstOrgId);
+    await updateOrganizationSettings(owner, updatedPolicy, opened);
+    // Someone else who opened the page before must not undo this.
+    await expect(updateOrganizationSettings(owner, { ...DEFAULT_POLICY, paused_creation: false }, opened)).rejects.toMatchObject({ status: 409 });
     const settings = await db()<Array<{ policy: typeof updatedPolicy }>>`
       select policy from public.organization_settings where organization_id = ${firstOrgId}
     `;

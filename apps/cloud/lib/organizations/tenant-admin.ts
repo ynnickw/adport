@@ -1,12 +1,14 @@
 import 'server-only';
+import { isDeepStrictEqual } from 'node:util';
 import type { Policy } from '@adport/core';
 import type postgres from 'postgres';
 import { db } from '@/lib/db';
 import { safeProfileAvatarUrl } from '@/lib/organizations/member-profiles';
 import type { TenantPrincipal } from '../types';
 import { revokeKeysWithoutAdmin } from './api-key-access';
-import { lockProjectOrganization } from './member-capacity';
-import { requireProjectAdminAccess, resolveMembership } from '../repository';
+import { lockProjectOrganization, requireEditingSeat } from './member-capacity';
+import { getOrganizationPolicy, requireProjectAdminAccess, resolveMembership } from '../repository';
+import { HttpError } from '../http';
 
 export type AssignableRole = 'admin' | 'member' | 'viewer';
 
@@ -64,6 +66,7 @@ export async function changeOrganizationMemberRole(
       `;
       if ((owners[0]?.count ?? 0) <= 1) throw new Error('Transfer ownership before changing the last owner.');
     }
+    await requireEditingSeat(sql, principal.organizationId, role, targetUserId, principal.userId!);
     await sql`
       update public.organization_memberships set role = ${role}
       where organization_id = ${principal.organizationId} and user_id = ${targetUserId}
@@ -139,11 +142,15 @@ export async function renameOrganization(principal: TenantPrincipal, name: strin
   });
 }
 
-export async function updateOrganizationSettings(principal: TenantPrincipal, policy: Policy): Promise<void> {
+/** `opened` is the policy that the person saw when they started to edit. */
+export async function updateOrganizationSettings(principal: TenantPrincipal, policy: Policy, opened: Policy | undefined): Promise<void> {
   requireMemberAdmin(principal);
   await db().begin(async (sql) => {
     await lockProjectOrganization(principal.organizationId, sql);
     await requireProjectAdminAccess(principal.userId, principal.organizationId, sql);
+    if (!isDeepStrictEqual(await getOrganizationPolicy(principal.organizationId, sql), opened)) {
+      throw new HttpError('The policy changed after you opened this page. Reload the page, then repeat your change.', 409);
+    }
     await sql`
       update public.organization_settings
       set policy = jsonb_strip_nulls(jsonb_build_object('require_dashboard_approval', policy->'require_dashboard_approval',

@@ -19,7 +19,8 @@ export async function requestEmailLink(_state: EmailLinkState, form: FormData): 
     });
     // Invited users already have an account. Unknown addresses get the same
     // confirmation, without creating an account or revealing whether one exists.
-    if (error && !['otp_disabled', 'user_not_found', 'signup_disabled'].includes(error.code ?? '')) {
+    // Auth limits how often it sends an email only for addresses with an account.
+    if (error && !['otp_disabled', 'user_not_found', 'signup_disabled', 'over_email_send_rate_limit'].includes(error.code ?? '')) {
       return { error: 'The sign-in email could not be sent. Wait a minute and try again.' };
     }
     return { sent: true };

@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 import { AuthScreen } from '@/components/auth/auth-screen';
+import { loginErrorText, loginMessageText } from '@/lib/auth/login-notices';
 import { safeReturnPath } from '@/lib/auth/return-path';
 import { createClient } from '@/lib/supabase/server';
 import { verifiedUser } from '@/lib/auth/saml';
@@ -11,5 +12,5 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const supabase = await createClient();
   const { data } = await verifiedUser(supabase);
   if (data.user) redirect(safeReturnPath(returnTo ?? null));
-  return <AuthScreen mode={mode === 'signup' ? 'signup' : 'signin'} error={error} message={message} returnTo={returnTo} />;
+  return <AuthScreen mode={mode === 'signup' ? 'signup' : 'signin'} error={loginErrorText(error)} message={loginMessageText(message)} returnTo={returnTo} />;
 }

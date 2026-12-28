@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { verifiedUser } from '@/lib/auth/saml';
 import { env } from '@/lib/env';
+import type { LoginErrorCode } from '@/lib/auth/login-notices';
 import { safeReturnPath } from '@/lib/auth/return-path';
 import { createClient } from '@/lib/supabase/server';
 
@@ -27,7 +28,7 @@ export async function GET(request: Request) {
         target.searchParams.set('error', 'invalid');
         return NextResponse.redirect(target);
       }
-      const query = new URLSearchParams({ error: 'Authentication link is invalid or expired' });
+      const query = new URLSearchParams({ error: 'link' satisfies LoginErrorCode });
       if (returnTo !== '/dashboard') query.set('return_to', returnTo);
       return NextResponse.redirect(new URL('/login?' + query, env().ADPORT_CLOUD_BASE_URL));
     }

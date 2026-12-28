@@ -70,16 +70,21 @@ export function planForPrice(priceId: string | undefined): PlanId | undefined {
 
 type BillingSql = postgres.Sql | postgres.TransactionSql;
 
-export async function lockBillingOrganization(sql: BillingSql, organizationId: string): Promise<string> {
+async function lockDefaultProject(sql: BillingSql, organizationId: string): Promise<string | undefined> {
   const [company] = await sql<Array<{ defaultProjectId: string }>>`
     select default_project_id from public.organization_groups where id = ${organizationId} for update
   `;
-  if (!company) throw new Error('Billing organization not found.');
-  return company.defaultProjectId;
+  return company?.defaultProjectId;
 }
 
-/** Read under the organization lock. Event snapshots can arrive in any order. */
-export async function currentStripeSubscription(customerId: string, organizationId: string, preferredId?: string | null): Promise<Stripe.Subscription | undefined> {
+export async function lockBillingOrganization(sql: BillingSql, organizationId: string): Promise<string> {
+  const defaultProjectId = await lockDefaultProject(sql, organizationId);
+  if (!defaultProjectId) throw new Error('Billing organization not found.');
+  return defaultProjectId;
+}
+
+/** Every subscription bound to the organization, ended ones included. */
+export async function organizationStripeSubscriptions(customerId: string, organizationId: string, preferredId?: string | null): Promise<Stripe.Subscription[]> {
   const subscriptions = await stripeClient().subscriptions.list({ customer: customerId, status: 'all', limit: 100 });
   if (subscriptions.has_more) throw new Error('Too many subscriptions to reconcile safely.');
   const bound = subscriptions.data.filter(subscription => {
@@ -89,6 +94,12 @@ export async function currentStripeSubscription(customerId: string, organization
     return subscription.metadata.organizationId === organizationId || subscription.id === preferredId;
   });
   if (!bound.length && subscriptions.data.length) throw new Error('Stripe customer has no subscription bound to this organization.');
+  return bound;
+}
+
+/** Read under the organization lock. Event snapshots can arrive in any order. */
+export async function currentStripeSubscription(customerId: string, organizationId: string, preferredId?: string | null): Promise<Stripe.Subscription | undefined> {
+  const bound = await organizationStripeSubscriptions(customerId, organizationId, preferredId);
   const rank = (subscription: Stripe.Subscription) => subscriptionHasAccess(subscription.status) ? 2 : subscriptionEnded(subscription.status) ? 0 : 1;
   bound.sort((a, b) => rank(b) - rank(a) || b.created - a.created || b.id.localeCompare(a.id));
   const highest = bound[0];
@@ -246,8 +257,13 @@ export async function processStripeEvent(event: Stripe.Event): Promise<'processe
         where provider_subscription_id = ${snapshot.id} or provider_customer_id = ${customerId} limit 1
       `;
     const organizationId = targets[0]?.organizationId;
-    if (!organizationId) throw new Error('Stripe subscription is not bound to an Adport organization.');
-    const defaultProjectId = await lockBillingOrganization(sql, organizationId);
+    const defaultProjectId = organizationId && await lockDefaultProject(sql, organizationId);
+    if (!organizationId || !defaultProjectId) {
+      // Deleting an organization ends its subscription. Stripe reports that when the organization is already gone.
+      const { status } = await stripeClient().subscriptions.retrieve(snapshot.id);
+      if (subscriptionEnded(status)) return { result: 'ignored' as const };
+      throw new Error('Stripe subscription is not bound to an Adport organization.');
+    }
     const synced = await syncLockedSubscription(sql, organizationId, defaultProjectId, customerId, event.id);
     return { result: 'processed' as const, defaultProjectId, analytics: synced.analytics };
   });

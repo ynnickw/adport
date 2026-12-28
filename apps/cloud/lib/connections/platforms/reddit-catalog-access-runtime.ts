@@ -3,8 +3,9 @@ import { AdportError, createContext, PolicyEngine, type AdProvider } from '@adpo
 import { RedditCatalogService, RedditAdsClient, redditCatalogTools } from '@adport/provider-reddit';
 import { PostgresRedditCatalogAccessStore } from './reddit-catalog-access';
 import { createAccountScopeAuthorizer } from '../account-scope';
+import { rotateProviderTokens } from '../credential-rotation';
 import { hydrateReddit } from '../provider-oauth';
-import { getOrganizationPolicy, listOrganizationAdAccounts, loadEnabledAccountIds, loadProviderCredentials, updateProviderCredential, PostgresAuditStore, PostgresPendingStore } from '../../repository';
+import { getOrganizationPolicy, listOrganizationAdAccounts, loadEnabledAccountIds, loadProviderCredentials, PostgresAuditStore, PostgresPendingStore } from '../../repository';
 import type { TenantPrincipal } from '../../types';
 
 export async function createRedditCatalogAccessRuntime(principal: TenantPrincipal, accountId: string) {
@@ -16,7 +17,9 @@ export async function createRedditCatalogAccessRuntime(principal: TenantPrincipa
     async get<T>(path: string, params?: Record<string, unknown>) {
       const enabled = await loadEnabledAccountIds(principal.organizationId);if (!enabled.reddit?.has(accountId)) throw new AdportError('POLICY_VIOLATION', 'Enable the advertiser and finish Reddit connection setup before granting catalog access.');
       const credentials = await loadProviderCredentials(principal.organizationId), stored = credentials.reddit;if (!stored) throw new AdportError('NOT_CONNECTED', 'Reconnect Reddit before granting access. Revocation remains available.');
-      return new RedditAdsClient({ ...hydrateReddit(stored), onRefreshToken: async refreshToken => { await updateProviderCredential(principal.organizationId, 'reddit', { ...stored, refreshToken }); } }).get<T>(path, params);
+      return new RedditAdsClient({ ...hydrateReddit(stored), onRefreshToken: refreshToken => rotateProviderTokens({
+        organizationId: principal.organizationId, provider: 'reddit', connectionId: stored.connectionId, expected: stored, tokens: { refreshToken },
+      }) }).get<T>(path, params);
     }, post: denied, patch: denied, delete: denied, getPaged: denied,
   }, store);
   const provider: AdProvider = { id: 'reddit', capabilities: () => ({ serverDryRun: false }), listAccounts: async () => [], report: denied,

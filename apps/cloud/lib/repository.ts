@@ -67,8 +67,8 @@ export async function requireProjectAdminAccess(userId: string | undefined, proj
   if (role !== 'owner' && role !== 'admin') throw new Error('Owner or admin access is required.');
 }
 
-export async function getOrganizationPolicy(organizationId: string): Promise<Policy> {
-  const rows = await db()<Array<{ policy: unknown }>>`
+export async function getOrganizationPolicy(organizationId: string, sql: postgres.Sql | postgres.TransactionSql = db()): Promise<Policy> {
+  const rows = await sql<Array<{ policy: unknown }>>`
     select policy from public.organization_settings where organization_id = ${organizationId}
   `;
   return policySchema.parse(rows[0]?.policy ?? {});
@@ -253,25 +253,6 @@ export async function loadProviderCredentials(organizationId: string, includePen
     };
   }
   return credentials as Partial<{ [P in CloudProvider]: ProviderCredentialMap[P] & { connectionId: string } }>;
-}
-
-export async function updateProviderCredential<P extends CloudProvider>(
-  organizationId: string,
-  provider: P,
-  credential: ProviderCredentialMap[P],
-  selectionId?: string,
-): Promise<void> {
-  const rows = await db()<Array<{ connectionId: string }>>`
-    update private.provider_credentials
-    set ciphertext = ${encryptSecret(credential, `connection:${organizationId}:${provider}`)}, updated_at = now()
-    where organization_id = ${organizationId} and provider = ${provider}
-      and (${selectionId ?? null}::uuid is null or exists (
-        select 1 from public.connections connection where connection.id = private.provider_credentials.connection_id
-          and connection.account_selection_id = ${selectionId ?? null}::uuid
-      ))
-    returning connection_id
-  `;
-  if (rows.length !== 1) throw new Error(`No ${provider} connection exists for credential rotation.`);
 }
 
 export async function setConnectionVerification(

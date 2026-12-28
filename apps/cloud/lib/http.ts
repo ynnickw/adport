@@ -32,11 +32,27 @@ export function apiError(error: unknown, status?: number): NextResponse {
     : { error: message }, { status: responseStatus });
 }
 
+/** What went wrong with a tool, as MCP reports it. */
+export function toolError(error: unknown): NextResponse {
+  if (!(error instanceof AdportError)) return apiError(error);
+  return noStoreJson({ error: error.message, code: error.code, details: error.details }, errorStatus(error));
+}
+
 /** Text for a change that the platform refused after its approval. Undefined for every other failure. */
 export function refusedChange(error: unknown): string | undefined {
   const details = error instanceof AdportError ? error.details as { apply_state?: string; refusal_reason?: string } | undefined : undefined;
   if (details?.apply_state !== 'REFUSED') return undefined;
   return `Not applied. The platform refused this change${details.refusal_reason ? `: ${details.refusal_reason}` : ''}. Nothing was changed. Request a new preview to try again.`;
+}
+
+/**
+ * Rate-limit subject for unauthenticated requests. Vercel overwrites this header at its edge.
+ * Other hosts share one subject, because callers can set forwarded headers themselves.
+ */
+export function clientAddress(request: Request): string {
+  return process.env.VERCEL === '1'
+    ? request.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim() || 'unknown'
+    : 'non-vercel';
 }
 
 export function noStoreJson(body: unknown, status = 200): NextResponse {

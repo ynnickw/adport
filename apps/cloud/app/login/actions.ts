@@ -2,6 +2,7 @@
 
 import { redirect } from 'next/navigation';
 import { env } from '@/lib/env';
+import { CONFIRM_EMAIL_MESSAGE, signUpErrorCode, type LoginErrorCode } from '@/lib/auth/login-notices';
 import { safeReturnPath } from '@/lib/auth/return-path';
 import { createClient } from '@/lib/supabase/server';
 
@@ -11,7 +12,7 @@ function credentials(formData: FormData, mode: 'signin' | 'signup') {
   const email = String(formData.get('email') ?? '').trim();
   const password = String(formData.get('password') ?? '');
   if (!email || password.length < 12) {
-    const query = new URLSearchParams({ error: 'Use a valid email and a password of at least 12 characters' });
+    const query = new URLSearchParams({ error: 'credentials' satisfies LoginErrorCode });
     if (mode === 'signup') query.set('mode', 'signup');
     const returnTo = safeReturnPath(formData.get('return_to'));
     if (returnTo !== '/dashboard') query.set('return_to', returnTo);
@@ -40,12 +41,12 @@ export async function signUp(formData: FormData) {
     },
   });
   if (error) {
-    const query = new URLSearchParams({ mode: 'signup', error: error.message });
+    const query = new URLSearchParams({ mode: 'signup', error: signUpErrorCode(error.code) });
     if (returnTo !== '/dashboard') query.set('return_to', returnTo);
     redirect('/login?' + query);
   }
   if (data.session) redirect(returnTo);
-  const query = new URLSearchParams({ message: 'Check your email to confirm your account' });
+  const query = new URLSearchParams({ message: CONFIRM_EMAIL_MESSAGE });
   if (returnTo !== '/dashboard') query.set('return_to', returnTo);
   redirect('/login?' + query);
 }
@@ -55,7 +56,7 @@ export async function signInWithSocialProvider(formData: FormData) {
   const returnTo = safeReturnPath(formData.get('return_to'));
   const mode = formData.get('mode') === 'signup' ? 'signup' : 'signin';
   if (!socialProviders.has(provider)) {
-    const query = new URLSearchParams({ error: 'Unsupported sign-in provider' });
+    const query = new URLSearchParams({ error: 'provider' satisfies LoginErrorCode });
     if (mode === 'signup') query.set('mode', 'signup');
     if (returnTo !== '/dashboard') query.set('return_to', returnTo);
     redirect(`/login?${query}`);
@@ -70,7 +71,7 @@ export async function signInWithSocialProvider(formData: FormData) {
     options: { redirectTo: callback.toString(), ...(provider === 'azure' ? { scopes: 'email' } : {}) },
   });
   if (error || !data.url) {
-    const query = new URLSearchParams({ error: error?.message ?? 'Unable to start social sign-in' });
+    const query = new URLSearchParams({ error: 'social' satisfies LoginErrorCode });
     if (mode === 'signup') query.set('mode', 'signup');
     if (returnTo !== '/dashboard') query.set('return_to', returnTo);
     redirect(`/login?${query}`);

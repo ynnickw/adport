@@ -1,4 +1,4 @@
-import { useId, type ComponentProps } from 'react';
+import { useId, type ComponentProps, type Ref } from 'react';
 import { TEAM_ROLES } from '@/lib/organizations/team-roles';
 import type { InviteProfileScope } from '@/lib/organizations/member-profiles';
 import { InfoTooltip } from '../ui/info-tooltip';
@@ -14,10 +14,10 @@ export function TeamRolesTooltip({ scope }: { scope: InviteProfileScope }) {
   </InfoTooltip>;
 }
 
-export function MemberRoleField({ scope, ...props }: { scope: InviteProfileScope } &
+export function MemberRoleField({ scope, ref, ...props }: { scope: InviteProfileScope; ref?: Ref<HTMLDivElement> } &
   Pick<ComponentProps<typeof Select>, 'options' | 'value' | 'defaultValue' | 'onValueChange'>) {
   const id = useId();
-  return <div className="field">
+  return <div ref={ref} className="field">
     <div className="field-label"><label htmlFor={id}>Role</label><TeamRolesTooltip scope={scope} /></div>
     <Select {...props} name="role" id={id} aria-label="Role" />
   </div>;

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   clientRegistrationSchema,
   mcpResourceUrl,
@@ -14,6 +14,11 @@ import {
   type McpOAuthClient,
 } from '@/lib/mcp/oauth';
 import { safeReturnPath } from '@/lib/auth/return-path';
+import { POST as register } from '@/app/oauth/register/route';
+
+const mocks = vi.hoisted(() => ({ rate: vi.fn() }));
+vi.mock('@/lib/repository', () => ({ enforceRateLimit: mocks.rate }));
+vi.mock('@/lib/mcp/oauth-repository', () => ({ registerMcpOAuthClient: vi.fn() }));
 
 const client: McpOAuthClient = {
   clientId: 'adp_client_test',
@@ -144,5 +149,22 @@ describe('MCP OAuth protocol helpers', () => {
   it('deduplicates requested scopes without widening them', () => {
     expect(parseScopes('tools:read tools:read')).toEqual(['tools:read']);
     expect(parseScopes(undefined)).toEqual(['tools:read', 'tools:write']);
+  });
+});
+
+describe('client registration rate limit', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([
+    ['', 'non-vercel'],
+    ['1', '192.0.2.10'],
+  ])('counts requests with VERCEL=%j under %s', async (vercel, subject) => {
+    vi.stubEnv('VERCEL', vercel);
+    mocks.rate.mockResolvedValue(false);
+    const response = await register(new Request('https://app.adport.test/oauth/register', {
+      method: 'POST', headers: { 'x-vercel-forwarded-for': '192.0.2.10', 'x-forwarded-for': '192.0.2.20' },
+    }));
+    expect(response.status).toBe(429);
+    expect(mocks.rate).toHaveBeenLastCalledWith(`mcp-oauth-register:${subject}`, 20);
   });
 });

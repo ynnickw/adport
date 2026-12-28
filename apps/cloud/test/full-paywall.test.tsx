@@ -1,20 +1,24 @@
+// @vitest-environment jsdom
+import { cleanup, render as mount, screen } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ComponentProps, ReactNode } from 'react';
 import { PlanLimitModal } from '@/components/billing/plan-limit-modal';
 import { UpgradeProvider } from '@/components/billing/upgrade-context';
 import type { BillingOptions } from '@/lib/billing/billing-options';
 
-const mocks = vi.hoisted(() => ({ checkout: vi.fn(), portal: vi.fn(), forms: vi.fn() }));
+const mocks = vi.hoisted(() => ({ checkout: vi.fn(), portal: vi.fn(), interval: vi.fn(), forms: vi.fn() }));
 vi.mock('@/components/ui/dialog', () => ({ Dialog: ({ title, children, portal }: { title: string; children: ReactNode; portal: boolean }) => <section role="dialog" aria-label={title} data-portal={portal}>{children}</section> }));
-vi.mock('@/app/dashboard/billing/actions', () => ({ startProjectSubscriptionForm: mocks.checkout, changeProjectSubscriptionForm: mocks.portal }));
+vi.mock('@/app/dashboard/billing/actions', () => ({ startProjectSubscriptionForm: mocks.checkout, changeProjectSubscriptionForm: mocks.portal, currentProjectBillingInterval: mocks.interval }));
 vi.mock('@/app/dashboard/billing/billing-form', () => ({ BillingForm: (props: { label: string }) => { mocks.forms(props); return <button>{props.label}</button>; } }));
 
 const options: BillingOptions = { hasSubscription: false, portalAvailable: false, available: { pro: { monthly: true, annual: true }, growth: { monthly: true, annual: true }, business: { monthly: true, annual: true } } };
 const limit = { kind: 'active_accounts' as const, currentPlan: 'Free', recommendedPlan: 'growth' as const, message: 'Your selection needs 12 accounts.' };
-const render = (canManageBilling = true, billingOptions = options) => renderToStaticMarkup(<UpgradeProvider value={{ planId: 'free', canManageBilling, projectId: 'project', billingOptions }}><PlanLimitModal limit={limit} onClose={() => {}} /></UpgradeProvider>);
+const paywall = (canManageBilling = true, billingOptions = options, selection?: ComponentProps<typeof PlanLimitModal>['selection']) => <UpgradeProvider value={{ planId: 'free', canManageBilling, projectId: 'project', billingOptions }}><PlanLimitModal limit={limit} selection={selection} onClose={() => {}} /></UpgradeProvider>;
+const render = (canManageBilling?: boolean, billingOptions?: BillingOptions) => renderToStaticMarkup(paywall(canManageBilling, billingOptions));
 
 beforeEach(() => vi.clearAllMocks());
+afterEach(cleanup);
 describe('contextual upgrade paywall', () => {
   it('explains the plan limit and shows paid options, optional comparison, and a single Free exit', () => {
     const html = render();
@@ -39,12 +43,26 @@ describe('contextual upgrade paywall', () => {
     expect(mocks.forms).not.toHaveBeenCalled();
     expect(html).not.toContain('Start 7-day free trial');
   });
-  it('routes existing subscriptions to the billing portal without creating a second checkout', async () => {
-    render(true, { ...options, hasSubscription: true, portalAvailable: true });
+  it.each(['monthly', 'annual'] as const)('routes %s subscriptions to the billing portal at their own interval without creating a second checkout', async interval => {
+    mocks.interval.mockResolvedValue(interval);
+    mount(paywall(true, { ...options, hasSubscription: true, portalAvailable: true }));
+    expect(mocks.forms).not.toHaveBeenCalled();
+    await screen.findByText('Upgrade to Growth');
+    expect(mocks.interval).toHaveBeenCalledExactlyOnceWith('project');
     await mocks.forms.mock.calls[0]![0].action({}, new FormData());
     expect(mocks.portal).toHaveBeenCalledOnce();
-    expect(mocks.portal).toHaveBeenCalledWith('project', 'growth', 'monthly', {}, expect.any(FormData));
+    expect(mocks.portal).toHaveBeenCalledWith('project', 'growth', interval, {}, expect.any(FormData));
     expect(mocks.checkout).not.toHaveBeenCalled();
+  });
+  it('shows the yearly price for more accounts to a yearly subscriber', async () => {
+    mocks.interval.mockResolvedValue('annual');
+    mount(paywall(true, { ...options, hasSubscription: true, portalAvailable: true }, { id: 'selection', projectId: 'project', added: 2, saveLater: () => {} }));
+    expect(await screen.findByText('€390 / year')).toBeTruthy();
+  });
+  it('keeps plan changes available when the current interval cannot be loaded', async () => {
+    mocks.interval.mockRejectedValue(new Error('Billing is unavailable.'));
+    mount(paywall(true, { ...options, hasSubscription: true, portalAvailable: true }));
+    expect(await screen.findByText('Upgrade to Growth')).toBeTruthy();
   });
   it('keeps the comparison usable when checkout is not configured', () => {
     const html = render(true, { ...options, available: { pro: { monthly: false, annual: false }, growth: { monthly: false, annual: false }, business: { monthly: false, annual: false } } });

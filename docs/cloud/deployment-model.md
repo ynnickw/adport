@@ -51,9 +51,11 @@ This applies to the self-hosted dashboard and to Adport Cloud.
 ### Disconnecting and deleting
 
 - **Google Ads:** Adport revokes the access at Google first, then deletes its copy. If that fails, the token stays so you can try again.
-- **Other platforms with a revocation API,** such as Microsoft and Reddit: Adport revokes the access before it deletes its copy.
+- **Other platforms with a revocation API,** such as Meta and Reddit: Adport revokes the access before it deletes its copy.
+- **Logins used more than once:** a platform can end the access of all projects that use the same login. If another connection to the same platform belongs to your organization, or you made it in another organization, Adport deletes only its own copy and tells you that the access at the platform stays. Google Ads, Tag Manager, Analytics and Search Console count as one platform. The access ends when you disconnect the last connection.
 - **Connections with a pasted credential:** Adport deletes its copy and tells you to revoke the credential at the platform.
-- **Deleting an organization** deletes its data. A user without any other membership is deleted too.
+- **Deleting a project** also revokes its Google Ads access under the same rule. Remove Adport's access to other platforms in their own settings.
+- **Deleting an organization** ends its subscription first, then deletes its data. The subscription ends immediately, without a refund for the remaining time. If Stripe does not confirm this, nothing is deleted and you can try again. A user without any other membership is deleted too.
 - **Old records** (audit events, pending changes, sign-in attempts and rate limits) are removed by a scheduled database job.
 
 ## Production deployment checklist
@@ -116,7 +118,9 @@ Platform app secrets stay on the server. Google Ads requests only `https://www.g
 
 Adport Cloud uses Apple's authorization-code sign-in through Adport's approved service-provider registration. The server signs its client secret with an ES256 private key and exchanges the code for a refresh token. It then creates bearer tokens that last one hour. The key is never shown to customers.
 
-Apple keeps one grant per Apple Ads user and app, so a new sign-in ends the previous one. Adport stores a SHA-256 digest of the Apple Ads user ID beside the encrypted grant. After a new sign-in it writes the new grant to the other projects with the same digest, but only where the person signing in is an owner or admin. Each of those projects gets an activity log entry.
+Apple keeps one grant per Apple Ads user and app, so a new sign-in ends the previous one. Adport stores a SHA-256 digest of the Apple Ads user ID beside the encrypted grant.
+
+Right after a new sign-in, before it reads the accounts, it writes the new grant to the other projects and open account choices with the same digest, but only where the person signing in is an owner or admin. Each of those projects gets an activity log entry.
 
 The local CLI uses Apple's client-credentials flow with your own API user.
 

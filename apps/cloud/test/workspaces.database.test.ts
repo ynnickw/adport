@@ -137,6 +137,13 @@ describeDatabase('company organizations and isolated projects', () => {
     const visible = await restricted.from('organizations').select('id').in('id', [firstProject, secondProject, company]);
     expect(visible.error).toBeNull();
     expect(visible.data).toEqual([{ id: firstProject }]);
+    for (const author of [owner, client]) {
+      await db()`insert into public.feedback (organization_id, created_by, subject, message)
+        values (${firstProject}, ${author}, 'Fixture question', 'A support message from one author.')`;
+    }
+    const messages = await restricted.from('feedback').select('created_by').eq('organization_id', firstProject);
+    expect(messages.error).toBeNull();
+    expect(messages.data).toEqual([{ created_by: client }]);
     const forged = await restricted.from('organization_group_memberships').insert({ organization_group_id: company, user_id: outsider, role: 'owner' });
     expect(forged.error).not.toBeNull();
     const principal = await applyPlanToPrincipal({ organizationId: firstProject, userId: client, scopes: ['tools:read', 'tools:write'] });

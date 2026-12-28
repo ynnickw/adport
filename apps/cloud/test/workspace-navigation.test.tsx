@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { changeDefaultProjectAction } from '@/app/dashboard/projects/actions';
+import { changeDefaultProjectAction, selectProjectAction } from '@/app/dashboard/projects/actions';
 import { ProjectSwitcher } from '@/components/organizations/project-switcher';
 import { ProjectManager } from '@/components/organizations/project-manager';
 import type { ProjectAccess } from '@/lib/organizations/workspaces';
@@ -61,6 +61,17 @@ describe('project switcher logos', () => {
     expect(logos({ logoPath: 'project/project/a.png' })).toEqual(['/api/workspace-logos/project/project?v=a.png']);
     cleanup();
     expect(logos({})).toEqual(['P']);
+  });
+});
+
+describe('switching projects', () => {
+  afterEach(() => { cleanup(); window.history.replaceState(null, '', '/'); });
+
+  it('opens the same page without the previous project’s record', () => {
+    window.history.replaceState(null, '', '/dashboard/approvals?projectId=project&review=change');
+    render(<ProjectSwitcher projects={[project('owner'), { ...project('owner'), id: 'next', name: 'Next project' }]} currentProjectId="project" />);
+    fireEvent.click(screen.getByText('Next project'));
+    expect(Object.fromEntries(vi.mocked(selectProjectAction).mock.calls[0]![0])).toEqual({ projectId: 'next', return_to: '/dashboard/approvals' });
   });
 });
 
