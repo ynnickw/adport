@@ -2,6 +2,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { SetupChecklist } from '@/components/dashboard/setup-checklist';
+import { ProjectSwitcher } from '@/components/organizations/project-switcher';
+import { WorkspaceNamesForm } from '@/app/onboarding/workspace-names-form';
 import { OnboardingFlow } from '@/app/onboarding/onboarding-flow';
 import type { AssistantConnectionStatus } from '@/lib/assistants/assistant-connection';
 import type { OAuthProviderView } from '@/app/dashboard/connections/provider-connections';
@@ -9,6 +11,7 @@ import type { OAuthProviderView } from '@/app/dashboard/connections/provider-con
 const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
 const saveNames = vi.hoisted(() => vi.fn(async (_state: unknown, _form: FormData) => ({ success: 'Workspace names saved.' })));
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
+vi.mock('@/app/dashboard/projects/actions', () => ({ selectProjectAction: vi.fn(), createProjectAction: vi.fn(), createOrganizationAction: vi.fn() }));
 vi.mock('@/app/onboarding/actions', () => ({ saveWorkspaceNamesAction: saveNames }));
 vi.mock('@/components/support/support-widget', () => ({ SupportLauncher: () => null }));
 vi.mock('@/components/assistants/assistant-connect', () => ({ AssistantConnect: ({ onStatusChange }: { onStatusChange(status: AssistantConnectionStatus): void }) =>
@@ -30,9 +33,20 @@ const savedGoogleAccount = {
 beforeEach(() => { vi.clearAllMocks(); vi.stubGlobal('fetch', vi.fn(async () => Response.json({ updated: true }))); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-it('lets owners edit names without leaving setup', async () => {
-  render(<OnboardingFlow {...props} initialStep="connect" workspace={{ organizationName: 'My organization', projectName: 'General' }} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Edit workspace names' }));
+it('starts with platforms and lets owners edit names without leaving setup', async () => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
+  const project = { id: 'project', name: 'General', logoPath: null, organizationName: 'My organization', organizationId: 'company',
+    organizationLogoPath: null, role: 'owner' as const, organizationRole: 'owner' as const, defaultProjectId: 'project', archivedAt: null };
+  render(<OnboardingFlow {...props} initialStep="connect" projectSwitcher={<ProjectSwitcher projects={[project]} currentProjectId="project"
+    editNames={<WorkspaceNamesForm organizationName={project.organizationName} projectName={project.name} projectId={project.id} />} />} />);
+  expect(screen.getByRole('heading', { name: 'Connect a platform' })).toBeTruthy();
+  expect(screen.getByRole('list', { name: 'Project setup progress' }).querySelector('[aria-current="step"]')?.textContent).toContain('Platform');
+  const trigger = screen.getByRole('button', { name: /Switch organization or project/ });
+  const menu = document.getElementById(trigger.getAttribute('aria-controls')!)!;
+  // jsdom does not implement the popover API.
+  vi.spyOn(menu, 'matches').mockReturnValue(false);
+  fireEvent.click(within(menu).getByText('Edit workspace names'));
   const organizationName = screen.getByRole('textbox', { name: 'Organization name' });
   const projectName = screen.getByRole('textbox', { name: 'First project name' });
   expect(organizationName).toHaveProperty('value', 'My organization');
@@ -56,17 +70,18 @@ it('starts at searchable platform selection without writing progress on page loa
   expect(fetch).not.toHaveBeenCalled();
 });
 
-it('connects another platform directly after enabling an account in new_project setup', async () => {
-  render(<OnboardingFlow {...props} {...savedGoogleAccount} setupKind="new_project" initialStep="accounts" accountsEnabled />);
+it.each(['first_project', 'new_project'] as const)('connects another platform directly after enabling an account in %s setup', async setupKind => {
+  render(<OnboardingFlow {...props} {...savedGoogleAccount} setupKind={setupKind} initialStep="accounts" accountsEnabled />);
   expect(screen.getByRole('heading', { name: 'Connect your assistant' })).toBeTruthy();
-
-  fireEvent.click(screen.getByRole('button', { name: 'Connect another platform' }));
+  expect(screen.queryByRole('button', { name: 'Connect another platform' })).toBeNull();
+  const progress = screen.getByRole('list', { name: 'Project setup progress' });
+  fireEvent.click(within(progress).getByRole('button', { name: 'Platform complete' }));
 
   const heading = await screen.findByRole('heading', { name: 'Connect a platform' });
   await waitFor(() => expect(document.activeElement).toBe(heading));
   expect(vi.mocked(fetch)).toHaveBeenCalledOnce();
   expect(vi.mocked(fetch).mock.calls[0]?.[0]).toBe('/api/onboarding');
-  expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0]?.[1]?.body))).toEqual({ organizationId: 'project', currentStep: 'connect', selectedAgent: 'chatgpt', setupKind: 'new_project' });
+  expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0]?.[1]?.body))).toEqual({ organizationId: 'project', currentStep: 'connect', selectedAgent: 'chatgpt', setupKind });
   expect(window.location.pathname + window.location.search).toBe('/onboarding?return_to=%2Fdashboard%2Fagents&resume=1&step=connect');
   expect(within(screen.getByRole('listitem', { name: 'Google Ads' })).getByText('Connected')).toBeTruthy();
   const nextProvider = new URL(screen.getByRole('link', { name: 'Connect Apple Ads' }).getAttribute('href')!, props.baseUrl);

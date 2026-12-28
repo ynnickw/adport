@@ -51,3 +51,28 @@ it('explains that it needs a hosted project', async () => {
   const { context, registry } = setup();
   await expect(registry.call('brief_get', {}, { ...context(), brief: undefined })).rejects.toMatchObject({ code: 'NOT_CONNECTED' });
 });
+
+it.each(['paying_customers', 'qualified_leads', 'profitable_revenue', 'market_validation', 'acquisition_payback'])(
+  'reviews %s without inferring goals or authority', async outcome => {
+    const { service, context, registry } = setup(), ctx = context();
+    const payload = { revision: 3, objective: { outcome, source: 'CRM' }, priorities: ['Validate conversion tracking'] };
+    const preview = await registry.call('brief_save', payload, ctx) as Preview;
+    expect(service.applyWrite).not.toHaveBeenCalled();
+    await registry.call('brief_save', { ...payload, pending_operation_id: preview.pending_operation_id }, ctx);
+    expect(service.applyWrite).toHaveBeenCalledWith(expect.objectContaining({ payload }), null);
+  },
+);
+
+it('guards versioned note reviews at the project and provider boundary', async () => {
+  const { service, context, registry } = setup(['meta']), ctx = context();
+  const payload = { note_id: '6d2c3ed3-2433-4012-b85e-d235bba42de8', version: 1, state: 'resolved', review_on: null };
+  await expect(registry.call('brief_note_update', { ...payload, version: undefined }, ctx)).rejects.toThrow();
+  const preview = await registry.call('brief_note_update', payload, ctx) as Preview;
+  expect(service.applyWrite).not.toHaveBeenCalled();
+  const apply = { ...payload, pending_operation_id: preview.pending_operation_id };
+  await expect(registry.call('brief_note_update', { ...apply, state: 'active' }, ctx)).rejects.toThrow();
+  await registry.call('brief_note_update', apply, ctx);
+  await expect(registry.call('brief_note_update', apply, ctx)).rejects.toThrow();
+  expect(service.applyWrite).toHaveBeenCalledOnce();
+  expect(service.applyWrite).toHaveBeenCalledWith(expect.objectContaining({ accountId: 'project', payload }), ['meta']);
+});

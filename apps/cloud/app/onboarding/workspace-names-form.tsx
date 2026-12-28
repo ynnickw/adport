@@ -1,3 +1,5 @@
+'use client';
+
 import { useId } from 'react';
 import { Input } from '@/components/ui/controls';
 import { WorkspaceForm } from '@/components/organizations/workspace-form';

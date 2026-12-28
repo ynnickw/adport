@@ -2,7 +2,7 @@
    Below 881 px the sidebar becomes a frame around the page: the project and its shortcuts at the top, the pages of the
    area as tabs, and the areas as a bar at the bottom. The document itself scrolls, so the browser can hide its own bars
    and tapping the status bar returns to the top. The project row scrolls away. The tabs and the bottom bar stay. */
-.phone-only, .phone-shortcuts { display: none; }
+.phone-only, .phone-shortcuts, .area-pages .tab-short { display: none; }
 
 @media (max-width: 880px) {
   :root { --project-row: 3.25rem; --tab-row: 2.75rem; --bottom-bar: calc(3.625rem + env(safe-area-inset-bottom)); }
@@ -14,7 +14,7 @@
   html:has(.app-dialog[open]) { overflow: hidden; }
   .phone-only { display: block; }
 
-  .app-shell { display: block; height: auto; min-height: 100dvh; padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
+  .app-shell { display: block; height: auto; min-height: 100dvh; padding-top: env(safe-area-inset-top); padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
   .main { display: block; padding-bottom: var(--bottom-bar); }
   .dashboard-scroll { overflow: visible; scroll-padding-top: 0; --page-gutter: 1.25rem; }
   .dashboard-scroll .page { padding-inline: var(--page-gutter); }
@@ -38,7 +38,7 @@
   .area-pages a { flex: none; min-height: 0; padding: .15rem .7rem 0; border-radius: 0; color: var(--muted); white-space: nowrap; }
   .area-pages a:hover { background: transparent; }
   .area-pages a[aria-current="page"] { background: transparent; color: var(--ink); }
-  .area-pages a[aria-current="page"]::before { position: absolute; inset: auto .7rem 0; height: 2px; border-radius: 2px 2px 0 0; background: var(--ink); content: ""; }
+  .area-pages a[aria-current="page"]::before { position: absolute; inset: auto .7rem 0; height: 2px; border-radius: 2px 2px 0 0; background: var(--signal-ink); content: ""; }
   .area-pages a svg, #review-dock, .area-budget, .area-tools { display: none; }
 
   .area-rail {
@@ -46,8 +46,14 @@
     padding: .25rem max(.25rem, env(safe-area-inset-right)) calc(.25rem + env(safe-area-inset-bottom)) max(.25rem, env(safe-area-inset-left));
   }
   .rail-item { flex: 1; min-width: 0; }
-  .rail-link { height: 3.125rem; gap: .2rem; font-size: clamp(.625rem, 2.8vw, .75rem); }
-  .rail-link[aria-current]::before { display: none; }
+  .rail-link { height: 3.125rem; gap: .2rem; font-size: clamp(.6875rem, 3vw, .75rem); }
+  .rail-link[aria-current]::before { inset: -.25rem auto auto 50%; transform: translateX(-50%); width: 1.75rem; height: 3px; border-radius: 0 0 3px 3px; background: var(--orange); }
+  .area-pages a:focus-visible { outline-offset: -3px; }
+  :is(.area-pages, .filter-tabs, .ask-assistant-questions):is([data-more-left], [data-more-right]) {
+    mask-image: linear-gradient(to right, transparent, black var(--left-edge, 0px), black calc(100% - var(--right-edge, 0px)), transparent);
+  }
+  [data-more-left] { --left-edge: 1.5rem; }
+  [data-more-right] { --right-edge: 1.5rem; }
   .rail-link .nav-badge { right: calc(50% - 1.35rem); }
   .rail-brand, .rail-profile, .rail-toggle, .rail-pages { display: none; }
 
@@ -59,7 +65,77 @@
 @media (max-width: 600px) {
   .dashboard-scroll { --page-gutter: 1rem; }
   .nav.area-pages { padding-inline: .3rem; }
+  .area-pages .tab-short { display: inline; }
+  .area-pages .tab-full { display: none; }
+  .area-pages a { padding-inline: clamp(.45rem, 2.65vw, .7rem); }
+  .area-pages a[aria-current="page"]::before { inset-inline: clamp(.45rem, 2.65vw, .7rem); }
   .area-panel > .workspace { padding-inline: .4rem; }
+}
+
+/* Keep setup on the document scroller. The header and title scroll away with the steps. */
+@media (max-width: 880px) {
+  .onboarding-page:has(> .setup-scroll) {
+    display: block; height: auto; padding: env(safe-area-inset-top) max(1rem, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(1rem, env(safe-area-inset-left));
+  }
+  .onboarding-page .onboarding-head { position: static; margin-inline: -1rem; padding-inline: 1rem; flex-wrap: nowrap; min-height: 3.75rem; padding-block: .4rem; gap: .5rem; }
+  .onboarding-head > a { margin: 0; }
+  .onboarding-head .onboarding-project { order: 0; flex: 1 1 0; margin: 0; padding: 0; border: 0; max-width: 20rem; }
+  .onboarding-head .workspace-trigger { min-height: 2.75rem; padding: .2rem .45rem; gap: .5rem; }
+  .onboarding-head-actions { display: flex; gap: .25rem; }
+  .onboarding-head-actions .button { min-height: 2.75rem; padding-inline: .6rem; }
+  .onboarding-head-actions .support-inline { display: grid; padding: 0; width: 2.75rem; height: 2.75rem; place-items: center; color: var(--muted); }
+  .onboarding-page .support-fab { display: none; }
+  .setup-scroll { overflow: visible; }
+  .setup-progress button { min-height: 2.75rem; }
+  .setup-flow > .onboarding-title { position: static; padding: 0; }
+  .setup-flow .onboarding-title h1 { margin-bottom: 0; scroll-margin-top: 4rem; }
+  .setup-flow .onboarding-title p { margin-top: .4rem; }
+  .setup-flow-content, .setup-connect, .setup-connect-body, .setup-connect-instructions, .first-answer { grid-template-columns: minmax(0, 1fr); }
+  .setup-connect .button, .setup-flow .button, .setup-draft .link-button, .first-answer-topics button { min-height: 2.75rem; }
+  .setup-connect-help, .first-answer summary { min-height: 2.75rem; align-content: center; }
+  .setup-prompt-fallback { font-size: 1rem; }
+  .setup-first-question > div { min-width: 0; }
+  .setup-draft { justify-content: center; }
+  .setup-connect .assistant-code:not(.is-command) { grid-template-columns: minmax(0, 1fr) auto; gap: .25rem .5rem; }
+  .setup-connect .assistant-code:not(.is-command) > span { grid-column: 1; }
+  .setup-connect .assistant-code:not(.is-command) .button { grid-area: 1 / 2 / 3; }
+}
+@media (max-width: 600px) {
+  .setup-layout { padding-top: .5rem; gap: .55rem; }
+  .setup-progress { justify-content: space-between; }
+  .setup-connect, .first-answer, .setup-connect-body { gap: .65rem; }
+  .setup-flow-actions { gap: .5rem; }
+  .setup-flow-actions .button { padding-inline: .75rem; }
+  .setup-flow-actions[data-step="accounts"] .button { width: 100%; }
+  .setup-flow-actions[data-step="accounts"] .secondary { background: transparent; box-shadow: none; border-color: transparent; color: var(--muted); }
+  .setup-rail .setup-progress button > span:last-child { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: .25em; }
+  .brief-card#objective .brief-foot { display: grid; grid-template-columns: minmax(0, 1fr); gap: .55rem; }
+  .brief-card#objective .brief-foot .button { min-height: 2.75rem; }
+  .brief-card#objective .brief-foot .button + .button { border-color: transparent; background: transparent; color: var(--muted); }
+  .first-answer-topics { flex-wrap: nowrap; justify-content: space-between; }
+  .first-answer-topics button { padding-inline: .45rem; }
+  .setup-first-question .first-answer-copy { flex: 1 0 100%; }
+  .setup-connect .assistant-code { padding-block: .6rem; }
+  .setup-connect-footer { padding-top: .25rem; }
+  .onboarding-head:has(.onboarding-head-actions .button) .workspace-trigger-logos { display: none; }
+}
+@media (max-width: 370px) {
+  .onboarding-page .onboarding-head { padding-inline: .65rem; gap: .25rem; }
+  .setup-later > span { display: none; }
+  .setup-later { text-transform: capitalize; }
+  .onboarding-head-actions .button-face-pending { font-size: .75rem; }
+  .onboarding-head-actions .button-face-pending .action-spinner { display: none; }
+  .setup-progress li { font-size: .75rem; gap: .3rem; }
+  .setup-progress li:not(:last-child)::after { content: none; }
+  .setup-assistant-tabs [role="tab"] { gap: .35rem; padding-inline: .4rem; }
+  .setup-flow-actions .button { padding-inline: .6rem; }
+  .setup-connect .assistant-code:not(.is-command) > span { grid-area: 1 / 1; }
+  .setup-connect .assistant-code:not(.is-command) pre { grid-column: 1 / -1; }
+  .setup-connect .assistant-code:not(.is-command) .button { grid-area: 1 / 2; }
+  .setup-connect-body { padding: .75rem; }
+  .first-answer-topics { gap: .125rem; }
+  .first-answer-topics button { padding-inline: .3rem; font-size: .75rem; }
+  .area-pages a { font-size: .8125rem; }
 }
 
 /* ── Lists with little room ─────────────────────────────────────────────
@@ -198,14 +274,14 @@
   /* The period and currency lead the Overview. What they compare with stands beside them. */
   .overview-page > .page-head h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .overview-page > .page-head .page-title { order: 1; flex: 1 1 3.75rem; min-width: 0; line-height: 1.3; text-align: end; text-wrap: balance; }
-  .overview-metrics .metric { display: grid; grid-template: 1.25rem 2rem / minmax(0, 1fr) auto; align-items: center; }
+  .overview-metrics .metric { display: grid; grid-template: minmax(1.25rem, auto) 2rem / minmax(0, 1fr) auto; align-items: center; }
   .overview-metrics .metric-top { display: contents; }
   .overview-metrics :is(.metric-icon, .overview-icon-skeleton) { display: none; }
   .overview-metrics .metric-label { grid-area: 1 / 1 / auto / -1; font-size: .8125rem; }
-  .overview-metrics .metric-change { grid-area: 1 / 1 / auto / -1; justify-self: end; }
+  .overview-metrics .metric-change { grid-area: 3 / 1 / auto / -1; margin: .15rem 0 0; }
   .overview-metrics .metric-value { grid-area: 2 / 1; min-height: 0; margin: 0; font-size: clamp(.875rem, calc((100cqi - 1.75rem) / (var(--metric-value-length, 1) * .61)), var(--metric-value-max-size)); }
   .overview-metrics .metric-top .info-trigger { grid-area: 2 / 2; justify-self: end; margin-right: -.3rem; }
-  .overview-metrics .metric-foot { grid-area: 3 / 1 / auto / -1; margin-top: .15rem; }
+  .overview-metrics .metric-foot { grid-column: 1 / -1; margin-top: .15rem; }
   .overview-metrics .metric > .skeleton-line { grid-column: 1 / -1; margin-top: 0; }
   .overview-metrics .overview-caption-skeleton { margin-top: .15rem; }
   .overview-report-links > a:not(.button) { display: none; }

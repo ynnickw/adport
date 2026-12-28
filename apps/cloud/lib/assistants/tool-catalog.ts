@@ -1,3 +1,4 @@
+import type postgres from 'postgres';
 import 'server-only';
 import { createHash } from 'node:crypto';
 import type { ToolCategory, ToolSelection, ToolProvider } from '@adport/core';
@@ -6,7 +7,7 @@ import { HttpError } from '@/lib/http';
 import { mcpResourceUrl } from '@/lib/mcp/oauth';
 import { LEGACY_TOOL_SELECTION, toolSelectionSchema } from '@/lib/mcp/tool-selection';
 
-interface CatalogConnection {
+export interface CatalogConnection {
   organizationId: string;
   userId?: string;
   clientId?: string;
@@ -26,16 +27,16 @@ export function catalogConnectionKey(connection: CatalogConnection): string {
   ])).digest('hex');
 }
 
-export async function loadToolSelection(connection: CatalogConnection): Promise<ToolSelection> {
+export async function loadToolSelection(connection: CatalogConnection, sql: postgres.Sql | postgres.TransactionSql = db()): Promise<ToolSelection> {
   if (connection.oauthOrganizationGrantId) {
-    const [selection] = await db()<Array<{ profile: string; providers: ToolProvider[] | null; categories: ToolCategory[] | null }>>`
+    const [selection] = await sql<Array<{ profile: string; providers: ToolProvider[] | null; categories: ToolCategory[] | null }>>`
       select profile, providers, categories from private.mcp_oauth_organization_grants where id = ${connection.oauthOrganizationGrantId}
         and user_id = ${connection.userId ?? null} and client_id = ${connection.clientId ?? null}
         and resource = ${connection.resource ?? mcpResourceUrl()}`;
     if (!selection) throw new HttpError('This assistant connection is no longer available.', 403);
     return toolSelectionSchema.parse(selection);
   }
-  const rows = await db()<Array<{ profile: string; providers: ToolProvider[] | null; categories: ToolCategory[] | null }>>`
+  const rows = await sql<Array<{ profile: string; providers: ToolProvider[] | null; categories: ToolCategory[] | null }>>`
     select profile, providers, categories from private.mcp_tool_catalog_settings
     where connection_key = ${catalogConnectionKey(connection)}
   `;

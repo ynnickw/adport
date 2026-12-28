@@ -1,10 +1,11 @@
 import 'server-only';
 import { after } from 'next/server';
-import { AdportError, briefNoteAddSchema, briefNoteDeleteSchema, briefRulesSaveSchema, briefSaveSchema, type BriefService, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, briefNoteAddSchema, briefNoteDeleteSchema, briefNoteUpdateSchema, briefRulesSaveSchema, briefSaveSchema, type BriefService, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { assistantBrief } from './reads';
 import { requireScope } from '../auth/principal';
 import type { PlatformScope } from '../monitoring/store';
 import type { TenantPrincipal } from '../types';
-import { addNote, deleteNote, findNote, readBrief, resolveBrief, resolveRules, saveBrief, saveRules } from './store';
+import { addNote, changeNote, prepareNote, findNote, resolveBrief, resolveRules, saveBrief, saveRules } from './store';
 
 const preview = (summary: string, changes: string[], notes: string[] = []): WritePreview =>
   ({ summary, changes, coercions: [], budgetDeltas: [], serverValidated: true, ...(notes.length ? { notes } : {}) });
@@ -18,28 +19,49 @@ export function checkBudgetsSoon(projectId: string): void {
 
 /** The assistant-facing side of the project brief. It has no access to any ad platform. */
 export class ProjectBrief implements BriefService {
-  constructor(private readonly principal: TenantPrincipal) {}
+  constructor(private readonly principal: TenantPrincipal, private readonly campaignReadOnly = false) {}
 
   get scopeId() { return this.principal.organizationId; }
 
   async get(providers: PlatformScope, search?: string) {
     requireScope(this.principal, 'tools:read');
-    return readBrief(this.scopeId, providers, { search });
+    return assistantBrief(this.scopeId, providers, !this.campaignReadOnly && this.principal.scopes.includes('tools:write') && this.principal.role !== 'viewer', search);
   }
 
   async previewWrite(op: WriteOperation, providers: PlatformScope): Promise<WritePreview> {
     this.authorize(op);
     switch (op.tool) {
-      case 'brief_save': return preview('Update the project brief', (await resolveBrief(this.principal, briefSaveSchema.parse(op.payload), providers)).changes);
+      case 'brief_save': {
+        const input = briefSaveSchema.parse(op.payload);
+        const { changes } = await resolveBrief(this.principal, input, providers);
+        // A dashboard or a second connection can have a wider view than the
+        // proposing assistant. Never expand the set of goals it can replace.
+        return { ...preview('Update the project brief', changes),
+          ...(input.goals ? { fingerprint: JSON.stringify(providers ? [...providers].sort() : null) } : {}) };
+      }
       case 'brief_rules_save': {
         const { changes, notices } = await resolveRules(this.principal, briefRulesSaveSchema.parse(op.payload), providers);
         return preview('Change monthly budgets and rules', changes, [...notices, 'A project owner or admin approves this in the dashboard. No campaign is changed.']);
       }
       case 'brief_note_add': {
-        const { text, date } = briefNoteAddSchema.parse(op.payload);
-        return preview('Add a project note', [`${date ?? 'Today'}: ${text}`]);
+        const note = briefNoteAddSchema.parse(op.payload);
+        const { existing } = await prepareNote(this.scopeId, note, providers);
+        if (existing) throw new AdportError('INVALID_INPUT', 'This note is already saved. Use brief_get to check it before proposing a change.');
+        return preview('Add a project note', [
+          [note.date ?? 'Today', note.kind, note.provider, note.ad_account_id, note.entity, note.text].filter(Boolean).join(' · '),
+          ...[note.rationale, note.evidence, note.review_on && 'Review on ' + note.review_on].filter((value): value is string => Boolean(value)),
+        ], note.kind === 'restriction' ? ['Advisory only. This does not enforce a rule.'] : []);
       }
-      case 'brief_note_delete': return preview('Delete a project note', [(await findNote(this.scopeId, briefNoteDeleteSchema.parse(op.payload).note_id)).text]);
+      case 'brief_note_delete':
+      case 'brief_note_update': {
+        const update = op.tool === 'brief_note_update' ? briefNoteUpdateSchema.parse(op.payload) : undefined;
+        const input = update ?? briefNoteDeleteSchema.parse(op.payload);
+        const note = await findNote(this.scopeId, input.note_id, providers);
+        if (input.version !== undefined && note.version !== input.version) throw new AdportError('PENDING_MISMATCH', 'This note changed. Read it again.');
+        return { ...preview(update ? 'Update a project note' : 'Delete a project note',
+          [note.text, ...(update ? [note.state + ' → ' + update.state, ...(update.review_on !== undefined ? ['Review: ' + (update.review_on ?? 'None')] : [])] : [])]),
+          fingerprint: String(note.version) };
+      }
       default: throw new AdportError('UNKNOWN_TOOL', `Unknown brief action ${op.tool}.`);
     }
   }
@@ -53,11 +75,13 @@ export class ProjectBrief implements BriefService {
         if (budgetsChanged) checkBudgetsSoon(this.scopeId);
         return { applied: true, resourceIds: [this.scopeId] };
       }
-      case 'brief_note_add': return { applied: true, resourceIds: [(await addNote(this.principal, briefNoteAddSchema.parse(op.payload))).id] };
+      case 'brief_note_add': return { applied: true, resourceIds: [(await addNote(this.principal, briefNoteAddSchema.parse(op.payload), providers)).id] };
+      case 'brief_note_update':
       case 'brief_note_delete': {
-        const { note_id } = briefNoteDeleteSchema.parse(op.payload);
-        await deleteNote(this.principal, note_id);
-        return { applied: true, resourceIds: [note_id] };
+        const update = op.tool === 'brief_note_update' ? briefNoteUpdateSchema.parse(op.payload) : undefined;
+        const input = update ?? briefNoteDeleteSchema.parse(op.payload);
+        await changeNote(this.principal, input, providers);
+        return { applied: true, resourceIds: [input.note_id] };
       }
       default: throw new AdportError('UNKNOWN_TOOL', `Unknown brief action ${op.tool}.`);
     }

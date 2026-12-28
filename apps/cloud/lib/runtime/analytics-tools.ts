@@ -7,6 +7,7 @@ import { ReadTimeout, withinReadDeadline } from '../read-deadline';
 import { AdportError, type AdportRuntime } from '@adport/core';
 import { captureProductEvent } from '../product-analytics/product-analytics';
 import type { TenantPrincipal } from '../types';
+import { recordBriefRead } from '../brief/reads';
 import { recordAssistantRead } from '../assistants/assistant-connection';
 
 const insideTool = new AsyncLocalStorage<boolean>();
@@ -77,6 +78,10 @@ export function instrumentCloudTools(runtime: AdportRuntime, principal: TenantPr
           // Count only data reads through the assistant transport. Empty account
           // discovery, partial errors, previews and dashboard reads do not verify setup.
           const data = result as { accounts?: unknown[]; rows?: unknown[]; data_source?: string } | null;
+          if (surface === 'mcp' && name === 'brief_get' && tool.annotations.readOnly && runtime.dataSource !== 'synthetic' && data?.data_source !== 'synthetic') {
+            try { await recordBriefRead(principal, ctx.catalog?.selection.providers ?? null, result, ctx.catalog?.selection); }
+            catch { console.error('Could not record brief read.'); }
+          }
           if (surface === 'mcp' && runtime.dataSource !== 'synthetic' && tool.annotations.readOnly && data?.data_source !== 'synthetic'
             && ((name === 'report' && Boolean(data?.rows?.length)) || (name === 'accounts_list' && Boolean(data?.accounts?.length)))) {
             try { await withinReadDeadline(recordAssistantRead(principal), 1_500); }

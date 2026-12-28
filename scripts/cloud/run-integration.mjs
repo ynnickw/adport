@@ -119,6 +119,17 @@ try {
     await new Promise(resolve => setTimeout(resolve, 500));
   }
   await command('pnpm', ['--filter', '@adport/cloud', 'exec', 'vitest', 'run', '--maxWorkers=1', 'database', 'integration'], { env, stdio: 'inherit' });
+  if (process.argv.includes('--brief-browser')) {
+    const both = process.env.ADPORT_BROWSER === 'both';
+    for (const engine of both ? ['chromium', 'webkit'] : [process.env.ADPORT_BROWSER ?? 'chromium']) {
+      await command('node', ['scripts/cloud/brief-browser.mjs'], { stdio: 'inherit', env: {
+        ...env, ADPORT_BROWSER: engine,
+        ...Object.fromEntries(['ADPORT_AXE_PATH', 'ADPORT_PLAYWRIGHT_PATH'].filter(key => process.env[key]).map(key => [key, process.env[key]])),
+        ...((!both || engine === 'chromium') && process.env.ADPORT_BROWSER_PATH ? { ADPORT_BROWSER_PATH: process.env.ADPORT_BROWSER_PATH } : {}),
+        ...(process.env.ADPORT_QA_DIR ? { ADPORT_QA_DIR: path.resolve(process.env.ADPORT_QA_DIR, both ? engine : '.') } : {}),
+      } });
+    }
+  }
   if (process.argv.includes('--capacity')) {
     // Supabase CLI status omits the local Supavisor endpoint.
     const pool = new URL(dbUrl);

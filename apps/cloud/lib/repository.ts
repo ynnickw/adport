@@ -15,7 +15,8 @@ import type {
   PendingOperation,
   Policy,
 } from '@adport/core';
-import { AdportError, approvableInDashboard, approvesInDashboard, hashOperation, policySchema, replacesPreview, requiresDashboardApproval, reviewWrite } from '@adport/core';
+import { AdportError, approvableInDashboard, hashOperation, policySchema, replacesPreview, requiresDashboardApproval, reviewWrite } from '@adport/core';
+import { authorityRoute, claimAuthority } from './brief/authority';
 import { ADMIN_APPROVAL_NOTE, mayApprove } from '@/lib/brief/access';
 import { db } from '@/lib/db';
 import { HttpError } from '@/lib/http';
@@ -288,15 +289,34 @@ export async function enforceRateLimit(subject: string, limit = 120): Promise<bo
 export class PostgresPendingStore {
   constructor(private readonly principal: TenantPrincipal, private readonly dashboardOperationId?: string) {}
 
-  async put(operation: PendingOperation): Promise<void> {
-    await db()`
+  async put(operation: PendingOperation) {
+    const { revision, route } = await authorityRoute(this.principal, operation.op);
+    const insert = (sql: postgres.Sql | postgres.TransactionSql) => sql`
       insert into public.pending_operations
-        (id, organization_id, provider, operation_hash, operation, preview, created_by, created_at, expires_at)
+        (id, organization_id, provider, operation_hash, operation, preview, created_by, created_at, expires_at, authority_revision, delegated)
       values
         (${operation.id}, ${this.principal.organizationId}, ${operation.provider}, ${operation.opHash},
          ${db().json(sealPendingOperation(this.principal.organizationId, operation.id, operation.op) as never)}, ${db().json(operation.preview as never)},
-         ${this.principal.userId ?? null}, ${operation.createdAt}, ${operation.expiresAt})
+         ${this.principal.userId ?? null}, ${operation.createdAt}, ${operation.expiresAt}, ${revision}, ${route === 'delegated'})
     `;
+    // A reconnect can repeat an identical note proposal. Reuse the same
+    // still-open preview and original deadline. Never reuse an ad approval.
+    if (operation.provider === 'brief' && operation.op.tool === 'brief_note_add') {
+      return db().begin(async sql => {
+        await lockProjectOrganization(this.principal.organizationId, sql);
+        const [open] = await sql<Array<{ id: string; expiresAt: Date }>>`
+          select id, expires_at from public.pending_operations
+          where organization_id = ${this.principal.organizationId} and provider = 'brief'
+            and created_by is not distinct from ${this.principal.userId ?? null}::uuid
+            and operation_hash = ${operation.opHash} and expires_at > clock_timestamp() and consumed_at is null
+          order by created_at desc limit 1 for update`;
+        if (open) return { reusedId: open.id, expiresAt: open.expiresAt.toISOString() };
+        await insert(sql);
+        return undefined;
+      });
+    }
+    await insert(db());
+    return route;
   }
 
   async get(id: string): Promise<PendingOperation | undefined> {
@@ -405,33 +425,32 @@ export class PostgresPendingStore {
 
   async consume(id: string, expectedHash: string): Promise<boolean> {
     return db().begin(async sql => {
+      if (this.dashboardOperationId !== id) await lockProjectOrganization(this.principal.organizationId, sql);
       // Serialize claims with changes to the project policy. A request already
       // revalidating at the provider must still honor a newly enabled rule.
       const [settings] = await sql<Array<{ policy: unknown }>>`
         select policy from public.organization_settings where organization_id = ${this.principal.organizationId} for share`;
-      const [selected] = await sql<Array<{ operation: unknown; provider: string }>>`select operation, provider from public.pending_operations
+      const [selected] = await sql<Array<{ operation: unknown; provider: string; authorityRevision: number; delegated: boolean }>>`select operation, provider, authority_revision, delegated from public.pending_operations
         where id = ${id} and organization_id = ${this.principal.organizationId}
           and operation_hash = ${expectedHash} and consumed_at is null for update`;
       if (!selected) return false;
       const policy = policySchema.parse(settings?.policy ?? {});
-      // Project rules need dashboard approval under every policy.
-      if (approvesInDashboard(policy) || this.dashboardOperationId === id || selected.provider === 'brief') {
-        const operation = openPendingOperation(this.principal.organizationId, id, selected.operation);
-        if (requiresDashboardApproval(policy, operation) && this.dashboardOperationId !== id) {
-          throw new AdportError('POLICY_VIOLATION', 'Approve this change in the Adport dashboard.');
-        }
-        if (this.dashboardOperationId === id && !mayApprove(policy, operation.tool, this.principal.role)) {
-          throw new AdportError('POLICY_VIOLATION', ADMIN_APPROVAL_NOTE);
-        }
-        if (this.dashboardOperationId === id && hashOperation(operation, policy) !== expectedHash) {
-          throw new AdportError('PENDING_MISMATCH', 'The project policy changed. Request a fresh preview.');
-        }
+      const operation = openPendingOperation(this.principal.organizationId, id, selected.operation);
+      const dashboard = this.dashboardOperationId === id;
+      if (requiresDashboardApproval(policy, operation) && !dashboard) {
+        throw new AdportError('POLICY_VIOLATION', 'Approve this change in the Adport dashboard.');
       }
+      if (dashboard && !mayApprove(policy, operation.tool, this.principal.role)) {
+        throw new AdportError('POLICY_VIOLATION', ADMIN_APPROVAL_NOTE);
+      }
+      if ((dashboard || selected.delegated) && hashOperation(operation, policy) !== expectedHash) throw new AdportError('PENDING_MISMATCH', 'The project policy changed. Request a fresh preview.');
+      if (!dashboard) await claimAuthority(sql, this.principal, operation, selected, id, policy);
       // Check the deadline after acquiring the row lock, not before a wait.
       const rows = await sql`update public.pending_operations set consumed_at = clock_timestamp()
         where id = ${id} and organization_id = ${this.principal.organizationId}
           and operation_hash = ${expectedHash} and consumed_at is null and expires_at > clock_timestamp()
         returning id`;
+      if (!rows.length && selected.delegated) throw new AdportError('PENDING_EXPIRED', 'The preview expired. Request a fresh preview.');
       return rows.length === 1;
     });
   }

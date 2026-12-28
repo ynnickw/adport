@@ -52,7 +52,7 @@ export function replacesPreview(newer: WriteOperation, older: WriteOperation): b
 
 /** Persistence contract used by the policy engine in local and hosted runtimes. */
 export interface PendingOperationStore {
-  put(op: PendingOperation): Promise<void>;
+  put(op: PendingOperation): Promise<void | 'dashboard' | 'delegated' | { reusedId: string; expiresAt: string }>;
   get(id: string): Promise<PendingOperation | undefined>;
   /** Describe a matching inactive approval without making it reusable. */
   unavailableReason?(id: string, expectedHash: string): Promise<'expired' | 'used' | 'recorded' | 'declined' | undefined>;

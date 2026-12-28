@@ -1,5 +1,7 @@
 'use client';
 
+import type { BriefView } from '@adport/core';
+import { DraftDialog, firstQuestion, useDraft } from '../dashboard/brief/brief-draft';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -21,13 +23,13 @@ import type { AssistantConnectionStatus } from '@/lib/assistants/assistant-conne
 import type { AssistantListings } from '@/lib/assistants/assistant-listings';
 import { ProviderConnections, type ConnectionView, type OAuthProviderView } from '../dashboard/connections/provider-connections';
 import { SetupProgress, type SetupStep } from './setup-progress';
-import { DialogTrigger } from '@/components/ui/dialog';
-import { WorkspaceNamesForm } from './workspace-names-form';
+import { PiQuestion } from 'react-icons/pi';
 
 type Step = 'welcome' | SetupStep | 'complete';
-type StepAction = 'next' | 'back' | 'platforms' | 'exit';
+type StepAction = 'next' | 'back' | 'revisit' | 'exit';
 
-export function OnboardingFlow({ organizationId, projectName, setupKind, projectSwitcher, resuming = false, initialStep, initialAgent, initialAssistantStatus, baseUrl, listings, connectedProvider, pendingSelection, accountsSaved = false, accountsEnabled = false, oauthError, providers, connections, accounts, maxActiveAccounts, organizationActiveCount, returnTo, workspace }: {
+export function OnboardingFlow({ brief, canEditBrief, userId, organizationId, projectName, setupKind, projectSwitcher, resuming = false, initialStep, initialAgent, initialAssistantStatus, baseUrl, listings, connectedProvider, pendingSelection, accountsSaved = false, accountsEnabled = false, oauthError, providers, connections, accounts, maxActiveAccounts, organizationActiveCount, returnTo }: {
+  brief?: BriefView; canEditBrief?: boolean; userId?: string;
   organizationId: string;
   projectName: string;
   setupKind: 'first_project' | 'new_project';
@@ -49,7 +51,6 @@ export function OnboardingFlow({ organizationId, projectName, setupKind, project
   maxActiveAccounts: number | null;
   organizationActiveCount: number;
   returnTo: string;
-  workspace?: { organizationName: string; projectName: string };
 }) {
   const router = useRouter();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -109,6 +110,8 @@ export function OnboardingFlow({ organizationId, projectName, setupKind, project
     finally { if (!leaving) { flight.current = false; setAction(undefined); } }
   }
 
+  const resumeDraft = useDraft(organizationId, userId ?? '');
+  const [draftOpen, setDraftOpen] = useState(false);
   const selectingAccounts = step === 'accounts' && Boolean(pendingSelection);
   const selectionInventory = pendingSelection?.replacesInventory ? [] : accounts.filter(account => account.provider === pendingSelection?.provider);
   const skip = () => void advance(step, { skip: true }, 'exit');
@@ -120,23 +123,23 @@ export function OnboardingFlow({ organizationId, projectName, setupKind, project
     <header className="onboarding-head">
       <Link href={returnTo} aria-label="Adport dashboard" onClick={event => { event.preventDefault(); skip(); }}><BrandLockup /></Link>
       <div className="onboarding-project">{projectSwitcher}</div>
-      <div className="onboarding-head-actions"><SupportLauncher className="support-inline" />{step !== 'agent' ? <Button type="button" className="button secondary small" disabled={busy} pending={action === 'exit'} pendingLabel="Leaving…" onClick={skip}>Set up later</Button> : null}</div>
+      <div className="onboarding-head-actions">
+        <SupportLauncher className="support-inline"><PiQuestion aria-hidden="true" /></SupportLauncher>
+        {step !== 'agent' ? <Button type="button" className="button secondary small" disabled={busy} pending={action === 'exit'} pendingLabel="Leaving…" aria-label="Set up later" onClick={skip}>
+          <span className="setup-later"><span>Set up </span>later</span>
+        </Button> : null}
+      </div>
     </header>
     <div className="setup-scroll"><div className="onboarding-shell setup-layout">
       <div className="setup-rail">
         <p className="setup-rail-label" aria-hidden="true">Project setup</p>
-        <SetupProgress step={step} completed={{ connect: connected, accounts: hasEnabledAccounts, agent: setupReady }} />
+        <SetupProgress step={step} disabled={busy}
+          onRevisit={selectingAccounts || !accountStepAvailable ? undefined : target => void advance(target, {}, 'revisit')}
+          completed={{ connect: connected, accounts: hasEnabledAccounts, agent: setupReady }} />
       </div>
       <div className="setup-flow">
         <div className="onboarding-title">
-          <div className="setup-title-row">
-            <h1 ref={heading} tabIndex={-1}>{selectingAccounts && pendingSelection ? <span className="provider-logo" aria-hidden="true"><ProviderLogo name={pendingSelection.provider} /></span> : null}{title}</h1>
-            {step === 'agent' && accountStepAvailable && canConnectPlatform ? <Button type="button" className="button secondary small" disabled={busy} pending={action === 'platforms'} pendingLabel="Opening platforms…"
-              onClick={() => void advance('connect', {}, 'platforms')}>{connected ? 'Connect another platform' : 'Connect a platform'}</Button> : null}
-            {workspace ? <DialogTrigger label="Edit workspace names" title="Edit workspace names" className="button secondary small">
-              <WorkspaceNamesForm {...workspace} projectId={organizationId} />
-            </DialogTrigger> : null}
-          </div>
+          <h1 ref={heading} tabIndex={-1}>{selectingAccounts && pendingSelection ? <span className="provider-logo" aria-hidden="true"><ProviderLogo name={pendingSelection.provider} /></span> : null}{title}</h1>
           {step === 'connect' ? <p>Choose a platform to see the last 7 days. Connecting won’t change your campaigns. Analytics sources use no ad-account slots.</p>
             : step === 'accounts' && !selectingAccounts ? <p>Choose what your assistant can access in this project.</p> : null}
         </div>
@@ -158,17 +161,23 @@ export function OnboardingFlow({ organizationId, projectName, setupKind, project
             {accounts.length || providerFilter ? <AccountAccessManager key={organizationId} organizationId={organizationId} accounts={accountRows} canManage maxActiveAccounts={maxActiveAccounts} providerFilter={providerFilter} organizationActiveCount={organizationActiveCount} setupReturnTo={returnTo} /> : !hasPendingSelection ? <div className="card"><Empty title="No accounts added yet" copy="Go back to connect a platform, or connect your assistant now and add data later." /></div> : null}
           </> : null}
           {step === 'agent' ? <>
-            <AssistantConnect organizationId={organizationId} baseUrl={baseUrl} projectName={projectName} initialAgent={agent} initialStatus={assistantStatus} listings={listings} onSelectionChange={setAgent} onStatusChange={setAssistantStatus} canManageAccounts
+            <AssistantConnect organizationId={organizationId} briefQuestion={brief?.configured ? firstQuestion(brief) : undefined} baseUrl={baseUrl} projectName={projectName} initialAgent={agent} initialStatus={assistantStatus} listings={listings} onSelectionChange={setAgent} onStatusChange={setAssistantStatus} canManageAccounts
               accountAction={<Button type="button" className="link-button" disabled={busy} onClick={() => void advance(accountStepAvailable ? 'accounts' : 'connect', {}, 'back')}>Enable an account</Button>} />
+            {brief && hasEnabledAccounts && canEditBrief && (!brief.configured || resumeDraft.draft) ? <div className="setup-draft">
+              <Button type="button" className="link-button" onClick={() => setDraftOpen(true)}>{resumeDraft.draft ? 'Resume draft' : 'Generate my brief'}</Button>
+              <span className="cell-sub">Optional</span>
+              {draftOpen ? <DraftDialog {...resumeDraft} projectId={organizationId} brief={brief}
+                onSave={() => router.refresh()} onClose={() => setDraftOpen(false)} /> : null}
+            </div> : null}
           </> : null}
           </div>
-          {!selectingAccounts && (step !== 'connect' || accountStepAvailable) ? <div className="setup-flow-actions">
+          {!selectingAccounts && (step !== 'connect' || accountStepAvailable) ? <div className="setup-flow-actions" data-step={step}>
             {step !== 'connect' ? <Button type="button" className="button secondary" disabled={busy} pending={action === 'back'} pendingLabel="Loading…"
               onClick={() => void advance(step === 'accounts' ? 'connect' : accountStepAvailable ? 'accounts' : 'connect', {}, 'back')}>
               {step !== 'accounts' ? 'Back' : connected && canConnectPlatform ? 'Connect another platform' : 'Back to platforms'}
             </Button> : null}
             {step === 'agent' ? setupReady ? <Button type="button" className="button" disabled={busy} pending={action === 'next'} pendingLabel="Finishing setup…" onClick={() => void advance('complete', { complete: true })}>{returnTo === '/dashboard' && accounts.some(account => account.enabled && usesAdAccountSlot(account.provider)) ? 'Analyze the last 7 days' : 'Finish setup'}</Button>
-              : <Button type="button" className={assistantConnected ? 'button' : 'button secondary'} disabled={busy} pending={action === 'exit'} pendingLabel="Opening dashboard…" onClick={skip}>{assistantConnected ? 'Continue to dashboard' : 'Skip assistant setup'}</Button>
+              : <Button type="button" className={assistantConnected ? 'button' : 'button secondary'} disabled={busy} pending={action === 'exit'} pendingLabel="Opening…" onClick={skip}>{assistantConnected ? 'Continue to dashboard' : 'Skip assistant setup'}</Button>
               : <Button type="button" className="button" disabled={busy} pending={action === 'next'} pendingLabel="Continuing…"
                 onClick={() => void advance(step === 'connect' ? 'accounts' : 'agent')}>{step === 'connect' ? 'Continue to accounts' : hasEnabledAccounts ? 'Continue to assistant' : 'Continue without enabling'}</Button>}
           </div> : null}

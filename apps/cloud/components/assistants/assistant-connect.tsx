@@ -17,8 +17,8 @@ import { AssistantPrompt } from './assistant-prompt';
 
 const EMPTY_STATUS: AssistantConnectionStatus = { authorized: false, verified: false, hasAccounts: false, clientName: null };
 
-export function AssistantConnect({ organizationId, baseUrl, projectName, initialAgent = 'chatgpt', initialStatus, listings = {}, onSelectionChange, onStatusChange, accountAction, canManageAccounts = true }: {
-  organizationId: string; baseUrl: string; projectName: string; initialAgent?: string; listings?: AssistantListings;
+export function AssistantConnect({ organizationId, briefQuestion, baseUrl, projectName, initialAgent = 'chatgpt', initialStatus, listings = {}, onSelectionChange, onStatusChange, accountAction, canManageAccounts = true }: {
+  organizationId: string; briefQuestion?: string; baseUrl: string; projectName: string; initialAgent?: string; listings?: AssistantListings;
   initialStatus?: AssistantConnectionStatus;
   onSelectionChange?: (id: string) => void; onStatusChange?: (status: AssistantConnectionStatus) => void;
   accountAction?: React.ReactNode; canManageAccounts?: boolean;
@@ -105,11 +105,11 @@ export function AssistantConnect({ organizationId, baseUrl, projectName, initial
         <p>{listing ? `Add Adport in ${selected.name}, then sign in and choose which workspaces to share.` : manualInstruction}</p>
         {listing ? <a className="button" href={listing} target="_blank" rel="noreferrer">Connect to {selected.name} <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a>
           : selected.id === 'cursor' ? <a className="button" href={cursorInstallUrl(baseUrl)}>Add to Cursor <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a>
-          : <><div className="assistant-code"><span>{terminal ? 'Terminal' : 'Server URL'}</span><pre><code>{command}</code></pre><CopyButton key={selected.id} value={command} label={terminal ? 'Copy command' : 'Copy URL'} /></div>
+          : <><div className={terminal ? 'assistant-code is-command' : 'assistant-code'}><span>{terminal ? 'Terminal' : 'Server URL'}</span><pre><code>{command}</code></pre><CopyButton key={selected.id} value={command} label={terminal ? 'Copy command' : 'Copy URL'} /></div>
             {selected.open ? <a className="button" href={selected.open.href} target="_blank" rel="noreferrer">{selected.open.label} <PiArrowUpRight className="inline-icon" aria-hidden="true" /></a> : null}</>}
         {!listing && selected.id === 'codex' ? <div className="assistant-login-fallback"><p>Sign-in didn’t open? Run <code>codex mcp login adport</code>.</p><CopyButton value="codex mcp login adport" label="Copy sign-in command" /></div> : null}
         {!listing ? <p className="inline-note">Authorize <strong>{projectName}</strong> or its organization.{selected.id === 'mcp' ? <> Your admin can provide an API key for clients that require one.</> : null}</p> : null}
-      </div> : status.hasAccounts ? <AssistantPrompt projectName={projectName} verified={status.verified} providers={status.providers} /> : <div className="setup-connect-instructions">
+      </div> : status.hasAccounts ? <AssistantPrompt projectId={organizationId} briefQuestion={briefQuestion} projectName={projectName} verified={status.verified} providers={status.providers} /> : <div className="setup-connect-instructions">
         <h3>Enable account access</h3>
         <p>{canManageAccounts ? 'Enable an account whenever you’re ready to give your assistant data to work with.' : 'Ask a project owner or admin to enable an account for this project.'}</p>
         {canManageAccounts ? accountAction ?? <Link className="button secondary" href="/dashboard/accounts">Add accounts</Link> : null}

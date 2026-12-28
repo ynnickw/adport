@@ -31,10 +31,11 @@ describe('workspace navigation permissions', () => {
 
   it.each(['member', 'viewer'] as const)('lets a %s browse assigned projects without management controls', role => {
     const projects = [project(role)];
-    const switcher = renderToStaticMarkup(<ProjectSwitcher projects={projects} currentProjectId="project" />);
+    const switcher = renderToStaticMarkup(<ProjectSwitcher projects={projects} currentProjectId="project" editNames={<div>Names form</div>} />);
     expect(switcher).toContain('View projects');
     expect(switcher).not.toContain('New project');
     expect(switcher).not.toContain('Organization settings');
+    expect(switcher).not.toContain('Edit workspace names');
     const directory = renderToStaticMarkup(<ProjectManager projects={projects} currentProjectId="project" defaultProjectId="project" organizationName="Acme" canManage={false} />);
     expect(directory).toContain('Product marketing');
     expect(directory).not.toContain('Settings for ');

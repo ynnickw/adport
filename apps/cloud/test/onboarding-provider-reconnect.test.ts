@@ -11,7 +11,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock('next/navigation', () => ({ redirect: vi.fn(), useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock('@/lib/auth/dashboard-tenant', () => ({ canAdminister: () => true, requireDashboardTenant: async () => ({ organizationId: 'project', userId: 'owner', organizationRole: 'owner', projects: [] }) }));
 vi.mock('@/lib/organizations/onboarding', () => ({ getOnboardingState: mocks.state }));
-vi.mock('@/lib/billing/plans', () => ({ getOrganizationEntitlement: async () => ({ plan: { id: 'free', maxActiveAccounts: 1 } }) }));
+vi.mock('@/lib/brief/store', () => ({ readBrief: async () => ({ configured: true, revision: 3 }) }));
+vi.mock('@/lib/billing/plans', () => ({ canWriteOnPlan: async () => true, getOrganizationEntitlement: async () => ({ plan: { id: 'free', maxActiveAccounts: 1 } }) }));
 vi.mock('@/lib/repository', () => ({ listConnections: mocks.connections, listOrganizationAdAccounts: mocks.accounts }));
 vi.mock('@/lib/billing/usage', () => ({ getOrganizationUsage: async () => ({ projects: 1, enabledAccounts: 1 }) }));
 vi.mock('@/app/onboarding/onboarding-flow', () => ({ OnboardingFlow: () => null }));
@@ -45,7 +46,7 @@ it('resumes at the assistant only for a usable saved account, while honoring an 
     .mockResolvedValueOnce([{ provider: 'google', accountId: 'a', enabled: true }])
     .mockResolvedValueOnce([{ provider: 'google', accountId: 'a', enabled: false }]);
   mocks.state.mockResolvedValueOnce({ currentStep: 'welcome' }).mockResolvedValueOnce({ currentStep: 'welcome' });
-  expect(flowProps(await OnboardingPage({ searchParams: Promise.resolve({}) }))?.initialStep).toBe('agent');
+  expect(flowProps(await OnboardingPage({ searchParams: Promise.resolve({}) }))).toMatchObject({ initialStep: 'agent', brief: { configured: true, revision: 3 }, canEditBrief: true });
   expect(flowProps(await OnboardingPage({ searchParams: Promise.resolve({ step: 'connect' }) }))?.initialStep).toBe('connect');
   expect(flowProps(await OnboardingPage({ searchParams: Promise.resolve({ accounts_saved: 'google', access_enabled: '1' }) }))?.accountsEnabled).toBe(false);
 });

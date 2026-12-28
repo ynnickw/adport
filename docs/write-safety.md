@@ -28,6 +28,14 @@ A signed-in project member with write access can apply or decline any open previ
 > [!NOTE]
 > Some platforms can test a change on their side. Adport uses this where it exists, but it does not replace the approval.
 
+### Delegated campaign pauses in Cloud
+
+No project starts with delegated authority. Only the owner's signed-in, same-origin dashboard request can set it. Brief text, notes, restored versions, assistant outputs and client-supplied approval IDs cannot grant authority. [Assistant access](cloud/project-brief.md#control-assistant-ad-changes) applies across OAuth clients and API keys.
+
+The hosted pending store binds each ad preview to the authority revision and records whether it qualified for delegation. The shared campaign status tool must specify one exact platform, enabled account and campaign with status `paused`. The supported mappings cover Apple, eBay, Google, Gravity, LinkedIn, Meta, Microsoft, OpenAI, Pinterest, Reddit, Snapchat, Spotify, TikTok and X where the native status tool is writable. The provider can still refuse. A recommendation calls the same underlying tool. Bulk and native operations never qualify.
+
+At apply time Adport serializes claims on the organization lock. It checks the current policy and revision, credential, membership, plan, platform selection, account, expiry and project-wide 24-hour count. The attempt, audit entry and single-use consumption commit together before the provider call. A consumed preview cannot be replayed, even after an uncertain outcome. A fresh grant retains the window. A human approval still follows the signed-in dashboard path and the project's approver restrictions.
+
 ## Sets of changes
 
 `campaigns_bulk_update` binds up to 100 status and budget changes to one approval.
