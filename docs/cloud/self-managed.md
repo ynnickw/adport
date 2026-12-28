@@ -116,7 +116,7 @@ Adport's product telemetry is off in this mode. The settings page shows that you
 
 ## Email alerts and scheduled reports
 
-To enable [alerts and scheduled reports](alerts-and-reports.md), configure Amazon SES and an hourly job. The same job reads spend for [monthly budgets](project-brief.md#follow-monthly-budgets).
+To enable [alerts and scheduled reports](alerts-and-reports.md), configure Amazon SES and an hourly job. The same job reads spend for [monthly budgets](project-brief.md#follow-monthly-budgets). It also tries again for seven days to email support messages that could not be sent.
 
 Set these server variables:
 
@@ -126,7 +126,7 @@ Set these server variables:
 
 If one of the email values is missing, alerts are checked but no email is sent. The dashboard then shows a notice.
 
-Apply `20261222120000_alerts_and_scheduled_reports.sql` before deploying the code.
+Apply `20261222120000_alerts_and_scheduled_reports.sql`, `20261228173000_report_readings.sql` and `20261228193000_missing_results_of_report_readings.sql` before deploying the code.
 
 Vercel calls `/api/monitoring/run` hourly at minute 5. Elsewhere, call it every hour yourself:
 

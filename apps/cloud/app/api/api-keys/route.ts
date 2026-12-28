@@ -4,9 +4,9 @@ import { createApiKey, revokeApiKey } from '@/lib/repository';
 import { listAssistantGrants } from '@/lib/assistants/assistant-tool-catalog';
 import { db } from '@/lib/db';
 import { refuseWithoutEditingSeat } from '@/lib/organizations/member-capacity';
-import { apiError, noStoreJson } from '@/lib/http';
+import { apiError, HttpError, noStoreJson, parseInput, readInput } from '@/lib/http';
 import { connectedCatalogProviders, loadToolSelection, saveToolSelection } from '@/lib/assistants/tool-catalog';
-import { toolSelectionSchema } from '@/lib/mcp/tool-selection';
+import { standardToolSelection, toolSelectionSchema } from '@/lib/mcp/tool-selection';
 
 const inputSchema = z.object({
   organization_id: z.string().uuid(),
@@ -18,11 +18,11 @@ const inputSchema = z.object({
 export async function GET(request: Request) {
   try {
     const params = new URL(request.url).searchParams;
-    const organizationId = params.get('organization_id') ?? undefined;
+    const organizationId = parseInput(z.string().uuid().optional(), params.get('organization_id') ?? undefined);
     const view = params.get('view');
     const principal = await sessionPrincipal(organizationId);
     const canManage = ['owner', 'admin'].includes(principal.role ?? '');
-    if (!canManage && view !== 'connections') throw new Error('Owner or admin access is required.');
+    if (!canManage && view !== 'connections') throw new HttpError('Owner or admin access is required.', 403);
     const [keys, oauthGrants] = await Promise.all([
       view === 'connections' ? [] : db()<Array<{ id: string; name: string; keyPrefix: string; createdAt: Date; lastUsedAt: Date | null; scopes: string[];
         createdByName: string | null; creatorManages: boolean }>>`
@@ -40,20 +40,18 @@ export async function GET(request: Request) {
     })));
     return noStoreJson({ keys: selectedKeys, oauthGrants });
   } catch (error) {
-    return apiError(error, 403);
+    return apiError(error);
   }
 }
 
 export async function POST(request: Request) {
   try {
-    const input = inputSchema.parse(await request.json());
+    const input = await readInput(request, inputSchema);
     const principal = await sessionPrincipal(input.organization_id);
-    if (!['owner', 'admin'].includes(principal.role ?? '')) throw new Error('Owner or admin access is required.');
+    if (!['owner', 'admin'].includes(principal.role ?? '')) throw new HttpError('Owner or admin access is required.', 403);
     if (input.scopes.includes('tools:write') && !principal.scopes.includes('tools:write')) await refuseWithoutEditingSeat(principal);
-    const selection = input.selection ?? {
-      profile: 'standard' as const,
-      providers: (await connectedCatalogProviders([principal.organizationId]))[principal.organizationId] ?? [],
-    };
+    const selection = input.selection ?? standardToolSelection({ profile: 'standard', providers: null },
+      (await connectedCatalogProviders([principal.organizationId]))[principal.organizationId]);
     const created = await createApiKey({
       organizationId: principal.organizationId,
       userId: principal.userId!,
@@ -68,6 +66,6 @@ export async function POST(request: Request) {
     }
     return noStoreJson(created, 201);
   } catch (error) {
-    return apiError(error, 403);
+    return apiError(error);
   }
 }

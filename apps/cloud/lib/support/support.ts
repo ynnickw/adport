@@ -3,11 +3,12 @@ import { db } from '@/lib/db';
 import { escapeEmailHtml, renderEmail } from '@/lib/email/layout';
 import { emailReady, sendEmail } from '@/lib/email/send';
 import { env } from '@/lib/env';
+import { HttpError } from '@/lib/http';
 import type { TenantPrincipal } from '../types';
 
-export type FeedbackKind = 'support' | 'feedback' | 'bug';
+type FeedbackKind = 'support' | 'feedback' | 'bug';
 
-export interface FeedbackMessage {
+interface FeedbackMessage {
   id: string;
   kind: FeedbackKind;
   subject: string;
@@ -23,12 +24,12 @@ export async function createFeedbackMessage(input: {
   message: string;
   pagePath?: string;
 }): Promise<FeedbackMessage> {
-  if (!input.principal.userId) throw new Error('Authentication required.');
+  if (!input.principal.userId) throw new HttpError('Authentication required.', 401);
   const recent = await db()<Array<{ count: number }>>`
     select count(*)::int as count from public.feedback
     where created_by = ${input.principal.userId} and created_at > now() - interval '10 minutes'
   `;
-  if ((recent[0]?.count ?? 0) >= 5) throw new Error('Please wait a few minutes before sending another message.');
+  if ((recent[0]?.count ?? 0) >= 5) throw new HttpError('Please wait a few minutes before sending another message.', 429);
   const rows = await db()<FeedbackMessage[]>`
     insert into public.feedback (organization_id, created_by, kind, subject, message, page_path)
     values (${input.principal.organizationId}, ${input.principal.userId}, ${input.kind}, ${input.subject}, ${input.message}, ${input.pagePath ?? null})
@@ -37,7 +38,7 @@ export async function createFeedbackMessage(input: {
   return rows[0]!;
 }
 
-export async function setFeedbackNotification(
+async function setFeedbackNotification(
   id: string,
   input: { status: 'sent'; messageId: string | null } | { status: 'failed'; error: string },
 ): Promise<void> {
@@ -98,4 +99,33 @@ export async function notifySupportMessage(input: {
   });
   if (result.status !== 'sent') throw new Error(result.detail);
   return result.id;
+}
+
+/** Sends a stored message to the support inbox and records the result. The hourly job tries a failed one again. */
+export async function deliverSupportMessage(input: Parameters<typeof notifySupportMessage>[0]): Promise<boolean> {
+  const id = input.feedback.id;
+  try {
+    await setFeedbackNotification(id, { status: 'sent', messageId: await notifySupportMessage(input) });
+    return true;
+  } catch (error) {
+    await setFeedbackNotification(id, { status: 'failed', error: error instanceof Error ? error.message : 'Notification failed.' });
+    console.error(JSON.stringify({ level: 'error', message: 'Support notification failed', feedbackId: id }));
+    return false;
+  }
+}
+
+/** Sends recent messages whose email failed or was cut off, the longest untried first. */
+export async function retrySupportMessages(): Promise<void> {
+  if (!emailReady() || !env().SUPPORT_NOTIFICATION_EMAIL) return;
+  const waiting = await db()<Array<FeedbackMessage & { organizationName: string; senderName: string; senderEmail: string }>>`
+    select item.id, item.kind, item.subject, item.message, item.page_path, item.created_at,
+      project.name as organization_name, sender.display_name as sender_name, private.user_email(item.created_by) as sender_email
+    from public.feedback item
+    join public.organizations project on project.id = item.organization_id
+    join public.profiles sender on sender.user_id = item.created_by
+    where item.notification_status <> 'sent' and item.updated_at < now() - interval '10 minutes'
+      and item.created_at > now() - interval '7 days'
+    order by item.updated_at limit 5`;
+  await Promise.all(waiting.map(({ organizationName, senderName, senderEmail, ...feedback }) =>
+    deliverSupportMessage({ feedback, organizationName, senderName, senderEmail })));
 }

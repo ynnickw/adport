@@ -33,6 +33,17 @@ describe('AccountScopedProvider', () => {
     expect(raw.accountMetadata).toHaveBeenCalledExactlyOnceWith('1234567890');
     expect(raw.listAccounts).not.toHaveBeenCalled();
   });
+  it('keeps an account in the list when the platform refuses its details', async () => {
+    const raw = provider();
+    raw.accountMetadata = vi.fn(async id => {
+      if (id === '1234567890') throw new Error('Google Ads API error (HTTP 404)');
+      return { currency: 'EUR', timezone: 'Europe/Berlin' };
+    });
+    const accounts = [{ provider: 'google', id: '1234567890', name: 'Removed', currency: 'USD' }, { provider: 'google', id: '9999999999', name: 'Active' }];
+    await expect(new AccountScopedProvider(raw, new Set(['1234567890', '9999999999']), accounts).listAccounts()).resolves.toEqual([
+      accounts[0], { ...accounts[1], currency: 'EUR', timezone: 'Europe/Berlin' },
+    ]);
+  });
   it('filters broad reads to active accounts', async () => {
     const raw = provider();
     const scoped = new AccountScopedProvider(raw, new Set(['1234567890']), [
@@ -87,6 +98,11 @@ describe('AccountScopedProvider', () => {
   it('checks every operation destination before provider preview and apply', async () => {
     const raw = provider(), scoped = new AccountScopedProvider(raw, new Set(['1234567890'])), operation = { tool: 'google_test_share', provider: 'google', accountId: '1234567890', affectedAccountIds: ['9999999999'], kind: 'update' as const, payload: {} };
     await expect(scoped.previewWrite(operation, { forcePausedCreation: true })).rejects.toMatchObject({ code: 'POLICY_VIOLATION' });await expect(scoped.applyWrite(operation, { forcePausedCreation: true })).rejects.toMatchObject({ code: 'POLICY_VIOLATION' });expect(raw.previewWrite).not.toHaveBeenCalled();expect(raw.applyWrite).not.toHaveBeenCalled();
+  });
+  it('rejects a preview that reaches an inactive account', async () => {
+    const raw = provider(), scoped = new AccountScopedProvider(raw, new Set(['1234567890']));
+    vi.mocked(raw.previewWrite).mockResolvedValue({ summary: 'Change', changes: [], coercions: [], budgetDeltas: [], serverValidated: false, affectedAccountIds: ['9999999999'] });
+    await expect(scoped.previewWrite({ tool: 'google_test_share', provider: 'google', accountId: '1234567890', kind: 'update', payload: {} }, { forcePausedCreation: true })).rejects.toThrow('9999999999 is not active');
   });
 });
 

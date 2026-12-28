@@ -4,7 +4,7 @@ import { digestApiKey, safeEqual } from '@/lib/crypto';
 import { env } from '@/lib/env';
 
 /** Budget emails belong to the project, so their id is the project id. */
-export type MonitoringKind = 'alert' | 'report' | 'budget';
+type MonitoringKind = 'alert' | 'report' | 'budget';
 const idSchema = z.uuid();
 
 const sign = (kind: MonitoringKind, id: string, userId: string) => digestApiKey(`monitoring-unsubscribe:v1:${kind}:${id}:${userId}`);

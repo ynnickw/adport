@@ -3,6 +3,7 @@ import catalog from './billing/plan-catalog.json';
 import type postgres from 'postgres';
 import { accountKey } from './connections/account-scope';
 import { PROVIDER_LABELS, usesAdAccountSlot } from './connections/providers';
+import { readRejected } from './connections/read-health';
 import { randomBytes } from 'node:crypto';
 import type {
   ApprovalState,
@@ -17,6 +18,7 @@ import type {
 import { AdportError, approvableInDashboard, approvesInDashboard, hashOperation, policySchema, replacesPreview, requiresDashboardApproval, reviewWrite } from '@adport/core';
 import { ADMIN_APPROVAL_NOTE, mayApprove } from '@/lib/brief/access';
 import { db } from '@/lib/db';
+import { HttpError } from '@/lib/http';
 import { decryptSecret, digestApiKey, digestState, encryptSecret } from '@/lib/crypto';
 import { openPendingOperation, sealPendingOperation } from './runtime/pending-operation';
 import { PlanLimitError, type UpgradePlanId } from './billing/plan-limit';
@@ -54,14 +56,14 @@ export async function resolveMembership(userId: string, requestedOrganizationId?
         limit 1
       `;
   const membership = rows[0];
-  if (!membership) throw new Error('You do not have access to this organization.');
+  if (!membership) throw new HttpError('You do not have access to this organization.', 403);
   return membership;
 }
 
 export async function requireProjectAdminAccess(userId: string | undefined, projectId: string, sql: postgres.TransactionSql): Promise<void> {
-  if (!userId) throw new Error('Owner or admin access is required.');
+  if (!userId) throw new HttpError('Owner or admin access is required.', 403);
   const { role } = await resolveMembership(userId, projectId, sql);
-  if (role !== 'owner' && role !== 'admin') throw new Error('Owner or admin access is required.');
+  if (role !== 'owner' && role !== 'admin') throw new HttpError('Owner or admin access is required.', 403);
 }
 
 export async function getOrganizationPolicy(organizationId: string, sql: postgres.Sql | postgres.TransactionSql = db()): Promise<Policy> {
@@ -530,10 +532,7 @@ export async function listConnections(organizationId: string, selectionUserId?: 
       (select max(a.read_succeeded_at) from public.organization_ad_accounts a
         where a.connection_id = connection.id and a.organization_id = connection.organization_id
           and a.enabled and a.read_succeeded_at >= connection.connected_at) as last_account_read,
-      exists (select 1 from public.organization_ad_accounts a
-        where a.connection_id = connection.id and a.organization_id = connection.organization_id and a.enabled
-          and a.read_checked_at >= connection.connected_at and a.read_checked_at > now() - interval '24 hours'
-          and a.read_status = 'reconnect') as read_rejected,
+      ${readRejected()} as read_rejected,
       (select json_build_object('enabled', count(*) filter (where a.enabled), 'total', count(*))
         from public.organization_ad_accounts a where a.connection_id = connection.id
           and a.organization_id = connection.organization_id) as account_counts,
@@ -554,7 +553,7 @@ export async function listConnections(organizationId: string, selectionUserId?: 
   `;
 }
 
-export interface OrganizationAdAccount {
+interface OrganizationAdAccount {
   organizationId: string;
   connectionId: string;
   provider: CloudProvider;
@@ -628,7 +627,7 @@ export async function setOrganizationAdAccountEnabled(input: {
   currentPlan: string;
   recommendedPlan: UpgradePlanId;
 }): Promise<void> {
-  if (!['owner', 'admin'].includes(input.principal.role ?? '')) throw new Error('Owner or admin access is required.');
+  if (!['owner', 'admin'].includes(input.principal.role ?? '')) throw new HttpError('Owner or admin access is required.', 403);
   await db().begin(async (sql) => {
     await lockProjectOrganization(input.principal.organizationId, sql);
     await requireProjectAdminAccess(input.principal.userId, input.principal.organizationId, sql);
@@ -637,7 +636,7 @@ export async function setOrganizationAdAccountEnabled(input: {
       where organization_id = ${input.principal.organizationId} and provider = ${input.provider} for update
     `;
     if (input.enabled && (connections[0]?.accountSelectionId || connections[0]?.status !== 'connected')) {
-      throw new Error('Finish account selection or re-authorize this provider before enabling agent access.');
+      throw new HttpError('Finish account selection or re-authorize this provider before enabling agent access.', 409);
     }
     const rows = await sql<Array<{ enabled: boolean; name: string }>>`
       select enabled, name from public.organization_ad_accounts
@@ -645,7 +644,7 @@ export async function setOrganizationAdAccountEnabled(input: {
       for update
     `;
     const account = rows[0];
-    if (!account) throw new Error('Ad account was not found in this organization.');
+    if (!account) throw new HttpError('Ad account was not found in this organization.', 404);
     if (input.enabled && !account.enabled && usesAdAccountSlot(input.provider) && input.maxActiveAccounts !== null) {
       const totals = await sql<Array<{ count: number }>>`
         select count(*)::int as count from public.organization_ad_accounts account

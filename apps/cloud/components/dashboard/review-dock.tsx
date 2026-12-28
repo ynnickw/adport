@@ -1,10 +1,11 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { createPortal } from 'react-dom';
 import { PiChecks, PiCaretUp } from 'react-icons/pi';
 import { ProviderLogo, providerLabel } from '../connections/logos';
-import { DashboardLink } from './dashboard-navigation';
+import { DashboardLink, useDashboardPath } from './dashboard-navigation';
 
 export type QueueEntry = { id: string; provider: string; summary: string; expiresAt: Date };
 export type RecentEntry = { provider: string; summary: string; createdAt: Date; count: number };
@@ -14,8 +15,10 @@ export function ReviewDock({ pending, recent, selected }: {
 }) {
   const [target, setTarget] = useState<HTMLElement | null>(null);
   const [now, setNow] = useState(0);
+  const path = useDashboardPath(usePathname());
+  // The sidebar replaces this element when the area changes, also while this page is still mounted.
+  useEffect(() => setTarget(document.getElementById('review-dock')), [path]);
   useEffect(() => {
-    setTarget(document.getElementById('review-dock'));
     setNow(Date.now());
     const interval = setInterval(() => setNow(Date.now()), 15_000);
     return () => clearInterval(interval);

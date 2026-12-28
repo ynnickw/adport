@@ -7,7 +7,7 @@ import { describeCondition, formatMetric, metricShortName, METRIC_LABELS } from 
 import type { AlertRule } from './store';
 
 export interface MonitoringMessage { projectInitial?: string; subject: string; html: string; text: string; unsubscribeUrl?: string }
-export interface MessageLinks { manage: string; unsubscribe?: string }
+interface MessageLinks { manage: string; unsubscribe?: string }
 
 const oneLine = (value: string) => value.replace(/\s+/g, ' ').trim();
 export const formatRange = (range: DateRange) => range.start === range.end ? longDate(range.start) : `${longDate(range.start)} to ${longDate(range.end)}`;
@@ -155,14 +155,15 @@ export function budgetFailingMessage(input: { projectName: string; reason: strin
   });
 }
 
-export interface ReportAccountResult { provider: string; accountId: string; name: string; error?: string }
+/** `missing` says in full sentences which results of a readable account are not in the report. */
+export interface ReportAccountResult { provider: string; accountId: string; name: string; error?: string; missing?: string[] }
 
 export function reportMessage(input: {
   name: string; projectName: string; frequency: ReportFrequency; timeZone: string; periods: { before: DateRange; after: DateRange };
   totals?: ReturnType<typeof compareCurrencies>; groups: ReturnType<typeof compareAccounts>; accounts: ReportAccountResult[]; ongoing: Array<{ provider: string; name: string }>; links: MessageLinks;
 }): MonitoringMessage {
   const { periods, groups, accounts } = input;
-  const failed = accounts.filter(account => account.error);
+  const failed = accounts.filter(account => account.error), partial = accounts.filter(account => account.missing?.length);
   const overview = (input.totals ?? []).flatMap(({ currency, current, previous, changes }) => {
     if (!currency) return [];
     const lines = (['spend', 'conversions', 'cpa', 'clicks'] as const).map(metric =>
@@ -225,6 +226,11 @@ export function reportMessage(input: {
           provider: account.provider, text: `${providerLabel(account.provider)}, ${account.name}: ${account.error}`,
         })),
         ...(failed.length > 10 ? [`and ${failed.length - 10} more`] : [])])] : []),
+      ...(partial.length ? [highlight('Some results are missing', [
+        ...partial.slice(0, 10).map(account => ({
+          provider: account.provider, text: `${providerLabel(account.provider)}, ${account.name}: ${account.missing!.join(' ')}`,
+        })),
+        ...(partial.length > 10 ? [`and ${partial.length - 10} more`] : [])])] : []),
       ...overview,
       ...(blocks.length ? blocks : complete ? [['No campaign activity was reported for this period.']] : []),
       ...(groups.length > shown.length ? [[`${groups.length - shown.length} more accounts are in the dashboard.`]] : []),

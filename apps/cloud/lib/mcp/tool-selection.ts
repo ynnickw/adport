@@ -32,7 +32,7 @@ export const TOOL_PROFILE_OPTIONS = [
   { value: 'full', label: 'Full', details: 'Includes Standard plus all advanced tools where supported, such as Google Ads experiments, conversion imports, and Meta custom audiences. Existing permissions and approval rules still apply.' },
 ] as const;
 
-export interface ToolCatalogCategoryCounts {
+interface ToolCatalogCategoryCounts {
   reportingBase: { read: number; write: number };
   reportingCategory: { read: number; write: number };
   standardBase: { read: number; write: number };

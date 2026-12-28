@@ -245,6 +245,19 @@ describe('TikTokAdsProvider reads', () => {
     expect(report.rows[0]!.entity).toEqual({ level: 'campaign', id: '5', name: 'Old', status: 'DELETED' });
   });
 
+  // "Supported filters", v1.3, read 2026-12-28: without a status filter only items that still exist are returned.
+  it.each([['campaign', 'campaign_id', undefined], ['ad_group', 'adgroup_id', 'adgroup_ids'], ['ad', 'ad_id', 'ad_ids']] as const)('leaves out deleted items without results at level %s', async (level, dimension, idFilter) => {
+    const row = (id: string, spend: string) => ({ dimensions: { [dimension]: id }, metrics: { spend, impressions: '0' } });
+    const { impl, calls } = fakeFetch([
+      { match: (url) => url.includes('/campaign/get/'), reply: { code: 0, message: 'OK', data: { list: [{ campaign_id: 'paused', operation_status: 'DISABLE' }] } } },
+      { match: (url) => new URL(url).searchParams.get('filtering')!.includes('_ids'), reply: { code: 0, message: 'OK', data: { list: [row('paused', '0')] } } },
+      { match: () => true, reply: { code: 0, message: 'OK', data: { list: [row('spent', '9'), row('paused', '0'), row('deleted', '0')] } } },
+    ]);
+    const report = await new TikTokAdsProvider(new TikTokClient(CREDS, impl), APP).report({ ...query, level });
+    expect(report.rows.map(({ entity }) => entity.id)).toEqual(['spent', 'paused']);
+    if (idFilter) expect(JSON.parse(new URL(calls.at(-1)!.url).searchParams.get('filtering')!)).toEqual([{ field_name: idFilter, filter_type: 'IN', filter_value: '["paused","deleted"]' }]);
+  });
+
   // "Run a synchronous report", v1.3, read 2026-12-28: the status filters default to STATUS_NOT_DELETE.
   it.each([['campaign', 'AUCTION_CAMPAIGN', 'campaign_status'], ['ad_group', 'AUCTION_ADGROUP', 'adgroup_status'], ['ad', 'AUCTION_AD', 'ad_status'], ['account', 'AUCTION_ADVERTISER', undefined]] as const)('asks for deleted items at level %s', async (level, data_level, field) => {
     const { calls, provider } = pages(1), filter = field ? [{ field_name: field, filter_type: 'IN', filter_value: '["STATUS_ALL"]' }] : null;

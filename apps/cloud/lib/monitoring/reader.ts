@@ -1,6 +1,6 @@
 import { providerFailure } from '@adport/core';
 import 'server-only';
-import { canonicalAccountId, type DateRange, type MetricName, type Report } from '@adport/core';
+import { type DateRange, type MetricName, type Report } from '@adport/core';
 import { db } from '@/lib/db';
 import { describeProviderError } from '../connections/provider-errors';
 import { emailReady } from '../email/send';
@@ -14,16 +14,19 @@ const READ_TIMEOUT_MS = 45_000, ROW_LIMIT = 1000;
 export const PROJECT_BUDGET_MS = 90_000;
 
 export type Reader = (provider: string, query: { accountId: string; level: 'account' | 'campaign'; metrics: MetricName[]; dateRange: DateRange }) => Promise<Report>;
-export type FailureKind = 'access' | 'rate_limit' | 'temporary';
+/** `grant` concerns the whole connection, `account` only the account that was read. */
+type FailureKind = 'grant' | 'account' | 'rate_limit' | 'temporary';
 
 export class ReadFailure extends Error {
   constructor(message: string, readonly kind: FailureKind) { super(message); }
+  /** After a rejected grant or a rate limit, more calls to that platform would only make it worse. */
+  get stopsPlatform() { return this.kind === 'grant' || this.kind === 'rate_limit'; }
 }
 
 export function classify(error: unknown, provider: string): ReadFailure {
   if (error instanceof ReadFailure) return error;
   const failure = providerFailure(error);
-  const kind: FailureKind = failure === 'authorization' || failure === 'permission' ? 'access'
+  const kind: FailureKind = failure === 'authorization' ? 'grant' : failure === 'permission' ? 'account'
     : failure === 'rate_limit' ? 'rate_limit' : 'temporary';
   // Never log account data or upstream bodies. They can contain customer details.
   console.error('Monitoring read failed', { provider, kind });
@@ -44,15 +47,17 @@ export async function projectReader(projectId: string): Promise<Reader> {
   };
 }
 
-export const findAccount = (accounts: AvailableAccount[], provider: string, id: string) =>
-  accounts.find(account => account.provider === provider && canonicalAccountId(provider, account.accountId) === canonicalAccountId(provider, id));
-
-export async function pool(deadline: number, work: () => Promise<boolean>): Promise<number> {
+/** Each worker claims a job and runs it until nothing is due. Returns the number of errors. */
+export async function pool(deadline: number, claim: () => Promise<(() => Promise<void>) | undefined>): Promise<number> {
   let errors = 0;
+  const failed = (error: unknown) => { errors++; console.error('Monitoring step failed', { name: error instanceof Error ? error.name : 'unknown' }); };
   await Promise.all(Array.from({ length: CONCURRENCY }, async () => {
     while (Date.now() < deadline) {
-      try { if (!await work()) return; }
-      catch (error) { errors++; console.error('Monitoring step failed', { name: error instanceof Error ? error.name : 'unknown' }); }
+      let job;
+      // Nothing was claimed, so another try would only repeat the same query.
+      try { job = await claim(); } catch (error) { return failed(error); }
+      if (!job) return;
+      try { await job(); } catch (error) { failed(error); }
     }
   }));
   return errors;

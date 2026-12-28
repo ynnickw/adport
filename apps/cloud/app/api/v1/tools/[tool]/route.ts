@@ -1,6 +1,6 @@
 import { apiPrincipal, requireScope } from '@/lib/auth/principal';
 import { createTenantRuntime } from '@/lib/runtime/runtime';
-import { noStoreJson, toolError } from '@/lib/http';
+import { HttpError, noStoreJson, toolError } from '@/lib/http';
 import { loadToolSelection } from '@/lib/assistants/tool-catalog';
 
 export async function POST(request: Request, { params }: { params: Promise<{ tool: string }> }) {
@@ -11,7 +11,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ too
     const { tool } = await params;
     const definition = runtime.registry.get(tool);
     requireScope(principal, definition.annotations.readOnly ? 'tools:read' : 'tools:write');
-    const input = await request.json();
+    const input = await request.json().catch(() => { throw new HttpError('Send a JSON object as the request body.', 400); });
     return noStoreJson(await runtime.registry.call(tool, input, runtime.ctx));
   } catch (error) {
     return toolError(error);

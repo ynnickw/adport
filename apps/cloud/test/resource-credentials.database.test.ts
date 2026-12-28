@@ -34,6 +34,13 @@ describeDatabase('private resource credential database boundary', () => {
     const rows = await sql`select ciphertext from private.provider_resource_credentials where organization_id = ${projects[0]!} and resource_key = ${resourceSecretKey(scope)}`;
     expect(rows).toHaveLength(1);expect(rows[0]!.ciphertext).not.toContain('local-fixture');
   });
+  it('replaces a credential, and keeps the old one when the new one cannot be stored', async () => {
+    await owner.replace(scope, 'replaced-local-fixture');
+    expect(await owner.get(scope)).toBe('replaced-local-fixture');
+    await expect(owner.replace(scope, '')).rejects.toThrow(/Invalid resource credential/);
+    expect(await owner.get(scope)).toBe('replaced-local-fixture');
+    expect(await other.has(scope)).toBe(false);
+  });
   it('rejects ciphertext transplanted into another project and denies API roles at SQL level', async () => {
     await other.putIfAbsent(scope, 'other-local-fixture');
     await sql`update private.provider_resource_credentials set ciphertext = (select ciphertext from private.provider_resource_credentials where organization_id = ${projects[0]!} and resource_key = ${resourceSecretKey(scope)}) where organization_id = ${projects[1]!} and resource_key = ${resourceSecretKey(scope)}`;

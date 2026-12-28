@@ -11,6 +11,13 @@ export interface ReadObservation {
   status: Exclude<ConnectionHealth, 'empty' | 'partial'>;
 }
 
+/** SQL condition for a row of public.connections named `connection`: the platform refused its sign-in in the last day. */
+export const readRejected = () => db()`
+  exists (select 1 from public.organization_ad_accounts a
+    where a.connection_id = connection.id and a.organization_id = connection.organization_id and a.enabled
+      and a.read_checked_at >= connection.connected_at and a.read_checked_at > now() - interval '24 hours'
+      and a.read_status = 'reconnect')`;
+
 export async function recordReadHealth(project: string, started: Date, observations: ReadObservation[]) {
   if (!observations.length) return;
   const sql = db();

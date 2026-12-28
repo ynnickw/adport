@@ -23,8 +23,10 @@ describe('company project team controls', () => {
   });
 
   it.each(['member', 'viewer'])('gives a %s no role-change controls', role => {
-    const html = renderToStaticMarkup(<TeamMembers organizationId="project" currentUserId={role} currentRole={role} members={members} />);
+    const html = renderToStaticMarkup(<TeamMembers organizationId="project" currentUserId="colleague" currentRole={role} members={members} />);
     expect(html).not.toContain('Role for ');
+    expect(html).not.toContain('Invite to project');
+    expect(html).not.toContain('aria-label="Remove ');
     expect(html).toContain('Company admin');
   });
 });

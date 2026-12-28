@@ -8,7 +8,7 @@ import { admin, createTestUser, describeDatabase } from './fixtures/supabase';
 import { cleanupDeletedProjectMedia, ProjectMediaLibrary } from '@/lib/media/media';
 import { resolveMembership } from '@/lib/repository';
 import { PostgresAuditStore, PostgresPendingStore } from '@/lib/repository';
-import { AdportError, createContext, DEFAULT_POLICY, MEDIA_UPLOAD_PART_BYTES, PolicyEngine } from '@adport/core';
+import { AdportError, createContext, DEFAULT_POLICY, MEDIA_UPLOAD_PART_BYTES, PolicyEngine, trackWriteRequest, type AdProvider } from '@adport/core';
 import { createMcpServer } from '@adport/mcp';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 
@@ -366,9 +366,25 @@ describeDatabase('project media signed-upload boundary', () => {
     const prepared = await apply(rt, 'media_prepare_upload', metadata), media_id = prepared.result.details.media_id;
     await apply(rt, 'media_upload_part', { media_id, expected_sha256: sha256, part_index: 0, part_sha256: sha256, data_base64: bytes.toString('base64') });
     await db()`update private.creative_media set created_at = now() - interval '4 hours', expires_at = now() - interval '3 hours' where id = ${media_id}`;
+    // Together these old deleted files reserve more than the whole library.
+    await db()`insert into private.creative_media (id, organization_id, name, object_path, content_type, byte_length, sha256, status, deleted_at, created_at)
+      select id, ${projects[0]!}::uuid, 'deleted.png', ${projects[0]!}::text || '/' || id, 'image/png', 1, ${sha256}::text, 'failed', now(), now() - interval '4 hours'
+      from (select gen_random_uuid() as id from generate_series(1, 250)) as old`;
     await apply(rt, 'media_prepare_upload', { ...metadata, name: 'after-abandoned.png' });
     expect((await admin.storage.from('creative-media').list(projects[0]!, { search: `${media_id}.part-` })).data).toEqual([]);
     await expect(call(rt, 'media_get', { media_id })).rejects.toThrow('selected project');
+  });
+
+  it('clears deleted files and their leftover bytes on schedule in a project without new uploads', async () => {
+    const grant = await owner.beginUpload({ name: 'deleted-leftover.png', content_type: 'image/png', byte_length: bytes.length, sha256 });
+    expect((await fetch(grant.upload_url, { method: 'PUT', body: bytes, headers: grant.headers })).ok).toBe(true);
+    await db()`update private.creative_media set status = 'failed', deleted_at = now() where id = ${grant.media_id}`;
+    await cleanupDeletedProjectMedia();
+    expect((await owner.get(grant.media_id)).status).toBe('DELETED');
+    await db()`update private.creative_media set created_at = now() - interval '4 hours' where id = ${grant.media_id}`;
+    await cleanupDeletedProjectMedia();
+    await expect(owner.get(grant.media_id)).rejects.toThrow('selected project');
+    expect((await admin.storage.from('creative-media').list(projects[0]!, { search: grant.media_id })).data).toEqual([]);
   });
 
   it('shares versioned metadata, filtered chronological pages and private distribution receipts across agents and UI', async () => {
@@ -390,11 +406,21 @@ describeDatabase('project media signed-upload boundary', () => {
     expect(page.assets[0]!.id).toBe(nextId); expect(page.truncated).toBe(true);
     expect((await owner.list({ limit: 1, query: 'central-library', cursor: page.next_cursor })).assets[0]!.id).toBe(media_id);
     await expect(other.list({ limit: 10, cursor: media_id })).rejects.toThrow('selected project');
+    // Two files in the same millisecond: the page boundary between them must not hide the older one.
+    await db()`update private.creative_media set created_at = date_trunc('second', now()) + case when id = ${nextId} then interval '456 microseconds' else interval '100 microseconds' end where id in ${db()([media_id, nextId])}`;
+    const boundary = await owner.list({ limit: 1, query: 'central-library' });
+    expect(boundary.assets[0]!.id).toBe(nextId);
+    expect((await owner.list({ limit: 1, query: 'central-library', cursor: boundary.next_cursor })).assets.map(asset => asset.id)).toEqual([media_id]);
     const destination = { media_id, expected_sha256: sha256, provider: 'meta', account_id: 'qa-account', tool: 'meta_upload_image' };
     await owner.trackUpload(destination, async () => ({ applied: true, resourceIds: ['native-image'], details: { private_upload_url: 'https://provider.test/?secret=never-store' } }));
     await expect(owner.trackUpload(destination, async () => { throw new AdportError('PROVIDER_ERROR', 'Native timeout', { resource_ids: ['native-unconfirmed'] }); })).rejects.toMatchObject({ details: { distribution_id: expect.any(String) } });
+    // The policy engine follows the platform requests of an apply. A refused one changed nothing.
+    const refusing: AdProvider = { id: 'meta', capabilities: () => ({ serverDryRun: false }), listAccounts: async () => [], report: async () => ({ rows: [], truncated: false }), previewWrite: async () => ({ summary: 'Upload image', changes: [], coercions: [], budgetDeltas: [], serverValidated: false }), applyWrite: () => owner.trackUpload(destination, async () => { trackWriteRequest()(['INVALID_IMAGE_SIZE']); throw new AdportError('PROVIDER_ERROR', 'Invalid image size'); }) };
+    const refusedUpload = { tool: destination.tool, provider: 'meta', accountId: destination.account_id, kind: 'create' as const, payload: { media_id } };
+    const { pendingOperationId } = await rt.ctx.engine.validate(refusing, refusedUpload);
+    await expect(rt.ctx.engine.apply(refusing, refusedUpload, pendingOperationId)).rejects.toMatchObject({ details: { apply_state: 'REFUSED' } });
     const history = await owner.distributions(media_id);
-    expect(history).toEqual(expect.arrayContaining([expect.objectContaining({ status: 'ACCEPTED', resource_ids: ['native-image'] }), expect.objectContaining({ status: 'UNCONFIRMED', resource_ids: ['native-unconfirmed'] })]));
+    expect(history).toEqual(expect.arrayContaining([expect.objectContaining({ status: 'REFUSED', resource_ids: [] }), expect.objectContaining({ status: 'ACCEPTED', resource_ids: ['native-image'] }), expect.objectContaining({ status: 'UNCONFIRMED', resource_ids: ['native-unconfirmed'] })]));
     expect(JSON.stringify(history)).not.toContain('never-store');
     await expect(other.distributions(media_id)).rejects.toThrow('selected project');
     expect(Buffer.from((await owner.read({ media_id, expected_sha256: sha256 })).bytes).equals(bytes)).toBe(true);

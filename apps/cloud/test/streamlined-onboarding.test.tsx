@@ -66,7 +66,7 @@ it('connects another platform directly after enabling an account in new_project 
   await waitFor(() => expect(document.activeElement).toBe(heading));
   expect(vi.mocked(fetch)).toHaveBeenCalledOnce();
   expect(vi.mocked(fetch).mock.calls[0]?.[0]).toBe('/api/onboarding');
-  expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0]?.[1]?.body))).toEqual({ currentStep: 'connect', selectedAgent: 'chatgpt', setupKind: 'new_project' });
+  expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0]?.[1]?.body))).toEqual({ organizationId: 'project', currentStep: 'connect', selectedAgent: 'chatgpt', setupKind: 'new_project' });
   expect(window.location.pathname + window.location.search).toBe('/onboarding?return_to=%2Fdashboard%2Fagents&resume=1&step=connect');
   expect(within(screen.getByRole('listitem', { name: 'Google Ads' })).getByText('Connected')).toBeTruthy();
   const nextProvider = new URL(screen.getByRole('link', { name: 'Connect Apple Ads' }).getAttribute('href')!, props.baseUrl);
@@ -101,13 +101,13 @@ it('separates leaving setup from completing it after a verified read', async () 
   const view = render(<OnboardingFlow {...props} initialStep="agent" />);
   fireEvent.click(screen.getByRole('button', { name: 'Skip assistant setup' }));
   await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/dashboard/agents'));
-  expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0]?.[1]?.body))).toEqual({ currentStep: 'agent', selectedAgent: 'chatgpt', setupKind: 'first_project', skip: true });
+  expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0]?.[1]?.body))).toEqual({ organizationId: 'project', currentStep: 'agent', selectedAgent: 'chatgpt', setupKind: 'first_project', skip: true });
   view.unmount();
   render(<OnboardingFlow {...props} initialStep="agent" />);
   fireEvent.click(screen.getByRole('button', { name: 'Simulate verified read' }));
   fireEvent.click(screen.getByRole('button', { name: 'Finish setup' }));
   await waitFor(() => expect(router.replace).toHaveBeenCalledTimes(2));
-  expect(JSON.parse(String(vi.mocked(fetch).mock.calls[1]?.[1]?.body))).toEqual({ currentStep: 'complete', selectedAgent: 'chatgpt', setupKind: 'first_project', complete: true });
+  expect(JSON.parse(String(vi.mocked(fetch).mock.calls[1]?.[1]?.body))).toEqual({ organizationId: 'project', currentStep: 'complete', selectedAgent: 'chatgpt', setupKind: 'first_project', complete: true });
 });
 
 it('can continue with an existing connection before a test read', async () => {
@@ -115,7 +115,7 @@ it('can continue with an existing connection before a test read', async () => {
   expect(screen.getByRole('heading', { name: 'Your assistant is connected' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Continue to dashboard' }));
   await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/dashboard/agents'));
-  expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0]?.[1]?.body))).toEqual({ currentStep: 'agent', selectedAgent: 'chatgpt', setupKind: 'first_project', skip: true });
+  expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0]?.[1]?.body))).toEqual({ organizationId: 'project', currentStep: 'agent', selectedAgent: 'chatgpt', setupKind: 'first_project', skip: true });
 });
 
 it('links the setup checklist to the assistant step', () => {

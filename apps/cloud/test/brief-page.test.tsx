@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { BriefView } from '@adport/core';
+import { briefRulesSaveSchema, type BriefView } from '@adport/core';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const refresh = vi.hoisted(() => vi.fn());
@@ -77,6 +77,19 @@ it('sets a first budget with the time zone, currency and recipient already fille
   vi.restoreAllMocks();
 });
 
+it('stops choosing budget alert recipients at the limit that can be saved', async () => {
+  const members = Array.from({ length: 22 }, (_, index) => `member${index}@example.test`);
+  render(<BriefManager {...props} members={members} brief={{ ...brief, rules: { ...brief.rules, budget_recipients: [] } }} />);
+  fireEvent.click(button('Edit monthly budgets'));
+  for (const email of members) act(() => screen.getByLabelText(email).click());
+  expect((screen.getByLabelText('member20@example.test') as HTMLInputElement).disabled).toBe(true);
+  expect(screen.getByText(/Choose up to 20 recipients/)).toBeTruthy();
+  fireEvent.click(button(/Save budgets/));
+  await waitFor(() => expect(sent()).toHaveLength(1));
+  expect(briefRulesSaveSchema.safeParse(sent()[0].rules).error).toBeUndefined();
+  expect(sent()[0].rules.budget_recipients).toEqual(members.slice(0, 20));
+});
+
 it('refuses two budgets for the same accounts and saves only real changes', () => {
   render(<BriefManager {...props} />);
   fireEvent.click(button('Edit monthly budgets'));
@@ -147,6 +160,16 @@ it('adds, finds and deletes notes', async () => {
   expect((screen.getByLabelText('New note') as HTMLTextAreaElement).value).toBe(' New creative works. ');
   fireEvent.click(button(/Add note/));
   await waitFor(() => expect(sent()[1]).toEqual({ action: 'add_note', note: { text: 'New creative works.', date: '2026-06-21' } }));
+});
+
+it('keeps the note search while its text filters a shorter list', () => {
+  const notes = Array.from({ length: 11 }, (_, index) => ({ id: `n${index}`, date: '2026-06-01', text: `Decision ${index}`, author: null }));
+  const { rerender } = render(<BriefManager {...props} brief={{ ...brief, notes, notes_total: 11 }} />);
+  fireEvent.change(screen.getByLabelText('Search notes'), { target: { value: 'decision 10' } });
+  rerender(<BriefManager {...props} brief={{ ...brief, notes: notes.slice(0, 10), notes_total: 10 }} />);
+  expect(screen.getByText('No note contains this text.')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Search notes'), { target: { value: '' } });
+  expect(screen.getByText('Decision 0')).toBeTruthy();
 });
 
 it('reloads until a new budget has its first reading, then stops', () => {

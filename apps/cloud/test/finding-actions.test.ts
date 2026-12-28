@@ -52,3 +52,11 @@ it('lets a member preview but not apply when only admins approve', async () => {
   expect((await request({ ...finding, action: 'apply', pending })).status).toBe(403);
   expect(mocks.call).not.toHaveBeenCalled();
 });
+it.each([
+  [[], 'Accounts evaluated: 2. Findings from this run: 1.'],
+  [[{ provider: 'meta', message: 'private' }, { provider: 'meta', message: 'private' }], 'Accounts evaluated: 2. Findings from this run: 1. Could not be checked completely: Meta Ads. Check these connections and run the audit again.'],
+  [[{ provider: 'google', message: 'Account 3 could not be read. private', missing: 'Account 3 could not be read.' }], 'Accounts evaluated: 2. Findings from this run: 1. Account 3 could not be read.'],
+])('says what an audit could not read: %j', async (errors, message) => {
+  mocks.call.mockResolvedValueOnce({ evaluatedAccounts: 2, findings: [{}], errors });
+  expect(await (await request({ action: 'audit' })).json()).toEqual({ message });
+});

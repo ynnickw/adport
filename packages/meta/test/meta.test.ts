@@ -216,7 +216,7 @@ describe('MetaAdsProvider.report', () => {
   });
 
   it('says when there are more rows than the limit', async () => {
-    const { impl } = fakeFetch([{ match: (url) => url.includes('/insights'), reply: { data: [{ ad_id: '1' }, { ad_id: '2' }] } }]);
+    const { impl } = fakeFetch([{ match: (url) => url.includes('/insights'), reply: { data: [{ ad_id: '1', spend: '1' }, { ad_id: '2', spend: '1' }] } }]);
     const provider = new MetaAdsProvider(new MetaGraphClient(CREDS, 'v25.0', impl));
     const cut = await provider.report({ ...query, level: 'ad', limit: 1 }), whole = await provider.report({ ...query, level: 'ad', limit: 2 });
     expect([cut.rows.length, cut.truncated, whole.rows.length, whole.truncated]).toEqual([1, true, 2, undefined]);

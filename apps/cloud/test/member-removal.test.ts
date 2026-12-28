@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DELETE } from '@/app/api/members/route';
 import { sessionPrincipal } from '@/lib/auth/principal';
+import { HttpError } from '@/lib/http';
 import { removeOrganizationMember } from '@/lib/organizations/tenant-admin';
 
 vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: vi.fn() }));
@@ -34,13 +35,14 @@ describe('project member removal', () => {
     const response = await DELETE(new Request('https://app.adport.test/api/members', {
       method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ organizationId, userId: 'invalid' }),
     }));
-    expect(response.status).toBe(403);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'userId: Invalid UUID' });
     expect(sessionPrincipal).not.toHaveBeenCalled();
     expect(removeOrganizationMember).not.toHaveBeenCalled();
   });
 
   it('requires current membership in the requested project', async () => {
-    vi.mocked(sessionPrincipal).mockRejectedValue(new Error('You do not have access to this organization.'));
+    vi.mocked(sessionPrincipal).mockRejectedValue(new HttpError('You do not have access to this organization.', 403));
     const response = await DELETE(new Request('https://app.adport.test/api/members', {
       method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ organizationId, userId }),
     }));
@@ -49,7 +51,7 @@ describe('project member removal', () => {
   });
 
   it('preserves the server-side restriction on inherited organization roles', async () => {
-    vi.mocked(removeOrganizationMember).mockRejectedValue(new Error('Manage organization owners and admins in Organization settings.'));
+    vi.mocked(removeOrganizationMember).mockRejectedValue(new HttpError('Manage organization owners and admins in Organization settings.', 403));
     const response = await DELETE(new Request('https://app.adport.test/api/members', {
       method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ organizationId, userId }),
     }));

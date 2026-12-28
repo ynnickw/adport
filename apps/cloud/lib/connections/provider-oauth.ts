@@ -8,6 +8,7 @@ import { buildMicrosoftAuthUrl, exchangeMicrosoftCode, MSADS_SCOPE } from '@adpo
 import { buildRedditAuthUrl, exchangeRedditCode, REDDIT_ADS_SCOPES, REDDIT_CONVERSIONS_SCOPE } from '@adport/provider-reddit';
 import { TIKTOK_API_VERSION } from '@adport/provider-tiktok';
 import { env } from '@/lib/env';
+import { HttpError, logFailure } from '@/lib/http';
 import {
   buildGoogleAuthorizationUrl,
   exchangeGoogleCode,
@@ -23,6 +24,7 @@ import { matomoOAuth } from './platforms/matomo-oauth';
 import { posthogOAuth } from './platforms/posthog-oauth';
 import { xOAuthAdapter } from './provider-oauth-x';
 import { providerAllowedForOrganization } from './provider-rollout';
+import { providerLabel } from './providers';
 
 /**
  * Hosted OAuth broker. Every OAuth-capable provider is connected through an
@@ -98,6 +100,7 @@ async function metaTokenRequest(params: Record<string, string>): Promise<MetaTok
   const response = await fetch(`https://graph.facebook.com/${metaVersion()}/oauth/access_token?${new URLSearchParams(params)}`, {
     headers: { accept: 'application/json' },
     cache: 'no-store',
+    signal: AbortSignal.timeout(12_000),
   });
   const body = (await response.json().catch(() => ({}))) as MetaTokenResponse;
   if (!response.ok || !body.access_token) throw providerMessage('Meta', 'token exchange', body.error?.code ? `code ${body.error.code}` : undefined);
@@ -133,7 +136,7 @@ const meta: OAuthAdapter<'meta'> = {
   },
   async revoke(credential) {
     const response = await fetch(`https://graph.facebook.com/${metaVersion()}/me/permissions?${new URLSearchParams({ access_token: credential.accessToken })}`, {
-      method: 'DELETE', cache: 'no-store',
+      method: 'DELETE', cache: 'no-store', signal: AbortSignal.timeout(12_000),
     });
     // 400 means the token is already invalid or expired: nothing left to revoke.
     if (!response.ok && response.status !== 400) throw providerMessage('Meta', 'permission revocation', String(response.status));
@@ -169,6 +172,7 @@ const tiktok: OAuthAdapter<'tiktok'> = {
       headers: { 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify({ app_id: appId, secret, auth_code: code }),
       cache: 'no-store',
+      signal: AbortSignal.timeout(12_000),
     });
     const body = (await response.json().catch(() => ({}))) as { code?: number; message?: string; data?: { access_token?: string } };
     if (!response.ok || body.code !== 0 || !body.data?.access_token) throw providerMessage('TikTok', 'token exchange', body.code ? `code ${body.code}` : undefined);
@@ -181,6 +185,7 @@ const tiktok: OAuthAdapter<'tiktok'> = {
       headers: { 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify({ app_id: appId, secret, access_token: credential.accessToken }),
       cache: 'no-store',
+      signal: AbortSignal.timeout(12_000),
     });
     const body = (await response.json().catch(() => ({}))) as { code?: number };
     if (body.code && TIKTOK_DEAD_TOKEN_CODES.includes(body.code)) return true;
@@ -239,6 +244,7 @@ const apple: OAuthAdapter<'apple'> = {
         code,
       }),
       cache: 'no-store',
+      signal: AbortSignal.timeout(12_000),
     });
     const body = (await response.json().catch(() => ({}))) as { refresh_token?: string; error?: string };
     if (!response.ok || !body.refresh_token) throw providerMessage('Apple Ads', 'token exchange', body.error);
@@ -322,6 +328,7 @@ const reddit: OAuthAdapter<'reddit'> = {
       headers: redditHeaders(),
       body: new URLSearchParams({ token: credential.refreshToken, token_type_hint: 'refresh_token' }),
       cache: 'no-store',
+      signal: AbortSignal.timeout(12_000),
     });
     if (!response.ok && response.status !== 400 && response.status !== 401) throw providerMessage('Reddit', 'token revocation', String(response.status));
     return true;
@@ -389,8 +396,13 @@ export function oauthAdapter<P extends OAuthProvider>(provider: P, options: OAut
   return adapters[provider] as unknown as OAuthAdapter<P>;
 }
 
-export function revokeGrant(provider: OAuthProvider, credential: StoredProviderCredential): Promise<boolean> {
-  return (adapters[provider] as OAuthAdapter).revoke(credential as ProviderCredentialMap[OAuthProvider] as never);
+export async function revokeGrant(provider: OAuthProvider, credential: StoredProviderCredential): Promise<boolean> {
+  try {
+    return await (adapters[provider] as OAuthAdapter).revoke(credential as ProviderCredentialMap[OAuthProvider] as never);
+  } catch (error) {
+    logFailure(`revoke.${provider}`, error);
+    throw new HttpError(`${providerLabel(provider)} did not confirm that access was revoked, so nothing was deleted. Try again in a few minutes.`, 502);
+  }
 }
 
 /** Availability of every hosted OAuth application, for the connections UI. */

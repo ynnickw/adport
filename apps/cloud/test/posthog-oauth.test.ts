@@ -84,6 +84,12 @@ it.each([
   await expect(posthogOAuth('us').exchange({ code: 'code', verifier: 'verifier' })).rejects.toThrow(message);
 });
 
+it('refuses a grant when one of its projects is not readable', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/token/') ? token({ scoped_teams: [2, 5] })
+    : url.endsWith('/2/') ? Response.json({ id: 2, name: 'Brand' }) : Response.json({ code: 'not_found' }, { status: 404 })));
+  await expect(posthogOAuth('us').exchange({ code: 'code', verifier: 'verifier' })).rejects.toThrow(/no project 5/);
+});
+
 it('refreshes with rotation in the same region and checks both revocations', async () => {
   const wire = vi.fn().mockResolvedValueOnce(token({ access_token: 'pha_next', refresh_token: 'phr_next' }));
   vi.stubGlobal('fetch', wire);
@@ -91,7 +97,9 @@ it('refreshes with rotation in the same region and checks both revocations', asy
   expect(wire.mock.calls[0]![0]).toBe('https://us.posthog.com/oauth/token/');
   expect(wire.mock.calls[0]![1].body.get('refresh_token')).toBe('phr_refresh');
   wire.mockResolvedValueOnce(new Response(null, { status: 400 }));
-  await expect(posthogTokens('us', { grant_type: 'refresh_token', refresh_token: 'phr_old' })).rejects.toThrow(/declined/);
+  await expect(posthogTokens('us', { grant_type: 'refresh_token', refresh_token: 'phr_old' })).rejects.toMatchObject({ message: 'PostHog OAuth refresh_token failed (HTTP 400). The sign-in has expired or was revoked. Connect PostHog again.', details: { sign_in_ended: true } });
+  wire.mockResolvedValueOnce(new Response(null, { status: 503 }));
+  await expect(posthogTokens('us', { grant_type: 'refresh_token', refresh_token: 'phr_old' })).rejects.toThrow('PostHog OAuth refresh_token failed (HTTP 503). Try again later.');
   const grant = { region: 'eu' as const, projectIds: ['2'], scopes: [], grantId: 'g', accessToken: 'pha_access', refreshToken: 'phr_refresh', expiresAt: 1 };
   wire.mockResolvedValueOnce(new Response()).mockResolvedValueOnce(new Response());
   await expect(posthogOAuth().revoke(grant)).resolves.toBe(true);

@@ -25,24 +25,28 @@ describe('password recovery', () => {
     await requestPasswordReset({}, form);
     expect(mocks.reset.mock.calls[0]![1].redirectTo).not.toContain('attacker');
   });
-  it('validates addresses and returns recoverable errors without leaking provider details', async () => {
+  it('validates addresses, returns recoverable errors and logs only their code', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     expect(await requestPasswordReset({}, new FormData())).toEqual({ error: 'Enter a valid email address.' });
     expect(mocks.reset).not.toHaveBeenCalled();
     const form = new FormData(); form.set('email', 'client@example.test');
-    mocks.reset.mockResolvedValueOnce({ error: { code: 'unexpected_failure', message: 'sensitive internal provider detail' } });
+    mocks.reset.mockResolvedValueOnce({ error: Object.assign(new Error('sensitive internal provider detail'), { code: 'unexpected_failure' }) });
     expect(await requestPasswordReset({}, form)).toEqual({ error: 'The reset email could not be sent. Wait a minute and try again.' });
     mocks.reset.mockRejectedValueOnce(new Error('sensitive internal provider detail'));
     expect(await requestPasswordReset({}, form)).toEqual({ error: 'The reset email could not be sent. Check your connection and try again.' });
+    expect(log.mock.calls.map(([line]) => JSON.parse(line as string))).toEqual(['unexpected_failure', 'internal_error']
+      .map(reason => ({ level: 'error', area: 'login.password_reset', reason })));
+    log.mockRestore();
   });
   it('answers a repeated request the same way with and without an account', async () => {
     const form = new FormData(); form.set('email', 'client@example.test');
     mocks.reset.mockResolvedValueOnce({ error: { code: 'over_email_send_rate_limit', message: 'internal account information' } });
     expect(await requestPasswordReset({}, form)).toEqual({ sent: true });
   });
-  it('handles an expired PKCE reset link without losing the original destination', async () => {
+  it.each(['code=bad', 'error=access_denied&error_code=otp_expired'])('handles an expired PKCE reset link (%s) without losing the original destination', async result => {
     mocks.exchange.mockResolvedValue({ error: new Error('expired') });
     const recovery = '/auth/reset-password?return_to=' + encodeURIComponent('/dashboard/billing?plan=premium&billing=annual');
-    const response = await callback(new Request('https://app.adport.dev/auth/callback?code=bad&return_to=' + encodeURIComponent(recovery)));
+    const response = await callback(new Request('https://app.adport.dev/auth/callback?' + result + '&return_to=' + encodeURIComponent(recovery)));
     const target = new URL(response.headers.get('location')!);
     expect(target.pathname).toBe('/auth/reset-password');
     expect(target.searchParams.get('error')).toBe('invalid');

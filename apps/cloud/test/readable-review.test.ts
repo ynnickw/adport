@@ -13,6 +13,10 @@ describe('the heading of an approval', () => {
     ['Create TikTok ad "LAST_CHANCE sale (PAUSED)"', 'Create TikTok ad "LAST_CHANCE sale (PAUSED)"'],
     ['Create DISPLAY campaign "BLACK FRIDAY"', 'Create display campaign "BLACK FRIDAY"'],
     ['Import 1 rows into feed', 'Import 1 row into feed'],
+    ['Create SEARCH campaign "SALES: Germany" (PAUSED), daily budget 5000000 micros', 'Create search campaign "SALES: Germany"'],
+    ['Rename Meta campaign "SEARCH · BRAND" to "ACTIVE · BRAND"', 'Rename Meta campaign "SEARCH · BRAND" to "ACTIVE · BRAND"'],
+    ['Set Meta campaign "RETARGETING: DE" status ACTIVE → PAUSED', 'Set Meta campaign "RETARGETING: DE" to paused'],
+    ['Rename campaign: SALES GERMANY', 'Rename campaign: SALES GERMANY'],
   ])('%s', (summary, heading) => expect(readableSummary(summary)).toBe(heading));
 });
 
@@ -52,6 +56,19 @@ describe('the values of an approval', () => {
     ]);
     // IDs move out of the way without getting lost.
     expect(view.references).toEqual([{ label: 'Identity ID', after: '7391027755103281169' }]);
+  });
+
+  it('shows written text exactly as it is sent', () => {
+    for (const text of ['true', 'null', '(none)', '2026-12-01', 'ALL', 'AUTH_CODE']) {
+      expect(rows({ fields: [{ label: 'Headline', after: text }, { label: 'New name', before: 'Winter', after: text }] })).toEqual({ Headline: text, 'New name': ['Winter', text] });
+      expect(rows({ fields: [{ label: 'Keywords', after: [text, 'red shoes'] }] })).toEqual({ Keywords: `${text}, red shoes` });
+    }
+    expect(rows({ fields: [{ label: 'Name', before: 'null', after: '"Winter"' }, { label: 'Final URL suffix', before: 'a=b', after: null }, { label: 'Country codes', after: ['DE'] }] }))
+      .toEqual({ Name: ['None', 'Winter'], 'Final URL suffix': ['a=b', 'None'], 'Country codes': 'Germany' });
+    expect(rows({ fields: [{ label: 'Default value', before: 'null', after: '5' }, { label: 'Always use default value', before: 'false', after: 'true' }] }))
+      .toEqual({ 'Default value': ['None', '5'], 'Always use default value': ['No', 'Yes'] });
+    expect(rows({ fields: [{ label: 'Automatic placement', after: 'true' }, { label: 'End', after: '2026-12-01' }, { label: 'Device', after: 'ALL' }] }))
+      .toEqual({ 'Automatic placement': 'Yes', End: 'Dec 1, 2026', Device: 'All' });
   });
 
   it('compares the current item with only the values that change', () => {

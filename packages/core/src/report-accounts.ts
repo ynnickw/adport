@@ -3,6 +3,9 @@ import { providerFailure } from './errors.js';
 import { limitRows, type Report, type ReportGap, type ReportRow } from './model.js';
 import type { Account, AdProvider } from './provider.js';
 
+/** Platforms also list items that were deleted before the period. They only stay when they still have results. */
+const isLeftover = ({ entity, metrics }: ReportRow) => entity.level !== 'account' && /^(DELETED|REMOVED)$/i.test(entity.status ?? '') && Object.values(metrics).every((value) => !value);
+
 /**
  * Reads one account after the other until the limit is reached. `read` gets the number of rows that still fit and may return more.
  * When the platform refuses one of several accounts, the report keeps the others and names the refused one.
@@ -13,10 +16,10 @@ export async function reportAccounts(accountIds: string[], limit: number, read: 
   for (const accountId of accounts) {
     if (rows.length >= limit) { truncated = true; break; }
     try {
-      const report = await read(accountId, limit - rows.length);
-      rows.push(...report.rows);
+      const room = limit - rows.length, report = await read(accountId, room);
+      rows.push(...report.rows.filter((row) => !isLeftover(row)));
       errors.push(...report.errors ?? []);
-      truncated ||= report.truncated === true;
+      truncated ||= report.truncated === true || report.rows.length > room;
     } catch (error) {
       if (providerFailure(error) !== 'permission') throw error;
       refusals.push(error);

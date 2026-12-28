@@ -140,6 +140,10 @@ describeDatabase('company organizations and isolated projects', () => {
     const messages = await restricted.from('feedback').select('created_by').eq('organization_id', firstProject);
     expect(messages.error).toBeNull();
     expect(messages.data).toEqual([{ created_by: client }]);
+    const renamed = await restricted.from('profiles').update({ display_name: 'Changed directly' }).eq('user_id', client);
+    expect(renamed.error?.code).toBe('42501');
+    const sent = await restricted.from('feedback').insert({ organization_id: firstProject, created_by: client, subject: 'Sent directly', message: 'A message that skips the application.' });
+    expect(sent.error?.code).toBe('42501');
     const forged = await restricted.from('organization_group_memberships').insert({ organization_group_id: company, user_id: outsider, role: 'owner' });
     expect(forged.error).not.toBeNull();
     const principal = await applyPlanToPrincipal({ organizationId: firstProject, userId: client, scopes: ['tools:read', 'tools:write'] });
@@ -442,6 +446,20 @@ describeDatabase('company organizations and isolated projects', () => {
       expect(await projectRoles(client)).toEqual({ [alpha]: 'viewer', [beta]: 'viewer' });
       await save(owner, client, 'member', [alpha, beta]);
       expect(await projectRoles(client)).toEqual({ [alpha]: 'member', [beta]: 'member' });
+    });
+
+    it('lets an owner change the projects of an editor while the organization is over its seat limit', async () => {
+      const plan = (id: string) => db()`update public.organization_subscriptions set plan = ${id} where organization_id = ${organization}`;
+      await plan('pro');
+      await save(owner, client, 'member', [alpha]);
+      expect(await projectRoles(client)).toEqual({ [alpha]: 'member' });
+      await save(owner, client, 'member', [beta]);
+      expect(await projectRoles(client)).toEqual({ [beta]: 'member' });
+      await save(owner, client, 'viewer', [alpha, beta]);
+      expect(await projectRoles(client)).toEqual({ [alpha]: 'viewer', [beta]: 'viewer' });
+      await expect(save(owner, client, 'member', [alpha, beta])).rejects.toThrow('editing-member limit');
+      await plan('business');
+      await save(owner, client, 'member', [alpha, beta]);
     });
 
     it('keeps the role in an archived project until the organization role changes', async () => {

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type postgres from 'postgres';
 import { db } from '@/lib/db';
 import { HttpError } from '@/lib/http';
+import { readRejected } from '@/lib/connections/read-health';
 import { safeProfileAvatarUrl } from '@/lib/organizations/member-profiles';
 import type { TenantPrincipal } from '../types';
 import { revokeKeysWithoutAdmin } from './api-key-access';
@@ -151,7 +152,8 @@ export async function listOrganizationProjects(userId: string, organizationId: s
   await requireOrganizationAdmin(userId, organizationId);
   return db()<Array<{ id: string; name: string; logoPath: string | null; archivedAt: Date | null; enabledAccounts: number; broken: number; waiting: number; openFindings: number }>>`
     select project.id, project.name, project.logo_path, project.archived_at,
-      (select count(*)::int from public.connections c where c.organization_id = project.id and c.status = 'error') as broken,
+      (select count(*)::int from public.connections connection where connection.organization_id = project.id
+        and (connection.status = 'error' or (connection.status = 'connected' and ${readRejected()}))) as broken,
       (select count(*)::int from public.pending_operations p where p.organization_id = project.id
         and p.consumed_at is null and p.expires_at > now()) as waiting,
       (select count(*)::int from public.findings f where f.organization_id = project.id and f.status = 'open') as open_findings,
@@ -264,11 +266,15 @@ export async function saveOrganizationMember(input: {
         and recipient_user_id = ${target} and previous_role is not null and canceled_at is null and accepted_at is null`;
     await sql`insert into public.organization_group_memberships (organization_group_id, user_id, role)
       values (${input.organizationId}, ${target}, ${input.role}) on conflict (organization_group_id, user_id) do update set role = excluded.role`;
-    await sql`delete from public.organization_memberships where user_id = ${target} and organization_id in (${replaced})`;
-    if (!['owner', 'admin'].includes(input.role)) {
-      for (const { projectId, role } of projects) await sql`insert into public.organization_memberships (organization_id, user_id, role)
-        values (${projectId}, ${target}, ${role})`;
-    }
+    // One statement, so the triggers only see the final projects. An editor who briefly has none
+    // would lose the editing seat, and could not get it back while the organization is over its limit.
+    await sql`with removed as (
+        delete from public.organization_memberships where user_id = ${target}
+          and organization_id in (${replaced}) and organization_id <> all(${projectIds}::uuid[]))
+      insert into public.organization_memberships (organization_id, user_id, role)
+        select project.id, ${target}, project.role from unnest(${projects.map(project => project.projectId)}::uuid[],
+          ${projects.map(project => project.role)}::public.organization_role[]) as project(id, role)
+        on conflict (organization_id, user_id) do update set role = excluded.role`;
     const lostAccess = sql`token.user_id = ${target}
       and token.organization_group_id is null
       and token.organization_id in (select id from public.organizations where organization_group_id = ${input.organizationId})

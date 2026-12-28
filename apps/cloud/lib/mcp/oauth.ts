@@ -1,13 +1,15 @@
 import 'server-only';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
+import { transientDatabaseCode } from '@/lib/database-errors';
 import { env } from '@/lib/env';
+import { HttpError } from '@/lib/http';
 
 export class OAuthGrantError extends Error {
   constructor(message: string, readonly reason = 'invalid_grant') { super(message); }
 }
 
-export const MCP_OAUTH_SCOPES = ['tools:read', 'tools:write'] as const;
+const MCP_OAUTH_SCOPES = ['tools:read', 'tools:write'] as const;
 export type McpOAuthScope = (typeof MCP_OAUTH_SCOPES)[number];
 
 export interface McpOAuthClient {
@@ -98,7 +100,7 @@ export function validateRedirectUri(value: string): string {
 
 export function validateRedirectUris(values: string[]): string[] {
   const normalized = values.map(validateRedirectUri);
-  if (new Set(normalized).size !== normalized.length) throw new Error('redirect_uris must not contain duplicates.');
+  if (new Set(normalized).size !== normalized.length) throw new OAuthGrantError('redirect_uris must not contain duplicates.');
   return normalized;
 }
 
@@ -128,17 +130,26 @@ export function validateResource(value: string | null | undefined): string {
   return expected.toString();
 }
 
+/** A native app may listen on any free port, so RFC 8252 section 7.3 ignores the port of a loopback address. */
+function matchesRedirect(registered: string, requested: string): boolean {
+  if (registered === requested) return true;
+  const url = new URL(requested);
+  if (url.protocol !== 'http:' || !['127.0.0.1', '[::1]'].includes(url.hostname)) return false;
+  url.port = new URL(registered).port;
+  return url.toString() === registered;
+}
+
 export function validateAuthorizationRequest(params: URLSearchParams, client: McpOAuthClient): AuthorizationRequest {
-  if (params.get('response_type') !== 'code') throw new Error('response_type must be code.');
+  if (params.get('response_type') !== 'code') throw new OAuthGrantError('response_type must be code.');
   const clientId = params.get('client_id');
-  if (!clientId || clientId !== client.clientId) throw new Error('client_id is invalid.');
+  if (!clientId || clientId !== client.clientId) throw new OAuthGrantError('client_id is invalid.');
   const redirectUri = validateRedirectUri(params.get('redirect_uri') ?? '');
-  if (!client.redirectUris.includes(redirectUri)) throw new Error('redirect_uri is not registered for this client.');
-  if (params.get('code_challenge_method') !== 'S256') throw new Error('code_challenge_method must be S256.');
+  if (!client.redirectUris.some(registered => matchesRedirect(registered, redirectUri))) throw new OAuthGrantError('redirect_uri is not registered for this client.');
+  if (params.get('code_challenge_method') !== 'S256') throw new OAuthGrantError('code_challenge_method must be S256.');
   const codeChallenge = params.get('code_challenge') ?? '';
-  if (!/^[A-Za-z0-9_-]{43}$/.test(codeChallenge)) throw new Error('code_challenge must be a valid S256 challenge.');
+  if (!/^[A-Za-z0-9_-]{43}$/.test(codeChallenge)) throw new OAuthGrantError('code_challenge must be a valid S256 challenge.');
   const state = params.get('state') || undefined;
-  if (state && state.length > 2048) throw new Error('state is too long.');
+  if (state && state.length > 2048) throw new OAuthGrantError('state is too long.');
   return {
     clientId,
     clientName: client.clientName,
@@ -207,4 +218,15 @@ export function oauthError(error: string, description: string, status = 400): Re
     status,
     headers: { 'cache-control': 'no-store', pragma: 'no-cache' },
   });
+}
+
+/** Tell a faulty request apart from a failure on our side, whose text stays in the log. */
+export function oauthFailure(error: unknown, event: string, invalidCode: string): Response {
+  if (error instanceof z.ZodError) return oauthError(invalidCode, error.issues.map(issue => issue.message).join('; '));
+  if (error instanceof SyntaxError) return oauthError(invalidCode, 'The request body must be JSON.');
+  if (error instanceof OAuthGrantError || error instanceof HttpError) return oauthError(invalidCode, error.message);
+  const code = transientDatabaseCode(error);
+  console.error(JSON.stringify({ area: 'mcp_oauth', event, reason: code ?? 'internal_error' }));
+  return code ? oauthError('temporarily_unavailable', 'Adport is temporarily unavailable. Try again in a minute.', 503)
+    : oauthError('server_error', 'The request could not be completed. Try again.', 500);
 }

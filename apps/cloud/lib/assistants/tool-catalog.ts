@@ -6,7 +6,7 @@ import { HttpError } from '@/lib/http';
 import { mcpResourceUrl } from '@/lib/mcp/oauth';
 import { LEGACY_TOOL_SELECTION, toolSelectionSchema } from '@/lib/mcp/tool-selection';
 
-export interface CatalogConnection {
+interface CatalogConnection {
   organizationId: string;
   userId?: string;
   clientId?: string;

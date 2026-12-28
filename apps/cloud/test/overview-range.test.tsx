@@ -128,6 +128,22 @@ it('previews a Standard migration and limits it to connected platforms when save
   await act(async () => requests[0]!.resolve(Response.json({ selection: { profile: 'standard', providers: ['meta'] } })));
 });
 
+it('counts every tool for Full when specialist categories were selected before', () => {
+  const none = { read: 0, write: 0 };
+  render(<ToolCatalogEditor organizationId="fixture-project" connection={{ type: 'key', id: 'fixture' }}
+    initialSelection={{ profile: 'standard', providers: null, categories: ['audiences'] }} scopes={['tools:read']}
+    catalogCounts={[{ providers: ['meta'], counts: { full: { read: 20, write: 0 }, reporting: { read: 5, write: 0 }, standard: { read: 7, write: 0 } }, categories: {
+      audiences: { reportingBase: none, reportingCategory: { read: 4, write: 0 }, standardBase: none, standardCategory: { read: 4, write: 0 }, full: { read: 4, write: 0 } },
+      measurement: { reportingBase: { read: 5, write: 0 }, reportingCategory: { read: 5, write: 0 }, standardBase: { read: 7, write: 0 }, standardCategory: { read: 7, write: 0 }, full: { read: 16, write: 0 } },
+    } }]} onSaved={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: /^Tool access/ }));
+  const count = screen.getByRole('status', { name: 'Estimated tool count' });
+  fireEvent.click(screen.getByRole('radio', { name: /^Full/ }));
+  expect(count.textContent).toBe('11 → 20 tools after saving');
+  fireEvent.click(screen.getByRole('radio', { name: /^Reporting/ }));
+  expect(count.textContent).toBe('11 → 9 tools after saving');
+});
+
 it('keeps unsaved access choices after a failure and discards them only when canceled', async () => {
   render(<ToolCatalogEditor organizationId="fixture-project" name="Claude"
     connection={{ type: 'oauth', client_id: 'client', user_id: 'owner', resource: 'https://app.adport.test/mcp', organization_group_id: null }}

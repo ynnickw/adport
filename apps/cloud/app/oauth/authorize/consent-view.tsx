@@ -8,9 +8,10 @@ import { Button, Checkbox } from '@/components/ui/controls';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
 import { Select } from '@/components/ui/select';
 import { ToolCatalogFields } from '@/components/assistants/tool-catalog-fields';
+import { standardToolSelection } from '@/lib/mcp/tool-selection';
 import type { ToolProvider } from '@adport/core/tool-catalog';
 
-export interface ConsentProject { id: string; name: string; organizationId: string; organizationName: string; providers?: ToolProvider[] }
+interface ConsentProject { id: string; name: string; organizationId: string; organizationName: string; providers?: ToolProvider[] }
 
 /** The consent screen: who is connecting, what it may do, which project, and where it returns. */
 export function ConsentView({ clientName, redirectHost, scopes, projects, defaultProjectId, hidden }: {
@@ -74,7 +75,7 @@ export function ConsentView({ clientName, redirectHost, scopes, projects, defaul
           </div> : <Select name="project_id" aria-label="Project" options={projectOptions} value={projectId} onValueChange={setProjectId} required />}
           {!projects.length ? <p className="field-hint">You need access to an Adport project before connecting an assistant.</p> : null}
         </fieldset>
-        <ToolCatalogFields initialSelection={{ profile: 'standard', providers: suggestedProviders }} />
+        <ToolCatalogFields initialSelection={standardToolSelection({ profile: 'standard', providers: null }, suggestedProviders)} />
         <p className="consent-return"><PiArrowSquareOut aria-hidden="true" /><span>Returns to <strong>{redirectHost}</strong>. Only continue if you started this connection there.</span></p>
         <div className="consent-actions">
           <button className="button" type="submit" name="decision" value="allow" disabled={!selectedProjects.length || !scopes.length}>Authorize {clientName}</button>

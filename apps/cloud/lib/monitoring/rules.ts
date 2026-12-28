@@ -4,7 +4,7 @@ import { DAY, HOUR } from './timing';
 export { alertRange, isTimeZone, nextRun, reportPeriod, type ScheduleTiming } from './timing';
 
 /** At most one "triggered" email per alert in this period, so a value hovering at its threshold cannot flood an inbox. */
-export const ALERT_EMAIL_COOLDOWN_MS = DAY;
+const ALERT_EMAIL_COOLDOWN_MS = DAY;
 const available = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
 /** Request only what a metric needs. Some platforms reject metrics they do not support. */
@@ -65,9 +65,9 @@ export function evaluateAlert(alert: AlertCondition, rows: readonly ReportRow[])
   return { state: breach ? 'breach' : 'ok', value };
 }
 
-export interface OpenIncident { rangeStart: string; notifiedAt: Date | null }
-export interface LastNotice { notifiedAt: Date; rangeStart: string }
-export interface Transition {
+interface OpenIncident { rangeStart: string; notifiedAt: Date | null }
+interface LastNotice { notifiedAt: Date; rangeStart: string }
+interface Transition {
   close?: 'recovered' | 'period_ended';
   open?: true;
   email?: 'triggered' | 'recovered';

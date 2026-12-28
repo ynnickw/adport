@@ -11,7 +11,7 @@ import { matomoApplication } from '@/lib/connections/platforms/matomo-oauth';
 import { isPostHogRegion } from '@/lib/connections/platforms/posthog-oauth';
 import { loadProviderCredential, createOAuthTransaction } from '@/lib/repository';
 import { isOAuthProvider } from '@/lib/types';
-import { apiError, isSameOrigin, noStoreJson } from '@/lib/http';
+import { apiError, fixedError, HttpError, isSameOrigin, noStoreJson, parseInput } from '@/lib/http';
 import { safeReturnPath } from '@/lib/auth/return-path';
 import { popupDestination, popupReturnPath, validPopupId } from '@/lib/connections/oauth-popup';
 import { env } from '@/lib/env';
@@ -24,37 +24,38 @@ import { env } from '@/lib/env';
 export async function GET(request: Request, { params }: RouteContext<'/api/oauth/[provider]/start'>) {
   const url = new URL(request.url);
   const popupId = url.searchParams.get('popup_id');
-  function failure(error: unknown, status: number) {
+  function failure(error: unknown) {
+    const answer = apiError(error);
     const returnTo = popupDestination(url.searchParams.get('return_to'));
-    if (!validPopupId(popupId) && !returnTo) return apiError(error, status);
+    if (!validPopupId(popupId) && !returnTo) return answer;
     const next = new URL(returnTo ?? '/dashboard/connections', env().ADPORT_CLOUD_BASE_URL);
     next.searchParams.set('error', CONNECTION_START_ERROR);
     return NextResponse.redirect(validPopupId(popupId) ? new URL(popupReturnPath(popupId, next.pathname + next.search), next.origin) : next);
   }
   try {
     const { provider } = await params;
-    if (!isOAuthProvider(provider)) return failure(new Error('Unknown OAuth provider.'), 404);
-    if (provider === 'matomo') return failure(new Error('Start from the Matomo instance form.'), 400);
+    if (!isOAuthProvider(provider)) throw new HttpError('Unknown OAuth provider.', 404);
+    if (provider === 'matomo') throw new HttpError('Start from the Matomo instance form.', 400);
     const access = url.searchParams.get('gravity_access') ?? 'read';
-    if (url.searchParams.has('gravity_access') && (provider !== 'gravity' || url.searchParams.getAll('gravity_access').length !== 1)) return failure(new Error('Invalid Gravity access option.'), 400);
-    if (access !== 'read' && access !== 'write' && access !== 'spend') return failure(new Error('Invalid Gravity access level.'), 400);
+    if (url.searchParams.has('gravity_access') && (provider !== 'gravity' || url.searchParams.getAll('gravity_access').length !== 1)) throw new HttpError('Invalid Gravity access option.', 400);
+    if (access !== 'read' && access !== 'write' && access !== 'spend') throw new HttpError('Invalid Gravity access level.', 400);
     const region = url.searchParams.get('posthog_region');
-    if (provider === 'posthog' ? url.searchParams.getAll('posthog_region').length !== 1 || !isPostHogRegion(region) : url.searchParams.has('posthog_region')) return failure(new Error('Choose the PostHog Cloud region (us or eu).'), 400);
+    if (provider === 'posthog' ? url.searchParams.getAll('posthog_region').length !== 1 || !isPostHogRegion(region) : url.searchParams.has('posthog_region')) throw new HttpError('Choose the PostHog Cloud region (us or eu).', 400);
     const dataManager = url.searchParams.get('data_manager') === '1';
-    if (url.searchParams.has('data_manager') && (provider !== 'google' || url.searchParams.getAll('data_manager').length !== 1 || !dataManager)) return failure(new Error('Invalid Google Data Manager authorization option.'), 400);
+    if (url.searchParams.has('data_manager') && (provider !== 'google' || url.searchParams.getAll('data_manager').length !== 1 || !dataManager)) throw new HttpError('Invalid Google Data Manager authorization option.', 400);
     const redditConversions = url.searchParams.get('conversions') === '1';
-    if (url.searchParams.has('conversions') && (provider !== 'reddit' || url.searchParams.getAll('conversions').length !== 1 || !redditConversions)) return failure(new Error('Invalid Reddit conversion-events authorization option.'), 400);
+    if (url.searchParams.has('conversions') && (provider !== 'reddit' || url.searchParams.getAll('conversions').length !== 1 || !redditConversions)) throw new HttpError('Invalid Reddit conversion-events authorization option.', 400);
     const pinManagement = url.searchParams.get('pin_management') === '1';
-    if (url.searchParams.has('pin_management') && (provider !== 'pinterest' || url.searchParams.getAll('pin_management').length !== 1 || !pinManagement)) return failure(new Error('Invalid Pinterest Pin management authorization option.'), 400);
+    if (url.searchParams.has('pin_management') && (provider !== 'pinterest' || url.searchParams.getAll('pin_management').length !== 1 || !pinManagement)) throw new HttpError('Invalid Pinterest Pin management authorization option.', 400);
     const secretPins = url.searchParams.get('secret_pins') === '1';
-    if (url.searchParams.has('secret_pins') && (provider !== 'pinterest' || url.searchParams.getAll('secret_pins').length !== 1 || !secretPins)) return failure(new Error('Invalid Pinterest secret Pin authorization option.'), 400);
+    if (url.searchParams.has('secret_pins') && (provider !== 'pinterest' || url.searchParams.getAll('secret_pins').length !== 1 || !secretPins)) throw new HttpError('Invalid Pinterest secret Pin authorization option.', 400);
     const catalogManagement = url.searchParams.get('catalog_management') === '1';
-    if (url.searchParams.has('catalog_management') && (provider !== 'pinterest' || url.searchParams.getAll('catalog_management').length !== 1 || !catalogManagement)) return failure(new Error('Invalid Pinterest catalog authorization option.'), 400);
-    const principal = await sessionPrincipal(url.searchParams.get('organization_id') ?? undefined);
-    if (!['owner', 'admin'].includes(principal.role ?? '')) throw new Error('Owner or admin access is required.');
-    if (!providerAllowedForOrganization(provider, principal.organizationId)) return failure(new Error('This provider is not enabled for this organization.'), 403);
+    if (url.searchParams.has('catalog_management') && (provider !== 'pinterest' || url.searchParams.getAll('catalog_management').length !== 1 || !catalogManagement)) throw new HttpError('Invalid Pinterest catalog authorization option.', 400);
+    const principal = await sessionPrincipal(parseInput(z.string().uuid().optional(), url.searchParams.get('organization_id') ?? undefined));
+    if (!['owner', 'admin'].includes(principal.role ?? '')) throw new HttpError('Owner or admin access is required.', 403);
+    if (!providerAllowedForOrganization(provider, principal.organizationId)) throw new HttpError('This provider is not enabled for this organization.', 403);
     const adapter = oauthAdapter(provider, { posthogRegion: isPostHogRegion(region) ? region : undefined, gravityAccess: access, googleDataManager: dataManager, redditConversions, pinterestPinManagement: pinManagement, pinterestSecretPins: secretPins, pinterestCatalogManagement: catalogManagement });
-    if (!adapter.configured()) return failure(new Error(`The hosted ${provider} application is not available yet.`), 503);
+    if (!adapter.configured()) throw new HttpError(`The hosted ${provider} application is not available yet.`, 503);
     const prepared = await adapter.prepare?.();
     const state = prepared?.state ?? randomBytes(32).toString('base64url');
     const pkce = createPkce();
@@ -79,7 +80,7 @@ export async function GET(request: Request, { params }: RouteContext<'/api/oauth
     captureProductEvent(principal, { event: 'provider_connection_started', provider });
     return NextResponse.redirect(prepared?.authorizationUrl ?? adapter.authorizationUrl({ state, challenge: pkce.challenge }));
   } catch (error) {
-    return failure(error, 401);
+    return failure(error);
   }
 }
 
@@ -107,7 +108,7 @@ export async function POST(request: Request, { params }: RouteContext<'/api/oaut
     await createOAuthTransaction({ organizationId: principal.organizationId, userId: principal.userId!, provider: 'matomo', state,
       verifier: pkce.verifier, matomoApplication: app, returnPath: safeReturnPath(input.return_to ?? '/dashboard/analytics') });
     return noStoreJson({ redirect });
-  } catch {
-    return noStoreJson({ error: 'Check the public HTTPS instance URL and its confidential OAuth client registration.' }, 400);
+  } catch (error) {
+    return fixedError('connect.matomo', error, 'Check the public HTTPS instance URL and its confidential OAuth client registration.', 400);
   }
 }

@@ -92,8 +92,9 @@ export async function sendDueEmails(deadline: number): Promise<OutboxResult> {
   return result;
 }
 
-/** Delivery records are only needed for deduplication and support. */
+/** Delivery records are only needed for deduplication and support, readings only until their report is sent. */
 export async function pruneMonitoring(): Promise<void> {
+  await db()`delete from private.report_readings where read_at < now() - interval '1 day'`;
   await db()`delete from private.monitoring_emails where created_at < now() - interval '90 days'`;
   await db()`delete from private.email_notices where created_at < now() - interval '7 days'`;
   await db()`delete from private.alert_incidents where resolved_at < now() - interval '400 days'`;

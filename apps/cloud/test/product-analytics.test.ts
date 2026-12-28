@@ -1,3 +1,4 @@
+import { existsSync, readdirSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ sql: vi.fn(), after: vi.fn() }));
@@ -98,6 +99,11 @@ describe('optional product analytics', () => {
     const body = JSON.parse(String(vi.mocked(fetch).mock.calls[0]![1]?.body));
     expect(body.properties.$insert_id).toHaveLength(64);
     expect(JSON.stringify(body)).not.toContain('evt_private');
+  });
+
+  it('knows every dashboard page', () => {
+    const pages = readdirSync('app/dashboard').filter(name => existsSync(`app/dashboard/${name}/page.tsx`));
+    expect(pages.filter(page => !analyticsPage(`/dashboard/${page}`))).toEqual([]);
   });
 
   it('only maps explicit safe dashboard routes', () => {

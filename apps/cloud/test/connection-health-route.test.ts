@@ -9,7 +9,7 @@ vi.mock('@/lib/runtime/runtime', () => ({ createTenantRuntime: mocks.runtime }))
 vi.mock('@/lib/connections/health', () => ({ checkConnections: mocks.check }));
 
 const project = '11111111-1111-4111-8111-111111111111';
-const request = (origin = 'https://app.example') => new Request('https://app.example/api/connections/health', {
+const request = (origin = 'https://app.adport.test') => new Request('http://0.0.0.0:3000/api/connections/health', {
   method: 'POST', headers: { origin }, body: JSON.stringify({ organization_id: project, category: 'advertising' }),
 });
 

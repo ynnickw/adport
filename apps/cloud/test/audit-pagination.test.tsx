@@ -77,7 +77,7 @@ it('says a change in plain words and keeps what was recorded in the details', as
 it('distinguishes provider attempts and invitation acceptance without exposing raw details', async () => {
   const base = { createdAt: new Date(position.timestamp), cursorTimestamp: position.timestamp, provider: 'google', event: 'note', tool: 'google_add_keywords', accountId: 'test', summary: 'Fixture', actorUserId: null, actorName: null, apiKeyId: null };
   query.mockResolvedValue({ rows: [
-    { ...base, id: '1', phase: 'apply_started', outcome: 'UNCONFIRMED' },
+    { ...base, id: '1', createdAt: new Date(), phase: 'apply_started', outcome: 'UNCONFIRMED' },
     { ...base, id: '2', phase: 'apply_failed', outcome: 'UNCONFIRMED' },
     { ...base, id: '3', phase: 'apply_failed', outcome: 'NOT_STARTED' },
     { ...base, id: '4', provider: 'cloud', event: 'member_role_updated', tool: 'organization_invitation_accept' },
@@ -85,6 +85,12 @@ it('distinguishes provider attempts and invitation acceptance without exposing r
   const html = await draw({});
   for (const label of ['Approval used', 'Unconfirmed', 'Not started', 'Invitation accepted']) expect(html).toContain('>' + label + '</span>');
   expect(html).not.toContain('apply_failed');
+  const started = { event: 'note', phase: 'apply_started', outcome: 'UNCONFIRMED', time: position.timestamp, summary: 'Started', actor: null, name: null, key: false };
+  query.mockResolvedValue({ rows: [{ ...base, id: '5', phase: 'apply_started', outcome: 'UNCONFIRMED', steps: [{ ...started, event: 'validated', phase: null, outcome: null }, started] },
+    { ...base, id: '6', event: 'applied', steps: [started, { ...started, event: 'applied', phase: null, outcome: null }] }], olderCursor: undefined, newerCursor: undefined });
+  const cutOff = await draw({});
+  expect(cutOff.match(/>Unconfirmed<\/span>/g)).toHaveLength(2);
+  expect(cutOff.match(/>Approval used<\/span>/g)).toHaveLength(1);
   expect(await draw({ show: 'unconfirmed' })).toContain('Check the affected account before retrying');
   expect(query).toHaveBeenLastCalledWith(project, 'unconfirmed', undefined);
 });

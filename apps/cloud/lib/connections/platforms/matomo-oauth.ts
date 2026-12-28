@@ -27,7 +27,7 @@ function endpoint(app: MatomoApplication, action: 'authorize' | 'token') {
 
 export async function matomoTokens(app: MatomoApplication, values: Record<string, string>) {
   const form = new URLSearchParams({ ...values, client_id: app.clientId, client_secret: app.clientSecret });
-  const { scopes, ...tokens } = await requestGrantTokens(endpoint(app, 'token').href, form, matomoFetch);
+  const { scopes, ...tokens } = await requestGrantTokens(endpoint(app, 'token').href, form, matomoFetch, 'Matomo');
   if (scopes && (scopes.length !== 1 || scopes[0] !== scope)) throw new Error('Matomo did not grant the requested read-only scope.');
   return tokens;
 }

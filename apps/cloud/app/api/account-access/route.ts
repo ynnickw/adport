@@ -5,7 +5,7 @@ import { recommendUpgradePlan } from '@/lib/billing/plan-limit';
 import { getOrganizationEntitlement } from '@/lib/billing/plans';
 import { setOrganizationAdAccountEnabled } from '@/lib/repository';
 import { isCloudProvider } from '@/lib/types';
-import { apiError, noStoreJson } from '@/lib/http';
+import { apiError, HttpError, noStoreJson, readInput } from '@/lib/http';
 
 const inputSchema = z.object({
   organizationId: z.string().uuid(),
@@ -16,8 +16,8 @@ const inputSchema = z.object({
 
 export async function POST(request: Request) {
   try {
-    const input = inputSchema.parse(await request.json());
-    if (!isCloudProvider(input.provider)) throw new Error('Unknown provider.');
+    const input = await readInput(request, inputSchema);
+    if (!isCloudProvider(input.provider)) throw new HttpError('Unknown provider.', 400);
     const principal = await sessionPrincipal(input.organizationId);
     const entitlement = await getOrganizationEntitlement(principal.organizationId);
     await setOrganizationAdAccountEnabled({
@@ -32,6 +32,6 @@ export async function POST(request: Request) {
     captureProductEvent(principal, { event: 'account_access_changed', provider: input.provider, enabled: input.enabled });
     return noStoreJson({ updated: true });
   } catch (error) {
-    return apiError(error, 403);
+    return apiError(error);
   }
 }

@@ -33,6 +33,7 @@ export function SamlSetup({ domains, serviceUrl, organization }: { domains: stri
   const [domain, setDomain] = useState('');
   const [pending, setPending] = useState(false);
   const [sent, setSent] = useState('');
+  const [delayed, setDelayed] = useState(false);
   const [error, setError] = useState('');
   function close() { setOpen(false); select(undefined); setError(''); }
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -51,6 +52,7 @@ export function SamlSetup({ domains, serviceUrl, organization }: { domains: stri
           message: ['Please verify this domain and arrange SAML setup.', organization, provider.name, host].join('\n') }),
       });
       if (result.status !== 201) throw new Error();
+      setDelayed((await result.json() as { notificationDelayed: boolean }).notificationDelayed);
       setSent(host);
     } catch { setError('Couldn’t send your request. Please try again in a few minutes.'); }
     finally { setPending(false); }
@@ -66,7 +68,9 @@ export function SamlSetup({ domains, serviceUrl, organization }: { domains: stri
     {domains.map(host => <div className="saml-domain" key={host}><strong>{host}</strong><span><PiCheck aria-hidden /> Connected</span></div>)}
     {sent && <p className="settings-note" role="status">Setup requested for {sent}. We’ll follow up by email.</p>}
     {open && <Dialog title={sent ? 'Request sent' : provider ? provider.name : 'Set up single sign-on'} onClose={close} className="saml-dialog" portal>
-      {sent ? <div className="saml-steps"><p>We’ll email you to verify <strong>{sent}</strong> and collect your provider’s metadata. Sign-in stays unchanged until setup is complete.</p><Button className="button" onClick={close}>Done</Button></div>
+      {sent ? <div className="saml-steps"><p>We’ll email you to verify <strong>{sent}</strong> and collect your provider’s metadata. Sign-in stays unchanged until setup is complete.</p>
+        {delayed && <p>Your request is saved, but the email about it is delayed. If you do not hear from us, write to <a href="mailto:yannick@adport.dev?subject=SAML%20setup">yannick@adport.dev</a>.</p>}
+        <Button className="button" onClick={close}>Done</Button></div>
         : !provider ? <div className="saml-steps"><p>Choose your identity provider.</p>
           <div className="saml-picker">{providers.map(item => <Button key={item.name} onClick={() => select(item)}><span>{item.icon}</span>{item.name}<PiCaretRight aria-hidden /></Button>)}</div>
         </div> : <form className="saml-steps" onSubmit={submit}>
@@ -76,7 +80,7 @@ export function SamlSetup({ domains, serviceUrl, organization }: { domains: stri
           <label className="field">Company domain<Input required maxLength={253} placeholder="example.com" autoCapitalize="none" autoComplete="off" value={domain} onChange={e => setDomain(e.target.value)} /></label>
           <p>Adport will email you to verify your domain and finish setup.</p>
           {error && <div className="error-callout" role="alert">{error}</div>}
-          <div className="saml-actions"><Button disabled={pending} className="button secondary" onClick={() => { select(undefined); setError(''); }}>Back</Button>
+          <div className="saml-actions"><Button type="button" disabled={pending} className="button secondary" onClick={() => { select(undefined); setError(''); }}>Back</Button>
             <Button type="submit" className="button" pending={pending} pendingLabel="Sending…">Request setup</Button></div>
         </form>}
     </Dialog>}

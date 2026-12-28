@@ -41,9 +41,12 @@ describe('total spend', () => {
     expect(totalSpend([dollars], 'EUR', new Map(), { remainingDays: 1 })).toEqual({ state: 'no_accounts', detail: 'No enabled ad account reports in EUR.' });
   });
   it('gives no total when one account is missing', () => {
-    const failure = new ReadFailure('Reconnect Google Ads.', 'access');
+    const failure = new ReadFailure('Reconnect Google Ads.', 'grant');
     expect(totalSpend([first, second], 'EUR', new Map<AvailableAccount, ReturnType<typeof reading> | ReadFailure>([[first, reading(100, 70)], [second, failure]]), { remainingDays: 1 }))
       .toEqual({ state: 'error', detail: '1 of 2 accounts could not be read. Shop 2: Reconnect Google Ads.' });
+    // The dollar account never counts here, so its failure does not matter.
+    expect(totalSpend([first, dollars], 'EUR', new Map<AvailableAccount, ReturnType<typeof reading> | ReadFailure>([[first, reading(100, 70)], [dollars, failure]]), { remainingDays: 0 }))
+      .toMatchObject({ state: 'ok', spent: 100, detail: '1 account in another currency is not included.' });
     expect(totalSpend([first], 'EUR', new Map(), { remainingDays: 1 })).toMatchObject({ state: 'error', detail: 'There was not enough time to read every account.' });
     expect(totalSpend([], 'EUR', new Map(), { remainingDays: 1 })).toMatchObject({ state: 'no_accounts' });
   });

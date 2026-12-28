@@ -37,7 +37,7 @@ export function routeMcpProjects(runtime: AdportRuntime, principal: TenantPrinci
       if (!target.scopes.includes(scope)) {
         throw new AdportError('POLICY_VIOLATION', 'This connection does not have permission to perform this operation in the selected project.');
       }
-      return projectRead(createTenantRuntime(target, { surface: 'mcp', ...(catalog ? { catalog } : {}) }));
+      return projectRead(createTenantRuntime(target, { surface: 'mcp', discoveryProjectIds: target.oauthProjectIds, ...(catalog ? { catalog } : {}) }));
     },
   });
 }

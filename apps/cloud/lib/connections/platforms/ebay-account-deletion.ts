@@ -10,7 +10,7 @@ import { enforceRateLimit, recordAudit, removeProviderConnection } from '../../r
 // contract (commerce_notification_v1_oas3.json, getPublicKey) and eBay's event-notification SDKs (Java and Node.js),
 // which verify `${digest}with${algorithm}` (SHA1withECDSA) over the JSON payload with the X.509 key from getPublicKey.
 
-export const EBAY_ACCOUNT_DELETION_PATH = '/api/ebay/account-deletion';
+const EBAY_ACCOUNT_DELETION_PATH = '/api/ebay/account-deletion';
 export const EBAY_ACCOUNT_DELETION_TOPIC = 'MARKETPLACE_ACCOUNT_DELETION';
 /** eBay recommends caching public keys for about an hour instead of fetching one per notification. */
 const KEY_TTL_MS = 60 * 60 * 1000;

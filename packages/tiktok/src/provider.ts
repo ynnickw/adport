@@ -64,6 +64,7 @@ const ID_DIMENSION = {
   ad: 'ad_id',
 } as const;
 
+const RESULTS = ['spend', 'impressions', 'clicks', 'conversion', 'total_complete_payment_rate'];
 interface IntegratedRow { dimensions: Record<string, string>; metrics: Record<string, string> }
 
 /** Without this filter TikTok leaves out the results of deleted items. The account level always has them. */
@@ -189,34 +190,42 @@ export class TikTokAdsProvider implements AdProvider {
     ];
 
     return reportAccounts(accountIds, query.limit ?? 1000, async (accountId, room) => {
-      const page_size = Math.min(room, 1000);
-      const list: IntegratedRow[] = [];
-      let more = true;
-      for (let page = 1; more && list.length < room; page++) {
-        const data = await this.client.get<{ list?: IntegratedRow[]; page_info?: PageInfo }>('report/integrated/get', {
+      const read = (metrics: string[], filtering: ReturnType<typeof withDeleted>, page: number, page_size: number) =>
+        this.client.get<{ list?: IntegratedRow[]; page_info?: PageInfo }>('report/integrated/get', {
           advertiser_id: accountId,
           report_type: 'BASIC',
           data_level: level,
           dimensions: [idDim],
-          metrics: [
-            ...(nameMetric ? [nameMetric] : []),
-            'spend',
-            'impressions',
-            'clicks',
-            'conversion',
-            'complete_payment_roas',
-            'total_complete_payment_rate',
-          ],
-          filtering: withDeleted(level),
+          metrics,
+          filtering,
           start_date: range.start,
           end_date: range.end,
+          // Items without results come last, so a limit never drops results for them.
+          order_field: 'spend',
+          order_type: 'DESC',
           page,
           page_size,
         });
+      const page_size = Math.min(room, 1000);
+      const list: IntegratedRow[] = [];
+      let more = true;
+      for (let page = 1; more && list.length < room; page++) {
+        const data = await read([...(nameMetric ? [nameMetric] : []), ...RESULTS], withDeleted(level), page, page_size);
         list.push(...(data.list ?? []));
         more = truncated(data, { page, page_size });
       }
-      const statuses = query.level === 'campaign' ? await this.campaignStatuses(accountId, list.map((row) => row.dimensions[idDim]!)) : undefined;
+      let statuses: Map<string, string | undefined> | undefined;
+      if (query.level === 'campaign') statuses = await this.campaignStatuses(accountId, list.map((row) => row.dimensions[idDim]!));
+      else if (query.level !== 'account') {
+        const active = (row: IntegratedRow) => RESULTS.some((metric) => Number(row.metrics[metric] ?? 0));
+        const idle = list.filter((row) => !active(row)).map((row) => row.dimensions[idDim]!);
+        statuses = new Map(list.filter(active).map((row) => [row.dimensions[idDim]!, undefined]));
+        for (let start = 0; start < idle.length; start += 100) {
+          // Without a status filter TikTok only answers for items that still exist.
+          const data = await read(['spend'], [{ field_name: `${idDim}s`, filter_type: 'IN', filter_value: JSON.stringify(idle.slice(start, start + 100)) }], 1, 100);
+          for (const row of data.list ?? []) statuses.set(row.dimensions[idDim]!, undefined);
+        }
+      }
       return { rows: list.map((row) => this.toReportRow(row, accountId, query, idDim, nameMetric, statuses)), truncated: more };
     });
   }

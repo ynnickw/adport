@@ -1,7 +1,9 @@
 import 'server-only';
 import { db } from '@/lib/db';
 
-export const AUDIT_PAGE_SIZE = 50;
+const AUDIT_PAGE_SIZE = 50;
+/** Longer than any request may run. A change without a result after this time was cut off. */
+export const APPLY_LIMIT_MINUTES = 10;
 export const AUDIT_FILTERS = [
   { id: 'all', label: 'All events' },
   { id: 'previews', label: 'Previews' },
@@ -53,7 +55,7 @@ export async function listAuditEventPage(projectId: string, filter: AuditFilter,
   const sql = db();
   // One approval can cover 100 changes. The set has its own closing entry, so
   // only its unconfirmed changes are listed one by one.
-  const confirmedPart = (row: 'a' | 'step') => sql`(${sql(row)}.event = 'applied' and coalesce(${sql(row)}.details ? 'change', false))`;
+  const confirmedPart = (row: 'a' | 'step' | 'later') => sql`(${sql(row)}.event = 'applied' and coalesce(${sql(row)}.details ? 'change', false))`;
   const scopes = {
     // Pick the latest event before applying the cursor, even if a change spans pages.
     all: sql`and (a.pending_id is null or not exists (
@@ -64,7 +66,13 @@ export async function listAuditEventPage(projectId: string, filter: AuditFilter,
     previews: sql`and event = 'validated'`,
     applied: sql`and event = 'applied' and not ${confirmedPart('a')}`,
     rejected: sql`and event = 'rejected'`,
-    unconfirmed: sql`and event = 'note' and details->>'phase' = 'apply_failed' and details->>'outcome' = 'UNCONFIRMED'`,
+    unconfirmed: sql`and event = 'note' and details->>'outcome' = 'UNCONFIRMED' and (details->>'phase' = 'apply_failed'
+      or (details->>'phase' = 'apply_started' and a.pending_id is not null
+        and a.created_at < now() - ${APPLY_LIMIT_MINUTES}::int * interval '1 minute' and not exists (
+          select 1 from public.audit_events later
+          where later.organization_id = a.organization_id and later.pending_id = a.pending_id
+            and (later.created_at, later.id) > (a.created_at, a.id) and not ${confirmedPart('later')}
+        )))`,
     admin: sql`and event not in ('validated', 'applied', 'rejected')
       and (event <> 'note' or coalesce(details->>'phase', '') not in ('apply_started', 'apply_failed'))`,
   };

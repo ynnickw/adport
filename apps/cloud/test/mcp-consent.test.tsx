@@ -24,7 +24,7 @@ beforeEach(() => {
   mocks.code.mockResolvedValue('test-authorization-code');
 });
 
-async function consent(projectId: string, decision = 'allow', organizationIds?: string[], origin = 'http://localhost') {
+async function consent(projectId: string, decision = 'allow', organizationIds?: string[], origin = 'https://app.adport.test') {
   const form = new URLSearchParams({
     client_id: 'client', response_type: 'code', redirect_uri: redirectUri, scope: 'tools:read', resource: mcpResourceUrl(),
     code_challenge: 'A'.repeat(43), code_challenge_method: 'S256', state: 'preserved-state', project_id: projectId, decision,
@@ -33,7 +33,7 @@ async function consent(projectId: string, decision = 'allow', organizationIds?: 
     form.set('access_scope', 'organizations');
     for (const id of organizationIds) form.append('organization_ids', id);
   }
-  return POST(new Request('http://localhost/oauth/authorize/consent', { method: 'POST', headers: { origin }, body: form }));
+  return POST(new Request('http://0.0.0.0:3000/oauth/authorize/consent', { method: 'POST', headers: { origin }, body: form }));
 }
 
 describe('project consent', () => {
@@ -49,6 +49,13 @@ describe('project consent', () => {
     expect(html).toContain('Select all');
     expect(html).toContain('aria-label="About workspace access"');
     expect(html).toContain('aria-label="About Standard access"');
+  });
+
+  it('preselects the connected platforms, or all platforms when none is connected yet', () => {
+    const render = (providers: Array<'google'>) => renderToStaticMarkup(<ConsentView clientName="Claude" redirectHost="claude.ai" scopes={['tools:read']}
+      projects={[{ id: project, name: 'Client', organizationId: company, organizationName: 'Company', providers }]} defaultProjectId={project} hidden={[]} />);
+    expect(render(['google'])).toContain('<input type="hidden" name="tool_platform_mode" value="selected"/><input type="hidden" name="tool_providers" value="google"/>');
+    expect(render([])).toContain('<input type="hidden" name="tool_platform_mode" value="all"/>');
   });
 
   it('passes explicit organization consent to the issuer and preserves OAuth state', async () => {

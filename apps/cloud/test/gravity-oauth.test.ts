@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { gravityOAuth, gravityClientMetadata, refreshGravity } from '@/lib/connections/platforms/gravity-oauth';
+import { describeProviderError } from '@/lib/connections/provider-errors';
 import { GET } from '@/app/oauth/clients/gravity/route';
 
 const { wire, account } = vi.hoisted(() => ({ wire: vi.fn(), account: vi.fn() }));
@@ -42,6 +43,10 @@ it('refreshes only for the MCP resource and checks both revocations', async () =
   expect(Object.fromEntries(wire.mock.calls[0]![1].body)).toMatchObject({ refresh_token: 'refresh', resource: 'https://platform.trygravity.ai/mcp' });
   wire.mockResolvedValueOnce(token('read'));
   await expect(refreshGravity('refresh', ['read','write'])).rejects.toThrow(/permissions changed/);
+  for (const [status, advice] of [[400, 're-authorize Gravity'], [503, 'Retry in a moment']] as const) {
+    wire.mockResolvedValueOnce(new Response(null, { status }));
+    expect(describeProviderError(await refreshGravity('refresh', ['read']).catch(error => error), 'gravity')).toContain(advice);
+  }
   const grant = { scopes: ['read'], accessToken: 'access', grantId: 'grant', expiresAt: 1, refreshToken: 'refresh' };
   wire.mockResolvedValueOnce(new Response()).mockResolvedValueOnce(new Response());
   await expect(gravityOAuth().revoke(grant)).resolves.toBe(true);

@@ -1,6 +1,6 @@
 import 'server-only';
 
-export type DeploymentMode = 'hosted' | 'self-managed';
+type DeploymentMode = 'hosted' | 'self-managed';
 
 function httpUrl(input: string | undefined, field: string): URL {
   let value: URL;

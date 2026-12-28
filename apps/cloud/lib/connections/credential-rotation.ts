@@ -7,7 +7,7 @@ const tokenKeys = ['accessToken', 'accessTokenSecret', 'refreshToken', 'expiresA
 type TokenKey = typeof tokenKeys[number];
 type TokenPatch = Partial<Record<TokenKey, string | number>>;
 
-export function sameCredentialTokens(left: StoredProviderCredential, right: StoredProviderCredential): boolean {
+function sameCredentialTokens(left: StoredProviderCredential, right: StoredProviderCredential): boolean {
   return tokenKeys.every(key => (left as TokenPatch)[key] === (right as TokenPatch)[key]);
 }
 

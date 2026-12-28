@@ -14,7 +14,7 @@ vi.mock('@/lib/runtime/runtime', () => ({ createTenantRuntime: async () => ({ re
 import { POST } from '@/app/api/v1/tools/[tool]/route';
 
 const principal: TenantPrincipal = { organizationId: 'project', userId: 'user', role: 'owner', scopes: ['tools:read'], grantedScopes: ['tools:read', 'tools:write'] };
-const invoke = () => POST(new Request('https://app.adport.test/api/v1/tools/campaign_pause', { method: 'POST', body: '{}' }), { params: Promise.resolve({ tool: 'campaign_pause' }) });
+const invoke = (body = '{}') => POST(new Request('https://app.adport.test/api/v1/tools/campaign_pause', { method: 'POST', body }), { params: Promise.resolve({ tool: 'campaign_pause' }) });
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.principal.mockResolvedValue(principal);
@@ -60,6 +60,13 @@ describe('REST tool failures', () => {
     const response = await invoke();
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ error: 'Invalid input for campaign_pause', code: 'INVALID_INPUT', details: [{ path: ['campaign_id'] }] });
+  });
+  it.each(['', '{bad'])('asks for a JSON body: %j', async body => {
+    mocks.get.mockReturnValue({ annotations: { readOnly: true } });
+    const response = await invoke(body);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'Send a JSON object as the request body.' });
+    expect(mocks.call).not.toHaveBeenCalled();
   });
   it('hides the text of an unexpected failure', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});

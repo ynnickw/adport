@@ -15,15 +15,16 @@ export function ToolCatalogFields({ initialSelection, suggestedProviders, disabl
   const platformControlsId = useId();
   const categoryControlsId = useId();
   const [profile, setProfile] = useState(initialSelection.profile);
-  const [allPlatforms, setAllPlatforms] = useState(initialSelection.providers === null);
+  const [customAllPlatforms, setAllPlatforms] = useState<boolean>();
   const [customProviders, setCustomProviders] = useState<readonly ToolProvider[]>();
   const [categories, setCategories] = useState<readonly ToolCategory[]>(initialSelection.categories ?? []);
   const [editingPlatforms, setEditingPlatforms] = useState(false);
   const [editingCategories, setEditingCategories] = useState((initialSelection.categories?.length ?? 0) > 0);
   const chosen = customProviders ?? initialSelection.providers ?? [];
+  const allPlatforms = customAllPlatforms ?? initialSelection.providers === null;
   const providers = allPlatforms ? null : chosen;
   function emit(nextProfile: ToolSelection['profile'], nextProviders: ToolSelection['providers'], nextCategories: readonly ToolCategory[]) {
-    onSelectionChange?.(nextCategories.length
+    onSelectionChange?.(nextProfile !== 'full' && nextCategories.length
       ? { profile: nextProfile, providers: nextProviders, categories: nextCategories }
       : { profile: nextProfile, providers: nextProviders });
   }

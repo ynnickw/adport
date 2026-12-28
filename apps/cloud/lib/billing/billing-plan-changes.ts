@@ -3,7 +3,10 @@ import type Stripe from 'stripe';
 import { env } from '@/lib/env';
 import { db } from '@/lib/db';
 import { applyOrganizationPlanLimits, lockBillingOrganization, planForPrice, stripeClient, stripePriceId } from './billing';
-import { getOrganizationEntitlement, PLANS, subscriptionEnded, type BillingInterval, type OrganizationEntitlement, type PlanId } from './plans';
+import { getOrganizationEntitlement, PLANS, subscriptionEnded, subscriptionHasAccess, type BillingInterval, type OrganizationEntitlement, type PlanId } from './plans';
+
+/** A plan change that the owner can only make after a step in the Stripe portal. The message is shown to the owner. */
+export class PlanChangeHold extends Error {}
 
 type TargetPlan = Extract<PlanId, 'free' | 'pro' | 'growth' | 'business'>;
 
@@ -31,7 +34,7 @@ async function ownedSubscription(entitlement: OrganizationEntitlement, organizat
   return subscription;
 }
 
-export interface BillingDetails {
+interface BillingDetails {
   interval: BillingInterval | null;
   scheduled?: { planId: PlanId; name: string; interval: BillingInterval | null; startsAt: Date };
 }
@@ -39,7 +42,10 @@ export interface BillingDetails {
 const billingInterval = (value: string | undefined): BillingInterval | null => value === 'month' ? 'monthly' : value === 'year' ? 'annual' : null;
 
 export async function currentBillingDetails(entitlement: OrganizationEntitlement, organizationId: string): Promise<BillingDetails> {
-  const subscription = await ownedSubscription(entitlement, organizationId);
+  return subscriptionDetails(await ownedSubscription(entitlement, organizationId));
+}
+
+async function subscriptionDetails(subscription: Stripe.Subscription): Promise<BillingDetails> {
   const current = subscription.items.data[0]?.price;
   const details: BillingDetails = { interval: billingInterval(current?.recurring?.interval) };
   if (subscription.schedule) {
@@ -65,8 +71,10 @@ export async function subscriptionPlanChangeUrl(entitlement: OrganizationEntitle
   } else {
     const item = subscription.items.data[0];
     if (subscription.items.has_more || subscription.items.data.length !== 1 || !item || (item.quantity !== undefined && item.quantity !== 1)) throw new Error('This subscription needs a manual billing review.');
+    if (!subscriptionHasAccess(subscription.status)) throw new PlanChangeHold('Your subscription is not active. Open Manage billing to resolve it, then change your plan.');
     const price = stripePriceId(target, interval);
     if (item.price.id === price) throw new Error('This billing option is already active.');
+    if ((await subscriptionDetails(subscription)).scheduled) throw new PlanChangeHold('Another plan change is already scheduled. Remove it in Manage billing first, then choose a new plan.');
     flow = { type: 'subscription_update_confirm', subscription_update_confirm: { subscription: subscription.id, items: [{ id: item.id, price, quantity: item.quantity ?? 1 }] } };
   }
   // Stripe presents the effective date, invoice adjustment, and payment

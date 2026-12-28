@@ -235,7 +235,7 @@ describe('compact provider connection list', () => {
     const html = render({ connections: [{ ...connection, accountSelectionId: 'expired-fixture', accountSelectionUnavailable: true }] });
     expect(html).toContain('Restart selection for Google Ads');
     expect(html).toContain('/api/oauth/google/start?organization_id=org');
-    expect(html).not.toContain('/account-selection?selection_id=expired-fixture');
+    expect(html).not.toContain('expired-fixture');
   });
 
   it('does not expose management actions to members', () => {

@@ -6,9 +6,9 @@ import { getOrganizationEntitlement } from '../billing/plans';
 import { manageUrl, unsubscribeUrl } from '../monitoring/links';
 import { budgetFailingMessage, budgetMessage } from '../monitoring/messages';
 import { enqueueEmail } from '../monitoring/outbox';
-import { classify, CONCURRENCY, findAccount, PROJECT_BUDGET_MS, projectContext, projectReader, ReadFailure, type ProjectContext, type Reader } from '../monitoring/reader';
+import { classify, CONCURRENCY, PROJECT_BUDGET_MS, projectContext, projectReader, ReadFailure, type ProjectContext, type Reader } from '../monitoring/reader';
 import { alertRange, nextCheck } from '../monitoring/rules';
-import type { AvailableAccount } from '../monitoring/store';
+import { findAccount, type AvailableAccount } from '../monitoring/store';
 import { budgetPace } from './options';
 import { budgetCheckHours, targetLabel } from './store';
 
@@ -79,8 +79,9 @@ export function totalSpend(accounts: AvailableAccount[], currency: string, spend
   let unread = false;
   for (const account of accounts) {
     const result = spend.get(account);
-    if (result instanceof ReadFailure) failed.push({ account, reason: result.message });
-    else if ((result?.currency ?? account.currency ?? currency) !== currency) other.push(account);
+    const reported = result instanceof ReadFailure ? null : result?.currency;
+    if ((reported ?? (isCurrency(account.currency) ? account.currency : currency)) !== currency) other.push(account);
+    else if (result instanceof ReadFailure) failed.push({ account, reason: result.message });
     else if (result) counted.push(result);
     else unread = true;
   }
@@ -96,7 +97,7 @@ export function totalSpend(accounts: AvailableAccount[], currency: string, spend
 }
 
 /** Store the reading and its emails together, so a crash can neither lose nor repeat a notice. */
-export async function recordBudget(budget: ClaimedBudget, token: string, outcome: Outcome, input: {
+async function recordBudget(budget: ClaimedBudget, token: string, outcome: Outcome, input: {
   project: ProjectContext; accounts: AvailableAccount[]; progress: MonthProgress; timeZone: string; checkEveryHours: number; now: Date; readAt?: Date;
 }): Promise<void> {
   const { project, progress, now } = input;
@@ -182,7 +183,7 @@ async function checkProject(token: string, budgets: ClaimedBudget[], runDeadline
         spend.set(account, await readSpend(reader!, account, ranges));
       } catch (error) {
         const failure = classify(error, account.provider);
-        if (failure.kind !== 'temporary') blocked.set(account.provider, blocked.get(account.provider) ?? failure);
+        if (failure.stopsPlatform) blocked.set(account.provider, blocked.get(account.provider) ?? failure);
         spend.set(account, failure);
       }
     }
@@ -209,16 +210,15 @@ async function checkProject(token: string, budgets: ClaimedBudget[], runDeadline
   if (project.emailReady) await notifyFailingBudgets(project);
 }
 
-/** One project per call, for the worker pool. False when nothing is due. */
-export async function checkNextBudgets(deadline: number, result: BudgetResult, projectId?: string): Promise<boolean> {
+/** Claims the due budgets of one project and returns their check. Undefined when nothing is due. */
+export async function claimBudgetCheck(deadline: number, result: BudgetResult, projectId?: string): Promise<(() => Promise<void>) | undefined> {
   const token = randomUUID(), budgets = await claimBudgets(token, projectId);
-  if (!budgets.length) return false;
-  await checkProject(token, budgets, deadline, result);
-  return true;
+  return budgets.length ? () => checkProject(token, budgets, deadline, result) : undefined;
 }
 
 export async function refreshBudgets(projectId: string): Promise<BudgetResult> {
   const result: BudgetResult = { checked: 0, failed: 0, deferred: 0 };
-  await checkNextBudgets(Date.now() + 60_000, result, projectId);
+  const check = await claimBudgetCheck(Date.now() + 60_000, result, projectId);
+  await check?.();
   return result;
 }

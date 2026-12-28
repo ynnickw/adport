@@ -1,6 +1,6 @@
 import { PiCheckBold } from 'react-icons/pi';
 
-export const SETUP_STEPS = [
+const SETUP_STEPS = [
   { id: 'connect', label: 'Platform' },
   { id: 'accounts', label: 'Accounts' },
   { id: 'agent', label: 'Assistant' },

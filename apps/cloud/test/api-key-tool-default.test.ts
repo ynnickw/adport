@@ -39,10 +39,10 @@ it('defaults a new API key to Standard for its connected providers', async () =>
   expect(mocks.save).toHaveBeenCalledWith({ ...principal, apiKeyId: created.id }, { profile: 'standard', providers: ['google', 'meta'] });
 });
 
-it('selects no providers when none are connected', async () => {
+it('selects all platforms when none is connected yet', async () => {
   mocks.connected.mockResolvedValue({});
   expect((await createKey()).status).toBe(201);
-  expect(mocks.save).toHaveBeenCalledWith({ ...principal, apiKeyId: created.id }, { profile: 'standard', providers: [] });
+  expect(mocks.save).toHaveBeenCalledWith({ ...principal, apiKeyId: created.id }, { profile: 'standard', providers: null });
 });
 
 it('honors an explicit Full selection across all providers', async () => {

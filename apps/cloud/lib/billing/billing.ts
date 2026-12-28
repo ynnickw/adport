@@ -144,7 +144,8 @@ async function syncLockedSubscription(sql: BillingSql, organizationId: string, d
     select customer_id, price_id, checkout_digest is not null as checkout, checkout_session from private.annual_contracts where organization_id = ${organizationId}
   `;
   const subscription = await currentStripeSubscription(customerId, organizationId, previous.providerSubscriptionId);
-  if (!subscription && contract?.checkout && !previous.providerSubscriptionId) return { updated: false };
+  // Nobody has paid yet. An event always names a subscription, so there a missing one stays an error that Stripe retries.
+  if (!subscription && !previous.providerSubscriptionId && (contract ? contract.checkout : !eventId)) return { updated: false };
   if (!subscription) throw new Error('Stripe subscription not found; access was left unchanged.');
   // A pending or failed payment must not remove an existing manual grant.
   if (manualGrant && !subscriptionHasAccess(subscription.status)) return { updated: false };
@@ -272,7 +273,10 @@ export async function reconcileBillingSubscriptions() {
   const organizations = await db()<Array<{ organizationId: string; providerCustomerId: string; status: string }>>`
     select subscription.organization_id, subscription.provider_customer_id, subscription.status from public.organization_subscriptions subscription
     where subscription.provider_customer_id is not null and (subscription.billing_provider = 'stripe'
-      or exists (select 1 from private.annual_contracts contract where contract.organization_id = subscription.organization_id))
+      or exists (select 1 from private.annual_contracts contract where contract.organization_id = subscription.organization_id)
+      or (subscription.provider_subscription_id is null and exists (select 1 from private.billing_checkout_attempts attempt
+        where attempt.organization_id = subscription.organization_id and attempt.session_id is not null
+          and attempt.created_at > now() - interval '7 days')))
     order by subscription.last_reconciliation_attempt_at nulls first, subscription.organization_id limit 50
   `;
   let updated = 0;
@@ -287,7 +291,7 @@ export async function reconcileBillingSubscriptions() {
       if (result.updated) updated++;
       // EU VAT validation is asynchronous. Re-read after Checkout, including
       // later corrections in the portal, without changing access or tax status.
-      if (organization.status === 'active' || organization.status === 'trialing') {
+      if (result.automaticTax !== undefined && (organization.status === 'active' || organization.status === 'trialing')) {
         const customer = await stripeClient().customers.retrieve(organization.providerCustomerId, { expand: ['tax_ids'] });
         if (!customer.deleted) {
           const reason = vatReview(customer, result.automaticTax);

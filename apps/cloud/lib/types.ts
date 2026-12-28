@@ -23,7 +23,7 @@ export interface TenantPrincipal {
  * environment secrets and is injected when the tenant runtime is built.
  * Optional application fields remain for records created before the broker.
  */
-export interface StoredGoogleCredential {
+interface StoredGoogleCredential {
   refreshToken: string;
   /** Manager customer id keyed by the operating client customer id. */
   loginCustomerIds?: Record<string, string>;
@@ -39,7 +39,7 @@ export interface StoredMetaCredential {
   expiresAt?: number;
 }
 
-export interface StoredTikTokCredential {
+interface StoredTikTokCredential {
   accessToken: string;
   appId?: string;
   secret?: string;
@@ -54,7 +54,7 @@ export interface StoredMicrosoftCredential extends Partial<HostedOAuthGrant> {
   sandbox?: boolean;
 }
 
-export interface StoredRedditCredential {
+interface StoredRedditCredential {
   refreshToken: string;
   clientId?: string;
   clientSecret?: string;

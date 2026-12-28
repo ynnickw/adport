@@ -3,7 +3,7 @@ import { sessionPrincipal } from '@/lib/auth/principal';
 import { listMcpOAuthGrants } from '@/lib/mcp/oauth-repository';
 import { saveToolSelection } from '@/lib/assistants/tool-catalog';
 import { toolSelectionSchema } from '@/lib/mcp/tool-selection';
-import { apiError, HttpError, noStoreJson } from '@/lib/http';
+import { apiError, HttpError, noStoreJson, readInput } from '@/lib/http';
 import { db } from '@/lib/db';
 
 const inputSchema = z.object({
@@ -17,7 +17,7 @@ const inputSchema = z.object({
 
 export async function PATCH(request: Request) {
   try {
-    const input = inputSchema.parse(await request.json());
+    const input = await readInput(request, inputSchema);
     const principal = await sessionPrincipal(input.organization_id);
     if (input.connection.type === 'key') {
       if (!['owner', 'admin'].includes(principal.role ?? '')) throw new HttpError('Owner or admin access is required.', 403);
@@ -37,5 +37,5 @@ export async function PATCH(request: Request) {
         oauthOrganizationGroupId: grant.organizationGroupId ?? undefined, oauthOrganizationGrantId: grant.organizationGrantId ?? undefined }, input.selection);
     }
     return noStoreJson({ selection: input.selection });
-  } catch (error) { return apiError(error, error instanceof z.ZodError ? 400 : undefined); }
+  } catch (error) { return apiError(error); }
 }

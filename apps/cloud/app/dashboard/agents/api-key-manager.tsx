@@ -12,7 +12,7 @@ import { ToolCatalogFields } from '@/components/assistants/tool-catalog-fields';
 import { useToast } from '@/components/ui/toast';
 import { formatDate } from '@/components/ui/ui';
 import { useConfirm } from '@/components/ui/use-confirm';
-import { LEGACY_TOOL_SELECTION, toolSelectionFromForm, type ToolCatalogCountGroup } from '@/lib/mcp/tool-selection';
+import { LEGACY_TOOL_SELECTION, standardToolSelection, toolSelectionFromForm, type ToolCatalogCountGroup } from '@/lib/mcp/tool-selection';
 
 interface KeySummary {
   id: string;
@@ -177,13 +177,13 @@ function CreateApiKeyDialog({ organizationId, suggestedProviders, onClose, onCre
     </div> : <form className="form" onSubmit={event => void create(event)} aria-busy={busy}>
       <label className="field">
         <span className="field-label">Key name</span>
-        <Input name="name" placeholder="e.g. Reporting script" data-autofocus="fine-pointer" disabled={busy} />
+        <Input name="name" maxLength={120} placeholder="e.g. Reporting script" data-autofocus="fine-pointer" disabled={busy} />
       </label>
       <div className="settings-inline-label">
         <label className="member-project-scope"><Checkbox name="write" disabled={busy} /> Allow ad changes</label>
         <InfoTooltip label="About allowing ad changes">The key can propose changes and apply them after the required preview and approval. Project safeguards still apply.</InfoTooltip>
       </div>
-      <ToolCatalogFields initialSelection={{ profile: 'standard', providers: suggestedProviders }} disabled={busy} />
+      <ToolCatalogFields initialSelection={standardToolSelection({ profile: 'standard', providers: null }, suggestedProviders)} disabled={busy} />
       {error ? <p className="field-error" role="alert">{error}</p> : null}
       <div className="settings-row-actions settings-dialog-actions">
         <Button type="button" className="button secondary" disabled={busy} onClick={onClose}>Cancel</Button>

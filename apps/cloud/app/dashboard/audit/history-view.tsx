@@ -1,7 +1,7 @@
 import { PiArrowLeft, PiArrowRight } from 'react-icons/pi';
 import Link from 'next/link';
 import { Empty, DashboardPageHeader, Provider, formatDate, formatRelative, sentenceCase } from '@/components/ui/ui';
-import { AUDIT_FILTERS, type listAuditEventPage, type AuditFilter } from '@/lib/runtime/audit-history';
+import { APPLY_LIMIT_MINUTES, AUDIT_FILTERS, type listAuditEventPage, type AuditFilter } from '@/lib/runtime/audit-history';
 import { Disclosure } from '@/components/ui/controls';
 import { FilterLinks } from '@/components/ui/list-controls';
 import { DataCell, DataTable } from '@/components/ui/data-table';
@@ -16,14 +16,14 @@ const EVENT_LABEL: Record<string, string> = { validated: 'Previewed', applied: '
 const plain = (provider: string, summary: string) => provider === 'cloud' ? summary : readableRecord(summary);
 type HistoryRow = Awaited<ReturnType<typeof listAuditEventPage>>['rows'][number];
 
-function EventStatus({ entry }: { entry: Pick<HistoryRow, 'event' | 'phase' | 'outcome'> & { tool?: string } }) {
+function EventStatus({ entry, cutOff }: { entry: Pick<HistoryRow, 'event' | 'phase' | 'outcome'> & { tool?: string }; cutOff: boolean }) {
   if (entry.event === 'member_role_updated' && entry.tool === 'organization_invitation_accept') {
     return <span className="status">Invitation accepted</span>;
   }
   if (entry.event === 'note') {
-    if (entry.phase === 'apply_started') return <span className="status neutral">Approval used</span>;
     if (entry.phase === 'apply_failed' && entry.outcome === 'NOT_STARTED') return <span className="status warn">Not started</span>;
-    if (entry.phase === 'apply_failed' && entry.outcome === 'UNCONFIRMED') return <span className="status critical">Unconfirmed</span>;
+    if (cutOff || (entry.phase === 'apply_failed' && entry.outcome === 'UNCONFIRMED')) return <span className="status critical">Unconfirmed</span>;
+    if (entry.phase === 'apply_started') return <span className="status neutral">Approval used</span>;
   }
   return <span className={`status ${TONE[entry.event] ?? ''}`}>{EVENT_LABEL[entry.event] ?? sentenceCase(entry.event)}</span>;
 }
@@ -44,6 +44,9 @@ export function AuditHistory({ filter, result, paged, currentUserId }: {
 }) {
   const { rows, newerCursor, olderCursor } = result;
   const now = Date.now();
+  // Only for the last entry of a change: it started, and no result followed.
+  const cutOff = (phase: string | null | undefined, time: Date | string) =>
+    phase === 'apply_started' && now - new Date(time).getTime() > APPLY_LIMIT_MINUTES * 60_000;
   return (
     <main className="page">
       <DashboardPageHeader title="History" description={filter.id === 'unconfirmed'
@@ -65,12 +68,12 @@ export function AuditHistory({ filter, result, paged, currentUserId }: {
                 {rows.map((entry) => (
                   <tr key={entry.id}>
                     <DataCell label="Time" className="nowrap row-time"><time dateTime={new Date(entry.createdAt).toISOString()} title={formatDate(entry.createdAt)}>{formatRelative(entry.createdAt, now)}</time></DataCell>
-                    <DataCell label="Event"><EventStatus entry={entry} /></DataCell>
+                    <DataCell label="Event"><EventStatus entry={entry} cutOff={cutOff(entry.phase, entry.createdAt)} /></DataCell>
                     <DataCell label="Provider" className="row-logo"><Provider name={entry.provider} /></DataCell>
                     <DataCell label="Summary" className="row-body"><span className="row-text">{plain(entry.provider, entry.summary)}</span>{entry.event === 'applied' && isAdPlatform(entry.provider) && !['*', 'multiple'].includes(entry.accountId) ? <div className="impact-link"><Link prefetch={false} className="review-link" href={`/dashboard/briefing?change=${entry.id}`}>Compare results →</Link></div> : null}<Disclosure className="history-details" label={entry.steps && entry.steps.length > 1 ? `View ${entry.steps.length} steps` : 'Details'}>
                       {entry.steps && entry.steps.length > 1 ? <ol className="history-steps">
-                        {entry.steps.map((step, index) => <li key={index}>
-                          <EventStatus entry={step} /> · {step.key ? 'API key' : step.actor ? step.actor === currentUserId ? 'You' : step.name ?? 'Teammate' : 'Adport'}
+                        {entry.steps.map((step, index, steps) => <li key={index}>
+                          <EventStatus entry={step} cutOff={index === steps.length - 1 && cutOff(step.phase, step.time)} /> · {step.key ? 'API key' : step.actor ? step.actor === currentUserId ? 'You' : step.name ?? 'Teammate' : 'Adport'}
                           <time dateTime={step.time}>{new Date(step.time).toISOString().replace('T', ' ').replace('Z', ' UTC')}</time>
                           {plain(entry.provider, step.summary)}
                         </li>)}

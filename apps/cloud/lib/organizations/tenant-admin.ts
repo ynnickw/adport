@@ -10,15 +10,15 @@ import { lockProjectOrganization, requireEditingSeat } from './member-capacity';
 import { getOrganizationPolicy, recordAudit, requireProjectAdminAccess, resolveMembership } from '../repository';
 import { HttpError } from '../http';
 
-export type AssignableRole = 'admin' | 'member' | 'viewer';
+type AssignableRole = 'admin' | 'member' | 'viewer';
 
 function requireMemberAdmin(principal: TenantPrincipal): void {
-  if (!['owner', 'admin'].includes(principal.role ?? '')) throw new Error('Owner or admin access is required.');
+  if (!['owner', 'admin'].includes(principal.role ?? '')) throw new HttpError('Owner or admin access is required.', 403);
 }
 
 function requireAssignableRole(principal: TenantPrincipal, role: AssignableRole): void {
   requireMemberAdmin(principal);
-  if (role === 'admin' && principal.role !== 'owner') throw new Error('Only an owner can grant admin access.');
+  if (role === 'admin' && principal.role !== 'owner') throw new HttpError('Only an owner can grant admin access.', 403);
 }
 
 /** Lock the membership and check that the actor may change or remove it. */
@@ -32,14 +32,14 @@ async function lockManagedMember(
   const inherited = await sql`select 1 from public.organization_group_memberships member
     join public.organizations project on project.organization_group_id = member.organization_group_id
     where project.id = ${projectId} and member.user_id = ${userId} and member.role in ('owner', 'admin')`;
-  if (inherited.length) throw new Error('Manage organization owners and admins in Organization settings.');
+  if (inherited.length) throw new HttpError('Manage organization owners and admins in Organization settings.', 403);
   const [target] = await sql<Array<{ role: string }>>`
     select role from public.organization_memberships
     where organization_id = ${projectId} and user_id = ${userId}
     for update
   `;
-  if (!target) throw new Error('Member not found.');
-  if (actorRole === 'admin' && ['owner', 'admin'].includes(target.role)) throw new Error(`Admins cannot ${action} owners or other admins.`);
+  if (!target) throw new HttpError('Member not found.', 404);
+  if (actorRole === 'admin' && ['owner', 'admin'].includes(target.role)) throw new HttpError(`Admins cannot ${action} owners or other admins.`, 403);
 }
 
 export async function listOrganizationMembers(organizationId: string) {

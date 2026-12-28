@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import type { MediaAsset } from '@adport/core';
+import { Notice } from '@/components/ui/feedback';
 import { useToast } from '@/components/ui/toast';
 import { LibraryDialog } from './library-dialog';
 import { mediaAction, type Preview } from './media-client';
@@ -29,7 +30,7 @@ export function AssetRemoval({ projectId, asset, onRemoved, onClose }: { project
     else setError(`Check removal status for: ${asset.name}. Reload the library before another removal attempt.`);
   }
   return <LibraryDialog title="Remove creative" onClose={busy ? () => {} : onClose}>
-    <div className={styles.dialogBody}><p>Permanently delete these source files from the Adport library. Copies already uploaded to channels and their ads remain available.</p><ul><li>{asset.name}</li></ul>{prepared ? <p className={styles.error}>This removes the stored files and cannot be undone.</p> : null}{error ? <p className={styles.error} role="alert">{error}</p> : null}</div>
+    <div className={styles.dialogBody}><p>Permanently delete these source files from the Adport library. Copies already uploaded to channels and their ads remain available.</p><ul><li>{asset.name}</li></ul>{prepared ? <Notice tone="error">This removes the stored files and cannot be undone.</Notice> : null}{error ? <Notice tone="error">{error}</Notice> : null}</div>
     <div className={styles.dialogFooter}><button type="button" className="button secondary" disabled={busy} onClick={onClose}>{finished ? 'Close' : 'Cancel'}</button>{!finished ? prepared ? <button type="button" className="button" disabled={busy} onClick={() => void remove()}>{busy ? 'Removing…' : 'Delete 1 file'}</button> : <button type="button" className="button secondary" disabled={busy} onClick={() => void prepare()}>{busy ? 'Checking…' : 'Review removal'}</button> : null}</div>
   </LibraryDialog>;
 }

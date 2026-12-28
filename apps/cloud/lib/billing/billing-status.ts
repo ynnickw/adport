@@ -1,4 +1,10 @@
-import type { OrganizationEntitlement } from '@/lib/billing/plans';
+import { subscriptionHasAccess, type OrganizationEntitlement } from '@/lib/billing/plans';
+
+/** The step that the owner has to take in Manage billing before a plan can change. */
+export function planChangeHold(status: string, changeScheduled: boolean): string | null {
+  if (!subscriptionHasAccess(status)) return 'Resolve your subscription in Manage billing first.';
+  return changeScheduled ? 'Remove the scheduled change in Manage billing first.' : null;
+}
 
 export function billingStatus(entitlement: Pick<OrganizationEntitlement, 'status' | 'cancelAtPeriodEnd' | 'currentPeriodEnd' | 'cancelAt' | 'canceledAt' | 'cancellationReason'>) {
   const scheduled = ['active', 'trialing'].includes(entitlement.status) && (entitlement.cancelAtPeriodEnd || entitlement.cancelAt);

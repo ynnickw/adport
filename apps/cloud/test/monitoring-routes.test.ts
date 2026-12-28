@@ -1,12 +1,13 @@
 import { SESv2Client, SESv2ServiceException, type SendEmailCommandInput } from '@aws-sdk/client-sesv2';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ principal: vi.fn(), run: vi.fn(), audit: vi.fn(), rate: vi.fn(), report: vi.fn(),
+const mocks = vi.hoisted(() => ({ principal: vi.fn(), run: vi.fn(), audit: vi.fn(), rate: vi.fn(), report: vi.fn(), support: vi.fn(),
   store: { availableAccounts: vi.fn(), deleteAlert: vi.fn(), deleteSchedule: vi.fn(), leaveMonitoring: vi.fn(), saveAlert: vi.fn(), saveSchedule: vi.fn() } }));
 vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.principal }));
 vi.mock('@/lib/repository', () => ({ enforceRateLimit: mocks.rate, recordAudit: mocks.audit }));
 vi.mock('@/lib/monitoring/store', () => mocks.store);
 vi.mock('@/lib/monitoring/run', () => ({ runMonitoring: mocks.run }));
+vi.mock('@/lib/support/support', () => ({ retrySupportMessages: mocks.support }));
 vi.mock('@/lib/runtime/runtime', () => ({ createTenantRuntime: async () => ({ ctx: { providers: { get: () => ({ report: mocks.report }) } } }) }));
 
 import { GET as run } from '@/app/api/monitoring/run/route';
@@ -37,7 +38,10 @@ describe('hourly job', () => {
     expect(mocks.run).not.toHaveBeenCalled();
     const counters = { emails: { failed: 0, retrying: 0 }, alerts: { deferred: 0 }, budgets: { deferred: 0 } };
     mocks.run.mockResolvedValue({ ...counters, errors: 0 });
+    expect(mocks.support).not.toHaveBeenCalled();
+    mocks.support.mockResolvedValue(undefined);
     expect((await call('Bearer ' + 'c'.repeat(40))).status).toBe(200);
+    expect(mocks.support).toHaveBeenCalledOnce();
     mocks.run.mockResolvedValue({ ...counters, errors: 1 });
     expect((await call('Bearer ' + 'c'.repeat(40))).status).toBe(500);
   });

@@ -14,7 +14,7 @@ import { PendingButton } from '@/components/ui/pending-button';
 import { MicrosoftIcon } from './microsoft-icon';
 import { GoogleIcon } from './google-icon';
 
-export interface AuthScreenProps {
+interface AuthScreenProps {
   mode: 'signin' | 'signup';
   error?: string;
   message?: string;

@@ -68,6 +68,23 @@ it('pins the review list to Changes, hides expired entries and leaves recent act
   expect(screen.getByText(/Applied today/).closest('details')?.open).toBe(false);
 });
 
+it('shows the review list again when Changes returns before another page has opened', async () => {
+  const { ReviewDock } = await import('@/components/dashboard/review-dock');
+  const { usePathname } = await import('next/navigation');
+  vi.mocked(usePathname).mockReturnValue('/dashboard/approvals');
+  const page = () => <Shell tenant={{ organizationName: 'Adport', userName: 'Adport', avatarUrl: null, role: 'owner', organizationRole: 'owner' }}>
+    <ReviewDock pending={[{ provider: 'google', summary: 'Raise daily budget', expiresAt: new Date(Date.now() + 60_000), id: 'active' }]} recent={[]} />
+  </Shell>;
+  const { rerender } = render(page());
+  expect(await screen.findByRole('link', { name: /Raise daily budget/ })).toBeTruthy();
+  vi.mocked(usePathname).mockReturnValue('/dashboard');
+  rerender(page());
+  expect(screen.queryByRole('link', { name: /Raise daily budget/ })).toBeNull();
+  vi.mocked(usePathname).mockReturnValue('/dashboard/approvals');
+  rerender(page());
+  expect(await screen.findByRole('link', { name: /Raise daily budget/ })).toBeTruthy();
+});
+
 it('keeps every page one step away while the sidebar is hidden', async () => {
   const { usePathname } = await import('next/navigation');
   vi.mocked(usePathname).mockReturnValue('/dashboard/approvals');

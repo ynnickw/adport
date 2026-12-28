@@ -52,7 +52,7 @@ export async function listMcpProjects(principal: Partial<TenantPrincipal>, inclu
   }));
 }
 
-export interface McpOAuthTokenPair {
+interface McpOAuthTokenPair {
   accessToken: string;
   refreshToken: string;
   expiresIn: number;
@@ -60,7 +60,7 @@ export interface McpOAuthTokenPair {
   reusedRotatedToken?: boolean;
 }
 
-export interface McpOAuthGrantSummary {
+interface McpOAuthGrantSummary {
   toolSelection: ToolSelection;
   organizationGroupId?: string | null;
   organizationGrantId?: string | null;
@@ -194,10 +194,10 @@ export async function createMcpAuthorizationCode(
   target?: string | { organizationIds: readonly string[]; selection: ToolSelection },
 ): Promise<string> {
   const userId = principal.userId;
-  if (!userId) throw new Error('A user session is required to authorize an MCP client.');
+  if (!userId) throw new HttpError('A user session is required to authorize an MCP client.', 401);
   const credentialScopes = principal.grantedScopes ?? principal.scopes;
   const scopes = request.scopes.filter((scope) => credentialScopes.includes(scope));
-  if (scopes.length === 0) throw new Error('This workspace does not grant any of the requested MCP scopes.');
+  if (scopes.length === 0) throw new HttpError('This workspace does not grant any of the requested MCP scopes.', 403);
   const code = `adp_code_${randomBytes(32).toString('base64url')}`;
   await db().begin(async sql => {
     let organizationId: string | null = principal.organizationId;
@@ -205,13 +205,13 @@ export async function createMcpAuthorizationCode(
     let organizationGrantId: string | null = null;
     if (target && typeof target !== 'string') {
       const organizationIds = [...new Set(target.organizationIds)].sort();
-      if (organizationIds.length < 2) throw new Error('Select at least two organizations for this connection.');
+      if (organizationIds.length < 2) throw new HttpError('Select at least two organizations for this connection.', 400);
       // Serialize grant issuance with membership removal in each selected organization.
       await sql`select id from public.organization_groups where id = any(${organizationIds}::uuid[]) order by id for share`;
       const access = await sql`select distinct project.organization_group_id from private.project_memberships membership
         join public.organizations project on project.id = membership.organization_id
         where membership.user_id = ${userId} and project.organization_group_id = any(${organizationIds}::uuid[])`;
-      if (access.length !== organizationIds.length) throw new Error('You do not have access to every selected organization.');
+      if (access.length !== organizationIds.length) throw new HttpError('You do not have access to every selected organization.', 403);
       const selection = toolSelectionSchema.parse(target.selection);
       const scopeKey = digestState(JSON.stringify([userId, request.clientId, request.resource, organizationIds, [...scopes].sort()]));
       const [grant] = await sql<Array<{ id: string }>>`insert into private.mcp_oauth_organization_grants
@@ -227,7 +227,7 @@ export async function createMcpAuthorizationCode(
         join private.project_memberships access on access.organization_id = project.id
         where company.id = ${organizationGroupId} and project.id = ${principal.organizationId} and access.user_id = ${userId}
         for share of company`;
-      if (!company) throw new Error('You do not have access to this organization.');
+      if (!company) throw new HttpError('You do not have access to this organization.', 403);
       organizationId = company.defaultProjectId;
     } else {
       await sql`select id from public.organizations where id = ${organizationId} for share`;
@@ -521,8 +521,19 @@ export async function revokeMcpOAuthToken(clientId: string, token: string): Prom
     `;
     return;
   }
+  // Ending a connection also ends the access tokens that it issued.
   await db()`
-    update private.mcp_oauth_refresh_tokens set revoked_at = coalesce(revoked_at, now())
-    where token_hash = ${digestState(token)} and client_id = ${clientId}
+    with ended as (
+      update private.mcp_oauth_refresh_tokens set revoked_at = now()
+      where token_hash = ${digestState(token)} and client_id = ${clientId} and revoked_at is null
+      returning client_id, user_id, resource, organization_id, organization_group_id, organization_grant_id
+    )
+    update private.mcp_oauth_access_tokens access set revoked_at = now()
+    from ended
+    where access.client_id = ended.client_id and access.user_id = ended.user_id and access.resource = ended.resource
+      and access.organization_group_id is not distinct from ended.organization_group_id
+      and access.organization_grant_id is not distinct from ended.organization_grant_id
+      and (ended.organization_group_id is not null or ended.organization_grant_id is not null or access.organization_id = ended.organization_id)
+      and access.revoked_at is null
   `;
 }

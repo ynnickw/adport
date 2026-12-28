@@ -8,7 +8,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 describe('assistant connection navigation', () => {
   it('exposes the selected assistant as the keyboard entry point and names its panel', () => {
-    const html = renderToStaticMarkup(<AssistantConnect baseUrl="https://app.adport.test" projectName="Product marketing" initialAgent="codex" />);
+    const html = renderToStaticMarkup(<AssistantConnect organizationId="project" baseUrl="https://app.adport.test" projectName="Product marketing" initialAgent="codex" />);
     const selected = html.match(/id="([^"]+-tab-codex)"[^>]*role="tab"[^>]*aria-selected="true"[^>]*aria-controls="([^"]+)"[^>]*tabindex="0"/);
     expect(selected).not.toBeNull();
     expect(html.match(/role="tab"/g)).toHaveLength(6);
@@ -18,13 +18,13 @@ describe('assistant connection navigation', () => {
   });
 
   it('keeps ChatGPT manual setup available before its official connector is live', () => {
-    const html = renderToStaticMarkup(<AssistantConnect baseUrl="https://app.adport.test" projectName="Product marketing" initialAgent="chatgpt" listings={approvedAssistantListings({})} />);
+    const html = renderToStaticMarkup(<AssistantConnect organizationId="project" baseUrl="https://app.adport.test" projectName="Product marketing" initialAgent="chatgpt" listings={approvedAssistantListings({})} />);
     expect(html).toContain('Copy URL');
   });
 
   it.each([['chatgpt', 'ChatGPT', CHATGPT_PLUGIN_URL], ['claude', 'Claude', CLAUDE_PLUGIN_URL]] as const)('links the hosted %s setup to the published Adport plugin', (initialAgent, name, url) => {
     const listings = approvedAssistantListings({ baseUrl: ADPORT_CLOUD_URL });
-    const html = renderToStaticMarkup(<AssistantConnect baseUrl={ADPORT_CLOUD_URL} initialAgent={initialAgent} projectName="Product marketing" listings={listings} />);
+    const html = renderToStaticMarkup(<AssistantConnect organizationId="project" baseUrl={ADPORT_CLOUD_URL} initialAgent={initialAgent} projectName="Product marketing" listings={listings} />);
     expect(html).toContain(`href="${url}"`);
     expect(html).toContain(`Connect to ${name}`);
     if (initialAgent === 'claude') expect(html).toContain('13837440-use-plugins-in-claude');
@@ -34,7 +34,7 @@ describe('assistant connection navigation', () => {
   it('enables the official ChatGPT connector button once its approved URL is configured', () => {
     const url = 'https://chatgpt.com/plugins/approved-adport';
     const listings = approvedAssistantListings({ chatgpt: url });
-    const html = renderToStaticMarkup(<AssistantConnect baseUrl="https://app.adport.test" projectName="Product marketing" initialAgent="chatgpt" listings={listings} />);
+    const html = renderToStaticMarkup(<AssistantConnect organizationId="project" baseUrl="https://app.adport.test" projectName="Product marketing" initialAgent="chatgpt" listings={listings} />);
     expect(html).toContain(`href="${url}"`);
     expect(html).toContain('Connect to ChatGPT');
     expect(html).toContain('Connection guide');

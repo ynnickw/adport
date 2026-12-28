@@ -29,7 +29,7 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); resetEnvForTests(); 
 describe('shared popup OAuth routes', () => {
   it('returns a same-tab TikTok reconnect to account selection and recovers start errors on Ad platforms', async () => {
     const context = { params: Promise.resolve({ provider: 'tiktok' }) };
-    const request = new Request('https://app.adport.test/api/oauth/tiktok/start?organization_id=org&return_to=%2Fdashboard%2Fconnections');
+    const request = new Request(`https://app.adport.test/api/oauth/tiktok/start?organization_id=${id}&return_to=%2Fdashboard%2Fconnections`);
     const response = await start(request, context);
     expect(response.headers.get('location')).toBe('https://provider.test/authorize');
     expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ organizationId: 'org', returnPath: '/dashboard/connections' }));

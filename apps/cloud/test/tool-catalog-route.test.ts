@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createToolRegistry, toolInSelection, type AdProvider, type ToolSelection } from '@adport/core';
+import { googleTools, type GoogleAdsProvider } from '@adport/provider-google';
 import { toolSelectionFromForm } from '@/lib/mcp/tool-selection';
 import { narrowToolSelectionFromUrl } from '@/lib/mcp/tool-url-filter';
 const mocks = vi.hoisted(() => ({ session: vi.fn(), grants: vi.fn(), save: vi.fn(), sql: vi.fn() }));
@@ -87,6 +89,21 @@ describe('narrowToolSelectionFromUrl', () => {
       { profile: 'standard', providers: ['google', 'meta'], categories: ['audiences'] },
       new URL('https://app.adport.test/mcp?categories=audiences,experiments'),
     )).toEqual({ profile: 'standard', providers: ['google', 'meta'], categories: ['audiences'] });
+  });
+
+  it.each([
+    [{ profile: 'full', providers: ['google'], categories: ['audiences'] }],
+    [{ profile: 'standard', providers: ['google'] }],
+    [{ profile: 'standard', providers: ['google'], categories: ['audiences'] }],
+  ] satisfies Array<[ToolSelection]>)('keeps every filtered catalog inside the granted one: %j', granted => {
+    const names = (selection: ToolSelection) => createToolRegistry({ providerModules: [{ provider: {} as AdProvider, tools: googleTools({} as GoogleAdsProvider) }] })
+      .list().filter(tool => toolInSelection(tool, selection)).map(tool => tool.name);
+    const allowed = names(granted);
+    for (const path of ['/mcp?profile=standard', '/mcp?profile=reporting', '/mcp/claude', '/mcp/claude?profile=reporting']) {
+      const filtered = names(narrowToolSelectionFromUrl(granted, new URL(path, 'https://app.adport.test')));
+      expect(filtered.length).toBeGreaterThan(0);
+      expect(filtered.filter(name => !allowed.includes(name)), path).toEqual([]);
+    }
   });
 
   it('rejects unknown profile, provider, or category filters with HTTP 400', () => {

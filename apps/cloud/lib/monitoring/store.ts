@@ -12,7 +12,7 @@ import { lockProjectOrganization } from '../organizations/member-capacity';
 import { capturePlanLimitReached } from '../product-analytics/plan-limit-analytics';
 import { resolveMembership } from '../repository';
 import type { TenantPrincipal } from '../types';
-import { dependsOnConversions, describeCondition, describeSchedule, formatMetric, isMoney, isRatio, METRIC_LABELS, supportsToday, WINDOW_LABELS } from './options';
+import { alertName, dependsOnConversions, describeCondition, describeSchedule, formatTarget, isMoney, isRatio, namedTarget, reportName, supportsToday, WINDOW_LABELS } from './options';
 import { isTimeZone, nextRun } from './rules';
 
 type Sql = postgres.Sql | postgres.TransactionSql;
@@ -92,10 +92,13 @@ async function requireCapacity(kind: 'alerts' | 'scheduled_reports', principal: 
   throw error;
 }
 
+export const findAccount = (accounts: AvailableAccount[], provider: string, id: string) =>
+  accounts.find(account => account.provider === provider && canonicalAccountId(provider, account.accountId) === canonicalAccountId(provider, id));
+
 export function requireAccount(accounts: AvailableAccount[], provider: string, accountId: string, scope: PlatformScope): AvailableAccount {
   if (scope && !scope.includes(provider)) throw invalid(`This connection cannot use ${providerLabel(provider)}. Change its platform access first.`);
   if (!usesAdAccountSlot(provider)) throw invalid('Choose an ad platform. Analytics and tracking sources are not supported.');
-  const account = accounts.find(item => item.provider === provider && canonicalAccountId(provider, item.accountId) === canonicalAccountId(provider, accountId));
+  const account = findAccount(accounts, provider, accountId);
   if (!account) throw invalid(`${providerLabel(provider)} account ${accountId} is not enabled in this project. Use accounts_list to see the available accounts.`);
   return account;
 }
@@ -145,8 +148,11 @@ export async function resolveAlert(principal: TenantPrincipal, input: AlertSaveI
   const enabled = input.enabled ?? existing?.enabled ?? true;
   // Pausing or renaming stays possible after an account was disabled.
   const needsAccount = !existing || moved || enabled && !existing.enabled;
-  const accounts = needsAccount ? await availableAccounts(projectId, sql) : [];
-  const account = needsAccount ? requireAccount(accounts, provider, requested, scope) : null;
+  const accounts = await availableAccounts(projectId, sql);
+  const account = needsAccount ? requireAccount(accounts, provider, requested, scope) : findAccount(accounts, provider, requested);
+  const accountCurrency = account?.currency && /^[A-Z]{3}$/.test(account.currency) ? account.currency : null;
+  // Whoever sets an amount means the currency the account has now.
+  const amountSet = input.threshold !== undefined || input.minimum_spend !== undefined;
   const metric = input.metric ?? existing!.metric, condition = input.condition ?? existing!.condition, threshold = input.threshold ?? existing!.threshold;
   const timeWindow = input.window ?? existing?.timeWindow ?? '7_days';
   if (timeWindow === 'today' && !supportsToday(metric, condition)) {
@@ -165,10 +171,13 @@ export async function resolveAlert(principal: TenantPrincipal, input: AlertSaveI
       : input.conversion_delay_days ?? (existing && existing.timeWindow !== 'today' ? existing.conversionDelayDays : dependsOnConversions(metric) ? 1 : 0),
     timeZone: requireTimeZone(input.time_zone ?? existing!.timeZone),
     recipientIds: resolveRecipients(input.recipients, existing?.recipientIds, principal, members), enabled,
-    currency: account ? account.currency && /^[A-Z]{3}$/.test(account.currency) ? account.currency : null : existing!.currency,
+    currency: needsAccount ? accountCurrency : (amountSet ? accountCurrency : null) ?? existing.currency,
     name: '',
   };
-  rule.name = input.name ?? existing?.name ?? `${rule.campaignName ?? account!.name}: ${describeCondition(rule)}`.slice(0, 120);
+  const named = existing ? namedTarget(existing.name, existing) : '';
+  const target = existing && !moved && campaignId === existing.campaignId ? named : rule.campaignName ?? account?.name ?? rule.accountId;
+  // An automatic name follows the condition. A chosen one stays.
+  rule.name = input.name ?? (named === undefined ? existing!.name : alertName(target!, rule));
   const same = <K extends keyof typeof rule>(...keys: K[]) => existing !== null && keys.every(key => existing[key] === rule[key]);
   const conditionChanged = !same('provider', 'accountId', 'campaignId', 'metric', 'condition', 'threshold', 'timeWindow', 'conversionDelayDays', 'minimumSpend', 'timeZone', 'currency');
   return { existing, rule, conditionChanged, emails: emailsOf(rule.recipientIds, members), accountName: account?.name ?? rule.accountId };
@@ -251,7 +260,7 @@ export async function resolveSchedule(principal: TenantPrincipal, input: Schedul
     dayOfMonth: frequency === 'monthly' ? input.day_of_month ?? existing?.dayOfMonth ?? 1 : null,
     hour: input.hour ?? existing?.hour ?? 8, timeZone: requireTimeZone(input.time_zone ?? existing?.timeZone ?? 'UTC'),
     recipientIds: resolveRecipients(input.recipients, existing?.recipientIds, principal, members), enabled,
-    name: input.name ?? existing?.name ?? `${{ daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly' }[frequency]} performance report`,
+    name: input.name ?? (existing && existing.name !== reportName(existing.frequency) ? existing.name : reportName(frequency)),
   };
   const timingChanged = !existing || (['frequency', 'weekday', 'dayOfMonth', 'hour', 'timeZone'] as const).some(key => existing[key] !== schedule[key]);
   return { existing, schedule, moved, timingChanged, emails: emailsOf(schedule.recipientIds, members), accountName: account?.name ?? schedule.accountId };
@@ -304,18 +313,18 @@ export async function deleteSchedule(principal: TenantPrincipal, id: string, sco
 export async function leaveMonitoring(kind: 'alert' | 'report', id: string, userId: string, projectId?: string): Promise<{ name: string; organizationId: string } | undefined> {
   return db().begin(async sql => {
     const table = kind === 'alert' ? sql`private.alert_rules` : sql`private.report_schedules`;
-    const [row] = await sql<Array<{ name: string; organizationId: string; enabled: boolean; changed: boolean }>>`
-      with current as (select id, recipient_ids from ${table} where id = ${id} and (${projectId ?? null}::uuid is null or organization_id = ${projectId ?? null}::uuid) for update)
+    const [row] = await sql<Array<{ name: string; organizationId: string; paused: boolean; changed: boolean }>>`
+      with current as (select id, enabled, recipient_ids from ${table} where id = ${id} and (${projectId ?? null}::uuid is null or organization_id = ${projectId ?? null}::uuid) for update)
       update ${table} item set recipient_ids = array_remove(item.recipient_ids, ${userId}::uuid), updated_at = now(),
         enabled = item.enabled and cardinality(array_remove(item.recipient_ids, ${userId}::uuid)) > 0
       from current where item.id = current.id
-      returning item.name, item.organization_id, item.enabled, ${userId}::uuid = any(current.recipient_ids) as changed`;
+      returning item.name, item.organization_id, current.enabled and not item.enabled as paused, ${userId}::uuid = any(current.recipient_ids) as changed`;
     if (!row) return undefined;
     if (row.changed) {
-      if (kind === 'alert' && !row.enabled) await closeIncident(sql, id, 'paused');
+      if (kind === 'alert' && row.paused) await closeIncident(sql, id, 'paused');
       await sql`insert into public.audit_events (organization_id, actor_user_id, event, provider, tool, account_id, summary)
         select ${row.organizationId}, ${userId}, 'settings_updated', 'monitoring', ${kind === 'alert' ? 'alert_unsubscribe' : 'scheduled_report_unsubscribe'}, '*',
-          ${`Stopped emails for "${row.name}"${row.enabled ? '' : ' and paused it, because it has no recipients left'}`}`;
+          ${`Stopped emails for "${row.name}"${row.paused ? ' and paused it, because it has no recipients left' : ''}`}`;
     }
     return { name: row.name, organizationId: row.organizationId };
   });
@@ -323,7 +332,7 @@ export async function leaveMonitoring(kind: 'alert' | 'report', id: string, user
 
 const iso = (value: Date | null) => value?.toISOString() ?? null;
 
-export interface MonitoringList<T> { items: Array<T & { recipientIds: string[] }>; used: number; plan: PlanDefinition; emailReady: boolean }
+interface MonitoringList<T> { items: Array<T & { recipientIds: string[] }>; used: number; plan: PlanDefinition; emailReady: boolean }
 
 // The layout already loads the plan and usage. Reuse those request-scoped reads
 // and keep the remaining queries in small groups, even on an empty project.
@@ -404,10 +413,10 @@ async function readSchedules(projectId: string, scope: PlatformScope, plan: Plan
 export function describeAlertChanges({ rule, emails, accountName }: Awaited<ReturnType<typeof resolveAlert>>, checkEveryHours: number): string[] {
   const unit = isMoney(rule.metric) && !rule.currency ? ' The account currency is unknown, so amounts are compared as the platform reports them.' : '';
   return [
-    `${METRIC_LABELS[rule.metric]} ${rule.condition} ${formatMetric(rule.metric, rule.threshold, rule.currency)}.${unit}`,
+    `${describeCondition(rule)}.${unit}`,
     `${providerLabel(rule.provider)}, ${accountName}, ${rule.campaignId ? `campaign ${rule.campaignName ?? rule.campaignId}` : 'whole account'}.`,
     `Window: ${WINDOW_LABELS[rule.timeWindow]}${rule.conversionDelayDays ? `, skipping the latest ${rule.conversionDelayDays} for late conversions` : ''}, ${rule.timeZone}. Match this to the ad account's time zone.`,
-    ...(rule.minimumSpend ? [`Only after spend reaches ${formatMetric('spend', rule.minimumSpend, rule.currency)} in the window.`] : []),
+    ...(rule.minimumSpend ? [`Only after spend reaches ${formatTarget('spend', rule.minimumSpend, rule.currency)} in the window.`] : []),
     `Email ${emails.join(', ') || 'nobody'} once when it triggers and once when it recovers.`,
     rule.enabled ? `Checked ${checkEveryHours === 1 ? 'every hour' : `every ${checkEveryHours} hours`}.` : 'Paused.',
   ];

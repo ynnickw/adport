@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProviderAccountPicker } from '@/app/account-selection/provider-account-picker';
 import SelectAccountsPage from '@/app/account-selection/page';
 import { POST } from '@/app/api/account-selection/route';
+import { HttpError } from '@/lib/http';
 import { OAUTH_PROVIDERS } from '@/lib/types';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn(), session: vi.fn(), tenant: vi.fn(), entitlement: vi.fn() }));
@@ -109,7 +110,7 @@ describe('account selection API', () => {
     expect(mocks.entitlement).toHaveBeenCalledWith(organizationId);
     expect(mocks.save).toHaveBeenCalledWith({ ...tenant, scopes: [] }, selectionId, ['a'], undefined, { maxActiveAccounts: 3, currentPlan: 'Free', currentPlanId: 'free' });
     mocks.save.mockClear();
-    expect((await POST(request({ organizationId, selectionId, accountIds: ['a'], enableAccess: true, maxActiveAccounts: 10000 }))).status).toBe(403);
+    expect((await POST(request({ organizationId, selectionId, accountIds: ['a'], enableAccess: true, maxActiveAccounts: 10000 }))).status).toBe(400);
     expect(mocks.save).not.toHaveBeenCalled();
   });
   it('passes only explicit Page ids to the tenant-scoped save', async () => {
@@ -119,7 +120,7 @@ describe('account selection API', () => {
   });
 
   it('rejects malformed Page ids', async () => {
-    expect((await POST(request({ organizationId, selectionId, accountIds: [], pageIds: ['../me'] }))).status).toBe(403);
+    expect((await POST(request({ organizationId, selectionId, accountIds: [], pageIds: ['../me'] }))).status).toBe(400);
     expect(mocks.save).not.toHaveBeenCalled();
   });
   it('authenticates the exact organization and returns a non-cacheable result', async () => {
@@ -131,19 +132,19 @@ describe('account selection API', () => {
 
   it('rejects client-supplied account metadata rather than persisting it', async () => {
     const response = await POST(request({ organizationId, selectionId, accountIds: ['a'], accounts: [{ id: 'injected' }] }));
-    expect(response.status).toBe(403); expect(mocks.save).not.toHaveBeenCalled();
+    expect(response.status).toBe(400); expect(mocks.save).not.toHaveBeenCalled();
   });
 
   it('does not save when session authorization fails', async () => {
-    mocks.session.mockRejectedValue(new Error('No organization access'));
+    mocks.session.mockRejectedValue(new HttpError('No organization access', 403));
     expect((await POST(request({ organizationId, selectionId, accountIds: ['a'] }))).status).toBe(403);
     expect(mocks.save).not.toHaveBeenCalled();
   });
 
   it('surfaces expiry without allowing the picker to recreate discovery', async () => {
-    mocks.save.mockRejectedValue(new Error('Selection expired. Re-authorize.'));
+    mocks.save.mockRejectedValue(new HttpError('Selection expired. Re-authorize.', 409));
     const response = await POST(request({ organizationId, selectionId, accountIds: ['a'] }));
-    expect(response.status).toBe(403); expect(await response.json()).toEqual({ error: 'Selection expired. Re-authorize.' });
+    expect(response.status).toBe(409); expect(await response.json()).toEqual({ error: 'Selection expired. Re-authorize.' });
     expect(mocks.get).not.toHaveBeenCalled();
   });
 });

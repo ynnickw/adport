@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { policySchema } from '@adport/core';
 import { sessionPrincipal } from '@/lib/auth/principal';
 import { updateOrganizationSettings } from '@/lib/organizations/tenant-admin';
-import { apiError, HttpError, noStoreJson } from '@/lib/http';
+import { apiError, noStoreJson, readInput } from '@/lib/http';
 
 const inputSchema = z
   .object({
@@ -13,7 +13,7 @@ const inputSchema = z
 
 export async function PATCH(request: Request) {
   try {
-    const input = inputSchema.parse(await request.json());
+    const input = await readInput(request, inputSchema);
     const principal = await sessionPrincipal(input.organizationId);
     await updateOrganizationSettings(principal, input.policy, input.openedPolicy);
     return noStoreJson({
@@ -21,6 +21,6 @@ export async function PATCH(request: Request) {
       policy: input.policy,
     });
   } catch (error) {
-    return apiError(error, error instanceof HttpError ? error.status : 403);
+    return apiError(error);
   }
 }

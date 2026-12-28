@@ -194,6 +194,15 @@ describe('hosted provider OAuth broker', () => {
     expect(body.get('client_secret')).toMatch(/^[\w-]+\.[\w-]+\.[\w-]+$/);
   });
 
+  it.each(['google', 'ga4', 'gsc', 'gtm', 'meta', 'tiktok', 'microsoft', 'reddit', 'apple'] as const)('gives up on a silent %s sign-in service', async provider => {
+    Object.assign(process.env, APP_ENV);
+    resetEnvForTests();
+    const fetchMock = vi.fn(async (..._request: [string, RequestInit]) => Response.json({}));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(oauthAdapter(provider).exchange({ code: 'code', verifier: 'pkce' })).rejects.toThrow();
+    expect(fetchMock.mock.calls[0]![1].signal).toBeInstanceOf(AbortSignal);
+  });
+
   it('exchanges Microsoft and Reddit codes as confidential clients', async () => {
     Object.assign(process.env, APP_ENV);
     resetEnvForTests();

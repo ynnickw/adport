@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
 import { env } from '@/lib/env';
 import { safeReturnPath } from '@/lib/auth/return-path';
+import { logFailure } from '@/lib/http';
 
 export interface RecoveryRequestState { sent?: boolean; error?: string; }
 export async function requestPasswordReset(_state: RecoveryRequestState, form: FormData): Promise<RecoveryRequestState> {
@@ -17,7 +18,13 @@ export async function requestPasswordReset(_state: RecoveryRequestState, form: F
     const { error } = await (await createClient()).auth.resetPasswordForEmail(email.data, { redirectTo: callback.toString() });
     // Same response for unknown addresses; do not reveal whether an account exists.
     // Auth limits how often it sends an email only for addresses with an account.
-    if (error && error.code !== 'over_email_send_rate_limit') return { error: 'The reset email could not be sent. Wait a minute and try again.' };
+    if (error && error.code !== 'over_email_send_rate_limit') {
+      logFailure('login.password_reset', error);
+      return { error: 'The reset email could not be sent. Wait a minute and try again.' };
+    }
     return { sent: true };
-  } catch { return { error: 'The reset email could not be sent. Check your connection and try again.' }; }
+  } catch (error) {
+    logFailure('login.password_reset', error);
+    return { error: 'The reset email could not be sent. Check your connection and try again.' };
+  }
 }

@@ -12,6 +12,7 @@ vi.mock('@/lib/connections/account-selection', () => ({ stageAccountSelection: m
 vi.mock('@/lib/repository', () => ({ createOAuthTransaction: mocks.create, consumeOAuthTransaction: mocks.consume, recordAudit: mocks.audit }));
 vi.mock('@/lib/runtime/runtime', () => ({ discoverProviderAccounts: async (_principal: unknown, _provider: unknown, credential: unknown) => ({ accounts: await mocks.list(), credential }) }));
 vi.mock('@/lib/billing/plans', () => ({ getOrganizationEntitlement: async () => ({ plan: { id: 'free', maxActiveAccounts: 3 } }) }));
+const project = '11111111-1111-4111-8111-111111111111';
 const principal = { userId: 'initiator', organizationId: 'org', role: 'owner', scopes: [] };
 const context = () => ({ params: Promise.resolve({ provider: 'x' }) });
 const returned = () => new Request('https://untrusted-host.test/api/oauth/x/callback?oauth_token=temporary-token&oauth_verifier=provider-verifier');
@@ -33,7 +34,7 @@ describe('X hosted onboarding boundaries', () => {
   it('denies starts and callback exchanges outside the test organization', async () => {
     vi.stubEnv('ADPORT_PROVIDER_TEST_ORGANIZATION_IDS', 'different-org'); resetEnvForTests();
     const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock);
-    const response = await start(new Request('https://app.adport.test/api/oauth/x/start?organization_id=org'), context());
+    const response = await start(new Request(`https://app.adport.test/api/oauth/x/start?organization_id=${project}`), context());
     expect(response.status).toBe(403);
     expect(mocks.create).not.toHaveBeenCalled();
     expect((await callback(returned(), context())).headers.get('location')).toContain('error=');
@@ -43,9 +44,9 @@ describe('X hosted onboarding boundaries', () => {
   it('stores the temporary token and secret before redirecting, without leaking the secret', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response('oauth_token=temporary-token&oauth_token_secret=temporary-secret&oauth_callback_confirmed=true'));
     vi.stubGlobal('fetch', fetchMock);
-    const response = await start(new Request('https://untrusted-host.test/api/oauth/x/start?organization_id=org'), context());
+    const response = await start(new Request(`https://untrusted-host.test/api/oauth/x/start?organization_id=${project}`), context());
     expect(response.status).toBe(307);
-    expect(mocks.session).toHaveBeenCalledWith('org');
+    expect(mocks.session).toHaveBeenCalledWith(project);
     expect(mocks.create).toHaveBeenCalledWith({ organizationId: 'org', userId: 'initiator', provider: 'x', state: 'temporary-token', verifier: 'temporary-secret', returnPath: '/dashboard/accounts?select_provider=x' });
     expect(response.headers.get('location')).toBe('https://api.x.com/oauth/authorize?oauth_token=temporary-token');
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
@@ -57,7 +58,7 @@ describe('X hosted onboarding boundaries', () => {
   it('does not request temporary credentials for non-admins or a disabled deployment', async () => {
     const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock);
     mocks.session.mockResolvedValue({ ...principal, role: 'viewer' });
-    expect((await start(new Request('https://app.adport.test/api/oauth/x/start'), context())).status).toBe(401);
+    expect((await start(new Request('https://app.adport.test/api/oauth/x/start'), context())).status).toBe(403);
     mocks.session.mockResolvedValue(principal);
     vi.stubEnv('X_OAUTH_ENABLED', 'false'); resetEnvForTests();
     expect((await start(new Request('https://app.adport.test/api/oauth/x/start'), context())).status).toBe(503);

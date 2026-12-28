@@ -42,7 +42,7 @@ export function billingUpgradePath(limit: Pick<PlanLimitDetails, 'kind' | 'recom
   return '/dashboard/billing?' + new URLSearchParams({ intent: limit.kind, plan: limit.recommendedPlan, ...(limit.projectId ? { projectId: limit.projectId } : {}) });
 }
 
-export interface PlanLimitResponse {
+interface PlanLimitResponse {
   error: string;
   code: 'PLAN_LIMIT';
   planLimit: PlanLimitDetails;

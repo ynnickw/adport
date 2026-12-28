@@ -1,6 +1,7 @@
+import { z } from 'zod';
 import { sessionPrincipal } from '@/lib/auth/principal';
 import { readReport } from '@/lib/runtime/reads';
-import { apiError, HttpError, noStoreJson } from '@/lib/http';
+import { fixedError, HttpError, noStoreJson, parseInput } from '@/lib/http';
 import { overviewRangeFromParams, validateOverviewRange } from '@/lib/dashboard/overview-range';
 import { ReadTimeout, withinReadDeadline } from '@/lib/read-deadline';
 
@@ -17,7 +18,7 @@ export async function GET(request: Request) {
 async function summary(request: Request) {
   try {
     const params = new URL(request.url).searchParams;
-    const organizationId = params.get('organization_id') ?? undefined;
+    const organizationId = parseInput(z.string().uuid().optional(), params.get('organization_id') ?? undefined);
     const principal = await sessionPrincipal(organizationId);
     let dateRange;
     try { dateRange = overviewRangeFromParams(params); validateOverviewRange(dateRange); }
@@ -32,6 +33,6 @@ async function summary(request: Request) {
       date_range: dateRange, resolved_range: validateOverviewRange(dateRange),
     });
   } catch (error) {
-    return apiError(error instanceof HttpError ? error : new HttpError('Unable to read provider data.', 400));
+    return fixedError('dashboard_summary', error, 'Unable to read provider data.', 400);
   }
 }

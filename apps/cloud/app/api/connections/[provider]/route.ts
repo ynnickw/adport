@@ -19,8 +19,7 @@ import {
 import { getConnectionRevision, stageAccountSelection } from '@/lib/connections/account-selection';
 import { providerAllowedForOrganization } from '@/lib/connections/provider-rollout';
 import { acceptsProviderCredential, isCloudProvider, isOAuthProvider, type CredentialProvider } from '@/lib/types';
-import { env } from '@/lib/env';
-import { HttpError, apiError, noStoreJson } from '@/lib/http';
+import { HttpError, apiError, fixedError, isSameOrigin, noStoreJson, parseInput } from '@/lib/http';
 
 const project = z.object({ organization_id: z.string().uuid(), return_to: z.string().max(2048).optional() });
 const token = z.string().trim().min(1).max(4096);
@@ -46,10 +45,7 @@ function parseConnection(provider: CredentialProvider, value: unknown) {
 export async function POST(request: Request, { params }: RouteContext<'/api/connections/[provider]'>) {
   const { provider } = await params;
   if (!acceptsProviderCredential(provider)) return noStoreJson({ error: 'This platform connects through OAuth.' }, 405);
-  const origin = request.headers.get('origin');
-  if (origin !== new URL(request.url).origin && origin !== new URL(env().ADPORT_CLOUD_BASE_URL).origin) {
-    return noStoreJson({ error: 'Same-origin request required.' }, 403);
-  }
+  if (!isSameOrigin(request)) return noStoreJson({ error: 'Same-origin request required.' }, 403);
   const raw = await request.text();
   if (raw.length > 8192) return noStoreJson({ error: 'Connection request is too large.' }, 413);
   let input: ReturnType<typeof parseConnection>;
@@ -71,8 +67,7 @@ export async function POST(request: Request, { params }: RouteContext<'/api/conn
     captureProductEvent(principal, { event: 'provider_connection_verified', provider });
     return noStoreJson({ redirect: `/account-selection?selection_id=${selectionId}` });
   } catch (error) {
-    if (error instanceof HttpError && (error.status === 401 || error.status === 403)) return noStoreJson({ error: error.message }, error.status);
-    return noStoreJson({ error: provider === 'matomo' ? 'Matomo connection failed. Check the public HTTPS instance URL and the token’s site view access.' : `${providerLabel(provider)} connection failed. Verify the Advertiser API key and your project access, then retry.` }, 502);
+    return fixedError(`connect.${provider}`, error, provider === 'matomo' ? 'Matomo connection failed. Check the public HTTPS instance URL and the token’s site view access.' : `${providerLabel(provider)} connection failed. Verify the Advertiser API key and your project access, then retry.`, 502);
   }
 }
 
@@ -85,15 +80,15 @@ export async function POST(request: Request, { params }: RouteContext<'/api/conn
 export async function DELETE(request: Request, { params }: RouteContext<'/api/connections/[provider]'>) {
   try {
     const { provider } = await params;
-    if (!isCloudProvider(provider)) return apiError(new Error('Unknown provider.'), 404);
-    const organizationId = z.string().uuid().parse(new URL(request.url).searchParams.get('organization_id'));
+    if (!isCloudProvider(provider)) throw new HttpError('Unknown provider.', 404);
+    const organizationId = parseInput(z.string().uuid(), new URL(request.url).searchParams.get('organization_id'));
     const principal = await sessionPrincipal(organizationId);
-    if (!['owner', 'admin'].includes(principal.role ?? '')) throw new Error('Owner or admin access is required.');
+    if (!['owner', 'admin'].includes(principal.role ?? '')) throw new HttpError('Owner or admin access is required.', 403);
     const stored = await loadProviderCredential(principal.organizationId, provider);
     if (!stored) {
       const disconnected = await removeUnactivatedProviderConnection(principal, provider);
       if (!disconnected && await loadProviderCredential(principal.organizationId, provider)) {
-        throw new Error('The connection changed while it was being disconnected. Please retry.');
+        throw new HttpError('The connection changed while it was being disconnected. Please retry.', 409);
       }
       if (disconnected) await recordAudit(principal, {
         event: 'revoked', provider, tool: 'connection_cancel', accountId: '*',
@@ -115,7 +110,7 @@ export async function DELETE(request: Request, { params }: RouteContext<'/api/co
         revokedAtProvider = await revokeGrant(provider, stored);
       }
       const removed = await removeProviderConnection(principal.organizationId, provider, stored.connectionId);
-      if (!removed) throw new Error('The connection changed while it was being disconnected. Please retry.');
+      if (!removed) throw new HttpError('The connection changed while it was being disconnected. Please retry.', 409);
     }
     await recordAudit(principal, {
       event: 'revoked', provider, tool: oauth ? 'oauth_disconnect' : 'credential_disconnect', accountId: '*',
@@ -126,6 +121,6 @@ export async function DELETE(request: Request, { params }: RouteContext<'/api/co
     });
     return noStoreJson({ disconnected: true, providerRevocationRequired: !revokedAtProvider && !sharedLogin, sharedLogin });
   } catch (error) {
-    return apiError(error, 403);
+    return apiError(error);
   }
 }

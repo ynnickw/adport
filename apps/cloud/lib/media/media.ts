@@ -1,7 +1,7 @@
 import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
 import sharp from 'sharp';
-import { AdportError, verifyMedia, mediaUploadMetadataSchema, mediaWriteSchemas, mediaListSchema, MAX_PROJECT_MEDIA_BYTES, MEDIA_UPLOAD_PART_BYTES, PROJECT_MEDIA_TYPES, type HostFile, type MediaAsset, type MediaListInput, type ManagedMediaLibrary, type MediaSource, type VerifiedMedia, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, writeRefusal, verifyMedia, mediaUploadMetadataSchema, mediaWriteSchemas, mediaListSchema, MAX_PROJECT_MEDIA_BYTES, MEDIA_UPLOAD_PART_BYTES, PROJECT_MEDIA_TYPES, type HostFile, type MediaAsset, type MediaListInput, type ManagedMediaLibrary, type MediaSource, type VerifiedMedia, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';
@@ -42,9 +42,20 @@ export async function inspectMediaBytes(bytes: Uint8Array<ArrayBuffer>, metadata
     const info = await image.metadata();
     if (!info.width || !info.height || info.width * info.height > 40_000_000 || (info.pages ?? 1) > 300) throw new Error('Image limits');
     // Fully decode before making a preview available, preserving the approved source bytes.
-    await image.raw().toBuffer();
-    return { file, width: info.width, height: info.pageHeight ?? info.height };
+    // sharp ships without an HEVC decoder, so a HEIC photo is checked by its header only.
+    if (file.contentType !== 'image/heic') await image.raw().toBuffer();
+    return info.pageHeight ? { file, width: info.width, height: info.pageHeight } : { file, ...info.autoOrient };
   } catch { throw new HttpError('The image could not be decoded or exceeds the image limits.', 400); }
+}
+
+/** Signed upload URLs last two hours. Wait longer before removing unfinished and deleted files, so an old URL cannot write them again. */
+async function removeStaleMedia(projectId?: string) {
+  const stale = await db()<Array<{ id: string; objectPath: string; byteLength: number }>>`select id, object_path, byte_length from private.creative_media
+    where status != 'ready' and created_at < now() - interval '3 hours' ${projectId ? db()`and organization_id = ${projectId}` : db()``}
+    order by created_at limit 1000`;
+  if (!stale.length) return;
+  await removeObjects(stale.flatMap(row => [row.objectPath, ...partPaths(row)]));
+  await db()`delete from private.creative_media where id in ${db()(stale.map(row => row.id))} and status != 'ready'`;
 }
 
 /** The only provider upload resolver used in cloud: no paths or arbitrary URLs. */
@@ -137,7 +148,7 @@ export class ProjectMediaLibrary implements ManagedMediaLibrary {
     catch (error) {
       const details = error instanceof AdportError && error.details && typeof error.details === 'object' ? error.details as Record<string, unknown> : {};
       const code = error instanceof AdportError ? error.code : 'PROVIDER_ERROR';
-      try { await db()`update private.creative_media_distributions set status = 'UNCONFIRMED', resource_ids = ${safeIds(details.resource_ids)}, error_code = ${code}, updated_at = now() where id = ${id} and organization_id = ${this.scopeId}`; } catch { /* STARTED remains a reconciliation marker. */ }
+      try { await db()`update private.creative_media_distributions set status = ${writeRefusal() ? 'REFUSED' : 'UNCONFIRMED'}, resource_ids = ${safeIds(details.resource_ids ?? details.resourceIds)}, error_code = ${code}, updated_at = now() where id = ${id} and organization_id = ${this.scopeId}`; } catch { /* STARTED remains a reconciliation marker. */ }
       throw new AdportError(code, error instanceof Error ? error.message : 'Provider upload was not confirmed. Reconcile before retrying.', { ...details, distribution_id: id });
     }
     try { await db()`update private.creative_media_distributions set status = 'ACCEPTED', resource_ids = ${safeIds(result.resourceIds)}, updated_at = now() where id = ${id} and organization_id = ${this.scopeId}`; }
@@ -169,14 +180,15 @@ export class ProjectMediaLibrary implements ManagedMediaLibrary {
 
   async list(raw: MediaListInput) {
     requireScope(this.principal, 'tools:read');
-    const input = mediaListSchema.parse(raw), cursor = input.cursor ? await this.record(input.cursor, true) : undefined;
+    const input = mediaListSchema.parse(raw);
+    if (input.cursor) await this.record(input.cursor, true);
     const status = { READY: 'ready', PROCESSING: 'uploading', FAILED: 'failed' }[input.status ?? 'READY'];
     const rows = await db()<StoredMedia[]>`select * from private.creative_media where organization_id = ${this.scopeId} and status = ${status} and deleted_at is null
       and (${!input.query} or position(lower(${input.query ?? ''}) in lower(name)) > 0)
       and (${!input.kind} or split_part(content_type, '/', 1) = ${input.kind ?? ''} or (${input.kind === 'document'} and content_type in ('application/pdf', 'text/csv')))
       and (${!input.platform} or ${input.platform ?? ''} = any(platforms))
       and (${!input.tag} or ${input.tag ?? ''} = any(tags))
-      and (${!cursor} or (created_at, id) < (${cursor?.createdAt ?? new Date(0)}, ${cursor?.id ?? '00000000-0000-0000-0000-000000000000'}::uuid))
+      and (${!input.cursor} or (created_at, id) < (select created_at, id from private.creative_media where id = ${input.cursor ?? null}))
       order by created_at desc, id desc limit ${input.limit + 1}`;
     const assets = await Promise.all(rows.slice(0, input.limit).map(row => this.asset(row, row.status === 'ready')));
     const truncated = rows.length > input.limit;
@@ -188,14 +200,7 @@ export class ProjectMediaLibrary implements ManagedMediaLibrary {
   /** Staging does not publish or mutate any advertising account. */
   async beginUpload(input: z.infer<typeof mediaUploadMetadataSchema>) {
     requireScope(this.principal, 'tools:write');
-    // Signed upload URLs last two hours. Wait longer before removing abandoned
-    // objects so an old grant cannot recreate a deleted orphan afterward.
-    const stale = await db()<Array<{ id: string; objectPath: string; byteLength: number }>>`select id, object_path, byte_length from private.creative_media
-      where organization_id = ${this.principal.organizationId} and status != 'ready' and created_at < now() - interval '3 hours' limit 100`;
-    if (stale.length) {
-      await removeObjects(stale.flatMap(row => [row.objectPath, ...partPaths(row)]));
-      await db()`delete from private.creative_media where organization_id = ${this.principal.organizationId} and id in ${db()(stale.map(row => row.id))} and status != 'ready'`;
-    }
+    await removeStaleMedia(this.principal.organizationId);
     const id = randomUUID(), objectPath = `${this.principal.organizationId}/${id}`;
     const name = input.name.replace(/[\\/\x00-\x1f\x7f]/g, '_');
     await db().begin(async sql => {
@@ -203,7 +208,7 @@ export class ProjectMediaLibrary implements ManagedMediaLibrary {
       // Storage signed grants cannot bind an expected size. Reserve the bucket
       // maximum until finalization to cap actual bytes, including failed uploads.
       const [usage] = await sql<Array<{ bytes: string; count: string }>>`select coalesce(sum(case when status = 'ready' then byte_length else 104857600 end), 0)::text as bytes, count(*)::text as count from private.creative_media where organization_id = ${this.principal.organizationId}`;
-      if (Number(usage?.bytes) + RESERVED_UPLOAD_BYTES > 10 * 1024 ** 3 || Number(usage?.count) >= 1000) throw new HttpError('This project media library is full. Contact support to increase its capacity.', 409);
+      if (Number(usage?.bytes) + RESERVED_UPLOAD_BYTES > 10 * 1024 ** 3 || Number(usage?.count) >= 1000) throw new HttpError('This project media library is full. Deleted and unfinished uploads keep their space for up to three hours. Try again later, or contact support to increase the capacity.', 409);
       await sql`insert into private.creative_media (id, organization_id, created_by, name, object_path, content_type, byte_length, sha256)
         values (${id}, ${this.principal.organizationId}, ${this.principal.userId ?? null}, ${name}, ${objectPath}, ${input.content_type}, ${input.byte_length}, ${input.sha256})`;
     });
@@ -369,6 +374,8 @@ export class ProjectMediaLibrary implements ManagedMediaLibrary {
 export async function cleanupDeletedProjectMedia(): Promise<{ checked: number; cleaned: number; failed: number }> {
   const jobs = await db()<Array<{ projectId: string }>>`select project_id from private.creative_media_cleanup where not_before <= now() order by not_before limit 5`;
   let cleaned = 0, failed = 0;
+  try { await removeStaleMedia(); }
+  catch { failed++; console.error('Stale media cleanup failed; the next run will retry it.'); }
   for (const job of jobs) {
     try {
       const existing = await db()`select id from public.organizations where id = ${job.projectId}`;
