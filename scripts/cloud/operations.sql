@@ -7,8 +7,11 @@ with activity as (
   where a.created_at >= now()-interval '24 hours'
 ), inventory as (
   select count(*) as enabled_resources,
-         count(*) filter (where provider not in ('ga4','gtm','gsc','matomo','posthog')) as enabled_ad_accounts
-  from public.organization_ad_accounts where enabled
+         count(*) filter (where read_succeeded_at >= greatest(c.connected_at, now()-interval '24 hours')) as resources_with_recent_reads,
+         count(*) filter (where read_checked_at >= greatest(c.connected_at, now()-interval '24 hours') and read_status='reconnect') as resources_needing_reconnect,
+         count(distinct a.organization_id) filter (where read_checked_at >= greatest(c.connected_at, now()-interval '24 hours') and read_status='reconnect') as projects_needing_reconnect,
+         count(*) filter (where a.provider not in ('ga4','gtm','gsc','matomo','posthog')) as enabled_ad_accounts
+  from public.organization_ad_accounts a join public.connections c on c.id=a.connection_id where a.enabled
 ), deliveries as (
   select count(*) filter (where status='pending' and next_attempt_at <= now()) as due_emails,
          count(*) filter (where status='pending' and attempts>0) as retrying,

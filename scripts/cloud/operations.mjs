@@ -32,6 +32,7 @@ export function summarize(records, now = Date.now()) {
       else if (item.event === 'monitoring_run' && Number.isFinite(row.timestamp)) {
         cron = Math.max(cron ?? 0, row.timestamp);
         add('monitoring', item.ms, item.errors ? 'unknown' : 'ok');
+        if (item.errors) alerts.add('Inspect monitoring failures');
         if (item.failed || item.retrying || item.deferred) alerts.add('Inspect delivery retries and deferred work');
         if (item.ms >= 243000) alerts.add('Monitoring consumed at least 90% of its budget');
       }

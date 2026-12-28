@@ -16,6 +16,8 @@ test('missing evidence and stale jobs do not appear healthy', () => {
   const report = summarize([{ environment: 'production', timestamp: 1000, message: '{"event":"monitoring_run","ms":250000,"retrying":1}' }], 6001000);
   assert.equal(report.cronAgeMinutes, 100);
   assert.equal(report.alerts.length, 3);
+  const failure = summarize([{ environment: 'production', timestamp: 1000, message: '{"event":"monitoring_run","ms":15,"errors":1}' }], 2000);
+  assert.deepEqual(failure.alerts, ['Inspect monitoring failures']);
 });
 
 import { unitCosts } from './unit-costs.mjs';

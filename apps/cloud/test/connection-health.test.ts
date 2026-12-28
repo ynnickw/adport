@@ -66,3 +66,14 @@ it('bounds large accounts and reports incomplete coverage', async () => {
   expect(await checkConnections(runtime, 'advertising')).toEqual({ google: 'partial' });
   expect(call).toHaveBeenCalledTimes(16);
 });
+
+it('only records attributable assistant reads and sign-in failures', async () => {
+  const { observedRead } = await import('@/lib/connections/read-health');
+  const scope = { provider: 'google', account_ids: ['one'] };
+  expect(observedRead('report', scope)).toEqual([{ provider: 'google', account: 'one', status: 'connected' }]);
+  expect(observedRead('report', { ...scope, account_ids: ['one', 'two'] })).toEqual([]);
+  expect(observedRead('report', scope, '429 quota')).toEqual([]);
+  expect(observedRead('report', scope, 'invalid_grant')[0]?.status).toBe('reconnect');
+  expect(observedRead('gsc_get_site', { account_id: 'site' })[0]?.provider).toBe('gsc');
+  expect(observedRead('accounts_list', scope)).toEqual([]);
+});

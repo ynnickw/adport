@@ -43,5 +43,5 @@ it('passes a single platform through for retries', async () => {
   const retry = new Request(request(), { body: JSON.stringify({ organization_id: project, category: 'advertising', provider: 'apple' }) });
   mocks.check.mockResolvedValue({ apple: 'connected' });
   expect((await POST(retry)).status).toBe(200);
-  expect(mocks.check).toHaveBeenCalledWith(expect.anything(), 'advertising', 'apple');
+  expect(mocks.check).toHaveBeenCalledWith(expect.anything(), 'advertising', 'apple', []);
 });

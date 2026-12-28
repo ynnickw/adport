@@ -39,6 +39,7 @@ export interface ConnectionView {
   accountCounts?: { enabled: number; total: number };
   lastError: string | null;
   connectedAt: string;
+  lastAccountRead?: string | null;
   lastVerifiedAt: string | null;
   accountSelectionId?: string | null;
   pendingReconnectId?: string | null;
@@ -136,7 +137,7 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
         const resources = providerResourceName(provider.id);
         const ready = Boolean(connection && !needsAttention(connection));
         const check = ready && settings ? health(provider.id) : undefined;
-        const verified = lastRead(provider.id);
+        const verified = lastRead(provider.id) ?? (connection?.lastAccountRead ? Date.parse(connection.lastAccountRead) : undefined);
         const healthy = ready && check !== 'reconnect';
         const retryable = check === 'temporary' || check === 'unknown' || check === 'retrying';
         const live = check && healthDisplay[check === 'retrying' ? 'checking' : check];
@@ -182,7 +183,7 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
                   : connection ? 'Reconnect needed' : 'Not connected')}
               </span>
               {connection && settings ? <InfoTooltip label={'Connection details for ' + platform}>
-                {verified ? 'Read verified at ' + new Date(verified).toLocaleTimeString() + '. ' : null}
+                {verified ? 'Last successful account read on ' + new Date(verified).toLocaleString() + '. ' : null}
                 {live?.detail ?? 'Connected on ' + formatDate(connection.connectedAt) + '.'}
               </InfoTooltip> : null}
             </div>

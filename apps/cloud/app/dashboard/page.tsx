@@ -32,7 +32,7 @@ async function OverviewPage({ searchParams }: { searchParams?: Promise<Record<st
     pendingCount(tenant.organizationId),
     overviewAccounts(tenant.organizationId),
   ]);
-  const broken = connections.filter((connection) => connection.status === 'error');
+  const broken = connections.filter((connection) => connection.status === 'error' || (connection.status === 'connected' && connection.readRejected));
   const hasAccounts = accounts.providers.some(usesAdAccountSlot);
   const selectionPending = connections.some(connection => connection.status === 'connected' && usesAdAccountSlot(connection.provider) && connection.accountSelectionId);
   const canManage = ['owner', 'admin'].includes(tenant.role);
@@ -62,7 +62,7 @@ async function OverviewPage({ searchParams }: { searchParams?: Promise<Record<st
         {broken.map((connection) => (
           <div className="attention-item critical row-link" key={connection.provider}>
             <span className="attention-dot" aria-hidden="true" />
-            <p><strong><Provider name={connection.provider} /> needs reconnecting.</strong> {connection.lastError ?? 'Verification failed.'}</p>
+            <p><strong><Provider name={connection.provider} /> {connection.status === 'error' ? 'needs reconnecting.' : 'needs attention.'}</strong> {connection.status === 'error' ? connection.lastError ?? 'Verification failed.' : 'The platform rejected a recent read. Check access before reconnecting.'}</p>
             <RowAction className="button small secondary" href={providerConnectionsPath(connection.provider)}>Open connections</RowAction>
           </div>
         ))}
