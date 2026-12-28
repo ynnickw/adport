@@ -1,3 +1,4 @@
+import { writePlanFor } from '../provider.js';
 import { z } from 'zod';
 import { planCustomerList, protectPeople, type CustomerListTarget, type ListedPerson } from '../customer-lists.js';
 import { AdportError } from '../errors.js';
@@ -62,8 +63,8 @@ export function customerListTools(providers: readonly CustomerListProvider[]): A
       const { native, target } = targetOf(ctx, input.provider, input.account_id), plan = (op: Parameters<AdProvider['previewWrite']>[0]) => planCustomerList(target, op, ctx.media ?? new LocalMediaResolver());
       return { accountId: input.account_id, provider: {
         id: native.id, capabilities: () => native.capabilities(), listAccounts: () => native.listAccounts(), report: query => native.report(query),
-        previewWrite: async op => { const { execute: _execute, ...preview } = await plan(op); return preview; },
-        applyWrite: async op => (await plan(op)).execute(),
+        previewWrite: async (op, guard) => { const { execute: _execute, ...preview } = await writePlanFor(guard, () => plan(op)); return preview; },
+        applyWrite: async (op, guard) => (await writePlanFor(guard, () => plan(op))).execute(),
       } };
     },
     protect: (ctx, input) => input.people ? { ...input, people: protectPeople(targetOf(ctx, input.provider, input.account_id).target, input.people as ListedPerson[], input.phone_country_code) } : input,

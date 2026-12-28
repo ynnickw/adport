@@ -40,6 +40,16 @@ describe('campaign_duplicate, ad_group_duplicate and ad_duplicate', () => {
     expect(own.copies).toHaveBeenCalledWith('acc');
   });
 
+  it('executes the rechecked budget without reading a different plan after approval', async () => {
+    let reads = 0;
+    const own = await setup({ target: { read: async () => object('c1', {
+      budgets: [{ kind: 'daily', micros: ++reads > 2 ? 90_000_000 : 50_000_000, currency: 'EUR' }],
+    }) } });
+    await own.run('campaign_duplicate', { campaign_id: 'c1', name: 'Copy', include: 'nothing' });
+    expect(own.create.mock.calls[0]![1].budgets?.[0]?.micros).toBe(50_000_000);
+    expect(reads).toBe(2);
+  });
+
   it('copies as deep as asked', async () => {
     const own = await setup();
     await own.run('campaign_duplicate', { campaign_id: 'c1', name: 'A', include: 'nothing' });

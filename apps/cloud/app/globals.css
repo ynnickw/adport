@@ -384,6 +384,7 @@ th.numeric { font: 650 0.875rem/1.4 var(--font-sans); text-align: right; }
 .connection-row + .connection-row { border-top: 1px solid var(--line-soft); }
 .connection-row > * { min-width: 0; }
 .connection-accounts { color: var(--muted); font-size: 0.8125rem; overflow-wrap: anywhere; }
+.connection-accounts small { display: block; margin-top: 0.2rem; }
 .connection-accounts a { text-decoration: underline; text-underline-offset: 3px; }
 .connection-status .status { text-transform: none; }
 .provider-settings .connection-status .status { white-space: normal; }

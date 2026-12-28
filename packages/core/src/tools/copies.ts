@@ -1,3 +1,4 @@
+import { writePlanFor } from '../provider.js';
 import { z } from 'zod';
 import { planCopy, type CopyLevel, type CopyRequest } from '../copies.js';
 import { AdportError } from '../errors.js';
@@ -66,8 +67,8 @@ export function copyTools(registry: ToolRegistry, sources: Record<CopyLevel, rea
       return { accountId, provider: {
         id: native.id, capabilities: () => native.capabilities(), listAccounts: () => native.listAccounts(), report: query => native.report(query),
         ...(native.accountMetadata ? { accountMetadata: (account: string) => native.accountMetadata!(account) } : {}),
-        previewWrite: async op => { const { execute: _execute, ...preview } = await planCopy(target, level, op); return preview; },
-        applyWrite: async op => (await planCopy(target, level, op)).execute(),
+        previewWrite: async (op, guard) => { const { execute: _execute, ...preview } = await writePlanFor(guard, () => planCopy(target, level, op)); return preview; },
+        applyWrite: async (op, guard) => (await writePlanFor(guard, () => planCopy(target, level, op))).execute(),
       } };
     },
   }));

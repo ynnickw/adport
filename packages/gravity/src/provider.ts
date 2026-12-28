@@ -1,3 +1,4 @@
+import { writePlanFor } from '@adport/core';
 import { z } from 'zod';
 import {
   renamePreview,
@@ -139,11 +140,11 @@ export class GravityProvider implements AdProvider {
   }
 
   async previewWrite(op: WriteOperation, guard: WriteGuard): Promise<WritePreview> {
-    const { execute: _execute, ...preview } = await this.plan(op, guard);
+    const { execute: _execute, ...preview } = await writePlanFor(guard, () => this.plan(op, guard));
     return { ...preview, serverValidated: false };
   }
   async applyWrite(op: WriteOperation, guard: WriteGuard): Promise<WriteResult> {
-    return (await this.plan(op, guard)).execute();
+    return (await writePlanFor(guard, () => this.plan(op, guard))).execute();
   }
 
   private async plan(op: WriteOperation, guard: WriteGuard): Promise<Plan> {

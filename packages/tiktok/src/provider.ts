@@ -1,3 +1,4 @@
+import { writePlanFor } from '@adport/core';
 import {
   AdportError,
   LocalMediaResolver,
@@ -280,14 +281,14 @@ export class TikTokAdsProvider implements AdProvider {
   }
 
   async previewWrite(op: WriteOperation, guard: WriteGuard): Promise<WritePreview> {
-    const plan = await this.plan(op, guard);
+    const plan = await writePlanFor(guard, () => this.plan(op, guard));
     // No validate_only equivalent. The preview is a client-side diff from live lookups.
     const { execute: _execute, ...preview } = plan;
     return { ...preview, serverValidated: false };
   }
 
   async applyWrite(op: WriteOperation, guard: WriteGuard): Promise<WriteResult> {
-    const plan = await this.plan(op, guard);
+    const plan = await writePlanFor(guard, () => this.plan(op, guard));
     const resourceIds = await plan.execute();
     if (!Array.isArray(resourceIds)) return resourceIds;
     if (op.tool === 'tiktok_create_catalog') return { applied: true, resourceIds, details: { configuration_readback: 'VERIFIED', project_catalog_access: 'write', products_created: false, ads_created: false } };

@@ -1,3 +1,4 @@
+import { assistantAccess } from '@/lib/connections/assistant-access';
 import { dashboardPage } from '../load';
 import { DashboardPageHeader } from '@/components/ui/ui';
 import { SuccessToast } from '@/components/ui/toast';
@@ -16,7 +17,7 @@ export default dashboardPage('/dashboard/connections', metadata.title, Connectio
 async function ConnectionsPage({ searchParams }: { searchParams: Promise<{ connected?: string; error?: string }> }) {
   const tenant = await requireDashboardTenant();
   if (isSyntheticReviewer(tenant.organizationId)) return <SyntheticReviewer tenant={tenant} />;
-  const [connections, params] = await Promise.all([listConnections(tenant.organizationId, tenant.userId), searchParams]);
+  const [connections, params, assistants] = await Promise.all([listConnections(tenant.organizationId, tenant.userId), searchParams, assistantAccess(tenant.organizationId, tenant.userId)]);
   return (
     <main className="page">
       <DashboardPageHeader title="Ad platforms" />
@@ -26,7 +27,7 @@ async function ConnectionsPage({ searchParams }: { searchParams: Promise<{ conne
         organizationId={tenant.organizationId}
         projectName={tenant.organizationName}
         canManage={canAdminister(tenant)}
-        connections={connections.filter(connection => usesAdAccountSlot(connection.provider)).map(connectionView)}
+        connections={connections.filter(connection => usesAdAccountSlot(connection.provider)).map(connection => ({ ...connectionView(connection), assistantCount: assistants?.[connection.provider] }))}
         oauthProviders={platformOptions(tenant.organizationId, 'advertising')}
       />
     </main>

@@ -6,7 +6,7 @@ Run commands from the repository root. Prefer the stable pnpm entry points; inte
 | --- | --- | --- |
 | `repository/` | Public-tree hygiene, Markdown links, DCO checks | `pnpm check:public-tree`, `pnpm check:docs` |
 | `release/` | Version preparation, manifest checks, packing, publishing, registry verification | `pnpm check:release`, `pnpm check:packages`, `pnpm release:prepare <version>` |
-| `connectors/` | Production/review tool-catalog comparison and its tests | `node scripts/connectors/check-connector-catalog.mjs <production.json> <review.json> <provider-ids>` |
+| `connectors/` | Production/review tool-catalog comparison and its tests | `node --experimental-strip-types scripts/connectors/check-connector-catalog.mjs <production.json> <review.json> <provider-ids>` |
 
 `pnpm check` runs repository checks, manifest checks, email template drift checks, and all script tests. `pnpm test:tooling` runs the colocated `test-*.mjs` suites across these directories.
 

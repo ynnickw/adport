@@ -1,3 +1,4 @@
+import { writePlanFor } from '@adport/core';
 import {
   LocalMediaResolver, renamePreview,
   AdportError, earlierEnds, resolveDateRange, scheduleChanges, type Account, type AdProvider, type CopyTarget, type CustomerListTarget, type MetricName,
@@ -94,11 +95,11 @@ export class SnapchatAdsProvider implements AdProvider {
   }
 
   async previewWrite(op: WriteOperation, guard: WriteGuard): Promise<WritePreview> {
-    const { execute: _execute, ...preview } = await this.plan(op, guard);
+    const { execute: _execute, ...preview } = await writePlanFor(guard, () => this.plan(op, guard));
     return { ...preview, serverValidated: false };
   }
   async applyWrite(op: WriteOperation, guard: WriteGuard): Promise<WriteResult> {
-    return (await this.plan(op, guard)).execute();
+    return (await writePlanFor(guard, () => this.plan(op, guard))).execute();
   }
 
   private async ownedCampaign(accountId: string, campaignId: string) {

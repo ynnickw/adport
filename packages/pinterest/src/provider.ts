@@ -1,3 +1,4 @@
+import { writePlanFor } from '@adport/core';
 import { z } from 'zod';
 import {
   renamePreview,
@@ -147,11 +148,11 @@ export class PinterestAdsProvider implements AdProvider {
     return { rows };
   }
   async previewWrite(op: WriteOperation, guard: WriteGuard): Promise<WritePreview> {
-    const { execute: _execute, resultDetails: _details, resultWarnings: _warnings, ...preview } = await this.plan(op, guard);
+    const { execute: _execute, resultDetails: _details, resultWarnings: _warnings, ...preview } = await writePlanFor(guard, () => this.plan(op, guard));
     return { ...preview, serverValidated: false };
   }
   async applyWrite(op: WriteOperation, guard: WriteGuard): Promise<WriteResult> {
-    const plan = await this.plan(op, guard), resourceIds = await plan.execute();
+    const plan = await writePlanFor(guard, () => this.plan(op, guard)), resourceIds = await plan.execute();
     return { applied: true, resourceIds, ...(plan.resultDetails ? { details: plan.resultDetails() } : {}), ...(plan.resultWarnings ? { warnings: plan.resultWarnings() } : {}) };
   }
   private async write(accountId: string, method: 'POST' | 'PATCH', body: Record<string, unknown>) {

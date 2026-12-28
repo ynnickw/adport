@@ -12,6 +12,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: 
 vi.mock('@/lib/auth/dashboard-tenant', () => ({ requireDashboardTenant: mocks.tenant, canAdminister: (tenant: { role: string }) => ['owner', 'admin'].includes(tenant.role) }));
 vi.mock('@/lib/connections/provider-oauth', () => ({ oauthAvailability: () => Object.fromEntries(OAUTH_PROVIDERS.map(id => [id, true])) }));
 vi.mock('@/lib/connections/account-selection', () => ({ getAccountSelection: mocks.selection }));
+vi.mock('@/lib/connections/assistant-access', () => ({ assistantAccess: async () => ({}) }));
 vi.mock('@/lib/repository', () => ({ listOrganizationAdAccounts: mocks.inventory, listConnections: mocks.connections }));
 vi.mock('@/lib/billing/plans', () => ({ getOrganizationEntitlement: async () => ({ plan: { maxActiveAccounts: 3 } }) }));
 vi.mock('@/lib/billing/usage', async original => ({ ...await original<typeof import('@/lib/billing/usage')>(), getOrganizationUsage: async () => ({ enabledAccounts: 2, editingMembers: 1, projects: 1, viewers: 0 }) }));

@@ -90,6 +90,12 @@ export interface WriteGuard {
   forcePausedCreation: boolean;
   /** An approved change is being read again right before it runs. A dry run is optional here, because the real request follows at once. */
   applying?: boolean;
+  /** Private to one policy recheck and its corresponding execution. */
+  usePlan?: <T>(build: () => Promise<T>) => Promise<T>;
+}
+
+export function writePlanFor<T>(guard: WriteGuard | undefined, build: () => Promise<T>): Promise<T> {
+  return guard?.usePlan ? guard.usePlan(build) : build();
 }
 
 export interface ProviderCapabilities {

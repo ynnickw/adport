@@ -32,6 +32,7 @@ export interface ConnectionView {
   provider: string;
   status: 'connected' | 'error' | 'revoked';
   externalLabel: string | null;
+  assistantCount?: number;
   accountCounts?: { enabled: number; total: number };
   lastError: string | null;
   connectedAt: string;
@@ -168,6 +169,11 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
             </div>
             <div className="connection-accounts">
               {counts ? `${counts.enabled} of ${counts.total} enabled` : healthy ? accountSummary(provider.id, connection?.externalLabel ?? null) : null}
+              {settings && connection?.assistantCount !== undefined ? <small>
+                <Link href="/dashboard/agents#connected-assistants" aria-label={`Manage assistant access for ${platform}`}>
+                  {connection.assistantCount ? `Selected in ${connection.assistantCount} assistant${connection.assistantCount === 1 ? '' : 's'}` : 'No assistant selected'}
+                </Link>
+              </small> : null}
             </div>
             <div className="connection-actions">
             {retryable && !canManage ? <Link className="button secondary" href={providerAccountsPath(provider.id)}>View {resources}</Link> : null}

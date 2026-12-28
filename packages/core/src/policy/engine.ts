@@ -107,6 +107,28 @@ export class PolicyEngine {
     private readonly reviewer?: ChangeReviewer,
   ) {}
 
+  // Keep executable closures in memory only, isolated even for identical batch items.
+  private executionGuards() {
+    let state: 'new' | 'building' | 'ready' | 'used' = 'new';
+    let plan: unknown;
+    const recheck: WriteGuard = { ...this.guard(true), usePlan: async build => {
+      if (state !== 'new') throw new AdportError('PENDING_MISMATCH', 'Duplicate write plan.');
+      state = 'building';
+      const value = await build();
+      plan = value;
+      state = 'ready';
+      return value;
+    } };
+    const execute: WriteGuard = { ...this.guard(), usePlan: async <T>() => {
+      if (state !== 'ready') throw new AdportError('PENDING_MISMATCH', 'Request a fresh preview before applying.');
+      state = 'used';
+      const value = plan as T;
+      plan = undefined;
+      return value;
+    } };
+    return { recheck, execute };
+  }
+
   guard(applying = false): WriteGuard {
     return { forcePausedCreation: this.policy.paused_creation, ...(applying ? { applying } : {}) };
   }
@@ -175,7 +197,8 @@ export class PolicyEngine {
     const { pending, expectedHash } = await this.approved(provider.id, op, pendingId);
     // Policy, project rules and provider state may have changed while the
     // approval was pending. Re-read them so the caps also hold at apply.
-    const preview = await this.preview(provider, op, true);
+    const guards = this.executionGuards();
+    const preview = await this.preview(provider, op, guards.recheck);
     await this.assertSameTargets(provider.id, op, pendingId, preview, pending.preview);
     await this.start(provider.id, op, pendingId, expectedHash, [{ op, preview }]);
 
@@ -185,7 +208,7 @@ export class PolicyEngine {
     try {
       if (!(Date.parse(pending.expiresAt) > Date.now())) throw new AdportError('PENDING_EXPIRED', 'The approval expired before provider execution. The provider apply was not called.');
       attempted = true;
-      result = await write.run(() => provider.applyWrite(op, this.guard()));
+      result = await write.run(() => provider.applyWrite(op, guards.execute));
     }
     catch (error) {
       const refusal = write.refusal();
@@ -214,7 +237,8 @@ export class PolicyEngine {
   async applySet(op: WriteOperation, set: ChangeSet, pendingId: string): Promise<ApplyOutcome> {
     const { pending, expectedHash } = await this.approved(op.provider, op, pendingId);
     const deadline = Date.now() + APPLY_WITHIN_MS;
-    const { preview, previews } = await this.previewSet(op, set, true);
+    const guards = set.items.map(() => this.executionGuards());
+    const { preview, previews } = await this.previewSet(op, set, guards.map(pair => pair.recheck));
     await this.assertSameTargets(op.provider, op, pendingId, preview, pending.preview);
     await this.start(op.provider, op, pendingId, expectedHash, set.items.map((item, index) => ({ op: item.op, preview: previews[index]! })));
 
@@ -230,7 +254,7 @@ export class PolicyEngine {
         const position = { change: index + 1, changes: total };
         const write = observeWrite();
         let result: WriteResult;
-        try { result = await write.run(() => item.provider.applyWrite(item.op, this.guard())); }
+        try { result = await write.run(() => item.provider.applyWrite(item.op, guards[index]!.execute)); }
         catch (error) {
           const refusal = write.refusal();
           if (refusal) refusals.set(index, refusal);
@@ -345,10 +369,10 @@ export class PolicyEngine {
   }
 
   /** Read current provider state and check it against the policy and the project's rules. */
-  private async preview(provider: AdProvider, op: WriteOperation, applying = false): Promise<WritePreview> {
+  private async preview(provider: AdProvider, op: WriteOperation, guard = this.guard()): Promise<WritePreview> {
     const blocked = this.accountProblems(op)[0];
     if (blocked) await this.reject(op, blocked);
-    const preview = await withCurrency(provider, op, await provider.previewWrite(op, this.guard(applying)));
+    const preview = await withCurrency(provider, op, await provider.previewWrite(op, guard));
     const exceeded = this.budgetProblems(preview)[0];
     if (exceeded) await this.reject(op, exceeded);
     const review = await this.reviewer?.([{ op, preview }]);
@@ -357,12 +381,12 @@ export class PolicyEngine {
   }
 
   /** Check every change, then report every problem at once so one more round is enough. */
-  private async previewSet(op: WriteOperation, set: ChangeSet, applying = false): Promise<{ preview: WritePreview; previews: WritePreview[] }> {
+  private async previewSet(op: WriteOperation, set: ChangeSet, guards?: WriteGuard[]): Promise<{ preview: WritePreview; previews: WritePreview[] }> {
     const { items } = set;
     const problems: Array<{ change: number; reason: string; policy: boolean }> = [];
     items.forEach((item, change) => { for (const reason of this.accountProblems(item.op)) problems.push({ change, reason, policy: true }); });
     if (!problems.length) {
-      const outcomes = await runChangeSet(items, { failuresInARow: 10, deadline: Date.now() + READ_WITHIN_MS, run: item => item.provider.previewWrite(item.op, this.guard(applying)) });
+      const outcomes = await runChangeSet(items, { failuresInARow: 10, deadline: Date.now() + READ_WITHIN_MS, run: (item, index) => item.provider.previewWrite(item.op, guards?.[index] ?? this.guard()) });
       const previews = outcomes.map(outcome => outcome.value);
       outcomes.forEach((outcome, change) => {
         if (outcome.message) problems.push({ change, reason: outcome.message, policy: outcome.code === 'POLICY_VIOLATION' });

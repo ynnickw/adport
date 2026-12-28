@@ -1,3 +1,4 @@
+import { providerFailure } from '@adport/core';
 import 'server-only';
 import type { DateRange, MetricName, Report } from '@adport/core';
 import { db } from '@/lib/db';
@@ -22,9 +23,9 @@ export class ReadFailure extends Error {
 
 export function classify(error: unknown, provider: string): ReadFailure {
   if (error instanceof ReadFailure) return error;
-  const raw = error instanceof Error ? error.message : String(error);
-  const kind: FailureKind = /\b429\b|rate.?limit|too many requests|quota|resource_exhausted/i.test(raw) ? 'rate_limit'
-    : /\b40[13]\b|invalid_grant|expired|revoked|permission|not connected/i.test(raw) ? 'access' : 'temporary';
+  const failure = providerFailure(error);
+  const kind: FailureKind = failure === 'authorization' || failure === 'permission' ? 'access'
+    : failure === 'rate_limit' ? 'rate_limit' : 'temporary';
   // Never log account data or upstream bodies. They can contain customer details.
   console.error('Monitoring read failed', { provider, kind });
   return new ReadFailure(describeProviderError(error, provider).replace(/ Retry in a moment\.$/, '').slice(0, 500), kind);

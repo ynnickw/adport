@@ -1,3 +1,5 @@
+import { writePlanFor } from '@adport/core';
+import type { WriteGuard } from '@adport/core';
 import { createHash } from 'node:crypto';
 import { AdportError, gtmWriteSchemas, operationSummary, type AdProvider, type Account, type NormalizedQuery, type Report,
   type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
@@ -102,9 +104,9 @@ export class GtmProvider implements AdProvider {
       coercions: [], budgetDeltas: [], serverValidated: false };
     return { path, method, body, query, preview };
   }
-  async previewWrite(op: WriteOperation): Promise<WritePreview> { return (await this.plan(op)).preview; }
-  async applyWrite(op: WriteOperation): Promise<WriteResult> {
-    const plan = await this.plan(op);
+  async previewWrite(op: WriteOperation, guard?: WriteGuard): Promise<WritePreview> { return (await writePlanFor(guard, () => this.plan(op))).preview; }
+  async applyWrite(op: WriteOperation, guard?: WriteGuard): Promise<WriteResult> {
+    const plan = await writePlanFor(guard, () => this.plan(op));
     const result = await this.client.request(plan.path, plan.method, plan.body, plan.query);
     if (result.compilerError || (result.syncStatus as GtmResource | undefined)?.mergeConflict || (result.syncStatus as GtmResource | undefined)?.syncError) {
       throw new AdportError('PROVIDER_ERROR', 'GTM returned compiler or synchronization errors. Inspect the workspace/version before retrying.');

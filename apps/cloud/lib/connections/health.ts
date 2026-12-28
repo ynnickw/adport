@@ -1,17 +1,14 @@
 import type { AdportRuntime } from '@adport/core';
 import { withinReadDeadline } from '../read-deadline';
-import { isRejectedGrant } from './provider-errors';
+import { providerFailure } from '@adport/core';
 import { AccountScopedProvider } from './account-scope';
 import { providerCategory, type ProviderCategory } from './providers';
 
 export type ConnectionHealth = 'connected' | 'empty' | 'reconnect' | 'limited' | 'unknown';
 
 export function failedCheck(error: unknown): ConnectionHealth {
-  const message = error instanceof Error ? error.message : '';
-  if (/\b429\b|rate.?limit|quota|too many requests|\b5\d\d\b/i.test(message)) return 'unknown';
-  if (/\b403\b|permission|insufficient.scope|access denied/i.test(message)) return 'limited';
-  if (isRejectedGrant(message)) return 'reconnect';
-  return 'unknown';
+  const kind = providerFailure(error);
+  return kind === 'permission' ? 'limited' : kind === 'authorization' ? 'reconnect' : 'unknown';
 }
 
 // A single live read checks the grant. Never enumerate the grant or probe disabled accounts.
