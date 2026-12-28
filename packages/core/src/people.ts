@@ -92,11 +92,18 @@ export const LIST_HEADERS: Record<ListKey, readonly string[]> = {
 };
 const plain = (header: string) => header.normalize('NFKD').toLowerCase().replace(/ß/g, 'ss').replace(/[^a-z0-9]/g, '');
 
+const MONTH = /^\s*(?:20\d\d[-/.](?:0?[1-9]|1[0-2])|(?:0?[1-9]|1[0-2])[-/.]20\d\d)\s*$/;
+/** An email address, a hash, an advertising ID, or something that starts like a phone number, date or amount. Only a month can also name a column. */
+const isData = (cell: string) => Boolean(normalized('email', cell) || normalized('mobile_ad_id', cell)) || isHash(cell)
+  || /^\s*[^\s\p{L}]/u.test(cell) && cell.replace(/\D/g, '').length >= 6 && !/\p{L}{4}/u.test(cell) && !MONTH.test(cell);
+
 export interface Table<K extends string> { rows: string[][]; columns: Map<K, number>; unused: string[] }
 /** Finds known columns by their header. `chosen` names a column that has an unusual one. */
 export function readTable<K extends string>(bytes: Uint8Array, headers: Record<K, readonly string[]>, chosen: Partial<Record<K, string>> = {}): Table<K> {
   const [header = [], ...rows] = [...csvRows(bytes, { delimiter: csvDelimiter(bytes) })];
   if (header.length === 1 && 'email' in headers && normalized('email', header[0]!)) return { rows: [header, ...rows], columns: new Map([['email' as K, 0]]), unused: [] };
+  // Messages and previews name the columns, so the first person in the file must not pass for them.
+  if (header.some(isData)) throw new AdportError('INVALID_INPUT', 'The first row of the file contains data. Add a header row that names each column, such as Email or Date.');
   const columns = new Map<K, number>(), names = header.map(plain), keys = Object.keys(headers) as K[];
   for (const [key, name] of Object.entries(chosen) as Array<[K, string]>) {
     const index = header.findIndex(value => value.trim() === name.trim());

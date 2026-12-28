@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, type WriteOperation } from '@adport/core';
+import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, reviewWrite, type WriteOperation } from '@adport/core';
 import { RedditAdsClient, REDDIT_TOKEN_URL } from '../src/client.js';
 import { RedditAdsProvider } from '../src/provider.js';
 import { audienceUsers, sendEvents } from '../src/management-tools.js';
@@ -117,6 +117,15 @@ describe('Reddit measurement and native conversion events', () => {
     const { provider, calls } = fixture(call => call.init.method === 'POST' ? { data: { message: 'Successfully processed 1 conversion events.' } } : undefined), operation = op('reddit_send_conversion_events', { pixel_id: P, test_id: 'events-manager-test', events: [event] }, 'create');
     const preview = await provider.previewWrite(operation, guard); expect(preview.summary).toContain('TEST'); for (const hidden of [H, 'stable-order-123', 'private-click', '192.0.2.1', 'https://example.com/complete']) expect(JSON.stringify(preview)).not.toContain(hidden); expect(mutations(calls)).toEqual([]); expect(preview.budgetDeltas).toEqual([]);
     const result = await provider.applyWrite(operation, guard); expect(mutations(calls)[0]!.url.pathname).toBe(`/api/v3/pixels/${P}/conversion_events`); expect(body(mutations(calls)[0]!)).toEqual({ data: { test_id: 'events-manager-test', events: [event] } }); expect(result.details).toMatchObject({ mode: 'TEST', submitted_events: 1, note: 'Native acceptance does not prove attribution or final processing.' });
+  });
+  it.each([['TEST', { test_id: 'events-manager-test' }, 'Test conversions'], ['LIVE', {}, 'Send conversions']])('shows counts, value, period and match keys of %s events on the approval card, but no ID or address', async (mode, extra, title) => {
+    const { provider } = fixture(), events = [{ ...event, metadata: { ...event.metadata, order_id: 'private-order' }, user: { ...event.user, uuid: 'private-uuid' } }];
+    const operation = op('reddit_send_conversion_events', { pixel_id: P, mode, ...extra, events }, 'create'), review = reviewWrite(operation, await provider.previewWrite(operation, guard));
+    for (const hidden of ['private-click', 'stable-order-123', 'private-order', 'private-uuid', 'https://example.com/complete', '192.0.2.1', H]) expect(JSON.stringify(review)).not.toContain(hidden);
+    expect(review).toMatchObject({ title, subject: `Pixel ${P}`, fields: [
+      { label: 'Events', after: '1 PURCHASE' }, { label: 'Total value', after: '12.34 EUR' }, { label: 'Happened', after: expect.stringContaining('2026') },
+      { label: 'Matched by', after: 'Reddit click ID, email, Reddit pixel ID, IP address, browser' },
+    ] });
   });
   it('makes real measurement explicit and keeps the stable native deduplication ID', async () => {
     const { provider, calls } = fixture(call => call.init.method === 'POST' ? { data: { message: 'Accepted' } } : undefined), operation = op('reddit_send_conversion_events', { pixel_id: P, mode: 'LIVE', events: [event] }, 'create');

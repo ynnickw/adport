@@ -63,6 +63,14 @@ describe('LinkedIn conversion events', () => {
     expect((await own.provider.previewWrite(own.operation(payload), { ...guard, applying: true })).changes).toEqual(preview.changes);
   });
 
+  it('binds the approval to the rows that could be sent at the time of the preview', async () => {
+    const own = setup({ csv: 'email,date\na@example.com,2026-12-23T10:00:00Z\nb@example.com,2026-12-24T10:10:00Z\n' }), payload = { ...file }, { fingerprint } = await own.preview(payload);
+    vi.setSystemTime(new Date('2026-12-24T10:05:00Z'));
+    expect((await own.preview(payload)).fingerprint).toBe(fingerprint);
+    vi.setSystemTime(new Date('2026-12-24T10:12:00Z'));
+    expect((await own.preview(payload)).fingerprint).not.toBe(fingerprint);
+  });
+
   it('sends a few events with every way to recognize a person', async () => {
     const own = setup(), lead = '123e4adfv9-8d5c-49ca-931b-fdgfgr123-4';
     await own.apply({ events: [

@@ -5,7 +5,7 @@ import { formatDate, formatMoney } from '@/components/ui/ui';
 import { ProviderLogo, providerLabel } from '@/components/connections/logos';
 import { accountKey } from '@/lib/connections/account-scope';
 import { PROVIDER_LABELS } from '@/lib/connections/providers';
-import { amountLabel, readableCoercions, readableReview, type ReadableRow, type ReadableValue } from '@/lib/dashboard/readable-review';
+import { amountLabel, readableCoercions, readableReview, sameSetting, type ReadableRow, type ReadableValue } from '@/lib/dashboard/readable-review';
 import { readableSummary, readableText } from '@/lib/dashboard/readable-summary';
 import type { PendingOperationRow } from '@/lib/repository';
 import { ADMIN_APPROVAL_NOTE } from '@/lib/brief/access';
@@ -113,11 +113,11 @@ export function ApprovalTicket({ operation, projectId, canApprove, needsAdmin = 
   const deltas = items ? [] : preview?.budgetDeltas ?? [], review = items ? undefined : preview?.review;
   // One budget is shown large. Several are all listed, so the first one never passes for the whole request.
   const delta = deltas.length === 1 ? deltas[0] : undefined;
-  const missing = deltas.filter(item => !review?.fields.some(field => field.format === 'money' && field.after === item.toMicros));
+  const missing = deltas.filter(item => !review?.fields.some(field => field.format === 'money' && field.after === item.toMicros && sameSetting(field.label, item.target)));
   const fields = [...review?.fields ?? [], ...missing.map((item): ReviewField => ({ label: item.target, format: 'money', currency: item.currency, before: item.fromMicros, after: item.toMicros }))];
   const currency = delta?.currency ?? accounts?.[accountKey(operation.provider, operation.operation.accountId)]?.currency ?? undefined;
   const view = readableReview({
-    fields, changes: items ? [] : preview?.changes, kind: operation.operation.kind, headline: preview?.summary, subject: review?.subject, currency, shown: delta && { after: delta.toMicros },
+    fields, changes: items ? [] : preview?.changes, kind: operation.operation.kind, headline: preview?.summary, subject: review?.subject, currency, shown: delta && { label: delta.target, after: delta.toMicros },
     notices: [...new Set([...(preview?.review?.notices ?? []), ...(preview?.notes ?? [])])],
   });
   const platform = Object.hasOwn(PROVIDER_LABELS, operation.provider);

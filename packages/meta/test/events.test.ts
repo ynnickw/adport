@@ -55,6 +55,14 @@ describe('Meta conversion events', () => {
     expect(second).toEqual({ ...first, event_time: Date.UTC(2026, 11, 23, 11) / 1000 });
   });
 
+  it('binds the approval to the rows that could be sent at the time of the preview', async () => {
+    const own = setup({ csv: 'email,date\na@example.com,2026-12-22T10:00:00Z\nb@example.com,2026-12-23T10:10:00Z\n' }), op = own.operation({ ...file, defaults: { event_name: 'Lead', action_source: 'phone_call' } }), { fingerprint } = await own.provider.previewWrite(op, guard);
+    vi.setSystemTime(new Date('2026-12-23T10:05:00Z'));
+    expect((await own.provider.previewWrite(op, guard)).fingerprint).toBe(fingerprint);
+    vi.setSystemTime(new Date('2026-12-23T10:12:00Z'));
+    expect((await own.provider.previewWrite(op, guard)).fingerprint).not.toBe(fingerprint);
+  });
+
   it('numbers equal rows instead of losing them', async () => {
     const own = setup({ csv: 'email,date,value\nmary@example.com,2026-12-22,5\nmary@example.com,2026-12-22,5\n' });
     await own.provider.applyWrite(own.operation({ ...file, defaults: { event_name: 'Purchase', action_source: 'phone_call', currency: 'EUR' } }), guard);

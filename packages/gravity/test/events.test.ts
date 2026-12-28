@@ -38,6 +38,14 @@ describe('Gravity conversion events', () => {
       custom_data: { value: 49.9, currency: 'EUR', order_id: 'A1', contents: [{ id: 'sku-1' }] } }] } }]);
   });
 
+  it('binds the approval to the rows that could be sent at the time of the preview', async () => {
+    const own = setup({ csv: 'email,date\na@example.com,2026-12-22T10:00:00Z\nb@example.com,2026-12-23T10:10:00Z\n' }), op = own.operation({ event_source: 'website', media_id: '7b1f8f0e-0a4e-4a5e-9d57-0c1f4f0f7a11', expected_sha256: 'a'.repeat(64), defaults: { event_name: 'Lead' } }), { fingerprint } = await own.provider.previewWrite(op, guard);
+    vi.setSystemTime(new Date('2026-12-23T10:05:00Z'));
+    expect((await own.provider.previewWrite(op, guard)).fingerprint).toBe(fingerprint);
+    vi.setSystemTime(new Date('2026-12-23T10:12:00Z'));
+    expect((await own.provider.previewWrite(op, guard)).fingerprint).not.toBe(fingerprint);
+  });
+
   it('can only test the events of a file', async () => {
     const own = setup({ csv: 'date,email,total\n2026-12-01,a@example.com,5.00\n2026-12-01,,5.00\n' }), op = own.operation({ event_source: 'physical_store', media_id: '7b1f8f0e-0a4e-4a5e-9d57-0c1f4f0f7a11', expected_sha256: 'a'.repeat(64), defaults: { event_name: 'Purchase', currency: 'EUR' }, test_event_code: 'TEST123' });
     expect((await own.provider.previewWrite(op, guard)).review).toMatchObject({ title: 'Test conversions', notices: ['Gravity only checks these events. It does not count them.', expect.stringContaining('Adport hashes')] });

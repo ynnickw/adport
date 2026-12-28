@@ -55,6 +55,14 @@ describe('OpenAI conversion events', () => {
     expect(JSON.stringify([preview, own.calls, op])).not.toMatch(/alice@|5552671/i);
   });
 
+  it('binds the approval to the rows that could be sent at the time of the preview', async () => {
+    const own = setup({ csv: 'email,date\na@example.com,2026-12-22T10:00:00Z\nb@example.com,2026-12-23T10:10:00Z\n' }), op = own.operation({ ...target, event_source: 'physical_store', ...file, defaults: { event_name: 'purchase' } }), { fingerprint } = await own.provider.previewWrite(op, guard);
+    vi.setSystemTime(new Date('2026-12-23T10:05:00Z'));
+    expect((await own.provider.previewWrite(op, guard)).fingerprint).toBe(fingerprint);
+    vi.setSystemTime(new Date('2026-12-23T10:12:00Z'));
+    expect((await own.provider.previewWrite(op, guard)).fingerprint).not.toBe(fingerprint);
+  });
+
   it('reads a file, leaves out what OpenAI refuses and gives rows an ID that stays the same', async () => {
     const own = setup({ csv: 'Bestellnummer;Datum;E-Mail;Betrag\n1;22.12.2026;alice@example.com;"49,90"\n2;1.12.2026;tom@example.com;"5,00"\n3;22.12.2026;;"5,00"\n' }), op = own.operation({ ...target, event_source: 'physical_store', ...file, defaults: { event_name: 'purchase', currency: 'eur' } }), preview = await own.provider.previewWrite(op, guard);
     expect(shown(preview)).toMatchObject({ Events: '1 order_created', Where: 'Store', 'Left out': '1 older than 7 days, which OpenAI does not take, 1 without an email, phone, click ID or other data to match a person' });

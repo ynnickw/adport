@@ -307,6 +307,37 @@ describe('MicrosoftAdsProvider', () => {
     }, { forcePausedCreation: true })).rejects.toThrow('budget updates require microsoft_set_budget');
   });
 
+  // ImportJobs and GoogleImportOption, read on 2026-12-28: PauseNewCampaigns is off and UpdateCampaignBudgets is on by default.
+  it('refuses imports, because they start campaigns and change budgets the request does not name', async () => {
+    const { impl, calls } = fakeFetch([]), provider = new MicrosoftAdsProvider(new MicrosoftAdsClient(CREDS, undefined, impl));
+    const body = { ImportJobs: [{ Type: 'GoogleImportJob', CredentialId: 1, ImportOption: { Type: 'GoogleImportOption' } }] };
+    for (const [tool, kind] of [['microsoft_api_create', 'create'], ['microsoft_api_update', 'update']] as const) {
+      await expect(provider.previewWrite({ tool, provider: 'microsoft', accountId: '777', kind, payload: { resource: 'ImportJobs', body } }, { forcePausedCreation: true })).rejects.toThrow('an import can start campaigns');
+    }
+    expect(calls).toEqual([]);
+    await expect(provider.previewWrite({ tool: 'microsoft_api_delete', provider: 'microsoft', accountId: '777', kind: 'remove', payload: { resource: 'ImportJobs', body: { ImportJobIds: [1] } } }, { forcePausedCreation: true })).resolves.toBeDefined();
+  });
+
+  // Response of AddNegativeKeywordsToEntities and AddCampaignCriterions: refused items are only in NestedPartialErrors.
+  it.each([
+    ['EntityNegativeKeywords', { EntityNegativeKeywords: [{ EntityId: 1, EntityType: 'Campaign', NegativeKeywords: [{ Text: 'free' }, { Text: 'bad' }] }] },
+      { NegativeKeywordIds: [{ Ids: ['100', null] }], NestedPartialErrors: [{ Index: 0, BatchErrors: [{ Index: 1, Code: 1234, Message: 'Too long' }] }] }, 'item 1: 1234', ['100']],
+    ['CampaignCriterions', { CampaignCriterions: [{ CampaignId: 1, Criterion: { Type: 'Webpage' } }], CriterionType: 'Webpage' },
+      { CampaignCriterionIds: [null], NestedPartialErrors: [{ Index: 0, Code: 1043, BatchErrors: null }] }, 'item 0: 1043', []],
+  ])('does not report refused items of %s as applied', async (resource, body, reply, message, resourceIds) => {
+    const { impl } = fakeFetch([tokenRoute, getUserRoute, searchAccountsRoute, { match: (url) => url.endsWith(`/${resource}`), reply }]);
+    const provider = new MicrosoftAdsProvider(new MicrosoftAdsClient(CREDS, undefined, impl));
+    await expect(provider.applyWrite({ tool: 'microsoft_api_create', provider: 'microsoft', accountId: '777', kind: 'create', payload: { resource, body } }, { forcePausedCreation: true }))
+      .rejects.toMatchObject({ message: expect.stringContaining(message), details: { resourceIds } });
+  });
+
+  it('returns the IDs of new negative keywords', async () => {
+    const { impl } = fakeFetch([tokenRoute, getUserRoute, searchAccountsRoute, { match: (url) => url.endsWith('/EntityNegativeKeywords'), reply: { NegativeKeywordIds: [{ Ids: ['100', '101'] }], NestedPartialErrors: [] } }]);
+    const provider = new MicrosoftAdsProvider(new MicrosoftAdsClient(CREDS, undefined, impl));
+    const body = { EntityNegativeKeywords: [{ EntityId: 1, EntityType: 'Campaign', NegativeKeywords: [{ Text: 'free' }, { Text: 'cheap' }] }] };
+    expect((await provider.applyWrite({ tool: 'microsoft_api_create', provider: 'microsoft', accountId: '777', kind: 'create', payload: { resource: 'EntityNegativeKeywords', body } }, { forcePausedCreation: true })).resourceIds).toEqual(['100', '101']);
+  });
+
   it('uses DELETE only during generic delete apply', async () => {
     const { impl, calls } = fakeFetch([
       tokenRoute, getUserRoute, searchAccountsRoute,

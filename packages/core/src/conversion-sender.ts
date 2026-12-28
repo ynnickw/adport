@@ -90,10 +90,11 @@ export function conversionPreview(platform: ConversionPlatform, { account, sourc
   account: string; sourceId: string; source: string; place?: string; timeZone: string; collected: CollectedConversions; fields?: ReviewField[]; notices?: string[]; settings?: string;
 }): Omit<WritePreview, 'serverValidated'> {
   const { names, fields: summary } = conversionReview(found, timeZone), total = found.length, used = new Set(found.flatMap(event => Object.keys(event.customer))), plain = Object.entries(platform.plain).filter(([key]) => used.has(key)).map(([, { label }]) => label);
+  const change = `+ ${total} events to ${sourceId}: ${[...names].map(([key, value]) => `${value} ${key}`).join(', ')}; prepared events ${contentHash(found.map(conversionIdentity))}${settings}`;
   const matched = [...platform.hashed.filter(key => used.has(key)).map(key => PERSON_LABELS[key]), ...plain].join(', ');
   return {
     summary: `Send ${total.toLocaleString('en')} conversion event${total === 1 ? '' : 's'} to ${platform.label} ${place} "${source}"`, coercions: [], budgetDeltas: [],
-    changes: [`+ ${total} events to ${sourceId}: ${[...names].map(([key, value]) => `${value} ${key}`).join(', ')}; prepared events ${contentHash(found.map(conversionIdentity))}${settings}`],
+    changes: [change], fingerprint: change,
     review: { provider: platform.id, accountId: account, kind: 'create', title: 'Send conversions', subject: source, fields: [
       ...summary, { label: 'Matched by', after: matched.charAt(0).toUpperCase() + matched.slice(1) }, ...fields,
       ...(skipped.size ? [{ label: 'Left out', after: reasons(skipped) }] : []), ...(unused.length ? [{ label: 'Columns not used', after: unused.join(', ') }] : []),

@@ -186,6 +186,56 @@ describe('LinkedIn sponsored content and native creative metadata', () => {
     await expect(f.provider.previewWrite(op, guard)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });
   });
 
+  // Reserved characters, mentions and hashtag templates follow LinkedIn's "little"
+  // text format. Posts return a sent #coding as {hashtag|\#|coding}.
+  const hashtag = String.raw`{hashtag|\#|coding}`, mention = '@[Devtestco](urn:li:organization:2414183)';
+  it.each([
+    ['reserved characters', String.raw`Save 20% (today only) on *all* plans | {a} [b] <c> me@example.test ~ C:\new #`, String.raw`Save 20% \(today only\) on \*all\* plans \| \{a\} \[b\] \<c\> me\@example.test \~ C:\\new \#`],
+    ['link', 'https://example.test/a_b#top and https://example.test/?#top', String.raw`https://example.test/a\_b\#top and https://example.test/?\#top`],
+    ['number sign', 'The #1 tool in C#', String.raw`The \#1 tool in C\#`],
+    ['hashtag', 'Follow best practices #coding (#über_uns)', String.raw`Follow best practices ${hashtag} \({hashtag|\#|über\_uns}\)`],
+    ['hashtag template', `Follow ${hashtag} {hashtag|＃|coding}`, `Follow ${hashtag} {hashtag|＃|coding}`, 'Follow #coding ＃coding'],
+    ['mention', `Hello ${mention} (hi)`, String.raw`Hello ${mention} \(hi\)`],
+    ['mention name', 'By @[Dev (EU) [x]](urn:li:organization:11)', String.raw`By @[Dev \(EU\) \[x\]](urn:li:organization:11)`],
+    ['incomplete mention', 'Hello @[Devtestco](https://example.test)', String.raw`Hello \@\[Devtestco\]\(https://example.test\)`],
+  ])('sends commentary with a %s as written on create and update, and shows it as plain text', async (_case, text, sent, shown = text) => {
+    const created = fixture(), op = operation('linkedin_create_sponsored_ad', { ...create({ type: 'TEXT' }), commentary: text });
+    expect(JSON.parse((await created.provider.previewWrite(op, guard)).changes.at(-1)!).creative.inlineContent.post.commentary).toBe(shown);
+    expect(await created.provider.applyWrite(op, guard)).toMatchObject({ details: { post_readback_verified: true } });
+    expect(mutation(created.calls)[0]!.body!.creative.inlineContent.post.commentary).toBe(sent);
+
+    const updated = fixture(), edit = operation('linkedin_update_sponsored_post', { ...target(await context(updated)), commentary: text }, 'update');
+    expect(JSON.parse((await updated.provider.previewWrite(edit, guard)).changes.at(-1)!)).toEqual({ $set: { commentary: shown } });
+    expect(await updated.provider.applyWrite(edit, guard)).toMatchObject({ applied: true });
+    expect(mutation(updated.calls)[0]!.body).toEqual({ patch: { $set: { commentary: sent } } });
+
+    const after = await context(updated), card = after.creatives[0]!;
+    expect(after.post.commentary).toBe(shown); expect(card.descriptions).toEqual([shown]);
+    expect(card.actions[0]!.fields[0]).toMatchObject({ key: 'commentary', value: shown });
+    const again = operation('linkedin_update_sponsored_post', { ...target(after), commentary: shown }, 'update');
+    await updated.provider.applyWrite(again, guard);
+    expect(mutation(updated.calls)[1]!.body).toEqual({ patch: { $set: { commentary: sent } } });
+  });
+
+  it.each(['Try #coding (free)', String.raw`Try {hashtag|#|coding} \(free\)`])('confirms a new ad and an edit when LinkedIn returns the same text as %s', async returned => {
+    const f = fixture(); f.override(c => c.init.method === 'GET' && c.url.pathname.startsWith('/rest/posts/') && mutation(f.calls).length ? { ...f.state.post, commentary: returned } : undefined);
+    expect(await f.provider.applyWrite(operation('linkedin_create_sponsored_ad', { ...create({ type: 'TEXT' }), commentary: 'Try #coding (free)' }), guard)).toMatchObject({ applied: true });
+    const edit = operation('linkedin_update_sponsored_post', { ...target(await context(f)), commentary: 'Try #coding (free)' }, 'update');
+    expect(await f.provider.applyWrite(edit, guard)).toMatchObject({ applied: true });
+    const different = operation('linkedin_update_sponsored_post', { ...target(await context(f)), commentary: 'Try #coding' }, 'update');
+    await expect(f.provider.applyWrite(different, guard)).rejects.toMatchObject({ details: { resource_ids: [P] } });
+  });
+
+  it('shows the introduction of an ad without LinkedIn text escapes', async () => {
+    const f = fixture(); f.state.metadata!.adIntroductionText = String.raw`Save 20% \(today\) ${hashtag}`;
+    expect((await f.provider.sponsored.preview(A, U)).creatives[0]!.descriptions).toEqual(['Save 20% (today) #coding']);
+  });
+
+  it('states the requested starting status when new ads may start active', async () => {
+    const f = fixture(), preview = await f.provider.previewWrite(operation('linkedin_create_sponsored_ad', create({ type: 'TEXT' })), { forcePausedCreation: false });
+    expect(preview.coercions).toEqual([]); expect(preview.changes.join(' ')).toContain('The creative starts ACTIVE.'); expect(preview.changes.join(' ')).not.toContain('PAUSED');
+  });
+
   it.each(['post','association','organization','organic','foreign'] as const)('rejects stale or unowned post mutation: %s', async reason => {
     const f = fixture(), before = await context(f), op = operation('linkedin_update_sponsored_post', { ...target(before), commentary: 'Edited' }, 'update');
     if (reason === 'post') f.state.post.commentary = 'Changed by another actor';

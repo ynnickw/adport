@@ -1,4 +1,4 @@
-import { createContext, DEFAULT_POLICY, PolicyEngine, type PendingOperation, type WriteOperation } from '@adport/core';
+import { createContext, DEFAULT_POLICY, PolicyEngine, reviewWrite, type PendingOperation, type WriteOperation } from '@adport/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GOOGLE_DATA_MANAGER_SCOPE, GoogleAdsRestClient } from '../src/client.js';
 import { GoogleAdsProvider } from '../src/provider.js';
@@ -106,6 +106,15 @@ describe('Google Data Manager conversions', () => {
     expect(row).toMatchObject({ eventTimestamp: event.event_timestamp, adIdentifiers: { gclid: 'g', gbraid: 'b', wbraid: 'w', sessionAttributes: 'captured-session', landingPageDeviceInfo: { ipAddress: '2001:db8::1' } }, cartData: { merchantId: '9007199254740993', items: [{ quantity: '9007199254740993', unitPrice: 0 }] } });
     expect(row).not.toHaveProperty('consent'); expect(native(f)[0]!.body).not.toHaveProperty('encoding');
   });
+  it('shows counts, values, period and match keys on the approval card, but no identifier', async () => {
+    const f = fixture(), op = await operation(f, { consent: { ad_user_data: 'CONSENT_GRANTED' }, events: [{ ...event, conversion_value: 12.5, user_id: 'private-user', ad_identifiers: { ...event.ad_identifiers, session_attributes: 'private-session' }, user_data: { user_identifiers: [{ email_address: 'a'.repeat(64) }] } }] });
+    const review = reviewWrite(op, await f.provider.previewWrite(op, guard));
+    expect(JSON.stringify(review)).not.toContain('private-'); expect(JSON.stringify(review)).not.toContain('a'.repeat(64));
+    expect(review).toMatchObject({ title: 'Send conversions', subject: action.name, fields: [
+      { label: 'Events', after: '1 Conversion fixture' }, { label: 'Total value', after: '12.50 EUR' }, { label: 'Happened', after: '20 Oct 2026, 10:30 (UTC)' },
+      { label: 'Matched by', after: 'Google click ID, Google session data, email, customer ID' }, { label: 'Consent to use the data for ads', after: 'Granted for 1 of 1' },
+    ] });
+  });
   it('encodes only pre-hashed identifiers as HEX with explicit request consent and native accepted terms', async () => {
     const f = fixture(), user_data = { user_identifiers: [{ email_address: 'A'.repeat(64) }, { phone_number: 'b'.repeat(64) }, { address: { given_name: 'c'.repeat(64), family_name: 'd'.repeat(64), region_code: 'DE', postal_code: '10115' } }] };
     const op = await operation(f, { consent: { ad_user_data: 'CONSENT_GRANTED', ad_personalization: 'CONSENT_DENIED' }, events: [{ ...event, user_data }] });
@@ -138,6 +147,7 @@ describe('Google Data Manager conversions', () => {
     const f = fixture(); f.response(body => ({ ...(body.validateOnly ? {} : { requestId: 'native-request' }), fieldWarnings: [{ reason: 'WARNING_REASON_GENERIC', field: 'events[0].customVariables[0]', description: `private echo ${event.transaction_id}` }] }));
     const op = await operation(f), preview = await f.provider.previewWrite(op, guard), result = await f.provider.applyWrite(op, guard);
     expect(preview.notes).toContain('Data Manager WARNING_REASON_GENERIC at events[0].customVariables[0]; optional input may be ignored.');
+    expect(reviewWrite(op, preview).notices).toEqual(preview.notes);
     expect(result.warnings).toEqual(['Data Manager WARNING_REASON_GENERIC at events[0].customVariables[0]; optional input may be ignored.']);
     expect(JSON.stringify({ preview, result })).not.toContain(event.transaction_id);
     expect(result).toMatchObject({ details: { status: 'ACCEPTED_FOR_PROCESSING', processed: false, event_count: 1, next_tool: 'google_conversion_request_status', recommended_wait_seconds: 1800 } });

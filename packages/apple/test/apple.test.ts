@@ -96,7 +96,7 @@ describe('Apple campaign setup capabilities', () => {
   it('does not report bulk item failures as successful applies', async () => {
     const { impl } = fakeFetch([tokenRoute, { match: (url) => url.endsWith('/keywords/bulk-create'), reply: { result: [{ success: false, error: { message: 'Invalid bid' } }] } }]);
     const provider = new AppleAdsProvider(new AppleAdsClient(CREDS, impl));
-    await expect(provider.applyWrite({ tool: 'apple_create_keywords', provider: 'apple', accountId: '1', kind: 'create', payload: { ad_group_id: '2', keywords: [{ text: 'test', match_type: 'EXACT' }] } }, guard)).rejects.toThrow('failed items');
+    await expect(provider.applyWrite({ tool: 'apple_create_keywords', provider: 'apple', accountId: '1', kind: 'create', payload: { ad_group_id: '2', keywords: [{ text: 'test', match_type: 'EXACT' }] } }, guard)).rejects.toThrow('Apple refused 1 of 1 keywords');
   });
   // CampaignUpdate and AdGroupUpdate: startTime/endTime mutable, endTime nullable (docs and Node SDK 0ad7f1e8, 2026-12-23).
   // An ad group without endTime inherits the campaign end date.
@@ -326,6 +326,21 @@ describe('AppleAdsProvider', () => {
     const provider = new AppleAdsProvider(new AppleAdsClient(CREDS, impl));
     const accounts = await provider.listAccounts();
     expect(accounts).toEqual([{ provider: 'apple', id: '40669820', name: 'Trip Trek', status: 'ADMIN', currency: 'EUR', timezone: 'Europe/Berlin' }]);
+  });
+
+  it('keeps an ad account whose details are denied, but not one that could not be read', async () => {
+    const routes = (status: number) => [
+      tokenRoute,
+      { match: (url: string) => url.endsWith('/ad-accounts/11'), status, reply: { error: { code: 'ERROR', message: 'No details' } } },
+      { match: (url: string) => url.endsWith('/ad-accounts/12'), reply: { result: { currency: 'EUR', timezone: 'Europe/Berlin' } } },
+      { match: (url: string) => url.includes('/acls'), reply: { result: { acls: [{ adAccount: { id: 11, name: 'Limited' } }, { adAccount: { id: 12, name: 'Open' } }] }, error: null } },
+    ];
+    const list = (status: number) => new AppleAdsProvider(new AppleAdsClient(CREDS, fakeFetch(routes(status)).impl)).listAccounts();
+    expect(await list(403)).toEqual([
+      { provider: 'apple', id: '11', name: 'Limited' },
+      { provider: 'apple', id: '12', name: 'Open', currency: 'EUR', timezone: 'Europe/Berlin' },
+    ]);
+    await expect(list(429)).rejects.toThrow('HTTP 429');
   });
 
   it('maps campaign reports: taps→clicks, totalInstalls→conversions, localSpend string→spend', async () => {
@@ -655,7 +670,7 @@ describe('AppleAdsProvider', () => {
       tokenRoute,
       {
         match: (url) => url.endsWith('/v1/keywords/bulk-update'),
-        reply: { result: { items: [{ result: { id: 77 } }] }, error: null },
+        reply: { result: [{ correlationId: 'a', operation: 'UPDATE', success: true, result: { id: 77 } }], error: null },
       },
     ]);
     const provider = new AppleAdsProvider(new AppleAdsClient(CREDS, impl));
@@ -663,8 +678,41 @@ describe('AppleAdsProvider', () => {
       tool: 'apple_api_update', provider: 'apple', accountId: '40669820', kind: 'update' as const,
       payload: { path: 'keywords/bulk-update', body: { items: [{ correlationId: 'a', data: { id: 77, status: 'PAUSED' } }] } },
     };
-    await provider.applyWrite(op, { forcePausedCreation: true });
+    expect((await provider.applyWrite(op, { forcePausedCreation: true })).resourceIds).toEqual(['77']);
     expect(calls.find((call) => call.url.endsWith('/keywords/bulk-update'))!.init.method).toBe('POST');
+  });
+
+  // Answer shape: POST /v1/keywords/bulk-update and "Bulk Operations Endpoints", read on 2026-12-28.
+  it.each([
+    ['a refused item', { result: [{ correlationId: 0, success: true, result: { id: 77 } }, { correlationId: 1, success: false, error: { code: 'INVALID_BID_AMOUNT' } }], error: null }, 'Apple refused 1 of 2 keywords', ['77']],
+    ['an error in a successful answer', { result: null, error: { code: 'INVALID_REQUEST' } }, 'Apple refused this change', []],
+  ])('does not report %s of a bulk update as applied', async (_name, reply, message, resourceIds) => {
+    const { impl } = fakeFetch([tokenRoute, { match: (url) => url.endsWith('/v1/keywords/bulk-update'), reply }]);
+    const provider = new AppleAdsProvider(new AppleAdsClient(CREDS, impl));
+    const items = [77, 78].map((id, correlationId) => ({ correlationId, data: { id, status: 'PAUSED' } }));
+    await expect(provider.applyWrite({
+      tool: 'apple_api_update', provider: 'apple', accountId: '40669820', kind: 'update',
+      payload: { path: 'keywords/bulk-update', body: { allowPartialSuccess: true, items } },
+    }, { forcePausedCreation: true })).rejects.toMatchObject({ message: expect.stringContaining(message), details: { resourceIds } });
+  });
+
+  it('pauses native creates that name no status', async () => {
+    const { impl, calls } = fakeFetch([tokenRoute, { match: (url) => url.includes('/v1/'), reply: { result: { id: 1 }, error: null } }]);
+    const provider = new AppleAdsProvider(new AppleAdsClient(CREDS, impl));
+    const create = (path: string, body: Record<string, unknown>) => ({ tool: 'apple_api_create', provider: 'apple', accountId: '40669820', kind: 'create' as const, payload: { path, body } });
+    for (const path of ['campaigns', 'adgroups', 'ads', 'keywords']) {
+      const op = create(path, { name: 'New' });
+      expect((await provider.previewWrite(op, { forcePausedCreation: true })).coercions).toEqual(['body.status set to PAUSED by policy (paused_creation)']);
+      await provider.applyWrite(op, { forcePausedCreation: true });
+      expect(JSON.parse(String(calls.at(-1)!.init.body))).toEqual({ name: 'New', status: 'PAUSED' });
+      expect((await provider.previewWrite(op, { forcePausedCreation: false })).coercions).toEqual([]);
+    }
+    const bulk = create('keywords/bulk-create', { items: [{ correlationId: 0, data: { text: 'a' } }, { correlationId: 1, data: { text: 'b', status: 'PAUSED' } }] });
+    expect((await provider.previewWrite(bulk, { forcePausedCreation: true })).coercions).toEqual(['body.items[0].data.status set to PAUSED by policy (paused_creation)']);
+    await provider.applyWrite(bulk, { forcePausedCreation: true });
+    expect(JSON.parse(String(calls.at(-1)!.init.body)).items.map((item: { data: unknown }) => item.data)).toEqual([{ text: 'a', status: 'PAUSED' }, { text: 'b', status: 'PAUSED' }]);
+    await expect(provider.previewWrite(create('keywords/bulk-create', { items: [{ text: 'a' }] }), { forcePausedCreation: true })).rejects.toThrow('items[0] needs a data object');
+    expect((await provider.previewWrite(create('shared-budgets', { name: 'New' }), { forcePausedCreation: true })).coercions).toEqual([]);
   });
 
   it('re-queries and policy-reports recommendation Money before applying it', async () => {

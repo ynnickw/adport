@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { dailyBudgetChange, monthProgress, projectRuleReviewer, reviewAgainstRules, type PlannedBudget, type ProjectRules, type WriteOperation, type WritePreview } from '../src/index.js';
 import { adText, containsWord, matchesNamePattern } from '../src/policy/brief-rules.js';
+import { CAMPAIGN_PROVIDERS, campaignMapping } from '../src/tools/campaign-mappings.js';
 
 const now = new Date('2026-12-21T12:00:00Z');
 const rules = (value: Partial<ProjectRules> = {}): ProjectRules => ({ timeZone: 'UTC', blockedWords: [], campaignNamePattern: null, freezes: [], blockOverBudget: false, budgets: [], currencyOf: () => 'EUR', ...value });
@@ -63,6 +64,12 @@ describe('campaign names', () => {
     const value = { campaignNamePattern: 'DE_*' };
     expect(reasons(run([[op('google_create_campaign', { name: 'UK_Brand' }, { kind: 'create' })]], value))).toEqual([`The campaign name "UK_Brand" does not match this project's pattern "DE_*".`]);
     expect(reasons(run([[op('tiktok_create_campaign', { campaign_name: 'x' }, { kind: 'create' })], [op('linkedin_update_campaign', { name: 'x' })], [op('linkedin_create_campaign_group', { name: 'x' })], [op('google_create_ad_group', { name: 'x' })], [op('google_create_campaign', { name: 'DE_Brand' })]], value))).toHaveLength(2);
+  });
+
+  it.each(['campaign_rename', ...CAMPAIGN_PROVIDERS.map(provider => campaignMapping(provider).rename.tool)])('checks the new name in %s', tool => {
+    const value = { campaignNamePattern: 'DE_*' };
+    expect(reasons(run([[op(tool, { campaign_id: '1', name: 'UK_x' })]], value))).toEqual([`The campaign name "UK_x" does not match this project's pattern "DE_*".`]);
+    expect(reasons(run([[op(tool, { campaign_id: '1', name: 'DE_x' })]], value))).toEqual([]);
   });
 });
 

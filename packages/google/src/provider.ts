@@ -1227,10 +1227,11 @@ function validateCustomerReferences(value: unknown, customerId: string): void {
 function collectGoogleBudgetCreates(creates: Array<Record<string, unknown>>): WritePreview['budgetDeltas'] {
   return creates.map((create, index) => {
     const amount = Number(create.amountMicros);
-    if (!Number.isSafeInteger(amount) || amount <= 0) {
+    // Google also reads amount_micros, so a second amount could replace the one that was checked.
+    if (!Number.isSafeInteger(amount) || amount <= 0 || Object.keys(create).some((key) => key !== 'amountMicros' && /amount_?micros/i.test(key))) {
       throw new AdportError(
         'INVALID_INPUT',
-        `google: campaignBudgets create ${index} must include a positive integer amountMicros for policy checks`,
+        `google: campaignBudgets create ${index} must include a positive integer amountMicros and no other amount for policy checks`,
       );
     }
     return { target: `new campaign budget ${String(create.name ?? index)}`, toMicros: amount };

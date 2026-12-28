@@ -51,3 +51,19 @@ describe('a person can read the approval of every platform', () => {
     expect([...details.querySelectorAll('.ticket-lines li')].map(line => line.textContent)).toEqual(item.preview.changes);
   });
 });
+
+it('shows the bid of an ad set that is as high as its budget', () => {
+  const { op, preview } = previews.find(item => item.op.tool === 'meta_create_ad_set')!, [budget] = preview.budgetDeltas;
+  const review = reviewWrite(op, preview), bid = { label: 'Cost per result', after: budget!.toMicros, format: 'money' as const };
+  // Also when the plan lists the bid but leaves the budget to the large amount.
+  for (const fields of [review.fields, review.fields.filter(field => field.format !== 'money')]) {
+    const { visible } = ticket({ op, preview: { ...preview, review: { ...review, fields: [...fields, bid] } } });
+    expect(visible.filter(text => text === 'Cost per result')).toHaveLength(1);
+    expect(visible.filter(text => text === 'Daily budget')).toHaveLength(0);
+    cleanup();
+  }
+  // With several amounts, each one is listed.
+  const cap = { target: 'new ad set "Buyers" lifetime budget', toMicros: 90_000_000 };
+  const { visible } = ticket({ op, preview: { ...preview, budgetDeltas: [budget!, cap], review: { ...review, fields: [bid] } } });
+  expect(visible).toEqual(expect.arrayContaining(['Cost per result', expect.stringMatching(/daily budget$/), expect.stringMatching(/lifetime budget$/)]));
+});

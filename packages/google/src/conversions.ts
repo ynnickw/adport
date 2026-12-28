@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { AdportError, defineTool, guardedWriteTool, type AnyToolDefinition, type WriteOperation, type WritePreview } from '@adport/core';
+import { AdportError, conversionReview, defineTool, guardedWriteTool, matchedBy, type AnyToolDefinition, type Conversion, type WriteOperation, type WritePreview, type WriteReview } from '@adport/core';
 import { z } from 'zod';
 import { GoogleAdsRestClient, normalizeCustomerId } from './client.js';
 import type { GoogleAdsProvider } from './provider.js';
@@ -49,6 +49,16 @@ const callUpload = z.object({ ...reference, conversions: z.array(call).min(1).ma
 const adjustmentUpload = z.object({ ...reference, adjustments: z.array(adjustment).min(1).max(2000), job_id: z.number().int().min(0).max(2147483647).optional() });
 const actionFields = 'conversion_action.resource_name, conversion_action.id, conversion_action.name, conversion_action.status, conversion_action.type, conversion_action.category, conversion_action.owner_customer, conversion_action.primary_for_goal, conversion_action.counting_type, conversion_action.click_through_lookback_window_days, conversion_action.view_through_lookback_window_days, conversion_action.phone_call_duration_seconds, conversion_action.value_settings.default_value, conversion_action.value_settings.default_currency_code, conversion_action.value_settings.always_use_default_value, conversion_action.attribution_model_settings.attribution_model, conversion_action.attribution_model_settings.data_driven_model_status, conversion_action.tag_snippets';
 const object = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
+const MATCH_KEYS = { gclid: 'Google click ID', gbraid: 'Google click ID', wbraid: 'Google click ID', session_attributes: 'Google session data', hashed_email: 'email', email_address: 'email', hashed_phone_number: 'phone', phone_number: 'phone', caller_id: 'phone', address_info: 'name and address', address: 'name and address', user_id: 'customer ID', ip_address: 'IP address', user_agent: 'browser' };
+/** The approval card for conversion records: counts, values and the kinds of match keys, never an ID. */
+export function recordsReview(op: WriteOperation, action: Row, records: readonly Row[], event: (record: Row) => Omit<Conversion, 'customer'>, notices: string[]): WriteReview {
+  const { fields } = conversionReview(records.map(record => { const item = event(record); return { ...item, currency: item.currency ?? 'without a currency', customer: {} }; }), 'UTC');
+  const consents = records.flatMap(record => object(record.consent).ad_user_data ?? []);
+  return { provider: 'google', accountId: op.accountId, kind: op.kind, title: op.kind === 'update' ? 'Adjust conversions' : 'Send conversions', subject: String(action.name), fields: [
+    ...fields, matchedBy(records, op.kind === 'update' ? { ...MATCH_KEYS, order_id: 'order ID' } : MATCH_KEYS),
+    ...(consents.length ? [{ label: 'Consent to use the data for ads', after: `Granted for ${consents.filter(value => String(value).endsWith('GRANTED')).length} of ${records.length}` }] : []),
+  ], notices };
+}
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
   if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonical(item)]));
@@ -180,8 +190,13 @@ export class GoogleConversionService {
     }
     const method = kind === 'click' ? 'uploadClickConversions' : kind === 'call' ? 'uploadCallConversions' : 'uploadConversionAdjustments';
     const batchHash = digest(records), count = records.length;
+    const notes = ['Native validate_only previews submit no events. Validation does not establish future attribution, matching success or eventual reporting.', 'Partial failures are evaluated per native row; unknown or failed rows are never retried automatically. Inspect row outcomes before any new upload.', 'Click imports use the legacy Google Ads endpoint, restricted for new adopters since June 2026. New integrations require the separate Data Manager API and OAuth scope.', 'Preview and audit summaries omit event identifiers; identical full arguments and the action/context hash remain bound to approval.'];
+    const review = recordsReview(op, action, source, record => {
+      const restated = object(record.restatement_value), time = String(record.adjustment_date_time ?? record.conversion_date_time);
+      return { name: String(record.adjustment_type ?? action.name), at: Date.parse(time.replace(' ', 'T')), value: (record.conversion_value ?? restated.adjusted_value) as number | undefined, currency: (record.currency_code ?? restated.currency_code) as string | undefined };
+    }, notes);
     let details: unknown, warnings: string[] = [];
-    return { summary: `Upload ${count} Google ${kind} conversion record${count === 1 ? '' : 's'} to "${action.name}"`, changes: [`+ ${count} records to ${action.resourceName}; conversion owner ${action.ownerCustomer}.`, `Approved batch SHA-256: ${batchHash}. Values are whole currency units.`, ...(kind === 'adjustment' ? ['Restatements change recorded values; retractions remove recorded conversions; enhancements add matching identifiers. These can affect reporting and bidding.'] : ['These events can affect measured revenue, conversion counts and automated bidding.'])], coercions: [], budgetDeltas: [], notes: ['Native validate_only previews submit no events. Validation does not establish future attribution, matching success or eventual reporting.', 'Partial failures are evaluated per native row; unknown or failed rows are never retried automatically. Inspect row outcomes before any new upload.', 'Click imports use the legacy Google Ads endpoint, restricted for new adopters since June 2026. New integrations require the separate Data Manager API and OAuth scope.', 'Preview and audit summaries omit event identifiers; identical full arguments and the action/context hash remain bound to approval.'], resultDetails: () => details, resultWarnings: () => warnings, execute: async validateOnly => {
+    return { summary: `Upload ${count} Google ${kind} conversion record${count === 1 ? '' : 's'} to "${action.name}"`, changes: [`+ ${count} records to ${action.resourceName}; conversion owner ${action.ownerCustomer}.`, `Approved batch SHA-256: ${batchHash}. Values are whole currency units.`, ...(kind === 'adjustment' ? ['Restatements change recorded values; retractions remove recorded conversions; enhancements add matching identifiers. These can affect reporting and bidding.'] : ['These events can affect measured revenue, conversion counts and automated bidding.'])], coercions: [], budgetDeltas: [], notes, review, resultDetails: () => details, resultWarnings: () => warnings, execute: async validateOnly => {
       let response: Row;
       try { response = await this.client.uploadConversions(account, method, records, validateOnly, 'job_id' in input ? input.job_id : undefined); }
       catch (error) {

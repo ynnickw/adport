@@ -88,8 +88,9 @@ describe('TikTok Upgraded Smart+ campaigns', () => {
   });
   it('forces a pause on raw Smart+ creation and refuses endpoints that cannot create anything paused', async () => {
     const { provider } = fixture({}), raw = (path: string) => provider.previewWrite({ tool: 'tiktok_api_create', provider: 'tiktok', accountId: '1', kind: 'create', payload: { path, body: { name: 'New' } } }, guard);
-    for (const path of ['smart_plus/campaign/create', 'smart_plus/adgroup/create', 'smart_plus/ad/create']) expect((await raw(path)).changes[0]).toContain('"operation_status":"DISABLE"');
-    for (const path of ['campaign/gmv_max/create', 'business/spark_ad/create']) await expect(raw(path)).rejects.toThrow('cannot create anything paused');
+    for (const path of ['campaign/spc/create', 'smart_plus/campaign/create', 'smart_plus/adgroup/create', 'smart_plus/ad/create']) expect((await raw(path)).changes[0]).toContain('"operation_status":"DISABLE"');
+    for (const path of ['campaign/gmv_max/create', 'campaign/gmv_max/session/create', 'business/spark_ad/create', 'ad/aco/create', 'adgroup/rf/create']) await expect(raw(path)).rejects.toThrow('cannot create anything paused');
+    for (const path of ['campaign/copy/task/create', 'smart_plus/campaign/copy/task/create']) await expect(raw(path)).rejects.toThrow('use campaign_duplicate');
   });
 });
 

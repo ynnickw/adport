@@ -95,6 +95,8 @@ Edit `policy.yaml`. This prints the active values and the file they come from:
 adport policy
 ```
 
+Adport stops with an error if it cannot read the file, or if a setting is misspelled or has a wrong value. It never falls back to the default limits.
+
 <!-- /tabs -->
 
 > [!NOTE]

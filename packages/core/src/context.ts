@@ -188,7 +188,8 @@ export function createToolRegistry(options: Pick<CreateContextOptions, 'provider
 
 export async function createContext(options: CreateContextOptions = {}): Promise<AdportRuntime> {
   const providers = new ProviderRegistry();
-  const { policy, source } = await loadPolicy(options.policyPath);
+  // An engine from the caller has its own policy, so a policy file on this machine does not concern it.
+  const { policy, source } = options.engine ? { policy: options.engine.policy, source: 'caller' } : await loadPolicy(options.policyPath);
   const engine = options.engine ?? new PolicyEngine(policy);
   const credentials = new CredentialStore();
   const registry = createToolRegistry(options);
