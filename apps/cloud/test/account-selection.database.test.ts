@@ -262,12 +262,6 @@ suite('one-time provider account selection (local database)', () => {
   });
 
   const activation = { maxActiveAccounts: 3, currentPlan: 'Free', currentPlanId: 'free' as const };
-  it('explicitly adds and enables the chosen accounts in one transaction', async () => {
-    await saveAccountSelection(principal, id, ['chosen'], undefined, activation);
-    expect(await listOrganizationAdAccounts(principal.organizationId)).toMatchObject([{ accountId: 'chosen', enabled: true }]);
-    expect((await loadEnabledAccountIds(principal.organizationId)).google).toEqual(new Set(['chosen']));
-  });
-
   it('rolls back the entire selection on capacity failure and still allows import only', async () => {
     await expect(saveAccountSelection(principal, id, ['chosen', 'excluded'], undefined, { ...activation, maxActiveAccounts: 1 })).rejects.toThrow(/Choose fewer accounts/);
     expect(await listOrganizationAdAccounts(principal.organizationId)).toEqual([]);

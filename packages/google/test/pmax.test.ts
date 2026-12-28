@@ -126,7 +126,7 @@ describe('Performance Max atomic hierarchy', () => {
     const op: WriteOperation = { tool: 'google_create_asset_group', provider: 'google', accountId: account, kind: 'create', payload: { campaign_id: '42', expected_campaign_hash: context.campaign_snapshot_hash, name: 'Created group', status: 'ENABLED', final_urls: ['https://example.com/'], assets: refs() } };
     if (mismatch) await expect(f.provider.applyWrite(op, guard)).rejects.toMatchObject({ code: 'PROVIDER_ERROR', details: { resource_ids: expect.arrayContaining([`${root}/assetGroups/80`]) } });
     else expect(await f.provider.applyWrite(op, guard)).toMatchObject({ applied: true, resourceIds: expect.arrayContaining([`${root}/assetGroups/80`]) });
-    expect(mutations(f)).toHaveLength(1); expect(f.state.campaign.status).toBe('PAUSED');
+    expect(mutations(f)).toHaveLength(1);
   });
   it('reads back both newly created campaign and group before confirming a complete atomic apply', async () => {
     const f = fixture(), input = { ...campaignInput(), asset_group: { ...campaignInput().asset_group, assets: refs() } };

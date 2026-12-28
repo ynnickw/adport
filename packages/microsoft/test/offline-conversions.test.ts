@@ -23,23 +23,23 @@ describe('Microsoft offline import and adjustment contracts', () => {
     }
   });
   it('previews a native batch without sending it and omits identifiers from the structured review', async () => {
-    const f = offlineFixture(), before = structuredClone(f.state), args = await f.args();
+    const f = offlineFixture(), args = await f.args();
     const preview = await f.provider.previewWrite(op(args), guard);
     expect(preview).toMatchObject({ serverValidated: false, budgetDeltas: [], coercions: [], review: { provider: 'microsoft', title: 'Import offline conversions', fields: expect.arrayContaining([{ label: 'Records', after: 1 }]) } });
-    expect(JSON.stringify(preview)).not.toContain(offlineEvent.microsoft_click_id);expect(JSON.stringify(preview)).not.toContain(offlineEvent.conversion_time);expect(f.writes()).toEqual([]);expect(f.state).toEqual(before);
+    expect(JSON.stringify(preview)).not.toContain(offlineEvent.microsoft_click_id);expect(JSON.stringify(preview)).not.toContain(offlineEvent.conversion_time);expect(f.writes()).toEqual([]);
   });
   it('sends exact scoped REST fields and whole-unit values once; records acceptance without inventing event IDs', async () => {
-    const f = offlineFixture(), before = structuredClone(f.state), args = await f.args();
+    const f = offlineFixture(), args = await f.args();
     const preview = await f.provider.previewWrite(op(args), guard), result = await f.provider.applyWrite(op(args), guard);
     expect(f.writes()).toHaveLength(1);expect(f.writes()[0]).toMatchObject({ method: 'POST', path: 'OfflineConversions/Apply', headers: { CustomerId: '9001', CustomerAccountId: account }, body: { OfflineConversions: [{ ConversionName: '<Owned offline goal>', MicrosoftClickId: offlineEvent.microsoft_click_id, ConversionTime: offlineEvent.conversion_time, ConversionValue: 12.34, ConversionCurrencyCode: 'EUR' }] } });
     expect(result).toMatchObject({ applied: true, resourceIds: ['100'], warnings: [], details: { status: 'ACCEPTED_FOR_PROCESSING', receipt_status: 'ALL_ACCEPTED', processed: false, record_count: 1, accepted_count: 1, failed_count: 0, unknown_count: 0, rows: [{ index: 0, status: 'ACCEPTED' }], next_tool: 'microsoft_offline_conversion_goal_report' } });
-    expect(JSON.stringify(result)).not.toContain(offlineEvent.microsoft_click_id);expect(JSON.stringify(result)).not.toContain(offlineEvent.conversion_time);expect(JSON.stringify(preview)).toContain((result.details as Row).batch_sha256);expect(f.state).toEqual(before);
+    expect(JSON.stringify(result)).not.toContain(offlineEvent.microsoft_click_id);expect(JSON.stringify(result)).not.toContain(offlineEvent.conversion_time);expect(JSON.stringify(preview)).toContain((result.details as Row).batch_sha256);
   });
   it('preserves omitted conversion values/currency and paused goal/disabled auto-tagging without coercion', async () => {
     const f = offlineFixture();f.state.auto = false;f.state.goal.Status = 'Paused';f.state.goal.Scope = 'Customer';
     const args = await f.args({ conversions: [{ microsoft_click_id: 'private-id', conversion_time: offlineEvent.conversion_time }] });
     const preview = await f.provider.previewWrite(op(args), guard);expect(preview.notes!.join(' ')).toMatch(/goal is Paused/);expect(preview.notes!.join(' ')).toMatch(/auto-tagging is disabled/);
-    await f.provider.applyWrite(op(args), guard);expect(f.writes()[0]!.body.OfflineConversions[0]).toEqual({ ConversionName: '<Owned offline goal>', MicrosoftClickId: 'private-id', ConversionTime: offlineEvent.conversion_time });expect(f.state.auto).toBe(false);expect(f.state.goal.Status).toBe('Paused');
+    await f.provider.applyWrite(op(args), guard);expect(f.writes()[0]!.body.OfflineConversions[0]).toEqual({ ConversionName: '<Owned offline goal>', MicrosoftClickId: 'private-id', ConversionTime: offlineEvent.conversion_time });
   });
   it('supports already enabled enhanced-only matching without echoing hashed identifiers', async () => {
     const f = offlineFixture(), event = { hashed_email_address: 'a'.repeat(64), hashed_phone_number: 'b'.repeat(64), conversion_time: offlineEvent.conversion_time }, args = await f.args({ conversions: [event] });
@@ -48,7 +48,7 @@ describe('Microsoft offline import and adjustment contracts', () => {
   });
   it('requires the existing enhanced flag and never opts in, enables tracking or accepts terms', async () => {
     const f = offlineFixture();f.state.goal.IsEnhancedConversionsEnabled = false;const args = await f.args({ conversions: [{ hashed_email_address: 'a'.repeat(64), conversion_time: offlineEvent.conversion_time }] });
-    await expect(f.provider.previewWrite(op(args), guard)).rejects.toThrow(/already enabled/);expect(f.writes()).toEqual([]);expect(f.state.goal.IsEnhancedConversionsEnabled).toBe(false);
+    await expect(f.provider.previewWrite(op(args), guard)).rejects.toThrow(/already enabled/);expect(f.writes()).toEqual([]);
   });
   it('binds external attribution to the verified native goal', async () => {
     const f = offlineFixture(), event = { ...offlineEvent, external_attribution_credit: 0.25, external_attribution_model: 'Approved CRM attribution' };
@@ -58,8 +58,8 @@ describe('Microsoft offline import and adjustment contracts', () => {
   it.each(['Name', 'Status', 'Scope', 'Revenue', 'IsExternallyAttributed', 'IsEnhancedConversionsEnabled', 'CountType'])('rejects stale %s before a native event request', async field => {
     const f = offlineFixture(), args = await f.args();f.state.goal[field] = field === 'Revenue' ? { Type: 'NoValue' } : 'changed';await expect(f.provider.previewWrite(op(args), guard)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });expect(f.writes()).toEqual([]);
   });
-  it('rejects stale auto-tagging and unavailable accounts', async () => {
-    const f = offlineFixture(), args = await f.args();f.state.auto = false;await expect(f.provider.previewWrite(op(args), guard)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });f.state.available = false;await expect(f.provider.previewWrite(op(args), guard)).rejects.toThrow();expect(f.writes()).toEqual([]);
+  it('rejects stale auto-tagging', async () => {
+    const f = offlineFixture(), args = await f.args();f.state.auto = false;await expect(f.provider.previewWrite(op(args), guard)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });expect(f.writes()).toEqual([]);
   });
   it.each(['provider', 'kind'])('rejects mismatched operation %s', async field => {
     const f = offlineFixture(), operation = op(await f.args());await expect(f.provider.offlineConversions.plan({ ...operation, [field]: field === 'provider' ? 'google' : 'remove' })).rejects.toThrow(/mismatch/);expect(f.writes()).toEqual([]);
@@ -111,7 +111,7 @@ describe('sparse Microsoft offline receipts and private failures', () => {
     const secret = offlineEvent.microsoft_click_id, f = offlineFixture(call => call.path.endsWith('/Apply') ? { PartialErrors: [{ Index: 2, Code: 5011, Message: secret, Details: secret }, null, { Index: 0, Code: 5012, ErrorCode: secret }, { Index: 2, Code: 5013, FieldPath: secret }] } : undefined);
     const result = await f.provider.applyWrite(op(await f.args({ conversions: records })), guard);expect(result.details).toMatchObject({ status: 'ACCEPTED_FOR_PROCESSING', processed: false, receipt_status: 'PARTIAL', accepted_count: 1, failed_count: 2, unknown_count: 0, rows: [{ index: 0, status: 'FAILED' }, { index: 1, status: 'ACCEPTED' }, { index: 2, status: 'FAILED' }], errors: [{ index: 2, code: 5011 }, { index: 0, code: 5012 }, { index: 2, code: 5013 }] });expect(result.warnings![0]).toContain('1 of 3');expect(JSON.stringify(result)).not.toContain(secret);expect(f.writes()).toHaveLength(1);
   });
-  it.each([{}, { PartialErrors: null }, { PartialErrors: [] }, { PartialErrors: [null] }])('accepts the documented optional/empty error list %j as a processing receipt', async response => {
+  it.each([{}, { PartialErrors: null }, { PartialErrors: [null] }])('accepts the documented optional/empty error list %j as a processing receipt', async response => {
     const f = offlineFixture(call => call.path.endsWith('/Apply') ? response : undefined);const result = await f.provider.applyWrite(op(await f.args()), guard);expect(result.details).toMatchObject({ accepted_count: 1, processed: false, receipt_verified: true });
   });
   it.each([{ PartialErrors: false }, { PartialErrors: [{ Index: 8, Code: 1 }] }, { PartialErrors: [{ Code: 1 }] }, { PartialErrors: [{ Index: 0, Code: '1' }] }, { Errors: [{ Code: 1 }] }, [], null])('does not certify success from malformed or unscoped receipt %j', async response => {

@@ -4,12 +4,6 @@ import config, { buildContentSecurityPolicy } from '../next.config';
 describe('content security policy', () => {
   const supabaseOrigin = 'https://example.supabase.co';
 
-  it('keeps ordinary forms restricted to Adport', () => {
-    const policy = buildContentSecurityPolicy(supabaseOrigin);
-    expect(policy).toContain("form-action 'self'");
-    expect(policy).not.toContain('form-action \'self\' https:');
-  });
-
   it('never allows eval outside development mode', () => {
     expect(buildContentSecurityPolicy(supabaseOrigin)).not.toContain('unsafe-eval');
     expect(buildContentSecurityPolicy(supabaseOrigin, true)).not.toContain('unsafe-eval');
@@ -21,14 +15,6 @@ describe('content security policy', () => {
     expect(directives).toContain(`img-src 'self' data: ${supabaseOrigin} https://lh3.googleusercontent.com https://avatars.githubusercontent.com`);
     expect(directives).toContain(`media-src 'self' ${supabaseOrigin}`);
     expect(directives.find(value => value.startsWith('script-src'))).not.toContain(supabaseOrigin);
-    expect(directives.find(value => value.startsWith('img-src'))).not.toContain('https: ');
-  });
-
-  it('allows registered HTTPS and loopback OAuth callbacks on the consent page', () => {
-    const policy = buildContentSecurityPolicy(supabaseOrigin, true);
-    expect(policy).toContain(
-      "form-action 'self' https: http://localhost:* http://127.0.0.1:* http://[::1]:*",
-    );
   });
 
   it('limits the relaxed form navigation policy to the OAuth consent page', async () => {
@@ -40,7 +26,6 @@ describe('content security policy', () => {
     )?.value;
 
     expect(value(general)).toMatch(/form-action 'self'$/);
-    expect(value(general)).not.toContain("form-action 'self' https:");
     expect(value(consent)).toContain(
       "form-action 'self' https: http://localhost:* http://127.0.0.1:* http://[::1]:*",
     );

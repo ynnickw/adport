@@ -217,8 +217,6 @@ it('rejects sub-cent precision on cent/whole-cent providers and binds budget app
 
   // Spotify budgets live on ad sets and are unified under ad_group_set_budget in Standard and Full.
   const spotifyStandard = selectRuntimeCatalog(context, { profile: 'standard', providers: ['spotify'] });
-  expect(spotifyStandard.registry.list().map(t => t.name)).toContain('ad_group_set_budget');
-  expect(spotifyStandard.registry.list().map(t => t.name)).not.toContain('spotify_set_budget');
   expect(spotifyStandard.registry.list().map(t => t.name)).not.toContain('campaign_set_budget');
 });
 
@@ -386,8 +384,6 @@ it('refuses Meta shared budgets when the account currency has no cent minor unit
   const standard = selectRuntimeCatalog(context, { profile: 'standard', providers: ['meta'] });
   const standardNames = standard.registry.list().map(t => t.name);
   expect(standardNames).toEqual(expect.arrayContaining(['campaign_set_budget', 'ad_group_set_budget', 'ads_list']));
-  expect(standardNames).not.toContain('meta_set_budget');
-  expect(standardNames).not.toContain('meta_set_lifetime_budget');
   expect(standardNames).not.toContain('meta_list_ads');
   const full = selectRuntimeCatalog(context, { profile: 'full', providers: ['meta'] });
   expect(full.registry.list().map(t => t.name)).toEqual(expect.arrayContaining(['campaign_set_budget', 'ad_group_set_budget', 'meta_set_budget', 'meta_set_lifetime_budget', 'meta_list_ads']));

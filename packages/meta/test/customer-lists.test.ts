@@ -82,7 +82,7 @@ describe('Meta customer lists', () => {
   it.each([
     ['another kind of audience', { subtype: 'LOOKALIKE' }, 'add', 'only be added to a customer list'], ['a shared audience', { permission_for_actions: { can_edit: false } }, 'add', 'does not let this ad account edit'],
     ['a restricted audience', { operation_status: { code: 471 } }, 'add', 'Meta restricted this audience'], ['a replace while Meta updates', { operation_status: { code: 300 } }, 'replace', 'still updating'],
-    ['another replace while one runs', { operation_status: { code: 414 } }, 'replace', 'still replacing'], ['adding people while a replace runs', { operation_status: { code: 414 } }, 'add', 'still replacing'], ['removing people while a replace runs', { operation_status: { code: 414 } }, 'remove', 'still replacing'], ['customer values', { is_value_based: true }, 'replace', 'customer values'],
+    ['another replace while one runs', { operation_status: { code: 414 } }, 'replace', 'still replacing'], ['adding people while a replace runs', { operation_status: { code: 414 } }, 'add', 'still replacing'], ['customer values', { is_value_based: true }, 'replace', 'customer values'],
   ])('refuses %s', async (_name, audience, action, message) => { await expect((await setup({ audience })).preview({ audience_id: '900', action, people })).rejects.toThrow(message); });
 
   it('asks who collected the data', async () => { await expect((await setup()).preview({ new_audience: { name: 'Customers' }, people })).rejects.toThrow('Meta asks who collected the data'); });

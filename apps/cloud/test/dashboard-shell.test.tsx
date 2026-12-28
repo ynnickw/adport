@@ -2,7 +2,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { signOut } from '@/app/dashboard/actions';
-import { AccountLinks } from '@/components/dashboard/account-links';
 import { Shell } from '@/components/dashboard/shell';
 
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(), usePathname: vi.fn(() => '/dashboard/preferences'), useRouter: () => ({ push: vi.fn() }) }));
@@ -54,13 +53,6 @@ it('offers help and the account beside the project on phones', () => {
   expect(screen.queryByRole('button', { name: 'Get help' })).toBeNull();
 });
 
-it('repeats the source offer and sign-out for the Account page, because phones have no sidebar', async () => {
-  render(<AccountLinks />);
-  expect(screen.getByRole('link', { name: 'Source code' }).getAttribute('href')).toBe('/source');
-  fireEvent.submit(screen.getByRole('button', { name: 'Sign out' }).closest('form')!);
-  await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
-});
-
 it('pins the review list to Changes, hides expired entries and leaves recent activity closed', async () => {
   const { ReviewDock } = await import('@/components/dashboard/review-dock');
   const { usePathname } = await import('next/navigation');
@@ -74,7 +66,6 @@ it('pins the review list to Changes, hides expired entries and leaves recent act
   expect(active.getAttribute('href')).toBe('/dashboard/approvals?review=active');
   expect(active.getAttribute('aria-current')).toBe('true');
   expect(screen.queryByText('Expired preview')).toBeNull();
-  expect(screen.queryByText('Expiring first')).toBeNull();
   expect(screen.getByText(/Applied today/).closest('details')?.open).toBe(false);
 });
 

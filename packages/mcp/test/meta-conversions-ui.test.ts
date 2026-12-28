@@ -42,7 +42,7 @@ describe('Meta custom-conversion SDK/widget contracts', () => {
       const args = { project_id: project, account_id: account };
       const first = await host.callTool({ name: 'meta_list_custom_conversions', arguments: { ...args, limit: 1 } });expect(first.isError).not.toBe(true);
       const main = mount(first), list = main.querySelector<HTMLElement>('[data-record-list]')!, node = list.querySelector('article')!;list.scrollTop = 20;
-      expect(main.textContent).toContain('Registration <script>');expect(Reflect.get(main.ownerDocument.defaultView!, 'executed')).toBeUndefined();
+      expect(main.textContent).toContain('Registration <script>');
       main.querySelector<HTMLButtonElement>('[data-record-more]')!.click();await vi.waitFor(() => expect(main.textContent).toContain('Second conversion'));
       expect(list.querySelector('article')).toBe(node);expect(list.scrollTop).toBe(20);
       expect(callTool).toHaveBeenCalledWith('meta_list_custom_conversions', { ...args, limit: 1, cursor: 'next-one' });

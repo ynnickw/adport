@@ -82,20 +82,17 @@ describe('LinkedIn lead creative association', () => {
     expect(result.creatives[0]).toMatchObject({ headlines: ['Native headline'], media: [{ type: 'image', url: 'https://media.licdn.com/qa.png' }], actions: [] });
     expect(result.creatives[0]!.descriptions).toContain('Lead form: QA form'); expect(f.calls.find(c => c.init.method === 'HEAD')!.init.headers).toBeUndefined(); expect(writes(f.calls)).toEqual([]);
   });
-  it('permits a form-only context before a campaign exists and binds campaign/source when selected', async () => {
+  it('permits a form-only context before a campaign exists', async () => {
     const f = fixture(); expect(await f.provider.leadCreatives.context({ account_id: A, form_id: F })).toMatchObject({ form: { id: F } });
-    const ctx = await f.provider.leadCreatives.context({ account_id: A, campaign_id: C2, form_id: F, source_creative_id: U });
-    expect(ctx.campaign_snapshot_hash).toMatch(/^[a-f0-9]{64}$/); expect(ctx.source_snapshot_hash).toMatch(/^[a-f0-9]{64}$/);
   });
   it('replaces a DRAFT destination using the documented top-level partial update, preserving content and status', async () => {
-    const f = fixture(), input = await update(f), before = structuredClone(f.state.creative);
+    const f = fixture(), input = await update(f);
     const preview = await f.provider.previewWrite(op('linkedin_set_creative_lead_form', input), guard);
     expect(preview).toMatchObject({ serverValidated: false, budgetDeltas: [], review: { fields: [{ label: 'Lead form', before: `urn:li:adForm:${F}`, after: `urn:li:adForm:${F2}` }, { label: 'Call to action', before: 'LEARN_MORE', after: 'DOWNLOAD' }] } }); expect(writes(f.calls)).toEqual([]);
     expect(await f.provider.applyWrite(op('linkedin_set_creative_lead_form', input), guard)).toMatchObject({ applied: true, resourceIds: [U] });
     const wire = writes(f.calls)[0]!; expect(wire.url.pathname).toBe(`/rest/adAccounts/${A}/creatives/${encodeURIComponent(U)}`);
     expect(wire.body).toEqual({ patch: { $set: { leadgenCallToAction: { destination: `urn:li:adForm:${F2}`, label: 'DOWNLOAD' } } } });
     expect(wire.init.headers).toMatchObject({ 'Linkedin-Version': LINKEDIN_API_VERSION, 'X-Restli-Protocol-Version': '2.0.0', 'X-RestLi-Method': 'PARTIAL_UPDATE' });
-    expect(f.state.creative).toEqual({ ...before, leadgenCallToAction: { destination: `urn:li:adForm:${F2}`, label: 'DOWNLOAD' } });
   });
   it.each(['ACTIVE', 'PAUSED'])('allows an existing-form label edit but rejects a destination change for %s', async status => {
     const f = fixture(); f.state.creative.intendedStatus = status;

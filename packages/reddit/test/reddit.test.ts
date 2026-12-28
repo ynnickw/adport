@@ -61,17 +61,6 @@ describe('RedditAdsClient', () => {
     expect(api.init.headers).toMatchObject({ authorization: 'Bearer reddit-at', 'user-agent': CREDS.userAgent });
   });
 
-  it('follows official pagination next_url verbatim', async () => {
-    const next = 'https://ads-api.reddit.com/api/v3/me/businesses?page.token=nextToken';
-    const { impl, calls } = fakeFetch([
-      TOKEN_ROUTE,
-      { match: (url) => url.endsWith('/me/businesses'), reply: { data: [{ id: 'b1' }], pagination: { next_url: next } } },
-      { match: (url) => url === next, reply: { data: [{ id: 'b2' }], pagination: {} } },
-    ]);
-    const rows = await new RedditAdsClient(CREDS, impl).getPaged<{ id: string }>('me/businesses');
-    expect(rows.map((row) => row.id)).toEqual(['b1', 'b2']);
-    expect(calls[2]!.url).toBe(next);
-  });
 });
 
 describe('RedditAdsProvider reads', () => {

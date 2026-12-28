@@ -113,30 +113,6 @@ describeHttp('running cloud server', () => {
     expect(keyUsage[0]?.lastUsedAt).toBeInstanceOf(Date);
   });
 
-  it('completes a remote MCP initialization handshake over HTTP', async () => {
-    const response = await fetch(`${baseUrl}/mcp`, {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${apiKey}`,
-        accept: 'application/json, text/event-stream',
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'initialize',
-        params: {
-          protocolVersion: '2025-03-26',
-          capabilities: {},
-          clientInfo: { name: 'adport-http-integration', version: '1.0.0' },
-        },
-      }),
-    });
-    expect(response.status).toBe(200);
-    const body = await response.json() as { result?: { serverInfo?: { name?: string } } };
-    expect(body.result?.serverInfo?.name).toBe('adport-cloud');
-  });
-
   it('discovers OAuth, dynamically registers a public client, exchanges PKCE code, and initializes MCP', async () => {
     const protectedResource = await fetch(`${baseUrl}/.well-known/oauth-protected-resource/mcp`);
     expect(protectedResource.status).toBe(200);

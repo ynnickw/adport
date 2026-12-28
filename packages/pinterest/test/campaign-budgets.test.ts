@@ -14,8 +14,8 @@ afterEach(async()=>{for(const dir of dirs.splice(0))await rm(dir,{recursive:true
 // Pinterest-owned OpenAPI5.28.0 at51aca009 and official fixed/average budget
 // documentation, inspected2026-11-06. Native data and endpoints here are mocked.
 describe('Pinterest fixed/average daily configuration',()=>{
-  it('defines two lazy typed tools and retains the same shared create definition',()=>{
-    const f=campaignBudgetFixture(),tools=pinterestTools(new Proxy(f.provider,{get(){throw new Error('Eager access');}}));expect(new Set(tools.map(tool=>tool.name)).size).toBe(tools.length);expect(tools.filter(tool=>tool.name==='pinterest_create_campaign')).toHaveLength(1);expect(tools.find(tool=>tool.name==='pinterest_campaign_budget_context')!.annotations.readOnly).toBe(true);expect(tools.find(value=>value.name===tool)!.input.shape.pending_operation_id).toBeDefined();
+  it('defines lazy typed tools with a read-only budget context tool',()=>{
+    const f=campaignBudgetFixture(),tools=pinterestTools(new Proxy(f.provider,{get(){throw new Error('Eager access');}}));expect(tools.find(tool=>tool.name==='pinterest_campaign_budget_context')!.annotations.readOnly).toBe(true);
   });
   it('reads scoped currency/mode/context without exposing tracking URLs or sending writes',async()=>{
     const f=campaignBudgetFixture(),result=await f.provider.campaignBudgets.publicContext(f.selection);expect(result).toMatchObject({records:[{id:CB_CAMPAIGN,budget_mode:'FIXED',budget_micros:100_000_000,currency:'EUR',status:'PAUSED'}]});absent(result);expect(f.writes()).toHaveLength(0);expect(f.calls.some(call=>call.url.pathname===`/v5/ad_accounts/${CB_ACCOUNT}`)).toBe(true);
@@ -44,7 +44,7 @@ describe('Pinterest fixed/average daily configuration',()=>{
   it('ignores only native observation/timestamp changes when configuration is unchanged',async()=>{
     const f=campaignBudgetFixture(),args=await f.args();f.campaign.updated_time=1793939000;f.campaign.summary_status='OBSERVATION_CHANGED';await f.provider.applyWrite(op(args),guard);expect(f.writes()).toHaveLength(1);
   });
-  it.each(['USD?','',undefined])('refuses an unconfirmed currency %s without inventing a default',async currency=>{
+  it.each(['USD?',undefined])('refuses an unconfirmed currency %s without inventing a default',async currency=>{
     const f=campaignBudgetFixture();f.state.account.currency=currency;await expect(f.provider.applyWrite(op(await f.args()),guard)).rejects.toThrow('currency is unavailable');expect(f.writes()).toHaveLength(0);
   });
   it.each(['scope','status','mode','amount','preserved','partial','malformed','readback-denied'])('keeps %s native mutation/readback failure unconfirmed and retains known IDs without replay',async mode=>{

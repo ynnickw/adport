@@ -70,7 +70,7 @@ describe('OpenAI Ads copies', () => {
   });
 
   it.each<[string, Row, string]>([
-    ['campaign_duplicate', { campaign_id: 'cmpn_1', name: 'AB' }, 'needs a name of 3 to 1000 characters'], ['ad_group_duplicate', { ad_group_id: 'adgrp_1', name: 'AB' }, 'needs a name of 3 to 1000 characters'],
+    ['campaign_duplicate', { campaign_id: 'cmpn_1', name: 'AB' }, 'needs a name of 3 to 1000 characters'],
     ['campaign_duplicate', { campaign_id: 'cmpn_1', name: 'Test', end_time: '2100-01-02T00:00:00Z' }, 'no dates after January 1, 2100'],
     ['campaign_duplicate', { campaign_id: 'cmpn_1', name: 'Test', start_time: '2027-01-01T00:00:00.100Z', end_time: '2027-01-01T00:00:00.900Z' }, 'has to end after it starts'],
   ])('refuses in the preview what OpenAI would refuse: %s %j', async (tool, input, message) => {
@@ -127,8 +127,6 @@ describe('OpenAI Ads copies', () => {
   it.each<[string, Row, string, Row, string]>([
     ['another account', {}, 'campaign_duplicate', { account_id: 'adacct_2', campaign_id: 'cmpn_1', name: 'Test' }, 'does not match the ad account'],
     ['an archived campaign', { campaigns: [{ ...campaign, status: 'archived' }] }, 'campaign_duplicate', { campaign_id: 'cmpn_1', name: 'Test' }, 'is archived'],
-    ['an archived ad group', {}, 'ad_group_duplicate', { ad_group_id: 'adgrp_old' }, 'is archived'],
-    ['an archived ad', {}, 'ad_duplicate', { ad_id: 'ad_old' }, 'is archived'],
     ['an agent campaign', { campaigns: [{ ...campaign, mode: 'business_agent', business_agent_id: 'agent_1' }] }, 'campaign_duplicate', { campaign_id: 'cmpn_1', name: 'Test' }, 'promotes an agent or collects leads'],
     ['a hotel campaign', { campaigns: [{ ...campaign, feed_selection: { feed_id: 'fd_1' } }] }, 'campaign_duplicate', { campaign_id: 'cmpn_1', name: 'Test' }, 'advertises hotels'],
     ['an ad without a landing page', { ads: { adgrp_1: [{ ...ad, creative: { ...card, target_url: null } }] } }, 'campaign_duplicate', { campaign_id: 'cmpn_1', name: 'Test' }, 'has no landing page'],

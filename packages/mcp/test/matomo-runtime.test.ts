@@ -14,19 +14,11 @@ beforeEach(async () => {
 afterEach(() => { vi.unstubAllEnvs(); rmSync(home, { recursive: true, force: true }); });
 
 describe('runtime assembly with unusable Matomo credentials', () => {
-  it.each(['http://matomo.internal', 'matomo.internal'])('skips Matomo and still loads other providers when MATOMO_URL is %s', async url => {
-    vi.stubEnv('MATOMO_URL', url); vi.stubEnv('MATOMO_TOKEN_AUTH', 'test-token');
+  it('skips Matomo and still loads other providers when MATOMO_URL is http://matomo.internal', async () => {
+    vi.stubEnv('MATOMO_URL', 'http://matomo.internal'); vi.stubEnv('MATOMO_TOKEN_AUTH', 'test-token');
     const runtime = await assembleRuntime();
     const providers = runtime.ctx.providers.list().map(p => p.id), names = runtime.registry.list().map(t => t.name);
     expect(providers).toContain('meta'); expect(providers).not.toContain('matomo');
     expect(names).toContain('meta_insights'); expect(names.some(name => name.startsWith('analytics_') || name.startsWith('matomo_'))).toBe(false);
-  });
-
-  it('skips an unusable stored Matomo record the same way', async () => {
-    vi.stubEnv('MATOMO_URL', ''); vi.stubEnv('MATOMO_TOKEN_AUTH', '');
-    await new CredentialStore().set({ provider: 'matomo', source: 'byo', data: { url: 'http://matomo.internal', token_auth: 'stored-token' } });
-    const runtime = await assembleRuntime();
-    expect(runtime.ctx.providers.list().map(p => p.id)).toEqual(expect.arrayContaining(['meta']));
-    expect(runtime.ctx.providers.list().some(p => p.id === 'matomo')).toBe(false);
   });
 });

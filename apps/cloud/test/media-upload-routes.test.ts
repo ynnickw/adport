@@ -28,12 +28,12 @@ describe('dashboard upload policy adapter', () => {
     expect((await GET(request('GET', undefined, '&query=Launch&tag=SUMMER&kind=image&platform=meta&limit=10'))).status).toBe(200);
     expect(mocks.list).toHaveBeenCalledWith({ query: 'Launch', tag: 'summer', kind: 'image', platform: 'meta', limit: 10 });
   });
-  it.each(['PROCESSING', 'FAILED'])('finds %s uploads through the same authenticated read adapter', async status => {
-    const response = await GET(request('GET', undefined, `&query=clipboard&status=${status}&limit=2`));
+  it('finds PROCESSING uploads through the same authenticated read adapter', async () => {
+    const response = await GET(request('GET', undefined, '&query=clipboard&status=PROCESSING&limit=2'));
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toContain('no-store');
     expect(mocks.session).toHaveBeenCalledWith(projectId);
-    expect(mocks.list).toHaveBeenCalledWith({ query: 'clipboard', status, limit: 2 });
+    expect(mocks.list).toHaveBeenCalledWith({ query: 'clipboard', status: 'PROCESSING', limit: 2 });
     expect(mocks.call).not.toHaveBeenCalled();
   });
   it('rejects unsupported upload states before searching', async () => {

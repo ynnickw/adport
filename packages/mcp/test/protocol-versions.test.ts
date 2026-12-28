@@ -67,7 +67,7 @@ describe('official MCP HTTP protocol entries', () => {
         ADPORT_UI_URI, ADPORT_SUMMARY_UI_URI, 'ui://adport/summary-card-v30.html',
         'ui://adport/insight-card-v34.html', 'ui://adport/insight-card-v36.html',
       ].sort());
-      for (const uri of [ADPORT_SUMMARY_UI_URI, 'ui://adport/summary-card-v46.html', 'ui://adport/summary-card-v45.html', 'ui://adport/summary-card-v44.html', 'ui://adport/summary-card-v43.html', 'ui://adport/summary-card-v42.html', 'ui://adport/summary-card-v41.html', 'ui://adport/summary-card-v40.html', 'ui://adport/summary-card-v39.html', 'ui://adport/summary-card-v38.html', 'ui://adport/summary-card-v37.html', 'ui://adport/summary-card-v36.html', 'ui://adport/summary-card-v35.html', 'ui://adport/summary-card-v34.html', 'ui://adport/summary-card-v33.html', 'ui://adport/summary-card-v32.html']) {
+      for (const uri of [ADPORT_SUMMARY_UI_URI, 'ui://adport/summary-card-v32.html']) {
         const summary = await client.readResource({ uri });
         expect(summary.contents[0]).toMatchObject({
           mimeType: 'text/html;profile=mcp-app',

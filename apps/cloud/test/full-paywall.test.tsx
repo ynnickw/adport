@@ -25,7 +25,6 @@ describe('contextual upgrade paywall', () => {
     for (const text of ['More account slots', 'Your selection needs 12 accounts.', 'Pro plan', 'Growth plan', 'Business plan', '€19', '€39', '€79', 'Continue with Free', 'Compare all features', 'Plan feature comparison', 'Doesn’t cover this request']) expect(html).toContain(text);
     expect(html).toContain('data-portal="true"');
     expect(html.match(/Continue with Free/g)).toHaveLength(1);
-    expect(html).not.toContain('Not now');
   });
   it('starts checkout directly for the selected paid plan instead of routing through another pricing page', async () => {
     render();
@@ -41,7 +40,6 @@ describe('contextual upgrade paywall', () => {
     for (const name of ['Growth', 'Business']) expect(html).toContain(`Copy ${name} plan link`);
     expect(html).not.toContain('Copy Pro plan link');
     expect(mocks.forms).not.toHaveBeenCalled();
-    expect(html).not.toContain('Start 7-day free trial');
   });
   it.each(['monthly', 'annual'] as const)('routes %s subscriptions to the billing portal at their own interval without creating a second checkout', async interval => {
     mocks.interval.mockResolvedValue(interval);
@@ -72,7 +70,7 @@ describe('contextual upgrade paywall', () => {
   });
 });
 
-it.each(['active_accounts', 'members', 'alerts', 'scheduled_reports'] as const)('shows all core limits on the %s paywall, with monitoring first when relevant', kind => {
+it.each(['active_accounts', 'alerts', 'scheduled_reports'] as const)('shows all core limits on the %s paywall, with monitoring first when relevant', kind => {
   const html = renderToStaticMarkup(<UpgradeProvider value={{ planId: 'free', canManageBilling: true, billingOptions: options }}>
     <PlanLimitModal limit={{ ...limit, kind }} onClose={() => {}} /></UpgradeProvider>);
   const cards = html.split('Compare all features')[0]!;

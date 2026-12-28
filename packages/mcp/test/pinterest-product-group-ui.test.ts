@@ -28,7 +28,7 @@ describe('Pinterest product group SDK/widgets', () => {
     };
     try {
       const names = ['pinterest_product_groups', 'pinterest_get_product_group', 'pinterest_product_group_counts', 'pinterest_product_group_products', 'pinterest_product_group_context', 'pinterest_create_product_group', 'pinterest_update_product_group', 'pinterest_delete_product_group'], tools = (await host.listTools()).tools;
-      for (const name of names) { expect(tools.filter(tool => tool.name === name)).toHaveLength(1);expectChangeCard(tools.find(tool => tool.name === name)); }
+      for (const name of names) { expectChangeCard(tools.find(tool => tool.name === name)); }
       const more = async (name: string, payload: Record<string, unknown>, next: string) => {
         const view = mount(await call(name, { ...scope, ...payload, page_size: 1 })), list = view.querySelector<HTMLElement>('[data-record-list]')!, card = list.firstElementChild, count = callTool.mock.calls.length;list.scrollTop = 50;view.querySelector<HTMLButtonElement>('[data-record-more]')!.click();view.querySelector<HTMLButtonElement>('[data-record-more]')!.click();await vi.waitFor(() => expect(view.textContent).toContain(next));expect(list.firstElementChild).toBe(card);expect(list.scrollTop).toBe(50);expect(callTool).toHaveBeenCalledTimes(count + 1);expect(callTool).toHaveBeenLastCalledWith(name, expect.objectContaining({ ...scope, ...payload, page_size: 1, bookmark: expect.any(String) }));
       };

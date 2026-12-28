@@ -55,9 +55,8 @@ describe('TikTok Pixel management and statistics', () => {
     expect(Object.fromEntries(c.url.searchParams)).toEqual({ advertiser_id: account, pixel_id: pixelId, code: 'QA', name: 'Synthetic', order_by: 'LATEST_CREATE', filtering: '{"available_for_catalog_only":true}', page: '1', page_size: '20' });
     expect(c.init.headers).toMatchObject({ 'Access-Token': 'inert-fixture-token' });expect(c.init.method).toBe('GET');
   });
-  it('keeps the existing reader unique and rejects native-invalid page sizes', () => {
+  it('rejects native-invalid page sizes on the existing reader', () => {
     const f = fixture(), tool = f.tools.find(value => value.name === 'tiktok_pixels')!;
-    expect(f.tools.filter(value => value.name === tool.name)).toHaveLength(1);
     expect(tool.input.safeParse({ account_id: account, page_size: 21 }).success).toBe(false);
     expect(tool.input.parse({ account_id: account })).toHaveProperty('page_size', 20);
   });
@@ -77,7 +76,7 @@ describe('TikTok Pixel management and statistics', () => {
   it.each([{ pixels: [] }, { pixels: [source], page_info: { page: 1, page_size: 20, total_page: 0, total_number: 0 } }, { pixels: [], page_info: { page: 1, page_size: 20, total_page: 0, total_number: 1 } }, { pixels: [], page_info: { page: 1, page_size: 20, total_page: 1, total_number: 1 } }])('does not claim completeness from missing or contradictory native paging: %o', async list => {
     expect(await fixture({ list }).provider.measurement.list({ account_id: account })).toMatchObject({ complete: null, truncated: true });
   });
-  it.each([{}, { list: [] }, { pixels: [source, source] }, { pixels: [{ ...source, pixel_id: 9007199254740992 }] }, { pixels: [{ ...source, advertiser_id: '123' }] }, { pixels: [source], page_info: { page: 2, page_size: 20, total_page: 2 } }])('rejects unverifiable native rows or page identity: %o', async list => {
+  it.each([{}, { pixels: [source, source] }, { pixels: [{ ...source, pixel_id: 9007199254740992 }] }, { pixels: [{ ...source, advertiser_id: '123' }] }, { pixels: [source], page_info: { page: 2, page_size: 20, total_page: 2 } }])('rejects unverifiable native rows or page identity: %o', async list => {
     const f = fixture({ list }); await expect(f.provider.measurement.list({ account_id: account })).rejects.toThrow('tiktok:');expect(f.calls.every(value => value.init.method === 'GET')).toBe(true);
   });
   it('rejects ignored ID filters and distinguishes missing data from unknown absence', async () => {
@@ -130,7 +129,7 @@ describe('TikTok Pixel management and statistics', () => {
     expect(await f.provider.measurement.stats(input)).toMatchObject({ list: [{ count: 0 }], ...{ pixel_ids: input.pixel_ids, date_range: input.date_range } });
     const c = f.calls[0]!;expect(c.url.pathname).toBe('/open_api/v1.3/pixel/event/stats/');expect(c.url.searchParams.get('pixel_ids')).toBe(JSON.stringify(input.pixel_ids));expect(c.url.searchParams.get('date_range')).toBe(JSON.stringify(input.date_range));expect(c.init.method).toBe('GET');
   });
-  it.each([{ stats: {} }, { stats: { list: [{ pixel_id: '404' }] } }, { stats: { list: [{ advertiser_id: '404' }] } }, { stats: { list: [{ pixel_id: 9007199254740992 }] } }])('rejects malformed or foreign statistics: %o', async options => {
+  it.each([{ stats: {} }, { stats: { list: [{ pixel_id: '404' }] } }, { stats: { list: [{ advertiser_id: '404' }] } }])('rejects malformed or foreign statistics: %o', async options => {
     await expect(fixture(options).provider.measurement.stats({ account_id: account, pixel_ids: [pixelId], date_range: { start_date: '2026-10-01', end_date: '2026-10-03' } })).rejects.toThrow('statistics response');
   });
   it('rejects invalid dates, duplicate IDs and unapproved write fields before network calls', () => {

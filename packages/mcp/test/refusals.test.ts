@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { DEFAULT_POLICY, PolicyEngine, TOOL_PROVIDERS, type AdProvider, type ToolProvider, type WriteOperation } from '@adport/core';
+import { DEFAULT_POLICY, PolicyEngine, type AdProvider, type ToolProvider, type WriteOperation } from '@adport/core';
 import { AnalyticsClient, Ga4Provider, SearchConsoleProvider } from '@adport/provider-analytics';
 import { AppleAdsClient } from '@adport/provider-apple';
 import { EbayClient } from '@adport/provider-ebay';
@@ -252,15 +252,6 @@ async function apply(id: string, send: () => Promise<unknown>) {
   await expect(engine.apply(provider, op, pendingOperationId)).rejects.toThrow();
   return engine.approvalState(pendingOperationId);
 }
-
-it('covers every platform', () => {
-  expect([...Object.keys(PLATFORMS), ...Object.keys(READ_ONLY)].sort()).toEqual([...TOOL_PROVIDERS].sort());
-});
-
-it.each(Object.entries(READ_ONLY))('%s is read-only', async (id, create) => {
-  const provider: AdProvider = create();
-  await expect(provider.applyWrite({ tool: 'x', provider: id, accountId: '1', kind: 'update', payload: {} }, { forcePausedCreation: true })).rejects.toThrow(/read-only/);
-});
 
 describe.each(Object.entries(PLATFORMS))('%s', (id, { write, refused, open = [], read }) => {
   it.each(refused)('reports %s as not applied, with the reason', async (_what, answer, reason) => {

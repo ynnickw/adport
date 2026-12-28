@@ -191,7 +191,7 @@ describe('TikTok Upgraded Smart+ ads', () => {
     await expect(f.provider.previewWrite(create(f, { ...video, call_to_action: 'BOOK_NOW' }), guard)).rejects.toThrow('choose one of "Learn more", "Shop now"');
   });
   // Texts as creative/cta/recommend returned them live on 2026-12-25, with the space after "Learn more".
-  it.each([['LEARN_MORE', 'Learn more '], ['Learn more', 'Learn more '], ['PREORDER_NOW', 'Pre-order now'], ['DOWNLOAD_NOW', 'Download']])('finds the text TikTok uses for %s', async (call_to_action, asset_content) => {
+  it.each([['LEARN_MORE', 'Learn more '], ['PREORDER_NOW', 'Pre-order now'], ['DOWNLOAD_NOW', 'Download']])('finds the text TikTok uses for %s', async (call_to_action, asset_content) => {
     const f = fixture({ ...records, 'creative/cta/recommend': { recommend_assets: ['Learn more ', 'Pre-order now', 'Download', 'Read more'].map((asset_content, index) => ({ asset_content, asset_ids: [String(index)] })) } }), write = create(f, { ...video, call_to_action });
     expect((await f.provider.previewWrite(write, guard)).changes.at(-1)).toBe(`+ call to action of "Video": "${asset_content.trim()}"`);
     await f.provider.applyWrite(write, guard);

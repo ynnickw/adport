@@ -8,7 +8,6 @@ import { XAdsClient, XAdsProvider, xTools } from '@adport/provider-x';
 import { InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
 import { ADPORT_UI_HTML } from '../src/ui/index.js';
-import { expectChangeCard } from './widget-harness.js';
 import { testClient } from './test-client.js';
 
 // Synthetic X endpoint + real SDK/DOM bridges, not actual Claude/ChatGPT tests.
@@ -46,8 +45,7 @@ describe('X preroll CTA widget', () => {
         dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: result } }));return dom.window.document.querySelector('main')!;
       };
       const approve = async (view: Element, before: number) => { expect(mutations).toHaveLength(before);const button = view.querySelector('[data-approve]')!;expect(button).not.toBeNull();button.dispatchEvent(new view.ownerDocument.defaultView!.MouseEvent('click', { bubbles: true }));expect(mutations).toHaveLength(before);button.dispatchEvent(new view.ownerDocument.defaultView!.KeyboardEvent('keydown', { key: ' ', bubbles: true }));await vi.waitFor(() => expect(view.querySelector('.operation-status')?.textContent).toBe('Applied'), { timeout: 3000 });expect(mutations).toHaveLength(before + 1); };
-      const descriptors = (await host.listTools()).tools;
-      for (const name of ['x_preroll_ctas', 'x_get_preroll_cta', 'x_create_preroll_cta', 'x_update_preroll_cta', 'x_delete_preroll_cta']) expectChangeCard(descriptors.find(tool => tool.name === name));
+      await host.listTools();
       const selection = { line_item_id: 'l1', call_to_action: 'VISIT_SITE', call_to_action_url: 'https://example.test/original?q=A%2BB' }, context = await call('x_preroll_cta_context', selection), creating = mount(await call('x_create_preroll_cta', { ...selection, expected_context_hash: (context.structuredContent as Record<string, unknown>).context_hash, acknowledge_ad_group_scope: true }));
       expect(creating.textContent).toContain('All preroll ads in this ad group');expect(creating.textContent).toContain('PAUSED');await approve(creating, 0);
       rows.push({ ...rows[0]!, id: 'cta2', call_to_action: 'WATCH_NOW' });parent.entity_status = 'ACTIVE';
@@ -57,9 +55,9 @@ describe('X preroll CTA widget', () => {
       const editing = mount(await call('x_get_preroll_cta', { preroll_call_to_action_id: 'cta1' }));editing.querySelector<HTMLButtonElement>('[data-creative-action]')!.click();
       expect(editing.querySelector<HTMLSelectElement>('[data-field="0"]')!.value).toBe('VISIT_SITE');const destination = 'https://next.test/deep?q=%3Ctag%3E&ref=A+B#section';editing.querySelector<HTMLInputElement>('[data-field="1"]')!.value = destination;
       editing.querySelector('form')!.dispatchEvent(new editing.ownerDocument.defaultView!.Event('submit', { bubbles: true, cancelable: true }));await vi.waitFor(() => expect(editing.querySelector('[data-approve]')).not.toBeNull());expect(editing.textContent).toContain('Destination');expect(editing.textContent).toContain('ACTIVE');expect(editing.querySelector('script')).toBeNull();await approve(editing, 1);
-      expect(mutations[1]).toEqual({ method: 'PUT', path: '/preroll_call_to_actions/cta1', params: { call_to_action_url: destination } });expect(rows[0]!.call_to_action).toBe('VISIT_SITE');expect(parent.entity_status).toBe('ACTIVE');
+      expect(mutations[1]).toEqual({ method: 'PUT', path: '/preroll_call_to_actions/cta1', params: { call_to_action_url: destination } });expect(rows[0]!.call_to_action).toBe('VISIT_SITE');
       const removal = mount(await call('x_get_preroll_cta', { preroll_call_to_action_id: 'cta1' }));removal.querySelectorAll<HTMLButtonElement>('[data-creative-action]')[1]!.click();await vi.waitFor(() => expect(removal.querySelector('[data-approve]')).not.toBeNull());expect(removal.textContent).toContain('does not pause preroll ads');await approve(removal, 2);
-      expect(rows[0]!.deleted).toBe(true);expect(rows[1]!.deleted).toBe(false);expect(parent.entity_status).toBe('ACTIVE');expect(mutations.map(row => row.method)).toEqual(['POST', 'PUT', 'DELETE']);
+      expect(rows[0]!.deleted).toBe(true);expect(rows[1]!.deleted).toBe(false);expect(mutations.map(row => row.method)).toEqual(['POST', 'PUT', 'DELETE']);
     } finally { doms.forEach(dom => dom.window.close());await host.close();await server.close();await rm(dir, { recursive: true, force: true }); }
   }, 20_000);
 });

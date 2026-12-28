@@ -23,13 +23,11 @@ function chooseFileType(label: string) {
 }
 
 describe('simple agent-first creative library', () => {
-  it('keeps only compact browsing/upload controls and moves tags into the three-dot popover', () => {
+  it('keeps compact browsing/upload controls and moves tags into the three-dot popover', () => {
     render(<AssetLibrary {...props} />);
     expect(screen.getByRole('combobox', { name: 'File type: All files' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Upload files' })).toBeTruthy();
-    expect(screen.queryByRole('checkbox')).toBeNull(); expect(screen.queryByText('Channel labels')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Organize' })).toBeNull(); expect(screen.queryByRole('button', { name: 'Distribute' })).toBeNull();
-    expect(screen.queryByText('Select shown')).toBeNull(); expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Actions for Launch.png' }));
     expect(screen.getByRole('dialog', { name: 'Tags for Launch.png' })).toBeTruthy();
     expect(screen.getByRole('textbox', { name: 'Tags' })).toHaveProperty('value', 'launch');
@@ -82,7 +80,6 @@ describe('simple agent-first creative library', () => {
     await waitFor(() => expect(view.container.querySelector('video')).not.toBeNull()); const thumbnail = view.container.querySelector('video');
     fireEvent.click(screen.getByRole('button', { name: 'Preview Clip.mp4' }));
     expect(screen.getByRole('dialog', { name: 'Clip.mp4' })).toBeTruthy(); expect(mocks.action).not.toHaveBeenCalled(); expect(fetch).not.toHaveBeenCalled();
-    expect(screen.queryByText('Channel uploads')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Close dialog' })); expect(view.container.querySelector('video')).toBe(thumbnail);
   });
 

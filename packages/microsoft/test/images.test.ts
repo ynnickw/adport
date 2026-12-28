@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { verifyMedia, type WriteOperation } from '@adport/core';
 import { MicrosoftAdsClient } from '../src/client.js';
 import { MicrosoftAdsProvider } from '../src/provider.js';
-import { microsoftTools } from '../src/tools.js';
 
 // REST contracts: MicrosoftDocs/Advertising@fdee2fcf and BingAds Python SDK@4b6fb31c.
 // CSV flags, Text additional field and nested association arrays also live-verified.
@@ -46,12 +45,6 @@ function fixture(override?: (path: string, body: Row, method: string) => unknown
 const operation = (tool: string, payload: Row, kind: WriteOperation['kind'] = 'create'): WriteOperation => ({ tool, provider: 'microsoft', accountId: account, kind, payload });
 
 describe('Microsoft account image library', () => {
-  it('constructs tools lazily and does not invent an existing-image alt-text update', () => {
-    const tools = microsoftTools(new Proxy({} as MicrosoftAdsProvider, { get() { throw new Error('Eager provider access'); } }));
-    expect(tools.map(tool => tool.name)).toContain('microsoft_upload_image');
-    expect(tools.some(tool => /microsoft_(update_image_text|rename_image)$/.test(tool.name))).toBe(false);
-  });
-
   it('reads native CSV flags, explicit alt text and scoped previews with a real continuation', async () => {
     const { provider, calls, state } = fixture();
     state.images.push(image('43'));

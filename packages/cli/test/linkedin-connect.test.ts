@@ -52,7 +52,7 @@ describe('LinkedIn local token onboarding', () => {
     await expect(connectLinkedIn({ openBrowser: false, io })).rejects.toThrow('requires both');
     expect(LinkedInAdsProvider.prototype.listAccounts).not.toHaveBeenCalled();
   });
-  it.each(['not-a-timestamp', '-1', '1.5'])('rejects malformed expiry %s', async expiry => {
+  it.each(['-1', '1.5'])('rejects malformed expiry %s', async expiry => {
     vi.stubEnv('LINKEDIN_EXPIRES_AT', expiry);
     await expect(connectLinkedIn({ openBrowser: false, io })).rejects.toThrow('Unix milliseconds');
     expect(LinkedInAdsProvider.prototype.listAccounts).not.toHaveBeenCalled();

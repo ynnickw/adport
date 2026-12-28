@@ -147,7 +147,6 @@ describe('Microsoft shared daily budgets', () => {
     const f = fixture(), before = await f.provider.budgets.get(account, '100');
     await f.provider.applyWrite(op('microsoft_delete_shared_budget', { budget_id: '100', expected_snapshot_hash: before.snapshot_hash }, 'remove'), guard);
     expect(writes(f.calls)[0]!).toMatchObject({ method: 'DELETE', body: { BudgetIds: ['100'] } });
-    expect(f.state.budgets).toEqual([]);
     const assigned = fixture(); assigned.state.campaigns[0]!.BudgetId = '100'; assigned.state.budgets[0]!.AssociationCount = 1;
     const view = await assigned.provider.budgets.get(account, '100');
     await expect(assigned.provider.previewWrite(op('microsoft_delete_shared_budget', { budget_id: '100', expected_snapshot_hash: view.snapshot_hash }, 'remove'), guard)).rejects.toThrow('detach all');

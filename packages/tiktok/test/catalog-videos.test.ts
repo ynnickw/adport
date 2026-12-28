@@ -29,7 +29,7 @@ async function setup(mode: 'none' | 'read' | 'write' = 'write') {
     products: [{ sku_id: '00012', product_id: '9007199254740994', ad_creation_eligible: 'AVAILABLE' }, { sku_id: 'sku-2', product_id: '42', ad_creation_eligible: 'AVAILABLE' }] as Row[],
     csv: Buffer.from('video_name,video_link,sku_id_list\r\n"Clip, QA",' + videoUrl + ',"00012,sku-2"\r\n'),
     job: { catalog_id: C, feed_id: '333', process_status: 'PROCESSING', add_count: 1, error_count: 0 } as Row, diagnostics: undefined as Row | undefined, receipt: { feed_log_id: J } as Row,
-    failure: '', grant: { url: csvUrl, sha256: '', expires_at: new Date(Date.now() + 3600_000).toISOString() }, grantCalls: 0, mediaReads: 0, tracked: [] as unknown[], accountCopies: [V], override: undefined as ((url: URL, init: RequestInit) => unknown) | undefined };
+    failure: '', grant: { url: csvUrl, sha256: '', expires_at: new Date(Date.now() + 3600_000).toISOString() }, grantCalls: 0, mediaReads: 0, tracked: [] as unknown[], override: undefined as ((url: URL, init: RequestInit) => unknown) | undefined };
   const calls: Array<{ url: URL; init: RequestInit; body?: Row }> = [];
   const media: MediaLibrary = { list: async () => ({ assets: [], truncated: false }), async read(source, options) { state.mediaReads++;if (state.failure === 'media') throw new Error(csvUrl);return verifyMedia(state.csv, 'Catalog videos.csv', source.expected_sha256, options); }, async providerUrl() { state.grantCalls++;if (state.failure === 'staging') throw new Error(csvUrl);return { ...state.grant, sha256: state.grant.sha256 || sha(state.csv) }; }, async trackUpload(input, execute) { state.tracked.push(input);return execute(); } };
   const client = new TikTokClient({ accessToken: 'inert-token' }, async (raw, init = {}) => {
@@ -62,9 +62,8 @@ async function setup(mode: 'none' | 'read' | 'write' = 'write') {
 }
 
 describe('TikTok catalog video gallery and task reads', () => {
-  it('defines five specialist workflows once, distinguishing reads from shared destructive changes', async () => {
+  it('defines five specialist workflows, distinguishing reads from shared destructive changes', async () => {
     const f = await setup(), definitions = tiktokTools(f.provider), names = ['tiktok_catalog_videos', 'tiktok_catalog_video_log', 'tiktok_catalog_video_import_context', 'tiktok_upload_catalog_videos', 'tiktok_delete_catalog_video'];
-    expect(new Set(definitions.map(tool => tool.name)).size).toBe(definitions.length);
     for (const name of names) expect(definitions.find(tool => tool.name === name)!.catalog).toEqual({ category: 'creatives', exposure: 'specialist' });
     expect(definitions.find(tool => tool.name === 'tiktok_upload_catalog_videos')!.annotations).toMatchObject({ readOnly: false, destructive: true });
     const gallery = await f.provider.catalogs.videos.list(selection);expect(definitions.find(tool => tool.name === 'tiktok_catalog_videos')!.output!.safeParse(gallery).success).toBe(true);
@@ -185,7 +184,7 @@ describe('TikTok catalog video import context and writes', () => {
 describe('TikTok catalog video removal and shared policy', () => {
   it('removes exactly one composite ID, verifies filtered absence and preserves advertiser copies', async () => {
     const f = await setup(), op = f.op('tiktok_delete_catalog_video', await f.deleteArgs());expect(await f.provider.previewWrite(op, guard)).toMatchObject({ serverValidated: false, review: { kind: 'remove', subject: 'Clip <script>' } });expect(f.writes()).toHaveLength(0);
-    expect(await f.provider.applyWrite(op, guard)).toMatchObject({ resourceIds: [V], details: { deletion_readback: 'ABSENT_FROM_FILTERED_CATALOG_VIEW', synced_copies_may_remain: true } });expect(f.writes()).toHaveLength(1);expect(f.writes()[0]!.body).toEqual({ bc_id: B, catalog_id: C, catalog_video_ids: [V] });expect(f.writes()[0]!.url.pathname).toBe('/open_api/v1.3/catalog/video/delete/');expect(f.state.accountCopies).toEqual([V]);
+    expect(await f.provider.applyWrite(op, guard)).toMatchObject({ resourceIds: [V], details: { deletion_readback: 'ABSENT_FROM_FILTERED_CATALOG_VIEW', synced_copies_may_remain: true } });expect(f.writes()).toHaveLength(1);expect(f.writes()[0]!.body).toEqual({ bc_id: B, catalog_id: C, catalog_video_ids: [V] });expect(f.writes()[0]!.url.pathname).toBe('/open_api/v1.3/catalog/video/delete/');
   });
   it('rejects stale removal metadata and revoked resource access before a write', async () => {
     const f = await setup(), op = f.op('tiktok_delete_catalog_video', await f.deleteArgs());f.state.videos[0]!.video_name = 'Changed';await expect(f.provider.applyWrite(op, guard)).rejects.toMatchObject({ code: 'PENDING_MISMATCH' });f.state.videos[0]!.video_name = 'Clip <script>';

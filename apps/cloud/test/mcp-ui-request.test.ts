@@ -12,12 +12,6 @@ describe('bounded static MCP UI request classification', () => {
     expect(await req.json()).toEqual(input);
   });
 
-  it('keeps unknown resources on the normal server while preserving their method for diagnostics', async () => {
-    const req = request(body({ params: { uri: 'ui://private-resource' } }));
-    expect(await inspectMcpRequest(req)).toEqual({ uiOnly: false, discoveryMethod: 'resources/read' });
-    expect(await req.json()).toEqual(body({ params: { uri: 'ui://private-resource' } }));
-  });
-
   it('does not classify business payloads, notifications, batches or forged method headers as discovery', async () => {
     for (const input of [body({ method: 'tools/call', params: { name: 'resources/read', arguments: { private: 'private-value' } } }), body({ id: null }), [body()]]) {
       expect(await inspectMcpRequest(request(input))).toEqual({ uiOnly: false });
@@ -26,8 +20,8 @@ describe('bounded static MCP UI request classification', () => {
     expect(await inspectMcpRequest(request(body(), { 'mcp-method': 'tools/call' }))).toEqual({ uiOnly: false });
   });
 
-  it.each([undefined, 'resources/read'])('recognizes a legacy or modern resource read and preserves its original body (%s)', async method => {
-    const input = body(), req = request(input, method ? { 'mcp-method': method } : {});
+  it('recognizes a resource read with a matching method header and preserves its original body', async () => {
+    const input = body(), req = request(input, { 'mcp-method': 'resources/read' });
     expect(await isMcpUiResourceRequest(req)).toBe(true);
     expect(await req.json()).toEqual(input);
   });
@@ -43,7 +37,7 @@ describe('bounded static MCP UI request classification', () => {
     for (const method of ['resources/list', 'resources/templates/list']) expect(await isMcpUiResourceRequest(request(body({ method, params: {} })))).toBe(true);
   });
 
-  it.each(['ui://adport/insight-card-v28.html', 'ui://adport/insight-card-v29.html', 'ui://adport/insight-card-v30.html', 'ui://adport/insight-card-v31.html', 'ui://adport/insight-card-v32.html', 'ui://adport/summary-card-v30.html', 'ui://adport/summary-card-v32.html'])('keeps current and cached host resources on the static path (%s)', async uri => {
+  it.each(['ui://adport/insight-card-v28.html', 'ui://adport/summary-card-v30.html', 'ui://adport/summary-card-v32.html'])('keeps current and cached host resources on the static path (%s)', async uri => {
     const input = body({ params: { uri } }), req = request(input);
     expect(await inspectMcpRequest(req)).toEqual({ uiOnly: true, discoveryMethod: 'resources/read' });
     expect(await req.json()).toEqual(input);

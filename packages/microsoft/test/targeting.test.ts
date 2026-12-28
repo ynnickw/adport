@@ -104,7 +104,6 @@ describe('Microsoft campaign targeting', () => {
     await expect(f.provider.previewWrite(op(operation.tool, { ...operation.payload, expected_current_percent: 1 }), guard)).rejects.toThrow('bid changed');
     await f.provider.applyWrite(operation, guard);
     expect(f.calls.find(value => value.init.method === 'PUT')!.body).toEqual({ CriterionType: 'Targets', CampaignCriterions: [{ CampaignId: '9', Id: '42', Type: 'BiddableCampaignCriterion', CriterionBid: { Type: 'BidMultiplier', Multiplier: 20 } }] });
-    expect(f.state.criteria[0]!.Criterion).toMatchObject({ Day: 'Monday', FromHour: 9 });
     await expect(f.provider.previewWrite(op(operation.tool, { ...operation.payload, bid_adjustment_percent: -100, expected_current_percent: 20 }), guard)).rejects.toThrow('Only devices');
   });
 

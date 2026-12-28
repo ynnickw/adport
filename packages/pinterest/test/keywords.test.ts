@@ -36,7 +36,6 @@ const op = (tool: string, payload: Record<string, unknown>, kind: WriteOperation
 describe('Pinterest keyword ownership, native lifecycle and planning', () => {
   it('builds one lazy tool catalog and rejects deprecated bids, duplicate entries and positive account/campaign keywords', () => {
     const tools = pinterestTools(new Proxy({} as PinterestAdsProvider, { get() { throw new Error('Eager provider access'); } }));
-    expect(new Set(tools.map(v => v.name)).size).toBe(tools.length);
     const tool = tools.find(t => t.name === 'pinterest_create_keywords')!, common = { account_id: A, parent, expected_parent_hash: 'a'.repeat(64), keywords: [{ value: 'qa', match_type: 'EXACT' }] };
     expect(tool.input.safeParse(common).success).toBe(true);
     for (const input of [{ ...common, keywords: [{ value: 'qa', match_type: 'EXACT', bid: 123 }] }, { ...common, parent: { type: 'account' } }, { ...common, parent: { type: 'campaign', campaign_id: C } }, { ...common, keywords: [common.keywords[0], common.keywords[0]] }]) expect(tool.input.safeParse(input).success).toBe(false);

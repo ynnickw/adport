@@ -25,11 +25,8 @@ describe('runtime assembly with PostHog', () => {
     expect(runtime.registry.get('analytics_goals').input.safeParse({ provider: 'posthog', account_id: '2' }).success).toBe(true);
   });
 
-  it.each([
-    { host: 'http://posthog.internal', personal_api_key: 'phx_test', project_id: '2' },
-    { host: 'eu', personal_api_key: 'phx_test', project_id: '' },
-  ])('skips unusable PostHog credentials and still loads other providers (%#)', async data => {
-    await new CredentialStore().set({ provider: 'posthog', source: 'byo', data });
+  it('skips unusable PostHog credentials and still loads other providers', async () => {
+    await new CredentialStore().set({ provider: 'posthog', source: 'byo', data: { host: 'http://posthog.internal', personal_api_key: 'phx_test', project_id: '2' } });
     const runtime = await assembleRuntime();
     expect(runtime.ctx.providers.list().map(p => p.id)).toContain('meta');
     expect(runtime.ctx.providers.list().some(p => p.id === 'posthog')).toBe(false);

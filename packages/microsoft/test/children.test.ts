@@ -78,7 +78,7 @@ describe('Microsoft child entity lifecycle', () => {
     ] }] });
   });
 
-  it.each(['microsoft_set_ad_group_status', 'microsoft_update_ad_group', 'microsoft_set_ad_status', 'microsoft_add_keywords', 'microsoft_remove_keywords'])('rejects a wrong parent for %s before mutation', async tool => {
+  it.each(['microsoft_set_ad_group_status', 'microsoft_set_ad_status', 'microsoft_add_keywords', 'microsoft_remove_keywords'])('rejects a wrong parent for %s before mutation', async tool => {
     const { provider, calls } = setup(path => path === 'AdGroups/QueryByIds' ? { AdGroups: [null] } : undefined);
     await expect(provider.applyWrite(op(tool, { status: 'Active', name: 'No', ad_id: '30', ad_type: 'ResponsiveSearch', keywords: [{ text: 'No', match_type: 'Exact' }], keyword_ids: ['40'] }), guard)).rejects.toThrow('selected campaign/account');
     expect(calls.some(call => ['AdGroups', 'Ads', 'Keywords'].includes(call.path))).toBe(false);

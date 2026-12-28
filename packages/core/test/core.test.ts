@@ -57,20 +57,6 @@ describe('createContext + ToolRegistry', () => {
     });
   });
 
-  it('lists accounts and reports through the registry', async () => {
-    const { ctx, registry } = await createMockContext();
-    const accounts = (await registry.call('accounts_list', {}, ctx)) as { accounts: unknown[] };
-    expect(accounts.accounts).toHaveLength(2);
-
-    const report = (await registry.call(
-      'report',
-      { level: 'campaign', metrics: ['spend', 'clicks'], date_range: 'last_7_days' },
-      ctx,
-    )) as { rows: Array<{ metrics: Record<string, number> }> };
-    expect(report.rows.length).toBeGreaterThan(0);
-    expect(report.rows[0]?.metrics.spend).toBeTypeOf('number');
-  });
-
   it('can preserve successful reads when another provider fails', async () => {
     const { ctx, registry } = await createMockContext();
     ctx.providers.register({

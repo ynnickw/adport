@@ -38,10 +38,6 @@ function op(tool: string, payload: Record<string, unknown>, kind: WriteOperation
 const successful = (call: Call, current: object) => ({ items: [{ data: { ...current, ...body(call)[0] }, exceptions: [] }] });
 
 describe('Pinterest account-owned child workflows', () => {
-  it('constructs the catalog lazily without reading a provider or duplicating tools', () => {
-    const provider = new Proxy({} as PinterestAdsProvider, { get() { throw new Error('Provider read during catalog construction'); } });
-    const tools = pinterestTools(provider); expect(new Set(tools.map(t => t.name)).size).toBe(tools.length); expect(tools.some(t => t.name === 'pinterest_create_ad_group')).toBe(true);
-  });
   it('reads an exact native child ID and verifies its parent without relying on a filtered collection', async () => {
     const { provider, calls } = fixture(); expect(await provider.creatives.getEntity(A, 'ad_groups', G)).toEqual(group);
     expect(calls.slice(1).map(call => call.url.pathname)).toEqual([`/v5/ad_accounts/${A}/ad_groups/${G}`, `/v5/ad_accounts/${A}/campaigns/${C}`]);

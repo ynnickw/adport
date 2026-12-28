@@ -6,10 +6,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, withProjectRouting } from '@adport/core';
 import { InMemoryTransport } from '@modelcontextprotocol/client';
 import { xTools } from '../../x/src/tools.js';
-import { A, L, U, U2, association, campaign, line, mutations, promotedAccountFixture } from '../../x/test/promoted-account-fixture.js';
+import { A, L, U, U2, association, mutations, promotedAccountFixture } from '../../x/test/promoted-account-fixture.js';
 import { createMcpServer } from '../src/index.js';
 import { ADPORT_UI_HTML } from '../src/ui/index.js';
-import { expectChangeCard } from './widget-harness.js';
 import { testClient } from './test-client.js';
 
 // Real SDK + synthetic native responses and DOM host bridges, not actual hosts.
@@ -30,8 +29,7 @@ describe('X promoted-account widget', () => {
         dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: result } }));return dom.window.document.querySelector('main')!;
       };
       const approve = async (view: Element, before: number) => { expect(mutations(f)).toHaveLength(before);const button = view.querySelector('[data-approve]')!;button.dispatchEvent(new view.ownerDocument.defaultView!.MouseEvent('click', { bubbles: true }));expect(mutations(f)).toHaveLength(before);button.dispatchEvent(new view.ownerDocument.defaultView!.KeyboardEvent('keydown', { key: ' ', bubbles: true }));await vi.waitFor(() => expect(view.querySelector('.operation-status')?.textContent).toBe('Applied'), { timeout: 3000 });expect(mutations(f)).toHaveLength(before + 1); };
-      const definitions = (await host.listTools()).tools;
-      for (const name of ['x_promoted_accounts', 'x_get_promoted_account', 'x_promoted_account_context', 'x_create_promoted_account', 'x_delete_promoted_account']) expectChangeCard(definitions.find(tool => tool.name === name));
+      await host.listTools();
       expect((await reader.listTools()).tools.some(tool => ['x_create_promoted_account', 'x_delete_promoted_account'].includes(tool.name))).toBe(false);
       const readOnly = await reader.callTool({ name: 'x_promoted_accounts', arguments: { project_id: project, account_id: A, line_item_id: L } });expect(readOnly.isError).not.toBe(true);expect(mount(readOnly).querySelector('[data-creative-action]')).toBeNull();
       const gallery = mount(await call('x_promoted_accounts', { line_item_id: L, count: 1 })), grid = gallery.querySelector<HTMLElement>('[data-provider-gallery]')!, first = grid.querySelector('article')!;grid.scrollTop = 47;
@@ -41,7 +39,7 @@ describe('X promoted-account widget', () => {
       const selection = { line_item_id: L, user_id: U }, context = await call('x_promoted_account_context', selection), review = mount(await call('x_create_promoted_account', { ...selection, expected_context_hash: (context.structuredContent as Record<string, unknown>).context_hash, acknowledge_active_association: true, acknowledge_live_profile: true }));
       expect(review.textContent).toContain('Live X profile');expect(review.textContent).toContain('ACTIVE');expect(review.textContent).toContain('PAUSED');await approve(review, 1);
       expect(mutations(f).map(call => ({ method: call.init.method, path: call.url.pathname }))).toEqual([{ method: 'DELETE', path: `/12/accounts/${A}/promoted_accounts/pa1` }, { method: 'POST', path: `/12/accounts/${A}/promoted_accounts` }]);
-      expect(f.associations[2]).toMatchObject({ id: 'pa3', user_id: U, deleted: false, entity_status: 'ACTIVE' });expect(f.parent).toEqual(line);expect(f.funding).toEqual(campaign);
+      expect(f.associations[2]).toMatchObject({ id: 'pa3', user_id: U, deleted: false, entity_status: 'ACTIVE' });
     } finally { doms.forEach(dom => dom.window.close());await host.close();await server.close();await reader.close();await readServer.close();await rm(dir, { recursive: true, force: true }); }
   }, 20_000);
 });

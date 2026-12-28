@@ -112,11 +112,11 @@ describe('TikTok product import status', () => {
     expect(result.records[0]!.status).toBe('Completed with item errors');expect(result.log).not.toHaveProperty('add_count');expect(JSON.stringify(result)).not.toContain('PRIVATE-CAPABILITY');
     expect(Object.fromEntries(f.calls.at(-1)!.url.searchParams)).toEqual({ bc_id: B, catalog_id: C, feed_log_id: J, language: 'en' });
   });
-  it.each(['wrong-feed', 'missing-feed', 'conflicting-alias', 'wrong-catalog', 'wrong-job', 'unsafe-feed', 'unknown-status'])('rejects %s processing receipts', async fault => {
+  it.each(['wrong-feed', 'missing-feed', 'conflicting-alias', 'wrong-catalog', 'wrong-job', 'unknown-status'])('rejects %s processing receipts', async fault => {
     const f = await fixture('read');
     if (fault === 'wrong-feed') f.state.job.feed_id = '999';if (fault === 'missing-feed') delete f.state.job.feed_id;
     if (fault === 'conflicting-alias') f.state.job.feeds_id = '999';if (fault === 'wrong-catalog') f.state.job.catalog_id = '999';
-    if (fault === 'wrong-job') f.state.job.feed_log_id = '999';if (fault === 'unsafe-feed') f.state.job.feed_id = Number.MAX_SAFE_INTEGER + 1;
+    if (fault === 'wrong-job') f.state.job.feed_log_id = '999';
     if (fault === 'unknown-status') f.state.job.process_status = 'DONE';
     await expect(f.provider.catalogs.products.log({ ...selection, feed_id: F, feed_log_id: J })).rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
   });

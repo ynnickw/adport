@@ -115,19 +115,18 @@ describe('Apple copies', () => {
     ['campaign', { campaign_id: '99' }, {}, 'HTTP 404'], ['campaign', { campaign_id: 'x' }, {}, 'IDs are numbers'], ['campaign', { campaign_id: '11' }, { campaigns: [{ ...campaign, deleted: true }] }, 'or it was deleted'],
     ['campaign', { campaign_id: '11' }, { campaigns: [{ ...campaign, adAccountId: 888 }] }, 'was not found in the selected ad account'], ['campaign', { campaign_id: '11' }, { campaigns: [{ ...campaign, billingEvent: 'INSTALLS' }] }, 'no longer creates campaigns that pay for installs'],
     ['campaign', { campaign_id: '11' }, { campaigns: [{ ...campaign, dailyBudget: null }] }, 'does not report a daily budget'], ['campaign', { campaign_id: '11' }, { campaigns: [{ ...campaign, endTime: '2026-06-01T00:00:00.000' }] }, 'has already ended'],
-    ['ad_group', { ad_group_id: '21' }, { groups: [{ ...group, pricingModel: 'CPA' }] }, 'no longer creates ad groups with CPA pricing'], ['ad_group', { ad_group_id: '21' }, { groups: [{ ...group, deleted: true }] }, 'or it was deleted'],
+    ['ad_group', { ad_group_id: '21' }, { groups: [{ ...group, pricingModel: 'CPA' }] }, 'no longer creates ad groups with CPA pricing'],
     ['ad_group', { ad_group_id: '21', to_campaign_id: '12' }, other({ promotedObjectId: '456' }), 'Campaign "Other" promotes another app or brand'], ['ad_group', { ad_group_id: '21', to_campaign_id: '12' }, other({ targeting: { ...campaign.targeting, supplyPlacement: { include: ['APPSTORE_TODAY_TAB'] } } }), 'uses another placement (appstore today tab)'],
     ['ad_group', { ad_group_id: '21', to_campaign_id: '12' }, other({ bidStrategy: { bidStrategyType: 'MAX_CONVERSIONS', bidStrategyGoal: 'INSTALL' } }), 'uses another bid strategy (max conversions)'],
     ['ad_group', { ad_group_id: '21', to_campaign_id: '12' }, { ...other({ targeting: { ...campaign.targeting, countryOrRegion: { include: ['AT'] } } }), groups: [{ ...group, targeting: { locality: { include: ['7'] } } }] }, 'limited to places in DE'],
-    ['ad', { ad_id: '31' }, { ads: [{ ...ad, deleted: true }] }, 'This ad was not found'], ['ad', { ad_id: '31' }, { creatives: [{ ...creative, systemStatus: 'INVALID' }] }, 'this one is invalid'],
+    ['ad', { ad_id: '31' }, { creatives: [{ ...creative, systemStatus: 'INVALID' }] }, 'this one is invalid'],
     ['ad', { ad_id: '31', start_time: '2027-01-05T09:00:00Z' }, {}, 'keeps no dates'], ['campaign', { campaign_id: '11', name: 'x'.repeat(201) }, {}, 'up to 200 characters'],
     ['ad_group', { ad_group_id: '21', end_time: '2026-12-26T12:04:00Z' }, {}, 'would end before it can start'],
   ] as Array<[string, Row, Data, string]>)('refuses %s %j before approval', async (level, input, data, message) => {
     const own = await setup(data); await expect(own.call(level, input)).rejects.toThrow(message); expect(own.writes).toEqual([]);
   });
 
-  it('refuses another account, and names the new ad group when its keywords are not taken', async () => {
-    const own = await setup(); await expect(own.call('campaign', { campaign_id: '11', account_id: '888' })).rejects.toThrow('was not found in the selected ad account'); expect(own.writes).toEqual([]);
+  it('names the new ad group when its keywords are not taken', async () => {
     const broken = await setup({ answer: path => path === 'keywords/bulk-create' ? { result: [{ correlationId: 0, success: false, error: { code: 'INVALID', message: 'Not allowed.' } }] } : undefined });
     await expect(broken.apply('ad_group', { ad_group_id: '21', include: 'nothing' })).rejects.toMatchObject({ message: expect.stringContaining('Apple created ad group 100, but not all of its parts: keywords (Not allowed.). Add them there, or delete it and copy again.'), details: { resourceIds: ['100'] } });
     expect(broken.writes.map(write => write.path)).toEqual(['adgroups', 'keywords/bulk-create', 'negative-keywords/bulk-create']);

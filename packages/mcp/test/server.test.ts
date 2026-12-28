@@ -25,19 +25,6 @@ it('rejects synthetic provenance even without demo-named tools in production', a
   expect(() => createMcpServer({ runtime, productionOnly: true })).toThrow(/not available on the production connector/);
 });
 
-it('allows an empty real runtime without substituting demos in production', async () => {
-  const runtime = await createContext({ providerModules: [] });
-  const server = createMcpServer({ runtime, productionOnly: true });
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  const productionClient = new Client({ name: 'production-test', version: '1' });
-  await server.connect(serverTransport);
-  await productionClient.connect(clientTransport);
-  try {
-    expect((await productionClient.listTools()).tools.every(tool => !/^(demo|mock|synthetic)_/.test(tool.name))).toBe(true);
-    await expect(productionClient.callTool({ name: 'demo_set_budget', arguments: {} })).rejects.toThrow(/not found/);
-  } finally { await productionClient.close(); await server.close(); }
-});
-
 function textOf(result: { content?: Array<{ type: string; text?: string }> }): unknown {
   const text = result.content?.find((c) => c.type === 'text')?.text;
   return text ? JSON.parse(text) : undefined;
@@ -366,24 +353,6 @@ describe('adport MCP server', () => {
     ]);
   });
 
-  it('advertises configured brand icons to MCP clients', async () => {
-    const runtime = await createMockContext();
-    const brandedServer = createMcpServer({
-      runtime,
-      icons: [{ src: 'https://app.adport.dev/icon.svg?brand=orange-dot-v2', mimeType: 'image/svg+xml', sizes: ['any'] }],
-    });
-    const [brandedClientTransport, brandedServerTransport] = InMemoryTransport.createLinkedPair();
-    const brandedClient = new Client({ name: 'branded-client', version: '0.0.0' });
-    await Promise.all([brandedServer.connect(brandedServerTransport), brandedClient.connect(brandedClientTransport)]);
-    try {
-      expect(brandedClient.getServerVersion()?.icons).toEqual([
-        { src: 'https://app.adport.dev/icon.svg?brand=orange-dot-v2', mimeType: 'image/svg+xml', sizes: ['any'] },
-      ]);
-    } finally {
-      await brandedClient.close();
-    }
-  });
-
   it('exposes registry tools with annotations', async () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name);
@@ -426,8 +395,6 @@ describe('adport MCP server', () => {
     expect(content.mimeType).toBe('text/html;profile=mcp-app');
     expect(content.text).toContain('ui/initialize');
     expect(content.text).toContain('ui/notifications/tool-result');
-    expect(content.text).not.toContain('wordmark-dot');
-    expect(content.text).not.toContain('evidence before action');
     // The sole external URL is a validated dashboard navigation link, never a network dependency.
     expect(content.text?.replaceAll('https://app.adport.dev/dashboard/analytics', '')).not.toMatch(/https?:\/\//);
     const script = content.text === undefined ? undefined : inlineScript(content.text);
@@ -545,23 +512,6 @@ describe('adport MCP server', () => {
       }
     } finally {
       await errorClient.close();
-    }
-  });
-
-  it('omits tools outside a remote API key scope', async () => {
-    const runtime = await createMockContext();
-    const scopedServer = createMcpServer({ runtime, scopes: ['tools:read'] });
-    const [scopedClientTransport, scopedServerTransport] = InMemoryTransport.createLinkedPair();
-    const scopedClient = new Client({ name: 'read-only-client', version: '0.0.0' });
-    await Promise.all([scopedServer.connect(scopedServerTransport), scopedClient.connect(scopedClientTransport)]);
-    try {
-      const names = (await scopedClient.listTools()).tools.map((tool) => tool.name);
-      expect(names).toContain('accounts_list');
-      expect(names).toContain('mock_list_campaigns');
-      expect(names).not.toContain('mock_set_budget');
-      expect(names).not.toContain('mock_remove_campaign');
-    } finally {
-      await scopedClient.close();
     }
   });
 

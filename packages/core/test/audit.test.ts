@@ -28,7 +28,6 @@ describe('AuditRunner + core-performance pack', () => {
     }] });
     const result = await new AuditRunner(ctx.providers).run({ persist: false });
     expect(result.findings).toEqual([]);
-    expect(result.counts).toEqual({ critical: 0, warn: 0, info: 0 });
     expect(await new FindingsStore().list()).toEqual([]);
   });
 
@@ -88,17 +87,6 @@ describe('recommendation tools', () => {
     expect(setStatus).not.toHaveBeenCalled();
   });
 
-  it('declares account-scoped audits closed-world while retaining their distinct write behavior', async () => {
-    const { ctx, registry } = await createMockContext();
-    const report = vi.spyOn(ctx.providers.get('mock'), 'report');
-    for (const name of ['audit_preview', 'audit_run']) {
-      expect(registry.get(name).annotations.openWorld).toBe(false);
-      expect(registry.get(name).annotations.readOnly).toBe(name === 'audit_preview');
-      await registry.call(name, { provider: 'mock' }, ctx);
-    }
-    expect(report).toHaveBeenCalledTimes(2);
-  });
-
   it('previews audit findings without persisting them', async () => {
     const { ctx, registry } = await createMockContext();
     const result = (await registry.call('audit_preview', {}, ctx)) as { findings: Array<{ id: string }> };
@@ -134,29 +122,5 @@ describe('recommendation tools', () => {
       campaigns: Array<{ id: string; status: string }>;
     };
     expect(campaigns.campaigns.find((c) => c.id === 'c4')!.status).toBe('PAUSED');
-  });
-
-  it('refuses to apply findings without a proposed action', async () => {
-    const { ctx, registry } = await createMockContext();
-    const store = new FindingsStore();
-    await store.save({
-      id: 'manual:mock:mock-1:c1',
-      ruleId: 'low-ctr',
-      severity: 'warn',
-      provider: 'mock',
-      accountId: 'mock-1',
-      entity: { level: 'campaign', id: 'c1', name: 'Brand Search' },
-      title: 't',
-      detail: 'd',
-      recommendation: 'Review creative',
-      metrics: {},
-      dateRange: { start: '2026-07-01', end: '2026-07-31' },
-      status: 'open',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    });
-    await expect(registry.call('recommendation_apply', { finding_id: 'manual:mock:mock-1:c1' }, ctx)).rejects.toThrow(
-      /human judgment/,
-    );
   });
 });

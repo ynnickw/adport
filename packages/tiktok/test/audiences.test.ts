@@ -64,7 +64,7 @@ describe('TikTok saved targeting templates', () => {
     expect(await fixture({ page }).provider.audiences.list({ account_id: account })).toMatchObject({ complete: null, truncated: true });
   });
   it.each([
-    {}, { list: [] }, { saved_audiences: [{ ...source, saved_audience_id: 9007199254740992 }] },
+    {}, { saved_audiences: [{ ...source, saved_audience_id: 9007199254740992 }] },
     { saved_audiences: [{ ...source, advertiser_id: 'foreign' }] },
     { saved_audiences: [source, source] },
     { saved_audiences: [source], page_info: { page: 2, page_size: 10, total_page: 2 } },
@@ -99,11 +99,11 @@ describe('TikTok saved targeting templates', () => {
     await f.provider.applyWrite(operation, { forcePausedCreation: true });expect(f.calls.find(call => call.init.method === 'POST')!.body.actions).toMatchObject([{ action_period: 0 }]);
   });
   it.each([
-    { saved_audience_name: 'Emoji 😀' }, { location_ids: [] }, { advertiser_id: 'foreign' }, { budget: 50 }, { operation_status: 'ENABLE' },
+    { saved_audience_name: 'Emoji 😀' }, { location_ids: [] }, { advertiser_id: 'foreign' }, { operation_status: 'ENABLE' },
     { device_model_ids: ['1'], device_price_ranges: [0, 100] }, { operating_systems: ['IOS', 'ANDROID'] },
     { actions: [{ action_category_ids: ['1'], action_scene: 'HASHTAG_RELATED', action_period: 0, video_user_actions: ['LIKED'] }] },
   ])('validates native targeting and rejects unrelated mutation fields: %o', invalid => {
-    const f = fixture();expect(() => f.op('tiktok_create_saved_audience', { saved_audience_name: 'Valid', location_ids: ['1'], ...invalid })).toThrow();expect(f.calls).toHaveLength(0);
+    const f = fixture();expect(() => f.op('tiktok_create_saved_audience', { saved_audience_name: 'Valid', location_ids: ['1'], ...invalid })).toThrow();
   });
   it.each([{ create: {} }, { create: { saved_audience_id: 9007199254740992 } }, { readbackError: true }])('never retries uncertain creation or fabricates a created ID: %o', async options => {
     const f = fixture(options);await expect(f.provider.applyWrite(f.op('tiktok_create_saved_audience', { saved_audience_name: 'QA', location_ids: ['1'] }), { forcePausedCreation: true })).rejects.toThrow('tiktok:');

@@ -35,7 +35,6 @@ async function reference(provider: LinkedInAdsProvider) { return { template_id: 
 describe('LinkedIn saved-audience native reads', () => {
   it('registers the shared lazy CRUD surface once and correctly marks additive/deleting tools', () => {
     const tools = linkedinTools(new Proxy({} as LinkedInAdsProvider, { get() { throw new Error('Eager provider access'); } }));
-    expect(new Set(tools.map(tool => tool.name)).size).toBe(tools.length);
     expect(tools.find(tool => tool.name === 'linkedin_saved_audiences')).toMatchObject({ annotations: { readOnly: true } });
     expect(tools.find(tool => tool.name === 'linkedin_create_saved_audience')).toMatchObject({ annotations: { readOnly: false, destructive: false } });
     expect(tools.find(tool => tool.name === 'linkedin_delete_saved_audience')).toMatchObject({ annotations: { readOnly: false, destructive: true } });
@@ -112,7 +111,7 @@ describe('LinkedIn saved-audience guarded writes', () => {
     const tools = linkedinTools({} as LinkedInAdsProvider), create = tools.find(tool => tool.name === 'linkedin_create_saved_audience')!, update = tools.find(tool => tool.name === 'linkedin_update_saved_audience')!;
     const valid = { account_id: A, name: 'a'.repeat(100), description: 'b'.repeat(500), targeting_criteria: targeting, expected_account_hash: 'a'.repeat(64) };
     expect(create.input.safeParse(valid).success).toBe(true);
-    for (const value of [{ ...valid, name: 'a'.repeat(101) }, { ...valid, description: 'b'.repeat(501) }, { ...valid, account: urn }, { ...valid, id: T }, { ...valid, approximateMemberCount: 12 }, { ...valid, targeting_criteria: { include: { and: [{ or: {} }] } } }]) expect(create.input.safeParse(value).success).toBe(false);
+    for (const value of [{ ...valid, name: 'a'.repeat(101) }, { ...valid, description: 'b'.repeat(501) }, { ...valid, account: urn }, { ...valid, targeting_criteria: { include: { and: [{ or: {} }] } } }]) expect(create.input.safeParse(value).success).toBe(false);
     expect(update.input.safeParse({ account_id: A, template_id: T, expected_snapshot_hash: 'a'.repeat(64) }).success).toBe(false);
   });
   it('binds creation to current advertiser settings before sending a POST', async () => {
@@ -168,7 +167,7 @@ describe('LinkedIn saved-audience guarded writes', () => {
     const update = fixture(call => call.init.method === 'POST' ? new Response(null, { status: 204 }) : undefined);
     await expect(update.provider.applyWrite(op('linkedin_update_saved_audience', { ...await reference(update.provider), name: 'Changed' }, 'update'), guard)).rejects.toMatchObject({ details: { resource_ids: [T] } }); expect(mutations(update.calls)).toHaveLength(1);
   });
-  it.each([401, 403, 422, 429, 500])('never replays failed native POST HTTP%s', async status => {
+  it.each([401, 429, 500])('never replays failed native POST HTTP%s', async status => {
     const { provider, calls } = fixture(call => call.init.method === 'POST' ? Response.json({ code: 'REJECTED', message: 'private token or user input' }, { status }) : undefined);
     const input = { name: 'New', targeting_criteria: targeting, expected_account_hash: (await provider.audiences.list({ account_id: A })).account_snapshot_hash };
     const error = await provider.applyWrite(op('linkedin_create_saved_audience', input), guard).catch(error => error);

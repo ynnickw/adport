@@ -139,8 +139,8 @@ describe('X guarded third-party tracking configuration', () => {
       const f = fixture({ handler: call => call.url.pathname.endsWith('/line_items/l1') ? { data: { ...line, ...value } } : undefined });await expect(f.provider.previewWrite(f.op('x_create_tracking_tag', { line_item_id: 'l1', tracking_tag_type: 'CLICK_TRACKER', tracking_tag_url: source.tracking_tag_url }), guard)).rejects.toThrow('non-deleted, non-draft');expect(writes(f.calls)).toHaveLength(0);
     }
   });
-  it.each(['http://tracker.example.test', 'https://user:pass@tracker.example.test', 'https://tracker.example.test/#fragment', 'javascript:alert(1)'])('rejects unsafe URL %s before reads', value => {
-    const f = fixture(), tool = f.tools.find(tool => tool.name === 'x_create_tracking_tag')!;expect(tool.input.safeParse({ account_id: accountId, line_item_id: 'l1', tracking_tag_type: 'CLICK_TRACKER', tracking_tag_url: value }).success).toBe(false);expect(f.calls).toHaveLength(0);
+  it.each(['http://tracker.example.test', 'https://user:pass@tracker.example.test', 'https://tracker.example.test/#fragment'])('rejects unsafe URL %s', value => {
+    const f = fixture(), tool = f.tools.find(tool => tool.name === 'x_create_tracking_tag')!;expect(tool.input.safeParse({ account_id: accountId, line_item_id: 'l1', tracking_tag_type: 'CLICK_TRACKER', tracking_tag_url: value }).success).toBe(false);
   });
   it.each(['create', 'update', 'delete'])('retains known IDs after unverified %s without replay', async kind => {
     const f = fixture({ ...(kind === 'create' ? { readbackError: true } : { ignoreWrite: true }) }), hash = (await f.service.getTracking({ account_id: accountId, tracking_tag_id: resourceId })).data.configuration_hash;

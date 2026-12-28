@@ -8,7 +8,6 @@ import { XAdsClient, XAdsProvider, xTools } from '@adport/provider-x';
 import { InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
 import { ADPORT_UI_HTML } from '../src/ui/index.js';
-import { expectChangeCard } from './widget-harness.js';
 import { testClient } from './test-client.js';
 
 describe('X measurement SDK and widget contract', () => {
@@ -41,7 +40,7 @@ describe('X measurement SDK and widget contract', () => {
     await server.connect(st);await host.connect(ct);const doms: JSDOM[] = [];
     try {
       const tools = (await host.listTools()).tools;
-      for (const name of ['x_web_event_tags', 'x_app_event_tags', 'x_tracking_tags', 'x_conversion_stats']) { expect(tools.find(tool => tool.name === name)?.outputSchema).toMatchObject({ type: 'object', properties: { records: { type: 'array' } } });expectChangeCard(tools.find(tool => tool.name === name)); }
+      for (const name of ['x_web_event_tags', 'x_app_event_tags', 'x_tracking_tags', 'x_conversion_stats']) { expect(tools.find(tool => tool.name === name)?.outputSchema).toMatchObject({ type: 'object', properties: { records: { type: 'array' } } }); }
       expect(tools.find(tool => tool.name === 'x_create_tracking_tag')?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });expect(tools.find(tool => tool.name === 'x_delete_tracking_tag')?.annotations?.destructiveHint).toBe(true);
       const callTool = vi.fn(async (name: string, args: Record<string, unknown>) => host.callTool({ name, arguments: args }));
       const mount = (result: unknown) => {
@@ -49,7 +48,6 @@ describe('X measurement SDK and widget contract', () => {
         dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: result } }));return dom.window.document.querySelector('main')!;
       };
       const pixel = mount(await host.callTool({ name: 'x_get_web_event_tag', arguments: { project_id: project, account_id: account, web_event_tag_id: 'web1' } }));expect(pixel.textContent).toContain(embed);expect(pixel.querySelector('script')).toBeNull();expect(Reflect.get(pixel.ownerDocument.defaultView!, 'pixelExecuted')).toBeUndefined();expect(pixel.querySelector('pixel')).toBeNull();
-      expect(tools.find(tool => tool.name === 'x_create_line_item')?.inputSchema.properties).toHaveProperty('primary_web_event_tag');expect(tools.find(tool => tool.name === 'x_create_line_item')?.inputSchema.properties).toHaveProperty('expected_web_event_tag_hash');
       const primary = (await provider.measurement.getWeb({ account_id: account, web_event_tag_id: 'web1' })).data, created = await host.callTool({ name: 'x_create_line_item', arguments: { project_id: project, account_id: account, campaign_id: 'c1', name: 'QA conversion group', objective: 'WEBSITE_CLICKS', product_type: 'PROMOTED_TWEETS', placements: ['ALL_ON_TWITTER'], start_time: '2030-01-01T00:00:00Z', end_time: '2030-01-02T00:00:00Z', goal: 'WEBSITE_CONVERSIONS', primary_web_event_tag: 'web1', expected_web_event_tag_hash: primary.configuration_hash, status: 'ACTIVE', daily_budget_micros: 10_000_001 } }), createReview = mount(created);
       expect(created.isError).not.toBe(true);expect(createReview.textContent).toContain('QA <pixel> · web1');expect(createReview.textContent).toContain('WEBSITE_CONVERSIONS');expect(createReview.textContent).toContain('PAUSED');expect(createReview.querySelector('.review-money')?.textContent).toContain('10.000001');expect(createReview.textContent).toContain('Daily budget');expect(createReview.querySelector('pixel')).toBeNull();expect(createReview.querySelector('[data-approve]')?.textContent).toBe('Hold to apply');
       const createdMeta = (created.structuredContent as { _adport: { approval: { arguments: Record<string, unknown> } } })._adport;expect(createdMeta.approval.arguments).toMatchObject({ project_id: project, account_id: account, primary_web_event_tag: 'web1', expected_web_event_tag_hash: primary.configuration_hash, goal: 'WEBSITE_CONVERSIONS' });

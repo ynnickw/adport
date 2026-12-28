@@ -41,8 +41,6 @@ describe('ad activation', () => {
     await provider.previewWrite({ tool: 'google_update_responsive_search_ad', provider: 'google', accountId: '1234567890', kind: 'update', payload: { ad_group_id: '22', ad_id: '33', headlines: ['New', 'Two', 'Three'] } }, { forcePausedCreation: true });
     const body = JSON.parse(String(calls.at(-1)!.init.body));
     expect(body).toEqual({ validateOnly: true, partialFailure: false, operations: [{ update: { resourceName: 'customers/1234567890/ads/33', responsiveSearchAd: { headlines: [{ text: 'New', pinnedField: 'HEADLINE_1' }, { text: 'Two' }, { text: 'Three' }] } }, updateMask: 'responsive_search_ad.headlines' }] });
-    expect(body.operations[0].update).not.toHaveProperty('status');
-    expect(body.operations[0].update).not.toHaveProperty('finalUrls');
   });
   it('reads actual RSA content and emits a status action bound to the returned account and ad group', async () => {
     const { impl, calls } = fakeFetch([tokenRoute,
@@ -98,7 +96,7 @@ describe('normalizeCustomerId', () => {
 });
 
 describe('GoogleAdsRestClient', () => {
-  it.each([undefined, 'legacy-token'])('uses project access without sending a developer token (%s)', async (developerToken) => {
+  it('uses project access without sending a developer token', async () => {
     const { impl, calls } = fakeFetch([
       tokenRoute,
       {
@@ -107,7 +105,7 @@ describe('GoogleAdsRestClient', () => {
       },
       { match: (url) => url.includes('googleAds:search'), reply: { results: [] } },
     ]);
-    const client = new GoogleAdsRestClient({ ...CREDS, developerToken, loginCustomerId: '111-222-3333' }, 'v25', impl);
+    const client = new GoogleAdsRestClient({ ...CREDS, developerToken: 'legacy-token', loginCustomerId: '111-222-3333' }, 'v25', impl);
     expect(await client.listAccessibleCustomers()).toEqual(['1234567890', '9876543210']);
     await client.listAccessibleCustomers();
     await client.search('1234567890', 'SELECT customer.id FROM customer');

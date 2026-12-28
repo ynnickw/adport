@@ -56,7 +56,6 @@ describe('dashboard pricing presentation', () => {
     expect(html).toContain('<strong>1</strong> editor');
     expect(html).toContain('No card required');
     expect(html).not.toContain('€0 billed yearly');
-    expect(html).not.toContain('Read-only access.');
     const links = mocks.pricing.mock.calls.at(-1)![0].billingLinks;
     for (const interval of ['monthly', 'annual']) {
       const params = new URL(links[interval], 'https://app.adport.test').searchParams;
@@ -70,7 +69,6 @@ describe('dashboard pricing presentation', () => {
     const html = await render({ view: 'plans' });
     expect(html).toContain('Only your organization owner can change plans');
     expect(html).toContain('Owner approval needed');
-    expect(html).not.toContain('Start 7-day free trial');
     expect(html).not.toContain('Manage billing');
   });
   it('requires an explicit switch before showing a different organization’s billing', async () => {
@@ -93,13 +91,11 @@ describe('dashboard pricing presentation', () => {
     expect(html).toContain('Current period ends Jan 1, 2027');
     expect(html).toMatch(/view=plans#plans">Compare plans/);
     expect(html).not.toContain('Available plans');
-    expect(html).not.toContain('Start 7-day free trial');
   });
   it('gives first-time owners a path back to their saved setup after checkout', async () => {
     mocks.tenant.mockResolvedValue({ ...tenant, onboardingCompletedAt: null });
     const html = await render({ checkout: 'canceled' });
     expect(html).toContain('/onboarding?resume=1&amp;return_to=%2Fdashboard');
     expect(html).toContain('Continue setup');
-    expect(html).not.toContain('Your current plan is unchanged');
   });
 });

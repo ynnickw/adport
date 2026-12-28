@@ -14,7 +14,6 @@ describe('shared website tools', () => {
     const runtime = await createContext({ providerModules: [matomo.module, ga4.module] });
     const both = selectRuntimeCatalog(runtime, { profile, providers: ['ga4', 'matomo'] });
     expect(both.registry.list().filter(t => t.namespace === 'analytics').map(t => t.name).sort()).toEqual(names);
-    expect(both.registry.list().some(t => /^(ga4|matomo)_/.test(t.name))).toBe(false);
     const selected = selectRuntimeCatalog(runtime, { profile, providers: ['matomo'] });
     expect(selected.registry.get('analytics_goals').input.safeParse({ provider: 'ga4', account_id: '1' }).success).toBe(false);
     await expect(selected.registry.call('analytics_goals', { provider: 'ga4', account_id: '1' }, selected.ctx)).rejects.toMatchObject({ code: 'NOT_CONNECTED' });

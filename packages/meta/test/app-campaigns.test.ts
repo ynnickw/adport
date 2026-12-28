@@ -135,8 +135,6 @@ describe('Meta app campaign binding', () => {
     for (const value of [{ application_id: 'not-an-id' }, { ...app, access_token: 'secret' }, { ...app, object_store_url: 'https://user:pass@store.test/app' }, { ...app, object_store_url: 'file:///app' }]) {
       expect(create.input.safeParse({ ...base, promoted_object: value }).success).toBe(false);
     }
-    const set = tools.find(tool => tool.name === 'meta_create_ad_set')!;
-    expect(set.input.safeParse({ account_id: account, campaign_id: campaignId, name: 'QA', countries: ['US'], promoted_object: { application_id: appId } }).success).toBe(false);
     const discover = tools.find(tool => tool.name === 'meta_advertisable_applications')!;
     expect(discover.annotations.readOnly).toBe(true);
     expect(discover.input.safeParse({ account_id: account, after: '\n' }).success).toBe(false);

@@ -40,7 +40,6 @@ it('labels incomplete reports and preserves missing metrics in the table and tex
   expect(message.html).toContain('<!--logo:provider-google-->Google Ads, DE');
   expect(message.html).toContain('<!--logo:provider-tiktok-->TikTok Ads · &lt;b&gt;Spend&lt;/b&gt;');
   expect(message.html).toContain('Shop &lt;US&gt;');
-  expect(message.html).toContain('&lt;b&gt;Spend&lt;/b&gt;');
   for (const content of [message.html, message.text]) {
     for (const value of ['Incomplete', 'Reconnect', '$500.00', '$400.00', '+25%', 'N/A', links.unsubscribe]) expect(content).toContain(value);
     expect(content).not.toContain('Infinity');

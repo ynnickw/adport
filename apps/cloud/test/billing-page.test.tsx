@@ -41,10 +41,9 @@ describe('plan management in the dashboard', () => {
       expect(mocks.details).not.toHaveBeenCalled();
     } finally { vi.unstubAllEnvs(); }
   });
-  it('offers specific paid upgrades, downgrades, and Free cancellation without new trials', async () => {
+  it('offers specific paid upgrades, downgrades, and Free cancellation', async () => {
     const html = await render();
     for (const text of ['Downgrade to Pro', 'Upgrade to Business', 'Downgrade to Free', 'Current plan', 'Choose your plan', 'Compare all features']) expect(html).toContain(text);
-    expect(html).not.toContain('Start 7-day free trial');
     expect(html).not.toContain('One organization. Your whole team in control.');
     for (const [label, plan] of [['Downgrade to Pro', 'pro'], ['Upgrade to Business', 'business'], ['Downgrade to Free', 'free']]) {
       const form = mocks.forms.mock.calls.find(([props]) => props.label === label)![0];
@@ -69,10 +68,10 @@ describe('plan management in the dashboard', () => {
     expect(html).toContain('Change scheduled'); expect(html).toContain('Your Growth access stays active until then');
     expect(html).not.toContain('Downgrade to Pro');
   });
-  it('labels complimentary access and starts a chosen paid plan without advertising a new trial', async () => {
+  it('labels complimentary access and starts a chosen paid plan', async () => {
     mocks.entitlement.mockResolvedValue({ ...base, billingProvider: null, providerCustomerId: null, providerSubscriptionId: null });
     const html = await render();
-    expect(html).toContain('Complimentary'); expect(html).toContain('Downgrade to Pro'); expect(html).toContain('Upgrade to Business'); expect(html).not.toContain('7-day free trial');
+    expect(html).toContain('Complimentary'); expect(html).toContain('Downgrade to Pro'); expect(html).toContain('Upgrade to Business');
     await mocks.forms.mock.calls.find(([props]) => props.label === 'Downgrade to Pro')![0].action({}, new FormData());
     expect(mocks.checkout).toHaveBeenCalledWith('project', 'pro', 'monthly', {}, expect.any(FormData));
     const free = mocks.forms.mock.calls.find(([props]) => props.label === 'Switch to Free')![0];

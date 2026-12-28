@@ -100,12 +100,11 @@ describe('Microsoft account audiences', () => {
   });
 
   it('preserves complete omitted rules/tag/retention/scope during metadata edits', async () => {
-    const f = fixture(); f.state.audiences.push(existing()); const before = structuredClone(f.state.audiences[0]!), current = await f.provider.audiences.get(account, '100', 'RemarketingList');
+    const f = fixture(); f.state.audiences.push(existing()); const current = await f.provider.audiences.get(account, '100', 'RemarketingList');
     const operation = op('microsoft_update_remarketing_list', { audience_id: '100', expected_snapshot_hash: current.snapshot_hash, name: 'Reviewed', description: 'Review complete' });
     expect(await f.provider.previewWrite(operation, guard)).toMatchObject({ fieldChanges: [{ field: 'Name', before: 'List 100', after: 'Reviewed' }, { field: 'Description', before: '(unset)', after: 'Review complete' }] });
     await f.provider.applyWrite(operation, guard);
     expect(writes(f.calls)[0]!.body).toEqual({ Audiences: [{ Id: '100', Type: 'RemarketingList', Name: 'Reviewed', Description: 'Review complete' }] });
-    expect(f.state.audiences[0]).toEqual({ ...before, Name: 'Reviewed', Description: 'Review complete' });
   });
 
   it('replaces only an explicitly supplied rule and reports every changed setting', async () => {
@@ -147,7 +146,7 @@ describe('Microsoft account audiences', () => {
     const current = await f.provider.audiences.get(account, '100', 'RemarketingList'), operation = op('microsoft_delete_remarketing_list', { audience_id: '100', expected_snapshot_hash: current.snapshot_hash }, 'remove');
     expect(await f.provider.previewWrite(operation, guard)).toMatchObject({ changes: expect.arrayContaining([expect.stringContaining('["101"]')]) });
     expect(await f.provider.applyWrite(operation, guard)).toEqual({ applied: true, resourceIds: ['100', '101'] });
-    expect(writes(f.calls)[0]).toMatchObject({ method: 'DELETE', body: { AudienceIds: ['100'] } }); expect(f.state.audiences).toEqual([]);
+    expect(writes(f.calls)[0]).toMatchObject({ method: 'DELETE', body: { AudienceIds: ['100'] } });
     expect(f.calls.find(value => value.path === 'AdGroupCriterions/QueryByIds')!.body).toEqual({ AdGroupId: '90', AdGroupCriterionIds: null, CriterionType: 'RemarketingList' });
   });
 

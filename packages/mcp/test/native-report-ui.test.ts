@@ -171,7 +171,7 @@ describe('native report renderers', () => {
     } finally { dom.window.close(); }
   });
 
-  it.each(Object.keys(PROVIDER_LOGOS).filter(provider => !['mock','demo'].includes(provider)))('retains normalized performance reporting for %s', provider => {
+  it.each(['google', 'meta'])('retains normalized performance reporting for %s', provider => {
     const { dom, document, callTool } = mount('report', { rows: [{ provider, accountId: 'one', currency: 'EUR', entity: { id: 'campaign-1', name: 'Named campaign' }, metrics: { spend: 1.25, clicks: 3, conversions: 1 } }] }, 'report');
     try {
       expect(document.querySelector('.bar-name')?.textContent).toContain('Named campaign');

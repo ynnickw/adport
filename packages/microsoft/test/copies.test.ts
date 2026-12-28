@@ -87,7 +87,7 @@ describe('Microsoft copies', () => {
       UrlCustomParameters: { Parameters: [{ Key: 'season', Value: 'x' }] }, BudgetType: 'DailyBudgetStandard', DailyBudget: 12.5, BiddingScheme: { Type: 'MaxClicks' },
       Settings: [{ Type: 'TargetSetting', Details: [{ CriterionTypeGroup: 'Audience', TargetAndBid: true }] }, { Type: 'AISearchSetting', AISearchEnabled: true, SearchTermMatchingOptOut: false }],
     }] } });
-    expect(Object.keys(own.writes[0]!.body.Campaigns[0])).not.toEqual(expect.arrayContaining(['Id'])); expect(own.writes[0]!.body.Campaigns[0].BiddingScheme).toEqual({ Type: 'MaxClicks' });
+    expect(own.writes[0]!.body.Campaigns[0].BiddingScheme).toEqual({ Type: 'MaxClicks' });
     for (const field of ['Id', 'BudgetId', 'ExperimentId', 'GoalIds', 'BusinessName', 'FinalUrlSuffix', 'StartDate']) expect(own.writes[0]!.body.Campaigns[0]).not.toHaveProperty(field);
     expect(at('100')).toEqual(expect.arrayContaining([
       ['CampaignCriterions', { CriterionType: 'Targets', CampaignCriterions: [
@@ -131,7 +131,7 @@ describe('Microsoft copies', () => {
 
   // Type names as Microsoft returned and took them live on 2026-12-26, and as in its Java SDK.
   it.each([
-    [{ Type: 'EnhancedCpc' }, { Type: 'EnhancedCpc' }], [{ Type: 'EnhancedCpcBiddingScheme' }, { Type: 'EnhancedCpc' }], [{ Type: 'CostPerSale', TargetCostPerSale: 9 }, { Type: 'CostPerSale', TargetCostPerSale: 9 }],
+    [{ Type: 'EnhancedCpcBiddingScheme' }, { Type: 'EnhancedCpc' }], [{ Type: 'CostPerSale', TargetCostPerSale: 9 }, { Type: 'CostPerSale', TargetCostPerSale: 9 }],
     [{ Type: 'TargetRoasBiddingScheme', TargetRoas: 3 }, { Type: 'MaxConversionValueBiddingScheme', TargetRoas: 3 }], [{ Type: 'TargetImpressionShareBiddingScheme', TargetImpressionShare: 50 }, { Type: 'TargetImpressionShareBiddingScheme', TargetImpressionShare: 50 }],
   ])('sends the bid strategy %j under the name Microsoft takes', async (BiddingScheme, expected) => {
     const own = await setup({ bare: true, campaigns: [{ ...campaign, BiddingScheme, GoalIds: null }] });

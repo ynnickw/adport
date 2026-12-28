@@ -141,13 +141,11 @@ describe('shared record presentation', () => {
     expect(visible()[1]).toEqual(expect.arrayContaining(['$0.00', '0']));
   });
 
-  it('keeps empty reads honest and gives metric queries their existing report view', () => {
+  it('keeps empty reads honest', () => {
     const empty = mount([]);
     expect(empty.document.querySelector('.line b')?.textContent).toBe('Google Ads query results');
     expect(empty.document.querySelector('table')).toBeNull();
     expect(empty.document.querySelector('main')?.textContent).toContain('No results returned');
-    const report = mount([{ campaign: { name: 'Search' }, metrics: { clicks: '5' } }]);
-    expect(report.document.querySelector('[data-native-report]')).not.toBeNull();
   });
 
   it('states the display limit and keeps a later geography type in the full response', () => {

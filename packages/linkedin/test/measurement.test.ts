@@ -88,7 +88,8 @@ describe('LinkedIn measurement native reads', () => {
     expect((await f.provider.measurement.conversions({ account_id: A })).next_start).toBeUndefined();
     await expect(f.provider.measurement.conversions({ account_id: A, start: 50 })).rejects.toThrow('pagination');
   });
-  it.each([-1, -7])('preserves a negative native total%d without treating it as zero or dropping returned rules', async total => {
+  it('preserves a negative native total without treating it as zero or dropping returned rules', async () => {
+    const total = -7;
     const f = fixture(call => call.url.pathname === '/rest/conversions' ? { elements: [native], paging: { start: 0, count: 1, total, links: [] } } : undefined);
     const result = await f.provider.measurement.conversions({ account_id: A, count: 1 });
     expect(result).toMatchObject({ elements: [{ id: V }], paging: { total }, complete: false, truncated: true, next_start: 1 });

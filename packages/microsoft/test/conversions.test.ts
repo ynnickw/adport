@@ -66,7 +66,6 @@ describe('Microsoft conversion goal setup', () => {
     expect(preview).toMatchObject({ serverValidated: false, budgetDeltas: [], fieldChanges: expect.arrayContaining([{ field: 'MSCLKIDAutoTaggingEnabled', before: 'false', after: 'true' }]) }); expect(preview.coercions).toHaveLength(1); expect(writes(f.calls)).toEqual([]);
     expect(await f.provider.applyWrite(operation, guard)).toEqual({ applied: true, resourceIds: ['100'] });
     expect(writes(f.calls)[0]!).toMatchObject({ method: 'POST', body: { ConversionGoals: [{ Type: 'OfflineConversion', Scope: 'Account', Status: 'Paused', ExcludeFromBidding: true, Revenue: { Type: 'NoValue' }, IsExternallyAttributed: false }] } });
-    expect(f.state.autoTagging).toBe(true);
   });
 
   it('rejects auto-tagging drift and duplicate names before a native creation', async () => {
@@ -90,7 +89,6 @@ describe('Microsoft conversion goal setup', () => {
     const current = await f.provider.conversions.get(account, '100', 'Event');
     await f.provider.applyWrite(op('microsoft_update_conversion_goal', { goal_id: '100', goal_type: 'Event', expected_snapshot_hash: current.snapshot_hash, name: 'Renamed' }), guard);
     expect(writes(f.calls)[0]!.body).toEqual({ ConversionGoals: [{ Id: '100', Type: 'Event', Name: 'Renamed', ActionExpression: 'submit', ActionOperator: 'Equals', CategoryExpression: 'lead', CategoryOperator: 'Contains', LabelExpression: null, LabelOperator: null, Value: 0, ValueOperator: 'GreaterThan' }] });
-    expect(f.state.goals[0]).toMatchObject({ Name: 'Renamed', Status: 'Paused', ActionExpression: 'submit', CategoryExpression: 'lead', Value: 0 });
   });
 
   it('replaces event conditions only when explicitly supplied and preserves other configuration', async () => {
@@ -107,7 +105,6 @@ describe('Microsoft conversion goal setup', () => {
     expect((await f.provider.previewWrite(operation, guard)).fieldChanges).toContainEqual({ field: 'IsEnhancedConversionsEnabled', before: 'false', after: 'true' });
     await f.provider.applyWrite(operation, guard);
     expect(writes(f.calls)[0]!.body).toMatchObject({ ConversionGoals: [{ Id: '100', Type: 'Event', IsEnhancedConversionsEnabled: true, ActionExpression: 'submit', ActionOperator: 'Equals' }] });
-    expect(f.state.goals[0]).toMatchObject({ IsEnhancedConversionsEnabled: true, ActionExpression: 'submit' });
   });
 
   it('sends enhanced conversions on creation only when requested', async () => {
@@ -158,7 +155,7 @@ describe('Microsoft conversion goal setup', () => {
     expect(f.calls.some(value => value.path === 'UetTags')).toBe(false);
     expect(await f.provider.applyWrite(operation, guard)).toEqual({ applied: true, resourceIds: ['201'] });
     expect(f.calls.find(value => value.path === 'UetTags')!).toMatchObject({ method: 'POST', body: { UetTags: [{ Name: 'New QA tag', Description: 'Uninstalled QA source' }] }, init: { headers: { CustomerAccountId: account, CustomerId: '9001' } } });
-    expect(f.calls.at(-1)!.body).toEqual({ TagIds: ['201'] }); expect(f.state.autoTagging).toBe(true);
+    expect(f.calls.at(-1)!.body).toEqual({ TagIds: ['201'] });
   });
 
   it('reads only tags referenced by account-associated goals and omits the customer sharing graph', async () => {

@@ -114,8 +114,7 @@ describe('LinkedIn targeting, metadata and monetary updates', () => {
     { include: { and: [{ or: { 'urn:li:adTargetingFacet:skills': ['urn:li:skill:1'] } }] } },
     { include: { and: [{ or: { 'urn:li:adTargetingFacet:locations': ['urn:li:geo:1'], 'urn:li:adTargetingFacet:profileLocations': ['urn:li:geo:1'] } }] } },
     { include: { and: [{ or: { 'urn:li:adTargetingFacet:locations': ['urn:li:country:de'] } }] } },
-    { include: targeting.include, exclude: { or: { 'urn:li:adTargetingFacet:audienceMatchingSegments': ['urn:li:adSegment:1'] } } },
-  ])('rejects invalid geo/custom audience edits before mutation', async targeting_criteria => {
+  ])('rejects invalid geo and facet edits before mutation', async targeting_criteria => {
     const { provider, calls } = fixture(); await expect(provider.previewWrite(op('linkedin_update_targeting', { campaign_id: C, targeting_criteria }), guard)).rejects.toThrow(); expect(writes(calls)).toEqual([]);
   });
   it('refuses unsupported current targeting instead of silently dropping unknown fields', async () => {

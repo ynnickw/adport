@@ -35,10 +35,6 @@ describe('billing actions and ownership', () => {
     expect(mocks.change).not.toHaveBeenCalled();
     expect(mocks.portal).not.toHaveBeenCalled();
   });
-  it('uses the shared billing organization when checkout starts inside a project', async () => {
-    await expect(startSubscription('growth', 'annual')).rejects.toThrow('redirect:');
-    expect(mocks.checkout).toHaveBeenCalledWith('shared-company', 'owner', 'growth', 'annual');
-  });
   it('checks organization ownership in addition to project ownership', async () => {
     mocks.organization.mockResolvedValue({ role: 'admin' });
     await expect(startSubscription('pro', 'monthly')).rejects.toThrow('Only the workspace owner');

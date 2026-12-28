@@ -196,7 +196,7 @@ describe('LinkedIn safety, money and credentials', () => {
     expect(JSON.parse(String(post.init.body))).not.toHaveProperty('non_political_consent');
   });
   // The API answered 422 to WEBSITE_VISITS on 2026-12-24 and took BRAND_AWARENESS in the same request.
-  it.each([['WEBSITE_VISITS', 'WEBSITE_VISIT'], ['WEBSITE_CONVERSIONS', 'WEBSITE_CONVERSION'], ['VIDEO_VIEWS', 'VIDEO_VIEW'], ['JOB_APPLICANTS', 'JOB_APPLICANT'], ['BRAND_AWARENESS', 'BRAND_AWARENESS'], ['ENGAGEMENT', 'ENGAGEMENT']])('sends the objective %s as %s', async (objective_type, native) => {
+  it.each([['WEBSITE_VISITS', 'WEBSITE_VISIT'], ['WEBSITE_CONVERSIONS', 'WEBSITE_CONVERSION'], ['VIDEO_VIEWS', 'VIDEO_VIEW'], ['JOB_APPLICANTS', 'JOB_APPLICANT'], ['BRAND_AWARENESS', 'BRAND_AWARENESS']])('sends the objective %s as %s', async (objective_type, native) => {
     const { provider, calls } = fixture(({ url, init }) => init.method === 'POST' ? new Response(null, { status: 201, headers: { 'x-restli-id': CAMPAIGN } }) : url.pathname.includes('/adCampaignGroups/') ? group : account);
     await provider.applyWrite({ ...createOp, payload: { ...createOp.payload, objective_type } }, guard);
     expect(JSON.parse(String(calls.at(-1)!.init.body)).objectiveType).toBe(native);

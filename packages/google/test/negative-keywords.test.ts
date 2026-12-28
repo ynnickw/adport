@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { GoogleAdsRestClient } from '../src/client.js';
 import { GoogleAdsProvider } from '../src/provider.js';
 import { googleTools } from '../src/tools.js';
-import { dedupeKeywords, formatKeyword, NEGATIVE_KEYWORD_MUTATE_BATCH } from '../src/negative-keywords.js';
+import { dedupeKeywords, formatKeyword } from '../src/negative-keywords.js';
 
 // Google Ads API v25 reference, checked 2026-11-25 on developers.google.com/google-ads/api/reference/rpc/v25/:
 // SharedSet (type NEGATIVE_KEYWORDS, status ENABLED/REMOVED, output-only member_count/reference_count),
@@ -145,7 +145,6 @@ describe('Google negative keyword tools', () => {
     await f.provider.applyWrite(operation, guard);
     const writes = mutates(f).filter(call => !call.body.validateOnly);
     expect(writes.map(call => [call.url.split('/').at(-1), (call.body.mutateOperations ?? call.body.operations).length])).toEqual([['googleAds:mutate', 1000], ['sharedCriteria:mutate', 1000], ['sharedCriteria:mutate', 501]]);
-    expect(writes.every(call => (call.body.mutateOperations ?? call.body.operations).length <= NEGATIVE_KEYWORD_MUTATE_BATCH)).toBe(true);
     expect(f.state.criteria.filter(row => row.set === '100000')).toHaveLength(2500);
   });
 

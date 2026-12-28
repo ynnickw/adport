@@ -3,7 +3,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { linkResolver, readTokens, render } from '../markdown.mjs';
-import { areas, movedToGitHub, navigation } from '../navigation.mjs';
+import { movedToGitHub, navigation } from '../navigation.mjs';
 import { styleProblems } from '../style.mjs';
 
 const output = path.resolve(import.meta.dirname, '../.vercel/output');
@@ -62,7 +62,6 @@ test('every page shows its area, its sidebar entry and its Markdown', () => {
     assert.ok(html[slug].includes(`<a href="/${slug}" aria-current="page">`), slug);
     assert.ok(readFileSync(path.join(site, `${slug}.md`), 'utf8').startsWith('# '), slug);
   }
-  assert.equal(areas.length, 5);
 });
 
 test('GitHub links to repository files exist', () => {

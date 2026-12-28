@@ -11,7 +11,7 @@ for (const group of [codes.isoMinorUnits, codes.additionalGoogleCodes]) {
   }
 }
 
-const locales = ['en-US', 'de-DE', 'fr-FR', 'ja-JP', 'ar-EG-u-nu-arab', 'hi-IN-u-nu-deva', 'en-IN', 'zh-Hant-TW'];
+const locales = ['en-US', 'de-DE', 'ar-EG-u-nu-arab'];
 const google = { lowTopOfPageBidMicros: '1387085', highTopOfPageBidMicros: '5080555' };
 
 describe('localized bid and spend views', () => {

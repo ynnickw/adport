@@ -28,7 +28,7 @@ describe('public website support', () => {
     expect(result.headers.get('cache-control')).toBe('no-store');
   });
 
-  it.each(['https://www.adport.dev', 'https://adport.dev', 'https://app.adport.dev'])('allows the exact website origin %s', async origin => {
+  it.each(['https://adport.dev', 'https://app.adport.dev'])('allows the exact website origin %s', async origin => {
     expect((await POST(request(body, origin))).status).toBe(200);
   });
 

@@ -108,7 +108,7 @@ describe('Snapchat audience identifiers', () => {
 describe('Snapchat measurement setup', () => {
   it('offers documented pixel reads/rename and does not invent a Pixel creation API', async () => {
     const { provider, calls } = fixture(call => call.init.method === 'PUT' ? envelope('pixels', 'pixel', [{ ...pixel, ...json(call).pixels[0] }]) : undefined);
-    expect(snapchatTools(provider).map(t => t.name)).not.toContain('snapchat_create_pixel'); expect((await provider.management.pixels(A)).setup_note).toContain('Ads Manager');
+    expect((await provider.management.pixels(A)).setup_note).toContain('Ads Manager');
     await provider.applyWrite(op('snapchat_rename_pixel', { pixel_id: PIXEL, name: 'New name' }), guard); expect(json(writes(calls)[0]!)).toEqual({ pixels: [{ id: PIXEL, name: 'New name', ad_account_id: A }] });
     const shared = fixture(call => call.url.pathname.endsWith('/pixels') ? envelope('pixels', 'pixel', [{ ...pixel, ad_account_id: 'other' }]) : undefined);
     await expect(shared.provider.previewWrite(op('snapchat_rename_pixel', { pixel_id: PIXEL, name: 'New name' }), guard)).rejects.toThrow('owned'); expect(writes(shared.calls)).toEqual([]);

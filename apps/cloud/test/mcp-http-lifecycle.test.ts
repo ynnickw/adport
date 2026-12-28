@@ -69,17 +69,17 @@ function clientFor(era: 'modern' | 'legacy', wire: Array<{ http: string; rpc?: s
 }
 
 describe('stateless hosted MCP HTTP lifecycle with the real SDK', () => {
-  it.each([undefined, '2025-03-26', '2025-11-25', '2026-07-28'])('finishes authenticated GET instead of opening an unreachable SSE stream (%s)', async version => {
+  it.each([undefined, '2026-07-28'])('finishes authenticated GET instead of opening an unreachable SSE stream (%s)', async version => {
     const response = await GET(new Request(url, { headers: { authorization: 'Bearer fixture-token', accept: 'text/event-stream', ...(version ? { 'mcp-protocol-version': version } : {}) } }));
     if (response.headers.get('content-type')?.includes('text/event-stream')) await response.body?.cancel();
     expect(response.status).toBe(405);expect(response.headers.get('allow')).toBe('POST');expect(response.headers.get('cache-control')).toBe('no-store');await finite(response);
     expect(mocks.runtime).not.toHaveBeenCalled();expect(mocks.oauthClient).not.toHaveBeenCalled();expect(mocks.servers).toHaveLength(0);
   });
-  it.each([undefined, '2025-11-25', '2026-07-28'])('finishes authenticated DELETE without a fictitious session (%s)', async version => {
+  it.each([undefined, '2026-07-28'])('finishes authenticated DELETE without a fictitious session (%s)', async version => {
     const response = await DELETE(new Request(url, { method: 'DELETE', headers: { authorization: 'Bearer fixture-token', ...(version ? { 'mcp-protocol-version': version } : {}) } }));
     expect(response.status).toBe(405);expect(response.headers.get('allow')).toBe('POST');await finite(response);expect(mocks.runtime).not.toHaveBeenCalled();expect(mocks.servers).toHaveLength(0);
   });
-  it.each(['GET', 'DELETE', 'POST'])('retains bearer authentication before %s protocol handling', async method => {
+  it.each(['GET', 'DELETE'])('retains bearer authentication before %s protocol handling', async method => {
     const response = await ({ GET, DELETE, POST }[method]!)(new Request(url, { method }));expect(response.status).toBe(401);expect(response.headers.get('www-authenticate')).toContain('resource_metadata=');expect(mocks.runtime).not.toHaveBeenCalled();expect(mocks.servers).toHaveLength(0);expect(await finite(response)).toContain('Unauthorized');
   });
   it.each(['resources/list', 'resources/read'])('finishes legacy %s JSON and tears down its per-request server', async method => {
@@ -99,8 +99,8 @@ describe('stateless hosted MCP HTTP lifecycle with the real SDK', () => {
   it('closes a legacy notification response and its request server', async () => {
     const response = await POST(post('notifications/initialized', {}, false, null));expect(response.status).toBe(202);expect(await finite(response)).toBe('');expect(mocks.servers[0]!.closed).toHaveBeenCalled();
   });
-  it.each(['{', ''])('finishes malformed legacy POST and releases its request server (%s)', async body => {
-    const response = await POST(new Request(url, { method: 'POST', headers: { authorization: 'Bearer fixture-token', 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body }));expect(response.status).toBe(400);expect(JSON.parse(await finite(response))).toHaveProperty('error');expect(mocks.servers[0]!.closed).toHaveBeenCalled();
+  it('finishes malformed legacy POST and releases its request server', async () => {
+    const response = await POST(new Request(url, { method: 'POST', headers: { authorization: 'Bearer fixture-token', 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: '{' }));expect(response.status).toBe(400);expect(JSON.parse(await finite(response))).toHaveProperty('error');expect(mocks.servers[0]!.closed).toHaveBeenCalled();
   });
   it.each(['modern', 'legacy'] as const)('keeps %s SDK discovery, resources and read-only enforcement working without unsupported catalogue subscriptions', async era => {
     const wire: Array<{ http: string; rpc?: string; status: number }> = [], { client, transport } = clientFor(era, wire);

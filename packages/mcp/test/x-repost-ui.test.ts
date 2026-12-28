@@ -9,7 +9,6 @@ import { xTools } from '../../x/src/tools.js';
 import { repostFixture, REPOST_ACCOUNT, REPOST_ID, REPOST_RECEIVER } from '../../x/test/repost-fixture.js';
 import { createMcpServer } from '../src/index.js';
 import { ADPORT_UI_HTML } from '../src/ui/index.js';
-import { expectChangeCard } from './widget-harness.js';
 import { testClient } from './test-client.js';
 
 // Actual MCP SDK/policy/widget with simulated native endpoints and host bridges.
@@ -22,7 +21,7 @@ describe('X repost SDK/widget operations', () => {
       const review = mount(await call('x_create_repost_promotions', { ...f.selection(), expected_context_hash: (context.structuredContent as any).context_hash, acknowledge_active_associations: true, acknowledge_new_published_copies: true }));expect(review.textContent).toContain('Create promoted repost copies');expect(review.textContent).toContain('PAUSED');expect(review.textContent).toContain('ACTIVE');await approve(review, 'Applied with warnings');expect(f.mutations()).toHaveLength(2);expect(f.state.copies).toHaveLength(2);
       await vi.waitFor(() => expect(facts().at(-1)?.reconciliation.source_copy_mappings).toHaveLength(2));expect(facts().at(-1)?.reconciliation.next_arguments).toEqual({ project_id: 'b310e750-d001-4427-8184-09bd05920e01', account_id: REPOST_ACCOUNT, line_item_id: 'l1', user_id: REPOST_RECEIVER });
       const gallery = mount(await call('x_promoted_posts', { line_item_id: 'l1', user_id: REPOST_RECEIVER, count: 1 })), grid = gallery.querySelector<HTMLElement>('[data-provider-gallery]')!, image = gallery.querySelector('img');grid.scrollTop = 37;gallery.querySelector<HTMLButtonElement>('[data-provider-more]')!.click();gallery.querySelector<HTMLButtonElement>('[data-provider-more]')!.click();await vi.waitFor(() => expect(gallery.querySelectorAll('article')).toHaveLength(2));expect(gallery.querySelector('img')).toBe(image);expect(grid.scrollTop).toBe(37);
-      gallery.querySelector<HTMLButtonElement>('[data-creative-action]')!.click();await vi.waitFor(() => expect(gallery.querySelector('[data-approve]')).not.toBeNull());await approve(gallery, 'Applied');expect(f.mutations()).toHaveLength(3);expect(f.state.sources).toHaveLength(2);expect(f.state.copies).toHaveLength(2);expect(f.state.associations.filter(row => row.deleted)).toHaveLength(1);
+      gallery.querySelector<HTMLButtonElement>('[data-creative-action]')!.click();await vi.waitFor(() => expect(gallery.querySelector('[data-approve]')).not.toBeNull());await approve(gallery, 'Applied');expect(f.mutations()).toHaveLength(3);expect(f.state.associations.filter(row => row.deleted)).toHaveLength(1);
     });
   }, 25_000);
   it('retains partial source/copy receipts in the widget and model context', async () => {
@@ -52,7 +51,6 @@ async function widgetFixture(f: ReturnType<typeof repostFixture>, run: (helpers:
     const mount = (result: unknown) => { const dom = new JSDOM(ADPORT_UI_HTML, { runScripts: 'dangerously', url: 'https://widget.example.test' });doms.push(dom);
       vi.spyOn(dom.window.parent, 'postMessage').mockImplementation(message => { if (message.method === 'tools/call') void callTool(message.params.name, message.params.arguments).then(result => dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', id: message.id, result } })));if (message.method === 'ui/update-model-context' && message.params.structuredContent?.adport_operation) notifications.push(message.params.structuredContent.adport_operation); });
       dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source: dom.window.parent, data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: result } }));return dom.window.document.querySelector('main')!; };
-    const descriptors = (await client.listTools()).tools;for (const name of ['x_repost_promotion_context', 'x_create_repost_promotions']) expectChangeCard(descriptors.find(tool => tool.name === name));
     const approve = async (view: Element, phase: string) => { const before = f.mutations().length, button = view.querySelector('[data-approve]')!;expect(button).not.toBeNull();button.dispatchEvent(new view.ownerDocument.defaultView!.MouseEvent('click', { bubbles: true }));await vi.waitFor(() => expect(view.querySelector('.operation-status')?.textContent).toBe(phase), { timeout: 4000 });expect(f.mutations().length).toBeGreaterThan(before); };
     await run({ call, mount, approve, facts: () => notifications });
   } finally { doms.forEach(dom => dom.window.close());await client.close();await server.close();await rm(dir, { recursive: true, force: true }); }

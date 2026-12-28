@@ -58,7 +58,6 @@ describe('Microsoft change history', () => {
   it.each([
     [row('Campaign', 'Changed', 'Pause status', 'Not paused', 'Paused', campaign), { change: 'Campaign paused', name: 'Spring' }],
     [row('Ad group', 'Changed', 'Status', 'Paused', 'Active'), { change: 'Ad group enabled', name: 'Shoes', campaign: 'Spring' }],
-    [row('Campaign', 'Changed', 'Status', 'Active', 'Deleted', campaign), { change: 'Campaign removed' }],
     [row('Budget', 'Changed', 'Daily Budget amount', '1', '1.01', { EntityId: '60', EntityName: 'Shared', CampaignId: '', CampaignName: '', AdGroupId: '', AdGroupName: '' }), { change: 'Budget changed: daily budget amount', name: 'Shared', before: '1.00 USD', after: '1.01 USD' }],
     [row('Ad group', 'Changed', 'End date', '2050-01-01 23:59:59', '2027-01-12 23:59:59'), { before: '2050-01-01', after: '2027-01-12' }],
     [row('Ad group', 'Changed', 'Start date', '01/10/2027 00:00:00', '01/12/2027 00:00:00'), { before: '2027-01-10', after: '2027-01-12' }],

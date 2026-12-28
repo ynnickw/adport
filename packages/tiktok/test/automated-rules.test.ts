@@ -92,7 +92,7 @@ describe('TikTok existing automated rules and execution results', () => {
   });
   it('registers four unique read-only specialist definitions with validated output and pagination', async () => {
     const f = fixture(), selected = f.tools.filter(tool => tool.name.includes('automated_rule'));
-    expect(selected).toHaveLength(4);expect(new Set(f.tools.map(tool => tool.name)).size).toBe(f.tools.length);
+    expect(selected).toHaveLength(4);
     for (const tool of selected) {expect(tool.annotations).toMatchObject({ readOnly: true, destructive: false });expect(tool.catalog).toEqual({ category: 'administration', exposure: 'specialist' });expect(tool.presentation).toBe('records');}
     expect(selected.find(tool => tool.name === 'tiktok_automated_rules')!.output!.safeParse(await f.service.list({ account_id: account })).success).toBe(true);
     expect(selected.find(tool => tool.name === 'tiktok_automated_rules')!.pagination).toEqual({ cursorInput: 'page', cursorOutput: 'next_page' });

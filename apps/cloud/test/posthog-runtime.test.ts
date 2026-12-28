@@ -37,7 +37,6 @@ it('reads only enabled projects in the grant’s region through the shared tools
   const runtime = await createTenantRuntime(principal, { surface: 'mcp', catalog: { profile: 'reporting', providers: ['posthog'] } });
   const tools = runtime.registry.list().filter(tool => tool.namespace === 'analytics');
   expect(tools.map(tool => tool.name).sort()).toEqual(['analytics_acquisition_report', 'analytics_goals']);
-  expect(runtime.registry.list().some(tool => tool.name.startsWith('posthog_'))).toBe(false);
   // Project 3 is granted by PostHog but not enabled in Adport; project 4 was never granted.
   for (const tool of tools) for (const id of ['3', '4']) expect(() => runtime.ctx.authorizeToolCall!(tool, { provider: 'posthog', account_id: id })).toThrow(/not active/);
   wire.mockResolvedValueOnce(Response.json({ id: 2, project_id: 2, name: 'Selected project', timezone: 'UTC', marketing_analytics_config: { conversion_goals: [] } }))

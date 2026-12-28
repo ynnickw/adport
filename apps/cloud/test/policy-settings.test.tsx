@@ -4,7 +4,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_POLICY, policySchema } from '@adport/core';
 import { PolicyForm } from '@/app/dashboard/policies/policy-form';
-import { PolicySummary } from '@/components/dashboard/policy-summary';
 import { createPolicySettingsDraft, policySettingsInput } from '@/lib/dashboard/policy-settings';
 import { OnboardingFlow } from '@/app/onboarding/onboarding-flow';
 
@@ -60,12 +59,8 @@ describe('optional policy settings', () => {
     expect(html).toContain('aria-label="About Limit budget changes"');
     expect(html).toContain('Assistants can read 1 account but not change it.');
     expect(html).toContain('Choose accounts');
-    // Adport sets how long history is kept.
-    expect(html).not.toMatch(/retention|history/i);
-    expect(html).not.toContain('<details');
     expect(html).not.toContain('Discard</button>');
     expect(html).not.toContain('Save policy');
-    expect(html).not.toContain('name="require_validation"');
   });
 
   it('keeps the choice of approvers only while approval in Adport is on', () => {
@@ -186,15 +181,6 @@ describe('number settings', () => {
 });
 
 describe('onboarding safety summary', () => {
-  it('shows the current saved policy rather than assuming the defaults', () => {
-    const html = renderToStaticMarkup(<PolicySummary policy={{ ...DEFAULT_POLICY, paused_creation: false, max_budget_delta_pct: null, max_daily_budget_micros: 125_500_000 }} settingsHref="/dashboard/policies?setup=1" />);
-    expect(html).toContain('Preview required');
-    expect(html).toContain('Use requested status');
-    expect(html).toContain('No limit');
-    expect(html).toContain('125.5');
-    expect(html).not.toContain('25%');
-    expect(html).toContain('href="/dashboard/policies?setup=1"');
-  });
 
   it('keeps assistant setup focused without the safety banner', () => {
     const html = renderToStaticMarkup(<OnboardingFlow projectName="Client" setupKind="first_project" organizationId="project" canManage initialStep="agent" initialAgent={null} baseUrl="https://app.adport.test" providers={[]} connections={[]} accounts={[]} maxActiveAccounts={3} organizationActiveCount={0} returnTo="/dashboard/agents" />);

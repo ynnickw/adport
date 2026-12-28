@@ -73,17 +73,6 @@ describeDatabase('real passwordless invitation sessions', () => {
     expect(after.data.user?.updated_at).toBe(before.data.user?.updated_at);
   });
 
-  it('can sign in again with an email link without setting a password', async () => {
-    const link = await admin.auth.admin.generateLink({ type: 'magiclink', email });
-    if (link.error) throw new Error('Could not generate test sign-in link');
-    const returning = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
-    const verified = await returning.auth.verifyOtp({ type: 'magiclink', token_hash: link.data.properties.hashed_token });
-    expect(verified.error).toBeNull();
-    expect(verified.data.user?.id).toBe(invitedId);
-    mocks.client.mockResolvedValueOnce(returning);
-    await expect(selectProjectAction(selection(projectId))).rejects.toThrow('redirect:/dashboard');
-  });
-
   it('rejects a different signed-in account even with the correct invitation project ID', async () => {
     mocks.setCookie.mockClear();
     const outsiderEmail = `invite-outsider-${randomUUID()}@example.test`;

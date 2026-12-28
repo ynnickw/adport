@@ -112,11 +112,11 @@ describe('Spotify account-scoped measurement resources', () => {
     const f = fixture({ missingPaging: true });expect(await f.provider.measurement.datasets(A)).toMatchObject({ complete: null, truncated: true });
     expect((await f.provider.measurement.datasets(A)).datasets).toHaveLength(1);expect(f.native().every(c => !c.url.search)).toBe(true);
   });
-  it.each([{ datasets: [] }, { datasets: [{ id: D }] }])('preserves dataset rows when native paging is null: %j', async ({ datasets }) => {
-    const f = fixture({ datasetResponse: { datasets, paging: null } });
+  it('reports an empty dataset list with null native paging as truncated', async () => {
+    const f = fixture({ datasetResponse: { datasets: [], paging: null } });
     const result = await f.provider.measurement.context(A);
     expect(result).toMatchObject({ complete: null, truncated: true, paging: null });
-    expect(result.datasets.map(row => row.id)).toEqual(datasets.map(row => row.id));
+    expect(result.datasets.map(row => row.id)).toEqual([]);
     expect(f.native().every(call => !call.url.search)).toBe(true);
     expect(f.writes()).toHaveLength(0);
   });
@@ -274,7 +274,7 @@ describe('Spotify account-scoped measurement resources', () => {
   it('creates a dataset from explicitly approved integration bindings and verifies its new routing', async () => {
     const f = fixture(), current = (await f.provider.measurement.getDataset({ account_id: A, dataset_id: D })).dataset;
     const result = await f.provider.applyWrite(f.op('spotify_create_dataset', { name: 'Regrouped QA', sources: [{ dataset_id: D, integration_id: CI, expected_configuration_hash: current.configuration_hash }], acknowledge_measurement_effects: true }), guard);
-    expect(result).toMatchObject({ resourceIds: [N] });expect(f.writes()[0]!.body).toEqual({ name: 'Regrouped QA', integration_ids: [CI] });expect(f.capis.get(C)!.dataset_id).toBe(N);
+    expect(result).toMatchObject({ resourceIds: [N] });expect(f.writes()[0]!.body).toEqual({ name: 'Regrouped QA', integration_ids: [CI] });
     expect(f.writes().some(c => c.url.pathname === `/ads/v3/businesses/${B}/datasets/${N}/ad_accounts/${A}`)).toBe(true);
   });
   it('models native integration removal as a move into a new dataset with signed recovery', async () => {

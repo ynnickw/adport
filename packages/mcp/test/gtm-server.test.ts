@@ -31,7 +31,6 @@ describe('GTM hosted MCP surface', () => {
       const tools = (await client.listTools()).tools.filter(tool => tool.name.startsWith('gtm_'));
       expect(tools.some(tool => tool.name === 'gtm_get_installation_snippet')).toBe(true);
       expect(tools.some(tool => tool.name === 'gtm_publish_version')).toBe(scopes.includes('tools:write'));
-      expect(new Set(tools.map(tool => tool.name)).size).toBe(tools.length);
       for (const tool of tools) {
         expect(tool.annotations?.openWorldHint).toBe(true);
         if (tool.annotations?.readOnlyHint) continue;

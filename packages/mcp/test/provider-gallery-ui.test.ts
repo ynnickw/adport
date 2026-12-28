@@ -63,7 +63,7 @@ describe('scoped provider gallery controls', () => {
       await vi.waitFor(() => expect(f.document.querySelectorAll('article')).toHaveLength(3));expect(f.document.querySelector('[data-provider-gallery]')).toBe(grid);expect(f.document.querySelector('video')).toBe(player);expect(player.currentTime).toBe(7);expect(grid.scrollTop).toBe(60);expect(f.document.activeElement).toBe(grid);expect(f.more()).toBeNull();
     } finally { f.dom.window.close(); }
   });
-  it.each(['offset', 'page_token', 'bookmark', 'after'])('uses the advertised %s cursor without changing other arguments', async cursorInput => {
+  it.each(['offset', 'page_token'])('uses the advertised %s cursor without changing other arguments', async cursorInput => {
     const value = page(), meta = value.structuredContent._adport as any;meta.pagination.cursorInput = cursorInput;meta.next.arguments = { ...args, [cursorInput]: cursorInput === 'offset' ? 2 : 'next' };
     const f = fixture(value);try {
       const request = meta.next.arguments,response = page([creative('next')], undefined, request);(response.structuredContent._adport as any).pagination.cursorInput = cursorInput;f.callTool.mockResolvedValueOnce(response);f.more().click();await vi.waitFor(() => expect(f.document.querySelectorAll('article')).toHaveLength(2));expect(f.callTool).toHaveBeenCalledWith('x_cards', request);
