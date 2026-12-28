@@ -45,7 +45,7 @@ try {
   }
   const configPath = path.join(scratch, 'supabase/config.toml');
   const config = readFileSync(configPath, 'utf8').replace(/^project_id\s*=.*$/m, 'project_id = "' + project + '"');
-  const start = ['start', '--workdir', scratch, '--exclude', 'studio,postgres-meta,imgproxy,edge-runtime,logflare,vector,supavisor'];
+  const start = ['start', '--workdir', scratch, '--exclude', process.argv.includes('--capacity') ? 'studio,postgres-meta,imgproxy,edge-runtime,logflare,vector' : 'studio,postgres-meta,imgproxy,edge-runtime,logflare,vector,supavisor'];
   const base = await startDisposableStack({
     config,
     configure: (nextConfig, base) => {
@@ -104,7 +104,22 @@ try {
     await new Promise(resolve => setTimeout(resolve, 500));
   }
   command('pnpm', ['--filter', '@adport/cloud', 'exec', 'vitest', 'run', '--maxWorkers=1', 'database', 'integration'], { env, stdio: 'inherit' });
-  if (process.argv.includes('--restore-drill')) restoreDrill(command, project);
+  if (process.argv.includes('--capacity')) {
+    // Supabase CLI status omits the local Supavisor endpoint.
+    const pool = new URL(dbUrl);
+    pool.port = String(base + 9);
+    pool.username += '.pooler-dev';
+    command('pnpm', ['--filter', '@adport/cloud', 'exec', 'vitest', 'run', '--maxWorkers=1', 'capacity.test.ts', 'monitoring.database.test.ts'], {
+      env: { ...env, ADPORT_CAPACITY: '1', ADPORT_LOCAL_POOL: pool.href, ADPORT_LOCAL_POOL_PORT: String(base + 9) }, stdio: 'inherit',
+    });
+  }
+  if (process.argv.includes('--restore-drill')) restoreDrill(command, project, (phase, database) => {
+    const target = new URL(dbUrl);
+    target.pathname = '/' + database;
+    command('pnpm', ['--filter', '@adport/cloud', 'exec', 'vitest', 'run', 'recovery-drill'], {
+      env: { ...env, SUPABASE_DB_URL: target.href, ADPORT_DB_ROLE: 'postgres', ADPORT_RECOVERY_PHASE: phase }, stdio: 'inherit',
+    });
+  });
   exitCode = 0;
 } finally {
   app?.kill('SIGTERM');

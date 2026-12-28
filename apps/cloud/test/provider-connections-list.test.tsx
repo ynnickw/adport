@@ -273,7 +273,11 @@ it('offers reconnect directly when a saved grant fails a live read', async () =>
   try {
     const row = within(view.getByRole('listitem', { name: 'LinkedIn Ads' }));
     expect(await row.findByText('Reconnect needed')).toBeTruthy();
-    expect(row.getByRole('link', { name: 'Reconnect LinkedIn Ads' })).toBeTruthy();
+    HTMLDialogElement.prototype.showModal ??= function () { this.open = true; };
+    HTMLDialogElement.prototype.close ??= function () { this.open = false; };
+    fireEvent.click(row.getByRole('link', { name: 'Reconnect LinkedIn Ads' }));
+    expect(await view.findByText('Reconnect LinkedIn Ads for Fixture?')).toBeTruthy();
+    fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
     expect(fetch).toHaveBeenCalledTimes(1);
   } finally { view.unmount(); vi.unstubAllGlobals(); }
 });

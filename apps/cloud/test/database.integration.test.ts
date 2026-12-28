@@ -1,3 +1,5 @@
+import { recordReadHealth } from '@/lib/connections/read-health';
+import { listConnections } from '@/lib/repository';
 import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -188,6 +190,17 @@ describeDatabase('Supabase tenant boundary', () => {
       provider: 'google', accountId: inventory[0]!.accountId, enabled: true, maxActiveAccounts: 1,
       currentPlan: 'Reader', recommendedPlan: 'pro',
     });
+    const probe = { provider: 'google', account: inventory[0]!.accountId };
+    const now = new Date();
+    await recordReadHealth(firstOrgId, now, [{ ...probe, status: 'connected' }]);
+    await recordReadHealth(firstOrgId, new Date(+now + 10), [{ ...probe, status: 'reconnect' }]);
+    await recordReadHealth(firstOrgId, new Date(+now + 5), [{ ...probe, status: 'connected' }]);
+    const summary = async () => (await listConnections(firstOrgId)).find(c => c.provider === 'google');
+    expect(await summary()).toMatchObject({ readRejected: true, lastAccountRead: now });
+    await recordReadHealth(firstOrgId, new Date(+now + 20), [
+      { ...probe, status: 'connected' }, { ...probe, account: inventory[1]!.accountId, status: 'reconnect' },
+    ]);
+    expect((await summary())?.readRejected).toBe(false);
     const inactive = inventory[1]!;
     await expect(setOrganizationAdAccountEnabled({
       principal: { organizationId: firstOrgId, userId: firstUserId, role: 'owner', scopes: [] },

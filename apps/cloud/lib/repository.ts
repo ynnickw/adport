@@ -672,6 +672,8 @@ export class PostgresFindingsStore implements FindingsRepository {
 }
 
 export interface ConnectionSummary {
+  lastAccountRead?: Date | null;
+  readRejected?: boolean;
   accountCounts?: { enabled: number; total: number };
   id: string;
   provider: CloudProvider;
@@ -690,6 +692,13 @@ export async function listConnections(organizationId: string, selectionUserId?: 
   return db()<ConnectionSummary[]>`
     select connection.id, connection.provider, connection.status, connection.external_label, connection.last_error,
       connection.scopes, connection.connected_at, connection.last_verified_at, connection.account_selection_id,
+      (select max(a.read_succeeded_at) from public.organization_ad_accounts a
+        where a.connection_id = connection.id and a.organization_id = connection.organization_id
+          and a.enabled and a.read_succeeded_at >= connection.connected_at) as last_account_read,
+      exists (select 1 from public.organization_ad_accounts a
+        where a.connection_id = connection.id and a.organization_id = connection.organization_id and a.enabled
+          and a.read_checked_at >= connection.connected_at and a.read_checked_at > now() - interval '24 hours'
+          and a.read_status = 'reconnect') as read_rejected,
       (select json_build_object('enabled', count(*) filter (where a.enabled), 'total', count(*))
         from public.organization_ad_accounts a where a.connection_id = connection.id
           and a.organization_id = connection.organization_id) as account_counts,

@@ -35,9 +35,10 @@ describe('hourly job', () => {
     vi.stubEnv('CRON_SECRET', 'c'.repeat(40)); resetEnvForTests();
     expect((await call()).status).toBe(401); expect((await call('Bearer wrong')).status).toBe(401);
     expect(mocks.run).not.toHaveBeenCalled();
-    mocks.run.mockResolvedValue({ errors: 0 });
+    const counters = { emails: { failed: 0, retrying: 0 }, alerts: { deferred: 0 }, budgets: { deferred: 0 } };
+    mocks.run.mockResolvedValue({ ...counters, errors: 0 });
     expect((await call('Bearer ' + 'c'.repeat(40))).status).toBe(200);
-    mocks.run.mockResolvedValue({ errors: 1 });
+    mocks.run.mockResolvedValue({ ...counters, errors: 1 });
     expect((await call('Bearer ' + 'c'.repeat(40))).status).toBe(500);
   });
 });

@@ -1,4 +1,6 @@
 import 'server-only';
+import { rememberReads, observedRead } from '../connections/read-health';
+import { operationHealth } from './operation-health';
 import { providerCategory } from '../connections/providers';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ReadTimeout, withinReadDeadline } from '../read-deadline';
@@ -16,6 +18,37 @@ export function instrumentCloudTools(runtime: AdportRuntime, principal: TenantPr
     if (insideTool.getStore()) return call(name, input, ctx);
     const tool = runtime.registry.get(name);
     async function execute() {
+      const started = Date.now();
+      const provider = input && typeof input === 'object' && 'provider' in input ? input.provider : tool.namespace;
+      function observe(error?: unknown) {
+        if (surface === 'mcp' && tool.annotations.readOnly && runtime.dataSource !== 'synthetic') {
+          rememberReads(principal.organizationId, new Date(started), observedRead(name, input, error));
+        }
+      }
+      try {
+        const result = await dispatch();
+        const errors = (result as { errors?: unknown } | null)?.errors;
+        const failures = Array.isArray(errors) ? errors : [];
+        if ((result as { data_source?: string } | null)?.data_source !== 'synthetic') {
+          observe(failures.length ? failures[0]?.message ?? 'unknown' : undefined);
+        }
+        if (!failures.length) console.info(JSON.stringify(operationHealth(surface, provider, started)));
+        else {
+          const groups = new Map<string, ReturnType<typeof operationHealth>>();
+          for (const failure of failures) {
+            const event = operationHealth(surface, failure?.provider ?? provider, started, failure?.message ?? 'unknown');
+            groups.set(event.provider, event);
+          }
+          for (const event of groups.values()) console.info(JSON.stringify(event));
+        }
+        return result;
+      } catch (error) {
+        if ((error as { code?: string })?.code === 'PROVIDER_ERROR') observe(error);
+        console.info(JSON.stringify(operationHealth(surface, provider, started, error ?? 'unknown')));
+        throw error;
+      }
+    }
+    async function dispatch() {
       const result = call(name, input, ctx);
       if (surface !== 'mcp' || !tool.annotations.readOnly) return result;
       try {
