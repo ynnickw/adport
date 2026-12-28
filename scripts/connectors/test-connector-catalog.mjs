@@ -63,3 +63,28 @@ test('rejects missing annotations even if both snapshots omit them', () => {
   delete missing.annotations.openWorldHint;
   assert.equal(check(catalog(missing), catalog(missing)).ok, false);
 });
+
+test('checks new native providers and shared analytics against verified scope', () => {
+  const native = ['ebay', 'openai', 'gravity', 'gtm', 'gsc'];
+  const shared = tool('analytics_goals');
+  shared.inputSchema.properties.provider = { enum: ['ga4', 'matomo', 'posthog'] };
+  const all = catalog(...native.map(id => tool(id + '_list')), shared);
+  const scope = [...native, 'ga4', 'matomo', 'posthog'];
+  assert.equal(check(all, all, scope).ok, true);
+  for (const id of scope) assert.equal(check(all, all, scope.filter(item => item !== id)).ok, false);
+  assert.equal(check(catalog(tool('analytics_goals')), catalog(tool('analytics_goals')), ['ga4']).ok, false);
+});
+
+test('rejects unverified platforms advertised only by a shared write', () => {
+  const shared = tool('campaign_set_budget');
+  shared.inputSchema.properties.provider = { enum: ['google', 'ebay'] };
+  const result = catalog(tool(), shared);
+  assert.equal(check(result, result, ['google']).ok, false);
+});
+
+test('checks nested bulk provider choices too', () => {
+  const bulk = tool('campaigns_bulk_update');
+  bulk.inputSchema.properties.changes = { items: { properties: { provider: { enum: ['google', 'ebay'] } } } };
+  const result = catalog(tool(), bulk);
+  assert.equal(check(result, result, ['google']).ok, false);
+});

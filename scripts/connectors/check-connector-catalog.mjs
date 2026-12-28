@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CLOUD_PROVIDERS } from '../../apps/cloud/lib/types.ts';
 
-const providers = new Set(['google', 'meta', 'tiktok', 'apple', 'microsoft', 'reddit', 'snapchat', 'spotify', 'pinterest', 'linkedin', 'x']);
+const providers = new Set(CLOUD_PROVIDERS);
+const analytics = new Set(['ga4', 'matomo', 'posthog']);
 
 function canonical(value) {
   if (Array.isArray(value)) return value.map(canonical);
@@ -27,6 +29,7 @@ export function checkConnectorCatalog(production, review, approvedProviders) {
     }
     if (result.data_source === 'synthetic') errors.push(`${label}: synthetic provenance is not production evidence.`);
     const catalog = new Map();
+    const represented = new Set();
     for (const tool of result.tools) {
       if (!tool || typeof tool.name !== 'string' || !/^[a-z][a-z0-9_]*$/.test(tool.name)) {
         errors.push(`${label}: invalid tool name.`);
@@ -36,8 +39,22 @@ export function checkConnectorCatalog(production, review, approvedProviders) {
       catalog.set(tool.name, tool);
       if (/^(demo|mock|synthetic)_/.test(tool.name)) errors.push(`${label}: non-production tool ${tool.name}.`);
       const provider = tool.name.split('_')[0];
+      if (providers.has(provider)) represented.add(provider);
       if (providers.has(provider) && !approved.has(provider)) {
         errors.push(`${label}: ${tool.name} belongs to a provider outside the verified release scope.`);
+      }
+      // Shared operations can expose platforms without any native tool prefix.
+      const fields = tool.inputSchema?.properties;
+      const choices = tool.name === 'campaigns_bulk_update'
+        ? fields?.changes?.items?.properties?.provider?.enum : fields?.provider?.enum;
+      if (tool.name !== 'capabilities_list' && Array.isArray(choices)) {
+        for (const id of choices) {
+          if (!approved.has(id)) errors.push(`${label}: ${tool.name} exposes an unverified provider: ${id}.`);
+          if (provider === 'analytics' && analytics.has(id)) represented.add(id);
+        }
+      }
+      if (provider === 'analytics' && (!Array.isArray(choices) || !choices.length || choices.some(id => !analytics.has(id)))) {
+        errors.push(`${label}: ${tool.name} lacks a valid analytics provider scope.`);
       }
       if (typeof tool.description !== 'string' || !tool.description.trim() || tool.inputSchema?.type !== 'object') {
         errors.push(`${label}: ${tool.name} lacks a description or object input schema.`);
@@ -47,7 +64,7 @@ export function checkConnectorCatalog(production, review, approvedProviders) {
       }
     }
     for (const provider of approved) {
-      if (![...catalog.keys()].some(name => name.startsWith(`${provider}_`))) {
+      if (!represented.has(provider)) {
         errors.push(`${label}: missing native ${provider} tools.`);
       }
     }
