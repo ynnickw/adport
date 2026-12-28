@@ -5,6 +5,7 @@ import { flushSync } from 'react-dom';
 import { openProviderPopup } from '@/lib/connections/oauth-popup';
 import { Dialog } from '@/components/ui/dialog';
 import { providerResourceName } from '@/lib/connections/providers';
+import { ConnectionSteps } from './connection-steps';
 
 export function OAuthPopupLink({ href, label, platform, projectName, className, resourceProvider, children }: {
   href: string; label: string; platform: string; projectName: string; className: string; resourceProvider?: string; children: ReactNode;
@@ -39,6 +40,7 @@ export function OAuthPopupLink({ href, label, platform, projectName, className, 
     <a href={href} aria-label={label} className={className} onClick={open}>{children}</a>
     {stage ? <Dialog title={`${platform} setup`} className="provider-handoff" onClose={close} portal>
       <p className="plan-kicker">Project · {projectName}</p>
+      <ConnectionSteps active={stage === 'opening' ? 'choose' : stage === 'returning' ? undefined : 'sign-in'} resources={resources} />
       <div className="provider-handoff-status" role="status">
         {stage === 'opening' || stage === 'returning' ? <span className="provider-handoff-spinner" aria-hidden="true" /> : null}
         <div>

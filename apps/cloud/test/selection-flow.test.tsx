@@ -45,6 +45,7 @@ it('saves only a draft before offering an upgrade and restores the same selectio
   fireEvent.click(screen.getByText('Select all'));
   fireEvent.click(screen.getByText('Continue'));
   expect(await screen.findByText('Upgrade to Pro')).toBeTruthy();
+  expect(document.querySelector('.connection-progress [aria-current]')?.textContent).toContain('Choose accounts');
   const body = JSON.parse(String(vi.mocked(fetch).mock.calls[0]?.[1]?.body));
   expect(body).toEqual({ selectionId, organizationId: 'project', draft: true, accountIds: ['One', 'Two', 'Three', 'Four'], pageIds: ['123'] });
   expect(router.replace).not.toHaveBeenCalled();
