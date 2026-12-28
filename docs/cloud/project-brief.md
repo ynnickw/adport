@@ -4,7 +4,9 @@ Open **Assistants → Project brief** to tell the team and connected assistants 
 
 ## Start from your accounts
 
-After enabling accounts, connect an assistant and choose **Copy prompt**. The performance question uses the project brief when available. If the brief is empty, the prompt asks the assistant to discuss your goal and offer a draft for review. It grants no permission to save anything. To draft in Adport yourself, choose **Generate my brief** below the connection instructions or open **Assistants → Project brief**. Use **Copy first question** on the brief to start a read-only conversation later.
+After enabling accounts, connect an assistant and choose **Copy prompt**. The performance question uses your project brief. If the brief is empty, the prompt asks the assistant to discuss your goal and offer a draft for review. It grants no permission to save changes.
+
+To draft in Adport, choose **Generate my brief** below the connection instructions or open **Assistants → Project brief**. Later, use **Copy first question** on the brief to start a read-only conversation.
 
 1. Optionally enter the final public HTTPS address for your site and paste a short client description or load a text or Markdown file. Leave out passwords and customer data. Adport reads the page title and description without following redirects.
 2. Select **Create draft**. Open **Observed evidence** to check sources and missing data. Adport samples up to four enabled accounts, up to five campaigns and two creatives per account, and campaign results for the last 28 complete days. Landing links come from ads. Their pages are never opened automatically. Some platforms need a campaign or ad group to read ads.
@@ -31,7 +33,9 @@ Under **Notes**, record a decision, experiment, learning, reminder or restrictio
 
 The overview shows upcoming and overdue reviews in the project time zone. Use **Review note** to reschedule, resolve, supersede or reopen a note. Active structured items and dated reminders stay in the assistant's `in_scope` even when 50 newer notes exist. Plain dated notes remain searchable.
 
-**Worth saving?** proposes decisions from recent applied campaign status, budget and experiment activity and invites you to record a learning after resolving an experiment. Check the evidence, edit the text, rationale and review date, then save or dismiss. Suggestions never edit the brief automatically. A reviewed suggestion stays reviewed across sessions. Asking again for an identical note while its preview is open reuses the same approval and deadline. Check related guidance before saving and supersede obsolete notes.
+**Worth saving?** suggests decisions to record based on recent changes to campaign status, budgets and experiments. After you resolve an experiment, it prompts you to record what you learned. Suggestions never edit the brief automatically.
+
+Check the evidence and related guidance. Edit the text, rationale and review date, then save or dismiss the suggestion. Supersede any outdated notes. Adport remembers reviewed suggestions across sessions. Requesting an identical note while its preview is open reuses the same approval and deadline.
 
 Open **Revision history** to compare a saved version against the current section. It lists the latest 40 previous versions from edits, status changes and deletions. Restoring requires the ordinary section permissions and a current revision. It saves a new change. Recovering a deleted note adds an active copy. Restoring cannot grant permissions or undo a campaign change.
 
