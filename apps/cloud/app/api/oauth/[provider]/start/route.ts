@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { NextResponse } from 'next/server';
 import { sessionPrincipal } from '@/lib/auth/principal';
 import { createPkce } from '@/lib/connections/platforms/google-oauth';
+import { CONNECTION_START_ERROR } from '@/lib/connections/connection-error';
 import { oauthAdapter } from '@/lib/connections/provider-oauth';
 import { providerAllowedForOrganization } from '@/lib/connections/provider-rollout';
 import { matomoApplication } from '@/lib/connections/platforms/matomo-oauth';
@@ -27,7 +28,7 @@ export async function GET(request: Request, { params }: RouteContext<'/api/oauth
     const returnTo = popupDestination(url.searchParams.get('return_to'));
     if (!validPopupId(popupId) && !returnTo) return apiError(error, status);
     const next = new URL(returnTo ?? '/dashboard/connections', env().ADPORT_CLOUD_BASE_URL);
-    next.searchParams.set('error', 'Could not start authorization. Try again from this project.');
+    next.searchParams.set('error', CONNECTION_START_ERROR);
     return NextResponse.redirect(validPopupId(popupId) ? new URL(popupReturnPath(popupId, next.pathname + next.search), next.origin) : next);
   }
   try {

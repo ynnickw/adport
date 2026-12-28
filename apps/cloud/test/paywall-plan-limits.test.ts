@@ -14,6 +14,7 @@ vi.mock('@/lib/assistants/tool-catalog', () => ({ principalToolSelection: async 
 
 import { setOrganizationAdAccountEnabled } from '@/lib/repository';
 import { requireEditingSeat } from '@/lib/organizations/member-capacity';
+import { changeOrganizationMemberRole } from '@/lib/organizations/tenant-admin';
 import { routeMcpProjects } from '@/lib/mcp/projects';
 import { POST as callRestTool } from '@/app/api/v1/tools/[tool]/route';
 
@@ -64,6 +65,17 @@ describe('server-originated paywall events', () => {
     expect(mocks.capture).toHaveBeenCalledExactlyOnceWith(actor, { event: 'plan_limit_reached', limit_kind: 'members', recommended_plan: 'pro', surface: 'dashboard' });
     await requireEditingSeat(mocks.sql as never, actor.organizationId, 'viewer', 'recipient', actor.userId);
     expect(mocks.capture).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers an upgrade when a viewer is promoted without a free seat', async () => {
+    const answer = mocks.sql.getMockImplementation()!;
+    mocks.sql.mockImplementation(async (parts: TemplateStringsArray) => parts.join(' ').includes('select role from public.organization_memberships') ? [{ role: 'viewer' }] : answer(parts));
+    const updates = () => mocks.sql.mock.calls.filter(([parts]) => parts.join(' ').includes('update public.organization_memberships'));
+    await expect(changeOrganizationMemberRole(free, 'viewer', 'member')).rejects.toMatchObject({ code: 'PLAN_LIMIT', details: { kind: 'members', recommendedPlan: 'pro' } });
+    expect(updates()).toHaveLength(0);
+    expect(mocks.capture).toHaveBeenCalledExactlyOnceWith(actor, { event: 'plan_limit_reached', limit_kind: 'members', recommended_plan: 'pro', surface: 'dashboard' });
+    await changeOrganizationMemberRole(free, 'viewer', 'viewer');
+    expect(updates()).toHaveLength(1);
   });
 
   it('keeps REST write rejections without executing the tool or treating permission failures as paywalls', async () => {

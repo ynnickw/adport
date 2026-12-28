@@ -4,8 +4,7 @@ import type postgres from 'postgres';
 import { db } from '@/lib/db';
 import { decryptSecret, encryptSecret } from '@/lib/crypto';
 import { safeReturnPath } from '@/lib/auth/return-path';
-import { shareAppleGrant } from './platforms/apple-shared-login';
-import { credentialSubjectDigest, type CloudProvider, type StoredAppleCredential, type StoredMetaCredential, type StoredProviderCredential, type TenantPrincipal } from '../types';
+import { credentialSubjectDigest, type CloudProvider, type StoredMetaCredential, type StoredProviderCredential, type TenantPrincipal } from '../types';
 import { providerLabel, usesAdAccountSlot } from './providers';
 import { PlanLimitError, recommendUpgradePlan } from '../billing/plan-limit';
 import { capturePlanLimitReached } from '../product-analytics/plan-limit-analytics';
@@ -28,14 +27,14 @@ function requireManager(principal: TenantPrincipal) {
   }
 }
 
-const aad = (organizationId: string, id: string) => `account-selection:${organizationId}:${id}`;
+export const selectionAad = (organizationId: string, id: string) => `account-selection:${organizationId}:${id}`;
 
 export interface SelectablePage { id: string; name: string; category?: string }
 interface StagedGrant { credential: StoredProviderCredential; scopes: string[]; replacesInventory?: boolean }
 export interface SelectionDraft { accountIds: string[]; pageIds: string[] }
 interface Discovery { draft?: SelectionDraft; initialPageIds?: string[]; accounts: Account[]; pages?: SelectablePage[]; grant?: StagedGrant }
 function discovery(ciphertext: string, organizationId: string, id: string): Discovery {
-  const value = decryptSecret<Account[] | Discovery>(ciphertext, aad(organizationId, id));
+  const value = decryptSecret<Account[] | Discovery>(ciphertext, selectionAad(organizationId, id));
   // In-flight authorizations created before this release remain readable.
   return Array.isArray(value) ? { accounts: value } : value;
 }
@@ -133,13 +132,9 @@ export async function stageAccountSelection(input: {
       values (${input.id}, ${input.principal.organizationId}, ${connectionId}, ${input.provider},
         ${input.principal.userId!}, ${encryptSecret({ accounts, grant, ...(input.provider === 'meta' ? {
           initialPageIds, pages: [...new Map((input.pages ?? []).map(page => [page.id, { id: page.id, name: page.name, category: page.category }])).values()],
-        } : {}) }, aad(input.principal.organizationId, input.id))},
+        } : {}) }, selectionAad(input.principal.organizationId, input.id))},
         ${safeReturnPath(input.returnPath)}, ${grant ? credentialSubjectDigest(input.provider, grant.credential) : null})
     `;
-    // Runs before the accounts are chosen: the old grant stopped working when Apple issued the new one.
-    if (input.provider === 'apple' && grant) {
-      await shareAppleGrant({ sql, userId: input.principal.userId!, credential: grant.credential as StoredAppleCredential });
-    }
   });
 }
 
@@ -181,7 +176,7 @@ export async function rememberSelection(principal: TenantPrincipal, id: string, 
       throw new Error('Selection changed. Refresh and try again.');
     }
     await sql`update private.provider_account_selections set ciphertext =
-      ${encryptSecret({ ...snapshot, draft }, aad(principal.organizationId, id))} where id = ${id}`;
+      ${encryptSecret({ ...snapshot, draft }, selectionAad(principal.organizationId, id))} where id = ${id}`;
   });
 }
 

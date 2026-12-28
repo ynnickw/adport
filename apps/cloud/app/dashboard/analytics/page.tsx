@@ -1,3 +1,4 @@
+import { connectionErrorText } from '@/lib/connections/connection-error';
 import { assistantAccess } from '@/lib/connections/assistant-access';
 import { dashboardPage } from '../load';
 import { PiArrowLeft } from 'react-icons/pi';
@@ -58,7 +59,7 @@ async function AnalyticsPage({ searchParams }: { searchParams: Promise<{
   return <main className="page">
     <DashboardPageHeader title="Analytics & tracking" action={accounts.length || pending.length ? addSource : undefined} />
     <div className="stack">
-    {params.error ? <div className="error-callout" role="alert">{params.error}</div> : null}
+    {params.error ? <div className="error-callout" role="alert">{connectionErrorText(params.error)}</div> : null}
     {providerFilter && params.accounts_saved === providerFilter && params.access_enabled === '1' && accounts.some(account => account.provider === providerFilter && account.enabled)
       ? <section className="card selection-success">
         <div><h2>{providerLabel(providerFilter)} connected</h2><p>Sources use no ad-account slots.</p></div>

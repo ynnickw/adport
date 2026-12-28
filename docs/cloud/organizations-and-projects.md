@@ -54,7 +54,7 @@ An API key works without a person, so it stops when its creator can no longer ma
 - **Archiving** blocks assistants and releases the project's active accounts. The audit history is kept.
 - **Restoring** a project means selecting its accounts again.
 - **Deleting** is permanent and works for single projects.
-- **The default project** cannot be archived. It cannot be deleted while other projects exist.
+- **The default project** cannot be archived. It cannot be deleted while other projects exist. Deleting it deletes the organization and ends a paid subscription immediately.
 
 ## Leave an organization
 
@@ -132,6 +132,8 @@ Apply these before you deploy the matching application version:
 | `20261102134658_mcp_organization_project_access.sql` | Assistant access to all projects. Do not fill the new empty columns for existing grants |
 | `20261224090000_settings_changes_through_adport.sql` | Changing limits only through the application. It can be applied before or after the application |
 | `20261224110000_plan_sets_history_retention.sql` | Keeping history for as long as the plan includes. It can be applied before or after the application |
+| `20261228160000_support_messages_author_access.sql` | Showing a support message only to its author. It can be applied before or after the application |
+| `20261228161000_deletable_logins_and_released_seats.sql` | Deleting the login of a person who created something in an organization they left. It also releases editing seats of people without an editing role |
 
 > [!WARNING]
 > Release the application and the database schema together. The new application does not work with the old schema. If you roll back the application, keep the new schema and data. Older dashboards do not show additional projects.

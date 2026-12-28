@@ -1,3 +1,4 @@
+import { connectionErrorText } from '@/lib/connections/connection-error';
 import { assistantAccess } from '@/lib/connections/assistant-access';
 import { dashboardPage } from '../load';
 import { DashboardPageHeader } from '@/components/ui/ui';
@@ -22,7 +23,7 @@ async function ConnectionsPage({ searchParams }: { searchParams: Promise<{ conne
     <main className="page">
       <DashboardPageHeader title="Ad platforms" />
       <SuccessToast message={params.connected ? `${providerLabel(params.connected)} connected.` : undefined} />
-      {params.error ? <div className="error-callout" role="alert">{params.error}</div> : null}
+      {params.error ? <div className="error-callout" role="alert">{connectionErrorText(params.error)}</div> : null}
       <ProviderConnections
         organizationId={tenant.organizationId}
         projectName={tenant.organizationName}

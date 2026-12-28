@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { clientAddress } from '@/lib/http';
 import { enforceRateLimit } from '@/lib/repository';
 import { notifyWebsiteSupportMessage } from '@/lib/support/support';
 
@@ -64,11 +65,7 @@ export async function POST(request: Request): Promise<Response> {
   if (!input.success) return respond(request, { error: 'Enter a valid email and a message between 10 and 5,000 characters.' }, 400);
   if (input.data.website) return respond(request, { ok: true });
   try {
-    // Vercel supplies this header; generic forwarded headers remain untrusted.
-    const address = process.env.VERCEL === '1'
-      ? request.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim() || 'unknown'
-      : 'non-vercel';
-    if (!await enforceRateLimit(`website-support:ip:${address}`, 5)
+    if (!await enforceRateLimit(`website-support:ip:${clientAddress(request)}`, 5)
       || !await enforceRateLimit('website-support:global', 50)) return respond(request, { error: 'Too many messages. Please wait a minute and try again.' }, 429);
     await notifyWebsiteSupportMessage(input.data);
     return respond(request, { ok: true });

@@ -12,7 +12,7 @@ import { resolveMembership, enforceRateLimit } from '@/lib/repository';
 import { changeDefaultProject, createOrganization, createProject, updateProject, renameCompany, saveOrganizationMember, removeCompanyMember, leaveCompany } from '@/lib/organizations/workspaces';
 import { HttpError } from '@/lib/http';
 import { PlanLimitError, type PlanLimitDetails } from '@/lib/billing/plan-limit';
-import { safeProjectSwitchReturnPath } from '@/lib/auth/return-path';
+import { safeReturnPath } from '@/lib/auth/return-path';
 import { cancelMemberInvitation, sendMemberInvitation } from '@/lib/organizations/member-invitations';
 import { transferProject } from '@/lib/organizations/project-transfers';
 
@@ -55,7 +55,7 @@ export async function selectProjectAction(form: FormData): Promise<void> {
   const id = uuid.parse(form.get('projectId'));
   await resolveMembership(await userId(), id);
   await setProject(id);
-  redirect(safeProjectSwitchReturnPath(form.get('return_to')));
+  redirect(safeReturnPath(form.get('return_to')));
 }
 
 export async function createOrganizationAction(_state: WorkspaceActionState, form: FormData): Promise<WorkspaceActionState> {

@@ -5,7 +5,7 @@ import type Stripe from 'stripe';
 import type postgres from 'postgres';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';
-import { currentStripeSubscription, lockBillingOrganization, stripeClient, stripePriceId } from './billing';
+import { currentStripeSubscription, lockBillingOrganization, organizationStripeSubscriptions, stripeClient, stripePriceId } from './billing';
 import { getOrganizationEntitlement, subscriptionEnded, type BillingInterval, type PlanId } from './plans';
 import { businessCheckout, VatHold } from './business-checkout';
 
@@ -47,13 +47,30 @@ async function guardExistingSubscription(sql: postgres.TransactionSql, organizat
   return entitlement;
 }
 
-async function expireLegacyCheckouts(organizationId: string, customerId: string | null): Promise<void> {
+async function expireOpenCheckouts(organizationId: string, customerId: string | null): Promise<void> {
   // Sessions opened before durable attempts were introduced are not in our
-  // table. Invalidate matching unpaid sessions before offering a replacement.
+  // table, so ask Stripe for every matching unpaid session.
   for await (const session of stripeClient().checkout.sessions.list({ status: 'open', limit: 100, ...(customerId ? { customer: customerId } : {}) })) {
     if (session.client_reference_id === organizationId || session.metadata?.organizationId === organizationId) {
       await stripeClient().checkout.sessions.expire(session.id);
     }
+  }
+}
+
+/** Stops every further charge for an organization that is being deleted. Call with the organization locked. */
+export async function endOrganizationBilling(sql: postgres.TransactionSql, organizationId: string): Promise<void> {
+  const [billing] = await sql<Array<{ providerCustomerId: string | null; providerSubscriptionId: string | null }>>`
+    select provider_customer_id, provider_subscription_id from public.organization_subscriptions where organization_id = ${organizationId}`;
+  if (!billing?.providerCustomerId) return;
+  try {
+    // Close the checkouts first, so a payment that finishes now is already in the list of subscriptions.
+    await expireOpenCheckouts(organizationId, billing.providerCustomerId);
+    for (const subscription of await organizationStripeSubscriptions(billing.providerCustomerId, organizationId, billing.providerSubscriptionId)) {
+      if (!subscriptionEnded(subscription.status)) await stripeClient().subscriptions.cancel(subscription.id);
+    }
+  } catch (error) {
+    console.error('Stripe did not end the billing of organization', organizationId, error instanceof Error ? error.message : 'unknown error');
+    throw new Error('Stripe did not confirm that your subscription ended, so nothing was deleted. Try again in a few minutes. If it fails again, contact support.');
   }
 }
 
@@ -63,7 +80,7 @@ export async function subscriptionCheckoutUrl(organizationId: string, userId: st
   const prepared = await db().begin(async sql => {
     const entitlement = await guardExistingSubscription(sql, organizationId);
     const previous = await loadAttempt(sql, organizationId);
-    if (!previous) await expireLegacyCheckouts(organizationId, entitlement.providerCustomerId);
+    if (!previous) await expireOpenCheckouts(organizationId, entitlement.providerCustomerId);
     let reusable: Stripe.Checkout.Session | undefined;
     if (previous) {
       const data = previous.parameters.subscription_data;
@@ -71,7 +88,7 @@ export async function subscriptionCheckoutUrl(organizationId: string, userId: st
       const expired = previous.parameters.expires_at && previous.parameters.expires_at <= Date.now() / 1000;
       // Never replay a pre-migration trial request just to find a lost session.
       if (!previous.sessionId && (!currentTerms || expired)) {
-        await expireLegacyCheckouts(organizationId, entitlement.providerCustomerId);
+        await expireOpenCheckouts(organizationId, entitlement.providerCustomerId);
       } else {
         const session = await sessionForAttempt(sql, organizationId, previous);
         if (session.status === 'complete') {

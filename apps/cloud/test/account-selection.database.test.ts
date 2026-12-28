@@ -5,7 +5,7 @@ import { db, closeDbForTests } from '@/lib/db';
 import { resetEnvForTests } from '@/lib/env';
 import { rememberSelection, getAccountSelection, getConnectionRevision, saveAccountSelection, stageAccountSelection } from '@/lib/connections/account-selection';
 import { listConnections, listOrganizationAdAccounts, loadEnabledAccountIds, loadProviderCredentials, removeProviderConnection, removeUnactivatedProviderConnection, setOrganizationAdAccountEnabled, upsertProviderConnection } from '@/lib/repository';
-import { appleUserDigest } from '@/lib/connections/platforms/apple-shared-login';
+import { appleUserDigest, shareAppleGrant } from '@/lib/connections/platforms/apple-shared-login';
 import type { TenantPrincipal } from '@/lib/types';
 import { createProject } from '@/lib/organizations/workspaces';
 import { isLocalAdportTestDatabase } from './local-adport-database';
@@ -145,8 +145,9 @@ suite('one-time provider account selection (local database)', () => {
       await connect(other.organizationId, other.userId!, { refreshToken: 'foreign', userDigest: appleUserDigest(1) });
       const appleId = randomUUID();
       await stageAccountSelection({ principal, id: appleId, provider: 'apple', accounts: [{ provider: 'apple', id: '1', name: 'Apple' }], previous: undefined,
-        grant: { credential: { refreshToken: 'newest', userDigest: appleUserDigest(1) }, scopes: ['searchads'] }, returnPath: '/dashboard/connections' });
-      // Apple ended the old grant at the sign-in, so this cannot wait for the account choice.
+        grant: { credential: { refreshToken: 'ended', userDigest: appleUserDigest(1) }, scopes: ['searchads'] }, returnPath: '/dashboard/connections' });
+      await rememberSelection(principal, appleId, { accountIds: ['1'], pageIds: [] });
+      await shareAppleGrant(principal.userId!, { refreshToken: 'newest', userDigest: appleUserDigest(1) });
       expect(await refreshToken(same)).toBe('newest');
       expect((await loadProviderCredentials(same)).apple?.userDigest).toBe(appleUserDigest(1));
       expect(await refreshToken(another)).toBe('another');
@@ -154,6 +155,8 @@ suite('one-time provider account selection (local database)', () => {
       expect(await refreshToken(other.organizationId)).toBe('foreign');
       expect(await admin`select event, tool, actor_user_id from public.audit_events where organization_id = ${same} and provider = 'apple'`)
         .toMatchObject([{ event: 'note', tool: 'oauth_connect', actor_user_id: principal.userId }]);
+      // The account picker was open during the new sign-in. It keeps its choice and saves the new grant.
+      expect((await getAccountSelection(principal, appleId))?.draft).toEqual({ accountIds: ['1'], pageIds: [] });
       await saveAccountSelection(principal, appleId, ['1']);
       expect(await refreshToken(principal.organizationId)).toBe('newest');
     } finally {

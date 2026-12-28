@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   checkout: vi.fn(), portal: vi.fn(), redirect: vi.fn((url: string): never => { throw new Error(`redirect:${url}`); }),
-  sessionPrincipal: vi.fn(), entitlement: vi.fn(), organization: vi.fn(), change: vi.fn(), endComplimentary: vi.fn(), revalidate: vi.fn(),
+  sessionPrincipal: vi.fn(), entitlement: vi.fn(), organization: vi.fn(), change: vi.fn(), details: vi.fn(), endComplimentary: vi.fn(), revalidate: vi.fn(),
 }));
 vi.mock('next/navigation', () => ({ redirect: mocks.redirect }));
 vi.mock('@/lib/product-analytics/product-analytics', () => ({ captureProductEvent: vi.fn() }));
@@ -10,9 +10,9 @@ vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.sessionPrincipa
 vi.mock('@/lib/billing/plans', () => ({ getOrganizationEntitlement: mocks.entitlement }));
 vi.mock('@/lib/organizations/workspaces', () => ({ requireOrganizationAdmin: mocks.organization }));
 vi.mock('@/lib/billing/billing-checkout', () => ({ subscriptionCheckoutUrl: mocks.checkout }));
-vi.mock('@/lib/billing/billing-plan-changes', () => ({ subscriptionPlanChangeUrl: mocks.change, endComplimentaryPlan: mocks.endComplimentary }));
+vi.mock('@/lib/billing/billing-plan-changes', () => ({ currentBillingDetails: mocks.details, subscriptionPlanChangeUrl: mocks.change, endComplimentaryPlan: mocks.endComplimentary }));
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidate }));
-import { changeProjectSubscriptionForm } from '@/app/dashboard/billing/actions';
+import { changeProjectSubscriptionForm, currentProjectBillingInterval } from '@/app/dashboard/billing/actions';
 vi.mock('@/lib/billing/billing', () => ({ stripeClient: () => ({ billingPortal: { sessions: { create: mocks.portal } } }) }));
 import { startSubscription, startSubscriptionForm, openBillingPortalForm, startProjectSubscriptionForm, openProjectBillingPortalForm } from '@/app/dashboard/billing/actions';
 
@@ -101,8 +101,16 @@ describe('plan change authorization', () => {
   it.each(['project', 'organization'])('requires ownership at the %s boundary', async boundary => {
     if (boundary === 'project') mocks.sessionPrincipal.mockResolvedValue({ role: 'member' });
     else mocks.organization.mockResolvedValue({ role: 'admin' });
+    await expect(currentProjectBillingInterval('client-project')).rejects.toThrow('Only the workspace owner');
+    expect(mocks.details).not.toHaveBeenCalled();
     expect((await changeProjectSubscriptionForm('client-project', 'business', 'monthly', {}, new FormData())).error).toBeTruthy();
     expect(mocks.change).not.toHaveBeenCalled(); expect(mocks.endComplimentary).not.toHaveBeenCalled();
+  });
+  it('reads the current interval from the shared billing account of the displayed project', async () => {
+    mocks.details.mockResolvedValue({ interval: 'annual' });
+    expect(await currentProjectBillingInterval('client-project')).toBe('annual');
+    expect(mocks.sessionPrincipal).toHaveBeenCalledWith('client-project');
+    expect(mocks.details).toHaveBeenCalledWith(expect.objectContaining({ providerCustomerId: 'cus_existing' }), 'shared-company');
   });
   it('validates plan changes and keeps provider failures private', async () => {
     await changeProjectSubscriptionForm('project', 'enterprise', 'monthly', {}, new FormData());

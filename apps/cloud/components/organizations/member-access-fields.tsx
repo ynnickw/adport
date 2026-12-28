@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Checkbox } from '../ui/controls';
 import { InfoTooltip } from '../ui/info-tooltip';
 import { sentenceCase } from '../ui/ui';
@@ -20,11 +20,21 @@ export function MemberAccessFields({ roles, projects, initialRole, initialProjec
 }) {
   const [role, setRole] = useState(initialRole);
   const [selected, setSelected] = useState(new Set(initialProjectIds));
+  const roleField = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const form = roleField.current?.closest('form');
+    const reset = () => {
+      setRole(initialRole);
+      setSelected(new Set(initialProjectIds));
+    };
+    form?.addEventListener('reset', reset);
+    return () => form?.removeEventListener('reset', reset);
+  }, [initialRole, initialProjectIds]);
   const allProjects = role === 'owner' || role === 'admin';
   // Saving with an unchanged role keeps each project's own role, so show the ones that differ.
   const ownRole = (projectId: string) => editing && role === initialRole && projectRoles[projectId] !== role ? projectRoles[projectId] : undefined;
   return <>
-    <MemberRoleField scope="organization" value={role} onValueChange={setRole}
+    <MemberRoleField ref={roleField} scope="organization" value={role} onValueChange={setRole}
       options={roles.map(option => ({ ...option, disabled: !seatAvailable && option.value !== 'viewer' }))} />
     {editing && ['owner', 'admin'].includes(initialRole) && !allProjects ? <p className="field-hint">API keys this person created will stop working.</p> : null}
     {editing && role === 'owner' && initialRole !== 'owner' ? <p className="field-hint">The member must accept an email invitation before becoming an owner.</p> : null}

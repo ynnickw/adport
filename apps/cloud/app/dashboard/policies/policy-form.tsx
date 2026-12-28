@@ -114,6 +114,7 @@ export function PolicyForm({ organizationId, canAdminister, policy, writeAccess,
   const router = useRouter();
   const [draft, setDraft] = useState(() => createPolicySettingsDraft(policy, accounts.map(account => account.accountId)));
   const [saved, setSaved] = useState(draft);
+  const [openedPolicy, setOpenedPolicy] = useState(policy);
   const [message, setMessage] = useState<{ error?: string }>({});
   const toast = useToast();
   const [busy, setBusy] = useState(false);
@@ -144,11 +145,11 @@ export function PolicyForm({ organizationId, canAdminister, policy, writeAccess,
     try {
       const response = await fetch('/api/settings', {
         method: 'PATCH', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ organizationId, ...input }),
+        body: JSON.stringify({ organizationId, openedPolicy, ...input }),
       });
       const result = await response.json().catch(() => ({})) as { error?: string };
       if (!response.ok) setMessage({ error: result.error ?? 'Unable to save settings.' });
-      else { toast('Policy saved.'); setSaved(draft); router.refresh(); }
+      else { toast('Policy saved.'); setSaved(draft); setOpenedPolicy(input.policy); router.refresh(); }
     } catch {
       setMessage({ error: 'Could not save the policy. Check your connection and try again.' });
     } finally {

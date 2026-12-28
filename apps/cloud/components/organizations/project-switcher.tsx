@@ -4,6 +4,7 @@ import { PiArrowRight, PiCheck } from 'react-icons/pi';
 import { useEffect, useId, useRef, useState, useTransition, type KeyboardEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { selectProjectAction } from '@/app/dashboard/projects/actions';
+import { projectSwitchPath } from '@/lib/auth/return-path';
 import type { ProjectAccess } from '@/lib/organizations/workspaces';
 import { Button, Chevron } from '../ui/controls';
 import { SearchField } from '../ui/list-controls';
@@ -47,7 +48,7 @@ export function ProjectSwitcher({ projects, currentProjectId }: { projects: Proj
     setError('');
     const form = new FormData();
     form.set('projectId', projectId);
-    form.set('return_to', window.location.pathname + window.location.search);
+    form.set('return_to', projectSwitchPath(window.location.pathname + window.location.search));
     startTransition(async () => {
       try { await selectProjectAction(form); }
       catch (reason) {

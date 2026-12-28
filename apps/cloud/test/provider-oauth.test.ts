@@ -217,4 +217,12 @@ describe('hosted provider OAuth broker', () => {
 
     await expect(oauthAdapter('tiktok').revoke({ accessToken: 'tenant-grant' })).rejects.toThrow(/TikTok token revocation failed/);
   });
+
+  it.each([40102, 40105])('counts TikTok code %s as revoked, because the token no longer works', async code => {
+    Object.assign(process.env, APP_ENV);
+    resetEnvForTests();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ code })));
+
+    await expect(oauthAdapter('tiktok').revoke({ accessToken: 'tenant-grant' })).resolves.toBe(true);
+  });
 });

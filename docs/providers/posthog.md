@@ -14,7 +14,7 @@ This works with PostHog Cloud in the US and EU. For self-hosted PostHog, use the
 2. **Sign in to PostHog,** choose the projects Adport may read, and approve read access.
 3. **Enable the projects** for assistants in Adport. They do not use ad account slots.
 
-Disconnecting revokes the access at PostHog and removes the credentials from Adport. If you reconnect in the other region, choose your projects again.
+Disconnecting revokes the access at PostHog, unless another connection may use the same login, and removes the credentials from Adport. If you reconnect in the other region, choose your projects again.
 
 ### Command line
 

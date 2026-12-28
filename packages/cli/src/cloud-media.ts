@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { AdportError, LocalMediaResolver, MAX_PROJECT_MEDIA_BYTES, PROJECT_MEDIA_TYPES } from '@adport/core';
+import { AdportError, LocalMediaResolver, MAX_PROJECT_MEDIA_BYTES, PROJECT_MEDIA_TYPES, type AdportErrorCode } from '@adport/core';
 import { z } from 'zod';
 
 export interface CloudOptions { cloudUrl: string; apiKeyEnv: string }
@@ -19,8 +19,8 @@ export async function cloudTool(tool: string, input: unknown, options: CloudOpti
   let result: unknown;
   try { result = await response.json(); } catch { throw new AdportError('PROVIDER_ERROR', 'Cloud returned an invalid tool response.'); }
   if (!response.ok) {
-    const error = result && typeof result === 'object' && 'error' in result ? result.error : undefined;
-    throw new AdportError('PROVIDER_ERROR', typeof error === 'string' ? error : 'Cloud tool request failed.');
+    const { error, code, details } = (result ?? {}) as { error?: unknown; code?: AdportErrorCode; details?: unknown };
+    throw new AdportError(code ?? 'PROVIDER_ERROR', typeof error === 'string' ? error : 'Cloud tool request failed.', details);
   }
   return result;
 }

@@ -95,6 +95,18 @@ it('reveals API key settings in Developer settings when following a capability l
   expect(requests).toHaveLength(1);
 });
 
+it('marks keys that cannot change ads as read only', async () => {
+  render(<ApiKeyManager organizationId="fixture-project" suggestedProviders={[]} />);
+  await waitFor(() => expect(requests).toHaveLength(1));
+  const key = { keyPrefix: 'fixture', createdAt: new Date().toISOString(), lastUsedAt: null };
+  await act(async () => requests[0]!.resolve(Response.json({ keys: [
+    { ...key, id: 'reader', name: 'Reader key', scopes: ['tools:read'] },
+    { ...key, id: 'editor', name: 'Editor key', scopes: ['tools:read', 'tools:write'] },
+  ] })));
+  expect(screen.getByText('Reader key').closest('li')?.textContent).toContain('Read only');
+  expect(screen.getByText('Editor key').closest('li')?.textContent).not.toContain('Read only');
+});
+
 it('previews a Standard migration and limits it to connected platforms when saved', async () => {
   render(<ToastProvider><ToolCatalogEditor organizationId="fixture-project" connection={{ type: 'key', id: 'fixture' }}
     initialSelection={{ profile: 'full', providers: null }} suggestedProviders={['meta']} scopes={['tools:read']}

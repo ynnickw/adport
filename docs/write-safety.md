@@ -17,6 +17,7 @@ The command line, the local MCP server, the hosted MCP server and the REST API s
 - The account has been protected in the meantime.
 - The change breaks the policy, or the policy changed after the preview.
 - A previous value shown in the preview is no longer the current one.
+- A conversion file no longer gives the same events, for example because a row has become too old for the platform.
 
 Two calls at the same time with the same approval lead to one attempt at most.
 
@@ -86,6 +87,8 @@ The reason uses the platform's own code if it has a readable one. Otherwise it n
 ## When a result is unknown
 
 An approval stays used up after a timeout, a partial change, a failed check or a failed audit entry. Adport never opens it again and never repeats the call.
+
+The REST API and the command line also say this in the error. `details.apply_state` is `REFUSED` or `NOT_STARTED` if nothing was changed, `UNCONFIRMED` if the result is unknown, and `APPLIED_AUDIT_UNCONFIRMED` if the change was made but could not be recorded. Do not repeat a change after the last two.
 
 A missing approval does not prove success. Check the resource on the platform and the audit events before you ask for a new preview.
 

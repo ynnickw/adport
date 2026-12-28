@@ -15,8 +15,9 @@ export async function requestPasswordReset(_state: RecoveryRequestState, form: F
   callback.searchParams.set('return_to', target.pathname + target.search);
   try {
     const { error } = await (await createClient()).auth.resetPasswordForEmail(email.data, { redirectTo: callback.toString() });
-    if (error) return { error: 'The reset email could not be sent. Wait a minute and try again.' };
     // Same response for unknown addresses; do not reveal whether an account exists.
+    // Auth limits how often it sends an email only for addresses with an account.
+    if (error && error.code !== 'over_email_send_rate_limit') return { error: 'The reset email could not be sent. Wait a minute and try again.' };
     return { sent: true };
   } catch { return { error: 'The reset email could not be sent. Check your connection and try again.' }; }
 }

@@ -71,7 +71,7 @@ export type Database = {
       organization_groups: {
         Row: {
           created_at: string
-          created_by: string
+          created_by: string | null
           default_project_id: string
           id: string
           logo_path: string | null
@@ -80,7 +80,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           "created_at"?: string
-          created_by: string
+          created_by?: string | null
           default_project_id: string
           id: string
           logo_path?: string | null
@@ -88,7 +88,7 @@ export type Database = {
         }
         Update: {
           "created_at"?: string
-          "created_by"?: string
+          "created_by"?: string | null
           "default_project_id"?: string
           "id"?: string
           logo_path?: string | null
@@ -107,7 +107,7 @@ export type Database = {
       api_keys: {
         Row: {
           created_at: string
-          created_by: string
+          created_by: string | null
           expires_at: string | null
           id: string
           key_prefix: string
@@ -122,7 +122,7 @@ export type Database = {
         }
         Insert: {
           created_at?: string
-          created_by: string
+          created_by?: string | null
           expires_at?: string | null
           id?: string
           key_prefix: string
@@ -137,7 +137,7 @@ export type Database = {
         }
         Update: {
           created_at?: string
-          created_by?: string
+          created_by?: string | null
           expires_at?: string | null
           id?: string
           key_prefix?: string
@@ -223,7 +223,7 @@ export type Database = {
       connections: {
         Row: {
           connected_at: string
-          connected_by: string
+          connected_by: string | null
           external_label: string | null
           external_subject: string | null
           id: string
@@ -237,7 +237,7 @@ export type Database = {
         }
         Insert: {
           connected_at?: string
-          connected_by: string
+          connected_by?: string | null
           external_label?: string | null
           external_subject?: string | null
           id?: string
@@ -251,7 +251,7 @@ export type Database = {
         }
         Update: {
           connected_at?: string
-          connected_by?: string
+          connected_by?: string | null
           external_label?: string | null
           external_subject?: string | null
           id?: string
@@ -624,7 +624,7 @@ export type Database = {
         Row: {
           archived_at: string | null
           created_at: string
-          created_by: string
+          created_by: string | null
           id: string
           logo_path: string | null
           name: string
@@ -636,7 +636,7 @@ export type Database = {
         Insert: {
           "archived_at"?: string | null
           "created_at"?: string
-          created_by: string
+          created_by?: string | null
           "id"?: string
           logo_path?: string | null
           name: string
@@ -647,7 +647,7 @@ export type Database = {
         Update: {
           "archived_at"?: string | null
           "created_at"?: string
-          "created_by"?: string
+          "created_by"?: string | null
           "id"?: string
           logo_path?: string | null
           "name"?: string

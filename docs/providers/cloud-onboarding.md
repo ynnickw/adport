@@ -116,7 +116,7 @@ Both connections appear for every project as soon as the app is set. Google's ap
 - **Assistants** can use only enabled accounts, for reading and for changes.
 - **LinkedIn** may not grant a refresh token. Users with only an access token must sign in again when it expires.
 - **Disconnecting Snapchat, Spotify, Pinterest or LinkedIn** deletes the credential from Adport only. The user must also remove the access in the platform's settings, and Adport says so.
-- **Disconnecting X** also ends the access at X. X tokens do not expire on their own.
+- **Disconnecting X** also ends the access at X, unless another connection may use the same login. X tokens do not expire on their own. See [disconnecting and deleting](../cloud/deployment-model.md#disconnecting-and-deleting).
 
 ## Technical details
 
@@ -137,7 +137,7 @@ Both connections appear for every project as soon as the app is set. Google's ap
 3. The browser gets only the temporary token and opens X's `oauth/authorize` page.
 4. The callback uses `oauth_token` and `oauth_verifier` once, checks administrator access again, then stores the grant.
 
-X does not use OAuth 2.0 scopes, bearer tokens or an added state parameter. Disconnecting calls X's OAuth 1.0a invalidation endpoint and needs an answer that confirms the same token. See X's [three-legged flow](https://docs.x.com/fundamentals/authentication/oauth-1-0a/obtaining-user-access-tokens) and [authentication reference](https://docs.x.com/fundamentals/authentication/api-reference).
+X does not use OAuth 2.0 scopes, bearer tokens or an added state parameter. Disconnecting calls X's OAuth 1.0a invalidation endpoint and needs an answer that confirms the same token, or that says the token no longer works. See X's [three-legged flow](https://docs.x.com/fundamentals/authentication/oauth-1-0a/obtaining-user-access-tokens) and [authentication reference](https://docs.x.com/fundamentals/authentication/api-reference).
 
 ### How Google sign-in works
 

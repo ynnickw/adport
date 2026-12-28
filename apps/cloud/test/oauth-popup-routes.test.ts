@@ -6,11 +6,12 @@ import { popupReturnPath } from '@/lib/connections/oauth-popup';
 import { resetEnvForTests } from '@/lib/env';
 import { PINTEREST_PIN_SCOPES, PINTEREST_SECRET_PIN_SCOPES, pinterestAuthorizationScopes } from '@adport/provider-pinterest';
 
-const mocks = vi.hoisted(() => ({ session: vi.fn(), create: vi.fn(), consume: vi.fn(), exchange: vi.fn(), stage: vi.fn(), list: vi.fn(), adapter: vi.fn() }));
+const mocks = vi.hoisted(() => ({ session: vi.fn(), create: vi.fn(), consume: vi.fn(), exchange: vi.fn(), stage: vi.fn(), list: vi.fn(), adapter: vi.fn(), share: vi.fn() }));
 vi.mock('@/lib/auth/principal', () => ({ sessionPrincipal: mocks.session }));
 vi.mock('@/lib/connections/provider-rollout', () => ({ providerAllowedForOrganization: () => true }));
 vi.mock('@/lib/connections/provider-oauth', () => ({ oauthAdapter: mocks.adapter }));
 vi.mock('@/lib/connections/account-selection', () => ({ stageAccountSelection: mocks.stage, getConnectionRevision: async () => undefined }));
+vi.mock('@/lib/connections/platforms/apple-shared-login', () => ({ shareAppleGrant: mocks.share }));
 vi.mock('@/lib/repository', () => ({ createOAuthTransaction: mocks.create, consumeOAuthTransaction: mocks.consume,
   recordAudit: vi.fn() }));
 vi.mock('@/lib/runtime/runtime', () => ({ discoverProviderAccounts: async (_principal: unknown, _provider: unknown, credential: unknown) => ({ accounts: await mocks.list(), credential }) }));
@@ -41,7 +42,7 @@ describe('shared popup OAuth routes', () => {
     mocks.session.mockRejectedValueOnce(new Error('private failure detail'));
     const failure = new URL((await start(request, context)).headers.get('location')!);
     expect(failure.pathname).toBe('/dashboard/connections');
-    expect(failure.searchParams.get('error')).toBe('Could not start authorization. Try again from this project.');
+    expect(failure.searchParams.get('error')).toBe('start');
   });
 
   it('binds Pinterest Pin permissions to the one-use transaction and ignores forged callback options', async () => {
@@ -170,7 +171,7 @@ describe('shared popup OAuth routes', () => {
     const location = new URL(result.headers.get('location')!);
     const destination = new URL(popup ? location.searchParams.get('next')! : location.href, location.origin);
     expect(destination.pathname).toBe('/dashboard/analytics');
-    expect(destination.searchParams.get('error')).toContain('Could not start authorization');
+    expect(destination.searchParams.get('error')).toBe('start');
     expect(location.toString()).not.toContain('private failure detail');
     expect(mocks.create).not.toHaveBeenCalled();
   });
@@ -179,7 +180,15 @@ describe('shared popup OAuth routes', () => {
     const result = await callback(new Request('https://app.adport.test/api/oauth/x/callback?code=code&state=state'), { params: Promise.resolve({ provider: 'x' }) });
     const location = new URL(result.headers.get('location')!);
     expect(location.pathname).toBe('/oauth/provider-complete');
-    expect(location.searchParams.get('next')).toMatch(/^\/onboarding\?error=/);
+    expect(location.searchParams.get('next')).toBe('/onboarding?error=verify.x.read');
+    expect(mocks.stage).not.toHaveBeenCalled();
+  });
+  it('hands a new Apple sign-in to the other projects even when account discovery fails', async () => {
+    const credential = { refreshToken: 'secret', userDigest: 'digest' };
+    mocks.exchange.mockResolvedValue(credential);
+    mocks.list.mockRejectedValue(new Error('Apple Ads API error (HTTP 429)'));
+    await callback(new Request('https://app.adport.test/api/oauth/apple/callback?code=code&state=state'), { params: Promise.resolve({ provider: 'apple' }) });
+    expect(mocks.share).toHaveBeenCalledExactlyOnceWith('user', credential);
     expect(mocks.stage).not.toHaveBeenCalled();
   });
   it('ignores invalid popup IDs and retains same-tab redirects', async () => {

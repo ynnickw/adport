@@ -1,6 +1,6 @@
 import { apiPrincipal, requireScope } from '@/lib/auth/principal';
 import { createTenantRuntime } from '@/lib/runtime/runtime';
-import { apiError, noStoreJson } from '@/lib/http';
+import { noStoreJson, toolError } from '@/lib/http';
 import { principalToolSelection } from '@/lib/assistants/tool-catalog';
 
 export async function POST(request: Request, { params }: { params: Promise<{ tool: string }> }) {
@@ -14,6 +14,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ too
     const input = await request.json();
     return noStoreJson(await runtime.registry.call(tool, input, runtime.ctx));
   } catch (error) {
-    return apiError(error);
+    return toolError(error);
   }
 }

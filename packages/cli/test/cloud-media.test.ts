@@ -34,6 +34,15 @@ describe('headless Cloud media CLI orchestration', () => {
     const link = `${path}.link`; await symlink(path, link); await expect(uploadCloudMedia(link, options, fake)).rejects.toThrow('symbolic link'); expect(calls).toHaveLength(1);
   });
 
+  it('passes on what the server says about a failed tool', async () => {
+    process.env.ADPORT_MEDIA_TEST_KEY = 'adp_fixture';
+    const failed = (body: unknown, status: number) => cloudTool('google_set_budget', {}, options, async () => Response.json(body, { status }));
+    const details = { approval_consumed: true, apply_state: 'UNCONFIRMED' };
+    await expect(failed({ error: 'The outcome is unknown.', code: 'PROVIDER_ERROR', details }, 502)).rejects.toMatchObject({ code: 'PROVIDER_ERROR', message: 'The outcome is unknown.', details });
+    await expect(failed({ error: 'Invalid input for google_set_budget', code: 'INVALID_INPUT', details: [{ path: ['campaign_id'] }] }, 400)).rejects.toMatchObject({ code: 'INVALID_INPUT', details: [{ path: ['campaign_id'] }] });
+    await expect(failed({ error: 'Internal server error.' }, 500)).rejects.toMatchObject({ code: 'PROVIDER_ERROR', message: 'Internal server error.', details: undefined });
+  });
+
   it('never prints or forwards credentials through insecure origins, URL credentials, or OAuth default-project routing', async () => {
     process.env.ADPORT_MEDIA_TEST_KEY = 'adp_fixture';
     for (const cloudUrl of ['http://example.test', 'https://user:pass@example.test', 'https://example.test/path']) await expect(cloudTool('media_get', {}, { ...options, cloudUrl })).rejects.toThrow('HTTPS origin');

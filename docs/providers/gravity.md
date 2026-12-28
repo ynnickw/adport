@@ -145,7 +145,7 @@ If Gravity refuses single events, the result says how many and why. Sending is t
 
 Adport publishes its public OAuth client data at `/oauth/clients/gravity` on its HTTPS Cloud address and uses PKCE. The callback is `/api/oauth/gravity/callback`. An operator needs no shared key or client secret. See Gravity's [sign-in and permission guide](https://docs.trygravity.com/advertisers/claude-chatgpt).
 
-Adport stores and refreshes each project's grant in its encrypted vault, and asks Gravity to revoke it when you disconnect. Sign-in uses Gravity's advertiser MCP resource. If Gravity returns its own approval plan or has no matching operation, Adport tells you.
+Adport stores and refreshes each project's grant in its encrypted vault, and asks Gravity to revoke it when you disconnect, unless another connection may use the same login. Sign-in uses Gravity's advertiser MCP resource. If Gravity returns its own approval plan or has no matching operation, Adport tells you.
 
 On the command line, Adport reads the advertiser with `GET /info` and stores the key with file mode `0600`. Without stored credentials, the CLI and MCP server read `GRAVITY_API_KEY`. The account ID is the key's `advertiser_id`. Adport never shows the login email that `/info` also returns.
 

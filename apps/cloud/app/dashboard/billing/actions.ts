@@ -11,7 +11,7 @@ import { getOrganizationEntitlement, type BillingInterval, type PlanId } from '@
 import { env } from '@/lib/env';
 import { isSelfManaged } from '@/lib/deployment';
 import { requireOrganizationAdmin } from '@/lib/organizations/workspaces';
-import { endComplimentaryPlan, subscriptionPlanChangeUrl } from '@/lib/billing/billing-plan-changes';
+import { currentBillingDetails, endComplimentaryPlan, subscriptionPlanChangeUrl } from '@/lib/billing/billing-plan-changes';
 import { revalidatePath } from 'next/cache';
 
 function requireOwner(role: string | undefined): void {
@@ -32,6 +32,11 @@ async function requireBillingOwner(projectId?: string) {
 }
 
 export interface BillingActionState { error?: string; }
+
+export async function currentProjectBillingInterval(projectId: string | undefined): Promise<BillingInterval | null> {
+  const { entitlement, billingOrganizationId } = await requireBillingOwner(projectId);
+  return (await currentBillingDetails(entitlement, billingOrganizationId)).interval;
+}
 
 export async function changeProjectSubscriptionForm(projectId: string | undefined, plan: PlanId, interval: BillingInterval, _state: BillingActionState, form: FormData): Promise<BillingActionState> {
   let url: string;

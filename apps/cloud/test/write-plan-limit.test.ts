@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AdportError, defineTool, ToolRegistry, type ToolContext } from '@adport/core';
+import { z } from 'zod';
 import type { TenantPrincipal } from '@/lib/types';
 import { HttpError } from '@/lib/http';
 
@@ -45,5 +47,34 @@ describe('REST write entitlement denial', () => {
     mocks.principal.mockResolvedValue({ ...principal, scopes: ['tools:read', 'tools:write'], entitlement: { planId: 'pro', planName: 'Pro', writeAccess: true } });
     expect((await invoke()).status).toBe(200);
     expect(mocks.call).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('REST tool failures', () => {
+  it('says what happened to an approved change', async () => {
+    mocks.principal.mockResolvedValue({ ...principal, scopes: ['tools:read', 'tools:write'] });
+    const details = { approval_consumed: true, apply_state: 'APPLIED_AUDIT_UNCONFIRMED', resource_ids: ['7'] };
+    mocks.call.mockRejectedValue(new AdportError('PROVIDER_ERROR', 'Do not repeat the write.', details));
+    const response = await invoke();
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({ error: 'Do not repeat the write.', code: 'PROVIDER_ERROR', details });
+  });
+  it('names the input field that is wrong', async () => {
+    const registry = new ToolRegistry();
+    registry.register(defineTool({ name: 'campaign_pause', namespace: 'google', description: 'Fixture', input: z.object({ campaign_id: z.string() }), annotations: { readOnly: true }, handler: async () => ({}) }));
+    mocks.get.mockImplementation(name => registry.get(name));
+    mocks.call.mockImplementation((name, input) => registry.call(name, input, {} as ToolContext));
+    const response = await invoke();
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: 'Invalid input for campaign_pause', code: 'INVALID_INPUT', details: [{ path: ['campaign_id'] }] });
+  });
+  it('hides the text of an unexpected failure', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mocks.get.mockReturnValue({ annotations: { readOnly: true } });
+    mocks.call.mockRejectedValue(new Error('connect postgres://user:secret@db'));
+    const response = await invoke();
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: 'Internal server error.' });
+    log.mockRestore();
   });
 });

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { clientAddress } from '@/lib/http';
 import { enforceRateLimit } from '@/lib/repository';
 import { joinCloudWaitlist } from '@/lib/support/waitlist';
 
@@ -78,12 +79,7 @@ export async function POST(request: Request): Promise<Response> {
   if (!payload.success) return respond(request, { error: 'Enter a valid email and agree to the early-access email.' }, 400);
   if (payload.data.website) return respond(request, { ok: true });
   try {
-    // Vercel overwrites this header at its edge. Other hosts share the fallback
-    // bucket rather than trusting a caller-controlled X-Forwarded-For header.
-    const address = process.env.VERCEL === '1'
-      ? request.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim() || 'unknown'
-      : 'non-vercel';
-    if (!await enforceRateLimit(`waitlist:ip:${address}`, 5)
+    if (!await enforceRateLimit(`waitlist:ip:${clientAddress(request)}`, 5)
       || !await enforceRateLimit('waitlist:global', 100)) {
       return respond(request, { error: 'Too many attempts.' }, 429);
     }

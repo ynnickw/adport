@@ -34,16 +34,18 @@ async function textBody(response: Response): Promise<string> {
   finally { reader.releaseLock(); }
 }
 
-async function signedPost(app: App, url: string, parameters: Record<string, string>, token: { key: string; secret: string } | undefined, fetchImpl: typeof fetch): Promise<Response> {
+async function sendSigned(app: App, url: string, parameters: Record<string, string>, token: { key: string; secret: string } | undefined, fetchImpl: typeof fetch): Promise<Response> {
   requireValues(app.consumerKey, app.consumerSecret);
   const signer = createXSigner(app);
   // OAuth-specific parameters belong in the Authorization header. Include
   // them in the signature once, and send no query string or request body.
   const authorization = signer.authorize({ method: 'POST', url, data: parameters }, token);
-  let response: Response;
   try {
-    response = await fetchImpl(url, { method: 'POST', headers: { ...signer.toHeader({ ...authorization, ...parameters }) }, redirect: 'error', signal: AbortSignal.timeout(30_000) });
+    return await fetchImpl(url, { method: 'POST', headers: { ...signer.toHeader({ ...authorization, ...parameters }) }, redirect: 'error', signal: AbortSignal.timeout(30_000) });
   } catch { throw failure('OAuth transport failed; restart authorization rather than replaying the exchange'); }
+}
+
+function requireOk(response: Response): Response {
   if (response.status !== 200) throw failure(`OAuth request failed (HTTP ${response.status})`);
   return response;
 }
@@ -62,7 +64,7 @@ export async function requestXToken(app: App, callback: string, fetchImpl: typeo
   let url: URL;
   try { url = new URL(callback); } catch { throw new AdportError('INVALID_INPUT', 'x: an exact registered HTTPS callback is required'); }
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw new AdportError('INVALID_INPUT', 'x: an exact registered HTTPS callback without query or fragment is required');
-  const values = await tokens(await signedPost(app, REQUEST_TOKEN_URL, { oauth_callback: url.href }, undefined, fetchImpl));
+  const values = await tokens(requireOk(await sendSigned(app, REQUEST_TOKEN_URL, { oauth_callback: url.href }, undefined, fetchImpl)));
   if (values.getAll('oauth_callback_confirmed').length !== 1 || values.get('oauth_callback_confirmed') !== 'true') throw failure('OAuth callback was not confirmed');
   return { requestToken: values.get('oauth_token')!, requestTokenSecret: values.get('oauth_token_secret')! };
 }
@@ -74,13 +76,23 @@ export function buildXAuthorizationUrl(requestToken: string): string {
 
 export async function exchangeXToken(app: App, request: XRequestTokens, verifier: string, fetchImpl: typeof fetch = fetch): Promise<XUserTokens> {
   requireValues(request.requestToken, request.requestTokenSecret, verifier);
-  const values = await tokens(await signedPost(app, ACCESS_TOKEN_URL, { oauth_verifier: verifier }, { key: request.requestToken, secret: request.requestTokenSecret }, fetchImpl));
+  const values = await tokens(requireOk(await sendSigned(app, ACCESS_TOKEN_URL, { oauth_verifier: verifier }, { key: request.requestToken, secret: request.requestTokenSecret }, fetchImpl)));
   return { accessToken: values.get('oauth_token')!, accessTokenSecret: values.get('oauth_token_secret')! };
+}
+
+/** X answers 401 with code 89 for a token that no longer works. Code 32 means that the request itself was refused. */
+async function reportsInvalidToken(response: Response): Promise<boolean> {
+  try {
+    const body = JSON.parse(await textBody(response)) as { errors?: Array<{ code?: number }> };
+    return Boolean(body.errors?.some(error => error.code === 89));
+  } catch { return false; }
 }
 
 export async function revokeXToken(credentials: XAdsCredentials, fetchImpl: typeof fetch = fetch): Promise<void> {
   requireValues(credentials.accessToken, credentials.accessTokenSecret);
-  const response = await signedPost(credentials, INVALIDATE_TOKEN_URL, {}, { key: credentials.accessToken, secret: credentials.accessTokenSecret }, fetchImpl);
+  const response = await sendSigned(credentials, INVALIDATE_TOKEN_URL, {}, { key: credentials.accessToken, secret: credentials.accessTokenSecret }, fetchImpl);
+  if (response.status === 401 && await reportsInvalidToken(response)) return;
+  requireOk(response);
   let value: unknown;
   try { value = JSON.parse(await textBody(response)); } catch { throw failure('invalid OAuth revocation response'); }
   if (!value || typeof value !== 'object' || !('access_token' in value) || value.access_token !== credentials.accessToken) throw failure('OAuth revocation was not confirmed for this token');

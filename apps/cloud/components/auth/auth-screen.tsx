@@ -91,7 +91,7 @@ function Credentials({ email, signup, returnTo, back }: { email?: string; signup
   return <>
     <h1>{delivery.sent ? 'Check your email' : signup ? 'Create your account' : email ? 'Enter your password' : 'Sign in'}</h1>
     {email && <div className="login-identity"><span>{email}</span><button type="button" onClick={back}>Change</button></div>}
-    {delivery.sent ? <p role="status" className="callout">If this address has an account, you’ll receive a {delivery.sent} link shortly.</p> : <>
+    {delivery.sent ? <p role="status" className="callout">If this address has an account, you’ll receive a {delivery.sent} link shortly. If no email arrives, wait a minute before you request another.</p> : <>
       <form action={signup ? signUp : login} className="login-fields">
         {destination}
         {email ? <input hidden readOnly name="email" autoComplete="username" value={email} /> : <Input name="email" aria-label="Email" autoComplete="username" placeholder="Email address" type="email" required />}
