@@ -123,12 +123,12 @@ export async function applyPlanToPrincipal(principal: TenantPrincipal): Promise<
   };
 }
 
-export async function canWriteOnPlan(plan: PlanDefinition, organizationId: string, userId: string | undefined, role: TenantPrincipal['role']): Promise<boolean> {
+export async function canWriteOnPlan(plan: PlanDefinition, organizationId: string, userId: string | undefined, role: TenantPrincipal['role'], sql: postgres.Sql | postgres.TransactionSql = db()): Promise<boolean> {
   let writeAllowed = plan.writeAccess && role !== 'viewer';
   if (writeAllowed && userId && plan.maxMembers !== null) {
     // A downgrade must not leave more people writing than the paid seat allowance.
     // Preserve membership/admin rights; extra editors retain read-only ad access.
-    const seats = await db()<Array<{ userId: string }>>`
+    const seats = await sql<Array<{ userId: string }>>`
       select member.user_id from public.organization_group_memberships member
       join public.organizations project on project.organization_group_id = member.organization_group_id
       where project.id = ${organizationId} and member.role <> 'viewer'

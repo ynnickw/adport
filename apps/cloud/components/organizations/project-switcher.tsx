@@ -7,6 +7,7 @@ import { selectProjectAction } from '@/app/dashboard/projects/actions';
 import { projectSwitchPath } from '@/lib/auth/return-path';
 import type { ProjectAccess } from '@/lib/organizations/workspaces';
 import { Button, Chevron } from '../ui/controls';
+import { Dialog } from '../ui/dialog';
 import { SearchField } from '../ui/list-controls';
 import { useAnchoredLayer } from '../ui/anchored-layer';
 import { NewProjectDialog } from './new-project-dialog';
@@ -14,7 +15,7 @@ import { NewOrganizationDialog } from './new-organization-dialog';
 import { WorkspaceLogo } from './workspace-logo';
 import { workspaceLogoUrl } from '@/lib/organizations/workspace-logos';
 
-export function ProjectSwitcher({ projects, currentProjectId }: { projects: ProjectAccess[]; currentProjectId: string }) {
+export function ProjectSwitcher({ projects, currentProjectId, editNames }: { projects: ProjectAccess[]; currentProjectId: string; editNames?: React.ReactNode }) {
   const current = projects.find(project => project.id === currentProjectId);
   const router = useRouter();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -27,7 +28,7 @@ export function ProjectSwitcher({ projects, currentProjectId }: { projects: Proj
   const position = useAnchoredLayer(open, trigger, panel, { minWidth: 352, maxWidth: 352, heightLimit: 560 });
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState('');
-  const [creating, setCreating] = useState<'project' | 'organization' | null>(null);
+  const [creating, setCreating] = useState<'project' | 'organization' | 'names' | null>(null);
   const organizationLogoUrl = current ? workspaceLogoUrl('organization', current.organizationId, current.organizationLogoPath) : null;
   const canManage = current && ['owner', 'admin'].includes(current.organizationRole);
   const organizations = [...new Map(projects.map(project => [project.organizationId, project])).values()];
@@ -113,9 +114,11 @@ export function ProjectSwitcher({ projects, currentProjectId }: { projects: Proj
       <div className="workspace-menu-actions">{view === 'projects' ? <>
         {canManage ? <Button type="button" className="workspace-menu-action" onClick={() => { close(); setCreating('project'); }}><span aria-hidden="true">+</span> New project</Button> : null}
         <Button type="button" className="workspace-menu-action" onClick={() => navigate('/dashboard/projects')}>{canManage ? 'Manage projects' : 'View projects'}<PiArrowRight className="workspace-action-arrow" aria-hidden="true" /></Button>
+        {canManage && editNames ? <Button type="button" className="workspace-menu-action" onClick={() => { close(); setCreating('names'); }}>Edit workspace names</Button> : null}
         {canManage ? <Button type="button" className="workspace-menu-action" onClick={() => navigate('/dashboard/organization')}>Organization settings<PiArrowRight className="workspace-action-arrow" aria-hidden="true" /></Button> : null}
       </> : <Button type="button" className="workspace-menu-action" onClick={() => { close(); setCreating('organization'); }}><span aria-hidden="true">+</span> New organization</Button>}</div>
     </div>
+    {creating === 'names' && canManage && editNames ? <Dialog title="Edit workspace names" onClose={() => setCreating(null)} portal>{editNames}</Dialog> : null}
     {creating === 'project' && current && canManage ? <NewProjectDialog organizationId={current.organizationId} organizationName={current.organizationName} onClose={() => setCreating(null)} /> : null}
     {creating === 'organization' ? <NewOrganizationDialog onClose={() => setCreating(null)} /> : null}
   </div>;

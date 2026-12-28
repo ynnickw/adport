@@ -123,6 +123,8 @@ export function guardedWriteTool<S extends z.ZodObject<z.ZodRawShape>>(def: {
           ...(outcome.dashboardApprovalUrl ? { dashboard_approval_url: outcome.dashboardApprovalUrl } : {}),
           next_step: outcome.dashboardApprovalUrl
             ? 'Ask an authorized user to review and apply this change in the Adport dashboard.'
+            : outcome.delegated
+            ? 'Owner-delegated campaign pause. You may apply this exact preview once with pending_operation_id. Adport rechecks authority and the shared limit. Reconcile uncertain outcomes before any new attempt.'
             : 'Show the user this preview and wait. Apply only after they approve it, or if they already told you to make this change without a review: call this tool again with the same arguments plus pending_operation_id. If the preview shows as a card, the user can also apply it there. Do not apply it a second time.',
         };
       }

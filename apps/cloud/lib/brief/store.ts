@@ -1,6 +1,6 @@
 import 'server-only';
 import type postgres from 'postgres';
-import { activeFreeze, AdportError, BRIEF_LIMITS, canonicalAccountId, dailyBudgetChange, monthProgress, type BriefBudgetView, type BriefFreeze, type BriefGoal, type BriefNoteAddInput, type BriefNoteView, type BriefRulesSaveInput, type BriefSaveInput, type BriefView, type ProjectRules, type WritePreview } from '@adport/core';
+import { activeFreeze, AdportError, BRIEF_LIMITS, canonicalAccountId, dailyBudgetChange, monthProgress, type BriefBudgetView, type BriefFreeze, type BriefGoal, type BriefNoteAddInput, type BriefNoteUpdateInput, type BriefNoteView, type BriefObjective, type BriefRulesSaveInput, type BriefSaveInput, type BriefView, type ProjectRules, type WritePreview } from '@adport/core';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';
 import { getDashboardEntitlement } from '../billing/usage';
@@ -20,10 +20,12 @@ type Goal = BriefView['goals'][number];
 type PlannedAmount = Pick<BriefBudgetView, 'provider' | 'ad_account_id' | 'currency' | 'amount'>;
 
 interface BriefRow {
+  objective: BriefObjective | null; priorities: string[]; notesRevision: number;
   revision: number; about: string; guidance: string; timeZone: string; goals: Goal[]; updatedAt: Date | null;
   rulesRevision: number; blockOverBudget: boolean; budgetRecipientIds: string[]; blockedWords: string[]; campaignNamePattern: string | null; freezes: BriefFreeze[];
 }
 const EMPTY: BriefRow = {
+  objective: null, priorities: [], notesRevision: 0,
   revision: 0, about: '', guidance: '', timeZone: 'UTC', goals: [], updatedAt: null,
   rulesRevision: 0, blockOverBudget: false, budgetRecipientIds: [], blockedWords: [], campaignNamePattern: null, freezes: [],
 };
@@ -37,7 +39,7 @@ const invalid = (message: string) => new AdportError('INVALID_INPUT', message);
 const NOTES_SHOWN = 50;
 
 async function readRow(projectId: string, sql: Sql): Promise<BriefRow> {
-  const [row] = await sql<BriefRow[]>`select revision, about, guidance, time_zone, goals, updated_at, rules_revision, block_over_budget, budget_recipient_ids,
+  const [row] = await sql<BriefRow[]>`select objective, priorities, notes_revision, revision, about, guidance, time_zone, goals, updated_at, rules_revision, block_over_budget, budget_recipient_ids,
     blocked_words, campaign_name_pattern, freezes from private.project_briefs where organization_id = ${projectId}`;
   return row ?? EMPTY;
 }
@@ -47,15 +49,22 @@ const readBudgets = (projectId: string, sql: Sql) => sql<BudgetRow[]>`select id,
 const inScope = (provider: string | null, scope: PlatformScope) => !scope || provider === null || scope.includes(provider);
 const planned = (row: BudgetRow): PlannedAmount => ({ provider: row.provider, ad_account_id: row.accountId, currency: row.currency, amount: row.amount });
 
-/** `total` counts the matches of a search, `any` tells whether the project has notes at all. */
-async function readNotes(projectId: string, limit: number, search: string | undefined, sql: Sql): Promise<{ notes: BriefNoteView[]; total: number; any: boolean }> {
-  const filter = search ? sql`and note.body ilike ${`%${search.replace(/[\\%_]/g, '\\$&')}%`}` : sql``;
-  const rows = await sql<Array<BriefNoteView & { total: number }>>`
-    select note.id, note.noted_on::text as date, note.body as text, member.email as author, count(*) over ()::int as total
+export type BriefNoteRow = BriefNoteView;
+async function readNotes(projectId: string, scope: PlatformScope, sql: Sql, id?: string) {
+  const rows = await sql<Array<BriefNoteRow & { adAccountId: string | null; reviewOn: string | null }>>`
+    select note.id, note.noted_on::text as date, note.body as text, member.email as author,
+      note.kind, note.state, note.review_on::text, note.provider, note.account_id as ad_account_id, note.entity,
+      note.rationale, note.evidence, note.version
     from private.brief_notes note left join private.organization_member_directory(${projectId}) member on member.user_id = note.created_by
-    where note.organization_id = ${projectId} ${filter} order by note.noted_on desc, note.created_at desc limit ${limit}`;
-  const any = rows.length > 0 || search !== undefined && (await sql`select 1 from private.brief_notes where organization_id = ${projectId} limit 1`).length > 0;
-  return { notes: rows.map(({ total: _total, ...note }) => note), total: rows[0]?.total ?? 0, any };
+    where note.organization_id = ${projectId} ${scope ? sql`and (note.provider is null or note.provider = any(${[...scope]}::text[]))` : sql``}
+      ${id ? sql`and note.id = ${id}` : sql``}
+    order by note.noted_on desc, note.created_at desc, note.id limit ${BRIEF_LIMITS.notes}`;
+  return rows.map(({ adAccountId, reviewOn, ...note }) => ({ ...note, ad_account_id: adAccountId, review_on: reviewOn }));
+}
+
+async function archive(sql: postgres.TransactionSql, principal: TenantPrincipal, section: 'brief' | 'rules' | 'note', revision: number, snapshot: unknown) {
+  await sql`insert into private.brief_history (organization_id, section, revision, changed_by, snapshot)
+    values (${principal.organizationId}, ${section}, ${revision}, ${principal.userId ?? null}, ${sql.json(snapshot as never)})`;
 }
 
 const briefUrl = (projectId: string) => new URL('/dashboard/brief?' + new URLSearchParams({ projectId }), env().ADPORT_CLOUD_BASE_URL).href;
@@ -74,21 +83,29 @@ function budgetView(row: BudgetRow, timeZone: string, now: Date, scope: Platform
 }
 
 export async function readBrief(projectId: string, scope: PlatformScope = null, options: { search?: string; notes?: number; now?: Date } = {}): Promise<BriefView> {
-  const sql = db(), now = options.now ?? new Date();
-  const [row, budgets, { notes, total, any: hasNotes }, members] = await Promise.all([readRow(projectId, sql), readBudgets(projectId, sql),
-    readNotes(projectId, options.notes ?? NOTES_SHOWN, options.search, sql), projectMembers(projectId)]);
-  const today = monthProgress(now, row.timeZone).today;
-  return {
-    configured: Boolean(row.about || row.guidance || row.goals.length || budgets.length || row.blockedWords.length || row.campaignNamePattern || row.freezes.length || hasNotes),
-    revision: row.revision, time_zone: row.timeZone, today, about: row.about || null, guidance: row.guidance || null,
-    goals: row.goals.filter(goal => inScope(goal.provider, scope)),
-    budgets: budgets.filter(budget => inScope(budget.provider, scope)).map(budget => budgetView(budget, row.timeZone, now, scope)),
-    rules: {
-      revision: row.rulesRevision, block_over_budget: row.blockOverBudget, budget_recipients: emailsOf(row.budgetRecipientIds, members), blocked_words: row.blockedWords,
-      campaign_name_pattern: row.campaignNamePattern, freezes: row.freezes, active_freeze: activeFreeze(row.freezes, today) ?? null,
-    },
-    notes, notes_total: total, dashboard_url: briefUrl(projectId),
-  };
+  // A read receipt must refer to exactly the rows the assistant saw.
+  return db().begin('isolation level repeatable read read only', async sql => {
+    const now = options.now ?? new Date();
+    const [row, budgets, all, members] = await Promise.all([readRow(projectId, sql), readBudgets(projectId, sql),
+      readNotes(projectId, scope, sql), projectMembers(projectId, sql)]);
+    const matching = options.search ? all.filter(note => note.text.toLowerCase().includes(options.search!.toLowerCase())) : all;
+    const notes = matching.slice(0, options.notes ?? NOTES_SHOWN), total = matching.length;
+    const active = all.filter(note => note.state === 'active' && (note.kind !== 'note' || note.review_on))
+      .sort((a, b) => (a.review_on ?? '9999').localeCompare(b.review_on ?? '9999'));
+    const today = monthProgress(now, row.timeZone).today;
+    return {
+      objective: row.objective, priorities: row.priorities, notes_revision: row.notesRevision, in_scope: active,
+      configured: Boolean(row.objective || row.priorities.length || row.about || row.guidance || row.goals.some(item => inScope(item.provider, scope)) || budgets.some(item => inScope(item.provider, scope)) || row.blockedWords.length || row.campaignNamePattern || row.freezes.length || all.length),
+      revision: row.revision, time_zone: row.timeZone, today, about: row.about || null, guidance: row.guidance || null,
+      goals: row.goals.filter(goal => inScope(goal.provider, scope)),
+      budgets: budgets.filter(budget => inScope(budget.provider, scope)).map(budget => budgetView(budget, row.timeZone, now, scope)),
+      rules: {
+        revision: row.rulesRevision, block_over_budget: row.blockOverBudget, budget_recipients: emailsOf(row.budgetRecipientIds, members), blocked_words: row.blockedWords,
+        campaign_name_pattern: row.campaignNamePattern, freezes: row.freezes, active_freeze: activeFreeze(row.freezes, today) ?? null,
+      },
+      notes, notes_total: total, dashboard_url: briefUrl(projectId),
+    };
+  });
 }
 
 export async function briefDashboard(tenant: { organizationId: string; userId: string; role: NonNullable<TenantPrincipal['role']> }) {
@@ -165,21 +182,28 @@ export async function resolveBrief(principal: TenantPrincipal, input: BriefSaveI
     if (goals.length > BRIEF_LIMITS.goals) throw invalid(`A project can hold ${BRIEF_LIMITS.goals} goals.`);
     changes.push(...listChanges('goal', row.goals, goals, goal => describeGoal(goal, accounts)));
   }
-  const next = { about: input.about ?? row.about, guidance: input.guidance ?? row.guidance, goals };
+  const objective = input.objective === undefined ? row.objective : input.objective;
+  const priorities = input.priorities ?? row.priorities;
+  if (objective?.outcome === 'custom' && !objective.success) throw invalid('Describe what success means for your custom objective.');
+  if (objective?.outcome !== row.objective?.outcome || objective?.success !== row.objective?.success || objective?.source !== row.objective?.source)
+    changes.push(objective ? 'Objective: ' + [objective.outcome.replaceAll('_', ' '), objective.success, objective.source && 'Measurement (unverified): ' + objective.source].filter(Boolean).join(' · ') : 'Clear the objective.');
+  if (JSON.stringify(priorities) !== JSON.stringify(row.priorities)) changes.push('Priorities: ' + (priorities.join(' · ') || 'None'));
+  const next = { objective, priorities, about: input.about ?? row.about, guidance: input.guidance ?? row.guidance, goals };
   if (next.about !== row.about) changes.unshift(next.about ? `Background: ${next.about}` : 'Clear the background.');
   if (next.guidance !== row.guidance) changes.push(next.guidance ? `Working instructions: ${next.guidance}` : 'Clear the working instructions.');
   if (!changes.length) throw invalid(NOTHING);
-  return { next, changes };
+  return { row, next, changes };
 }
 
 export async function saveBrief(principal: TenantPrincipal, input: BriefSaveInput, scope: PlatformScope = null): Promise<{ summary: string }> {
   return db().begin(async sql => {
     await lockProjectOrganization(principal.organizationId, sql);
     await requireEditor(principal, sql);
-    const { next } = await resolveBrief(principal, input, scope, sql);
-    await sql`insert into private.project_briefs (organization_id, revision, about, guidance, goals, updated_at, updated_by)
-      values (${principal.organizationId}, 1, ${next.about}, ${next.guidance}, ${sql.json(next.goals as never)}, now(), ${principal.userId ?? null})
-      on conflict (organization_id) do update set revision = project_briefs.revision + 1, about = excluded.about, guidance = excluded.guidance,
+    const { row, next } = await resolveBrief(principal, input, scope, sql);
+    if (row.revision) await archive(sql, principal, 'brief', row.revision, { objective: row.objective, priorities: row.priorities, about: row.about, guidance: row.guidance, goals: row.goals });
+    await sql`insert into private.project_briefs (organization_id, revision, objective, priorities, about, guidance, goals, updated_at, updated_by)
+      values (${principal.organizationId}, 1, ${next.objective ? sql.json(next.objective) : null}, ${next.priorities}::text[], ${next.about}, ${next.guidance}, ${sql.json(next.goals as never)}, now(), ${principal.userId ?? null})
+      on conflict (organization_id) do update set revision = project_briefs.revision + 1, objective = excluded.objective, priorities = excluded.priorities, about = excluded.about, guidance = excluded.guidance,
         goals = excluded.goals, updated_at = now(), updated_by = excluded.updated_by`;
     return { summary: 'Updated the project brief' };
   });
@@ -251,7 +275,12 @@ export async function saveRules(principal: TenantPrincipal, input: BriefRulesSav
     await lockProjectOrganization(projectId, sql);
     // These rules bind everyone, so an editor must not be able to lift them.
     await requireProjectAdminAccess(principal.userId, projectId, sql);
-    const { row, next } = await resolveRules(principal, input, scope, sql);
+    const { row, current, next } = await resolveRules(principal, input, scope, sql);
+    if (row.rulesRevision) await archive(sql, principal, 'rules', row.rulesRevision, {
+      budgets: current, time_zone: row.timeZone, freezes: row.freezes, campaign_name_pattern: row.campaignNamePattern,
+      blocked_words: row.blockedWords, block_over_budget: row.blockOverBudget,
+      budget_recipients: emailsOf(row.budgetRecipientIds, await projectMembers(projectId, sql)),
+    });
     await sql`insert into private.project_briefs (organization_id, rules_revision, block_over_budget, budget_recipient_ids, blocked_words, campaign_name_pattern, freezes, time_zone, rules_updated_at, rules_updated_by)
       values (${projectId}, 1, ${next.blockOverBudget}, ${next.recipientIds}::uuid[], ${next.blockedWords}::text[], ${next.campaignNamePattern}, ${sql.json(next.freezes)}, ${next.timeZone}, now(), ${principal.userId!})
       on conflict (organization_id) do update set rules_revision = project_briefs.rules_revision + 1, block_over_budget = excluded.block_over_budget,
@@ -282,34 +311,90 @@ export async function saveRules(principal: TenantPrincipal, input: BriefRulesSav
   });
 }
 
-export async function addNote(principal: TenantPrincipal, input: BriefNoteAddInput): Promise<{ id: string; summary: string }> {
+async function bumpNotes(project: string, sql: postgres.TransactionSql, expected?: number) {
+  const [row] = await sql<Array<{ revision: number }>>`insert into private.project_briefs (organization_id, notes_revision) values (${project},1)
+    on conflict (organization_id) do update set notes_revision = project_briefs.notes_revision + 1 returning notes_revision - 1 as revision`;
+  if (expected !== undefined) requireRevision(expected, row!.revision);
+  return row!.revision;
+}
+
+async function noteTarget(project: string, input: BriefNoteAddInput, scope: PlatformScope, sql: Sql = db()) {
+  if (!input.provider && !input.ad_account_id && !scope) return { provider: null, ad_account_id: null };
+  if (!input.provider && !input.ad_account_id && scope) throw invalid('Choose a visible provider for this note.');
+  return resolveTarget(input, await availableAccounts(project, sql), scope).target;
+}
+
+export async function decideSuggestion(principal: TenantPrincipal, source: string, accepted: boolean, sql: Sql = db()) {
+  const [kind, id] = source.split(':');
+  const [current] = kind === 'experiment'
+    ? await sql`select 1 from private.brief_notes where organization_id = ${principal.organizationId}
+        and id::text = ${id!} and kind = 'experiment' and state = 'resolved'`
+    : await sql`select 1 from public.audit_events where organization_id = ${principal.organizationId} and id::text = ${id!}
+        and event = 'applied' and created_at > now() - interval '30 days'`;
+  if (!current) throw new AdportError('PENDING_MISMATCH', 'This suggestion is no longer current.');
+  const inserted = await sql`insert into private.brief_suggestions (organization_id, source, disposition)
+    values (${principal.organizationId}, ${source}, ${accepted ? 'accepted' : 'dismissed'}) on conflict do nothing`;
+  if (!inserted.count) throw new AdportError('PENDING_MISMATCH', 'This suggestion was already reviewed.');
+}
+
+export async function prepareNote(project: string, input: BriefNoteAddInput, scope: PlatformScope, sql: Sql = db()) {
+  const target = await noteTarget(project, input, scope, sql);
+  const date = input.date ?? monthProgress(new Date(), (await readRow(project, sql)).timeZone).today;
+  const [existing] = await sql<Array<{ id: string }>>`select id from private.brief_notes where organization_id = ${project}
+      and provider is not distinct from ${target.provider} and account_id is not distinct from ${target.ad_account_id}
+      and entity is not distinct from ${input.entity ?? null} and kind = ${input.kind ?? 'note'}
+      and lower(regexp_replace(body, '[[:space:]]+', ' ', 'g')) = lower(${input.text.trim().replace(/\s+/g, ' ')})
+      and (state = 'active' or noted_on = ${date}) limit 1`;
+  return { target, existing, date };
+}
+
+export async function addNote(principal: TenantPrincipal, input: BriefNoteAddInput, scope: PlatformScope = null, suggestion?: string, expected?: number): Promise<{ id: string; summary: string }> {
   return db().begin(async sql => {
-    await lockProjectOrganization(principal.organizationId, sql);
+    const project = principal.organizationId;
+    await lockProjectOrganization(project, sql);
     await requireEditor(principal, sql);
-    const [stored] = await sql<Array<{ count: number }>>`select count(*)::int as count from private.brief_notes where organization_id = ${principal.organizationId}`;
+    const { target, existing, date } = await prepareNote(project, input, scope, sql);
+    if (suggestion) await decideSuggestion(principal, suggestion, true, sql);
+    if (existing) return { id: existing.id, summary: 'This note is already saved' };
+    const [stored] = await sql<Array<{ count: number }>>`select count(*)::int as count from private.brief_notes where organization_id = ${project}`;
     if (stored!.count >= BRIEF_LIMITS.notes) throw invalid(`A project can hold ${BRIEF_LIMITS.notes} notes. Delete some you no longer need first.`);
-    const date = input.date ?? monthProgress(new Date(), (await readRow(principal.organizationId, sql)).timeZone).today;
-    const [note] = await sql<Array<{ id: string }>>`insert into private.brief_notes (organization_id, created_by, noted_on, body)
-      values (${principal.organizationId}, ${principal.userId ?? null}, ${date}, ${input.text}) returning id`;
+    await bumpNotes(project, sql, expected);
+    const [note] = await sql<Array<{ id: string }>>`insert into private.brief_notes
+      (organization_id, created_by, noted_on, body, kind, review_on, provider, account_id, entity, rationale, evidence)
+      values (${project}, ${principal.userId ?? null}, ${date}, ${input.text}, ${input.kind ?? 'note'}, ${input.review_on ?? null},
+        ${target.provider}, ${target.ad_account_id}, ${input.entity ?? null}, ${input.rationale ?? null}, ${input.evidence ?? null}) returning id`;
     return { id: note!.id, summary: 'Added a project note' };
   });
 }
 
-export async function findNote(projectId: string, id: string, sql: Sql = db()): Promise<{ text: string }> {
-  const [note] = await sql<Array<{ text: string }>>`select body as text from private.brief_notes where id = ${id} and organization_id = ${projectId}`;
-  if (!note) throw invalid('Note not found in this project.');
+export async function findNote(projectId: string, id: string, scope: PlatformScope = null, sql: Sql = db()) {
+  const [note] = await readNotes(projectId, scope, sql, id);
+  if (!note || (scope && !note.provider)) throw invalid('Note not found in this project or outside your edit scope.');
   return note;
 }
 
-export async function deleteNote(principal: TenantPrincipal, id: string): Promise<{ summary: string }> {
+export async function changeNote(principal: TenantPrincipal, input: BriefNoteUpdateInput | { note_id: string; version?: number }, scope: PlatformScope = null) {
   return db().begin(async sql => {
-    await lockProjectOrganization(principal.organizationId, sql);
+    const project = principal.organizationId;
+    await lockProjectOrganization(project, sql);
     await requireEditor(principal, sql);
-    await findNote(principal.organizationId, id, sql);
-    await sql`delete from private.brief_notes where id = ${id} and organization_id = ${principal.organizationId}`;
+    const note = await findNote(project, input.note_id, scope, sql);
+    if (input.version !== undefined) requireRevision(input.version, note.version!);
+    const revision = await bumpNotes(project, sql);
+    await archive(sql, principal, 'note', revision, note);
+    if ('state' in input) {
+      const date = input.review_on === undefined ? note.review_on ?? null : input.review_on;
+      if (input.state === note.state && date === note.review_on) throw invalid(NOTHING);
+      await sql`update private.brief_notes set state = ${input.state}, review_on = ${date}, version = version + 1
+        where id = ${input.note_id} and organization_id = ${project}`;
+      return { summary: 'Updated a project note' };
+    }
+    await sql`delete from private.brief_notes where id = ${input.note_id} and organization_id = ${project}`;
     return { summary: 'Deleted a project note' };
   });
 }
+
+export const deleteNote = (principal: TenantPrincipal, id: string) => changeNote(principal, { note_id: id });
 
 /** Makes every budget due now. A check that already runs keeps its claim. */
 export async function scheduleBudgetCheck(projectId: string): Promise<void> {

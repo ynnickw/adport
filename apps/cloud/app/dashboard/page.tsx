@@ -107,7 +107,7 @@ async function AssistantSummary({ tenant, providers, canManage }: { tenant: Dash
     .catch(() => undefined);
   return <>
     {canManage && tenant.onboardingStep !== 'complete' && assistantStatus && !assistantStatus.authorized ? <SetupChecklist key={`${tenant.userId}:${tenant.organizationId}`} userId={tenant.userId} projectId={tenant.organizationId} projectName={tenant.organizationName} /> : null}
-    {assistantStatus?.authorized ? <AskAssistant userId={tenant.userId} projectName={tenant.organizationName} clientName={assistantStatus.clientName}
+    {assistantStatus?.authorized ? <AskAssistant projectId={tenant.organizationId} userId={tenant.userId} projectName={tenant.organizationName} clientName={assistantStatus.clientName}
       providers={assistantStatus.providers} verified={assistantStatus.verified} lastRead={assistantStatus.lastReadAt && formatRelative(assistantStatus.lastReadAt)} />
     : (!canManage || tenant.onboardingStep === 'complete' || !assistantStatus) ? <section className="setup-next-step row-link">
       <strong>{assistantStatus ? 'Ask your assistant about campaign performance' : 'Assistant status unavailable'}</strong>

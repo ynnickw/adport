@@ -99,6 +99,12 @@ CI runs the same command.
 > [!WARNING]
 > Do not point the tests at a shared or deployed database.
 
+### Exercise the project brief in a browser
+
+Run `pnpm test:cloud-integration --brief-browser` with `ADPORT_PLAYWRIGHT_PATH` pointing to a local Playwright package with its browsers installed. Use `ADPORT_BROWSER=webkit` for WebKit, `ADPORT_BROWSER=both` for both engines or leave it unset for Chromium. An optional `ADPORT_BROWSER_PATH` selects the executable (Chromium only in the two-engine run). Set `ADPORT_AXE_PATH` to an installed axe-core package for WCAG checks and `ADPORT_QA_DIR` to a private output directory for screenshots.
+
+The browser journey uses a fixture user and account without ad credentials on the runner's loopback stack. It covers keyboard navigation, onboarding, resuming and reviewing a draft, a real local MCP read, a scoped preview, owner grant and revocation, an experiment follow-up and restoring a revision. The database suite uses mock providers to test the write paths.
+
 ### What the database tests cover
 
 - Auth-triggered personal tenants and RLS isolation;

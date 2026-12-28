@@ -25,7 +25,9 @@ All of them use the same approval, and it works only once. In apps that let card
 
 **Approved** means the change was made from the chat or the dashboard. **Replaced by a newer preview** means the assistant prepared the same change again with other values. **Not applied** means that the platform refused the change, someone declined it, or it was never sent.
 
-If you already asked for a change without a review, the assistant may apply it right after the preview.
+When the project allows in-chat approval, the assistant can apply immediately after preview if you already requested that change without further review.
+
+A Cloud owner can also [limit assistant ad changes](cloud/project-brief.md#control-assistant-ad-changes) to recommendations, dashboard previews or a time-limited pause for one campaign. Delegation never bypasses a dashboard-only policy. A bulk request always falls outside the pause grant.
 
 > [!IMPORTANT]
 > Adport requires the second request, but it cannot see who asked for it. Tell your assistant to wait for your approval, and keep your client's own tool confirmations switched on.

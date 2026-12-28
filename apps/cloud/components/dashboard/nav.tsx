@@ -30,6 +30,12 @@ const areas: Area[] = [
   ] },
 ];
 
+// Shorten the busiest tab rows without changing the full page titles.
+const phoneLabels: Partial<Record<DashboardPagePath, string>> = {
+  '/reports': 'Campaigns', '/alerts': 'Alerts', '/assets': 'Creatives',
+  '/analytics': 'Analytics', '/team': 'Team', '/billing': 'Billing',
+};
+
 function useSection() {
   const path = useDashboardPath(usePathname());
   const params = useSearchParams();
@@ -44,7 +50,9 @@ export function ContextNav({ canManage = false, area: shown, onSelect }: { canMa
   return <ScrollRow as="nav" className="nav area-pages" label={area.name} current={active}>
     {area.pages.map(([href, Icon]) => href === '/developer' && !canManage ? null :
       <DashboardLink key={href} href={'/dashboard' + href} aria-current={active === href ? 'page' : undefined} onClick={onSelect}>
-        <Icon aria-hidden="true" />{DASHBOARD_PAGES[href]}
+        <Icon aria-hidden="true" />{phoneLabels[href] ? <>
+          <span className="tab-full">{DASHBOARD_PAGES[href]}</span><span className="tab-short">{phoneLabels[href]}</span>
+        </> : DASHBOARD_PAGES[href]}
       </DashboardLink>)}
   </ScrollRow>;
 }

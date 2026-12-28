@@ -69,7 +69,12 @@ export function Select({ options, value, defaultValue, onValueChange, name, id, 
       disabled={disabled || enabled.length === 0} aria-label={`${label}: ${selected?.label ?? 'Choose'}`} aria-description={selected?.description} aria-required={required}
       aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? listId : undefined}
       aria-activedescendant={open ? `${listId}-${active}` : undefined}
-      onClick={() => open ? setOpen(false) : show()}
+      onClick={event => {
+        // WebKit does not focus a button on pointer activation. Keep keyboard
+        // navigation and blur dismissal bound to the open combobox there too.
+        event.currentTarget.focus({ preventScroll: true });
+        if (open) setOpen(false); else show();
+      }}
       onBlur={() => setOpen(false)}
       onKeyDown={event => {
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {

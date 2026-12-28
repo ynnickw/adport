@@ -8,6 +8,24 @@ export function ScrollRow({ as: Tag = 'div', current, className, label, children
 }) {
   const row = useRef<HTMLDivElement>(null);
   const shown = useRef(false);
+  // Fade only edges with more content, including after a resize or a late font load.
+  useLayoutEffect(() => {
+    const element = row.current;
+    if (!element) return;
+    const updateEdges = () => {
+      element.toggleAttribute('data-more-left', element.scrollLeft > 1);
+      element.toggleAttribute('data-more-right', element.scrollWidth - element.clientWidth - element.scrollLeft > 1);
+    };
+    updateEdges();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateEdges);
+    observer?.observe(element);
+    for (const child of element.children) observer?.observe(child);
+    element.addEventListener('scroll', updateEdges, { passive: true });
+    return () => {
+      observer?.disconnect();
+      element.removeEventListener('scroll', updateEdges);
+    };
+  }, [children]);
   useLayoutEffect(() => {
     const animate = shown.current;
     shown.current = true;

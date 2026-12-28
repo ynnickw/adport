@@ -16,6 +16,7 @@ export interface ValidationOutcome {
   preview: WritePreview;
   expiresAt: string;
   dashboardApprovalUrl?: string;
+  delegated?: boolean;
 }
 
 export interface ApplyOutcome {
@@ -172,7 +173,7 @@ export class PolicyEngine {
     const id = randomUUID();
     const now = Date.now();
     const expiresAt = new Date(now + this.policy.pending_ttl_minutes * 60_000).toISOString();
-    await this.pending.put({
+    const route = await this.pending.put({
       id,
       provider,
       // Bind the effective policy too: changing limits or coercions requires a new preview.
@@ -182,6 +183,9 @@ export class PolicyEngine {
       createdAt: new Date(now).toISOString(),
       expiresAt,
     });
+    if (typeof route === 'object') {
+      return { pendingOperationId: route.reusedId, preview, expiresAt: route.expiresAt };
+    }
     await this.audit.append({
       event: 'validated',
       provider,
@@ -192,7 +196,8 @@ export class PolicyEngine {
     });
     return {
       pendingOperationId: id, preview, expiresAt,
-      ...(this.approval.dashboardUrl && requiresDashboardApproval(this.policy, op)
+      ...(route === 'delegated' && !requiresDashboardApproval(this.policy, op) ? { delegated: true } : {}),
+      ...(this.approval.dashboardUrl && (route === 'dashboard' || requiresDashboardApproval(this.policy, op))
         ? { dashboardApprovalUrl: this.approval.dashboardUrl(id) } : {}),
     };
   }

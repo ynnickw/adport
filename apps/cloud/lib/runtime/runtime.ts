@@ -1,5 +1,5 @@
 import 'server-only';
-import { AD_GROUP_PROVIDERS, AD_PROVIDERS, ANALYTICS_PROVIDERS, CAMPAIGN_PROVIDERS, COPY_PROVIDERS, CUSTOMER_LIST_PROVIDERS, AdportError, createContext, createToolRegistry, projectRuleReviewer, selectRuntimeCatalog, PolicyEngine, toolProvider, type ToolRegistry, type ToolSelection, type AdportRuntime, type AnyToolDefinition, type ProviderModule } from '@adport/core';
+import { AD_GROUP_PROVIDERS, AD_PROVIDERS, ANALYTICS_PROVIDERS, CAMPAIGN_PROVIDERS, COPY_PROVIDERS, CUSTOMER_LIST_PROVIDERS, AdportError, createContext, createToolRegistry, selectRuntimeCatalog, PolicyEngine, toolProvider, type ToolRegistry, type ToolSelection, type AdportRuntime, type AnyToolDefinition, type ProviderModule } from '@adport/core';
 import { toolAccessPath } from '@/lib/assistants/tool-access-link';
 import { summarizeToolCatalog } from '@/lib/mcp/tool-selection';
 import { AppleAdsClient, AppleAdsProvider, appleTools } from '@adport/provider-apple';
@@ -44,8 +44,9 @@ import { CLOUD_PROVIDERS, type CloudProvider, type HostedOAuthGrant, type Provid
 import { isSyntheticReviewer } from '../assistants/synthetic-reviewer';
 import { HttpError } from '@/lib/http';
 import { ProjectMediaLibrary } from '../media/media';
+import { canTargetCampaigns } from '../brief/authority';
 import { ProjectBrief } from '../brief/service';
-import { projectRules } from '../brief/store';
+import { briefReviewer } from '../brief/review';
 import { ProjectMonitoring } from '../monitoring/service';
 import { instrumentCloudTools } from './analytics-tools';
 import { PostgresResourceSecretStore } from '../connections/resource-credentials';
@@ -266,7 +267,7 @@ async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRun
   ).href;
   const engine = new PolicyEngine(policy, new PostgresPendingStore(principal, options.dashboardOperationId),
     new PostgresAuditStore(principal), { dashboardUrl, dashboardOperationId: options.dashboardOperationId },
-    projectRuleReviewer(startedBy => projectRules(principal.organizationId, { visible: options.catalog?.providers ?? null, startedBy })));
+    briefReviewer(principal.organizationId, options.catalog?.providers ?? null));
   const authorizeAccounts = createAccountScopeAuthorizer(enabledAccountIds);
   const connected = new Set(modules.map(module => module.provider.id));
   const runtime = await createContext({
@@ -288,7 +289,7 @@ async function buildTenantRuntime(principal: TenantPrincipal, options: TenantRun
     monitoringTools: true,
     monitoring: new ProjectMonitoring(principal),
     briefTools: true,
-    brief: new ProjectBrief(principal),
+    brief: new ProjectBrief(principal, !canTargetCampaigns(options.catalog)),
   });
   if (options.surface === 'mcp') completeMcpCatalog(runtime.registry, discoveryProjects, connected.has('gravity'));
   const selected = options.catalog ? selectRuntimeCatalog(runtime, options.catalog, false, {

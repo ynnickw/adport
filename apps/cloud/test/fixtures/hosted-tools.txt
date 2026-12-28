@@ -66,6 +66,7 @@ audit_run other
 brief_get read
 brief_note_add guarded
 brief_note_delete guarded
+brief_note_update guarded
 brief_rules_save guarded
 brief_save guarded
 campaign_duplicate guarded apple,ebay,google,gravity,linkedin,meta,microsoft,openai,pinterest,reddit,snapchat,spotify,tiktok,x

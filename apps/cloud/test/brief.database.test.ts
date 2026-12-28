@@ -19,7 +19,15 @@ import { createTestUser, deleteTestUsers, describeDatabase } from './fixtures/su
 import { env, resetEnvForTests } from '@/lib/env';
 import { runMonitoring } from '@/lib/monitoring/run';
 import { createProject, saveOrganizationMember } from '@/lib/organizations/workspaces';
-import { getOrganizationPolicy, listPendingOperations, resolveMembership } from '@/lib/repository';
+import { saveToolSelection } from '@/lib/assistants/tool-catalog';
+import { setAuthority } from '@/lib/brief/authority';
+import { previewReader, readerSummary } from '@/lib/brief/reads';
+import { workspace } from '@/lib/brief/workspace';
+import { availableAccounts } from '@/lib/monitoring/store';
+import { mcpResourceUrl, pkceChallenge } from '@/lib/mcp/oauth';
+import { authenticateMcpOAuthAccessToken, createMcpAuthorizationCode, exchangeMcpAuthorizationCode, registerMcpOAuthClient } from '@/lib/mcp/oauth-repository';
+import { PostgresFindingsStore } from '@/lib/repository';
+import { createApiKey, getOrganizationPolicy, listPendingOperations, resolveMembership } from '@/lib/repository';
 import { connectProvider } from './connect-provider';
 import { createTenantRuntime } from '@/lib/runtime/runtime';
 
@@ -84,7 +92,7 @@ describeDatabase('project brief', () => {
     vi.useRealTimers();
     sent = []; report.mockReset(); report.mockImplementation(async () => { throw new Error('Unexpected provider read'); });
     session.mockImplementation(async () => as('owner'));
-    for (const table of ['project_briefs', 'budget_readings', 'brief_notes', 'monitoring_emails']) await db()`delete from ${db()(`private.${table}`)} where organization_id in (${project}, ${other})`;
+    for (const table of ['brief_reads', 'brief_attempts', 'brief_authority', 'brief_suggestions', 'project_briefs', 'budget_readings', 'brief_notes', 'monitoring_emails']) await db()`delete from ${db()(`private.${table}`)} where organization_id in (${project}, ${other})`;
     await db()`delete from public.audit_events where organization_id = ${project}`;
     await db()`update public.organization_ad_accounts set enabled = true where organization_id = ${project}`;
   });
@@ -104,7 +112,13 @@ describeDatabase('project brief', () => {
     expect((await readBrief(project)).configured).toBe(false);
     await registry.call('brief_save', { ...input, pending_operation_id: preview.pending_operation_id }, ctx);
     const note = { text: 'Paused the 100% brand test: too expensive.', date: '2026-12-01' };
-    const noted = await registry.call('brief_note_add', note, ctx) as Preview;
+    const resumed = await assistant('member');
+    const [noted, repeated] = await Promise.all([
+      registry.call('brief_note_add', note, ctx) as Promise<Preview>,
+      resumed.registry.call('brief_note_add', note, resumed.ctx) as Promise<Preview>,
+    ]);
+    expect(repeated).toEqual(noted);
+    expect(await db()`select id from public.audit_events where organization_id = ${project} and tool = 'brief_note_add' and event = 'validated'`).toHaveLength(1);
     await registry.call('brief_note_add', { ...note, pending_operation_id: noted.pending_operation_id }, ctx);
     await addNote(as('owner'), { text: 'Client wants no discounts' });
     const brief = await registry.call('brief_get', { search: '100%' }, ctx) as BriefView;
@@ -199,6 +213,9 @@ describeDatabase('project brief', () => {
     const goals = { revision: 1, goals: [{ metric: 'roas', target: 'at_least', value: 3 }, { metric: 'cpa', target: 'at_most', value: 25, currency: 'USD', provider: 'meta' }] };
     const preview = await registry.call('brief_save', goals, ctx) as Preview;
     expect(preview.preview.changes).toEqual(['Add goal: Cost per conversion (CPA) at most $25.00, Meta Ads']);
+    const wider = await assistant('owner');
+    await expect(wider.registry.call('brief_save', { ...goals, pending_operation_id: preview.pending_operation_id }, wider.ctx))
+      .rejects.toMatchObject({ code: 'PENDING_MISMATCH' });
     await registry.call('brief_save', { ...goals, pending_operation_id: preview.pending_operation_id }, ctx);
     expect((await readBrief(project)).goals.map(goal => goal.provider)).toEqual(['google', null, 'meta']);
     await expect(registry.call('brief_save', { revision: 2, goals: [{ metric: 'cpa', target: 'at_most', value: 1, currency: 'EUR', provider: 'google' }] }, ctx)).rejects.toThrow('cannot use Google Ads');
@@ -444,5 +461,234 @@ describeDatabase('project brief', () => {
     expect((await readBrief(project)).rules.budget_recipients).toEqual([emails[0]]);
     await save({ action: 'leave_budget_emails' });
     expect((await readBrief(project)).rules.budget_recipients).toEqual([]);
+  });
+
+  const keyRuntime = async (name: string, write = true, providers: ('google' | 'meta')[] | null = null) => {
+    const scopes = write ? ['tools:read', 'tools:write'] : ['tools:read'];
+    const key = await createApiKey({ organizationId: project, userId: users[0]!, scopes, name });
+    const principal = { organizationId: project, apiKeyId: key.id, scopes };
+    const catalog = { profile: 'standard' as const, providers };
+    await saveToolSelection(principal, catalog);
+    const runtime = await createTenantRuntime(principal, { surface: 'mcp', catalog });
+    return { call: (name: string, input: object = {}) => runtime.registry.call(name, input, runtime.ctx), principal };
+  };
+  const pause = { provider: 'google', account_id: google, campaign_id: '1', status: 'paused' };
+  const grant = (revision = 0) => ({ mode: 'pause' as const, provider: 'google' as const, accountId: google, campaignId: '1', revision, attemptLimit: 1,
+    expiresAt: new Date(Date.now() + 3600000).toISOString() });
+
+  it('returns older scoped guidance and records only genuine reads, with a matching preview', async () => {
+    const { call, principal } = await keyRuntime('Research bot', false, ['google']);
+    const decision = { kind: 'decision' as const, provider: 'google', ad_account_id: google, date: '2025-01-01', text: 'Review holiday results', review_on: '2027-01-02' };
+    const note = await addNote(as('owner'), decision);
+    await addNote(as('owner'), { text: 'Meta only', kind: 'restriction', provider: 'meta' });
+    await db()`insert into private.brief_notes (organization_id, noted_on, body)
+      select ${project}, '2026-01-02', 'Legacy ' || n from generate_series(1,55) n`;
+    const key = 'key:' + principal.apiKeyId;
+    const preview = await previewReader(as('owner'), key);
+    await expect(previewReader(as('owner', other), key)).rejects.toThrow('unavailable');
+    await expect(previewReader(as('member'), key)).rejects.toThrow('unavailable');
+    await expect(call('brief_get', { search: ' ' })).rejects.toThrow();
+    const receipts = () => readerSummary(as('owner'), preview).then(list => list.find(item => item.key === key)?.last);
+    expect(await receipts()).toBeNull();
+    const actual = await call('brief_get') as BriefView;
+    expect(actual).toEqual(preview);
+    expect(actual.notes_total).toBe(56);
+    expect(actual.notes).toHaveLength(50);
+    expect(actual.in_scope).toEqual([expect.objectContaining({ ...decision, id: note.id })]);
+    expect(actual.authority?.access).toBe('read');
+    expect(await receipts()).toMatchObject({ changed: false, items: [{ id: note.id }] });
+    await expect(call('brief_note_add', { text: 'blocked' })).rejects.toThrow();
+    await saveBrief(as('owner'), { revision: 0, objective: { outcome: 'paying_customers', source: 'Stripe' } });
+    expect((await readerSummary(as('owner'), await readBrief(project))).find(item => item.key === key)?.last?.changed).toBe(true);
+    const restricted = await keyRuntime('Other', true, ['meta']);
+    await expect(restricted.call('brief_note_update', { note_id: note.id, state: 'resolved', version: 1 })).rejects.toThrow('outside');
+    await expect(restricted.call('brief_note_delete', { note_id: note.id })).rejects.toThrow('outside');
+    await db()`update public.api_keys set revoked_at = now() where id = ${principal.apiKeyId}`;
+    await expect(previewReader(as('owner'), key)).rejects.toThrow('unavailable');
+  });
+
+  it('keeps decisions idempotent, reviews experiments once and restores through section permissions', async () => {
+    const input = { text: 'Try screenshot ads', kind: 'experiment' as const, review_on: '2027-01-17' };
+    const [a, b] = await Promise.all([addNote(as('owner'), input), addNote(as('member'), input)]);
+    expect(a.id).toEqual(b.id);
+    const update = { action: 'update_note', note_id: a.id, state: 'resolved', version: 1 };
+    expect((await save(update)).status).toBe(200);
+    expect((await save(update)).status).toBe(409);
+    const load = async () => workspace(as('owner'), await readBrief(project), []);
+    const item = (await load()).suggestions[0]!;
+    expect(item.note.kind).toBe('learning');
+    const accept = { action: 'add_note', source: item.source, note: { ...item.note, text: 'First purchases increased' } };
+    expect((await save(accept)).status).toBe(200);
+    expect((await save(accept)).status).toBe(409);
+    expect((await load()).suggestions).toEqual([]);
+    expect((await readBrief(project)).notes_total).toBe(2);
+    await saveBrief(as('owner'), { revision: 0, about: 'Original' });
+    await saveBrief(as('owner'), { revision: 1, priorities: ['Validate first purchases'], about: 'Changed' });
+    await saveRules(as('owner'), { revision: 0, blocked_words: ['sale'] });
+    await saveRules(as('owner'), { revision: 1, blocked_words: ['cheap'] });
+    const history = (await load()).history;
+    const previous = history.find(row => row.section === 'brief')!.snapshot;
+    const rules = history.find(row => row.section === 'rules')!.snapshot;
+    session.mockImplementation(async () => as('member'));
+    expect((await save({ action: 'save_rules', rules: { ...rules, revision: 2 } })).status).toBe(403);
+    expect((await save({ action: 'save_brief', brief: { ...previous, revision: 2 } })).status).toBe(200);
+    expect((await save({ action: 'save_brief', brief: { ...previous, revision: 2 } })).status).toBe(409);
+    expect(await readBrief(project)).toMatchObject({ about: 'Original', revision: 3, rules: { blocked_words: ['cheap'] } });
+  });
+
+  it('serializes the same rolling limit across assistants, retries, replacement grants and manual approvals', async () => {
+    const bot = await keyRuntime('Bot A'), peer = await keyRuntime('Bot B');
+    const body = { action: 'authority', authority: grant() };
+    session.mockImplementation(async () => as('member'));
+    expect((await save(body)).status).toBe(403);
+    session.mockImplementation(async () => as('owner'));
+    expect((await save(body)).status).toBe(200);
+    expect((await save(body)).status).toBe(409);
+    const preview = async (instance: typeof bot) => instance.call('campaign_set_status', pause) as Promise<Preview & { next_step: string }>;
+    const [one, two] = await Promise.all([preview(bot), preview(peer)]);
+    expect(one.next_step).toContain('Owner-delegated');
+    const apply = (client: typeof bot, id: string) => client.call('campaign_set_status', { ...pause, pending_operation_id: id });
+    vi.mocked(GoogleAdsProvider.prototype.applyWrite).mockClear();
+    const results = await Promise.allSettled([apply(bot, one.pending_operation_id), apply(peer, two.pending_operation_id), apply(peer, one.pending_operation_id)]);
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+    expect(GoogleAdsProvider.prototype.applyWrite).toHaveBeenCalledTimes(1);
+    expect(await db()`select * from private.brief_attempts where organization_id = ${project}`).toHaveLength(1);
+    expect(await db()`select * from public.audit_events where organization_id = ${project} and details ? 'authority_revision'`).toHaveLength(1);
+    expect((await save({ action: 'authority', authority: grant(1) })).status).toBe(200);
+    const exhausted = await preview(peer);
+    expect(exhausted.dashboard_approval_url).toBeTruthy();
+    await expect(apply(peer, exhausted.pending_operation_id)).rejects.toThrow('dashboard');
+    expect((await approveInDashboard(exhausted.pending_operation_id)).status).toBe(200);
+    expect(GoogleAdsProvider.prototype.applyWrite).toHaveBeenCalledTimes(2);
+    await db()`update private.brief_attempts set claimed_at = now() - interval '25 hours' where organization_id = ${project}`;
+    expect((await preview(bot)).next_step).toContain('Owner-delegated');
+  });
+
+  it('rejects scope expansion, bulk, stronger policy, expiry, revocation and self-authorization', async () => {
+    const bot = await keyRuntime('Delegate', true, ['google']);
+    const preview = async () => bot.call('campaign_set_status', pause) as Promise<Preview>;
+    const apply = (item: Preview) => bot.call('campaign_set_status', { ...pause, pending_operation_id: item.pending_operation_id });
+    vi.mocked(GoogleAdsProvider.prototype.applyWrite).mockClear();
+    expect((await save({ action: 'save_brief', brief: { revision: 0, authority: grant() } })).status).toBe(400);
+    await expect(setAuthority(bot.principal, grant())).rejects.toThrow('owner');
+    await expect(setAuthority(as('owner', other), grant())).rejects.toThrow('not enabled');
+    expect((await save({ action: 'authority', authority: { ...grant(), attemptLimit: 0 } })).status).toBe(400);
+    expect((await save({ action: 'authority', authority: { ...grant(), provider: 'posthog' } })).status).toBe(400);
+    await expect(setAuthority(as('owner'), { ...grant(), expiresAt: new Date(Date.now() + 31 * 86400000).toISOString() })).rejects.toThrow('30 days');
+    const old = await preview();
+    await setAuthority(as('owner'), grant());
+    await expect(apply(old)).rejects.toThrow('authority changed');
+    for (const [tool, input] of [
+      ['campaign_set_status', { ...pause, status: 'active' }], ['campaign_set_status', { ...pause, campaign_id: '2' }],
+      ['campaign_set_status', { ...pause, account_id: second }], ['campaign_set_budget', { provider: 'google', account_id: google, campaign_id: '1', daily_budget: 9 }],
+      ['campaigns_bulk_update', { changes: ['1', '2'].map(id => ({ provider: 'google', account_id: google, level: 'campaign', id, status: 'paused' })) }],
+    ] as const) {
+      const review = await bot.call(tool, input) as Preview;
+      expect(review.dashboard_approval_url).toBeTruthy();
+      await expect(bot.call(tool, { ...input, pending_operation_id: review.pending_operation_id })).rejects.toThrow('dashboard');
+    }
+    const pending = await preview();
+    await saveToolSelection(bot.principal, { profile: 'reporting', providers: ['meta'] });
+    await expect(apply(pending)).rejects.toThrow('dashboard');
+    await saveToolSelection(bot.principal, { profile: 'standard', providers: ['google'] });
+    await db()`update private.brief_authority set expires_at = now() - interval '1 second' where organization_id = ${project}`;
+    await expect(apply(pending)).rejects.toThrow('dashboard');
+    await setAuthority(as('owner'), grant(1));
+    const next = await preview();
+    await setAuthority(as('owner'), { mode: 'preview', revision: 2 });
+    await expect(apply(next)).rejects.toThrow('authority changed');
+    await setAuthority(as('owner'), { mode: 'read', revision: 3 });
+    await expect(preview()).rejects.toThrow('read and recommend');
+    await setAuthority(as('owner'), grant(4));
+    const final = await preview();
+    await db()`update public.organization_settings set policy = '{"require_dashboard_approval":true}' where organization_id = ${project}`;
+    try { await expect(apply(final)).rejects.toThrow('dashboard'); }
+    finally { await db()`update public.organization_settings set policy = '{}' where organization_id = ${project}`; }
+    await db()`update public.api_keys set revoked_at = now() where id = ${bot.principal.apiKeyId}`;
+    await expect(apply(final)).rejects.toThrow('revoked');
+    expect(GoogleAdsProvider.prototype.applyWrite).not.toHaveBeenCalled();
+  });
+
+  it('offers a scoped applied decision once and warns on related previews without promoting a restriction to a rule', async () => {
+    const bot = await keyRuntime('Campaign planner', true, ['google']);
+    const note = { text: 'Wait for pilot review', provider: 'google', ad_account_id: google, kind: 'restriction' as const, entity: '1' };
+    await addNote(as('owner'), note);
+    await expect(bot.call('brief_note_add', { ...note, text: 'Wait  for pilot review' })).rejects.toThrow('already saved');
+    const review = await bot.call('campaign_set_status', pause) as Preview;
+    expect(review.preview.notes?.join(' ')).toContain('Advisory restriction');
+    const unrelated = await bot.call('campaign_set_status', { ...pause, campaign_id: '2' }) as Preview;
+    expect(unrelated.preview.notes?.join(' ') ?? '').not.toContain('pilot');
+    const suggestions = async () => (await workspace(as('owner'), await readBrief(project), await availableAccounts(project))).suggestions;
+    expect(await suggestions()).toEqual([]);
+    await bot.call('campaign_set_status', { ...pause, pending_operation_id: review.pending_operation_id });
+    const [item] = await suggestions();
+    expect(item?.note).toMatchObject({ kind: 'decision', provider: 'google', entity: '1', ad_account_id: google, review_on: expect.any(String), evidence: expect.stringContaining('History #') });
+    const dismiss = { action: 'dismiss', source: item!.source };
+    expect((await save(dismiss)).status).toBe(200);
+    expect((await save(dismiss)).status).toBe(409);
+    expect(await suggestions()).toEqual([]);
+    expect((await readBrief(project)).notes_total).toBe(1);
+  });
+
+  it('shares authority between OAuth and project keys, rechecks disabled accounts and counts an uncertain apply only once', async () => {
+    const redirectUri = 'http://127.0.0.1:45892/brief', verifier = 'v'.repeat(64);
+    const client = await registerMcpOAuthClient({ clientName: 'Atlas OAuth', redirectUris: [redirectUri],
+      grantTypes: ['authorization_code', 'refresh_token'], responseTypes: ['code'], tokenEndpointAuthMethod: 'none' });
+    try {
+      const code = await createMcpAuthorizationCode(as('member'), { clientId: client.clientId, clientName: 'Atlas OAuth', redirectUri,
+        scopes: ['tools:read', 'tools:write'], codeChallenge: pkceChallenge(verifier), resource: mcpResourceUrl(), state: 'test' });
+      const token = await exchangeMcpAuthorizationCode({ clientId: client.clientId, code, codeVerifier: verifier, redirectUri, resource: mcpResourceUrl() });
+      const actor = (await authenticateMcpOAuthAccessToken(token.accessToken))!;
+      const catalog = { profile: 'standard' as const, providers: ['google' as const] };
+      await saveToolSelection(actor, catalog);
+      const runtime = await createTenantRuntime(actor, { surface: 'mcp', catalog });
+      const call = (tool: string, input: object) => runtime.registry.call(tool, input, runtime.ctx);
+      await setAuthority(as('owner'), grant());
+      const read = await call('brief_get', {}) as BriefView;
+      const reader = (await readerSummary(as('member'), read, 1)).find(item => item.name.includes('Atlas OAuth'))!;
+      expect(reader.last?.changed).toBe(false);
+      expect(await previewReader(as('member'), reader.key)).toEqual(read);
+      expect(read.authority).toMatchObject({ access: 'pause', campaign_id: '1', remaining_24h: 1 });
+      const pending = await call('campaign_set_status', pause) as Preview;
+      const apply = () => call('campaign_set_status', { ...pause, pending_operation_id: pending.pending_operation_id });
+      const native = vi.mocked(GoogleAdsProvider.prototype.applyWrite);
+      native.mockClear();
+      await db()`update public.organization_ad_accounts set enabled = false where organization_id = ${project} and account_id = ${google}`;
+      expect((await call('brief_get', {}) as BriefView).authority?.access).toBe('preview');
+      await expect(apply()).rejects.toThrow(/not enabled/);
+      expect(native).not.toHaveBeenCalled();
+      await db()`update public.organization_ad_accounts set enabled = true where organization_id = ${project} and account_id = ${google}`;
+      native.mockRejectedValueOnce(new Error('Provider timeout'));
+      await expect(apply()).rejects.toThrow();
+      await expect(apply()).rejects.toThrow();
+      expect(native).toHaveBeenCalledTimes(1);
+      const key = await keyRuntime('API peer');
+      expect(await key.call('campaign_set_status', pause)).toMatchObject({ dashboard_approval_url: expect.any(String) });
+      expect((await key.call('brief_get') as BriefView).authority?.remaining_24h).toBe(0);
+    } finally {
+      await db()`delete from private.mcp_oauth_clients where client_id = ${client.clientId}`;
+    }
+  });
+
+  it('forces indirect changes outside the grant through dashboard approval', async () => {
+    const bot = await keyRuntime('Reviewer');
+    await setAuthority(as('owner'), grant());
+    const store = new PostgresFindingsStore(project);
+    const id = randomUUID(), now = new Date().toISOString();
+    await store.save({ id, ruleId: 'fixture', severity: 'warn', provider: 'google', accountId: google,
+      entity: { level: 'campaign', id: '2', name: 'Competitor' }, title: 'Review spend', detail: 'Other campaign',
+      recommendation: 'Pause it', metrics: {}, dateRange: { start: '2026-12-20', end: '2026-12-26' }, status: 'open', createdAt: now, updatedAt: now,
+      proposedAction: { tool: 'campaign_set_status', input: { ...pause, campaign_id: '2' } } });
+    vi.mocked(GoogleAdsProvider.prototype.applyWrite).mockClear();
+    // Hosted assistant catalogs exclude the wrapper. The internal runtime
+    // still has it, and nested dispatch must hit the same approval gate.
+    await expect(bot.call('recommendation_apply', { finding_id: id })).rejects.toThrow('Unknown tool');
+    const internal = await createTenantRuntime(bot.principal);
+    const indirect = (input: object) => internal.registry.call('recommendation_apply', input, internal.ctx);
+    const { result } = await indirect({ finding_id: id }) as { result: Preview };
+    expect(result.dashboard_approval_url).toBeTruthy();
+    await expect(indirect({ finding_id: id, pending_operation_id: result.pending_operation_id })).rejects.toThrow('dashboard');
+    expect(GoogleAdsProvider.prototype.applyWrite).not.toHaveBeenCalled();
+    expect((await store.get(id))?.status).toBe('open');
   });
 });
