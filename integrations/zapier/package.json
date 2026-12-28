@@ -1,0 +1,25 @@
+{
+  "name": "adport-zapier",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Read advertising performance from Adport projects.",
+  "homepage": "https://adport.dev",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test",
+    "validate": "zapier-platform validate --without-style",
+    "build": "zapier-platform build"
+  },
+  "dependencies": {
+    "zapier-platform-core": "19.4.0"
+  },
+  "devDependencies": {
+    "zapier-platform-cli": "19.4.0"
+  },
+  "overrides": {
+    "minimatch@>=7": "11.0.28",
+    "semver@7": "7.8.6",
+    "tmp": "0.2.7",
+    "glob@10": "15.0.16"
+  }
+}

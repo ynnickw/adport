@@ -33,6 +33,7 @@ import { MicrosoftConversionService, MICROSOFT_CONVERSION_WRITES } from './conve
 import { MicrosoftAudienceService, MICROSOFT_AUDIENCE_WRITES } from './audiences.js';
 import { MicrosoftAudienceTargetingService, MICROSOFT_AUDIENCE_TARGETING_WRITES } from './audience-targeting.js';
 import { MicrosoftCustomerListService } from './customer-lists.js';
+import { microsoftCopies } from './copies.js';
 import { changeHistory, HISTORY_COLUMNS, type MicrosoftHistoryQuery } from './history.js';
 import { MicrosoftOfflineReportService } from './offline-reports.js';
 import { MicrosoftOfflineConversionService, MICROSOFT_OFFLINE_CONVERSION_WRITES } from './offline-conversions.js';
@@ -80,6 +81,7 @@ export class MicrosoftAdsProvider implements AdProvider {
   readonly audiences: MicrosoftAudienceService;
   readonly audienceTargeting: MicrosoftAudienceTargetingService;
   readonly customerLists: (account: string) => CustomerListTarget;
+  readonly copies: ReturnType<typeof microsoftCopies>;
   readonly offlineReports: MicrosoftOfflineReportService;
   readonly offlineConversions: MicrosoftOfflineConversionService;
   readonly experiments: MicrosoftExperimentService;
@@ -101,6 +103,7 @@ export class MicrosoftAdsProvider implements AdProvider {
     this.audiences = new MicrosoftAudienceService(client, (account, refresh) => this.scopeFor(account, refresh), (account, campaign) => this.lookupCampaign(account, campaign), account => this.listCampaigns(account));
     this.audienceTargeting = new MicrosoftAudienceTargetingService(client, (account, refresh) => this.scopeFor(account, refresh), (account, campaign) => this.lookupCampaign(account, campaign), (account, audience, type) => this.audiences.get(account, audience, type));
     this.customerLists = new MicrosoftCustomerListService(client, (account, refresh) => this.scopeFor(account, refresh), (account, campaign) => this.lookupCampaign(account, campaign)).target;
+    this.copies = microsoftCopies(client, (account, refresh) => this.scopeFor(account, refresh), (account, campaign) => this.lookupCampaign(account, campaign), async account => { await this.scopeFor(account); return this.currencies.get(account); }, account => this.listCampaigns(account));
     this.offlineReports = new MicrosoftOfflineReportService(client, (account, refresh) => this.scopeFor(account, refresh), (account, campaign) => this.lookupCampaign(account, campaign));
     this.offlineConversions = new MicrosoftOfflineConversionService(client, (account, refresh) => this.scopeFor(account, refresh), (account, campaign) => this.lookupCampaign(account, campaign), this.conversions);
     this.experiments = new MicrosoftExperimentService(client, (account, refresh) => this.scopeFor(account, refresh), (account, campaign) => this.lookupCampaign(account, campaign), account => this.listCampaigns(account), async account => { await this.scopeFor(account); return this.currencies.get(account); });

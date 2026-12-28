@@ -4,7 +4,7 @@ Find out which campaign, ad set or ad works better. Meta shows each person only 
 
 ## Start a test
 
-1. **Prepare the versions.** Change one thing only, such as the audience or the image. `meta_duplicate_ad_set` and `meta_create_ads` help you make them.
+1. **Prepare the versions.** Change one thing only, such as the audience or the image. `ad_group_duplicate` and `meta_create_ads` help you make them.
 2. **Create the test** with `meta_create_ab_test`. The preview shows the versions, how people are split, and the dates.
 3. **Let it run.** A week or two gives a clearer result than a few days.
 4. **Read the result** with `meta_list_ab_tests`, and the numbers of each version with `meta_insights`.

@@ -4,7 +4,7 @@ import {
   type MediaResolver,
   resolveDateRange,
   type Account,
-  type AdProvider, type CustomerListTarget,
+  type AdProvider, type CopyTarget, type CustomerListTarget,
   type MetricName,
   type NormalizedQuery,
   type ProviderCapabilities,
@@ -17,10 +17,12 @@ import {
   type WriteResult,
 } from '@adport/core';
 import { TikTokClient } from './client.js';
+import { changeHistory, type TikTokHistoryQuery } from './history.js';
 import { budgetLabel, TikTokCreativeService } from './creatives.js';
 import { TikTokAudienceService } from './audiences.js';
 import { TikTokCustomAudiences } from './custom-audiences.js';
 import { tiktokCustomerLists } from './customer-lists.js';
+import { tiktokCopies } from './copies.js';
 import { TikTokAudienceSources } from './audience-sources.js';
 import { TikTokAudienceAuthoring } from './audience-authoring.js';
 import { TikTokEventService } from './events.js';
@@ -76,6 +78,7 @@ export class TikTokAdsProvider implements AdProvider {
   readonly audiences: TikTokAudienceService;
   readonly customAudiences: TikTokCustomAudiences;
   readonly customerLists: (accountId: string) => CustomerListTarget;
+  readonly copies: (accountId: string) => CopyTarget;
   readonly audienceSources: TikTokAudienceSources;
   readonly audienceAuthoring: TikTokAudienceAuthoring;
   readonly audienceSharing: TikTokAudienceSharing;
@@ -98,6 +101,7 @@ export class TikTokAdsProvider implements AdProvider {
     this.audiences = new TikTokAudienceService(client);
     this.customAudiences = new TikTokCustomAudiences(client, media);
     this.customerLists = tiktokCustomerLists(client, this.customAudiences);
+    this.copies = tiktokCopies(client, async account => (await this.accountMetadata(account)).currency);
     this.audienceSources = new TikTokAudienceSources(client, account => authorizeAccounts([account]));
     this.audienceAuthoring = new TikTokAudienceAuthoring(client, this.customAudiences, this.audienceSources);
     this.audienceSharing = new TikTokAudienceSharing(client, this.customAudiences, authorizeAccounts);
@@ -124,6 +128,8 @@ export class TikTokAdsProvider implements AdProvider {
   private async accountDetails(ids: string[]): Promise<AdvertiserDetails[]> {
     return (await this.client.get<{ list?: AdvertiserDetails[] }>('advertiser/info', { advertiser_ids: ids, fields: ['advertiser_id', 'name', 'currency', 'status', 'timezone', 'display_timezone'] })).list ?? [];
   }
+
+  async changeHistory(query: TikTokHistoryQuery) { return changeHistory(this.client, (await this.accountMetadata(query.account_id)).timezone, query); }
 
   async accountMetadata(accountId: string) {
     const details = (await this.accountDetails([accountId])).find((row) => row.advertiser_id === accountId);

@@ -3,11 +3,12 @@ import { z } from 'zod';
 
 export const SNAPCHAT_API_BASE = 'https://adsapi.snapchat.com/v1/';
 export const SNAPCHAT_TOKEN_URL = 'https://accounts.snapchat.com/login/oauth2/access_token';
-export const SNAPCHAT_SCOPE = 'snapchat-marketing-api';
+/** Sending conversions needs a scope of its own. Connections from before it was requested have to reconnect. */
+export const SNAPCHAT_SCOPES = ['snapchat-marketing-api', 'snapchat-offline-conversions-api'];
 
 export function buildSnapchatAuthUrl(clientId: string, redirectUri: string, state: string): string {
   return `https://accounts.snapchat.com/login/oauth2/authorize?${new URLSearchParams({
-    client_id: clientId, redirect_uri: redirectUri, response_type: 'code', scope: SNAPCHAT_SCOPE, state,
+    client_id: clientId, redirect_uri: redirectUri, response_type: 'code', scope: SNAPCHAT_SCOPES.join(' '), state,
   })}`;
 }
 
@@ -159,14 +160,17 @@ export class SnapchatAdsClient {
   async events(pixelId: string, body: { data: unknown[]; test_event_code?: string }): Promise<void> {
     if (!/^[A-Za-z0-9_-]+$/.test(pixelId)) throw new AdportError('INVALID_INPUT', 'snapchat: invalid pixel ID');
     const token = await this.accessToken(), refuse = trackWriteRequest();
-    const response = await this.fetchImpl(`https://tr.snapchat.com/v3/${pixelId}/events`, {
-      method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(30_000),
+    // This host documents the token only as a query parameter, not as a header.
+    const response = await this.fetchImpl(`https://tr.snapchat.com/v3/${pixelId}/events?${new URLSearchParams({ access_token: token })}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(30_000),
     });
     const answer = eventsSchema.safeParse(await response.json().catch(() => undefined)).data, status = answer?.status?.toUpperCase();
     if (response.ok && status === 'VALID') return;
-    if (isRefusedStatus(response.status) || status === 'INVALID') refuse([status === 'INVALID' ? 'INVALID_EVENTS' : statusCode(response.status)]);
+    // A rejected login also answers INVALID, but says nothing about the events.
+    const denied = response.status === 401 || response.status === 403;
+    if (isRefusedStatus(response.status) || status === 'INVALID') refuse([status === 'INVALID' && !denied ? 'INVALID_EVENTS' : statusCode(response.status)]);
     const reasons = [answer?.reason, ...(answer?.event_logs ?? []).flatMap(log => (log.errors?.error_msgs ?? []).map(message => `Event ${log.event ?? '?'}: ${message}`)).slice(0, 5)].filter(Boolean).join(' ');
-    const advice = response.status === 401 || response.status === 403 ? ' Your Snapchat login needs access to this pixel.' : '';
+    const advice = denied ? ' Connect Snapchat again in Adport to allow sending conversions, with a login that can use this pixel.' : '';
     throw new AdportError('PROVIDER_ERROR', `snapchat: HTTP ${response.status}.${advice}${reasons ? ` ${this.redact(reasons)}` : ''}`, { http_status: response.status });
   }
 

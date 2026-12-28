@@ -1,7 +1,7 @@
-import { AdportError, renameOnly, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
+import { AdportError, renameOnly, scheduleChanges, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult } from '@adport/core';
 import { z } from 'zod';
 import { LinkedInAdsClient } from './client.js';
-import { groupCreate, isGeoFacet, targetingEntitiesInput, targetingUpdate, updateCampaign, updateGroup } from './management-tools.js';
+import { groupCreate, isGeoFacet, setCampaignSchedule, targetingEntitiesInput, targetingUpdate, updateCampaign, updateGroup } from './management-tools.js';
 import { decimalToMicros, microsToDecimal, type LinkedInAdsProvider } from './provider.js';
 import { groupSchema, linkedinId as id, moneySchema, NON_DISCRIMINATION_NOTICE, NON_POLITICAL_CONSENT, targetingSchema } from './schemas.js';
 import type { Targeting } from './targeting.js';
@@ -12,6 +12,9 @@ const row = (value: unknown): Row => value && typeof value === 'object' && !Arra
 const accountUrn = (account: string) => `urn:li:sponsoredAccount:${id.parse(account)}`;
 const terminal = (status: unknown) => ['REMOVED', 'PENDING_DELETION', 'CANCELED', 'CANCELLED'].includes(String(status));
 const schedule = z.object({ start: z.number().int().positive().safe(), end: z.number().int().positive().safe().optional() }).strict();
+/** LinkedIn keeps dates as Unix milliseconds. */
+const epochs = (input: { start_time?: string; end_time?: string }) => ({ ...(input.start_time ? { start_time: Date.parse(input.start_time) } : {}), ...(input.end_time ? { end_time: Date.parse(input.end_time) } : {}) });
+const dates = (value: unknown) => { const { start, end } = row(value), iso = (time: unknown) => typeof time === 'number' ? new Date(time).toISOString() : undefined; return { start: iso(start), end: iso(end) }; };
 
 export class LinkedInManagementService {
   constructor(private readonly client: LinkedInAdsClient, private readonly provider: LinkedInAdsProvider) {}
@@ -87,8 +90,15 @@ export class LinkedInManagementService {
       const direct = current.status === 'DRAFT';
       return plan(`${direct ? 'Delete' : 'Request deletion of'} LinkedIn ${isGroup ? 'campaign group' : 'campaign'} ${resource}`, [direct ? 'Native DELETE for an empty draft.' : 'Set status PENDING_DELETION; this requests removal and does not prove completion.'], async () => { if (direct) { await this.client.remove(`adAccounts/${account}/${entity}/${resource}`); return { applied: true, resourceIds: [resource], details: { deletion: 'DELETED' } }; } const result = await this.patch(account, entity, resource, { status: 'PENDING_DELETION' }, { status: 'PENDING_DELETION' }); return { ...result, details: { deletion: 'PENDING_DELETION' } }; });
     }
-    let fields: Row, money: WritePreview['budgetDeltas'] = [], notices: string[] = [], audiences: Awaited<ReturnType<LinkedInAdsProvider['matchedAudiences']['describe']>> | undefined, targeting: Plan['targeting'];
-    if (type === 'linkedin_update_campaign_group' || type === 'linkedin_update_campaign') fields = this.metadata(current, isGroup ? updateGroup.parse(p) : updateCampaign.parse(p));
+    let fields: Row, money: WritePreview['budgetDeltas'] = [], notices: string[] = [], dated: string[] = [], audiences: Awaited<ReturnType<LinkedInAdsProvider['matchedAudiences']['describe']>> | undefined, targeting: Plan['targeting'];
+    if (type === 'linkedin_update_campaign_group' || type === 'linkedin_update_campaign' || type === 'linkedin_set_campaign_schedule') {
+      fields = this.metadata(current, isGroup ? updateGroup.parse(p) : type === 'linkedin_update_campaign' ? updateCampaign.parse(p) : epochs(setCampaignSchedule.parse(p)));
+      if (fields.runSchedule) {
+        const before = dates(current.runSchedule), after = dates(fields.runSchedule);
+        dated = scheduleChanges({ provider: 'linkedin', entity: `${isGroup ? 'campaign group' : 'campaign'} ${resource}`, active: current.status === 'ACTIVE', current: before,
+          change: { ...(p.start_time !== undefined ? { start: after.start } : {}), ...(p.end_time !== undefined ? { end: after.end } : {}) } });
+      }
+    }
     else if (type === 'linkedin_set_campaign_group_status') {
       const status = z.enum(['ACTIVE', 'PAUSED', 'ARCHIVED']).parse(p.status);
       if (status === 'ACTIVE' && p.non_political_consent !== true) throw new AdportError('INVALID_INPUT', `linkedin: group activation requires explicit advertiser confirmation: ${NON_POLITICAL_CONSENT}`);
@@ -114,8 +124,8 @@ export class LinkedInManagementService {
     } else throw new AdportError('INVALID_INPUT', `linkedin: unsupported management write ${type}`);
     const expected = { ...fields, ...(fields.status === undefined ? { status: current.status } : {}) };
     const label = isGroup ? 'campaign group' : 'campaign';
-    const aspect = type === 'linkedin_update_targeting' ? 'Change targeting of' : type === 'linkedin_set_bid' ? 'Change bid of' : type === 'linkedin_set_campaign_group_budget' ? 'Change lifetime budget of' : type === 'linkedin_set_campaign_group_status' ? 'Change status of' : 'Update';
-    return { ...plan(`${aspect} LinkedIn ${label} ${current.name ? `"${String(current.name)}"` : resource}`, [...notices, `${JSON.stringify(fields)}; omitted fields and current delivery status remain unchanged.`], () => this.patch(account, entity, resource, fields, expected), money), ...(audiences?.notes.length ? { notes: audiences.notes } : {}), ...(targeting ? { targeting, audiences: audiences!.names } : {}),
+    const aspect = type === 'linkedin_update_targeting' ? 'Change targeting of' : type === 'linkedin_set_campaign_schedule' ? 'Change dates of' : type === 'linkedin_set_bid' ? 'Change bid of' : type === 'linkedin_set_campaign_group_budget' ? 'Change lifetime budget of' : type === 'linkedin_set_campaign_group_status' ? 'Change status of' : 'Update';
+    return { ...plan(`${aspect} LinkedIn ${label} ${current.name ? `"${String(current.name)}"` : resource}`, [...notices, ...(type === 'linkedin_set_campaign_schedule' ? [] : [`${JSON.stringify(fields)}; omitted fields and current delivery status remain unchanged.`]), ...dated], () => this.patch(account, entity, resource, fields, expected), money), ...(audiences?.notes.length ? { notes: audiences.notes } : {}), ...(targeting ? { targeting, audiences: audiences!.names } : {}),
       ...renameOnly(fields, { provider: 'linkedin', platform: 'LinkedIn', label, id: resource, before: String(current.name ?? '') }) };
   }
 }

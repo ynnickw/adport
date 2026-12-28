@@ -3,7 +3,7 @@ import {
   AdportError,
   resolveDateRange,
   type Account,
-  type AdProvider, type CustomerListTarget,
+  type AdProvider, type CopyTarget, type CustomerListTarget,
   type MetricName,
   type NormalizedQuery,
   type ProviderCapabilities,
@@ -24,8 +24,10 @@ import { RedditCatalogContentService } from './catalog-content.js';
 import { RedditCatalogFeeds } from './catalog-feeds.js';
 import { RedditCatalogProducts } from './catalog-products.js';
 import type { RedditCatalogAccessStore } from './catalog-access.js';
+import { redditCopies } from './copies.js';
 import { redditCustomerLists } from './customer-lists.js';
 import { RedditManagementService } from './management.js';
+import { changeHistory, type RedditHistoryQuery } from './history.js';
 import { readAccountContext, readFundingInstruments } from './account-context.js';
 
 /** Reddit budget, bid, spend, CPC, and CPM fields are integer micros. */
@@ -63,11 +65,12 @@ export class RedditAdsProvider implements AdProvider {
   readonly creatives: RedditCreativeService;
   readonly management: RedditManagementService;
   readonly customerLists: (accountId: string) => CustomerListTarget;
+  readonly copies: (accountId: string) => CopyTarget;
   readonly catalogs: RedditCatalogService;
   readonly catalogContent: RedditCatalogContentService;
   readonly catalogProducts: RedditCatalogProducts;
   readonly catalogFeeds: RedditCatalogFeeds;
-  constructor(private readonly client: RedditAdsClient, media?: MediaResolver, catalogAccess?: RedditCatalogAccessStore) { this.creatives = new RedditCreativeService(client, media); this.management = new RedditManagementService(client, this.creatives);this.customerLists = redditCustomerLists(client, this.management);this.catalogs = new RedditCatalogService(client, catalogAccess);this.catalogContent = new RedditCatalogContentService(client, this.catalogs);this.catalogFeeds = new RedditCatalogFeeds(client, this.catalogs);this.catalogProducts = new RedditCatalogProducts(client, this.catalogs); }
+  constructor(private readonly client: RedditAdsClient, media?: MediaResolver, catalogAccess?: RedditCatalogAccessStore) { this.creatives = new RedditCreativeService(client, media); this.management = new RedditManagementService(client, this.creatives);this.customerLists = redditCustomerLists(client, this.management);this.copies = redditCopies(client, this.creatives);this.catalogs = new RedditCatalogService(client, catalogAccess);this.catalogContent = new RedditCatalogContentService(client, this.catalogs);this.catalogFeeds = new RedditCatalogFeeds(client, this.catalogs);this.catalogProducts = new RedditCatalogProducts(client, this.catalogs); }
 
   capabilities(): ProviderCapabilities {
     return { serverDryRun: false };
@@ -103,6 +106,7 @@ export class RedditAdsProvider implements AdProvider {
   }
 
   accountContext(accountId: string) { return readAccountContext(this.client, accountId); }
+  changeHistory(query: RedditHistoryQuery) { return changeHistory(this.client, query); }
   fundingInstruments(accountId: string) { return readFundingInstruments(this.client, accountId); }
 
   async report(query: NormalizedQuery): Promise<Report> {
@@ -258,7 +262,7 @@ export class RedditAdsProvider implements AdProvider {
     if (['reddit_create_catalog_product_set', 'reddit_update_catalog_product_set', 'reddit_delete_catalog_product_set'].includes(op.tool)) return this.catalogContent.plan(op);
     if (['reddit_set_catalog_access', 'reddit_create_catalog', 'reddit_rename_catalog', 'reddit_set_catalog_event_sources', 'reddit_delete_catalog'].includes(op.tool)) return this.catalogs.plan(op);
     if (/^reddit_(?:create_(?:customer_audience|pixel_audience|engagement_audience|saved_audience)|update_(?:audience_users|saved_audience)|delete_(?:audience|saved_audience)|send_conversion_events)$/.test(op.tool)) return this.management.plan(op, guard);
-    if (/^reddit_(?:create_(?:ad_group|ad|post|text_asset)|upload_asset|import_asset_url|stage_post_copy|update_(?:ad_group|ad|targeting)|set_(?:ad_group_budget|ad_group_bidding|ad_group_status|ad_status)|archive_entity|rename_asset|delete_asset)$/.test(op.tool)) return this.creatives.plan(op, guard);
+    if (/^reddit_(?:create_(?:ad_group|ad|post|text_asset)|upload_asset|import_asset_url|stage_post_copy|update_(?:ad_group|ad|targeting)|set_(?:ad_group_budget|ad_group_bidding|ad_group_schedule|ad_group_status|ad_status)|archive_entity|rename_asset|delete_asset)$/.test(op.tool)) return this.creatives.plan(op, guard);
     redditId.parse(op.accountId);
     const expectedKind = op.tool === 'reddit_api_delete' ? 'remove' : op.tool === 'reddit_create_campaign' || op.tool === 'reddit_api_create' ? 'create' : 'update';
     if (op.provider !== this.id || op.kind !== expectedKind) throw new AdportError('INVALID_INPUT', 'reddit: provider or operation kind mismatch');

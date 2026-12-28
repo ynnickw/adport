@@ -5,6 +5,7 @@ import {
   toolProvider,
   type AcquisitionAnalytics,
   type AdProvider,
+  type CopyTarget,
   type CustomerListTarget,
   type Account,
   type AnyToolDefinition,
@@ -70,6 +71,7 @@ export class AccountScopedProvider implements AdProvider {
   readonly id: string;
   readonly acquisitionAnalytics?: AcquisitionAnalytics;
   readonly customerLists?: (accountId: string) => CustomerListTarget;
+  readonly copies?: (accountId: string) => CopyTarget;
 
   constructor(private readonly provider: AdProvider, private readonly allowed: ReadonlySet<string>, private readonly accounts: readonly Account[] = [],
     private readonly reportingOnly: readonly string[] = []) {
@@ -79,10 +81,13 @@ export class AccountScopedProvider implements AdProvider {
       listGoals: accountId => { assertAllowed(this.id, this.allowed, accountId); return analytics.listGoals(accountId); },
       acquisitionReport: query => { assertAllowed(this.id, this.allowed, query.account_id); return analytics.acquisitionReport(query); },
     };
+    if (provider.copies) this.copies = accountId => { this.assertWritable({ accountId }); return provider.copies!(accountId); };
     if (provider.customerLists) this.customerLists = accountId => { this.assertWritable({ accountId }); return provider.customerLists!(accountId); };
   }
 
   capabilities() { return this.provider.capabilities(); }
+
+  firstEnabledId() { return this.allowed.values().next().value; }
 
   async listAccounts() {
     // Discovery is an OAuth-only operation. Never enumerate an entire grant

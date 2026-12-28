@@ -112,5 +112,8 @@ export const setCampaignStatusSchema = z.object({ campaign_id: ebayId, status: z
 export const setAdStatusSchema = z.object({ campaign_id: ebayId, ad_id: ebayId, status: z.enum(['active', 'paused']) });
 export const campaignIdSchema = z.object({ campaign_id: ebayId });
 export const renameCampaignSchema = z.object({ campaign_id: ebayId, name: entityName(80).refine(value => !/[<>]/.test(value), 'eBay does not allow < or > in a campaign name') });
+const time = z.iso.datetime({ offset: true });
+export const setCampaignScheduleSchema = z.object({ campaign_id: ebayId, start_time: time.optional(), end_time: time.nullable().optional() })
+  .refine(v => v.start_time !== undefined || v.end_time !== undefined, 'Provide start_time or end_time');
 export const setBudgetSchema = z.object({ campaign_id: ebayId, budget_micros: budgetMicros.describe('New daily budget in micros of the marketplace currency (whole cents)') });
 export const setAdRateSchema = z.object({ campaign_id: ebayId, bid_percentage: bidPercentage });

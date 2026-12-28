@@ -1,18 +1,19 @@
 import {
-  renamePreview,
-  AdportError, resolveDateRange, type Account, type AdProvider, type MetricName, type NormalizedQuery, type Report, type ReportRow,
+  renamePreview, scheduleChanges,
+  AdportError, resolveDateRange, type Account, type AdProvider, type CopyTarget, type MetricName, type NormalizedQuery, type Report, type ReportRow,
   type StandardActions, type WriteGuard, type WriteOperation, type WritePreview, type WriteResult,
 } from '@adport/core';
 import { z } from 'zod';
 import type { EbayClient } from './client.js';
+import { ebayCopies } from './copies.js';
 import {
   EBAY_MARKETPLACES, PROGRAMS, adPageSchema, adSchema, adStatusResponseSchema, campaignIdSchema, campaignPageSchema, campaignSchema, ebayMarketplace, eligibilitySchema,
-  setAdRateSchema, setAdStatusSchema, renameCampaignSchema, setBudgetSchema, setCampaignStatusSchema, type EbayCampaign, type EbayMarketplace,
+  setAdRateSchema, setAdStatusSchema, renameCampaignSchema, setBudgetSchema, setCampaignScheduleSchema, setCampaignStatusSchema, type EbayCampaign, type EbayMarketplace,
 } from './schemas.js';
 import { campaignReportTask, parseCampaignReport, reportWindow, runReportTask, type CampaignTotals, type FundingModel } from './report.js';
 
 type Plan = Omit<WritePreview, 'serverValidated'> & { execute: () => Promise<WriteResult> };
-type Api = Pick<EbayClient, 'get' | 'post' | 'delete' | 'download' | 'wait'>;
+type Api = Pick<EbayClient, 'get' | 'post' | 'put' | 'delete' | 'download' | 'wait'>;
 
 /** Seller-facing explanations for SellerIneligibleReasonEnum (Account API). */
 const INELIGIBLE: Record<string, string> = {
@@ -29,6 +30,7 @@ export class EbayProvider implements AdProvider {
   readonly id = 'ebay';
   private accounts?: Promise<Account[]>;
   private readonly marketplaces: readonly EbayMarketplace[];
+  readonly copies: (accountId: string) => CopyTarget;
   constructor(private readonly client: Api, marketplaces?: readonly string[]) {
     const selected = marketplaces?.length ? marketplaces : Object.keys(EBAY_MARKETPLACES);
     this.marketplaces = [...new Set(selected.map(id => {
@@ -36,6 +38,7 @@ export class EbayProvider implements AdProvider {
       if (!parsed.success) throw new AdportError('INVALID_INPUT', `ebay: unsupported Promoted Listings marketplace ${id.slice(0, 20)}`);
       return parsed.data;
     }))];
+    this.copies = ebayCopies(client, (accountId, campaignId) => this.campaign(accountId, campaignId));
   }
   get api() { return this.client; }
 
@@ -227,6 +230,7 @@ export class EbayProvider implements AdProvider {
     if (op.tool === 'ebay_set_campaign_status') return this.planStatus(op);
     if (op.tool === 'ebay_set_ad_status') return this.planAdStatus(op);
     if (op.tool === 'ebay_rename_campaign') return this.planRename(op);
+    if (op.tool === 'ebay_set_campaign_schedule') return this.planSchedule(op);
     if (op.tool === 'ebay_set_budget') return this.planBudget(op);
     if (op.tool === 'ebay_set_ad_rate') return this.planAdRate(op);
     throw new AdportError('INVALID_INPUT', `ebay: unsupported write ${op.tool}`);
@@ -287,6 +291,31 @@ export class EbayProvider implements AdProvider {
         const after = await read();
         return { applied: true, resourceIds: [id],
           ...(after.adStatus !== target ? { warnings: [`eBay accepted the change; the ad currently reports ${after.adStatus ?? 'no status'}.`] } : {}) };
+      },
+    };
+  }
+
+  private async planSchedule(op: WriteOperation): Promise<Plan> {
+    const input = setCampaignScheduleSchema.parse(op.payload), current = await this.campaign(op.accountId, input.campaign_id), id = current.campaignId;
+    if (['ENDED', 'ENDING_SOON'].includes(current.campaignStatus)) throw new AdportError('INVALID_INPUT', `ebay: campaign ${id} is ${current.campaignStatus}; eBay no longer changes its dates. Create a new campaign on eBay instead`);
+    if (input.start_time && !['SCHEDULED', 'PENDING', 'DRAFT'].includes(current.campaignStatus)) throw new AdportError('INVALID_INPUT', `ebay: campaign ${id} is ${current.campaignStatus}; eBay changes the start only before a campaign has started`);
+    for (const value of [input.start_time, input.end_time]) if (value && Date.parse(value) < Date.now()) throw new AdportError('INVALID_INPUT', 'ebay: campaign dates cannot be in the past');
+    if (!current.campaignName || !current.startDate) throw new AdportError('PROVIDER_ERROR', `ebay: campaign ${id} has no name or start date, which eBay requires for new dates`);
+    // eBay takes UTC seconds: yyyy-MM-ddThh:mm:ssZ.
+    const utc = (value: string) => new Date(value).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const change = { start: input.start_time && utc(input.start_time), end: input.end_time ? utc(input.end_time) : input.end_time };
+    const end = change.end === undefined ? current.endDate : change.end;
+    // This call replaces name, start and end together: an end date left out is removed.
+    const body = { campaignName: current.campaignName, startDate: change.start ?? current.startDate, ...(end ? { endDate: end } : {}) };
+    return {
+      summary: `Change dates of eBay campaign "${current.campaignName}"`,
+      changes: scheduleChanges({ provider: 'ebay', entity: `campaign ${id}`, active: current.campaignStatus === 'RUNNING', current: { start: current.startDate, end: current.endDate }, change }),
+      coercions: [], budgetDeltas: [],
+      execute: async () => {
+        await this.client.post('marketing', `ad_campaign/${id}/update_campaign_identification`, z.unknown(), body);
+        const after = await this.client.get('marketing', `ad_campaign/${id}`, campaignSchema), same = (a?: string | null, b?: string | null) => a && b ? Date.parse(a) === Date.parse(b) : !a && !b;
+        return { applied: true, resourceIds: [id],
+          ...(same(after.startDate, body.startDate) && same(after.endDate, end) ? {} : { warnings: [`eBay accepted the new dates; the campaign is still listed from ${after.startDate ?? 'no start date'} to ${after.endDate ?? 'no end date'}.`] }) };
       },
     };
   }

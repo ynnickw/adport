@@ -238,7 +238,7 @@ describe('OpenAI Ads module', () => {
   it('registers guarded write tools with pending operation ids', () => {
     const { provider } = fixture([]);
     const tools = openaiTools(provider);
-    expect(tools.map(t => t.name)).toEqual(['openai_conversion_sources', 'openai_conversion_event_settings', 'openai_conversion_events', 'openai_conversion_insights', 'openai_send_conversion_events', 'openai_create_conversions_key', 'openai_list_campaigns', 'openai_ad_groups', 'openai_ads', 'openai_create_campaign', 'openai_create_ad_group', 'openai_upload_image', 'openai_create_ad', 'openai_rename_campaign', 'openai_rename_ad_group', 'openai_set_campaign_status', 'openai_set_campaign_schedule', 'openai_set_ad_group_status', 'openai_set_ad_status', 'openai_archive_entity', 'openai_set_budget']);
+    expect(tools.map(t => t.name)).toEqual(['openai_conversion_sources', 'openai_conversion_event_settings', 'openai_conversion_events', 'openai_conversion_insights', 'openai_send_conversion_events', 'openai_create_conversions_key', 'openai_change_history', 'openai_list_campaigns', 'openai_ad_groups', 'openai_ads', 'openai_create_campaign', 'openai_create_ad_group', 'openai_upload_image', 'openai_create_ad', 'openai_rename_campaign', 'openai_rename_ad_group', 'openai_set_campaign_status', 'openai_set_campaign_schedule', 'openai_set_ad_group_status', 'openai_set_ad_status', 'openai_archive_entity', 'openai_set_budget']);
     for (const tool of tools.filter(t => !t.annotations.readOnly)) expect(tool.input.shape.pending_operation_id).toBeDefined();
   });
   it('loads from stored credentials or OPENAI_ADS_API_KEY', async () => {

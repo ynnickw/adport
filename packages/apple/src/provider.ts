@@ -7,6 +7,7 @@ import {
   resolveDateRange,
   type Account,
   type AdProvider,
+  type CopyTarget,
   type MetricName,
   type NormalizedQuery,
   type ProviderCapabilities,
@@ -21,6 +22,7 @@ import {
 import { AppleAdsClient } from './client.js';
 import { AppleNativeService } from './native.js';
 import { AppleMapsService } from './maps.js';
+import { appleCopies } from './copies.js';
 
 /** Apple Money amounts are strings in whole currency units. */
 export const UNITS_TO_MICROS = 1_000_000;
@@ -114,10 +116,12 @@ export class AppleAdsProvider implements AdProvider {
   readonly id = 'apple';
   readonly native: AppleNativeService;
   readonly maps: AppleMapsService;
+  readonly copies: (accountId: string) => CopyTarget;
 
   constructor(private readonly client: AppleAdsClient, private readonly media: MediaResolver = new LocalMediaResolver()) {
     this.native = new AppleNativeService(client);
     this.maps = new AppleMapsService(client);
+    this.copies = appleCopies(client);
   }
 
   capabilities(): ProviderCapabilities {

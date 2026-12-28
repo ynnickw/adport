@@ -54,6 +54,7 @@ The [campaign and creative guide](snapchat-campaign-setup.md) covers all of thes
 | [Creatives and media](snapchat-campaign-setup.md#creatives) | Text, images, videos, Public Profiles | Uploads, new creatives, text edits |
 | [Audiences](snapchat-campaign-setup.md#audiences) | Details and readiness | Customer lists, event audiences, lookalikes |
 | [Pixels and custom conversions](snapchat-campaign-setup.md#measurement) | Pixels, apps, conversion rules | Pixel name, ad squad measurement, conversion rules |
+| [Change history](snapchat-change-history.md) | Who changed what, when and with which app | |
 
 ## How to read reports
 

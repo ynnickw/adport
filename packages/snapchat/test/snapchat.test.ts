@@ -41,7 +41,7 @@ describe('Snapchat OAuth and transport', () => {
   it('requests the Ads scope and state with an exact redirect URI', () => {
     const url = new URL(buildSnapchatAuthUrl('id', 'http://127.0.0.1:53684/callback', 'anti-csrf'));
     expect(url.origin + url.pathname).toBe('https://accounts.snapchat.com/login/oauth2/authorize');
-    expect(Object.fromEntries(url.searchParams)).toEqual({ client_id: 'id', redirect_uri: 'http://127.0.0.1:53684/callback', response_type: 'code', scope: 'snapchat-marketing-api', state: 'anti-csrf' });
+    expect(Object.fromEntries(url.searchParams)).toEqual({ client_id: 'id', redirect_uri: 'http://127.0.0.1:53684/callback', response_type: 'code', scope: 'snapchat-marketing-api snapchat-offline-conversions-api', state: 'anti-csrf' });
   });
   it('exchanges codes using form credentials and the registered redirect', async () => {
     const { fetchImpl, calls } = fixture([]);

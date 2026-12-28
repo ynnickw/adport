@@ -66,6 +66,18 @@ describe('Microsoft scoped general targeting', () => {
   it('preserves unrelated unsupported native devices instead of blocking a non-device change', async () => {
     const f = generalFixture();f.state.ownCriteria.push(generalCriterion('AdGroup', '300', 'Device', { DeviceName: 'ConnectedTV' }, 100));await f.provider.applyWrite(op(await f.args({ action: 'add', targets: [{ type: 'Gender', gender: 'Male' }] })), guard);expect(f.state.ownCriteria[0]!.Criterion.DeviceName).toBe('ConnectedTV');
   });
+  // Live on 2026-12-26: the first target brings a default location intent and an audience setting along.
+  it.each([['PeopleInOrSearchingForOrViewingPages', false, true], ['PeopleIn', false, false], ['PeopleInOrSearchingForOrViewingPages', true, false]])('accepts only the defaults that Microsoft adds with the first target (%s, %s)', async (IntentOption, TargetAndBid, confirmed) => {
+    const f = generalFixture(call => {
+      if (call.path !== 'CampaignCriterions' || call.method !== 'POST') return undefined;
+      f.state.campaignCriteria.push({ ...call.body.CampaignCriterions[0], Id: '700', Status: 'Active' }, generalCriterion('Campaign', '9', 'LocationIntent', { IntentOption }));
+      f.state.campaign.Settings = [{ Type: 'TargetSetting', Details: [{ CriterionTypeGroup: 'Audience', TargetAndBid }] }];
+      return { CampaignCriterionIds: ['700'], NestedPartialErrors: [] };
+    });
+    f.state.campaignCriteria = []; f.state.campaign.Settings = null;
+    const write = f.provider.applyWrite(op(await f.args({ action: 'add', targets: [{ type: 'Location', location_id: '72', bid_adjustment_percent: 10 }] }, campaignSelection)), guard);
+    if (confirmed) expect(await write).toMatchObject({ resourceIds: ['700'], details: { independent_readback_verified: true } }); else await expect(write).rejects.toMatchObject({ details: { resourceIds: ['700'] } });
+  });
   it('retains acknowledged IDs and never retries on an accepted-but-unconfirmed readback', async () => {
     const f = generalFixture(call => call.path === 'AdGroupCriterions' && call.method === 'POST' ? { AdGroupCriterionIds: ['700'], NestedPartialErrors: [] } : undefined);await expect(f.provider.applyWrite(op(await f.args({ action: 'add', targets: [schedule] })), guard)).rejects.toMatchObject({ details: { resourceIds: ['700'] } });expect(f.writes()).toHaveLength(1);
   });

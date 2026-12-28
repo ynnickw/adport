@@ -57,9 +57,12 @@ export { PolicyEngine, hashOperation, type ApplyOutcome, type ChangeReview, type
 export { type ChangeSet, type ChangeSetItem } from './policy/change-set.js';
 export { MAX_BULK_CHANGES } from './tools/bulk.js';
 export { CUSTOMER_LIST_PROVIDERS, type CustomerListProvider } from './tools/customer-lists.js';
+export { COPY_PROVIDERS, type CopyProvider } from './tools/copies.js';
+export { type CopyInto, type CopyLevel, type CopySource, type CopyTarget } from './copies.js';
 export { NOT_A_CUSTOMER_LIST, batches, listColumn, type CustomerListAction, type CustomerListTarget, type CustomerListTransfer, type ListedPerson, type NewCustomerList } from './customer-lists.js';
 export * from './people.js';
 export * from './conversions.js';
+export * from './history.js';
 export * from './conversion-sender.js';
 export {
   ToolRegistry,

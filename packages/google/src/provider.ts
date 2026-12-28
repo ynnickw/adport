@@ -34,6 +34,7 @@ import { GoogleKeywordService, GOOGLE_KEYWORD_WRITES, keywordUrlCreateFields } f
 import { changeHistory } from './history.js';
 import { GoogleAudiences, GOOGLE_AUDIENCE_WRITES } from './audiences.js';
 import { googleCustomerLists } from './customer-lists.js';
+import { googleCopies } from './copies.js';
 
 const LEVEL_RESOURCE = {
   account: 'customer',
@@ -74,6 +75,7 @@ export class GoogleAdsProvider implements AdProvider {
   readonly keywords: GoogleKeywordService;
   readonly audiences: GoogleAudiences;
   readonly customerLists: ReturnType<typeof googleCustomerLists>;
+  readonly copies: ReturnType<typeof googleCopies>;
 
   constructor(private readonly client: GoogleAdsRestClient, media?: MediaResolver) {
     this.assets = new GoogleAssetService(client, media);
@@ -89,6 +91,7 @@ export class GoogleAdsProvider implements AdProvider {
     this.keywords = new GoogleKeywordService(client);
     this.audiences = new GoogleAudiences(client);
     this.customerLists = googleCustomerLists(client, this.audiences);
+    this.copies = googleCopies(client);
   }
 
   keywordPlanning(customerId: string, method: 'generateKeywordIdeas' | 'generateKeywordHistoricalMetrics', body: Record<string, unknown>) {

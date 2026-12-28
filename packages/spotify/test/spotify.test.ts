@@ -310,3 +310,27 @@ describe('Spotify names', () => {
     await expect(new SpotifyAdsProvider(reply().client).applyWrite(op, guard)).rejects.toThrow('name update response mismatch');
   });
 });
+
+// updateAdSet accepts start_time and end_time as UTC seconds; Spotify Ads v3 reference read 2026-12-26.
+describe('Spotify ad set dates', () => {
+  const ended = { ...adSet, start_time: '2026-01-01T00:00:00Z', end_time: '2026-02-01T00:00:00Z' };
+  const op = (payload: Record<string, unknown>): WriteOperation => ({ provider: 'spotify', accountId: ACCOUNT, tool: 'spotify_set_ad_set_schedule', kind: 'update', payload: { ad_set_id: ADSET, ...payload } });
+  const reply = (current: object, echo = true) => {
+    const { client, calls } = fixture(call => call.url.pathname.endsWith(`/ad_accounts/${ACCOUNT}`) ? account : { ...current, ...(echo && call.init.method === 'PATCH' ? JSON.parse(String(call.init.body)) : {}) });
+    return { provider: new SpotifyAdsProvider(client), patches: () => calls.filter(call => call.init.method === 'PATCH') };
+  };
+  it('sends only the new end in UTC seconds and warns that an ended ad set can spend again', async () => {
+    const { provider, patches } = reply(ended), change = op({ end_time: '2099-01-01T01:00:00+01:00' }), preview = await provider.previewWrite(change, guard);
+    expect(preview.changes).toEqual([`~ ad set ${ADSET} end_time 2026-02-01T00:00:00Z → 2099-01-01T00:00:00Z`, expect.stringMatching(/^! The ad set has ended but is still enabled/)]);
+    expect(patches()).toHaveLength(0);
+    expect(await provider.applyWrite(change, guard)).toMatchObject({ applied: true, resourceIds: [ADSET] });
+    expect(patches().map(call => JSON.parse(String(call.init.body)))).toEqual([{ end_time: '2099-01-01T00:00:00Z' }]);
+  });
+  it('stays silent when the ad set is off, and refuses bad dates and an unconfirmed answer', async () => {
+    const { provider } = reply({ ...ended, delivery: 'OFF' });
+    expect((await provider.previewWrite(op({ end_time: '2099-01-01T00:00:00Z' }), guard)).changes).toHaveLength(1);
+    await expect(provider.previewWrite(op({ start_time: '2026-03-01T00:00:00Z' }), guard)).rejects.toThrow('must end after it starts');
+    for (const payload of [{}, { end_time: null }]) await expect(provider.previewWrite(op(payload), guard)).rejects.toThrow();
+    await expect(reply(ended, false).provider.applyWrite(op({ end_time: '2099-01-01T00:00:00Z' }), guard)).rejects.toThrow('schedule response mismatch');
+  });
+});

@@ -8,7 +8,7 @@ import { canonicalAccountId } from '../account-id.js';
 import { dailyBudgetChange } from './brief-rules.js';
 import { failureAuditDetails } from './failure.js';
 import { observeWrite, type WriteRefusal } from './write-outcome.js';
-import { reportedValues, reviewWrite } from '../tools/review.js';
+import { reportedValues, reviewWrite, type ReviewField } from '../tools/review.js';
 import { APPLY_WITHIN_MS, READ_WITHIN_MS, runChangeSet, type ChangeOutcome, type ChangeSet, type ChangeSetItem } from './change-set.js';
 
 export interface ValidationOutcome {
@@ -34,7 +34,7 @@ type ReviewedChanges = ReadonlyArray<{ op: WriteOperation; preview: WritePreview
 /** `startedBy` names an apply that recorded its start and asks whether changes that started earlier still leave room for it. */
 export type ChangeReviewer = (changes: ReviewedChanges, startedBy?: string) => Promise<ChangeReview>;
 
-function canonicalize(value: unknown): unknown {
+export function canonicalize(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonicalize);
   if (value && typeof value === 'object') {
     return Object.fromEntries(
@@ -70,12 +70,16 @@ const budgetDetails = (op: WriteOperation, { budgetDeltas }: WritePreview) => bu
 
 /** Many platforms report a budget without its currency. The account has one, so a reviewer sees which money it is. */
 async function withCurrency(provider: AdProvider, op: WriteOperation, preview: WritePreview): Promise<WritePreview> {
-  if (preview.budgetDeltas.every(delta => delta.currency)) return preview;
+  const fields = preview.review?.fields, lacking = (field: ReviewField) => field.format === 'money' && !field.currency;
+  if (preview.budgetDeltas.every(delta => delta.currency) && !fields?.some(lacking)) return preview;
   const read = async () => provider.accountMetadata ? provider.accountMetadata(op.accountId)
     : (await provider.listAccounts()).find(account => canonicalAccountId(op.provider, account.id) === canonicalAccountId(op.provider, op.accountId));
   // A missing currency never blocks a change. The preview then says that it is unknown.
   const currency = (await read().catch(() => undefined))?.currency;
-  return currency ? { ...preview, budgetDeltas: preview.budgetDeltas.map(delta => delta.currency ? delta : { ...delta, currency }) } : preview;
+  return currency ? {
+    ...preview, budgetDeltas: preview.budgetDeltas.map(delta => delta.currency ? delta : { ...delta, currency }),
+    ...(preview.review && fields ? { review: { ...preview.review, fields: fields.map(field => lacking(field) ? { ...field, currency } : field) } } : {}),
+  } : preview;
 }
 
 const refused = ({ reason }: WriteRefusal) => `The platform refused this change${reason ? `: ${reason}` : ''}. Nothing was changed.`;
@@ -306,9 +310,10 @@ export class PolicyEngine {
     const targets = (value: WritePreview, other: WritePreview) => JSON.stringify(canonicalize(value.budgetDeltas.map(({ target, toMicros, currency }, index) =>
       ({ target, toMicros, ...(currency && other.budgetDeltas[index]?.currency ? { currency } : {}) }))));
     const previous = (value: WritePreview) => JSON.stringify(canonicalize([[reviewWrite(op, value), ...(value.items ?? [])]
-      .map(({ fields }) => fields.filter(field => field.before !== undefined).map(({ label, before }) => ({ label, before }))), reportedValues(value)]));
-    const reason = targets(preview, approved) !== targets(approved, preview) ? 'The proposed monetary targets changed after preview'
-      : previous(preview) !== previous(approved) ? 'The current values changed after preview' : undefined;
+      .map(({ fields }) => fields.filter(field => field.before !== undefined).map(({ label, before }) => ({ label, before }))), reportedValues(value), value.fingerprint ?? null]));
+    // A copy names its amounts after the original, so a new name there is no new amount.
+    const reason = preview.fingerprint === approved.fingerprint && targets(preview, approved) !== targets(approved, preview) ? 'The proposed monetary targets changed after preview'
+      : previous(preview) !== previous(approved) || targets(preview, approved) !== targets(approved, preview) ? 'The current values changed after preview' : undefined;
     if (!reason) return;
     await this.audit.append({ event: 'rejected', provider, tool: op.tool, accountId: op.accountId, pendingId, summary: reason });
     throw new AdportError('PENDING_MISMATCH', `${reason}. Request and approve a fresh preview before applying.`);

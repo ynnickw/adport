@@ -80,7 +80,7 @@ You can report on the account, campaigns or ads. LinkedIn has no ad groups, so A
 ## Limits to know
 
 - **Political ads:** you cannot create or activate political campaigns. You must confirm that the advertiser is not political, and your assistant must not assume it.
-- **New campaigns** are paused and empty. Add ads and lead forms separately.
+- **New campaigns** are paused and empty. Add ads and lead forms separately, or [copy a campaign](../duplicate-campaigns.md) with its ads.
 - **Shared group budgets:** dynamic budgets that campaigns in a group share are rejected.
 - **Posts on your Company Page** need extra Page permissions. An ads connection does not include them, and Adport does not add them for you.
 - **Previews** are checked by Adport only. LinkedIn can still reject a change, for example because of eligibility, targeting, ad format, minimum bid or budget.

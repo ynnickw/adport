@@ -1,5 +1,5 @@
 import 'server-only';
-import { buildSnapchatAuthUrl, exchangeSnapchatCode, SNAPCHAT_SCOPE } from '@adport/provider-snapchat';
+import { buildSnapchatAuthUrl, exchangeSnapchatCode, SNAPCHAT_SCOPES } from '@adport/provider-snapchat';
 import { buildSpotifyAuthUrl, exchangeSpotifyCode } from '@adport/provider-spotify';
 import { buildPinterestAuthUrl, exchangePinterestCode, pinterestAuthorizationScopes, type PinterestAuthorizationOptions } from '@adport/provider-pinterest';
 import { buildLinkedInAuthUrl, exchangeLinkedInCode, LINKEDIN_SCOPES } from '@adport/provider-linkedin';
@@ -30,7 +30,7 @@ function appForConsent(provider: Provider) {
 // implementation in the cloud. OAuth state is consumed by the shared callback.
 export const extraOAuthAdapters = {
   snapchat: {
-    provider: 'snapchat', flowLabel: 'Snapchat Marketing OAuth 2.0', scopes: [SNAPCHAT_SCOPE],
+    provider: 'snapchat', flowLabel: 'Snapchat Marketing OAuth 2.0', scopes: SNAPCHAT_SCOPES,
     pkce: false, codeParam: 'code', manualRevocationUrl: 'https://accounts.snapchat.com/',
     configured: () => configured('snapchat'),
     authorizationUrl({ state }) { const app = appForConsent('snapchat'); return buildSnapchatAuthUrl(app.clientId, app.redirectUri, state); },

@@ -63,9 +63,11 @@ Leave out both budgets if the campaign has its own. Meta needs at least 24 hours
 
 | Tool | What it does |
 | --- | --- |
-| `meta_duplicate_campaign` | Copies a campaign with its ad sets and ads |
-| `meta_duplicate_ad_set` | Copies an ad set with its ads, also into another campaign with the same objective |
-| `meta_duplicate_ad` | Copies an ad, also into another ad set |
+| `campaign_duplicate` | Copies a campaign with its ad sets and ads |
+| `ad_group_duplicate` | Copies an ad set with its ads, also into another campaign with the same objective |
+| `ad_duplicate` | Copies an ad, also into another ad set |
+
+These tools work on every ad platform, see [Copy campaigns](../duplicate-campaigns.md). For Meta, set `provider` to `meta`.
 
 - **Paused:** the copy itself always starts paused. The ad sets and ads inside keep their on or off setting, so they start when you turn the copy on.
 - **How deep:** `include` limits the copy, for example to a campaign with its ad sets but without ads.

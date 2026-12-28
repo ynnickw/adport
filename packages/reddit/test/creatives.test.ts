@@ -198,3 +198,26 @@ describe('Reddit names', () => {
     expect(writes(calls).map(call => [call.url.pathname, body(call)])).toEqual([[target, { data: { name: 'New name' } }]]);
   });
 });
+
+describe('Reddit ad group dates', () => {
+  const ended = { ...group, configured_status: 'ACTIVE', start_time: '2026-01-01T00:00:00Z', end_time: '2026-02-01T00:00:00Z' };
+  const dated = (current: object) => fixture(call => call.url.pathname === `/api/v3/ad_groups/${G}` ? { data: { ...current, ...(call.init.method === 'PATCH' ? body(call).data : {}) } } : undefined);
+  it('moves only the end and warns that an ended group can spend again', async () => {
+    const { provider, calls } = dated(ended), change = op('reddit_set_ad_group_schedule', { ad_group_id: G, end_time: '2099-01-01T00:00:00Z' });
+    const preview = await provider.previewWrite(change, guard);
+    expect(preview).toMatchObject({ summary: 'Change dates of Reddit ad group "Group"', budgetDeltas: [] });
+    expect(preview.changes).toEqual([`~ ad group ${G} end_time 2026-02-01T00:00:00Z → 2099-01-01T00:00:00Z`, expect.stringMatching(/^! The ad group has ended but is still enabled/)]);
+    expect(writes(calls)).toHaveLength(0);
+    expect(await provider.applyWrite(change, guard)).toMatchObject({ applied: true, resourceIds: [G] });
+    expect(writes(calls).map(body)).toEqual([{ data: { end_time: '2099-01-01T00:00:00Z' } }]);
+    expect((await provider.previewWrite(op('reddit_update_ad_group', { ad_group_id: G, end_time: '2099-01-01T00:00:00Z' }), guard)).changes.at(-1)).toMatch(/restart delivery/);
+  });
+  it('removes the end with null and refuses dates in the wrong order', async () => {
+    const { provider, calls } = dated({ ...ended, configured_status: 'PAUSED' }), remove = op('reddit_set_ad_group_schedule', { ad_group_id: G, end_time: null });
+    expect((await provider.previewWrite(remove, guard)).changes).toEqual([`~ ad group ${G} end_time 2026-02-01T00:00:00Z → no end date`]);
+    await provider.applyWrite(remove, guard);
+    expect(writes(calls).map(body)).toEqual([{ data: { end_time: null } }]);
+    await expect(provider.previewWrite(op('reddit_set_ad_group_schedule', { ad_group_id: G, start_time: '2026-03-01T00:00:00Z' }), guard)).rejects.toThrow('preceding start_time');
+    await expect(provider.previewWrite(op('reddit_set_ad_group_schedule', { ad_group_id: G }), guard)).rejects.toThrow('Provide start_time or end_time');
+  });
+});

@@ -1,5 +1,5 @@
 import { defineTool, guardedWriteTool, type AnyToolDefinition } from '@adport/core';
-import { campaignIdSchema, eligibilityInputSchema, listAdsSchema, listCampaignsSchema, renameCampaignSchema, setAdRateSchema, setAdStatusSchema, setBudgetSchema, setCampaignStatusSchema } from './schemas.js';
+import { campaignIdSchema, eligibilityInputSchema, listAdsSchema, listCampaignsSchema, renameCampaignSchema, setAdRateSchema, setAdStatusSchema, setBudgetSchema, setCampaignScheduleSchema, setCampaignStatusSchema } from './schemas.js';
 import type { EbayProvider } from './provider.js';
 
 export function ebayTools(provider: EbayProvider): AnyToolDefinition[] {
@@ -22,6 +22,8 @@ export function ebayTools(provider: EbayProvider): AnyToolDefinition[] {
       description: 'Pause or activate one ad of a Priority (cost-per-click) eBay campaign. eBay has no such switch for ads of General campaigns.', payload: setAdStatusSchema }),
     guardedWriteTool({ name: 'ebay_rename_campaign', namespace: 'ebay', provider: 'ebay', kind: 'update',
       description: 'Rename an eBay campaign (up to 80 characters). The name must differ from your other campaigns; its dates stay as they are.', payload: renameCampaignSchema }),
+    guardedWriteTool({ name: 'ebay_set_campaign_schedule', namespace: 'ebay', provider: 'ebay', kind: 'update',
+      description: 'Change eBay campaign start/end times (ISO 8601 with UTC offset, not in the past) without changing its status. Omitted fields stay unchanged; end_time null removes the end date. The start can only change before the campaign has started.', payload: setCampaignScheduleSchema }),
     guardedWriteTool({ name: 'ebay_end_campaign', namespace: 'ebay', provider: 'ebay', kind: 'remove',
       description: 'Permanently end a RUNNING or PAUSED eBay campaign. An ended campaign cannot run again; pause it if it may.', payload: campaignIdSchema }),
     guardedWriteTool({ name: 'ebay_delete_campaign', namespace: 'ebay', provider: 'ebay', kind: 'remove',

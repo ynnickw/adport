@@ -8,10 +8,12 @@ import { redditCatalogTools } from './catalog-tools.js';
 import { redditCatalogContentTools } from './catalog-content-tools.js';
 import { redditCatalogFeedTools } from './catalog-feed-tools.js';
 import { redditCatalogProductTools } from './catalog-product-tools.js';
+import { redditHistoryTools } from './history.js';
 import { redditManagementTools } from './management-tools.js';
 
 export function redditTools(provider: RedditAdsProvider, options: { catalogAccessManagement?: boolean } = {}): AnyToolDefinition[] {
   return [
+    ...redditHistoryTools(provider),
     defineTool({
       name: 'reddit_account_context',
       namespace: 'reddit',

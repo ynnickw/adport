@@ -1,5 +1,6 @@
 'use client';
 
+import { useConnectionHealth } from './use-connection-health';
 import { Button } from '@/components/ui/controls';
 import { ActionPopover } from '@/components/ui/action-popover';
 import { Notice } from '@/components/ui/feedback';
@@ -18,10 +19,20 @@ import { OAuthPopupLink } from '@/components/connections/oauth-popup-link';
 import { useConfirm } from '@/components/ui/use-confirm';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
 
+const healthDisplay = {
+  checking: { label: 'Checking…', tone: 'neutral', detail: 'Checking read access on one enabled account or source.' },
+  connected: { label: 'Connected', tone: '', detail: 'A read succeeded on one enabled account or source. Other accounts and write permissions were not checked.' },
+  empty: { label: 'No accounts enabled', tone: 'warn', detail: 'Enable an account or source to check access.' },
+  limited: { label: 'Limited permissions', tone: 'warn', detail: 'The platform denied a read. Check account permissions and app access.' },
+  reconnect: { label: 'Reconnect needed', tone: 'critical', detail: 'The platform rejected the saved sign-in. Reconnect to restore access.' },
+  unknown: { label: 'Check unavailable', tone: 'neutral', detail: 'The check could not finish. Check again in a moment.' },
+};
+
 export interface ConnectionView {
   provider: string;
   status: 'connected' | 'error' | 'revoked';
   externalLabel: string | null;
+  accountCounts?: { enabled: number; total: number };
   lastError: string | null;
   connectedAt: string;
   lastVerifiedAt: string | null;
@@ -59,6 +70,8 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
   const byProvider = new Map(connections.map(connection => [connection.provider, connection]));
   const needsAttention = (connection?: ConnectionView) => Boolean(connection && (connection.status !== 'connected' || connection.accountSelectionId));
   const sourcesOnly = oauthProviders.every(provider => !usesAdAccountSlot(provider.id));
+  const revision = settings ? connections.filter(c => !needsAttention(c)).map(c => c.provider + c.connectedAt + JSON.stringify(c.accountCounts)).join(',') : '';
+  const { health, retry } = useConnectionHealth(organizationId, sourcesOnly ? 'analytics' : 'advertising', revision);
   const visibleProviders = oauthProviders.filter(provider => provider.available || find(provider.id))
     .sort((a, b) => Number(!usesAdAccountSlot(a.id)) - Number(!usesAdAccountSlot(b.id)) || connectionRank(a.id) - connectionRank(b.id));
 
@@ -68,9 +81,14 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
 
   function connectionRank(provider: string): number {
     const connection = find(provider);
-    if (!connection) return 2;
-    if (settings && sourcesOnly) return needsAttention(connection) ? 1 : 0;
-    return needsAttention(connection) ? 0 : 1;
+    if (!connection) return 4;
+    if (needsAttention(connection)) return 0;
+    if (!settings) return 1;
+    const state = health(provider);
+    if (state === 'reconnect') return 0;
+    if (state === 'limited' || state === 'empty') return 1;
+    if (state === 'unknown' || state === 'retrying') return 2;
+    return 3;
   }
 
   async function disconnect(provider: string, label: string) {
@@ -108,7 +126,12 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
         const connection = find(provider.id);
         const platform = providerLabel(provider.id);
         const resources = providerResourceName(provider.id);
-        const healthy = Boolean(connection && !needsAttention(connection));
+        const ready = Boolean(connection && !needsAttention(connection));
+        const check = ready && settings ? health(provider.id) : undefined;
+        const healthy = ready && check !== 'reconnect';
+        const retryable = check === 'unknown' || check === 'retrying';
+        const live = check && healthDisplay[check === 'retrying' ? 'checking' : check];
+        const counts = settings && ready && connection?.accountCounts;
         const resumeHref = connection?.status === 'connected' && connection.accountSelectionId && !connection.accountSelectionUnavailable
           ? returnTo?.split('?')[0] === '/onboarding' ? accountSelectionPath(connection.accountSelectionId, returnTo)
             : pendingSelectionPath(connection.accountSelectionId, provider.id) : undefined;
@@ -134,17 +157,27 @@ export function ProviderConnections({ organizationId, projectName, canManage, co
           <li className="connection-row" data-connected={Boolean(connection)} id={'platform-' + provider.id} key={provider.id} aria-label={providerLabel(provider.id)}>
             <Provider name={provider.id} />
             <div className="connection-status">
-              <span className={`status ${healthy ? '' : connection?.status === 'error' ? 'critical' : connection ? 'warn' : 'neutral'}`}>{healthy ? 'Connected' : resumeHref ? 'Selection pending' : connection?.accountSelectionUnavailable && connection.status === 'connected' ? 'Selection expired or unavailable' : connection ? 'Reconnect needed' : 'Not connected'}</span>
-              {connection && settings ? <InfoTooltip label={'Connection details for ' + platform}>Last verified {formatDate(connection.lastVerifiedAt ?? connection.connectedAt)}.</InfoTooltip> : null}
+              <span className={`status ${live?.tone ?? (connection?.status === 'error' ? 'critical' : connection ? ready ? '' : 'warn' : 'neutral')}`}>
+                {check === 'empty' && sourcesOnly ? 'No sources enabled' : live?.label ?? (ready ? 'Connected' : resumeHref ? 'Selection pending'
+                  : connection?.accountSelectionUnavailable && connection.status === 'connected' ? 'Selection expired or unavailable'
+                  : connection ? 'Reconnect needed' : 'Not connected')}
+              </span>
+              {connection && settings ? <InfoTooltip label={'Connection details for ' + platform}>
+                {live?.detail ?? 'Connected on ' + formatDate(connection.connectedAt) + '.'}
+              </InfoTooltip> : null}
             </div>
             <div className="connection-accounts">
-              {healthy ? accountSummary(provider.id, connection?.externalLabel ?? null) : null}
+              {counts ? `${counts.enabled} of ${counts.total} enabled` : healthy ? accountSummary(provider.id, connection?.externalLabel ?? null) : null}
             </div>
             <div className="connection-actions">
-            {canManage ? mainAction : healthy ? <Link className="button secondary" href={providerAccountsPath(provider.id)}>View {resources}</Link> : null}
+            {retryable && !canManage ? <Link className="button secondary" href={providerAccountsPath(provider.id)}>View {resources}</Link> : null}
+            {retryable ? <Button type="button" className="button secondary" aria-label={`Check again for ${platform}`}
+              pending={check === 'retrying'} pendingLabel="Checking" onClick={() => void retry(provider.id)}>Check again</Button>
+              : canManage ? mainAction : healthy ? <Link className="button secondary" href={providerAccountsPath(provider.id)}>View {resources}</Link> : null}
             {canManage && connection && settings ? <ActionPopover label={`Manage ${platform}`} triggerLabel="Manage" panelClassName="row-action-panel">
               {close => <>
-                  {healthy && connection.pendingReconnectId ? <Link className="button secondary" href={pendingSelectionPath(connection.pendingReconnectId, provider.id)}>Finish reconnecting</Link> : null}
+                  {retryable ? <Link className="button secondary" href={providerAccountsPath(provider.id)}>View {resources}</Link> : null}
+                  {ready && connection.pendingReconnectId ? <Link className="button secondary" href={pendingSelectionPath(connection.pendingReconnectId, provider.id)}>Finish reconnecting</Link> : null}
                   {healthy ? connect : null}
                   {provider.id === 'google' && provider.available && connection?.status === 'connected' && !connection.accountSelectionId && !connection.dataManagerEnabled && variant === 'settings' ? <OAuthPopupLink platform={platform} projectName={projectName} className="button secondary" label="Authorize Google conversion imports and customer lists with additional Data Manager permission" href={`${startHref}&data_manager=1${returnQuery}`}>Enable conversions and customer lists</OAuthPopupLink> : null}
                   {provider.id === 'reddit' && provider.available && connection?.status === 'connected' && !connection.accountSelectionId && !connection.redditConversionsEnabled && variant === 'settings' ? <OAuthPopupLink platform={platform} projectName={projectName} className="button secondary" label="Authorize Reddit conversion events with the additional adsconversions permission" href={`${startHref}&conversions=1${returnQuery}`}>Enable conversion events</OAuthPopupLink> : null}

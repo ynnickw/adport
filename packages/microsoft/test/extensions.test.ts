@@ -41,7 +41,7 @@ function fixture(override?: (path: string, body: Row, method: string) => unknown
     if (path === 'AdExtensions' && method === 'DELETE') { state.extensions = state.extensions.filter(value => !(body.AdExtensionIds as string[]).includes(String(value.Id))); return Response.json({ PartialErrors: [] }); }
     if (path === 'AdExtensionsAssociations/Set') { state.linked = true; return Response.json({ PartialErrors: [] }); }
     if (path === 'AdExtensionsAssociations' && method === 'DELETE') { state.linked = false; return Response.json({ PartialErrors: [] }); }
-    if (path === 'AdExtensionsAssociations/Query') return Response.json({ AdExtensionAssociationCollection: [{ AdExtensionAssociations: state.linked ? [{ AdExtension: state.extensions[0], EntityId: (body.EntityIds as string[])[0], AssociationType: body.AssociationType, EditorialStatus: 'Active' }] : [] }], PartialErrors: [] });
+    if (path === 'AdExtensionsAssociations/Query') return Response.json({ AdExtensionAssociationCollection: [!state.linked ? null : { AdExtensionAssociations: [{ AdExtension: state.extensions[0], EntityId: (body.EntityIds as string[])[0], AssociationType: body.AssociationType, EditorialStatus: 'Active' }] }], PartialErrors: [] });
     throw new Error(`Unexpected path ${path}`);
   });
   return { provider: new MicrosoftAdsProvider(client), state, calls };

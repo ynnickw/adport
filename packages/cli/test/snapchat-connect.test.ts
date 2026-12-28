@@ -31,7 +31,7 @@ describe('Snapchat local onboarding', () => {
     expect(mocks.exchange).toHaveBeenCalledWith({ clientId: 'synthetic-client', clientSecret: 'synthetic-secret', code: 'synthetic-code', redirectUri: 'http://127.0.0.1:53684/callback' });
     const url = new URL(mocks.openBrowser.mock.calls[0]![0]);
     expect(url.searchParams.get('state')).toBe('state-fixture');
-    expect(url.searchParams.get('scope')).toBe('snapchat-marketing-api');
+    expect(url.searchParams.get('scope')).toBe('snapchat-marketing-api snapchat-offline-conversions-api');
     expect((await new CredentialStore().get('snapchat'))?.data.refresh_token).toBe('synthetic-refresh');
     expect((await stat(path.join(directory, 'credentials.json'))).mode & 0o777).toBe(0o600);
     expect(lines.join('\n')).not.toMatch(/synthetic-secret|synthetic-code|synthetic-refresh/);

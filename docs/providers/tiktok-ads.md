@@ -59,6 +59,7 @@ Preview pausing the TikTok campaign I name. Do not apply it yet.
 | [Product sets and feeds](tiktok-catalog-products.md) | Products, sets, feeds, import status | Product sets, feeds, CSV imports |
 | [Catalog products](tiktok-json-products.md) and [videos](tiktok-catalog-videos.md) | Products, videos, processing status | Add, update, remove |
 | [Catalog event sources](tiktok-catalog-event-sources.md) | Linked apps and Pixels | Link, unlink |
+| [Change history](tiktok-change-history.md) | Who changed what, when and with which tool | |
 
 ## What to know
 

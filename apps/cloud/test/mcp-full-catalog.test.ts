@@ -127,7 +127,7 @@ it('counts the advertised Standard catalog and keeps the native campaign tools i
   const fullResult = await listCatalog(full, false);
   const names = standardResult.tools.map(tool => tool.name);
   expect(names).toEqual(expect.arrayContaining([
-    'campaigns_list', 'campaign_set_status', 'campaign_set_budget', 'campaign_rename', 'campaigns_bulk_update',
+    'campaigns_list', 'campaign_set_status', 'campaign_set_budget', 'campaign_rename', 'campaigns_bulk_update', 'campaign_duplicate', 'ad_group_duplicate', 'ad_duplicate',
     'ad_groups_list', 'ad_group_set_status', 'ad_group_set_budget', 'ad_group_rename', 'ads_list', 'ad_set_status',
     'google_gaql', 'linkedin_set_campaign_status', 'linkedin_matched_audiences', 'linkedin_send_conversion_events', 'customer_list_upload', 'google_audiences', 'google_set_audience',
   ]));

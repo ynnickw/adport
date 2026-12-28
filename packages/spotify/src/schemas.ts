@@ -15,6 +15,7 @@ export const draftSchema = campaignSchema.extend({ ad_account_id: spotifyId });
 export const budgetSchema = z.object({ micro_amount: z.number().int().nonnegative().safe(), type: z.enum(['DAILY', 'LIFETIME']) });
 export const adSetSchema = z.looseObject({
   id: spotifyId, campaign_id: spotifyId, name: z.string(), budget: budgetSchema, delivery: z.enum(['ON', 'OFF']),
+  start_time: z.string().nullish(), end_time: z.string().nullish(),
 });
 /** `updateAd` accepts `delivery` alone; read in the v3 OpenAPI file on 2026-12-25. */
 export const adSchema = z.looseObject({ id: spotifyId, ad_set_id: spotifyId, name: z.string(), delivery: z.enum(['ON', 'OFF']) });
@@ -42,5 +43,8 @@ export const renameCampaignSchema = z.object({ campaign_id: spotifyId, name: ent
 export const renameAdSetSchema = z.object({ ad_set_id: spotifyId, name: entityName(200, 2) });
 export const setStatusSchema = z.object({ campaign_id: spotifyId, status: z.enum(['PAUSED', 'ACTIVE']) });
 export const setBudgetSchema = z.object({ ad_set_id: spotifyId, budget_micros: z.number().int().positive().safe() });
+const time = z.iso.datetime({ offset: true });
+export const setAdSetScheduleSchema = z.object({ ad_set_id: spotifyId, start_time: time.optional(), end_time: time.optional() })
+  .refine(v => v.start_time !== undefined || v.end_time !== undefined, 'Provide start_time or end_time');
 export const setDeliverySchema = z.object({ ad_set_id: spotifyId, delivery: z.enum(['OFF', 'ON']) });
 export const setAdDeliverySchema = z.object({ ad_id: spotifyId, delivery: z.enum(['OFF', 'ON']) });

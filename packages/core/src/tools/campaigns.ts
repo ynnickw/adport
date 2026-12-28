@@ -156,7 +156,7 @@ function adRead(provider: AdEntityProvider, accountId: string, limit: number, ca
   if (provider === 'microsoft') {
     if (!campaignId || !adGroupId) throw new AdportError('INVALID_INPUT', 'Microsoft ads_list requires both campaign_id and ad_group_id.');
     return { account_id: accountId, campaign_id: campaignId, ad_group_id: adGroupId, limit: Math.min(limit + 1, 200),
-      ad_types: ['ResponsiveSearch', 'Responsive', 'DynamicSearch', 'ExpandedText', 'AppInstall', 'Product'] };
+      ad_types: ['ResponsiveSearch', 'ResponsiveAd', 'DynamicSearch', 'ExpandedText', 'AppInstall', 'Product'] };
   }
   if (provider === 'linkedin') {
     if (adGroupId) throw new AdportError('INVALID_INPUT', 'LinkedIn has no ad groups. Filter ads_list by campaign_id.');
@@ -189,7 +189,7 @@ function adRead(provider: AdEntityProvider, accountId: string, limit: number, ca
   return { account_id: accountId, ...(adGroupId ? { ad_group_id: adGroupId } : {}) };
 }
 
-function nativeDelegatedProvider(provider: AdProvider, toolName: string, payload: Record<string, unknown>,
+export function nativeDelegatedProvider(provider: AdProvider, toolName: string, payload: Record<string, unknown>,
   check: () => Promise<void> = async () => {}): AdProvider {
   // The policy engine signs and audits the shared operation. The provider plans
   // the exact native action under the same account and approval.

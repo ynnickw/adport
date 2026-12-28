@@ -2,7 +2,7 @@ import type { CredentialStore, ProviderModule } from '@adport/core';
 import { SnapchatAdsClient, type SnapchatCredentials } from './client.js';
 import { SnapchatAdsProvider } from './provider.js';
 import { snapchatTools } from './tools.js';
-export { SnapchatAdsClient, SNAPCHAT_API_BASE, SNAPCHAT_TOKEN_URL, SNAPCHAT_SCOPE, buildSnapchatAuthUrl, exchangeSnapchatCode, type SnapchatCredentials } from './client.js';
+export { SnapchatAdsClient, SNAPCHAT_API_BASE, SNAPCHAT_TOKEN_URL, SNAPCHAT_SCOPES, buildSnapchatAuthUrl, exchangeSnapchatCode, type SnapchatCredentials } from './client.js';
 export { SnapchatAdsProvider, accountMidnight } from './provider.js';
 export { snapchatTools } from './tools.js';
 export { accountSchema, campaignSchema, organizationSchema, statSchema, type SnapchatCampaign } from './schemas.js';

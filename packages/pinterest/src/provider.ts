@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import {
   renamePreview,
-  AdportError, earlierEnds, LocalMediaResolver, resolveDateRange, scheduleChanges, type Account, type AdProvider, type CustomerListTarget, type MediaResolver, type MetricName,
+  AdportError, earlierEnds, LocalMediaResolver, resolveDateRange, scheduleChanges, type Account, type AdProvider, type CopyTarget, type CustomerListTarget, type MediaResolver, type MetricName,
   type NormalizedQuery, type Report, type ReportRow, type StandardActions,
   type WriteGuard, type WriteOperation, type WritePreview, type WriteResult,
 } from '@adport/core';
@@ -10,6 +10,7 @@ import { PinterestCreativeService } from './creatives.js';
 import { PINTEREST_ASSET_WRITES, PinterestAssetService } from './assets.js';
 import { PinterestKeywordService } from './keywords.js';
 import { PinterestAudienceService } from './audiences.js';
+import { pinterestCopies } from './copies.js';
 import { pinterestCustomerLists } from './customer-lists.js';
 import { PinterestMeasurementService } from './measurement.js';
 import { PinterestCatalogService } from './catalogs.js';
@@ -40,6 +41,7 @@ export class PinterestAdsProvider implements AdProvider {
   readonly keywords: PinterestKeywordService;
   readonly audiences: PinterestAudienceService;
   readonly customerLists: (accountId: string) => CustomerListTarget;
+  readonly copies: (accountId: string) => CopyTarget;
   readonly measurement: PinterestMeasurementService;
   readonly catalogs: PinterestCatalogService;
   readonly productGroups: PinterestProductGroups;
@@ -53,6 +55,7 @@ export class PinterestAdsProvider implements AdProvider {
     this.keywords = new PinterestKeywordService(client, (account, entity, resource) => this.creatives.getEntity(account, entity, resource));
     this.audiences = new PinterestAudienceService(client, (account, entity, resource) => this.creatives.getEntity(account, entity, resource), (account, resource) => this.assets.getPin(account, resource));
     this.customerLists = pinterestCustomerLists(this.audiences);
+    this.copies = pinterestCopies(client, this.creatives);
     this.measurement = new PinterestMeasurementService(client);
     this.catalogs = new PinterestCatalogService(client);
     this.productGroups = new PinterestProductGroups(client, this.catalogs);
