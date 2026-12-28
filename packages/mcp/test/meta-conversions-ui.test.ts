@@ -5,10 +5,11 @@ import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi } from 'vitest';
 import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, withProjectRouting } from '@adport/core';
 import { MetaAdsProvider, MetaGraphClient, metaTools } from '@adport/provider-meta';
-import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
 import { ADPORT_UI_HTML } from '../src/ui/index.js';
 import { expectChangeCard } from './widget-harness.js';
+import { testClient } from './test-client.js';
 
 describe('Meta custom-conversion SDK/widget contracts', () => {
   it.each(['openai', 'mcp'] as const)('preserves record nodes/scroll and renders guarded review/receipt through %s', async bridge => {
@@ -27,7 +28,7 @@ describe('Meta custom-conversion SDK/widget contracts', () => {
     }));
     const base = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(dir, 'pending')), new AuditLog(join(dir, 'audit'))), providerModules: [{ provider, tools: metaTools(provider) }] });
     const runtime = withProjectRouting(base, { list: async () => [{ id: project, name: 'Adport', organization_name: 'QA', role: 'owner', providers: ['meta'] }], resolve: async value => { expect(value).toBe(project);return base; } });
-    const server = createMcpServer({ runtime, catalog: { profile: 'full', providers: null }, scopes: ['tools:read', 'tools:write'] }), host = new Client({ name: 'meta-conversion-widget', version: '1' }), [ct, st] = InMemoryTransport.createLinkedPair();
+    const server = createMcpServer({ runtime, catalog: { profile: 'full', providers: null }, scopes: ['tools:read', 'tools:write'] }), host = testClient('meta-conversion-widget'), [ct, st] = InMemoryTransport.createLinkedPair();
     await server.connect(st);await host.connect(ct);const doms: JSDOM[] = [];
     try {
       const callTool = vi.fn(async (name: string, args: Record<string, unknown>) => host.callTool({ name, arguments: args }));

@@ -2,11 +2,12 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AdportError, AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, selectRuntimeCatalog, writeOutput, type AdportRuntime, type WriteOperation } from '@adport/core';
-import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { InMemoryTransport } from '@modelcontextprotocol/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createMcpServer } from '../src/index.js';
 import { providerModules } from './provider-fixtures.js';
 import { widget } from './widget-harness.js';
+import { testClient } from './test-client.js';
 
 const NAME = 'campaigns_bulk_update', ACCOUNT = '1234567890';
 let data: string;
@@ -137,7 +138,7 @@ it('checks account access for every change and hides platforms outside the conne
 
 it('shows every change in the approval card and the outcome of each one afterwards', async () => {
   const context = await runtime(), google = connect(context, 'google'); connect(context, 'meta', 'USD');
-  const server = createMcpServer({ runtime: context, productionOnly: true }), client = new Client({ name: 'bulk', version: '1' });
+  const server = createMcpServer({ runtime: context, productionOnly: true }), client = testClient('bulk');
   const [ct, st] = InMemoryTransport.createLinkedPair(); await server.connect(st);
   try {
     await client.connect(ct); await client.listTools();

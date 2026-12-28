@@ -2,10 +2,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AuditLog, DEFAULT_POLICY, PendingStore, PolicyEngine, createContext, selectRuntimeCatalog, withProjectRouting, type AdProvider } from '@adport/core';
-import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { InMemoryTransport } from '@modelcontextprotocol/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { providerModules } from './provider-fixtures.js';
 import { createMcpServer } from '../src/index.js';
+import { testClient } from './test-client.js';
 
 const preview = { summary: 'Campaign status', changes: [], coercions: [], budgetDeltas: [], serverValidated: false };
 const campaignCases = [
@@ -99,7 +100,7 @@ it('keeps a hosted approval tied to its project and echoes the approval argument
     resolve: async id => projects.get(id)!,
   });
   const server = createMcpServer({ runtime: routed, productionOnly: true });
-  const client = new Client({ name: 'campaign-test', version: '1' });
+  const client = testClient('campaign-test');
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
   try {
@@ -744,8 +745,8 @@ it('compacts read outputSchemas in compact mode while keeping runtime responses 
   const context = await runtime();
   const fullServer = createMcpServer({ runtime: context, catalog: { profile: 'standard', providers: ['google', 'meta'] }, compactOutputSchemas: false });
   const compactServer = createMcpServer({ runtime: context, catalog: { profile: 'standard', providers: ['google', 'meta'] }, compactOutputSchemas: true });
-  const fullClient = new Client({ name: 'full-schema', version: '1' });
-  const compactClient = new Client({ name: 'compact-schema', version: '1' });
+  const fullClient = testClient('full-schema');
+  const compactClient = testClient('compact-schema');
   const [ct1, st1] = InMemoryTransport.createLinkedPair();
   const [ct2, st2] = InMemoryTransport.createLinkedPair();
   await Promise.all([fullServer.connect(st1), fullClient.connect(ct1), compactServer.connect(st2), compactClient.connect(ct2)]);

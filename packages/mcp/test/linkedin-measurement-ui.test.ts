@@ -5,9 +5,10 @@ import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { LinkedInAdsClient, LinkedInAdsProvider, linkedinTools } from '@adport/provider-linkedin';
 import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine } from '@adport/core';
-import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
 import { ADPORT_UI_HTML, structuredResult } from '../src/ui/index.js';
+import { testClient } from './test-client.js';
 
 describe('LinkedIn measurement record widgets', () => {
   it('renders an actionable account-bound tag review from the actual guarded SDK preview without writing to LinkedIn', async () => {
@@ -22,7 +23,7 @@ describe('LinkedIn measurement record widgets', () => {
     }));
     const pending = new PendingStore(path.join(dir, 'pending'));
     const runtime = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, pending, new AuditLog(path.join(dir, 'audit'))), providerModules: [{ provider, tools: linkedinTools(provider) }] });
-    const server = createMcpServer({ runtime, scopes: ['tools:read', 'tools:write'] }), host = new Client({ name: 'tag-review-test', version: '1' }), [ct, st] = InMemoryTransport.createLinkedPair();
+    const server = createMcpServer({ runtime, scopes: ['tools:read', 'tools:write'] }), host = testClient('tag-review-test'), [ct, st] = InMemoryTransport.createLinkedPair();
     await server.connect(st); await host.connect(ct);
     let dom: JSDOM | undefined;
     try {
@@ -59,7 +60,7 @@ describe('LinkedIn measurement record widgets', () => {
         : Response.json({ id: Number(conversion), account: `urn:li:sponsoredAccount:${account}`, name: 'Original QA rule', type: 'LEAD', enabled: false });
     }));
     const runtime = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(path.join(dir, 'pending')), new AuditLog(path.join(dir, 'audit'))), providerModules: [{ provider, tools: linkedinTools(provider) }] });
-    const server = createMcpServer({ runtime, scopes: ['tools:read', 'tools:write'] }), host = new Client({ name: 'rule-review-test', version: '1' }), [ct, st] = InMemoryTransport.createLinkedPair();
+    const server = createMcpServer({ runtime, scopes: ['tools:read', 'tools:write'] }), host = testClient('rule-review-test'), [ct, st] = InMemoryTransport.createLinkedPair();
     await server.connect(st); await host.connect(ct);
     let dom: JSDOM | undefined;
     try {
@@ -107,7 +108,7 @@ describe('LinkedIn measurement record widgets', () => {
   });
   it('returns SDK-valid measurement outputs with the existing read-only host capability', async () => {
     const account = '551000001', provider = new LinkedInAdsProvider(new LinkedInAdsClient({ accessToken: 'synthetic-only' }, async url => new URL(String(url)).pathname === `/rest/adAccounts/${account}` ? Response.json({ id: Number(account), name: 'QA', currency: 'EUR', status: 'DRAFT' }) : Response.json({ elements: [], paging: { start: 0, count: 50, total: 0 } })));
-    const runtime = await createContext({ providerModules: [{ provider, tools: linkedinTools(provider) }] }), server = createMcpServer({ runtime, scopes: ['tools:read'] }), host = new Client({ name: 'measurement-schema-test', version: '1' }), [ct, st] = InMemoryTransport.createLinkedPair();
+    const runtime = await createContext({ providerModules: [{ provider, tools: linkedinTools(provider) }] }), server = createMcpServer({ runtime, scopes: ['tools:read'] }), host = testClient('measurement-schema-test'), [ct, st] = InMemoryTransport.createLinkedPair();
     await server.connect(st); await host.connect(ct);
     try {
       const tools = (await host.listTools()).tools;

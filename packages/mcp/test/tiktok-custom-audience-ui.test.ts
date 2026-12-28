@@ -4,12 +4,13 @@ import { join } from 'node:path';
 import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi } from 'vitest';
 import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, withProjectRouting } from '@adport/core';
-import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { InMemoryTransport } from '@modelcontextprotocol/client';
 import { tiktokTools } from '../../tiktok/src/tools.js';
 import { customAudienceFixture, CUSTOM_ACCOUNT, CUSTOM_AUDIENCE, NEW_CUSTOM_AUDIENCE, syntheticHash } from '../../tiktok/test/custom-audience-fixture.js';
 import { createMcpServer } from '../src/index.js';
 import { ADPORT_UI_HTML } from '../src/ui/index.js';
 import { expectChangeCard } from './widget-harness.js';
+import { testClient } from './test-client.js';
 
 // Shared registry and actual SDK transports; native responses and host bridges
 // are synthetic, separately from required actual Claude/ChatGPT checks.
@@ -18,7 +19,7 @@ describe('TikTok customer audience SDK/widgets', () => {
     const f = customAudienceFixture(), dir = await mkdtemp(join(tmpdir(), 'tiktok-custom-widget-')), project = 'b310e750-d001-4427-8184-09bd05920e01', scope = { project_id: project, account_id: CUSTOM_ACCOUNT };
     f.state.rows.push({ ...f.state.rows[0], audience_id: '9007199254740993125', name: 'Second audience' });
     const base = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(dir, 'pending')), new AuditLog(join(dir, 'audit'))), providerModules: [{ provider: f.provider, tools: tiktokTools(f.provider) }] }), runtime = withProjectRouting(base, { list: async () => [{ id: project, name: 'Adport', organization_name: 'QA', role: 'owner', providers: ['tiktok'] }], resolve: async id => { expect(id).toBe(project);return base; } });
-    const server = createMcpServer({ runtime, catalog: { profile: 'full', providers: null }, scopes: ['tools:read', 'tools:write'] }), host = new Client({ name: 'tiktok-custom-widget-qa', version: '1' }), [ct, st] = InMemoryTransport.createLinkedPair();await server.connect(st);await host.connect(ct);const doms: JSDOM[] = [], applied = new Map<string, any>();
+    const server = createMcpServer({ runtime, catalog: { profile: 'full', providers: null }, scopes: ['tools:read', 'tools:write'] }), host = testClient('tiktok-custom-widget-qa'), [ct, st] = InMemoryTransport.createLinkedPair();await server.connect(st);await host.connect(ct);const doms: JSDOM[] = [], applied = new Map<string, any>();
     const call = async (name: string, args: Record<string, unknown>) => { const result = await host.callTool({ name, arguments: args });expect(result.isError).not.toBe(true);return result; }, callTool = vi.fn(async (name: string, args: Record<string, unknown>) => { const result = await call(name, args);applied.set(name, result);return result; });
     const mount = (result: unknown) => {
       const dom = new JSDOM(ADPORT_UI_HTML, { runScripts: 'dangerously', url: 'https://widget.example.test', beforeParse(window) { if (bridge === 'openai') Object.defineProperty(window, 'openai', { value: { callTool, notifyIntrinsicHeight() {} } }); } });doms.push(dom);

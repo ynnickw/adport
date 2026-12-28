@@ -6,6 +6,7 @@ import { CredentialStore } from '@adport/core';
 import { MetaAdsProvider, MetaGraphClient, metaTools } from '@adport/provider-meta';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { assembleRuntime, createMcpServer, parseStdioCatalogOptions } from '../src/index.js';
+import { testClient } from './test-client.js';
 
 /**
  * Full-stack E2E: credential store → assembleRuntime → MCP server → MCP client,
@@ -90,7 +91,7 @@ beforeEach(async () => {
   const runtime = await assembleRuntime({ includeRawTools: true });
   const server = createMcpServer({ runtime, includeRawTools: true });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  client = new Client({ name: 'e2e-client', version: '0.0.0' });
+  client = testClient('e2e-client');
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
 });
 
@@ -218,7 +219,7 @@ describe('Meta E2E over MCP with doc-faithful Graph mocks', () => {
     const runtime = await assembleRuntime();
     const server = createMcpServer({ runtime, productionOnly: true });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-    const hostedClient = new Client({ name: 'hosted-e2e-client', version: '0.0.0' });
+    const hostedClient = testClient('hosted-e2e-client');
     try {
       await Promise.all([server.connect(serverTransport), hostedClient.connect(clientTransport)]);
       await hostedClient.listTools();

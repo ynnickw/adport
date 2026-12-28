@@ -5,10 +5,11 @@ import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi } from 'vitest';
 import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, withProjectRouting } from '@adport/core';
 import { XAdsClient, XAdsProvider, xTools } from '@adport/provider-x';
-import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
 import { ADPORT_UI_HTML } from '../src/ui/index.js';
 import { expectChangeCard } from './widget-harness.js';
+import { testClient } from './test-client.js';
 
 describe('X measurement SDK and widget contract', () => {
   it('renders inert pixel data, preserves scoped paging and reviews exact tracking changes', async () => {
@@ -36,7 +37,7 @@ describe('X measurement SDK and widget contract', () => {
     }));
     const base = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(dir, 'pending')), new AuditLog(join(dir, 'audit'))), providerModules: [{ provider, tools: xTools(provider) }] });
     const runtime = withProjectRouting(base, { list: async () => [{ id: project, name: 'Adport', organization_name: 'QA', role: 'owner', providers: ['x'] }], resolve: async id => { expect(id).toBe(project);return base; } });
-    const server = createMcpServer({ runtime, catalog: { profile: 'full', providers: null }, scopes: ['tools:read', 'tools:write'] }), host = new Client({ name: 'x-measurement-widget-test', version: '1' }), [ct, st] = InMemoryTransport.createLinkedPair();
+    const server = createMcpServer({ runtime, catalog: { profile: 'full', providers: null }, scopes: ['tools:read', 'tools:write'] }), host = testClient('x-measurement-widget-test'), [ct, st] = InMemoryTransport.createLinkedPair();
     await server.connect(st);await host.connect(ct);const doms: JSDOM[] = [];
     try {
       const tools = (await host.listTools()).tools;

@@ -4,12 +4,13 @@ import { join } from 'node:path';
 import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi } from 'vitest';
 import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, withProjectRouting } from '@adport/core';
-import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { InMemoryTransport } from '@modelcontextprotocol/client';
 import { offlineEvent, offlineFixture, OFFLINE_ACCOUNT, OFFLINE_NOW } from '../../microsoft/test/offline-conversion-fixture.js';
 import { microsoftTools } from '../../microsoft/src/tools.js';
 import { createMcpServer } from '../src/index.js';
 import { ADPORT_UI_HTML } from '../src/ui/index.js';
 import { expectChangeCard } from './widget-harness.js';
+import { testClient } from './test-client.js';
 
 // Shared registry + real SDK, with synthetic native responses and host bridges.
 // These checks do not claim actual Claude/ChatGPT execution or native event ingestion.
@@ -20,7 +21,7 @@ describe('private Microsoft offline reviews and processing receipts', () => {
     const f = offlineFixture(call => call.path === 'OfflineConversions/Apply' ? { PartialErrors: [{ Index: 1, Code: 5010, Message: offlineEvent.microsoft_click_id, Details: 'private native response' }] } : undefined), before = structuredClone(f.state);
     const base = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(dir, 'pending')), new AuditLog(join(dir, 'audit'))), providerModules: [{ provider: f.provider, tools: microsoftTools(f.provider) }] });
     const runtime = withProjectRouting(base, { list: async () => [{ id: project, name: 'Adport', organization_name: 'QA', role: 'owner', providers: ['microsoft'] }], resolve: async id => { expect(id).toBe(project);return base; } });
-    const server = createMcpServer({ runtime, catalog: { profile: 'full', providers: null }, scopes: ['tools:read', 'tools:write'] }), host = new Client({ name: 'microsoft-offline-widget-qa', version: '1' }), [ct, st] = InMemoryTransport.createLinkedPair();
+    const server = createMcpServer({ runtime, catalog: { profile: 'full', providers: null }, scopes: ['tools:read', 'tools:write'] }), host = testClient('microsoft-offline-widget-qa'), [ct, st] = InMemoryTransport.createLinkedPair();
     await server.connect(st);await host.connect(ct);const doms: JSDOM[] = [], callTool = vi.fn();
     const call = async (name: string, args: Record<string, unknown>) => { const result = await host.callTool({ name, arguments: { project_id: project, account_id: OFFLINE_ACCOUNT, ...args } });expect(result.isError).not.toBe(true);return result; };
     const mount = (result: unknown) => {

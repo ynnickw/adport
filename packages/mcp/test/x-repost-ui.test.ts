@@ -4,12 +4,13 @@ import { join } from 'node:path';
 import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi } from 'vitest';
 import { AdportError, AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, withProjectRouting } from '@adport/core';
-import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { InMemoryTransport } from '@modelcontextprotocol/client';
 import { xTools } from '../../x/src/tools.js';
 import { repostFixture, REPOST_ACCOUNT, REPOST_ID, REPOST_RECEIVER } from '../../x/test/repost-fixture.js';
 import { createMcpServer } from '../src/index.js';
 import { ADPORT_UI_HTML } from '../src/ui/index.js';
 import { expectChangeCard } from './widget-harness.js';
+import { testClient } from './test-client.js';
 
 // Actual MCP SDK/policy/widget with simulated native endpoints and host bridges.
 // This does not verify real Claude/ChatGPT execution or native copy promotion.
@@ -45,7 +46,7 @@ describe('X repost SDK/widget operations', () => {
 async function widgetFixture(f: ReturnType<typeof repostFixture>, bridge: 'openai' | 'mcp', run: (helpers: { call(name: string, args: Record<string, unknown>): Promise<any>; mount(result: unknown): Element; approve(view: Element, phase: string): Promise<void>; facts(): Record<string, any>[] }) => Promise<void>) {
   const dir = await mkdtemp(join(tmpdir(), 'x-repost-widget-')), project = 'b310e750-d001-4427-8184-09bd05920e01', notifications: Record<string, any>[] = [];
   const base = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(dir, 'pending')), new AuditLog(join(dir, 'audit'))), providerModules: [{ provider: f.provider, tools: xTools(f.provider) }] }), runtime = withProjectRouting(base, { list: async () => [{ id: project, name: 'Adport', organization_name: 'QA', role: 'owner', providers: ['x'] }], resolve: async id => { expect(id).toBe(project);return base; } });
-  const server = createMcpServer({ runtime, catalog: { profile: 'full', providers: null }, scopes: ['tools:read', 'tools:write'] }), client = new Client({ name: 'x-repost-widget-test', version: '1' }), [ct, st] = InMemoryTransport.createLinkedPair();await server.connect(st);await client.connect(ct);const doms: JSDOM[] = [];
+  const server = createMcpServer({ runtime, catalog: { profile: 'full', providers: null }, scopes: ['tools:read', 'tools:write'] }), client = testClient('x-repost-widget-test'), [ct, st] = InMemoryTransport.createLinkedPair();await server.connect(st);await client.connect(ct);const doms: JSDOM[] = [];
   try {
     const call = async (name: string, args: Record<string, unknown>) => { const result = await client.callTool({ name, arguments: { project_id: project, account_id: REPOST_ACCOUNT, ...args } });expect(result.isError, JSON.stringify(result)).not.toBe(true);return result; }, callTool = async (name: string, args: Record<string, unknown>) => client.callTool({ name, arguments: args });
     const mount = (result: unknown) => { const dom = new JSDOM(ADPORT_UI_HTML, { runScripts: 'dangerously', url: 'https://widget.example.test', beforeParse(window) { if (bridge === 'openai') Object.defineProperty(window, 'openai', { value: { callTool, notifyIntrinsicHeight() {}, setWidgetState(value: any) { notifications.push(value.lastOperation); } } }); } });doms.push(dom);

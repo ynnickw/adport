@@ -1,11 +1,12 @@
 import { MockProvider } from '../../core/test/fixtures/mock-provider.js';
 import { createContext, defineTool, type AdProvider, gscTools, withProjectRouting } from '@adport/core';
-import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { InMemoryTransport } from '@modelcontextprotocol/client';
 import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { createMcpServer } from '../src/index.js';
 import { ADPORT_UI_HTML, structuredResult, type AdportView } from '../src/ui/index.js';
+import { testClient } from './test-client.js';
 
 const project = { project_id: 'project' };
 const asset = { id: 'media-id', sha256: 'a'.repeat(64), name: 'App icon' };
@@ -267,7 +268,7 @@ describe('hosted read paging from tool response to widget', () => {
     const server = createMcpServer({
       runtime: withProjectRouting(runtime, { list: async () => [], resolve }), productionOnly: true, scopes: ['tools:read'],
     });
-    const client = new Client({ name: 'widget-read-paging-test', version: '1' });
+    const client = testClient('widget-read-paging-test');
     const [ct, st] = InMemoryTransport.createLinkedPair();
     await server.connect(st); await client.connect(ct);
     const examples = [

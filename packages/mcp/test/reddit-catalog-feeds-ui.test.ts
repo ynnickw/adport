@@ -5,10 +5,11 @@ import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi } from 'vitest';
 import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, withProjectRouting } from '@adport/core';
 import { FileRedditCatalogAccessStore, catalogGrant, RedditAdsClient, RedditAdsProvider, redditTools } from '@adport/provider-reddit';
-import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { InMemoryTransport } from '@modelcontextprotocol/client';
 import { createMcpServer } from '../src/index.js';
 import { ADPORT_UI_HTML } from '../src/ui/index.js';
 import { expectChangeCard } from './widget-harness.js';
+import { testClient } from './test-client.js';
 
 // Shared definitions/SDK transport with synthetic bridges. Actual Chrome/Claude/ChatGPT remain separate.
 describe('Reddit feed SDK/widgets and private approval boundaries', () => {
@@ -28,7 +29,7 @@ describe('Reddit feed SDK/widgets and private approval boundaries', () => {
       if (init.method === 'DELETE') { feeds.splice(feeds.findIndex(row => row.id === id), 1);return new Response(null, { status: 204 }); }
       throw new Error('Unexpected feed fixture endpoint');
     }), undefined, store), base = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(dir, 'pending')), new AuditLog(join(dir, 'audit'))), providerModules: [{ provider, tools: redditTools(provider) }] }), runtime = withProjectRouting(base, { list: async () => [{ id: project, name: 'Adport', organization_name: 'QA', role: 'owner', providers: ['reddit'] }], resolve: async id => { expect(id).toBe(project);return base; } });
-    const server = createMcpServer({ runtime, catalog: { profile: 'full', providers: null }, scopes: ['tools:read', 'tools:write'] }), host = new Client({ name: 'reddit-feed-widget-qa', version: '1' }), [ct, st] = InMemoryTransport.createLinkedPair();await server.connect(st);await host.connect(ct);const doms: JSDOM[] = [];
+    const server = createMcpServer({ runtime, catalog: { profile: 'full', providers: null }, scopes: ['tools:read', 'tools:write'] }), host = testClient('reddit-feed-widget-qa'), [ct, st] = InMemoryTransport.createLinkedPair();await server.connect(st);await host.connect(ct);const doms: JSDOM[] = [];
     try {
       const checkPrivate = (value: unknown) => { const text = JSON.stringify(value);for (const secret of [uri, user, password, 'PRIVATE_SOURCE']) expect(text).not.toContain(secret); }, callTool = vi.fn(async (name: string, args: Record<string, unknown>) => host.callTool({ name, arguments: args })), mount = (result: unknown) => {
         const dom = new JSDOM(ADPORT_UI_HTML, { runScripts: 'dangerously', url: 'https://widget.example.test/', beforeParse(window) { if (bridge === 'openai') Object.defineProperty(window, 'openai', { value: { callTool, notifyIntrinsicHeight() {} } }); } });doms.push(dom);

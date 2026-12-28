@@ -4,12 +4,13 @@ import { join } from 'node:path';
 import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi } from 'vitest';
 import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, withProjectRouting } from '@adport/core';
-import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { InMemoryTransport } from '@modelcontextprotocol/client';
 import { xTools } from '../../x/src/tools.js';
 import { A, L, U, U2, association, campaign, line, mutations, promotedAccountFixture } from '../../x/test/promoted-account-fixture.js';
 import { createMcpServer } from '../src/index.js';
 import { ADPORT_UI_HTML } from '../src/ui/index.js';
 import { expectChangeCard } from './widget-harness.js';
+import { testClient } from './test-client.js';
 
 // Real SDK + synthetic native responses and DOM host bridges, not actual hosts.
 describe.each(['openai', 'mcp'] as const)('X promoted-account %s widget bridge', bridge => {
@@ -18,8 +19,8 @@ describe.each(['openai', 'mcp'] as const)('X promoted-account %s widget bridge',
     const f = promotedAccountFixture({ associations: [association, { ...association, id: 'pa2', user_id: U2 }] });
     const base = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(dir, 'pending')), new AuditLog(join(dir, 'audit'))), providerModules: [{ provider: f.provider, tools: xTools(f.provider) }] });
     const runtime = withProjectRouting(base, { list: async () => [{ id: project, name: 'Adport', organization_name: 'QA', role: 'owner', providers: ['x'] }], resolve: async id => { expect(id).toBe(project);return base; } });
-    const server = createMcpServer({ runtime, catalog: { profile: 'full', providers: null }, scopes: ['tools:read', 'tools:write'] }), host = new Client({ name: 'promoted-account-widget', version: '1' }), [ct, st] = InMemoryTransport.createLinkedPair();await server.connect(st);await host.connect(ct);
-    const readServer = createMcpServer({ runtime, catalog: { profile: 'full', providers: null }, scopes: ['tools:read'] }), reader = new Client({ name: 'promoted-account-reader', version: '1' }), [rt, rst] = InMemoryTransport.createLinkedPair();await readServer.connect(rst);await reader.connect(rt);const doms: JSDOM[] = [];
+    const server = createMcpServer({ runtime, catalog: { profile: 'full', providers: null }, scopes: ['tools:read', 'tools:write'] }), host = testClient('promoted-account-widget'), [ct, st] = InMemoryTransport.createLinkedPair();await server.connect(st);await host.connect(ct);
+    const readServer = createMcpServer({ runtime, catalog: { profile: 'full', providers: null }, scopes: ['tools:read'] }), reader = testClient('promoted-account-reader'), [rt, rst] = InMemoryTransport.createLinkedPair();await readServer.connect(rst);await reader.connect(rt);const doms: JSDOM[] = [];
     try {
       const call = async (name: string, args: Record<string, unknown>) => { const result = await host.callTool({ name, arguments: { project_id: project, account_id: A, ...args } });expect(result.isError).not.toBe(true);return result; };
       const callTool = vi.fn((name: string, args: Record<string, unknown>) => { expect(args.project_id).toBe(project);return call(name, args); });

@@ -4,12 +4,13 @@ import { join } from 'node:path';
 import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi } from 'vitest';
 import { AuditLog, createContext, DEFAULT_POLICY, PendingStore, PolicyEngine, withProjectRouting } from '@adport/core';
-import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { InMemoryTransport } from '@modelcontextprotocol/client';
 import { pinterestTools } from '../../pinterest/src/tools.js';
 import { productGroupFixture, PG_ACCOUNT, PG_CATALOG, PG_ID, PG_CREATED } from '../../pinterest/test/product-group-fixture.js';
 import { createMcpServer } from '../src/index.js';
 import { ADPORT_UI_HTML } from '../src/ui/index.js';
 import { expectChangeCard } from './widget-harness.js';
+import { testClient } from './test-client.js';
 
 // Real MCP SDK/shared policy transport with synthetic native data and host
 // bridges. Actual claude.ai/chatgpt.com checks are a separate requirement.
@@ -18,7 +19,7 @@ describe('Pinterest product group SDK/widgets', () => {
     const f = productGroupFixture(), dir = await mkdtemp(join(tmpdir(), 'pinterest-group-widget-')), project = 'b310e750-d001-4427-8184-09bd05920e01', scope = { project_id: project, account_id: PG_ACCOUNT, catalog_id: PG_CATALOG };
     f.state.groups.push({ ...f.state.groups[0], id: '549000000006', name: 'Second group' });f.state.products.push({ ...f.state.products[0], metadata: { ...f.state.products[0]!.metadata, item_id: 'second-sku' }, pin: { title: 'Second product' } });
     const base = await createContext({ engine: new PolicyEngine(DEFAULT_POLICY, new PendingStore(join(dir, 'pending')), new AuditLog(join(dir, 'audit'))), providerModules: [{ provider: f.provider, tools: pinterestTools(f.provider) }] }), runtime = withProjectRouting(base, { list: async () => [{ id: project, name: 'Adport', organization_name: 'QA', role: 'owner', providers: ['pinterest'] }], resolve: async id => { expect(id).toBe(project);return base; } });
-    const server = createMcpServer({ runtime, catalog: { profile: 'full', providers: null }, scopes: ['tools:read', 'tools:write'] }), host = new Client({ name: 'pinterest-group-widget-qa', version: '1' }), [ct, st] = InMemoryTransport.createLinkedPair();await server.connect(st);await host.connect(ct);const doms: JSDOM[] = [], applied = new Map<string, any>();
+    const server = createMcpServer({ runtime, catalog: { profile: 'full', providers: null }, scopes: ['tools:read', 'tools:write'] }), host = testClient('pinterest-group-widget-qa'), [ct, st] = InMemoryTransport.createLinkedPair();await server.connect(st);await host.connect(ct);const doms: JSDOM[] = [], applied = new Map<string, any>();
     const call = async (name: string, args: Record<string, unknown>) => { const result = await host.callTool({ name, arguments: args });expect(result.isError).not.toBe(true);return result; }, callTool = vi.fn(async (name: string, args: Record<string, unknown>) => { const result = await call(name, args);applied.set(name, result);return result; });
     const mount = (result: unknown) => {
       const dom = new JSDOM(ADPORT_UI_HTML, { runScripts: 'dangerously', url: 'https://widget.example.test', beforeParse(window) { if (bridge === 'openai') Object.defineProperty(window, 'openai', { value: { callTool, notifyIntrinsicHeight() {} } }); } });doms.push(dom);
